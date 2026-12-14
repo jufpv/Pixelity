@@ -1,7 +1,7 @@
 # core/ — cœur Rust
 
 Workspace Cargo contenant le domaine et ses adaptateurs (architecture hexagonale).
-Créé en M1, peuplé en M2 ; voir `docs/ARCHITECTURE.md` pour le détail des responsabilités.
+Créé en M1, peuplé en M2 et M3 ; voir `docs/ARCHITECTURE.md` pour le détail des responsabilités.
 
 ```
 core/
@@ -9,31 +9,31 @@ core/
 ├── deny.toml           # cargo-deny : licences, avis, sources, doublons
 ├── rust-toolchain.toml
 ├── rustfmt.toml
-├── imagin-core/        # domaine pur : document, calques, couleur, historique, contrôles
+├── imagin-core/        # domaine pur : document, calques, tuiles, couleur, composition, historique
 ├── imagin-app/         # cas d'usage, ports, SessionState, SessionActor
-├── imagin-render-cpu/  # rendu de référence déterministe (M3+)
+├── imagin-render-cpu/  # composition CPU déterministe, cache, viewport, goldens
 ├── imagin-render-gpu/  # rendu temps réel (wgpu, M8+)
 ├── imagin-io/          # codecs, conteneur .imgn, EXIF (M6+)
 ├── imagin-color/       # ICC, LUT, ΔE00 (M5+)
 ├── imagin-ml/          # ONNX (feature-gated, M8+)
 ├── imagin-ffi/         # pont Flutter (seul crate exposé à Dart)
 ├── imagin-bench/       # mesures de latence du cœur
-└── tests/golden/       # corpus et images attendues (créé en M3)
+└── imagin-render-cpu/tests/golden/  # corpus et images attendues (M3)
 ```
 
 ## Rôle des crates
 
-| Crate | Rôle | M2 |
+| Crate | Rôle | M3 |
 |---|---|---|
-| `imagin-core` | Modèle pur : `Document`, `Layer`, `History`, `ControlStore`, `Preview`, export simulé. Aucune E/S, aucune horloge, aucun GPU. | état de démonstration et règles observables de M1 |
-| `imagin-app` | `SessionState` (état privé), `SessionCommand` (intentions), `SessionActor` (thread propriétaire), `SessionSnapshot` / `SessionEvent`, `SessionError`, ports (traits). | cœur de la session |
-| `imagin-render-cpu` | Rendu de référence déterministe, goldens, export (M3). | squelette compilant |
+| `imagin-core` | Modèle pur : `Document`, calques, tuiles 256², `BlendMode` (27), composition, `DocHistory`, `ControlStore`, `Preview`, métriques, primitives raster. Aucune E/S, aucune horloge, aucun GPU. | modèle de rendu, composition, historique |
+| `imagin-app` | `SessionState` (état privé), `SessionCommand` (intentions), `SessionActor` (thread propriétaire + renderer), `SessionSnapshot` / `SessionEvent`, `SessionError`, ports (traits), démonstration. | révision de rendu, zones sales, undo réel |
+| `imagin-render-cpu` | Composition parallèle (`rayon`), cache LRU versionné, viewport, goldens, benchmark 12 MP. | livré |
 | `imagin-render-gpu` | Viewport temps réel `wgpu` (M8). | squelette compilant |
 | `imagin-io` | Décodage/encodage, EXIF, conteneur `.imgn` (M6). | squelette compilant |
 | `imagin-color` | Profils ICC, conversions, LUT 3D (M5). | squelette compilant |
 | `imagin-ml` | Inférence ONNX optionnelle (M8). | squelette compilant |
-| `imagin-ffi` | Seul crate à parler à Dart : `SessionHandle` opaque, méthodes typées, stream d'événements, DTO plats, `ImaginError`. | surface du pont |
-| `imagin-bench` | Mesure p50/p95/p99 de l'aller-retour commande → instantané. | `cargo run -p imagin-bench --bin latency` |
+| `imagin-ffi` | Seul crate à parler à Dart : `SessionHandle` opaque, méthodes typées, stream d'événements, frames de viewport, DTO plats, `ImaginError` (contrat 0.3.0). | viewport |
+| `imagin-bench` | Mesure p50/p95/p99 de l'aller-retour commande → instantané. | inchangé ; composition mesurée par `imagin-render-cpu/examples/compose_bench.rs` |
 
 Règles :
 

@@ -61,60 +61,88 @@ Règles de dépendance (vérifiées en CI par `cargo-deny` + un test d'architect
 
 ### 3.1 Modèle
 
+Deux représentations coopèrent (ADR-0018) :
+
+- la **vue aplatie** `Vec<Layer>` reste la vérité de l'interface (ordre du panneau,
+  `depth`, identifiants, historique) — c'est elle que le pont expose à Flutter ;
+- le **modèle de rendu** `DocModel` est un arbre immuable dérivé de cette vue,
+  consommé par le compositeur.
+
 ```rust
-pub struct Document {
-    pub id: DocumentId,
-    pub canvas: Canvas,              // largeur, hauteur, résolution, profil ICC
-    pub layers: LayerTree,           // racine = Group
-    pub color_space: ColorSpace,     // LinearSrgb | DisplayP3 | AdobeRgb
-    pub bit_depth: BitDepth,         // U8 | U16 | F32 (interne : toujours f32 linéaire)
-    pub selection: Option<Selection>,
-    pub recipes: Vec<Recipe>,        // historique sérialisable
+// imagin-core::tree — modèle de rendu (M3)
+pub struct DocModel {
+    pub width: u32, pub height: u32,
+    pub root: LayerNode,             // groupe implicite, traversant
+    pub revision: u64,               // change si le rendu change
 }
 
-pub enum LayerKind {
-    Raster(TileSet),
-    Vector(Vec<Path>),
-    Text(TextBlock),
-    Group(Vec<LayerId>),
-    Adjustment(AdjustmentStack),
-    Video(VideoRef),                 // V2
-}
-
-pub struct Layer {
-    pub id: LayerId,
-    pub name: String,
-    pub kind: LayerKind,
-    pub transform: Transform,        // affine + coin-pin optionnel
+pub struct LayerNode {
+    pub id: NodeId,
+    pub kind: NodeKind,              // Raster | Group | Text | Adjustment
+    pub name: String, pub subtitle: Option<String>,
+    pub visible: bool, pub locked: bool, pub expanded: bool,
     pub opacity: f32,                // [0,1]
     pub blend: BlendMode,            // 27 modes documentés
-    pub mask: Option<Mask>,          // bitmap ou vecteur
-    pub clipping: Option<LayerId>,
-    pub style: LayerStyle,           // contour, ombres, remplissage
-    pub visible: bool, pub locked: bool,
+    pub transform: Affine,
+    pub content: LayerContent,       // Empty | Raster(Arc<TileGrid>)
+    pub mask: Option<Arc<TileGrid>>,
+    pub children: Vec<LayerNode>,    // ordre d'affichage (haut → bas)
 }
+
+pub struct ContentMap {              // contenu raster par identifiant de calque
+    layers: BTreeMap<NodeId, LayerContent>,
+    masks:  BTreeMap<NodeId, Arc<TileGrid>>,
+}
+```
+
+```rust
+// imagin-core::tile — stockage (M3, ADR-0007)
+pub struct Tile { /* RGBA8 sRGB droit, 256×256 = 256 Kio */ }
+pub struct TileGrid { /* grille creuse BTreeMap<TileId, Arc<Tile>> */ }
+pub struct DirtyRegion { /* rectangles sales fusionnés, bornés à 64 */ }
+pub struct LruCache<K, V> { /* budget d'octets, éviction déterministe */ }
 ```
 
 Invariants :
 
 - **Non destructif par défaut** : réglages, effets et styles sont des propriétés/calques, jamais des
   pixels écrasés, tant que l'utilisateur ne rastérise pas explicitement.
-- **COW** : les `TileSet` sont partagés (`Arc`) et clonés à l'écriture ; un undo n'est qu'un pointeur.
+- **COW** : les `TileGrid` sont partagés (`Arc<Tile>`) et clonés à l'écriture ; un undo n'est qu'un pointeur.
 - **Coordonnées** : document en pixels, `f32`, origine haut-gauche ; les opérations de couleur
-  s'exécutent en **linéaire prémultiplié**.
+  s'exécutent en **linéaire prémultiplié**. Le stockage est en sRGB 8 bits, converti au
+  moment de la composition (tables déterministes).
+- **Modes de fusion** : les 27 libellés du catalogue sont implémentés par
+  `imagin_core::blend::BlendMode` selon le modèle W3C + PDF ; `PassThrough` ne
+  concerne que les groupes.
+- **Groupes** : composés isolément dès qu'ils portent une opacité, un masque ou
+  un mode autre que `Normal`/`Traversant` ; sinon les enfants sont composés
+  directement sur le fond (source-over associatif).
 
 ### 3.2 Historique
 
 ```rust
-pub trait Command: Send + Sync {
-    fn label(&self) -> &str;
-    fn apply(&self, doc: &mut Document) -> Result<Inverse, DomainError>;
+// imagin-core::undo (M3, ADR-0017)
+pub struct DocHistory<T> { /* instantanés + index + profondeur + budget octets */ }
+impl<T> DocHistory<T> {
+    pub fn push(&mut self, entry: HistoryEntry, state: T, delta_bytes: usize);
+    pub fn begin_gesture(&mut self, id: u64, entry: HistoryEntry, state: T, delta: usize);
+    pub fn update_gesture(&mut self, id: u64, state: T, delta: usize) -> bool;
+    pub fn undo(&mut self) -> Option<&T>;
+    pub fn redo(&mut self) -> Option<&T>;
+    pub fn jump(&mut self, index: i64) -> Result<&T, CoreError>;
 }
 ```
 
-- Pile d'undo bornée par mémoire (pas par nombre) ; snapshot périodique pour les documents lourds.
-- Les gestes continus (trait de pinceau, slider) sont **coalescés** en une transaction unique.
-- Journal JSONL facultatif (`history.jsonl`) pour la reprise après crash.
+- Historique par **instantanés COW** : l'état documentaire (`layers`, `applied`,
+  `controls`, `content`) est cloné, les tuiles sont partagées par `Arc`.
+  `delta_bytes` mesure les tuiles réellement nouvelles ; la pile est bornée par
+  la profondeur préférentielle **et** un budget d'octets (512 Mio par défaut),
+  sans jamais supprimer l'état courant.
+- Les gestes continus (trait de pinceau, slider) sont **coalescés** : une seule
+  entrée, mise à jour à chaque échantillon (`begin_gesture`/`update_gesture`).
+- Étiquettes et index conservent la sémantique M1 (troncature du futur,
+  `setDepth` sans troncature immédiate, index `-1` si vide).
+- Journal JSONL facultatif (`history.jsonl`) pour la reprise après crash (M6).
 
 ### 3.3 Outils (machines à états)
 
@@ -186,8 +214,16 @@ Flutter isolate (UI) ──commandes typées──▶ SessionHandle (imagin-ffi)
   observable avant l'envoi.
 - Budget : aller-retour commande → instantané **< 16 ms**, mesuré sans interface par
   `imagin-bench` (`cargo run -p imagin-bench --bin latency -- 1000`).
-- Le rendu viewport (frames à 60 Hz, tuiles sales) arrive en M3 ; le coalescing temporel des
-  frames s'ajoutera à celui des instantanés.
+- **Viewport (M3)** : le renderer (`imagin-render-cpu::CpuRenderer`) est possédé par
+  le thread de session. Dart demande une frame (`requestViewport`) ; l'acteur
+  génère à la demande le contenu de démonstration manquant, consomme les zones
+  sales accumulées, compose en parallèle les tuiles absentes du cache puis
+  rééchantillonne au plus proche voisin à la taille de l'écran. La frame porte
+  sa révision et ses rectangles sales.
+- Le rendu ne bloque jamais l'interface : `requestViewport` est asynchrone côté
+  Dart et la file de commandes reste FIFO. Le coalescing temporel des demandes
+  est assuré côté Flutter (anti-rebond de 80–120 ms) ; l'acteur coalesce déjà
+  les lots de commandes.
 
 ---
 
@@ -204,6 +240,7 @@ abstract class SessionHandle implements RustOpaqueInterface {
   Stream<SessionEventDto> listen();
   Future<ExportResultDto> export_({required ExportSettingsDto settings});
   SessionSnapshotDto snapshot();   // lecture du cache, synchrone
+  Future<FrameDto> requestViewport({required ViewportRequestDto request});
   void shutdown();
 }
 
@@ -230,10 +267,14 @@ Future<SessionHandle> createSession();
   `invalid_history_index`, `session_closed`…). Aucun `panic!` ne doit traverser la frontière :
   FRB convertit les panics en erreurs via `catch_unwind`, ce qui exige de **conserver
   `panic = "unwind"` en release** (le profil de build ne force pas `abort`).
-- **Versionnage** : `api_version()` (constante `0.2.0`) et garde-fou au démarrage ; refus
+- **Versionnage** : `api_version()` (constante `0.3.0`) et garde-fou au démarrage ; refus
   explicite si le Dart généré et la bibliothèque native divergent.
-- **Frames** : `requestViewport` / `Frame` ne font pas partie de M2 (aucun moteur) ; le contrat
-  sera ajouté en M3, avec un chemin zéro-copie étudié en M8.
+- **Frames (M3)** : `requestViewport(ViewportRequestDto) → FrameDto`.
+  `ViewportRequestDto { x, y, width, height, out_width, out_height }` exprime la
+  fenêtre en pixels du document ; `FrameDto { width, height, pixels (RGBA8
+  droit), revision, generation, dirty }` renvoie une image bornée par la taille
+  de l'écran. Une copie par frame est assumée ; le chemin zéro-copie
+  (`SurfaceTexture`/`wgpu`) est étudié en M8.
 
 ---
 
@@ -262,6 +303,20 @@ Test de cohérence : à chaque jalon, un test compare CPU vs GPU sur 20 document
   `TextureRegistry` ; repli sur `AHardwareBuffer`/GLES si non supporté.
 - Le canevas Flutter ne fait **jamais** de composition de calques lui-même ; il affiche et gère les
   gestes (hit-testing délégué au cœur pour les poignées).
+
+### 7.2 bis Composition CPU de M3
+
+- `imagin_core::render::compose_tile(doc, tile)` : fonction **pure** qui compose
+  une tuile 256² (parcours bas → haut, groupes isolés, masques, opacité, modes
+  de fusion) et la convertit en RGBA8. C'est la vérité partagée par les tests,
+  les goldens et le viewport.
+- `imagin-render-cpu::CpuRenderer` : parallélise les tuiles avec `rayon`, met en
+  cache les tuiles composées (LRU versionné par `DocModel.revision`),
+  n'invalide que les rectangles sales et rééchantillonne le viewport.
+- `imagin_core::render::compose_document` : composition séquentielle 1:1 pour
+  les goldens et l'export.
+- Métriques de comparaison dans `imagin_core::metrics` (SSIM, ΔE00, PSNR), sans
+  dépendance.
 
 ### 7.3 Texte et vecteurs
 
@@ -361,6 +416,13 @@ lib/
 - Les règles/grid sont désactivées par défaut (masquées par le chrome) mais restent disponibles.
 - Voir `docs/adr/0009-panneaux-flottants.md`.
 
+- **Canevas (M3)** : le canevas demande une frame au cœur
+  (`ImaginSession.requestViewport`) et affiche l'image RGBA composée par Rust
+  (`CanvasFrame` décodée en `ui.Image`). La demande est anti-rebondie (80–120 ms)
+  et bornée à la taille de l'écran (2 048 px max sur le grand côté). Sans frame
+  (double de test `MockSession`, web, macOS sans build), le canevas retombe sur
+  l'illustration procédurale de M1, à l'identique — les captures de référence
+  restent donc stables.
 - **Panneaux générés par descripteur** : Rust expose la liste des paramètres d'un réglage
   (`nom, type, min, max, défaut, pas, unité`) ; Flutter construit l'UI. ⇒ ajouter un réglage
   ne demande aucun code UI.
@@ -380,7 +442,9 @@ lib/
 | 0004 | Persistance : conteneur ZIP `.imgn`, manifeste versionné |
 | 0005 | ML : ONNX Runtime Mobile, modèles optionnels, licence permissive |
 | 0006 | Texte : `cosmic-text` + `swash` |
-| 0007 | Tuiles 256×256 + cache LRU, dirty-rect |
+| 0007 | Tuiles 256×256 + cache LRU, dirty-rect (M3) |
+| 0017 | Historique par instantanés COW, gestes coalescés (M3) |
+| 0018 | Modèle de rendu dérivé de la vue aplatie (M3) |
 
 Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, conséquences, réversibilité.
 
@@ -391,7 +455,9 @@ Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, cons
 | Niveau | Outil | Portée |
 |---|---|---|
 | Unitaire domaine | `cargo test` | blending, historique, géométrie, outils |
-| Golden images | `tests/golden` + SSIM/ΔE00 | opérateurs, recettes complètes |
+| Golden images | `tests/golden` + SSIM/ΔE00 | opérateurs, recettes complètes, corpus M3 |
+| Composition | `imagin-render-cpu` tests | 27 modes, groupes, masques, tuiles, viewport |
+| Performance | `compose_bench` (release) | 8 calques 12 MP < 120 ms |
 | Architecture | test dédié | règles de dépendance entre crates |
 | FFI | `flutter test` + intégration Dart | contrat, erreurs, streams |
 | UI | goldens Flutter + tests d'interaction | écrans, gestes |

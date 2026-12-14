@@ -14,7 +14,7 @@ Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**.
 | Phase 0 — Cadrage, protocole clean-room, référentiel | ✅ |
 | M1 — Interface complète (Flutter, session locale) | ✅ |
 | M2 — Squelette Rust + pont FFI | ✅ |
-| M3 — Domaine document, tuiles, composition, undo | ⬜ |
+| M3 — Domaine document, tuiles, composition, undo | ✅ |
 | M4 — Outils de base (sélection, pinceau, recadrage) | ⬜ |
 | M5 — Couleur et réglages | ⬜ |
 | M6 — I/O et persistance | ⬜ |
@@ -41,6 +41,8 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 
 - [`docs/PLAN.md`](docs/PLAN.md) — plan directeur : phases, jalons, budget de performance, risques
 - [`docs/M2.md`](docs/M2.md) — rapport du jalon M2 : squelette Rust, pont FFI, acteur, vérifications
+- [`docs/M3.md`](docs/M3.md) — rapport du jalon M3 : document, tuiles, composition, historique, viewport
+- [`docs/benchmarks/M3-composition.md`](docs/benchmarks/M3-composition.md) — mesures de composition 12 MP
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — architecture hexagonale, crates, FFI, rendu, persistance
 - [`docs/adr/0001-pont-rust-flutter.md`](docs/adr/0001-pont-rust-flutter.md) — décision du pont `flutter_rust_bridge` v2
 - [`docs/FEATURES.md`](docs/FEATURES.md) — inventaire fonctionnel priorisé (matrice de parité)
@@ -52,7 +54,7 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 
 ```
 core/                Workspace Rust (cœur hexagonal)
-  imagin-core/       Domaine pur : document, calques, couleur, historique
+  imagin-core/       Domaine pur : document, calques, tuiles, couleur, composition, historique
   imagin-app/        Cas d'usage + ports (traits)
   imagin-render-cpu/ Adaptateur de rendu de référence (déterministe)
   imagin-render-gpu/ Adaptateur de rendu temps réel (wgpu)

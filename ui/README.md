@@ -2,12 +2,15 @@
 
 Interface de l'application (Android d'abord, macOS ensuite). **M1 : interface complète**,
 alimentée par une session locale (`MockSession`) ; **M2 : pont FFI** vers le cœur Rust
-(`FfiSession`), sans réécriture des écrans. `MockSession` reste le double de test.
+(`FfiSession`), sans réécriture des écrans ; **M3 : canevas alimenté par les frames
+composées par Rust** (`requestViewport` → `CanvasFrame` → `ui.Image`), avec repli
+procédural identique pour le double de test. `MockSession` reste le double de test.
 
 ## État
 
 - Écran Documents : récents, nouveau document, modèles (V2), accès aux préférences.
-- Éditeur : canevas plein cadre zoomable, repères, grille, poignées de transformation,
+- Éditeur : canevas plein cadre zoomable (frames Rust, anti-rebond 90 ms, plafond
+  2 048 px), repères, grille, poignées de transformation,
   en-tête bord à bord (barre d'état + document), panneau flottant unique à droite (outils, calques, réglages…),
   lanceurs de panneaux dans la sidebar d'outils (pas de dock),
   barre d'outils complète (30 outils), barre contextuelle générée par descripteurs.

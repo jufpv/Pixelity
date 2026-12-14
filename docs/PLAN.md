@@ -201,7 +201,7 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 - CI : build Android arm64 + x86_64, tests Rust, `flutter analyze`, tests Flutter.
 - **DoD** : APK debug installable, latence de commande < 16 ms, aucune régression UI.
 
-### M3 — Cœur document et composition (3–4 sem)
+### M3 — Cœur document et composition (3–4 sem) — **livré**
 
 - Modèle de document immuable/COW, arbre de calques, groupes, propriétés.
 - Tuiles 256×256, cache LRU, budget mémoire, dirty-rect.
@@ -363,7 +363,7 @@ en séquence, avec revue aux portes de jalon.
 | Phase 0 — Cadrage | 1,5–2 sem | 2 | ✅ |
 | M1 — Interface complète | 2–3 sem | 5 | ✅ |
 | M2 — Squelette Rust + pont FFI | 2–3 sem | 8 | ✅ |
-| M3 — Document & composition | 3–4 sem | 12 | ⬜ |
+| M3 — Document & composition | 3–4 sem | 12 | ✅ |
 | M4 — Outils de base | 3–4 sem | 16 | ⬜ |
 | M5 — Couleur | 3–4 sem | 20 | ⬜ |
 | M6 — I/O | 2–3 sem | 23 | ⬜ |
