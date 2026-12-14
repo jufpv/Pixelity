@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
@@ -108,6 +110,53 @@ abstract class ImaginSession extends ChangeNotifier {
   /// Sert aux diagnostics et aux libellés d'interface ; aucune logique métier
   /// ne doit en dépendre.
   bool get usesRustCore => false;
+
+  /// Dernière frame composée par le cœur (M3), nulle pour le double local ou
+  /// tant que la première frame n'est pas arrivée.
+  CanvasFrame? get canvasFrame => null;
+
+  /// Demande une frame du canevas au cœur.
+  ///
+  /// Sans effet pour le double local (`MockSession`), qui continue d'afficher
+  /// l'illustration procédurale.
+  Future<void> requestViewport(CanvasViewportRequest request) async {}
+}
+
+/// Frame RGBA8 sRGB non prémultiplié fournie par le cœur.
+class CanvasFrame {
+  const CanvasFrame({
+    required this.width,
+    required this.height,
+    required this.pixels,
+    required this.revision,
+  });
+
+  final int width;
+  final int height;
+  final Uint8List pixels;
+  final int revision;
+
+  /// Vrai si la frame contient des pixels exploitables.
+  bool get isValid => width > 0 && height > 0 && pixels.length == width * height * 4;
+}
+
+/// Fenêtre du document demandée au moteur de rendu.
+class CanvasViewportRequest {
+  const CanvasViewportRequest({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.outWidth,
+    required this.outHeight,
+  });
+
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+  final int outWidth;
+  final int outHeight;
 }
 
 /// Aperçu provisoire : seuls quelques réglages sont traduits en filtre.

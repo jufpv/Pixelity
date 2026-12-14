@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -9,10 +11,10 @@ import 'canvas_zoom.dart';
 
 /// Surface de canevas.
 ///
-/// En M1, le contenu est une illustration procédurale (aucun asset) et les
-/// réglages sont traduits en filtre de couleur pour donner un retour visuel.
-/// En M2, `_ArtworkPainter` est remplacé par les tuiles fournies par
-/// `imagin-render-cpu`/`-gpu`, sans changer cette mise en page.
+/// Le contenu est soit l'illustration procédurale de M1 (double local, tests,
+/// web), soit la dernière frame RGBA composée par le cœur Rust (M3) quand la
+/// session en expose une. Les réglages restent traduits en filtre de couleur
+/// pour l'aperçu ; la grille, les repères et la sélection sont peints au-dessus.
 class CanvasPane extends StatefulWidget {
   const CanvasPane({
     super.key,
@@ -35,8 +37,83 @@ class CanvasPane extends StatefulWidget {
 class _CanvasPaneState extends State<CanvasPane> {
   static const double _ruler = 22;
 
+  /// Anti-rebond des demandes de viewport pendant un pan ou un zoom.
+  static const Duration _viewportDebounce = Duration(milliseconds: 90);
+
+  /// Plus grand côté d'une frame demandée au cœur, en pixels écran.
+  static const int _maxFrameSide = 2048;
+
   Offset _pan = Offset.zero;
   double _lastGestureScale = 1;
+
+  /// Image RGBA décodée de la dernière frame fournie par le cœur (M3).
+  ///
+  /// Nulle tant qu'aucune frame n'est arrivée : l'illustration procédurale
+  /// reste alors affichée (double local, tests, premier rendu).
+  ui.Image? _frameImage;
+
+  /// Révision de la frame affichée ; 0 tant qu'aucune frame n'est appliquée.
+  int _frameRevision = 0;
+
+  /// Dernière frame décodée, pour éviter de redécoder le même objet.
+  CanvasFrame? _displayedFrame;
+
+  /// Numéro du décodage courant : les réponses obsolètes sont ignorées.
+  int _decodeSerial = 0;
+
+  /// Identité du document (nom, taille, graine) et empreinte du contenu.
+  String? _docId;
+  String _contentSignature = '';
+
+  /// Dernière géométrie calculée dans `build`, utilisée par l'écouteur.
+  _ViewportGeometry? _currentGeometry;
+
+  /// Dernière demande réellement envoyée (géométrie + révision connue).
+  _ViewportGeometry? _lastRequestedGeometry;
+  String? _lastRequestedKey;
+
+  /// Demande en attente d'anti-rebond.
+  _ViewportGeometry? _pendingGeometry;
+  String? _pendingKey;
+  Timer? _viewportTimer;
+
+  /// Vrai quand le contenu a changé sans que la géométrie bouge : la prochaine
+  /// demande doit alors partir même si la clé existe déjà.
+  bool _contentChanged = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.addListener(_onSessionChanged);
+    _docId = _docIdOf(widget.session.document);
+    _contentSignature = _contentSignatureOf(widget.session);
+    _consumeFrame();
+  }
+
+  @override
+  void didUpdateWidget(CanvasPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.removeListener(_onSessionChanged);
+      widget.session.addListener(_onSessionChanged);
+      _docId = _docIdOf(widget.session.document);
+      _contentSignature = _contentSignatureOf(widget.session);
+      _discardFrame();
+      _consumeFrame();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.session.removeListener(_onSessionChanged);
+    _viewportTimer?.cancel();
+    _viewportTimer = null;
+    // Invalide les décodages en vol et libère l'image affichée.
+    _decodeSerial++;
+    _frameImage?.dispose();
+    _frameImage = null;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -67,6 +144,26 @@ class _CanvasPaneState extends State<CanvasPane> {
       final origin = Offset(
         (viewport.width - canvasSize.width) / 2 + _pan.dx,
         (viewport.height - canvasSize.height) / 2 + _pan.dy,
+      );
+
+      // M3 : demande au cœur la fenêtre visible, en coordonnées document.
+      final geometry = _geometryFor(
+        doc: doc,
+        origin: origin,
+        display: display,
+        viewport: viewport,
+        devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      );
+      _currentGeometry = geometry;
+      if (geometry != null) _scheduleFrameRequest(geometry);
+
+      // La frame couvre la fenêtre visible, exprimée dans le repère de la
+      // surface (dont l'origine est décalée de `origin`).
+      final frameRect = Rect.fromLTWH(
+        -origin.dx,
+        -origin.dy,
+        viewport.width,
+        viewport.height,
       );
 
       return Stack(
@@ -107,6 +204,8 @@ class _CanvasPaneState extends State<CanvasPane> {
                       child: _CanvasSurface(
                         doc: doc,
                         preview: preview,
+                        image: _frameImage,
+                        frameRect: frameRect,
                         showGrid: session.showGrid,
                         showGuides: session.showGuides,
                         selection: true,
@@ -145,6 +244,289 @@ class _CanvasPaneState extends State<CanvasPane> {
       );
     });
   }
+
+  // --- frames du cœur (M3) -------------------------------------------------
+
+  /// Identité stable du document : un nouveau document invalide la frame.
+  static String? _docIdOf(ImaginDocument? doc) {
+    if (doc == null) return null;
+    return '${doc.name}|${doc.width}x${doc.height}|${doc.seed}';
+  }
+
+  /// Empreinte des données qui modifient le rendu (document, calques,
+  /// historique). Les événements sans effet visuel ne relancent pas de rendu.
+  String _contentSignatureOf(ImaginSession session) {
+    final doc = session.document;
+    if (doc == null) return '';
+    final buffer = StringBuffer('${doc.width}x${doc.height}:${doc.dirty ? 1 : 0}');
+    for (final layer in session.layers) {
+      buffer.write(
+        '|${layer.id}:${layer.visible ? 1 : 0}:'
+        '${layer.opacity.toStringAsFixed(3)}:${layer.blend}',
+      );
+    }
+    buffer.write(':${session.history.length}:${session.historyIndex}');
+    buffer.write(':${session.appliedAdjustments.length}');
+    return buffer.toString();
+  }
+
+  void _onSessionChanged() {
+    final session = widget.session;
+    final docId = _docIdOf(session.document);
+
+    if (docId != _docId) {
+      // Nouveau document : la frame précédente n'a plus de sens.
+      _docId = docId;
+      _contentSignature = _contentSignatureOf(session);
+      _discardFrame();
+      _consumeFrame();
+      if (mounted) setState(() {});
+      return;
+    }
+
+    _consumeFrame();
+
+    final signature = _contentSignatureOf(session);
+    if (signature != _contentSignature) {
+      _contentSignature = signature;
+      // Le contenu a changé : la frame courante ne satisfait plus la vue.
+      _lastRequestedKey = null;
+      _contentChanged = true;
+      final geometry = _currentGeometry;
+      if (geometry != null) _scheduleFrameRequest(geometry);
+    }
+  }
+
+  /// Décode la dernière frame publiée si elle est plus récente que l'affichée.
+  void _consumeFrame() {
+    final frame = widget.session.canvasFrame;
+    if (frame == null || !frame.isValid) return;
+    if (identical(frame, _displayedFrame)) return;
+    // Une révision inférieure est obsolète ; une révision égale peut décrire
+    // un autre viewport (pan/zoom) et doit donc être affichée.
+    if (frame.revision < _frameRevision) return;
+    final docId = _docIdOf(widget.session.document);
+    if (docId == null) return;
+    _decodeFrame(frame, docId, _lastRequestedGeometry);
+  }
+
+  void _decodeFrame(
+    CanvasFrame frame,
+    String docId,
+    _ViewportGeometry? requested,
+  ) {
+    final serial = ++_decodeSerial;
+    ui.decodeImageFromPixels(
+      frame.pixels,
+      frame.width,
+      frame.height,
+      ui.PixelFormat.rgba8888,
+      (image) {
+        // Réponse obsolète (décodage plus récent, document changé, widget
+        // démonté) : on libère l'image sans l'afficher.
+        if (!mounted || serial != _decodeSerial || docId != _docId) {
+          image.dispose();
+          return;
+        }
+        if (frame.revision < _frameRevision) {
+          image.dispose();
+          return;
+        }
+        _applyFrame(image, frame, requested);
+      },
+    );
+  }
+
+  void _applyFrame(
+    ui.Image image,
+    CanvasFrame frame,
+    _ViewportGeometry? requested,
+  ) {
+    final previous = _frameImage;
+    setState(() {
+      _frameImage = image;
+      _frameRevision = frame.revision;
+      _displayedFrame = frame;
+    });
+    // La frame reçue satisfait la dernière demande : même sans changement de
+    // géométrie, la clé de déduplication suit la nouvelle révision. Si une
+    // autre demande a été envoyée entre-temps, elle reste à satisfaire.
+    final docId = _docId;
+    if (requested != null &&
+        identical(requested, _lastRequestedGeometry) &&
+        requested.docId == docId) {
+      _lastRequestedKey = requested.keyWith(frame.revision);
+    }
+    if (previous != null) {
+      // Laisse passer la frame en cours d'affichage avant de libérer l'image.
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    }
+  }
+
+  void _discardFrame() {
+    _viewportTimer?.cancel();
+    _viewportTimer = null;
+    _pendingKey = null;
+    _pendingGeometry = null;
+    _lastRequestedKey = null;
+    _lastRequestedGeometry = null;
+    _currentGeometry = null;
+    _frameRevision = 0;
+    _displayedFrame = null;
+    _contentChanged = false;
+    _decodeSerial++;
+    final image = _frameImage;
+    _frameImage = null;
+    if (image != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => image.dispose());
+    }
+  }
+
+  /// Géométrie de la fenêtre visible, en coordonnées document et en pixels
+  /// écran. Renvoie `null` si le document ou la vue est dégénéré.
+  _ViewportGeometry? _geometryFor({
+    required ImaginDocument doc,
+    required Offset origin,
+    required double display,
+    required Size viewport,
+    required double devicePixelRatio,
+  }) {
+    final docId = _docIdOf(doc);
+    if (docId == null || doc.width <= 0 || doc.height <= 0) return null;
+    if (!display.isFinite || display <= 0) return null;
+    if (!viewport.width.isFinite || viewport.width <= 0) return null;
+    if (!viewport.height.isFinite || viewport.height <= 0) return null;
+
+    final x = -origin.dx / display;
+    final y = -origin.dy / display;
+    final width = viewport.width / display;
+    final height = viewport.height / display;
+    if (!x.isFinite || !y.isFinite || !width.isFinite || !height.isFinite) {
+      return null;
+    }
+    if (width <= 0 || height <= 0) return null;
+
+    // Taille de sortie : taille logique × densité, bornée à [_maxFrameSide].
+    final ratio = devicePixelRatio.isFinite && devicePixelRatio > 0
+        ? devicePixelRatio
+        : 1.0;
+    var outWidth = viewport.width * ratio;
+    var outHeight = viewport.height * ratio;
+    final largest = math.max(outWidth, outHeight);
+    if (largest > _maxFrameSide) {
+      final scale = _maxFrameSide / largest;
+      outWidth *= scale;
+      outHeight *= scale;
+    }
+    final outPixelsW = math.max(1, math.min(_maxFrameSide, outWidth.round()));
+    final outPixelsH = math.max(1, math.min(_maxFrameSide, outHeight.round()));
+
+    return _ViewportGeometry(
+      docId: docId,
+      x: x,
+      y: y,
+      width: width,
+      height: height,
+      outWidth: outPixelsW,
+      outHeight: outPixelsH,
+    );
+  }
+
+  /// Demande une frame si la géométrie (ou la révision) a changé.
+  ///
+  /// La première demande part après la frame courante ; les suivantes sont
+  /// regroupées par anti-rebond pour ne pas saturer le pont FFI.
+  void _scheduleFrameRequest(_ViewportGeometry geometry) {
+    final key = geometry.keyWith(_frameRevision);
+    // Même demande déjà programmée : on la garde (l'indicateur de contenu
+    // décidera de l'envoyer), sans repousser l'anti-rebond.
+    if (key == _pendingKey) {
+      _pendingGeometry = geometry;
+      return;
+    }
+    if (!_contentChanged && key == _lastRequestedKey) return;
+
+    _pendingGeometry = geometry;
+    _pendingKey = key;
+    _viewportTimer?.cancel();
+    _viewportTimer = null;
+
+    if (_lastRequestedGeometry == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _pendingKey != key) return;
+        _dispatchFrameRequest();
+      });
+    } else {
+      _viewportTimer = Timer(_viewportDebounce, () {
+        if (!mounted) return;
+        _dispatchFrameRequest();
+      });
+    }
+  }
+
+  void _dispatchFrameRequest() {
+    _viewportTimer?.cancel();
+    _viewportTimer = null;
+    final geometry = _pendingGeometry;
+    final key = _pendingKey;
+    if (!mounted || geometry == null) return;
+    _pendingGeometry = null;
+    _pendingKey = null;
+    // Une frame reçue entre-temps a déjà satisfait cette géométrie.
+    if (!_contentChanged && key != null && key == _lastRequestedKey) return;
+    _contentChanged = false;
+    _lastRequestedGeometry = geometry;
+    _lastRequestedKey = geometry.keyWith(_frameRevision);
+    unawaited(_requestFrame(geometry));
+  }
+
+  Future<void> _requestFrame(_ViewportGeometry geometry) async {
+    try {
+      await widget.session.requestViewport(geometry.toRequest());
+    } catch (error) {
+      debugPrint('Demande de viewport ignorée : $error');
+    }
+    // Certaines sessions publient la frame sans notifier : relis l'état.
+    if (mounted) _consumeFrame();
+  }
+}
+
+/// Fenêtre visible du document demandée au cœur (M3).
+///
+/// La clé de déduplication inclut la révision : une frame reçue ne relance pas
+/// de demande tant que la géométrie n'a pas changé.
+class _ViewportGeometry {
+  const _ViewportGeometry({
+    required this.docId,
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.outWidth,
+    required this.outHeight,
+  });
+
+  final String docId;
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+  final int outWidth;
+  final int outHeight;
+
+  String keyWith(int revision) =>
+      '$docId|${x.toStringAsFixed(3)}|${y.toStringAsFixed(3)}|'
+      '${width.toStringAsFixed(3)}|${height.toStringAsFixed(3)}|'
+      '${outWidth}x$outHeight@$revision';
+
+  CanvasViewportRequest toRequest() => CanvasViewportRequest(
+    x: x,
+    y: y,
+    width: width,
+    height: height,
+    outWidth: outWidth,
+    outHeight: outHeight,
+  );
 }
 
 class _CanvasBackdrop extends StatelessWidget {
@@ -172,6 +554,8 @@ class _CanvasSurface extends StatelessWidget {
     required this.showGuides,
     required this.selection,
     required this.handles,
+    this.image,
+    this.frameRect,
   });
 
   final ImaginDocument doc;
@@ -181,13 +565,26 @@ class _CanvasSurface extends StatelessWidget {
   final bool selection;
   final bool handles;
 
+  /// Frame composée par le cœur ; `null` → illustration procédurale.
+  final ui.Image? image;
+
+  /// Rectangle de destination de la frame, dans le repère de la surface.
+  final Rect? frameRect;
+
   @override
   Widget build(BuildContext context) {
-    final art = CustomPaint(
-      painter: _ArtworkPainter(doc.seed),
-      isComplex: true,
-      willChange: false,
-    );
+    final art = image != null
+        ? CustomPaint(
+            key: const ValueKey('canvas-frame-image'),
+            painter: _FramePainter(image!, frameRect),
+            isComplex: true,
+            willChange: false,
+          )
+        : CustomPaint(
+            painter: _ArtworkPainter(doc.seed),
+            isComplex: true,
+            willChange: false,
+          );
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -235,6 +632,35 @@ class _CanvasSurface extends StatelessWidget {
       0, 0, 0, 1, 0,
     ]);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Frame du cœur (M3)
+// ---------------------------------------------------------------------------
+
+/// Peint une frame RGBA composée par le cœur (coordonnées écran).
+class _FramePainter extends CustomPainter {
+  _FramePainter(this.image, this.destination);
+
+  final ui.Image image;
+
+  /// Rectangle occupé par la fenêtre demandée dans le repère de la surface.
+  final Rect? destination;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    canvas.drawImageRect(
+      image,
+      Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
+      destination ?? (Offset.zero & size),
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FramePainter old) =>
+      old.image != image || old.destination != destination;
 }
 
 // ---------------------------------------------------------------------------

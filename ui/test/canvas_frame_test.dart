@@ -1,0 +1,109 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/data/mock_session.dart';
+import 'package:imagin/domain/session.dart';
+import 'package:imagin/features/editor/canvas_view.dart';
+import 'package:imagin/features/editor/canvas_zoom.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Session factice adossée au cœur : expose une frame fixe et enregistre les
+/// demandes de viewport.
+class _FrameSession extends MockSession {
+  _FrameSession(this._frame);
+
+  final CanvasFrame? _frame;
+  final List<CanvasViewportRequest> requests = [];
+
+  @override
+  CanvasFrame? get canvasFrame => _frame;
+
+  @override
+  Future<void> requestViewport(CanvasViewportRequest request) async {
+    requests.add(request);
+  }
+}
+
+CanvasFrame _solidFrame(int r, int g, int b, {int revision = 1}) {
+  final pixels = Uint8List(2 * 2 * 4);
+  for (var i = 0; i < 4; i++) {
+    pixels[i * 4] = r;
+    pixels[i * 4 + 1] = g;
+    pixels[i * 4 + 2] = b;
+    pixels[i * 4 + 3] = 255;
+  }
+  return CanvasFrame(width: 2, height: 2, pixels: pixels, revision: revision);
+}
+
+Future<void> _pumpCanvas(WidgetTester tester, ImaginSession session) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: CanvasPane(session: session, zoom: CanvasZoom()),
+      ),
+    ),
+  );
+}
+
+void main() {
+  testWidgets('décode et affiche la frame RGBA du cœur', (tester) async {
+    final session = _FrameSession(_solidFrame(0x33, 0x99, 0xE6));
+    addTearDown(session.dispose);
+
+    await _pumpCanvas(tester, session);
+
+    // Le décodage d'image est asynchrone côté moteur : laisse-le aboutir hors
+    // du temps simulé, puis reconstruit le canevas.
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('canvas-frame-image')), findsOneWidget);
+  });
+
+  testWidgets('demande une frame bornée à 2048 px sur le plus grand côté', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(4000, 3000);
+    addTearDown(tester.view.reset);
+
+    final session = _FrameSession(null);
+    addTearDown(session.dispose);
+
+    await _pumpCanvas(tester, session);
+    await tester.pump();
+
+    expect(session.requests, isNotEmpty);
+    final request = session.requests.last;
+    expect(math.max(request.outWidth, request.outHeight), 2048);
+    expect(request.outWidth, lessThanOrEqualTo(2048));
+    expect(request.outHeight, lessThanOrEqualTo(2048));
+    expect(request.width, greaterThan(0));
+    expect(request.height, greaterThan(0));
+  });
+
+  testWidgets('regroupe les demandes après un pan (anti-rebond)', (
+    tester,
+  ) async {
+    final session = _FrameSession(null);
+    addTearDown(session.dispose);
+
+    await _pumpCanvas(tester, session);
+    await tester.pump();
+    expect(session.requests, hasLength(1));
+
+    await tester.drag(find.byType(CanvasPane), const Offset(80, 0));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(session.requests, hasLength(1), reason: 'anti-rebond en cours');
+
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(session.requests, hasLength(2));
+
+    // La frame reçue ne relance pas de demande si la géométrie n'a pas changé.
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(session.requests, hasLength(2));
+  });
+}
