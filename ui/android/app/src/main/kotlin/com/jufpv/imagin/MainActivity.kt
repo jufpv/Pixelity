@@ -1,5 +1,245 @@
 package com.jufpv.imagin
 
+import android.app.Activity
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.concurrent.Executors
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+
+    private companion object {
+        const val CHANNEL = "com.jufpv.imagin/io"
+        const val REQUEST_PICK = 4101
+        const val REQUEST_SAVE = 4102
+    }
+
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    private data class PendingPick(val result: MethodChannel.Result)
+    private data class PendingSave(
+        val result: MethodChannel.Result,
+        val name: String,
+        val bytes: ByteArray,
+        val mimeType: String,
+    )
+
+    private var pendingPick: PendingPick? = null
+    private var pendingSave: PendingSave? = null
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            REQUEST_PICK -> handlePickResult(resultCode, data)
+            REQUEST_SAVE -> handleSaveResult(resultCode, data)
+        }
+    }
+
+    private fun handlePickResult(resultCode: Int, data: Intent?) {
+        val pending = pendingPick ?: return
+        pendingPick = null
+        if (resultCode != Activity.RESULT_OK) {
+            pending.result.success(null)
+            return
+        }
+        val uri = data?.data
+        if (uri == null) {
+            pending.result.success(null)
+            return
+        }
+        ioExecutor.execute {
+            try {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Impossible d'ouvrir le fichier sélectionné")
+                val name = queryDisplayName(uri) ?: uri.lastPathSegment ?: "document"
+                runOnUiThread {
+                    pending.result.success(mapOf("name" to name, "bytes" to bytes))
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    pending.result.error("io_error", e.message ?: "Erreur de lecture", null)
+                }
+            }
+        }
+    }
+
+    private fun handleSaveResult(resultCode: Int, data: Intent?) {
+        val pending = pendingSave ?: return
+        pendingSave = null
+        if (resultCode != Activity.RESULT_OK) {
+            pending.result.success(null)
+            return
+        }
+        val uri = data?.data
+        if (uri == null) {
+            pending.result.success(null)
+            return
+        }
+        ioExecutor.execute {
+            try {
+                contentResolver.openOutputStream(uri, "w")?.use { it.write(pending.bytes) }
+                    ?: throw IllegalStateException("Impossible d'écrire le fichier cible")
+                runOnUiThread {
+                    pending.result.success(pending.name)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    pending.result.error("io_error", e.message ?: "Erreur d'écriture", null)
+                }
+            }
+        }
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getStorageDir" -> {
+                        try {
+                            val dir = File(filesDir, "autosave").apply { mkdirs() }
+                            result.success(dir.absolutePath)
+                        } catch (e: Exception) {
+                            result.error("io_error", e.message ?: "Erreur de stockage", null)
+                        }
+                    }
+
+                    "pickDocument" -> {
+                        if (pendingPick != null) {
+                            result.error("busy", "Un sélecteur de fichier est déjà ouvert", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                setType("*/*")
+                                putExtra(
+                                    Intent.EXTRA_MIME_TYPES,
+                                    arrayOf(
+                                        "image/*",
+                                        "application/octet-stream",
+                                        "application/zip",
+                                        "application/x-imgn",
+                                        "application/imgn",
+                                    ),
+                                )
+                            }
+                            pendingPick = PendingPick(result)
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, REQUEST_PICK)
+                        } catch (e: Exception) {
+                            pendingPick = null
+                            result.error("io_error", e.message ?: "Erreur d'ouverture du sélecteur", null)
+                        }
+                    }
+
+                    "saveDocument" -> {
+                        if (pendingSave != null) {
+                            result.error("busy", "Une sauvegarde est déjà en cours", null)
+                            return@setMethodCallHandler
+                        }
+                        val name = call.argument<String>("name") ?: "document"
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                        if (bytes == null) {
+                            result.error("io_error", "Champ 'bytes' manquant", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                setType(mimeType)
+                                putExtra(Intent.EXTRA_TITLE, name)
+                            }
+                            pendingSave = PendingSave(result, name, bytes, mimeType)
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, REQUEST_SAVE)
+                        } catch (e: Exception) {
+                            pendingSave = null
+                            result.error("io_error", e.message ?: "Erreur d'ouverture du sélecteur", null)
+                        }
+                    }
+
+                    "shareDocument" -> {
+                        val name = call.argument<String>("name") ?: "document"
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                        if (bytes == null) {
+                            result.error("io_error", "Champ 'bytes' manquant", null)
+                            return@setMethodCallHandler
+                        }
+                        val safeName = sanitizeName(name)
+                        ioExecutor.execute {
+                            try {
+                                val sharedDir = File(cacheDir, "shared").apply { mkdirs() }
+                                val file = File(sharedDir, safeName)
+                                file.writeBytes(bytes)
+                                val uri = FileProvider.getUriForFile(
+                                    this,
+                                    "${packageName}.fileprovider",
+                                    file,
+                                )
+                                runOnUiThread {
+                                    try {
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = mimeType
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            clipData = ClipData.newRawUri(name, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        startActivity(Intent.createChooser(sendIntent, "Partager"))
+                                        result.success(true)
+                                    } catch (e: Exception) {
+                                        result.error("io_error", e.message ?: "Erreur de partage", null)
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("io_error", e.message ?: "Erreur de partage", null)
+                                }
+                            }
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (index >= 0) cursor.getString(index) else null
+                    } else {
+                        null
+                    }
+                }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun sanitizeName(raw: String): String {
+        val base = raw.substringAfterLast('/').substringAfterLast('\\')
+        val cleaned = base
+            .replace("..", "")
+            .replace(Regex("[\\x00-\\x1f]"), "")
+            .trim()
+        return if (cleaned.isEmpty() || cleaned == ".") "document" else cleaned
+    }
+
+    override fun onDestroy() {
+        ioExecutor.shutdown()
+        super.onDestroy()
+    }
+}
