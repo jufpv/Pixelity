@@ -193,7 +193,7 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 - **DoD** : `flutter analyze` sans avertissement, tests verts, toutes les fonctions de `FEATURES.md`
   ont un point d'entrée UI atteignable, captures générées dans `docs/screenshots/`.
 
-### M2 — Squelette Rust et pont FFI (2–3 sem)
+### M2 — Squelette Rust et pont FFI (2–3 sem) — **livré**
 
 - Workspace Cargo, crates vides mais compilantes, `cargo deny`, `clippy -D warnings`, `rustfmt`.
 - Pont `flutter_rust_bridge` v2 : commande, flux d'événements, erreurs typées.
@@ -362,7 +362,7 @@ en séquence, avec revue aux portes de jalon.
 |---|---|---|---|
 | Phase 0 — Cadrage | 1,5–2 sem | 2 | ✅ |
 | M1 — Interface complète | 2–3 sem | 5 | ✅ |
-| M2 — Squelette Rust + pont FFI | 2–3 sem | 8 | ⬜ |
+| M2 — Squelette Rust + pont FFI | 2–3 sem | 8 | ✅ |
 | M3 — Document & composition | 3–4 sem | 12 | ⬜ |
 | M4 — Outils de base | 3–4 sem | 16 | ⬜ |
 | M5 — Couleur | 3–4 sem | 20 | ⬜ |

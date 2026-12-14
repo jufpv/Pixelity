@@ -134,4 +134,74 @@ mod tests {
         assert_eq!(result.width, 1);
         assert_eq!(result.height, 1);
     }
+
+    #[test]
+    fn resume_arrondit_la_qualite() {
+        let settings = ExportSettings {
+            quality: 0.905,
+            ..ExportSettings::default()
+        };
+        assert_eq!(
+            settings.summary(),
+            "PNG · qualité 91 % · taille d'origine · sRGB"
+        );
+
+        let settings = ExportSettings {
+            quality: 0.0,
+            ..ExportSettings::default()
+        };
+        assert_eq!(
+            settings.summary(),
+            "PNG · qualité 0 % · taille d'origine · sRGB"
+        );
+    }
+
+    #[test]
+    fn resume_majuscule_le_format_et_gere_l_echelle() {
+        let settings = ExportSettings {
+            format: "webp".to_string(),
+            scale: 2.0,
+            profile: "Display P3".to_string(),
+            ..ExportSettings::default()
+        };
+        assert_eq!(
+            settings.summary(),
+            "WEBP · qualité 90 % · 200 % · Display P3"
+        );
+
+        let settings = ExportSettings {
+            scale: 0.333,
+            ..ExportSettings::default()
+        };
+        assert_eq!(settings.summary(), "PNG · qualité 90 % · 33 % · sRGB");
+    }
+
+    #[test]
+    fn simulation_agrandit_les_deux_dimensions() {
+        let doc = Document::new("Grand", 1920, 1080);
+        let settings = ExportSettings {
+            scale: 2.0,
+            ..ExportSettings::default()
+        };
+        let result = ExportResult::simulate(&doc, &settings);
+        assert_eq!((result.width, result.height), (3840, 2160));
+        assert_eq!(
+            result.message,
+            "Export simulé — Grand.png (3840 px de large, PNG · qualité 90 % · 200 % · sRGB)"
+        );
+    }
+
+    #[test]
+    fn simulation_d_arrondi_la_largeur() {
+        let doc = Document::new("Banc", 1001, 3);
+        let settings = ExportSettings {
+            format: "tiff".to_string(),
+            scale: 0.5,
+            ..ExportSettings::default()
+        };
+        let result = ExportResult::simulate(&doc, &settings);
+        // 500,5 arrondit à 501 (au plus loin de zéro), 1,5 à 2.
+        assert_eq!((result.width, result.height), (501, 2));
+        assert!(result.message.contains(".tiff (501 px de large"));
+    }
 }

@@ -151,4 +151,41 @@ mod tests {
         let broken = RecentDocument::new("B", "illisible", "hier", 7);
         assert_eq!(broken.dimensions(), (3000, 2000));
     }
+
+    #[test]
+    fn valeurs_par_defaut() {
+        let doc = Document::new("Sans nom", 800, 600);
+        assert_eq!(doc.resolution, 72.0);
+        assert_eq!(doc.color_space, "sRGB");
+        assert_eq!(doc.bit_depth, 8);
+        assert!(!doc.dirty);
+        assert_eq!(doc.seed, 1);
+    }
+
+    #[test]
+    fn spec_carree_transparente() {
+        let spec = NewDocumentSpec::square("Carre", 512);
+        assert_eq!(spec.name, "Carre");
+        assert_eq!((spec.width, spec.height), (512, 512));
+        assert_eq!(spec.resolution, 72.0);
+        assert_eq!(spec.color_space, "sRGB");
+        assert_eq!(spec.bit_depth, 8);
+        assert_eq!(spec.background, "Transparent");
+    }
+
+    #[test]
+    fn dimensions_sans_suffixe_px() {
+        let recent = RecentDocument::new("A", "1920×1080", "hier", 1);
+        assert_eq!(recent.dimensions(), (1920, 1080));
+    }
+
+    #[test]
+    fn dimensions_partiellement_illisibles() {
+        let hauteur_seule = RecentDocument::new("A", "× 480 px", "hier", 1);
+        assert_eq!(hauteur_seule.dimensions(), (3000, 480));
+        let largeur_seule = RecentDocument::new("B", "640", "hier", 1);
+        assert_eq!(largeur_seule.dimensions(), (640, 2000));
+        let negatif = RecentDocument::new("C", "-20 × 40 px", "hier", 1);
+        assert_eq!(negatif.dimensions(), (3000, 40));
+    }
 }

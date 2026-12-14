@@ -1,0 +1,11 @@
+# Colle nécessaire pour compiler le cœur Rust avec Flutter (cargokit).
+# Ne pas modifier à la main : voir `flutter_rust_bridge.yaml` à la racine de `ui`.
+
+# Artefacts de build locaux
+/build/
+.dart_tool/
+/pubspec.lock
+
+# Build tool vendorisé
+cargokit/build_tool/.dart_tool/
+cargokit/build_tool/build/

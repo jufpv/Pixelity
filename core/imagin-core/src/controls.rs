@@ -132,4 +132,59 @@ mod tests {
         let keys: Vec<_> = store.entries().map(|(key, _)| key).collect();
         assert_eq!(keys, ["a/x", "b/x"]);
     }
+
+    #[test]
+    fn ecrasement_des_valeurs() {
+        let mut store = ControlStore::new();
+        store.set_number("adj:a", "exposure", 1.0);
+        store.set_number("adj:a", "exposure", -0.5);
+        assert_eq!(store.number("adj:a", "exposure"), Some(-0.5));
+        store.set_choice("tool:b", "mode", "Normal");
+        store.set_choice("tool:b", "mode", "Produit");
+        assert_eq!(store.choice("tool:b", "mode"), Some("Produit"));
+        assert_eq!(store.len(), 2);
+    }
+
+    #[test]
+    fn compte_et_vidage() {
+        let mut store = ControlStore::new();
+        assert!(store.is_empty());
+        assert_eq!(store.len(), 0);
+        store.set_number("a", "x", 1.0);
+        store.set_choice("a", "y", "z");
+        assert_eq!(store.len(), 2);
+        assert!(!store.is_empty());
+        store.clear();
+        assert!(store.is_empty());
+        assert_eq!(store.number("a", "x"), None);
+    }
+
+    #[test]
+    fn entrees_exposent_cles_et_valeurs() {
+        let mut store = ControlStore::new();
+        store.set_number("adj:b", "exposure", 0.4);
+        store.set_choice("adj:a", "range", "Ombres");
+        let entries: Vec<_> = store.entries().collect();
+        assert_eq!(entries[0].0, "adj:a/range");
+        assert_eq!(entries[0].1, &ControlValue::Choice("Ombres".to_string()));
+        assert_eq!(entries[1].0, "adj:b/exposure");
+        assert_eq!(entries[1].1, &ControlValue::Number(0.4));
+    }
+
+    #[test]
+    fn reset_proprietaire_inconnu_sans_effet() {
+        let mut store = ControlStore::new();
+        store.set_number("adj:a", "exposure", 1.0);
+        store.reset_owner("adj:absent");
+        assert_eq!(store.len(), 1);
+        assert_eq!(store.number("adj:a", "exposure"), Some(1.0));
+    }
+
+    #[test]
+    fn choix_vide_reste_une_valeur() {
+        // M1 renvoie la chaîne vide dès qu'elle existe, sans retomber sur le défaut.
+        let mut store = ControlStore::new();
+        store.set_choice("tool", "mode", "");
+        assert_eq!(store.choice("tool", "mode"), Some(""));
+    }
 }

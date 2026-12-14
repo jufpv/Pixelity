@@ -2,7 +2,7 @@
 
 | Numéro | Titre | Statut | Jalon |
 |---|---|---|---|
-| 0001 | Pont Rust ↔ Flutter : `flutter_rust_bridge` v2 | proposé | M0 |
+| 0001 | Pont Rust ↔ Flutter : `flutter_rust_bridge` v2 | accepté | M2 |
 | 0002 | Stratégie de rendu : CPU déterministe + GPU viewport | proposé | M0 |
 | 0003 | Modèle couleur : linéaire f32 prémultiplié, ICC `lcms2` | proposé | M0 |
 | 0004 | Format natif `.imgn` : conteneur ZIP versionné | proposé | M0 |
@@ -17,6 +17,7 @@
 | 0013 | Réglages d'outil en colonne verticale, badge document supprimé | accepté | M1 |
 | 0014 | Panneau flottant unique à droite (calques inclus) | accepté | M1 |
 | 0015 | Zoom dynamique dans l'en-tête, pastille du canevas supprimée | accepté | M1 |
+| 0016 | Acteur de session : propriétaire unique, canal FIFO, instantanés coalescés | accepté | M2 |
 
 Cycle de vie : `proposé` → `accepté` → (`remplacé par NNNN` | `déprécié`).
 Un ADR accepté n'est jamais réécrit : une nouvelle décision crée un nouvel ADR.

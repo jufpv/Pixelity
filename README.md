@@ -13,7 +13,7 @@ Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**.
 |---|---|
 | Phase 0 — Cadrage, protocole clean-room, référentiel | ✅ |
 | M1 — Interface complète (Flutter, session locale) | ✅ |
-| M2 — Squelette Rust + pont FFI | ⬜ |
+| M2 — Squelette Rust + pont FFI | ✅ |
 | M3 — Domaine document, tuiles, composition, undo | ⬜ |
 | M4 — Outils de base (sélection, pinceau, recadrage) | ⬜ |
 | M5 — Couleur et réglages | ⬜ |
@@ -40,7 +40,9 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 ## Documents
 
 - [`docs/PLAN.md`](docs/PLAN.md) — plan directeur : phases, jalons, budget de performance, risques
+- [`docs/M2.md`](docs/M2.md) — rapport du jalon M2 : squelette Rust, pont FFI, acteur, vérifications
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — architecture hexagonale, crates, FFI, rendu, persistance
+- [`docs/adr/0001-pont-rust-flutter.md`](docs/adr/0001-pont-rust-flutter.md) — décision du pont `flutter_rust_bridge` v2
 - [`docs/FEATURES.md`](docs/FEATURES.md) — inventaire fonctionnel priorisé (matrice de parité)
 - [`docs/clean-room/PROTOCOL.md`](docs/clean-room/PROTOCOL.md) — règles clean-room et journal de preuves
 - [`docs/reference/CAPTURE.md`](docs/reference/CAPTURE.md) — collecte et exploitation des captures de référence
@@ -57,9 +59,12 @@ core/                Workspace Rust (cœur hexagonal)
   imagin-io/         Décodage/encodage, formats
   imagin-color/      Gestion couleur (ICC)
   imagin-ffi/        Pont Flutter (flutter_rust_bridge)
+  imagin-bench/      Mesures de latence (criterion en M3+)
   tests/golden/      Corpus et images attendues
 ui/                  Application Flutter (Android d'abord)
   lib/               core · features · ui
+  lib/src/rust/      Bindings Dart générés par flutter_rust_bridge
+  rust_builder/      Intégration Gradle (cargokit) de la crate FFI
   android/           Projet Android (NDK)
 docs/                Plan, architecture, spécifications, ADR
 reference/           Captures et matériel de référence — gitignored

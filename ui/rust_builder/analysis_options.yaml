@@ -1,0 +1,7 @@
+# Le build tool cargokit est vendorisé et possède ses propres dépendances ;
+# il n'est pas analysé avec l'application.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - cargokit/**

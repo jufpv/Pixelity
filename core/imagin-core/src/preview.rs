@@ -104,4 +104,53 @@ mod tests {
         let preview = Preview::derive(&[adjustment("a")], &controls);
         assert!((preview.temperature + 1.0).abs() < 1e-9);
     }
+
+    #[test]
+    fn cumule_contraste_et_saturation() {
+        let mut controls = ControlStore::new();
+        controls.set_number("adj:a", "contrast", 0.2);
+        controls.set_number("adj:a", "saturation", -0.1);
+        controls.set_number("adj:b", "contrast", 0.15);
+        controls.set_number("adj:b", "saturation", 0.4);
+        let preview = Preview::derive(&[adjustment("a"), adjustment("b")], &controls);
+        assert!((preview.contrast - 0.35).abs() < 1e-9);
+        assert!((preview.saturation - 0.3).abs() < 1e-9);
+        assert!((preview.exposure).abs() < 1e-9);
+    }
+
+    #[test]
+    fn temperature_nulle_ou_negative_ignoree() {
+        let mut controls = ControlStore::new();
+        controls.set_number("adj:a", "temperature", 0.0);
+        controls.set_number("adj:b", "temperature", -500.0);
+        let preview = Preview::derive(&[adjustment("a"), adjustment("b")], &controls);
+        assert!(preview.temperature.abs() < 1e-9);
+    }
+
+    #[test]
+    fn temperature_cumulee_puis_bornee() {
+        let mut controls = ControlStore::new();
+        controls.set_number("adj:a", "temperature", 20000.0);
+        controls.set_number("adj:b", "temperature", 12000.0);
+        let preview = Preview::derive(&[adjustment("a"), adjustment("b")], &controls);
+        assert!((preview.temperature - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn reglage_actif_sans_derogation_reste_neutre() {
+        // Les contrôles absents valent zéro : les défauts neutres de M1.
+        let preview = Preview::derive(&[adjustment("a")], &ControlStore::new());
+        assert!(preview.is_neutral());
+    }
+
+    #[test]
+    fn un_seul_reglage_desactive_parmi_deux() {
+        let mut controls = ControlStore::new();
+        controls.set_number("adj:a", "exposure", 1.0);
+        controls.set_number("adj:b", "exposure", 2.0);
+        let mut disabled = adjustment("a");
+        disabled.enabled = false;
+        let preview = Preview::derive(&[disabled, adjustment("b")], &controls);
+        assert!((preview.exposure - 2.0).abs() < 1e-9);
+    }
 }

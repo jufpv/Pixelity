@@ -1,0 +1,45 @@
+import 'package:material_ui/material_ui.dart';
+
+/// Correspondance stable entre les noms d'icônes du cœur Rust et les
+/// `IconData` de Flutter.
+///
+/// Le cœur ne connaît que des noms (`folder_open`, `crop`…) ; ce module est le
+/// seul endroit où ils sont résolus. Le repli est `Icons.circle` / `circle`.
+const Map<String, IconData> _iconsByName = {
+  'folder_open': Icons.folder_open,
+  'crop': Icons.crop,
+  'thermostat': Icons.thermostat,
+  'gradient': Icons.gradient,
+  'brush': Icons.brush,
+  'visibility': Icons.visibility,
+  'layers_outlined': Icons.layers_outlined,
+  'edit_outlined': Icons.edit_outlined,
+  'add': Icons.add,
+  'copy': Icons.copy,
+  'delete_outline': Icons.delete_outline,
+  'create_new_folder_outlined': Icons.create_new_folder_outlined,
+  'masks_outlined': Icons.masks_outlined,
+  'swap_vert': Icons.swap_vert,
+  'tune': Icons.tune,
+  'add_box_outlined': Icons.add_box_outlined,
+  'circle': Icons.circle,
+  'file_download_outlined': Icons.file_download_outlined,
+  'category_outlined': Icons.category_outlined,
+  'auto_awesome': Icons.auto_awesome,
+};
+
+final Map<IconData, String> _namesByIcon = {
+  for (final entry in _iconsByName.entries) entry.value: entry.key,
+};
+
+/// Icône stable utilisée quand un nom est inconnu.
+const IconData fallbackIcon = Icons.circle;
+
+/// Nom stable utilisé quand une icône est inconnue.
+const String fallbackIconName = 'circle';
+
+/// Résout un nom stable du cœur en icône Flutter.
+IconData iconFromName(String name) => _iconsByName[name] ?? fallbackIcon;
+
+/// Convertit une icône Flutter en nom stable pour le cœur.
+String iconName(IconData icon) => _namesByIcon[icon] ?? fallbackIconName;

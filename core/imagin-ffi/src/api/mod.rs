@@ -1,5 +1,12 @@
 //! Surface Dart du pont (générée par `flutter_rust_bridge_codegen`).
 
+pub mod dto;
+pub mod engine;
+pub mod mapping;
+
+pub use dto::*;
+pub use engine::{create_session, SessionHandle};
+
 /// Version du contrat d'API exposé à Dart.
 pub const API_VERSION: &str = "0.2.0";
 

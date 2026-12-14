@@ -7,8 +7,11 @@ import '../domain/controls.dart';
 import '../domain/models.dart';
 import '../domain/session.dart';
 
-/// Implémentation locale de la session : l'interface complète fonctionne sans
-/// cœur Rust. Remplacée en M2 par le pont FFI, à contrat identique.
+/// Implémentation locale de la session, conservée comme double de test.
+///
+/// La production utilise `FfiSession` (cœur Rust). `MockSession` reste la
+/// référence de parité pour les tests d'interface et les captures, sans dépendre
+/// de la bibliothèque native.
 class MockSession extends ImaginSession {
   MockSession() {
     _seedDocument();

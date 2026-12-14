@@ -2,9 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
-import 'data/mock_session.dart';
+import 'data/bootstrap.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Bord à bord : le canevas passe sous la barre d'état et la barre de
@@ -21,5 +21,6 @@ void main() {
     ),
   );
 
-  runApp(ImaginApp(session: MockSession()));
+  final session = await createAppSession();
+  runApp(ImaginApp(session: session));
 }

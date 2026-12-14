@@ -195,4 +195,90 @@ mod tests {
         assert_eq!(history.entries().len(), 1);
         assert_eq!(history.entries()[0].label, "B");
     }
+
+    #[test]
+    fn profondeur_reduite_sans_troncature() {
+        // M1 ne tronque pas l'existant quand la préférence change…
+        let mut history = History::new(10);
+        for label in ["A", "B", "C", "D"] {
+            history.push(entry(label));
+        }
+        history.set_depth(2);
+        assert_eq!(history.depth(), 2);
+        assert_eq!(history.entries().len(), 4);
+        assert_eq!(history.index(), 3);
+
+        // … mais la commande suivante applique la nouvelle borne.
+        history.push(entry("E"));
+        let labels: Vec<_> = history.entries().iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(labels, ["D", "E"]);
+        assert_eq!(history.index(), 1);
+    }
+
+    #[test]
+    fn profondeur_jamais_nulle() {
+        let mut history = History::new(5);
+        history.set_depth(0);
+        assert_eq!(history.depth(), 1);
+    }
+
+    #[test]
+    fn saut_desactive_l_annulation_au_debut() {
+        let mut history = History::new(10);
+        history.push(entry("A"));
+        history.push(entry("B"));
+        history.push(entry("C"));
+        assert!(history.jump(0).is_ok());
+        assert!(!history.can_undo());
+        assert!(history.can_redo());
+        assert!(!history.undo());
+        assert_eq!(history.index(), 0);
+        assert!(history.redo());
+        assert_eq!(history.index(), 1);
+    }
+
+    #[test]
+    fn saut_hors_bornes_negatif() {
+        let mut history = History::new(10);
+        history.push(entry("A"));
+        assert_eq!(history.jump(-1), Err(CoreError::InvalidHistoryIndex(-1)));
+        assert_eq!(history.jump(1), Err(CoreError::InvalidHistoryIndex(1)));
+        assert_eq!(history.index(), 0);
+    }
+
+    #[test]
+    fn effacement_puis_reutilisation() {
+        let mut history = History::new(10);
+        history.push(entry("A"));
+        history.push(entry("B"));
+        history.clear();
+        assert!(history.entries().is_empty());
+        assert_eq!(history.index(), -1);
+        assert!(!history.can_undo());
+        assert!(!history.can_redo());
+        history.push(entry("C"));
+        assert_eq!(history.index(), 0);
+        assert_eq!(history.entries()[0].label, "C");
+    }
+
+    #[test]
+    fn retablissement_impossible_au_dernier_etat() {
+        let mut history = History::new(10);
+        history.push(entry("A"));
+        history.push(entry("B"));
+        assert!(!history.redo());
+        assert_eq!(history.index(), 1);
+    }
+
+    #[test]
+    fn profondeur_un_jamais_annulable() {
+        let mut history = History::new(1);
+        for label in ["A", "B", "C"] {
+            history.push(entry(label));
+        }
+        assert_eq!(history.entries().len(), 1);
+        assert_eq!(history.index(), 0);
+        assert!(!history.can_undo());
+        assert!(!history.can_redo());
+    }
 }

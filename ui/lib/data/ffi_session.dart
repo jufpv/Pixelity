@@ -1,0 +1,545 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../domain/catalog.dart' as catalog;
+import '../domain/controls.dart';
+import '../domain/models.dart';
+import '../domain/session.dart';
+import '../src/rust/api/dto.dart' as ffi;
+import '../src/rust/api/engine.dart' as ffi;
+import 'session_icons.dart';
+
+/// Implémentation de [ImaginSession] adossée au cœur Rust via
+/// `flutter_rust_bridge`.
+///
+/// Les commandes sont envoyées à l'acteur Rust et sérialisées dans une file de
+/// `Future`s : l'ordre est garanti malgré le pool de threads du pont. Les
+/// instantanés arrivent par un flux d'événements et remplacent le cache local.
+class FfiSession extends ImaginSession {
+  FfiSession._(this._handle) {
+    _snapshot = _handle.snapshot();
+    _subscription = _handle.listen().listen(
+      _onEvent,
+      onError: (Object error, StackTrace stackTrace) {
+        _lastError = error;
+      },
+    );
+  }
+
+  /// Ouvre une session Rust à l'état de démonstration de M1.
+  static Future<FfiSession> create() async {
+    final handle = await ffi.createSession();
+    return FfiSession._(handle);
+  }
+
+  final ffi.SessionHandle _handle;
+  late ffi.SessionSnapshotDto _snapshot;
+  StreamSubscription<ffi.SessionEventDto>? _subscription;
+
+  Future<void> _queue = Future<void>.value();
+  Object? _lastError;
+  bool _disposed = false;
+
+  /// Dernière erreur typée ou technique observée, pour les tests et le journal.
+  Object? get lastError => _lastError;
+
+  @override
+  bool get usesRustCore => true;
+
+  /// Dernier instantané connu (utile aux diagnostics et aux tests).
+  ffi.SessionSnapshotDto get snapshot => _snapshot;
+
+  /// Attend que la file de commandes soit vidée puis aligne le cache sur
+  /// l'instantané de l'acteur (les événements peuvent avoir été coalescés).
+  ///
+  /// Utilisé par les tests et les diagnostics ; l'interface, elle, se contente
+  /// du flux d'événements et ne bloque jamais le thread UI.
+  Future<void> flush() async {
+    await _queue;
+    if (_disposed) return;
+    final latest = _handle.snapshot();
+    if (latest.generation.toInt() >= _snapshot.generation.toInt()) {
+      _snapshot = latest;
+      notifyListeners();
+    }
+  }
+
+  void _onEvent(ffi.SessionEventDto event) {
+    if (_disposed) return;
+    // Les instantanés sont ordonnés par génération : ne jamais régresser si un
+    // relevé synchrone plus récent a déjà été lu par `flush()`.
+    if (event.generation.toInt() < _snapshot.generation.toInt()) return;
+    _snapshot = event.snapshot;
+    notifyListeners();
+  }
+
+  /// Ajoute une action à la file sérialisée.
+  ///
+  /// Les erreurs sont capturées dans [lastError] : la file continue de
+  /// fonctionner après une commande refusée par le cœur.
+  Future<void> _enqueue(Future<void> Function() action) {
+    final next = _queue.then((_) async {
+      try {
+        await action();
+      } on ffi.ImaginError catch (error) {
+        _lastError = error;
+      } catch (error) {
+        _lastError = error;
+        debugPrint('Commande Rust refusée : $error');
+      }
+    });
+    _queue = next;
+    return next;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    final subscription = _subscription;
+    _subscription = null;
+    if (subscription != null) unawaited(subscription.cancel());
+    _handle.shutdown();
+    super.dispose();
+  }
+
+  // --- document -----------------------------------------------------------
+
+  @override
+  ImaginDocument? get document {
+    final document = _snapshot.document;
+    if (document == null) return null;
+    return ImaginDocument(
+      name: document.name,
+      width: document.width,
+      height: document.height,
+      resolution: document.resolution,
+      colorSpace: document.colorSpace,
+      bitDepth: document.bitDepth,
+      dirty: document.dirty,
+      seed: document.seed,
+    );
+  }
+
+  @override
+  List<ImaginLayer> get layers =>
+      List.unmodifiable(_snapshot.layers.map(_toLayer));
+
+  ImaginLayer _toLayer(ffi.LayerDto layer) => ImaginLayer(
+    id: layer.id,
+    name: layer.name,
+    kind: _toLayerKind(layer.kind),
+    opacity: layer.opacity,
+    blend: layer.blend,
+    visible: layer.visible,
+    locked: layer.locked,
+    hasMask: layer.hasMask,
+    depth: layer.depth,
+    subtitle: layer.subtitle,
+    expanded: layer.expanded,
+  );
+
+  static LayerKind _toLayerKind(ffi.LayerKindDto kind) => switch (kind) {
+    ffi.LayerKindDto.raster => LayerKind.raster,
+    ffi.LayerKindDto.group => LayerKind.group,
+    ffi.LayerKindDto.text => LayerKind.text,
+    ffi.LayerKindDto.adjustment => LayerKind.adjustment,
+  };
+
+  static ffi.LayerKindDto _toLayerKindDto(LayerKind kind) => switch (kind) {
+    LayerKind.raster => ffi.LayerKindDto.raster,
+    LayerKind.group => ffi.LayerKindDto.group,
+    LayerKind.text => ffi.LayerKindDto.text,
+    LayerKind.adjustment => ffi.LayerKindDto.adjustment,
+  };
+
+  @override
+  ImaginLayer? get selectedLayer {
+    final selectedId = _snapshot.selectedLayer;
+    if (selectedId != null) {
+      for (final layer in _snapshot.layers) {
+        if (layer.id == selectedId) return _toLayer(layer);
+      }
+    }
+    return _snapshot.layers.isEmpty ? null : _toLayer(_snapshot.layers.first);
+  }
+
+  @override
+  List<RecentDocument> get recents => List.unmodifiable(
+    _snapshot.recents.map(
+      (recent) =>
+          RecentDocument(recent.name, recent.size, recent.age, recent.seed),
+    ),
+  );
+
+  @override
+  void createDocument(NewDocumentSpec spec) => unawaited(
+    _enqueue(
+      () => _handle.createDocument(
+        spec: ffi.NewDocumentSpecDto(
+          name: spec.name,
+          width: spec.width,
+          height: spec.height,
+          resolution: spec.resolution,
+          colorSpace: spec.colorSpace,
+          bitDepth: spec.bitDepth,
+          background: spec.background,
+        ),
+      ),
+    ),
+  );
+
+  @override
+  void openRecent(RecentDocument recent) => unawaited(
+    _enqueue(
+      () => _handle.openRecent(
+        recent: ffi.RecentDocumentDto(
+          name: recent.name,
+          size: recent.size,
+          age: recent.age,
+          seed: recent.seed,
+        ),
+      ),
+    ),
+  );
+
+  @override
+  void closeDocument() => unawaited(_enqueue(_handle.closeDocument));
+
+  // --- outils -------------------------------------------------------------
+
+  @override
+  String get activeToolId => _snapshot.activeTool;
+
+  @override
+  ToolSpec get activeTool => catalog.tools.firstWhere(
+    (tool) => tool.id == _snapshot.activeTool,
+    orElse: () => catalog.tools.first,
+  );
+
+  @override
+  void selectTool(String id) =>
+      unawaited(_enqueue(() => _handle.selectTool(id: id)));
+
+  // --- vue ----------------------------------------------------------------
+
+  @override
+  bool get showRulers => _snapshot.showRulers;
+  @override
+  bool get showGrid => _snapshot.showGrid;
+  @override
+  bool get showGuides => _snapshot.showGuides;
+  @override
+  bool get snapEnabled => _snapshot.snapEnabled;
+
+  @override
+  void toggleRulers() => unawaited(_enqueue(_handle.toggleRulers));
+  @override
+  void toggleGrid() => unawaited(_enqueue(_handle.toggleGrid));
+  @override
+  void toggleGuides() => unawaited(_enqueue(_handle.toggleGuides));
+  @override
+  void toggleSnap() => unawaited(_enqueue(_handle.toggleSnap));
+
+  @override
+  String get workspace => _snapshot.workspace;
+
+  @override
+  void setWorkspace(String name) =>
+      unawaited(_enqueue(() => _handle.setWorkspace(name: name)));
+
+  // --- calques ------------------------------------------------------------
+
+  @override
+  void selectLayer(String id) =>
+      unawaited(_enqueue(() => _handle.selectLayer(id: id)));
+
+  @override
+  void toggleLayerVisibility(String id) =>
+      unawaited(_enqueue(() => _handle.toggleLayerVisibility(id: id)));
+
+  @override
+  void toggleLayerLock(String id) =>
+      unawaited(_enqueue(() => _handle.toggleLayerLock(id: id)));
+
+  @override
+  void toggleLayerExpanded(String id) =>
+      unawaited(_enqueue(() => _handle.toggleLayerExpanded(id: id)));
+
+  @override
+  void setLayerOpacity(String id, double value) =>
+      unawaited(_enqueue(() => _handle.setLayerOpacity(id: id, value: value)));
+
+  @override
+  void setLayerBlend(String id, String mode) =>
+      unawaited(_enqueue(() => _handle.setLayerBlend(id: id, mode: mode)));
+
+  @override
+  void renameLayer(String id, String name) =>
+      unawaited(_enqueue(() => _handle.renameLayer(id: id, name: name)));
+
+  @override
+  void addLayer({LayerKind kind = LayerKind.raster, String name = 'Calque'}) =>
+      unawaited(
+        _enqueue(() async {
+          // Le cœur insère après le calque sélectionné ; quand aucun calque
+          // n'est explicitement sélectionné, l'UI considère le premier comme
+          // sélectionné (comme MockSession). On aligne l'état avant l'ajout.
+          final current = _handle.snapshot();
+          if (current.selectedLayer == null && current.layers.isNotEmpty) {
+            await _handle.selectLayer(id: current.layers.first.id);
+          }
+          await _handle.addLayer(kind: _toLayerKindDto(kind), name: name);
+        }),
+      );
+
+  @override
+  void duplicateLayer(String id) =>
+      unawaited(_enqueue(() => _handle.duplicateLayer(id: id)));
+
+  @override
+  void deleteLayer(String id) =>
+      unawaited(_enqueue(() => _handle.deleteLayer(id: id)));
+
+  @override
+  void addGroup(String name) =>
+      unawaited(_enqueue(() => _handle.addGroup(name: name)));
+
+  @override
+  void addMask(String id) => unawaited(_enqueue(() => _handle.addMask(id: id)));
+
+  @override
+  void moveLayer(String id, int delta) =>
+      unawaited(_enqueue(() => _handle.moveLayer(id: id, delta: delta)));
+
+  // --- descripteurs -------------------------------------------------------
+
+  @override
+  num numberValue(String ownerId, ControlSpec control) {
+    for (final entry in _snapshot.controls) {
+      if (entry.ownerId == ownerId &&
+          entry.controlId == control.id &&
+          entry.number != null) {
+        return entry.number!;
+      }
+    }
+    return control.defaultValue;
+  }
+
+  @override
+  String choiceValue(String ownerId, ControlSpec control) {
+    for (final entry in _snapshot.controls) {
+      if (entry.ownerId == ownerId &&
+          entry.controlId == control.id &&
+          entry.choice != null) {
+        return entry.choice!;
+      }
+    }
+    return control.defaultChoice;
+  }
+
+  @override
+  void setNumber(String ownerId, String controlId, num value) => unawaited(
+    _enqueue(
+      () => _handle.setNumber(
+        ownerId: ownerId,
+        controlId: controlId,
+        value: value.toDouble(),
+      ),
+    ),
+  );
+
+  @override
+  void setChoice(String ownerId, String controlId, String value) => unawaited(
+    _enqueue(
+      () => _handle.setChoice(
+        ownerId: ownerId,
+        controlId: controlId,
+        value: value,
+      ),
+    ),
+  );
+
+  @override
+  void resetOwner(String ownerId) =>
+      unawaited(_enqueue(() => _handle.resetOwner(ownerId: ownerId)));
+
+  // --- réglages appliqués -------------------------------------------------
+
+  @override
+  List<AppliedAdjustment> get appliedAdjustments => List.unmodifiable(
+    _snapshot.appliedAdjustments.map(
+      (applied) => AppliedAdjustment(
+        applied.instanceId,
+        _specFor(applied.info),
+        enabled: applied.enabled,
+      ),
+    ),
+  );
+
+  AdjustmentSpec _specFor(ffi.AdjustmentInfoDto info) {
+    for (final spec in catalog.adjustments) {
+      if (spec.id == info.id) return spec;
+    }
+    return AdjustmentSpec(
+      id: info.id,
+      name: info.name,
+      category: info.category,
+      controls: const [],
+      summary: info.summary,
+    );
+  }
+
+  @override
+  void applyAdjustment(AdjustmentSpec spec) => unawaited(
+    _enqueue(
+      () => _handle.applyAdjustment(
+        info: ffi.AdjustmentInfoDto(
+          id: spec.id,
+          name: spec.name,
+          category: spec.category,
+          summary: spec.summary,
+        ),
+      ),
+    ),
+  );
+
+  @override
+  void removeAdjustment(String instanceId) => unawaited(
+    _enqueue(() => _handle.removeAdjustment(instanceId: instanceId)),
+  );
+
+  @override
+  void toggleAdjustment(String instanceId) => unawaited(
+    _enqueue(() => _handle.toggleAdjustment(instanceId: instanceId)),
+  );
+
+  // --- historique ---------------------------------------------------------
+
+  @override
+  List<HistoryEntry> get history => List.unmodifiable(
+    _snapshot.history.map(
+      (entry) => HistoryEntry(entry.label, icon: iconFromName(entry.icon)),
+    ),
+  );
+
+  @override
+  int get historyIndex => _snapshot.historyIndex.toInt();
+  @override
+  bool get canUndo => _snapshot.canUndo;
+  @override
+  bool get canRedo => _snapshot.canRedo;
+
+  @override
+  void undo() => unawaited(_enqueue(_handle.undo));
+  @override
+  void redo() => unawaited(_enqueue(_handle.redo));
+
+  @override
+  void jumpHistory(int index) =>
+      unawaited(_enqueue(() => _handle.jumpHistory(index: index)));
+
+  @override
+  void pushHistory(String label, IconData icon) => unawaited(
+    _enqueue(() => _handle.pushHistory(label: label, icon: iconName(icon))),
+  );
+
+  // --- export -------------------------------------------------------------
+
+  @override
+  Future<String> exportDocument(ExportSettings settings) {
+    final completer = Completer<String>();
+    unawaited(
+      _enqueue(() async {
+        try {
+          final result = await _handle.export_(
+            settings: ffi.ExportSettingsDto(
+              format: settings.format,
+              quality: settings.quality,
+              scale: settings.scale,
+              profile: settings.profile,
+              keepMetadata: settings.keepMetadata,
+              transparent: settings.transparent,
+            ),
+          );
+          completer.complete(result.message);
+        } on ffi.ImaginError catch (error) {
+          completer.complete(error.message);
+        } catch (error) {
+          _lastError = error;
+          completer.complete('Export impossible.');
+        }
+      }),
+    );
+    return completer.future;
+  }
+
+  // --- préférences --------------------------------------------------------
+
+  ffi.PreferencesDto get _preferences => _snapshot.preferences;
+
+  @override
+  bool get autosave => _preferences.autosave;
+  @override
+  int get autosaveSeconds => _preferences.autosaveSeconds;
+  @override
+  int get undoDepth => _snapshot.undoDepth;
+  @override
+  String get language => _preferences.language;
+  @override
+  String get themeName => _preferences.themeName;
+  @override
+  String get interpolation => _preferences.interpolation;
+  @override
+  bool get brushCursor => _preferences.brushCursor;
+  @override
+  String get toolRailSide => _preferences.toolRailSide;
+  @override
+  bool get compactPanels => _preferences.compactPanels;
+
+  @override
+  void setAutosave(bool value) =>
+      unawaited(_enqueue(() => _handle.setAutosave(value: value)));
+
+  @override
+  void setAutosaveSeconds(int seconds) =>
+      unawaited(_enqueue(() => _handle.setAutosaveSeconds(seconds: seconds)));
+
+  @override
+  void setUndoDepth(int depth) =>
+      unawaited(_enqueue(() => _handle.setUndoDepth(depth: depth)));
+
+  @override
+  void setLanguage(String language) =>
+      unawaited(_enqueue(() => _handle.setLanguage(value: language)));
+
+  @override
+  void setThemeName(String themeName) =>
+      unawaited(_enqueue(() => _handle.setThemeName(value: themeName)));
+
+  @override
+  void setInterpolation(String value) =>
+      unawaited(_enqueue(() => _handle.setInterpolation(value: value)));
+
+  @override
+  void setBrushCursor(bool value) =>
+      unawaited(_enqueue(() => _handle.setBrushCursor(value: value)));
+
+  @override
+  void setToolRailSide(String side) =>
+      unawaited(_enqueue(() => _handle.setToolRailSide(value: side)));
+
+  @override
+  void setCompactPanels(bool value) =>
+      unawaited(_enqueue(() => _handle.setCompactPanels(value: value)));
+
+  // --- aperçu -------------------------------------------------------------
+
+  @override
+  CanvasPreview get preview => CanvasPreview(
+    exposure: _snapshot.preview.exposure,
+    contrast: _snapshot.preview.contrast,
+    saturation: _snapshot.preview.saturation,
+    temperature: _snapshot.preview.temperature,
+  );
+}

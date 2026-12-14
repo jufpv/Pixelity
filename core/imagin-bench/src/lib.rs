@@ -88,4 +88,47 @@ mod tests {
         assert_eq!(stats.samples, 100);
         assert!(stats.p95_us < 16_000, "p95 = {} µs", stats.p95_us);
     }
+
+    #[test]
+    fn serie_vide_renvoie_des_zeros() {
+        let stats = LatencyStats::from_durations(Vec::new());
+        assert_eq!(
+            stats,
+            LatencyStats {
+                samples: 0,
+                p50_us: 0,
+                p95_us: 0,
+                p99_us: 0,
+                max_us: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn un_seul_echantillon_alimente_tous_les_centiles() {
+        let stats = LatencyStats::from_durations(vec![Duration::from_micros(42)]);
+        assert_eq!(stats.samples, 1);
+        assert_eq!(stats.p50_us, 42);
+        assert_eq!(stats.p95_us, 42);
+        assert_eq!(stats.p99_us, 42);
+        assert_eq!(stats.max_us, 42);
+    }
+
+    #[test]
+    fn centiles_sur_cent_valeurs_triees() {
+        let samples = (1..=100).map(Duration::from_micros).collect();
+        let stats = LatencyStats::from_durations(samples);
+        assert_eq!(stats.samples, 100);
+        assert_eq!(stats.p50_us, 51);
+        assert_eq!(stats.p95_us, 96);
+        assert_eq!(stats.p99_us, 100);
+        assert_eq!(stats.max_us, 100);
+    }
+
+    #[test]
+    fn mesure_nulle_ne_bloque_pas() {
+        let stats = measure_dispatch(0);
+        assert_eq!(stats.samples, 0);
+        assert_eq!(stats.max_us, 0);
+    }
 }

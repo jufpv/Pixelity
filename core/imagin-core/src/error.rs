@@ -73,4 +73,33 @@ mod tests {
             "calque introuvable : l-3"
         );
     }
+
+    #[test]
+    fn tous_les_codes_sont_exposes() {
+        assert_eq!(CoreError::LastLayer.code(), "last_layer");
+        assert_eq!(CoreError::EmptyLayerName.code(), "empty_layer_name");
+        assert_eq!(CoreError::NoDocument.code(), "no_document");
+    }
+
+    #[test]
+    fn messages_des_derniers_codes() {
+        assert_eq!(
+            CoreError::LastLayer.to_string(),
+            "le document doit conserver au moins un calque"
+        );
+        assert_eq!(
+            CoreError::EmptyLayerName.to_string(),
+            "le nom du calque est vide"
+        );
+        assert_eq!(
+            CoreError::InvalidHistoryIndex(7).to_string(),
+            "index d'historique hors bornes : 7"
+        );
+    }
+
+    #[test]
+    fn erreur_standard_utilisable() {
+        let boxed: Box<dyn std::error::Error> = Box::new(CoreError::NoDocument);
+        assert_eq!(boxed.to_string(), "aucun document ouvert");
+    }
 }

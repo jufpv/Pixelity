@@ -1,0 +1,297 @@
+//! DTO plats échangés avec Dart.
+//!
+//! Aucun DTO ne contient de type propriétaire d'une autre crate : tout est
+//! défini ici pour que `flutter_rust_bridge` génère des classes Dart simples.
+//! Les enums sont volontairement C-style (pas de variante porteuse de données)
+//! afin d'éviter la dépendance `freezed`.
+
+/// Nature d'un calque.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayerKindDto {
+    /// Calque pixel.
+    Raster,
+    /// Groupe de calques.
+    Group,
+    /// Calque texte.
+    Text,
+    /// Calque de réglage non destructif.
+    Adjustment,
+}
+
+/// Nature du changement diffusé par un événement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventKindDto {
+    /// Document créé, ouvert ou fermé.
+    Document,
+    /// Arbre de calques modifié.
+    Layers,
+    /// Historique modifié.
+    History,
+    /// Préférences d'affichage.
+    View,
+    /// Outil actif modifié.
+    Tool,
+    /// Préférences persistantes modifiées.
+    Preferences,
+    /// Valeurs de contrôles modifiées.
+    Controls,
+    /// Pile de réglages modifiée.
+    Adjustments,
+    /// Export demandé.
+    Export,
+}
+
+/// Document ouvert dans la session.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DocumentDto {
+    /// Nom affiché, sans extension.
+    pub name: String,
+    /// Largeur en pixels.
+    pub width: u32,
+    /// Hauteur en pixels.
+    pub height: u32,
+    /// Résolution en points par pouce.
+    pub resolution: f32,
+    /// Espace colorimétrique de travail.
+    pub color_space: String,
+    /// Profondeur de bits déclarée.
+    pub bit_depth: u8,
+    /// Vrai dès qu'une commande a modifié le document.
+    pub dirty: bool,
+    /// Graine de l'aperçu provisoire.
+    pub seed: u32,
+}
+
+/// Calque tel qu'affiché dans le panneau.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerDto {
+    /// Identifiant stable.
+    pub id: String,
+    /// Nom affiché.
+    pub name: String,
+    /// Nature du calque.
+    pub kind: LayerKindDto,
+    /// Opacité `[0, 1]`.
+    pub opacity: f32,
+    /// Mode de fusion.
+    pub blend: String,
+    /// Visibilité.
+    pub visible: bool,
+    /// Verrouillage.
+    pub locked: bool,
+    /// Présence d'un masque.
+    pub has_mask: bool,
+    /// Profondeur d'indentation dans le panneau.
+    pub depth: u32,
+    /// Sous-titre affiché (taille, police, résumé de réglage…).
+    pub subtitle: Option<String>,
+    /// État déplié d'un groupe.
+    pub expanded: bool,
+}
+
+/// Entrée de la liste des documents récents.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecentDocumentDto {
+    /// Nom du document.
+    pub name: String,
+    /// Taille affichée (« 2480 × 3508 px »).
+    pub size: String,
+    /// Ancienneté affichée (« hier », « lundi »…).
+    pub age: String,
+    /// Graine de l'aperçu.
+    pub seed: u32,
+}
+
+/// Entrée de l'historique (annulation / rétablissement).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryEntryDto {
+    /// Libellé affiché.
+    pub label: String,
+    /// Nom d'icône stable, résolu côté Flutter.
+    pub icon: String,
+}
+
+/// Métadonnées d'un réglage.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdjustmentInfoDto {
+    /// Identifiant du réglage (`exposure`, `colorBalance`…).
+    pub id: String,
+    /// Nom affiché.
+    pub name: String,
+    /// Catégorie affichée.
+    pub category: String,
+    /// Résumé affiché.
+    pub summary: String,
+}
+
+/// Réglage appliqué à la pile du document.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppliedAdjustmentDto {
+    /// Identifiant d'instance.
+    pub instance_id: String,
+    /// Métadonnées du réglage.
+    pub info: AdjustmentInfoDto,
+    /// Activation.
+    pub enabled: bool,
+}
+
+/// Aperçu provisoire du canevas.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PreviewDto {
+    /// Exposition cumulée, en IL.
+    pub exposure: f64,
+    /// Contraste cumulé `[-1, 1]`.
+    pub contrast: f64,
+    /// Saturation cumulée `[-1, 1]`.
+    pub saturation: f64,
+    /// Température normalisée `[-1, 1]`.
+    pub temperature: f64,
+}
+
+/// Préférences persistantes de l'application.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreferencesDto {
+    /// Enregistrement automatique.
+    pub autosave: bool,
+    /// Période d'enregistrement automatique, en secondes.
+    pub autosave_seconds: u32,
+    /// Langue de l'interface.
+    pub language: String,
+    /// Nom du thème.
+    pub theme_name: String,
+    /// Interpolation d'affichage.
+    pub interpolation: String,
+    /// Curseur de pinceau.
+    pub brush_cursor: bool,
+    /// Côté du rail d'outils.
+    pub tool_rail_side: String,
+    /// Panneaux compacts.
+    pub compact_panels: bool,
+}
+
+/// Dérogation explicite d'un contrôle.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlEntryDto {
+    /// Propriétaire (`adj:<id>`, `tool:<id>`…).
+    pub owner_id: String,
+    /// Identifiant du contrôle dans le descripteur.
+    pub control_id: String,
+    /// Valeur numérique explicite.
+    pub number: Option<f64>,
+    /// Valeur de choix explicite.
+    pub choice: Option<String>,
+}
+
+/// Instantané complet et immuable de la session.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionSnapshotDto {
+    /// Numéro de génération, strictement croissant.
+    pub generation: u64,
+    /// Document ouvert, s'il y en a un.
+    pub document: Option<DocumentDto>,
+    /// Calques, dans l'ordre d'affichage du panneau.
+    pub layers: Vec<LayerDto>,
+    /// Calque sélectionné (peut être absent).
+    pub selected_layer: Option<String>,
+    /// Documents récents.
+    pub recents: Vec<RecentDocumentDto>,
+    /// Outil actif.
+    pub active_tool: String,
+    /// Règles affichées.
+    pub show_rulers: bool,
+    /// Grille affichée.
+    pub show_grid: bool,
+    /// Repères affichés.
+    pub show_guides: bool,
+    /// Magnétisme actif.
+    pub snap_enabled: bool,
+    /// Espace de travail.
+    pub workspace: String,
+    /// Réglages appliqués.
+    pub applied_adjustments: Vec<AppliedAdjustmentDto>,
+    /// Entrées d'historique.
+    pub history: Vec<HistoryEntryDto>,
+    /// Index courant de l'historique (`-1` si vide).
+    pub history_index: i64,
+    /// Annulation possible.
+    pub can_undo: bool,
+    /// Rétablissement possible.
+    pub can_redo: bool,
+    /// Aperçu provisoire du canevas.
+    pub preview: PreviewDto,
+    /// Préférences.
+    pub preferences: PreferencesDto,
+    /// Profondeur d'historique.
+    pub undo_depth: u32,
+    /// Dérogations de contrôles.
+    pub controls: Vec<ControlEntryDto>,
+}
+
+/// Événement diffusé après application d'un lot de commandes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionEventDto {
+    /// Génération de l'instantané.
+    pub generation: u64,
+    /// Nature du dernier changement du lot.
+    pub kind: EventKindDto,
+    /// Instantané complet.
+    pub snapshot: SessionSnapshotDto,
+}
+
+/// Spécification de création d'un document.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewDocumentSpecDto {
+    /// Nom du document.
+    pub name: String,
+    /// Largeur en pixels.
+    pub width: u32,
+    /// Hauteur en pixels.
+    pub height: u32,
+    /// Résolution en points par pouce.
+    pub resolution: f32,
+    /// Espace colorimétrique.
+    pub color_space: String,
+    /// Profondeur de bits.
+    pub bit_depth: u8,
+    /// Fond : `Transparent`, `Blanc`, `Noir` ou `Couleur personnalisée`.
+    pub background: String,
+}
+
+/// Paramètres d'export choisis dans l'interface.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportSettingsDto {
+    /// Format (`png`, `jpeg`, `webp`…).
+    pub format: String,
+    /// Qualité `[0, 1]`.
+    pub quality: f64,
+    /// Échelle `[0.01, 4]`.
+    pub scale: f64,
+    /// Profil colorimétrique de sortie.
+    pub profile: String,
+    /// Conserver les métadonnées.
+    pub keep_metadata: bool,
+    /// Conserver la transparence.
+    pub transparent: bool,
+}
+
+/// Résultat d'export exposé à l'interface.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportResultDto {
+    /// Message affiché.
+    pub message: String,
+    /// Largeur effective en pixels.
+    pub width: u32,
+    /// Hauteur effective en pixels.
+    pub height: u32,
+}
+
+/// Erreur typée traversant le pont FFI.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImaginError {
+    /// Code stable (`no_document`, `layer_not_found`…).
+    pub code: String,
+    /// Message affichable à l'utilisateur.
+    pub message: String,
+    /// Détail technique optionnel.
+    pub detail: Option<String>,
+}

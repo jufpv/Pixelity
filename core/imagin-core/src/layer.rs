@@ -198,5 +198,45 @@ mod tests {
         assert!(layer.visible);
         assert!(layer.expanded);
         assert!(!layer.has_mask);
+        assert!(!layer.locked);
+        assert_eq!(layer.depth, 0);
+        assert!(layer.subtitle.is_none());
+    }
+
+    #[test]
+    fn constructeurs_de_sous_titre_et_de_profondeur() {
+        let layer = Layer::new("l-2", "Titre", LayerKind::Text)
+            .with_subtitle("Archivo · 96 px")
+            .with_depth(2);
+        assert_eq!(layer.subtitle.as_deref(), Some("Archivo · 96 px"));
+        assert_eq!(layer.depth, 2);
+        assert_eq!(layer.kind, LayerKind::Text);
+    }
+
+    #[test]
+    fn proprietaire_d_un_reglage() {
+        let applied = AppliedAdjustment::new(
+            "adj-1",
+            AdjustmentInfo::new("exposure", "Exposition", "Lumière", "Luminosité globale"),
+        );
+        assert_eq!(applied.owner_id(), "adj:adj-1");
+        assert!(applied.enabled);
+        assert_eq!(applied.info.id, "exposure");
+        assert_eq!(applied.info.category, "Lumière");
+        assert_eq!(applied.info.summary, "Luminosité globale");
+    }
+
+    #[test]
+    fn analyse_des_types_sensible_a_la_casse() {
+        assert_eq!(LayerKind::parse("Raster"), None);
+        assert_eq!(LayerKind::parse(""), None);
+        assert_eq!(LayerKind::parse("adjustment"), Some(LayerKind::Adjustment));
+    }
+
+    #[test]
+    fn entree_d_historique() {
+        let entry = HistoryEntry::new("Pinceau — 4 traits", "brush");
+        assert_eq!(entry.label, "Pinceau — 4 traits");
+        assert_eq!(entry.icon, "brush");
     }
 }

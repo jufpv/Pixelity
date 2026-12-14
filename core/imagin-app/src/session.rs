@@ -118,7 +118,8 @@ pub struct SessionSnapshot {
     pub document: Option<Document>,
     /// Calques, dans l'ordre d'affichage du panneau.
     pub layers: Vec<Layer>,
-    /// Calque sélectionné (peut être absent).
+    /// Calque sélectionné : pointeur explicite, éventuellement absent ou
+    /// obsolète (voir [`SessionSnapshot::effective_selected_layer`]).
     pub selected_layer: Option<String>,
     /// Documents récents.
     pub recents: Vec<RecentDocument>,
@@ -163,6 +164,20 @@ pub struct SessionEvent {
     pub kind: EventKind,
     /// Instantané complet.
     pub snapshot: SessionSnapshot,
+}
+
+impl SessionSnapshot {
+    /// Calque réellement sélectionné.
+    ///
+    /// [`SessionSnapshot::selected_layer`] ne contient que le pointeur explicite.
+    /// Comme `MockSession.selectedLayer` en M1, on retombe sur le premier calque
+    /// lorsque ce pointeur est absent ou ne désigne plus un calque de la pile.
+    pub fn effective_selected_layer(&self) -> Option<&Layer> {
+        self.selected_layer
+            .as_deref()
+            .and_then(|id| self.layers.iter().find(|layer| layer.id == id))
+            .or_else(|| self.layers.first())
+    }
 }
 
 /// État de session pur.
@@ -402,17 +417,19 @@ impl SessionState {
                 Ok(EventKind::Layers)
             }
             C::SetLayerBlend { id, mode } => {
+                // Comme M1 : un calque inexistant n'écrit rien, pas même une
+                // entrée d'historique.
                 if let Some(layer) = self.layer_mut(&id) {
                     layer.blend = mode.clone();
+                    self.push_history(format!("Mode de fusion — {mode}"), "layers_outlined");
                 }
-                self.push_history(format!("Mode de fusion — {mode}"), "layers_outlined");
                 Ok(EventKind::Layers)
             }
             C::RenameLayer { id, name } => {
                 if let Some(layer) = self.layer_mut(&id) {
                     layer.name = name.clone();
+                    self.push_history(format!("Renommer — {name}"), "edit_outlined");
                 }
-                self.push_history(format!("Renommer — {name}"), "edit_outlined");
                 Ok(EventKind::Layers)
             }
             C::AddLayer { kind, name } => {
@@ -571,8 +588,11 @@ impl SessionState {
     }
 
     fn create_document(&mut self, spec: NewDocumentSpec) {
-        self.seq += 1;
+        // M1 calcule la graine avec la séquence *avant* l'incrément : sur une
+        // session neuve le premier document créé reçoit la graine 2 et le
+        // calque `l-1`.
         let seed = self.seq + 2;
+        self.seq += 1;
         self.document = Some(Document {
             name: spec.name.clone(),
             width: spec.width,
@@ -680,6 +700,10 @@ impl SessionState {
         let original_name = copy.name.clone();
         copy.id = self.next_layer_id();
         copy.name = format!("{original_name} copie");
+        // M1 ne recopie ni le verrou ni l'état déplié : la copie naît
+        // éditable et dépliée.
+        copy.locked = false;
+        copy.expanded = true;
         let copy_id = copy.id.clone();
         self.layers.insert(index, copy);
         self.selected_layer = Some(copy_id);
@@ -937,7 +961,9 @@ mod tests {
         let snapshot = state.snapshot();
         let document = snapshot.document.unwrap();
         assert_eq!(document.name, "Nouveau");
-        assert_eq!(document.seed, 3);
+        // M1 : graine = séquence avant incrément + 2, soit 2 sur une session
+        // neuve (le document de démonstration utilise déjà la graine 3).
+        assert_eq!(document.seed, 2);
         assert_eq!(snapshot.layers.len(), 1);
         assert_eq!(snapshot.history.len(), 1);
         assert_eq!(snapshot.recents[0].name, "Nouveau");

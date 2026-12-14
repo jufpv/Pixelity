@@ -5,9 +5,10 @@ import 'models.dart';
 
 /// Contrat de session côté interface.
 ///
-/// En M1 il est implémenté par `MockSession` (données locales). En M2, il sera
-/// implémenté par l'adaptateur `flutter_rust_bridge` sans modifier les écrans :
-/// même surface, mêmes événements (voir docs/ARCHITECTURE.md §6).
+/// Implémenté par `FfiSession` (cœur Rust via `flutter_rust_bridge`) en
+/// production et par `MockSession` comme double de test. Les deux partagent la
+/// même surface, les mêmes événements et les mêmes modèles (voir
+/// docs/ARCHITECTURE.md §5–6).
 abstract class ImaginSession extends ChangeNotifier {
   // --- document -----------------------------------------------------------
   ImaginDocument? get document;
@@ -98,8 +99,15 @@ abstract class ImaginSession extends ChangeNotifier {
   void setToolRailSide(String side);
   void setCompactPanels(bool value);
 
-  /// Aperçu du canevas avant le branchement du moteur de rendu (M2).
+  /// Aperçu du canevas fourni par le cœur (filtres légers en attendant le
+  /// moteur de rendu de M3).
   CanvasPreview get preview;
+
+  /// Vrai si la session est adossée au cœur Rust, faux pour le double local.
+  ///
+  /// Sert aux diagnostics et aux libellés d'interface ; aucune logique métier
+  /// ne doit en dépendre.
+  bool get usesRustCore => false;
 }
 
 /// Aperçu provisoire : seuls quelques réglages sont traduits en filtre.

@@ -1,8 +1,8 @@
 # ui/ — application Flutter
 
 Interface de l'application (Android d'abord, macOS ensuite). **M1 : interface complète**,
-alimentée par une session locale (`MockSession`) ; le branchement du cœur Rust se fera
-en M2 sans réécrire les écrans.
+alimentée par une session locale (`MockSession`) ; **M2 : pont FFI** vers le cœur Rust
+(`FfiSession`), sans réécriture des écrans. `MockSession` reste le double de test.
 
 ## État
 
@@ -32,13 +32,47 @@ lib/
     catalog.dart           catalogue (outils, réglages, effets, pinceaux, formes)
     session.dart           contrat ImaginSession (miroir du futur pont FFI)
   data/
-    mock_session.dart      implémentation locale provisoire
+    mock_session.dart      implémentation locale (double de test)
+    ffi_session.dart       adaptateur du pont Rust (M2)
+  src/rust/                bindings Dart générés par flutter_rust_bridge (ne pas éditer)
   features/
     documents/             écran d'accueil, nouveau document
     editor/                écran d'édition, canevas, barre contextuelle, panneaux flottants
       panels/              calques, réglages, effets, couleur, historique, bibliothèque
     settings/              préférences
+rust_builder/              intégration Gradle (cargokit) de core/imagin-ffi
 ```
+
+## Pont FFI
+
+- **`FfiSession`** implémente `ImaginSession` (`lib/domain/session.dart`) en appelant les
+  fonctions générées par `flutter_rust_bridge` v2 : un `SessionHandle` opaque par document,
+  commandes asynchrones typées, `Stream<SessionEventDto>` coalescé côté Rust, erreurs
+  `ImaginError` converties en exceptions Dart.
+- **Bootstrap** : l'application tente d'initialiser le pont (`RustLib.init()` + création du
+  handle) ; en cas d'échec (test, plateforme sans natif), elle retombe sur `MockSession`.
+  Les écrans ne connaissent que `ImaginSession`.
+- **Codegen** : les sources Rust de `core/imagin-ffi/src/api/**` produisent `lib/src/rust/**`.
+  Ne jamais éditer `lib/src/rust/**` à la main ; relancer la génération après toute évolution
+  de la surface :
+
+  ```bash
+  flutter_rust_bridge_codegen generate
+  ```
+
+- **`rust_builder/`** (cargokit) est branché au projet Android : Gradle compile
+  `core/imagin-ffi` pour les ABI demandées (`arm64-v8a`, `x86_64`), sans script manuel.
+  En cas d'échec, `../tools/build_rust_android.sh` isole le problème NDK/Rust.
+- **Test FFI** : le test d'intégration charge la bibliothèque hôte construite par Cargo.
+
+  ```bash
+  cd ../core && cargo build -p imagin-ffi && cd ../ui
+  IMAGIN_FFI_LIB="$PWD/../core/target/debug/libimagin_ffi.dylib" \
+    flutter test test/ffi_session_test.dart   # .so sous Linux
+  ```
+
+  Sans `IMAGIN_FFI_LIB`, le test est ignoré ; `../tools/check.sh` détecte la bibliothèque
+  automatiquement (`.dylib` sur macOS, `.so` sur Linux).
 
 ## Règles
 
@@ -54,8 +88,9 @@ cd ui
 flutter pub get
 flutter analyze
 flutter test
+flutter test test/ffi_session_test.dart   # avec IMAGIN_FFI_LIB (voir « Pont FFI »)
 flutter run -d macos      # ou -d chrome en attendant l'Android SDK
 ```
 
-Le projet Android est généré (`android/`), mais le SDK Android n'est pas installé sur cette
-machine : la CI Android sera branchée en M1 lors de la mise en place du runner.
+La CI (`.github/workflows/ci.yml`) vérifie l'analyse, les tests et construit un APK debug
+arm64 + x64 avec le NDK 28.2.13676358 ; l'APK est publié en artefact.

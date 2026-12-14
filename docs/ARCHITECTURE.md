@@ -154,40 +154,80 @@ que l'adaptateur FFI.
 ## 5. Session et concurrence
 
 ```
-Flutter isolate (UI)  ──command──▶  SessionActor (1 thread dédié, possède le Document)
-        ▲                                   │
-        └────events / frames◀───────────────┘
-                                            ├─ rayon pool : opérations par tuile
-                                            ├─ render thread : frames du viewport
-                                            └─ io thread : décodage/encodage, disque
+Flutter isolate (UI) ──commandes typées──▶ SessionHandle (imagin-ffi)
+        ▲                                      │
+        │ stream d'événements (coalescés)      ▼
+        └──────────────────────── SessionActor (1 thread « imagin-session », possède l'état)
+                                               │
+                                               ├─ cache d'instantané (Arc<Mutex<Snapshot>>)
+                                               ├─ rayon pool : opérations par tuile (M3+)
+                                               ├─ render thread : frames du viewport (M3+)
+                                               └─ io thread : décodage/encodage, disque (M6+)
 ```
 
-- **Un seul propriétaire** du document ⇒ pas de locks sur le modèle ; la concurrence est dans les opérations.
-- Toute commande porte un `generation: u64`. Un rendu obsolète est abandonné (preview annulable).
-- Les frames sont produites à la demande (viewport) et **coalescées à 60 Hz** ; seules les tuiles
-  sales sont retransmises.
-- Aucun appel bloquant sur le thread UI Dart : toutes les API FFI sont `async`.
+- **Un seul propriétaire** de l'état (document, calques, historique, préférences) : le thread
+  `imagin-session`. Aucun verrou sur le modèle ; la concurrence est dans les opérations.
+- **Canal FIFO** (`mpsc`) : les commandes arrivent dans l'ordre. `SessionActor` vide le canal
+  par lot (`try_recv`), applique les commandes, puis émet **un seul événement par lot** avec la
+  dernière nature de changement et l'instantané final (voir ADR-0016).
+- **Lecture non bloquante** : le dernier instantané est publié dans un cache partagé ; une
+  lecture (`snapshot()`) ne passe pas par l'acteur et ne consomme pas d'événement.
+- Toute commande incrémente `generation: u64`. Un événement plus ancien que l'état courant est
+  ignoré côté Dart.
+- **Aucun appel bloquant sur le thread UI Dart** : toutes les fonctions FFI sont `async` ;
+  `dispatch` s'exécute sur un thread de travail et attend la réponse de l'acteur.
+- `FfiSession` (Dart) enfile les commandes dans une `Future` chaînée : le pool de threads du
+  pont peut exécuter deux appels concurrents dans le désordre, la file rétablit l'ordre
+  observable avant l'envoi.
+- Budget : aller-retour commande → instantané **< 16 ms**, mesuré sans interface par
+  `imagin-bench` (`cargo run -p imagin-bench --bin latency -- 1000`).
+- Le rendu viewport (frames à 60 Hz, tuiles sales) arrive en M3 ; le coalescing temporel des
+  frames s'ajoutera à celui des instantanés.
 
 ---
 
 ## 6. Contrat FFI
 
+Surface générée par `flutter_rust_bridge` v2 (2.13), épinglée et documentée par ADR-0001 :
+
 ```dart
-abstract class ImaginSession {
-  Future<DocumentInfo> createDocument(NewDocumentSpec spec);
-  Future<DocumentInfo> openDocument(OpenRequest req);
-  Future<void> dispatch(ImaginCommand cmd);          // retour immédiat, effet via événements
-  Stream<SessionEvent> events();                     // documentChanged, historyChanged, error…
-  Future<Frame> requestViewport(ViewportRequest req); // tuiles RGBA + dirty rects
-  Future<ExportResult> export(ExportRequest req);
-  Future<void> undo(); Future<void> redo();
+// Extrait de ui/lib/src/rust/api/engine.dart (généré par FRB 2.13).
+abstract class SessionHandle implements RustOpaqueInterface {
+  Future<void> createDocument({required NewDocumentSpecDto spec});
+  Future<void> setLayerOpacity({required String id, required double value});
+  Future<void> undo();
+  Stream<SessionEventDto> listen();
+  Future<ExportResultDto> export_({required ExportSettingsDto settings});
+  SessionSnapshotDto snapshot();   // lecture du cache, synchrone
+  void shutdown();
 }
+
+Future<SessionHandle> createSession();
 ```
 
-- DTO plats, `u32`/`f64`, pas de traits exposés ; enums miroir générés.
-- Erreurs : `ImaginError { code, message, detail? }` — jamais de `panic!` traversant la frontière
+- **Handle opaque** : `SessionHandle` possède l'acteur ; Dart ne voit ni `SessionState` ni les
+  types du domaine. Un handle par document.
+- **Une méthode typée par intention**, en correspondance 1:1 avec `ImaginSession` (gelé en M1).
+  Pas de `dispatch(ImaginCommand)` générique : l'écart avec l'esquisse initiale de ce document
+  est assumé et justifié dans ADR-0001.
+- **Ordre côté Dart** : `FfiSession` sérialise les commandes dans une file de `Future`s avant
+  de les envoyer au handle, car le pool de threads du pont ne garantit pas l'ordre d'exécution
+  des appels concurrents. L'acteur garantit ensuite l'ordre FIFO de son canal.
+- **DTO plats au boundary** : structs de transfert (`SessionSnapshotDto`, `LayerDto`,
+  `HistoryEntryDto`, `ControlEntryDto`…) avec `String`/`u32`/`f64`/`bool` et enums miroir.
+  Pas de traits exposés, pas de `freezed`. Le mapping domaine → DTO vit dans `imagin-ffi` ;
+  `FfiSession` (Dart) adapte l'instantané à la surface synchrone de `ImaginSession`.
+- **Événements** : `SessionEventDto { generation, kind, snapshot }`. L'instantané est complet
+  pour l'instant (quelques Ko), coalescé par l'acteur ; les deltas viendront avec le document
+  de M3.
+- **Erreurs** : `ImaginError { code, message, detail? }` (miroir de `SessionError`) est généré
+  en classe Dart `ImaginError implements FrbException` ; codes stables (`no_document`,
+  `invalid_history_index`, `session_closed`…). Jamais de `panic!` traversant la frontière
   (`catch_unwind` à la lisière).
-- Versionnage : `api_version` dans `createDocument`, refus explicite si incompatibilité.
+- **Versionnage** : `api_version()` (constante `0.2.0`) et garde-fou au démarrage ; refus
+  explicite si le Dart généré et la bibliothèque native divergent.
+- **Frames** : `requestViewport` / `Frame` ne font pas partie de M2 (aucun moteur) ; le contrat
+  sera ajouté en M3, avec un chemin zéro-copie étudié en M8.
 
 ---
 

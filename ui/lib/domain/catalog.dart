@@ -6,8 +6,9 @@ import 'models.dart';
 /// Catalogue de l'interface : outils, réglages, effets, pinceaux, formes,
 /// exposés sous forme de descripteurs.
 ///
-/// En M2, ces listes seront fournies par le cœur Rust via le pont FFI ; l'UI ne
-/// changera pas (voir docs/ARCHITECTURE.md §9).
+/// Les descripteurs restent côté Flutter en M2 (la session Rust ne manipule que
+/// les valeurs) ; leur génération depuis le cœur est prévue avec les réglages en
+/// M5 (voir docs/ARCHITECTURE.md §9).
 
 // ---------------------------------------------------------------------------
 // Outils

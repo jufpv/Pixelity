@@ -16,5 +16,14 @@ flutter_rust_bridge = { workspace = true }
 imagin-app = { workspace = true }
 imagin-core = { workspace = true }
 
-[lints]
-workspace = true
+# Le crate hérite des lints du workspace, sauf `unsafe_code` : le module généré
+# par flutter_rust_bridge contient des blocs `unsafe`. On les confine à
+# `frb_generated` avec un `allow` explicite (voir `src/lib.rs`).
+[lints.rust]
+unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

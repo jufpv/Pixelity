@@ -4,7 +4,12 @@
 //! il traduit des commandes en [`imagin_app::SessionCommand`], expose des DTO
 //! plats et convertit les erreurs typées.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![warn(missing_docs)]
 
 pub mod api;
+
+// Code produit par `flutter_rust_bridge_codegen` : il contient des blocs
+// `unsafe` et des `unimplemented!` internes au pont. Ne pas modifier à la main.
+#[allow(unsafe_code, clippy::unimplemented)]
+mod frb_generated;

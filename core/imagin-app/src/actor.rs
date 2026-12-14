@@ -76,6 +76,53 @@ impl SessionActor {
         response.recv().map_err(|_| session_closed())?
     }
 
+    /// Envoie un lot de commandes sans attendre, puis attend qu'il soit appliqué.
+    ///
+    /// Toutes les commandes sont appliquées dans l'ordre, même si l'une d'elles
+    /// échoue ; la première erreur rencontrée est retournée. L'acteur peut
+    /// fusionner le lot avec les commandes déjà en attente et ne diffuser qu'un
+    /// seul événement pour l'ensemble, ce qui borne la fréquence des instantanés.
+    pub fn dispatch_batch(
+        &self,
+        commands: impl IntoIterator<Item = SessionCommand>,
+    ) -> Result<(), SessionError> {
+        let mut responses = Vec::new();
+        let mut send_error = None;
+        for command in commands {
+            let (reply, response) = mpsc::channel();
+            if self
+                .tx
+                .send(ActorRequest::Apply { command, reply })
+                .is_err()
+            {
+                send_error = Some(session_closed());
+                break;
+            }
+            responses.push(response);
+        }
+
+        let mut first_error = send_error;
+        for response in responses {
+            match response.recv() {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => {
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                }
+                Err(_) => {
+                    if first_error.is_none() {
+                        first_error = Some(session_closed());
+                    }
+                }
+            }
+        }
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
     /// Lit le dernier instantané publié.
     pub fn snapshot(&self) -> SessionSnapshot {
         self.latest

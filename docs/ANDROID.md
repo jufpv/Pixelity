@@ -15,7 +15,7 @@ flutter config --jdk-dir="$JAVA_HOME" --android-sdk="$ANDROID_HOME"
 
 yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
 yes | sdkmanager --sdk_root="$ANDROID_HOME" \
-  "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+  "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
 ```
 
 Vérification : `flutter doctor` doit afficher `[✓] Android toolchain`.
@@ -96,7 +96,14 @@ Ou transfert manuel : autoriser l'installation depuis une source inconnue, ouvri
 - `flutter build apk` produit un build **release** optimisé (Icônes Material tree-shakées).
 - Pas encore de R8/minification (`isMinifyEnabled = false`) : à activer quand le code Kotlin/Dart
   sera stabilisé, en testant les réflexions des plugins.
-- L'APK actuel embarque l'interface M1 (session locale). Aucun natif Rust n'est encore lié : la
-  taille augmentera avec `libimagin.so` en M2.
+- Depuis M2, tout build Android compile `core/imagin-ffi` via cargokit et embarque
+  `libimagin_ffi.so` (arm64 + x64 en debug ; les ABI demandées en release). L'interface
+  s'appuie sur la session Rust, avec repli `MockSession` si la bibliothèque native manque.
+- Vérification rapide de l'empaquetage : `unzip -l <apk> | grep libimagin_ffi` doit lister
+  `lib/arm64-v8a/libimagin_ffi.so` (et `x86_64` en debug). Si absent, vérifier le correctif
+  cargokit décrit dans `ui/rust_builder/README.md` (normalisation des noms à tiret).
+- La taille augmente avec le cœur Rust et les futurs adaptateurs ; mesure M2 : APK release
+  arm64 seul de **20 Mo** (dont 716 Ko de `libimagin_ffi.so`), sous le budget de 45 Mo du
+  PLAN §6. L'APK debug universel (~121 Mo) n'est pas représentatif.
 - En cas d'installation refusée pour signature différente : désinstaller l'ancienne version de
   debug (`adb uninstall com.jufpv.imagin`) avant d'installer la release.
