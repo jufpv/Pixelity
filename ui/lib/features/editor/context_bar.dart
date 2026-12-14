@@ -16,19 +16,15 @@ class ContextBar extends StatelessWidget {
     final tool = session.activeTool;
     final owner = 'tool:${tool.id}';
 
-    return Container(
-      height: 56,
-      decoration: const BoxDecoration(
-        color: Pal.surface,
-        border: Border(bottom: BorderSide(color: Pal.border)),
-      ),
+    return SizedBox(
+      height: 44,
       child: Row(
         children: [
           const SizedBox(width: Gaps.s),
           Tooltip(
             message: tool.shortcut == null ? tool.name : '${tool.name} (${tool.shortcut})',
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
               decoration: BoxDecoration(
                 color: Pal.accentSoft,
                 borderRadius: BorderRadius.circular(Radii.s),
@@ -52,11 +48,11 @@ class ContextBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: Gaps.s),
-          const SizedBox(height: 26, child: VerticalDivider(color: Pal.border, width: 12)),
+          const SizedBox(height: 22, child: VerticalDivider(color: Pal.border, width: 10)),
           Expanded(
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: Gaps.s, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: Gaps.s, vertical: 2),
               itemCount: tool.options.length,
               separatorBuilder: (_, _) => const SizedBox(width: Gaps.m),
               itemBuilder: (context, i) {
@@ -66,7 +62,7 @@ class ContextBar extends StatelessWidget {
             ),
           ),
           if (tool.options.isNotEmpty) ...[
-            const SizedBox(height: 26, child: VerticalDivider(color: Pal.border, width: 12)),
+            const SizedBox(height: 22, child: VerticalDivider(color: Pal.border, width: 10)),
             IconButton(
               tooltip: 'Réinitialiser les options',
               onPressed: () => session.resetOwner(owner),

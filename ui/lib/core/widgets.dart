@@ -1,7 +1,114 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
+
+/// Surface flottante : flou d'arrière-plan, teinte sombre, liseré clair et ombre.
+///
+/// Reprend le principe des panneaux flottants de l'application de référence :
+/// le canevas reste visible et réactif derrière les panneaux.
+/// Coût : un `BackdropFilter` par panneau ouvert ; il est retiré quand le
+/// panneau est fermé (voir docs/adr/0009-panneaux-flottants.md).
+class GlassPanel extends StatelessWidget {
+  const GlassPanel({
+    super.key,
+    required this.child,
+    this.radius = Radii.l,
+    this.blur = 26,
+    this.opacity = 0.58,
+    this.margin = EdgeInsets.zero,
+    this.shadow = true,
+  });
+
+  final Widget child;
+  final double radius;
+  final double blur;
+  final double opacity;
+  final EdgeInsets margin;
+  final bool shadow;
+
+  /// Diagnostic / accessibilité : `0` désactive le flou d'arrière-plan.
+  static double? blurOverride;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = BorderRadius.circular(radius);
+    final sigma = blurOverride ?? blur;
+
+    return Padding(
+      padding: margin,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: shape,
+          boxShadow: shadow
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.42),
+                    blurRadius: 32,
+                    spreadRadius: -4,
+                    offset: const Offset(0, 14),
+                  ),
+                ]
+              : null,
+        ),
+        child: ClipRRect(
+          borderRadius: shape,
+          child: _GlassLayer(
+            sigma: sigma,
+            radius: shape,
+            opacity: opacity,
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassLayer extends StatelessWidget {
+  const _GlassLayer({
+    required this.sigma,
+    required this.radius,
+    required this.opacity,
+    required this.child,
+  });
+
+  final double sigma;
+  final BorderRadius radius;
+  final double opacity;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = DecoratedBox(
+      decoration: BoxDecoration(
+        color: Pal.glass.withValues(alpha: opacity),
+        borderRadius: radius,
+        border: Border.all(color: Pal.glassBorder),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withValues(alpha: 0.055),
+            Colors.white.withValues(alpha: 0.012),
+            Colors.transparent,
+          ],
+          stops: const [0, 0.45, 1],
+        ),
+      ),
+      child: Material(type: MaterialType.transparency, child: child),
+    );
+
+    if (sigma <= 0) return content;
+
+    return BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
+      child: content,
+    );
+  }
+}
 
 class PanelHeader extends StatelessWidget {
   const PanelHeader({

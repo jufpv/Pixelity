@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
@@ -28,8 +30,16 @@ class EditorScreen extends StatefulWidget {
 class _EditorScreenState extends State<EditorScreen> {
   static const double _wideBreakpoint = 1020;
 
-  int _narrowTab = 0;
+  int _narrowTab = -1;
   String _widePanel = 'Réglages';
+  String? _phonePanel;
+  bool _layersOpen = true;
+  bool _inspectorOpen = true;
+
+  static const double _chromeTop = 8;
+  static const double _topBarHeight = 46;
+  static const double _contextHeight = 44;
+  static double get _panelTop => _chromeTop + _topBarHeight + Gaps.s + _contextHeight + Gaps.s;
 
   ImaginSession get session => widget.session;
 
@@ -46,26 +56,26 @@ class _EditorScreenState extends State<EditorScreen> {
         return Scaffold(
           backgroundColor: Pal.bg,
           body: SafeArea(
-            child: Column(
-              children: [
-                _TopBar(session: session),
-                ContextBar(session: session),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final wide = constraints.maxWidth >= _wideBreakpoint;
-                      return wide ? _buildWide(context) : _buildNarrow(context);
-                    },
-                  ),
-                ),
-                if (MediaQuery.sizeOf(context).width < _wideBreakpoint)
-                  _BottomNav(
-                    index: _narrowTab,
-                    onChanged: (i) => _onTab(context, i),
-                  )
-                else
-                  _StatusBar(session: session),
-              ],
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= _wideBreakpoint;
+                return Stack(
+                  children: [
+                    Positioned.fill(
+                      child: CanvasPane(
+                        session: session,
+                        bottomInset: wide ? 0 : 70,
+                        leftInset: wide && _layersOpen ? 296 : 0,
+                        rightInset: wide
+                            ? 54 + (_inspectorOpen ? 346 : 0)
+                            : 54,
+                      ),
+                    ),
+                    _buildChrome(context),
+                    if (wide) ..._buildWidePanels(context) else ..._buildPhonePanels(context),
+                  ],
+                );
+              },
             ),
           ),
         );
@@ -73,167 +83,199 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
-  // --- dispositions -------------------------------------------------------
-  Widget _buildWide(BuildContext context) {
-    return Row(
-      children: [
-        ToolRail(session: session, onPickColor: () => _openPanel(context, 'Couleur')),
-        Container(width: 1, color: Pal.border),
-        SizedBox(width: 288, child: LayersPanel(session: session)),
-        Container(width: 1, color: Pal.border),
-        Expanded(child: CanvasPane(session: session)),
-        Container(width: 1, color: Pal.border),
-        SizedBox(width: 340, child: _Inspector(session: session, panel: _widePanel, onChanged: (p) => setState(() => _widePanel = p))),
-      ],
-    );
-  }
-
-  Widget _buildNarrow(BuildContext context) {
-    return Row(
-      children: [
-        ToolRail(session: session, onPickColor: () => _onTab(context, 3)),
-        Container(width: 1, color: Pal.border),
-        Expanded(child: CanvasPane(session: session)),
-      ],
-    );
-  }
-
-  // --- navigation ---------------------------------------------------------
-  void _onTab(BuildContext context, int index) {
-    setState(() => _narrowTab = index);
-    switch (index) {
-      case 0:
-        _openSheet(context, 'Calques', LayersPanel(session: session));
-      case 1:
-        _openSheet(context, 'Réglages', AdjustmentsPanel(session: session));
-      case 2:
-        _openSheet(context, 'Effets', EffectsPanel(session: session));
-      case 3:
-        _openSheet(context, 'Couleur', ColorPanel(session: session));
-      case 4:
-        _openMore(context);
-    }
-  }
-
-  void _openPanel(BuildContext context, String kind) {
-    switch (kind) {
-      case 'Couleur':
-        _openSheet(context, 'Couleur', ColorPanel(session: session));
-      case 'Historique':
-        _openSheet(context, 'Historique', HistoryPanel(session: session));
-      case 'Bibliothèque':
-        _openSheet(context, 'Bibliothèque', LibraryPanel(session: session));
-    }
-  }
-
-  void _openSheet(BuildContext context, String title, Widget panel) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Pal.surface,
-      builder: (sheetContext) => FractionallySizedBox(
-        heightFactor: 0.8,
-        child: Column(
-          children: [
-            const SheetGrabber(),
-            Expanded(
-              child: _withClose(panel, () => Navigator.pop(sheetContext)),
-            ),
-          ],
-        ),
+  // --- chrome flottant -----------------------------------------------------
+  Widget _buildChrome(BuildContext context) {
+    return Positioned(
+      top: _chromeTop,
+      left: 8,
+      right: 8,
+      child: Column(
+        children: [
+          GlassPanel(
+            radius: Radii.m,
+            child: SizedBox(height: _topBarHeight, child: _TopBar(session: session)),
+          ),
+          const SizedBox(height: Gaps.s),
+          GlassPanel(
+            radius: Radii.m,
+            child: ContextBar(session: session),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _withClose(Widget panel, VoidCallback onClose) {
-    if (panel is LayersPanel) return LayersPanel(session: session, onClose: onClose);
-    if (panel is AdjustmentsPanel) return AdjustmentsPanel(session: session, onClose: onClose);
-    if (panel is EffectsPanel) return EffectsPanel(session: session, onClose: onClose);
-    if (panel is ColorPanel) return ColorPanel(session: session, onClose: onClose);
-    if (panel is HistoryPanel) return HistoryPanel(session: session, onClose: onClose);
-    if (panel is LibraryPanel) return LibraryPanel(session: session, onClose: onClose);
-    return panel;
-  }
-
-  void _openMore(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Pal.surface,
-      builder: (sheetContext) => Padding(
-        padding: const EdgeInsets.only(bottom: Gaps.l),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SheetGrabber(),
-            const PanelHeader(title: 'Plus', subtitle: 'Outils, document et préférences'),
-            const Divider(height: 1),
-            ActionRow(
-              label: 'Bibliothèque de pinceaux et formes',
-              hint: '${catalog.brushes.length} pinceaux · ${catalog.shapes.length} formes',
-              icon: Icons.brush,
-              onTap: () {
-                Navigator.pop(sheetContext);
-                _openSheet(context, 'Bibliothèque', LibraryPanel(session: session));
-              },
+  // --- panneaux flottants (tablette / desktop) -----------------------------
+  List<Widget> _buildWidePanels(BuildContext context) {
+    return [
+      if (_layersOpen)
+        Positioned(
+          left: 8,
+          top: _panelTop,
+          bottom: 8,
+          width: 288,
+          child: GlassPanel(
+            child: LayersPanel(
+              session: session,
+              onClose: () => setState(() => _layersOpen = false),
             ),
-            ActionRow(
-              label: 'Historique',
-              hint: '${session.history.length} états',
-              icon: Icons.history,
-              onTap: () {
-                Navigator.pop(sheetContext);
-                _openSheet(context, 'Historique', HistoryPanel(session: session));
-              },
-            ),
-            ActionRow(
-              label: 'Exporter le document',
-              hint: 'PNG, JPEG, WebP, TIFF, PSD (V2)',
-              icon: Icons.file_download_outlined,
-              onTap: () {
-                Navigator.pop(sheetContext);
-                _export(context);
-              },
-            ),
-            ActionRow(
-              label: 'Propriétés du document',
-              hint: '${session.document?.sizeLabel} · ${session.document?.colorSpace}',
-              icon: Icons.info_outline,
-              onTap: () {
-                Navigator.pop(sheetContext);
-                _showProperties(context);
-              },
-            ),
-            ActionRow(
-              label: 'Espace de travail',
-              hint: session.workspace,
-              icon: Icons.dashboard_customize_outlined,
-              onTap: () {
-                Navigator.pop(sheetContext);
-                _showWorkspace(context);
-              },
-            ),
-            ActionRow(
-              label: 'Préférences',
-              icon: Icons.settings_outlined,
-              onTap: () {
-                Navigator.pop(sheetContext);
-                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(session: session)));
-              },
-            ),
-            const Divider(height: 1),
-            ActionRow(
-              label: 'Fermer le document',
-              icon: Icons.close,
-              onTap: () {
-                Navigator.pop(sheetContext);
-                session.closeDocument();
-                Navigator.of(context).pop();
-              },
-            ),
-          ],
+          ),
+        ),
+      Positioned(
+        right: 8,
+        top: _panelTop,
+        bottom: 8,
+        width: 46,
+        child: GlassPanel(
+          radius: 23,
+          blur: 22,
+          child: ToolRail(
+            session: session,
+            onPickColor: () => _showWideInspector('Couleur'),
+            layersOpen: _layersOpen,
+            inspectorOpen: _inspectorOpen,
+            onToggleLayers: () => setState(() => _layersOpen = !_layersOpen),
+            onToggleInspector: () => setState(() => _inspectorOpen = !_inspectorOpen),
+          ),
         ),
       ),
-    );
+      if (_inspectorOpen)
+        Positioned(
+          right: 62,
+          top: _panelTop,
+          bottom: 8,
+          width: 338,
+          child: GlassPanel(
+            child: _Inspector(
+              session: session,
+              panel: _widePanel,
+              onChanged: (p) => setState(() => _widePanel = p),
+              onClose: () => setState(() => _inspectorOpen = false),
+            ),
+          ),
+        ),
+    ];
+  }
+
+  // --- panneaux flottants (téléphone) --------------------------------------
+  List<Widget> _buildPhonePanels(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final panel = _phonePanel;
+
+    return [
+      if (panel != null)
+        Positioned(
+          left: 8,
+          right: 8,
+          bottom: 70,
+          height: math.min(size.height * 0.58, 520),
+          child: GlassPanel(child: _phonePanelWidget(panel)),
+        )
+      else
+        Positioned(
+          right: 8,
+          top: _panelTop,
+          bottom: 70,
+          width: 46,
+          child: GlassPanel(
+            radius: 23,
+            blur: 22,
+            child: ToolRail(
+              session: session,
+              onPickColor: () => _selectPhonePanel('Couleur'),
+              onToggleLayers: () => _selectPhonePanel('Calques'),
+              onToggleInspector: () => _selectPhonePanel('Réglages'),
+            ),
+          ),
+        ),
+      Positioned(
+        left: 8,
+        right: 8,
+        bottom: 8,
+        child: GlassPanel(
+          radius: Radii.l,
+          blur: 24,
+          child: SizedBox(
+            height: 54,
+            child: _BottomNav(index: _narrowTab, onChanged: _onDockTap),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Widget _phonePanelWidget(String panel) {
+    void close() => _closePhonePanel();
+    return switch (panel) {
+      'Calques' => LayersPanel(session: session, onClose: close),
+      'Effets' => EffectsPanel(session: session, onClose: close),
+      'Couleur' => ColorPanel(session: session, onClose: close),
+      'Historique' => HistoryPanel(session: session, onClose: close),
+      'Bibliothèque' => LibraryPanel(session: session, onClose: close),
+      'Plus' => _MorePanel(
+          session: session,
+          onClose: close,
+          onSelect: (action) => _onMoreAction(context, action),
+        ),
+      _ => AdjustmentsPanel(session: session, onClose: close),
+    };
+  }
+
+  void _selectPhonePanel(String panel) {
+    setState(() {
+      _phonePanel = _phonePanel == panel ? null : panel;
+      _narrowTab = _phonePanel == null ? -1 : _dockIndexFor(panel);
+    });
+  }
+
+  int _dockIndexFor(String panel) =>
+      const ['Calques', 'Réglages', 'Effets', 'Couleur', 'Plus'].indexOf(panel);
+
+  void _closePhonePanel() {
+    setState(() {
+      _phonePanel = null;
+      _narrowTab = -1;
+    });
+  }
+
+  void _onDockTap(int index) {
+    const targets = ['Calques', 'Réglages', 'Effets', 'Couleur', 'Plus'];
+    _selectPhonePanel(targets[index]);
+  }
+
+  void _showWideInspector(String panel) {
+    setState(() {
+      _inspectorOpen = true;
+      _widePanel = panel;
+    });
+  }
+
+  void _onMoreAction(BuildContext context, String action) {
+    switch (action) {
+      case 'Exporter':
+        _closePhonePanel();
+        _export(context);
+      case 'Propriétés':
+        _closePhonePanel();
+        _showProperties(context);
+      case 'Espace de travail':
+        _closePhonePanel();
+        _showWorkspace(context);
+      case 'Préférences':
+        _closePhonePanel();
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => SettingsScreen(session: session)),
+        );
+      case 'Fermer le document':
+        _closePhonePanel();
+        session.closeDocument();
+        Navigator.of(context).maybePop();
+      default:
+        setState(() {
+          _phonePanel = action;
+          _narrowTab = _dockIndexFor(action);
+        });
+    }
   }
 
   Future<void> _export(BuildContext context) async {
@@ -335,11 +377,8 @@ class _TopBar extends StatelessWidget {
     final compact = MediaQuery.sizeOf(context).width < 620;
 
     return Container(
-      height: 50,
-      decoration: const BoxDecoration(
-        color: Pal.surface,
-        border: Border(bottom: BorderSide(color: Pal.border)),
-      ),
+      height: 46,
+      color: Colors.transparent,
       child: Row(
         children: [
           const SizedBox(width: 2),
@@ -484,11 +523,17 @@ class _MoreMenu extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _Inspector extends StatelessWidget {
-  const _Inspector({required this.session, required this.panel, required this.onChanged});
+  const _Inspector({
+    required this.session,
+    required this.panel,
+    required this.onChanged,
+    this.onClose,
+  });
 
   final ImaginSession session;
   final String panel;
   final ValueChanged<String> onChanged;
+  final VoidCallback? onClose;
 
   static const _tabs = ['Réglages', 'Effets', 'Couleur', 'Historique', 'Biblio'];
 
@@ -506,10 +551,13 @@ class _Inspector extends StatelessWidget {
       children: [
         SizedBox(
           height: 38,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Row(
             children: [
+              Expanded(
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  children: [
               for (final t in _tabs)
                 Padding(
                   padding: const EdgeInsets.only(right: 4),
@@ -517,7 +565,7 @@ class _Inspector extends StatelessWidget {
                     onTap: () => onChanged(t),
                     borderRadius: BorderRadius.circular(Radii.s),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7),
+                      padding: const EdgeInsets.symmetric(horizontal: 5),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: t == panel ? Pal.accentSoft : Colors.transparent,
@@ -535,7 +583,13 @@ class _Inspector extends StatelessWidget {
                       ),
                     ),
                   ),
+                      ),
+                  ],
                 ),
+              ),
+              if (onClose != null)
+                IconAction(icon: Icons.close, tooltip: 'Fermer le panneau', onPressed: onClose),
+              const SizedBox(width: 4),
             ],
           ),
         ),
@@ -563,11 +617,8 @@ class _BottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 56,
-      decoration: const BoxDecoration(
-        color: Pal.surface,
-        border: Border(top: BorderSide(color: Pal.border)),
-      ),
+      height: 54,
+      color: Colors.transparent,
       child: Row(
         children: [
           for (var i = 0; i < _items.length; i++)
@@ -601,51 +652,68 @@ class _BottomNav extends StatelessWidget {
   }
 }
 
-class _StatusBar extends StatelessWidget {
-  const _StatusBar({required this.session});
+/// Menu « Plus » rendu comme panneau flottant (téléphone).
+class _MorePanel extends StatelessWidget {
+  const _MorePanel({required this.session, required this.onClose, required this.onSelect});
+
   final ImaginSession session;
+  final VoidCallback onClose;
+  final ValueChanged<String> onSelect;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 26,
-      padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-      decoration: const BoxDecoration(
-        color: Pal.surface,
-        border: Border(top: BorderSide(color: Pal.border)),
-      ),
-      child: Row(
-        children: [
-          Text(
-            '${session.workspace} · ${session.activeTool.name}',
-            style: const TextStyle(fontSize: 10.5, color: Pal.textDim),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const Spacer(),
-          _MiniStatus(icon: Icons.touch_app_outlined, label: '2 doigts : naviguer'),
-          const SizedBox(width: Gaps.m),
-          _MiniStatus(icon: Icons.colorize, label: 'appui long : pipette'),
-          const SizedBox(width: Gaps.m),
-          _MiniStatus(icon: Icons.straighten, label: session.document!.sizeLabel),
-        ],
-      ),
-    );
-  }
-}
-
-class _MiniStatus extends StatelessWidget {
-  const _MiniStatus({required this.icon, required this.label});
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
+    return Column(
       children: [
-        Icon(icon, size: 11, color: Pal.textFaint),
-        const SizedBox(width: 4),
-        Text(label, style: const TextStyle(fontSize: 10.5, color: Pal.textFaint)),
+        PanelHeader(title: 'Plus', subtitle: 'Outils, document et préférences', onClose: onClose),
+        const Divider(height: 1),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: Gaps.l),
+            children: [
+              ActionRow(
+                label: 'Bibliothèque de pinceaux et formes',
+                hint: '${catalog.brushes.length} pinceaux · ${catalog.shapes.length} formes',
+                icon: Icons.brush,
+                onTap: () => onSelect('Bibliothèque'),
+              ),
+              ActionRow(
+                label: 'Historique',
+                hint: '${session.history.length} états',
+                icon: Icons.history,
+                onTap: () => onSelect('Historique'),
+              ),
+              ActionRow(
+                label: 'Exporter le document',
+                hint: 'PNG, JPEG, WebP, TIFF, PSD (V2)',
+                icon: Icons.file_download_outlined,
+                onTap: () => onSelect('Exporter'),
+              ),
+              ActionRow(
+                label: 'Propriétés du document',
+                hint: '${session.document?.sizeLabel} · ${session.document?.colorSpace}',
+                icon: Icons.info_outline,
+                onTap: () => onSelect('Propriétés'),
+              ),
+              ActionRow(
+                label: 'Espace de travail',
+                hint: session.workspace,
+                icon: Icons.dashboard_customize_outlined,
+                onTap: () => onSelect('Espace de travail'),
+              ),
+              ActionRow(
+                label: 'Préférences',
+                icon: Icons.settings_outlined,
+                onTap: () => onSelect('Préférences'),
+              ),
+              const Divider(height: 1),
+              ActionRow(
+                label: 'Fermer le document',
+                icon: Icons.close,
+                onTap: () => onSelect('Fermer le document'),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }

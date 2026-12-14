@@ -25,7 +25,7 @@ class MockSession extends ImaginSession {
 
   String _activeToolId = 'brush';
   double _zoom = 0.32;
-  bool _showRulers = true;
+  bool _showRulers = false;
   bool _showGrid = false;
   bool _showGuides = true;
   bool _snap = true;

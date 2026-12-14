@@ -7,7 +7,8 @@ en M2 sans réécrire les écrans.
 ## État
 
 - Écran Documents : récents, nouveau document, modèles (V2), accès aux préférences.
-- Éditeur : canevas zoomable, règles, repères, grille, poignées de transformation,
+- Éditeur : canevas plein cadre zoomable, repères, grille, poignées de transformation,
+  panneaux flottants en verre (flou) au-dessus du canevas, fermables,
   barre d'outils complète (30 outils), barre contextuelle générée par descripteurs.
 - Panneaux : calques (modes de fusion, masques, groupes), réglages (18 réglages, 4 catégories),
   effets (31 effets, 9 catégories), couleur (roue, harmonies, nuancier), historique,
@@ -33,7 +34,7 @@ lib/
     mock_session.dart      implémentation locale provisoire
   features/
     documents/             écran d'accueil, nouveau document
-    editor/                écran d'édition, canevas, barre contextuelle
+    editor/                écran d'édition, canevas, barre contextuelle, panneaux flottants
       panels/              calques, réglages, effets, couleur, historique, bibliothèque
     settings/              préférences
 ```

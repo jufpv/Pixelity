@@ -13,9 +13,21 @@ import '../../domain/session.dart';
 /// En M2, `_ArtworkPainter` est remplacé par les tuiles fournies par
 /// `imagin-render-cpu`/`-gpu`, sans changer cette mise en page.
 class CanvasPane extends StatefulWidget {
-  const CanvasPane({super.key, required this.session});
+  const CanvasPane({
+    super.key,
+    required this.session,
+    this.bottomInset = 0,
+    this.leftInset = 0,
+    this.rightInset = 0,
+  });
 
   final ImaginSession session;
+
+  /// Espace réservé aux panneaux flottants : le canevas reste plein cadre,
+  /// seules ses pastilles d'information s'écartent des panneaux.
+  final double bottomInset;
+  final double leftInset;
+  final double rightInset;
 
   @override
   State<CanvasPane> createState() => _CanvasPaneState();
@@ -44,7 +56,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       final rulerOffset = session.showRulers ? _ruler : 0.0;
       final viewport = Size(
         math.max(1, constraints.maxWidth - rulerOffset),
-        math.max(1, constraints.maxHeight - rulerOffset),
+        math.max(1, constraints.maxHeight - rulerOffset - widget.bottomInset),
       );
       final fit = math.min((viewport.width - 56) / doc.width, (viewport.height - 56) / doc.height);
       final display = fit * (effectiveZoom / _fitZoom);
@@ -121,8 +133,8 @@ class _CanvasPaneState extends State<CanvasPane> {
             ),
           ],
           Positioned(
-            left: rulerOffset + Gaps.m,
-            bottom: Gaps.m,
+            left: rulerOffset + Gaps.m + widget.leftInset,
+            bottom: Gaps.m + widget.bottomInset,
             child: _ZoomControls(
               zoom: effectiveZoom,
               onOut: session.zoomOut,
@@ -137,8 +149,8 @@ class _CanvasPaneState extends State<CanvasPane> {
             ),
           ),
           Positioned(
-            right: Gaps.m,
-            bottom: Gaps.m,
+            right: Gaps.m + widget.rightInset,
+            bottom: Gaps.m + widget.bottomInset,
             child: _DocumentBadge(doc: doc, tool: session.activeTool.name),
           ),
         ],

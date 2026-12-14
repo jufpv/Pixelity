@@ -16,6 +16,10 @@ abstract final class Pal {
   static const textDim = Color(0xFF9BA2B5);
   static const textFaint = Color(0xFF6B7286);
 
+  // Panneaux flottants : base translucide, le flou vient de BackdropFilter.
+  static const glass = Color(0xFF0F1117);
+  static const glassBorder = Color(0x26FFFFFF);
+
   static const accent = Color(0xFF7C5CFF);
   static const accentSoft = Color(0x2E7C5CFF);
   static const good = Color(0xFF2DD4BF);

@@ -275,6 +275,30 @@ lib/
   ui/          composants réutilisables (sliders, chips, bottom sheets)
 ```
 
+### Disposition : canevas plein cadre + panneaux flottants
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│  barre document (verre)  ·  barre contextuelle (verre)       │
+│ ┌──────────────┐                              ┌───────────┐  │
+│ │ calques      │        canevas plein cadre   │ réglages  │  │
+│ │ (verre,      │        (rendu Rust,          │ (verre)   │  │
+│ │  fermable)   │         gestes tactiles)     │           │  │
+│ └──────────────┘                              └───────────┘  │
+│                                     rail d'outils (verre)    │
+└──────────────────────────────────────────────────────────────┘
+```
+
+- Le canevas est **plein cadre** ; le chrome (barres, panneaux, rail, dock) flotte au-dessus.
+- `GlassPanel` = `ClipRRect` + `BackdropFilter` + teinte + liseré + ombre. Un filtre par panneau
+  visible ; `GlassPanel.blurOverride = 0` désactive le flou (accessibilité, appareil faible).
+- Les panneaux sont fermables et réouverts par le rail (tablette/desktop) ou le dock (téléphone).
+  Sur téléphone, un seul panneau flottant à la fois, au-dessus du dock.
+- Les pastilles du canevas (zoom, informations) sont décalées des panneaux par `leftInset`,
+  `rightInset`, `bottomInset` : le canevas n'est jamais rétréci.
+- Les règles/grid sont désactivées par défaut (masquées par le chrome) mais restent disponibles.
+- Voir `docs/adr/0009-panneaux-flottants.md`.
+
 - **Panneaux générés par descripteur** : Rust expose la liste des paramètres d'un réglage
   (`nom, type, min, max, défaut, pas, unité`) ; Flutter construit l'UI. ⇒ ajouter un réglage
   ne demande aucun code UI.

@@ -179,6 +179,8 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 ### M1 — Interface complète (2–3 sem) — **livré**
 
 - Application Flutter `ui/` : écran Documents (récents, nouveau document), éditeur, préférences.
+- **Panneaux flottants en verre** au-dessus d'un canevas plein cadre : calques à gauche, inspecteur
+  et rail d'outils à droite, dock sur téléphone ; panneaux fermables, flou d'arrière-plan (ADR-0009).
 - Canevas : zoom/pan, règles, grille, repères, poignées de transformation, filtre de prévisualisation.
 - 30 outils avec barre contextuelle générée par descripteurs (sélection, peinture, retouche,
   vecteur, texte, vue).

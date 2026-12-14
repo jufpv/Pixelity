@@ -5,11 +5,28 @@ import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 
+/// Rail d'outils flottant (bord droit).
+///
+/// Il regroupe les outils, les bascules de panneaux et les couleurs
+/// avant-plan / arrière-plan, comme la barre d'outils de l'application de
+/// référence, mais avec nos propres composants.
 class ToolRail extends StatelessWidget {
-  const ToolRail({super.key, required this.session, this.onPickColor});
+  const ToolRail({
+    super.key,
+    required this.session,
+    this.onPickColor,
+    this.onToggleLayers,
+    this.onToggleInspector,
+    this.layersOpen = false,
+    this.inspectorOpen = false,
+  });
 
   final ImaginSession session;
   final VoidCallback? onPickColor;
+  final VoidCallback? onToggleLayers;
+  final VoidCallback? onToggleInspector;
+  final bool layersOpen;
+  final bool inspectorOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -18,46 +35,83 @@ class ToolRail extends StatelessWidget {
       groups.putIfAbsent(tool.group, () => []).add(tool);
     }
 
-    return Container(
-      width: 52,
-      decoration: const BoxDecoration(
-        color: Pal.surface,
-        border: Border(right: BorderSide(color: Pal.border)),
-      ),
-      child: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: Gaps.s),
-              children: [
-                for (final entry in groups.entries) ...[
-                  for (final tool in entry.value)
-                    _ToolButton(
-                      tool: tool,
-                      active: session.activeToolId == tool.id,
-                      onTap: () => session.selectTool(tool.id),
-                    ),
-                  if (entry.key != groups.keys.last)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                      child: Divider(height: 1),
-                    ),
-                ],
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            children: [
+              for (final entry in groups.entries) ...[
+                for (final tool in entry.value)
+                  _ToolButton(
+                    tool: tool,
+                    active: session.activeToolId == tool.id,
+                    onTap: () => session.selectTool(tool.id),
+                  ),
+                if (entry.key != groups.keys.last)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                    child: Divider(height: 1),
+                  ),
               ],
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        _RailToggle(
+          icon: Icons.layers_outlined,
+          tooltip: 'Panneau des calques',
+          active: layersOpen,
+          onTap: onToggleLayers,
+        ),
+        _RailToggle(
+          icon: Icons.tune,
+          tooltip: 'Panneau des réglages',
+          active: inspectorOpen,
+          onTap: onToggleInspector,
+        ),
+        const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            children: [
+              _ColorChip(color: const Color(0xFFF2E6D8), onTap: onPickColor),
+              const SizedBox(height: 4),
+              _ColorChip(color: const Color(0xFF1A1C24), onTap: onPickColor, outlined: true),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RailToggle extends StatelessWidget {
+  const _RailToggle({required this.icon, required this.tooltip, required this.active, required this.onTap});
+
+  final IconData icon;
+  final String tooltip;
+  final bool active;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: active ? Pal.accentSoft : Colors.transparent,
+          borderRadius: BorderRadius.circular(Radii.s),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(Radii.s),
+            child: SizedBox(
+              height: 34,
+              child: Icon(icon, size: 17, color: active ? Pal.accent : Pal.textDim),
             ),
           ),
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: Gaps.s),
-            child: Column(
-              children: [
-                _ColorChip(color: const Color(0xFFF2E6D8), onTap: onPickColor),
-                const SizedBox(height: 4),
-                _ColorChip(color: const Color(0xFF1A1C24), onTap: onPickColor, outlined: true),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -75,7 +129,7 @@ class _ToolButton extends StatelessWidget {
     return Tooltip(
       message: tool.shortcut == null ? tool.name : '${tool.name}  ·  ${tool.shortcut}',
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 1, horizontal: 6),
+        padding: const EdgeInsets.symmetric(vertical: 1, horizontal: 5),
         child: Material(
           color: active ? Pal.accentSoft : Colors.transparent,
           borderRadius: BorderRadius.circular(Radii.s),
@@ -83,10 +137,10 @@ class _ToolButton extends StatelessWidget {
             onTap: onTap,
             borderRadius: BorderRadius.circular(Radii.s),
             child: SizedBox(
-              height: 38,
+              height: 36,
               child: Icon(
                 tool.icon,
-                size: 19,
+                size: 18,
                 color: active ? Pal.accent : Pal.textDim,
               ),
             ),
@@ -109,12 +163,12 @@ class _ColorChip extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 24,
-        height: 24,
+        width: 22,
+        height: 22,
         decoration: BoxDecoration(
           color: color,
           shape: BoxShape.circle,
-          border: Border.all(color: outlined ? Pal.border : Colors.white24, width: 1.5),
+          border: Border.all(color: outlined ? Pal.glassBorder : Colors.white24, width: 1.5),
         ),
       ),
     );
