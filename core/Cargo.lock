@@ -640,6 +640,7 @@ name = "imagin-io"
 version = "0.1.0"
 dependencies = [
  "crc32fast",
+ "flate2",
  "heif-oxide",
  "image",
  "imagin-app",

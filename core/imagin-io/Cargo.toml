@@ -17,6 +17,7 @@ default = []
 imagin-app = { workspace = true }
 imagin-core = { workspace = true }
 crc32fast = "1.4"
+flate2 = "1"
 heif-oxide = "0.2.0"
 image = { version = "=0.25.8", default-features = false, features = ["jpeg", "png", "webp", "tiff"] }
 kamadak-exif = "0.6"
