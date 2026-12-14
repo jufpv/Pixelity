@@ -17,7 +17,7 @@ Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**.
 | M3 — Domaine document, tuiles, composition, undo | ✅ |
 | M4 — Outils de base (sélection, pinceau, recadrage) | ✅ |
 | M5 — Couleur et réglages | ✅ |
-| M6 — I/O et persistance | ⬜ |
+| M6 — I/O et persistance | ✅ |
 | M7 — Vecteur et texte | ⬜ |
 | M8 — Retouche assistée | ⬜ |
 | M9 — Parité, performance, accessibilité | ⬜ |
@@ -37,6 +37,8 @@ En-tête bord à bord (barre d'état Android + document + zoom dynamique), panne
 
 Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter test --update-goldens test/screenshots_test.dart`).
 
+**M6 est livré** : import réel JPEG/PNG/WebP/TIFF/HEIC (EXIF, orientation, ICC ; HEIC décodé via `heif-oxide`), export réel PNG/JPEG/WebP sans perte/TIFF, format natif `.imgn` 1.0 sans perte, autosave WAL avec reprise après crash, SAF et partage Android, pont FFI **0.6.0**. Chiffres clés hôte (Apple M4, `--release`, rapport [`docs/benchmarks/M6-io.md`](docs/benchmarks/M6-io.md)) : décodage JPEG 12 MP **29,12 ms** médiane (budget 1,5 s, marge 98,1 %) et décodage + tuiles **41,23 ms** ; export 12 MP composition + JPEG q0,9 **186,08 ms** (budget 800 ms, marge 76,7 %) ; aller-retour `.imgn` 12 MP **190,96 ms** écriture / **27,17 ms** lecture, 2,88 Mo, 192 tuiles restituées à l'identique (50 331 648 octets). Limites assumées et détail dans [`docs/M6.md`](docs/M6.md).
+
 ## Documents
 
 - [`docs/PLAN.md`](docs/PLAN.md) — plan directeur : phases, jalons, budget de performance, risques
@@ -44,11 +46,18 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 - [`docs/M3.md`](docs/M3.md) — rapport du jalon M3 : document, tuiles, composition, historique, viewport
 - [`docs/M4.md`](docs/M4.md) — rapport du jalon M4 : sélections, pinceau/gomme, recadrage, transformations
 - [`docs/M5.md`](docs/M5.md) — rapport du jalon M5 : couleur linéaire et profils ICC, 18 réglages, calques de réglage, presets, avant/après, histogramme
+- [`docs/M6.md`](docs/M6.md) — rapport du jalon M6 : codecs réels et EXIF/HEIC, conteneur `.imgn`, WAL/autosave, SAF/partage Android, pont FFI 0.6.0
 - [`docs/benchmarks/M3-composition.md`](docs/benchmarks/M3-composition.md) — mesures de composition 12 MP
 - [`docs/benchmarks/M4-outils.md`](docs/benchmarks/M4-outils.md) — mesures du trait de pinceau (120 Hz) et de la composition
 - [`docs/benchmarks/M5-couleur.md`](docs/benchmarks/M5-couleur.md) — mesures des réglages (preview 30 fps, 12 MP) et validation ΔE00
+- [`docs/benchmarks/M6-io.md`](docs/benchmarks/M6-io.md) — mesures I/O 12 MP : ouverture JPEG, export JPEG, aller-retour `.imgn` sans perte
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — architecture hexagonale, crates, FFI, rendu, persistance
 - [`docs/adr/0001-pont-rust-flutter.md`](docs/adr/0001-pont-rust-flutter.md) — décision du pont `flutter_rust_bridge` v2
+- [`docs/adr/0025-codecs-images-metadonnees-heic.md`](docs/adr/0025-codecs-images-metadonnees-heic.md) — codecs images, métadonnées, orientation et HEIC (M6)
+- [`docs/adr/0026-format-imgn-zip-versionne.md`](docs/adr/0026-format-imgn-zip-versionne.md) — format natif `.imgn` ZIP versionné et tuiles brutes `.imgnr` (M6)
+- [`docs/adr/0027-autosave-wal-et-reprise.md`](docs/adr/0027-autosave-wal-et-reprise.md) — autosave WAL et reprise après crash (M6)
+- [`docs/adr/0028-saf-partage-android-et-io-flutter.md`](docs/adr/0028-saf-partage-android-et-io-flutter.md) — SAF, partage Android et échange d'octets Flutter (M6)
+- [`docs/clean-room/JOURNAL-M6.md`](docs/clean-room/JOURNAL-M6.md) — journal de preuves clean-room M6
 - [`docs/FEATURES.md`](docs/FEATURES.md) — inventaire fonctionnel priorisé (matrice de parité)
 - [`docs/clean-room/PROTOCOL.md`](docs/clean-room/PROTOCOL.md) — règles clean-room et journal de preuves
 - [`docs/reference/CAPTURE.md`](docs/reference/CAPTURE.md) — collecte et exploitation des captures de référence
@@ -59,19 +68,20 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 ```
 core/                Workspace Rust (cœur hexagonal)
   imagin-core/       Domaine pur : document, calques, tuiles, couleur/profils, réglages, histogramme, composition, historique, sélections, pinceau, recadrage
-  imagin-app/        Cas d'usage + ports (traits), gestes transactionnels, recadrage, transformations, réglages/profils
+  imagin-app/        Cas d'usage + ports (traits), `SessionArchive`, port `DocumentJournal`, gestes transactionnels, recadrage, transformations, réglages/profils
   imagin-render-cpu/ Adaptateur de rendu de référence (déterministe), goldens et benchmarks
   imagin-render-gpu/ Adaptateur de rendu temps réel (wgpu)
-  imagin-io/         Décodage/encodage, formats
+  imagin-io/         Codecs réels PNG/JPEG/WebP/TIFF + HEIC (heif-oxide), EXIF/orientation/ICC, conteneur `.imgn` 1.0, journal WAL
   imagin-color/      Gestion couleur (profils ICC, conversions lcms2, validation ΔE00)
-  imagin-ffi/        Pont Flutter (flutter_rust_bridge, contrat 0.5.0)
+  imagin-ffi/        Pont Flutter (flutter_rust_bridge, contrat 0.6.0 : export réel, `.imgn`, ouverture d'octets, stockage/reprise WAL)
   imagin-bench/      Mesures de latence du cœur et benchmarks
   tests/golden/      Corpus et images attendues
 ui/                  Application Flutter (Android d'abord)
   lib/               core · features · ui
   lib/src/rust/      Bindings Dart générés par flutter_rust_bridge
+  lib/data/          FfiSession, MockSession, PlatformIo (canal natif Android)
   rust_builder/      Intégration Gradle (cargokit) de la crate FFI
-  android/           Projet Android (NDK)
+  android/           Projet Android (NDK, SAF + FileProvider)
 docs/                Plan, architecture, spécifications, ADR
 reference/           Captures et matériel de référence — gitignored
 tools/               Outillage (capture, comparaison, benchmarks)

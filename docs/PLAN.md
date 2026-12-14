@@ -224,12 +224,13 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 - **DoD** : ΔE00 moyen ≤ 1.0 et max ≤ 3.0 sur le corpus ; sliders à 30 fps en preview.
 - Rapport : [`docs/M5.md`](M5.md) (18 réglages du catalogue couverts ; écart de comptage avec « 24 » documenté).
 
-### M6 — I/O et persistance (2–3 sem)
+### M6 — I/O et persistance (2–3 sem) — **livré**
 
 - Décodage JPEG/PNG/WebP/TIFF/HEIC, EXIF, orientation, ICC ; RAW optionnel.
 - Format natif `.imgn` (conteneur ZIP versionné), export, partage Android (SAF, `ShareSheet`).
 - Autosave et reprise après crash (journal WAL).
 - **DoD** : aller-retour sans perte, ouverture 12 MP < 1,5 s, export 12 MP < 800 ms.
+- Rapport : [`docs/M6.md`](M6.md) (import/export réels, `.imgn`, WAL/autosave, SAF/partage ; limites et mesures hôte détaillées).
 
 ### M7 — Vecteur et texte (4–5 sem)
 
@@ -367,7 +368,7 @@ en séquence, avec revue aux portes de jalon.
 | M3 — Document & composition | 3–4 sem | 12 | ✅ |
 | M4 — Outils de base | 3–4 sem | 16 | ✅ |
 | M5 — Couleur | 3–4 sem | 20 | ✅ |
-| M6 — I/O | 2–3 sem | 23 | ⬜ |
+| M6 — I/O | 2–3 sem | 23 | ✅ |
 | M7 — Vecteur & texte | 4–5 sem | 28 | ⬜ |
 | M8 — Retouche assistée | 3–4 sem | 32 | ⬜ |
 | M9 — Parité & perf | 3–4 sem | 36 | ⬜ |

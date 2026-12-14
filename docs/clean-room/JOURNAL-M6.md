@@ -89,18 +89,21 @@ performance Android, et sont testables sur nos propres mires et documents.
   `imagin-color`/ADR-0022).
 - Encodage réel PNG (RGBA8 sans perte), JPEG (qualité `[0,1]` → `1..=100`,
   fond blanc si `transparent = false`), WebP (sans perte via `image 0.25.8`,
-  qualité sans effet en M6), TIFF (RGBA8 sans perte). `keep_metadata` conserve
-  EXIF/ICC lorsque l'encodeur le permet.
+  qualité sans effet en M6), TIFF (RGBA8 sans perte). `keep_metadata` est
+  accepté mais sans effet en M6 : EXIF/ICC ne sont pas réinjectés.
 - Formats non supportés en M6 : export **HEIC, PSD, PDF, SVG** et tout format
   hors énumération → erreur typée `unsupported_format` ; **RAW différé**
   (V2, `DOC-10`, `unsupported_format` en M6).
 
 ### Format `.imgn` (schéma `1.0`)
 
-- Conteneur **ZIP64** (déflate) sans parenté aucune avec `.pxd` :
-  `manifest.json` lisible (UTF-8, clés stables, `schema_version: "1.0"`),
-  `layers/<id>/tiles.json` + `layers/<id>/<tx>_<ty>.imgnr`,
-  `masks/<id>/tiles.json` + tuiles, `selection/tiles.json` + tuiles.
+- Conteneur **ZIP** (crate `zip = 9.9`, DEFLATE sur toutes les entrées,
+  horodatage fixe `1980-01-01 00:00:00`, ZIP64 si nécessaire, ordre déterministe)
+  sans parenté aucune avec `.pxd` : `manifest.json` lisible (UTF-8, clés
+  stables, `schema_version: "1.0"`), `layers/<id>/tiles.json` +
+  `layers/<id>/<tx>_<ty>.imgnr`, `masks/<id>/tiles.json` + tuiles,
+  `selection/tiles.json` + tuiles. Lecture avec
+  `zip.validate_header_consistency()` (RUSTSEC-2026-0548).
 - Tuile `.imgnr` **brute sans en-tête** de 262 144 octets (`256 × 256` RGBA8
   non prémultiplié, ordre ligne par ligne, bords hors document transparents,
   sans perte, compressée par le **deflate ZIP**). Index `tiles.json` trié
@@ -111,13 +114,15 @@ performance Android, et sont testables sur nos propres mires et documents.
   sélectionné, les réglages appliqués, les contrôles, `source_width`/
   `source_height`, le recadrage (`CropSpec`), la couleur d'avant-plan et
   `preview_bypass` ; masques et sélection active sont restaurés à l'identique.
-- **Écriture atomique** : fichier temporaire dans le même répertoire,
-  `flush`/`sync_all`, `rename` atomique, nettoyage du temporaire en cas
-  d'échec, cible existante préservée.
+- **Écriture atomique** : fichier temporaire unique dans le même répertoire,
+  `sync_all`, `rename` atomique, nettoyage du temporaire en cas d'échec, cible
+  existante préservée.
 - **Versionnement** : `MAJOR.MINOR` ; un `MAJOR` inconnu (≠ 1) est refusé par
-  erreur typée, sans panique ; un `MINOR` supérieur est toléré si les champs
-  requis `1.0` sont présents ; toute évolution incompatible passe par une
-  migration explicite.
+  erreur typée `unsupported_schema`, sans panique ; un `MINOR` supérieur est
+  toléré si les champs requis `1.0` sont présents ; toute évolution
+  incompatible passe par une migration explicite. Erreurs typées : `empty_archive`,
+  `corrupt_archive`, `invalid_tile`, `invalid_archive`, `unsupported_schema`,
+  `io_error`.
 - **Exclus** : historique undo/redo (`history.jsonl`), préférences d'interface,
   vignette `thumb.png`, polices, nœuds vecteur/texte (M7). À la réouverture,
   l'historique repart à neuf.
@@ -126,36 +131,45 @@ performance Android, et sont testables sur nos propres mires et documents.
 
 - Port `DocumentJournal` dans `imagin-app` (`record(generation, archive)`),
   implémenté par `WalJournal` dans `imagin-io` ; `imagin-app` reste sans I/O.
-- Trame append-only : magie ASCII `IMGNLOG1` (8 octets), génération `u64`,
-  longueur `u64`, CRC-32 de la charge utile `u32` (little-endian), puis charge
-  utile = archive `.imgn` complète. Écriture avec `flush`/`sync_data`.
+- Trame append-only : magie ASCII **`IMGWAL1\n`** (8 octets), génération `u64`
+  LE, longueur `u32` LE, CRC-32 IEEE de la charge utile `u32` LE, soit un
+  **en-tête de 24 octets**, puis charge utile = archive `.imgn` complète.
+  Écriture en append avec `sync_data`. Fichier `<dir>/autosave.imgn.wal`
+  (Android : `getStorageDir` retourne `filesDir/autosave`, donc
+  `<filesDir>/autosave/autosave.imgn.wal`).
 - Reprise : relecture séquentielle, validation magie/longueur/CRC/payload,
   arrêt à la première trame invalide ; **queue tronquée ou corrompue ignorée**,
   dernière trame valide retournée ; `recover_archive` décode l'archive `.imgn`
   (retourne `None` si journal vide/absent ou aucune trame décodable).
 - `reset` tronque le journal après un enregistrement explicite réussi.
-- Configuration par l'acteur via `SetJournal` ; enregistrement après chaque
-  **lot édité** appliqué avec succès (pas les lots vue/outil/préférences ni
-  les commandes refusées), un seul enregistrement par lot coalescé ; un échec
-  de journal n'annule pas l'édition.
+- Configuration par l'acteur via `SetJournal` ; **écriture avant acquittement
+  de chaque commande appliquée avec succès** quand un document existe et qu'un
+  journal est branché (best effort : un échec de journal n'annule pas
+  l'édition) ; pas de seuil 60 s / 50 commandes ni cadence `autosaveSeconds`, un
+  lot coalescé peut écrire une trame par commande appliquée.
 - Branchement FFI : `set_storage_dir` (crée le répertoire, `WalJournal` sur
-  `<directory>/imgn.wal`, envoie `SetJournal`) et `recover_autosave`
-  (restaure l'archive, historique neuf, booléen).
-- **Limites de coût assumées** : archive complète compressée et synchronisée à
-  chaque lot édité ; optimisation par deltas de tuiles/contrôles, thread d'E/S
-  dédié, regroupement périodique et compaction différés ; le seuil 60 s /
-  50 commandes de l'architecture n'est pas appliqué en M6.
+  `<directory>/autosave.imgn.wal`, envoie `SetJournal`), `recover_autosave`
+  (restaure la dernière archive décodable via `recover_archive`, historique
+  neuf, booléen) et `reset_autosave` (tronque/reattache le journal ; non appelé
+  automatiquement par l'UI M6 après enregistrement).
+- **Limites de coût assumées** : archive complète compressée et synchronisée
+  avant acquittement de chaque commande appliquée (≈ 191 ms hôte avant disque
+  sur 12 MP) ; optimisation par deltas de tuiles/contrôles, thread d'E/S dédié,
+  regroupement périodique et compaction différés ; le seuil 60 s / 50 commandes
+  et les préférences `autosave`/`autosaveSeconds` ne pilotent pas les écritures
+  en M6.
 
 ### Stockage Android, partage et contrat Dart
 
 - Canal natif unique **`com.jufpv.imagin/io`** dans `MainActivity.kt`, sans
   greffon tiers (`file_picker`, `share_plus`, `path_provider` non utilisés) :
-  `openDocument` (`ACTION_OPEN_DOCUMENT` + `ContentResolver.openInputStream`),
-  `saveDocument` (`ACTION_CREATE_DOCUMENT` + `openOutputStream`),
-  `shareDocument` (cache privé + `FileProvider`
+  `pickDocument` (`ACTION_OPEN_DOCUMENT` + `ContentResolver.openInputStream`),
+  `saveDocument` (`ACTION_CREATE_DOCUMENT` + `openOutputStream(uri, "w")`),
+  `shareDocument` (cache `cacheDir/shared` + `FileProvider`
   `com.jufpv.imagin.fileprovider` + `ACTION_SEND` avec
   `FLAG_GRANT_READ_URI_PERMISSION`), `getStorageDir` =
-  `filesDir/autosave`.
+  `filesDir/autosave`. SAF et `ShareSheet` ne sont pas testés sur appareil réel
+  en M6 (APK debug compilé, tests Flutter avec canal mocké).
 - **Aucune permission de stockage** déclarée ; accès limité aux URI SAF
   accordées et lecture temporaire par le `FileProvider`.
 - Échange d'octets Dart ↔ Kotlin (`ByteArray`/`Uint8List`, nom, type MIME),
@@ -165,6 +179,8 @@ performance Android, et sont testables sur nos propres mires et documents.
   `openDocumentBytes(bytes, name)` (`.imgn` ou image), `configureStorage(dir)`
   (relaie `set_storage_dir`), `recoverAutosave()` (relaie
   `recover_autosave`). `MockSession` en mémoire, tests par mock de canal.
+  L'import d'une image 12 MP reconstruit la grille via `TileGrid::from_fn`
+  (192 tuiles) dans le pont FFI.
 - **Repli tests/macOS/web** : absence du canal (`MissingPluginException`)
   interceptée, comportement neutre (`null`/`false`/aucun effet) ; l'UI, les
   tests Flutter et macOS restent fonctionnels sans plugin natif.
@@ -184,8 +200,8 @@ performance Android, et sont testables sur nos propres mires et documents.
   déterministe.
 - Tests WAL : trame valide, plusieurs trames, queue tronquée, CRC erroné,
   queue d'octets parasites, reset, reprise après réouverture, journal absent,
-  `SetJournal`/absence de journal, écriture unique par lot édité, aucun
-  enregistrement pour un lot de vue.
+  `recover_archive`, `DocumentJournal::record`, repli sur la trame précédente
+  (4 tests `imagin-io/tests/wal.rs`).
 - Tests Dart/FFI/Android : contrat M6 (`ExportArtifact`, `saveNativeDocument`,
   `openDocumentBytes`, `configureStorage`, `recoverAutosave`), canal natif
   mocké (échanges d'octets, annulation SAF, partage), repli sans canal,
@@ -193,14 +209,22 @@ performance Android, et sont testables sur nos propres mires et documents.
   `FileProvider` et `ACTION_SEND` sur appareil/émulateur.
 - Performance : mesurer l'ouverture 12 MP (≤ 1,5 s) et l'export JPEG qualité
   90 12 MP (≤ 800 ms) du PLAN §6, ainsi que le coût de l'archive `.imgn` et
-  du WAL complet par lot (dette documentée, aucune optimisation delta en M6).
+  du WAL complet par commande appliquée (dette documentée, aucune optimisation delta en M6).
   Aucun golden ni benchmark n'utilise d'image ou d'asset propriétaire : les
   images de test sont synthétiques ou sous licence libre attribuée.
-- Limites assumées : WebP exporté sans perte uniquement, HEIC en lecture
-  seule, PSD/PDF/SVG/RAW différés ; pas d'historique undo restauré depuis
-  `.imgn` ou le WAL ; tuiles 8 bits uniquement ; WAL complet coûteux et sans
-  compaction ; pas de réécriture en place d'une URI SAF ; copie d'octets
-  complète à travers le canal natif ; `thumb.png`/`history.jsonl` non écrits.
+- Limites assumées : WebP exporté sans perte uniquement (qualité ignorée),
+  HEIC en lecture seule, PSD/PDF/SVG/RAW non exportés/importés (`unsupported_format`) ;
+  EXIF/ICC non réinjectés à l'export et `keep_metadata` sans effet ; pas
+  d'historique undo restauré depuis `.imgn` ou le WAL ; tuiles 8 bits
+  uniquement ; WAL complet coûteux (une archive `.imgn` par commande
+  appliquée, avant acquittement) et sans compaction ; préférences
+  `autosave`/`autosaveSeconds` non pilotes ; pas de reset WAL automatique
+  après enregistrement dans l'UI M6 ; SAF/`ShareSheet` non testés sur appareil
+  réel ; pas de réécriture en place d'une URI SAF ; copie d'octets complète à
+  travers le canal natif ; copie presse-papiers placeholder V1 ;
+  `thumb.png`/`history.jsonl` non écrits ; `zip 9.9` +
+  `validate_header_consistency()` (RUSTSEC-2026-0548) ; version applicative
+  `pubspec` restée `0.5.0+12` malgré le contrat FFI `0.6.0`.
 
 ## 4. Ce qui n'a pas été fait (garanties clean-room)
 
@@ -239,7 +263,7 @@ performance Android, et sont testables sur nos propres mires et documents.
 |---|---|---|
 | ADR | [`0025`](../adr/0025-codecs-images-metadonnees-heic.md), [`0026`](../adr/0026-format-imgn-zip-versionne.md), [`0027`](../adr/0027-autosave-wal-et-reprise.md), [`0028`](../adr/0028-saf-partage-android-et-io-flutter.md) | accepté |
 | Journal | ce document | rédigé le 2026-12-14 |
-| Spécifications M6 | `docs/analysis/specs/M6/` (`DOC-02` à `DOC-04`, `DOC-18`, `PLT-01`, lot séparé) | lot distinct |
+| Spécifications M6 | `docs/analysis/specs/M6/` (`DOC-01`/`02`/`03`/`04`/`10`/`15`/`19`, `DOC-18`, `PLT-01`) | livré |
 
 ## 6. Vérification documentaire
 

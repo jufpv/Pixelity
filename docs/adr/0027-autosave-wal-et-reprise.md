@@ -47,7 +47,7 @@ combinaison snapshot périodique + deltas, ou base embarquée.
 | Option | Avantages | Inconvénients | Risque |
 |---|---|---|---|
 | A — Journal de commandes (JSONL) rejoué à la reprise | très compact en écriture | chaque commande doit être sérialisable et rejouable sur un état initial déterministe, sensible aux évolutions de schéma, aux gestes/undo et aux contenus générés, rejeu lent et fragile | élevé |
-| B — Instantanés complets `.imgn` append-only, trames vérifiées par CRC32 | reprise exacte et triviale (dernière archive valide), aucune logique de rejeu, réutilise `SessionArchive`/`.imgn`, tolère une queue tronquée, implémentation simple | coût CPU/I/O de compresser l'archive complète à chaque lot édité, fichier qui grossit jusqu'à l'enregistrement explicite | moyen (coût) |
+| B — Instantanés complets `.imgn` append-only, trames vérifiées par CRC32 | reprise exacte et triviale (dernière archive valide), aucune logique de rejeu, réutilise `SessionArchive`/`.imgn`, tolère une queue tronquée, implémentation simple | coût CPU/I/O de compresser l'archive complète à chaque commande appliquée, fichier qui grossit jusqu'à l'enregistrement explicite | moyen (coût) |
 | C — Snapshot périodique + deltas de tuiles/contrôles | coût d'écriture réduit | conception et format plus complexes, cohérence des deltas, tests de reconstruction, à écrire plus tard | moyen |
 | D — Base embarquée (SQLite/RocksDB) | transactions, requêtes, compaction | dépendance native lourde pour Android, taille APK, `unsafe`/FFI, licence et portabilité | élevé |
 
@@ -68,22 +68,24 @@ portant une archive `.imgn` complète, isolé derrière le port
   port est absent). `SetJournal` n'est pas une édition : elle ne touche ni au
   document, ni à l'historique, ni au rendu ; elle peut être appelée avant ou
   après l'ouverture d'un document.
-- **Après chaque lot de commandes appliqué avec succès**, si un journal est
-  configuré et que le lot contient au moins une édition documentaire
-  (document, calques, contenu, sélection, recadrage, réglages, contrôles,
-  historique, profil), l'acteur construit le `SessionArchive` courant et
-  appelle `record(generation_courante, archive)`. Les lots purement
-  d'interface (outil, vue, préférences), les commandes refusées et les lots
-  sans changement ne déclenchent aucune écriture. Un lot coalescé produit donc
-  au plus une trame (une seule archive reflétant l'état final du lot).
-- L'échec d'une écriture de journal n'annule jamais la commande ni n'empêche
-  l'émission de l'instantané : l'erreur est consignée et la trame suivante
-  retente ; une session sans journal continue de fonctionner normalement.
-- **Reset** : après un enregistrement explicite réussi (fichier `.imgn`
-  écrit ou partagé via SAF), l'acteur vide le journal (`reset`/troncature ou
-  suppression du fichier). Une reprise ne propose donc pas un état déjà
-  enregistré. `SetJournal(None)` ou un changement de répertoire ferme le
-  journal courant sans effacer le fichier existant.
+- **Avant d'acquitter chaque commande appliquée avec succès** (boucle `Apply`
+  de l'acteur, avant `reply.send` et avant la publication de l'instantané), si
+  un document existe et qu'un journal est configuré, l'acteur construit
+  `state.to_archive()` et appelle `record(state.generation(), &archive)`. Les
+  commandes refusées ne déclenchent aucune écriture ; un lot coalescé peut
+  écrire une trame par commande appliquée (la garantie est « aucune réponse
+  FFI sans que l'état correspondant soit journalisé », pas « une trame par
+  lot »).
+- L'échec d'une écriture de journal est un **best effort** : il n'annule jamais
+  la commande ni n'empêche l'émission de l'instantané (l'erreur est ignorée
+  dans la boucle de l'acteur et la commande suivante retente) ; une session
+  sans journal continue de fonctionner normalement.
+- **Reset** : `reset_autosave`/`ResetJournal` détache le journal, tronque le
+  fichier (`reset`) puis le réattache. En M6 l'UI n'appelle pas automatiquement
+  `reset_autosave` après un enregistrement `.imgn` réussi : la primitive existe
+  côté FFI, le branchement automatique reste à faire. `SetJournal(None)` ou un
+  changement de répertoire ferme le journal courant sans effacer le fichier
+  existant.
 
 ### Format des trames WAL (`WalJournal`)
 
@@ -92,40 +94,45 @@ portant une archive `.imgn` complète, isolé derrière le port
 
   | Champ | Taille | Rôle |
   |---|---|---|
-  | magie | 8 octets | constante ASCII `IMGNLOG1` identifiant le format de trame |
-  | génération | `u64` | génération de session au moment de l'écriture |
-  | longueur | `u64` | longueur en octets de la charge utile |
-  | CRC32 | `u32` | CRC-32 (IEEE, `crc32fast`) de la charge utile |
+  | magie | 8 octets | constante ASCII `IMGWAL1\n` (avec saut de ligne) |
+  | génération | `u64` LE | génération de session au moment de l'écriture |
+  | longueur | `u32` LE | longueur en octets de la charge utile (≤ 4 Gio) |
+  | CRC32 | `u32` LE | CRC-32 IEEE (`crc32fast`) de la charge utile seule |
   | charge utile | `longueur` octets | archive `.imgn` complète (`write_archive`) |
 
-- `append` écrit une trame complète (`append_bytes` permet d'écrire une charge
-  utile arbitraire pour les tests), vide le tampon et force la persistance
-  (`flush`/`sync_data`) avant de rendre la main, afin qu'une trame complète
-  survive à un crash. Les erreurs d'E/S sont retournées en `IoError`.
+  L'en-tête fixe fait **24 octets** (8 + 8 + 4 + 4). Le fichier est
+  `<directory>/autosave.imgn.wal` (côté Android `getStorageDir` retourne
+  `filesDir/autosave`, soit `<filesDir>/autosave/autosave.imgn.wal`).
+
+- `append` encode l'archive avec `write_archive`, puis `append_bytes` écrit la
+  trame complète et appelle `sync_data` avant de rendre la main afin qu'une
+  trame complète survive à un crash. Les erreurs d'E/S sont retournées en
+  `IoError` (`io_error`, `invalid_wal` si la charge dépasse `u32::MAX`).
 - **Reprise** : `recover_last` relit le fichier séquentiellement depuis le
   début, valide pour chaque trame la magie, les bornes de longueur, la
   présence complète de la charge utile et le CRC32, puis s'arrête à la
   première trame invalide. Une **queue tronquée ou corrompue** (crash en
   cours d'écriture, octets parasites) est ignorée sans erreur fatale : la
   dernière trame complète et valide est retournée (`(génération, octets)`).
-  `recover_archive` décode ensuite cette charge utile avec
-  `imgn::read_archive` ; si la charge utile CRC-valide n'est pas une archive
-  décodable (cas anormal), la trame est ignorée et la précédente valide est
-  retenue. Un journal vide ou absent retourne `None`.
-- `reset` tronque le journal après un enregistrement explicite ; l'écriture
-  suivante repart d'un fichier vide (ou réécrit proprement après la dernière
-  trame valide si une queue corrompue existait). `WalJournal` ne conserve
-  aucun état en mémoire de l'archive, seulement le chemin du fichier.
+  `recover_archive` parcourt ensuite les trames valides de la plus récente à
+  la plus ancienne et retourne la première dont la charge utile se décode avec
+  `imgn::read_archive` ; si une trame CRC-valide n'est pas une archive
+  décodable, la précédente valide est retenue. Un journal vide, absent ou sans
+  trame valide retourne `Ok(None)` ; si des trames valides existent mais
+  qu'aucune archive n'est décodable, l'erreur de décodage est renvoyée.
+- `reset` tronque le journal (fichier vidé + `sync_data`) ; l'écriture suivante
+  repart d'un fichier vide. `WalJournal` ne conserve aucun état en mémoire de
+  l'archive, seulement le chemin du fichier.
 
 ### Branchement FFI et Dart
 
 - `imagin-ffi` expose `set_storage_dir(directory)` (configuration du
-  répertoire de stockage) et `recover_autosave()` (reprise de la dernière
-  archive valide). `set_storage_dir` crée le répertoire si nécessaire, construit
-  un `WalJournal` sur le fichier `<directory>/imgn.wal` et envoie `SetJournal`
-  à l'acteur ; Android fournit `filesDir/autosave` comme répertoire (ADR-0028).
-  Appeler `set_storage_dir` avec un répertoire vide ou invalide désactive le
-  journal sans erreur bloquante.
+  répertoire de stockage), `recover_autosave()` (reprise de la dernière archive
+  valide) et `reset_autosave()` (troncature/reattachement). `set_storage_dir`
+  crée le répertoire si nécessaire, construit un `WalJournal` sur le fichier
+  `<directory>/autosave.imgn.wal` et envoie `SetJournal` à l'acteur ; Android
+  fournit `filesDir/autosave` comme répertoire (ADR-0028). Une création de
+  répertoire impossible renvoie une erreur typée `storage_error`.
 - `recover_autosave` lit la dernière archive valide via le journal, restaure
   le `SessionArchive` dans la session (document, calques, contenu, sélection,
   réglages, contrôles, recadrage, profil) avec un historique neuf, publie un
@@ -150,9 +157,9 @@ portant une archive `.imgn` complète, isolé derrière le port
   - pas de dépendance native, licences `crc32fast` (MIT/Apache-2.0) et `zip`
     déjà compatible `cargo deny`.
 - Négatives / dette assumée :
-  - **coût élevé** : chaque lot édité encode et compresse une archive `.imgn`
-    complète (et la synchronise sur disque) ; sur un document 12 MP ou pendant
-    un geste continu fragmenté en lots, cela peut peser sur le thread de
+  - **coût élevé** : chaque commande appliquée encode et compresse une archive
+    `.imgn` complète (et la synchronise sur disque) ; sur un document 12 MP ou
+    pendant un geste continu, cela peut peser sur le thread de
     session et sur la durée de vie de la batterie/flash ; l'optimisation par
     **deltas de tuiles/contrôles**, le regroupement temporel ou un thread
     d'E/S dédié sont **différés** (option C, hors M6) ;
@@ -165,13 +172,20 @@ portant une archive `.imgn` complète, isolé derrière le port
   - `recover_autosave` écrase l'état courant sans demande de confirmation
     (l'interface doit poser la question avant d'appeler) ;
   - le seuil générique « toutes les 60 s ou 50 commandes » de
-    `docs/ARCHITECTURE.md` §8.1 n'est pas appliqué en M6 : la durabilité
-    immédiate par lot est préférée, au prix du coût ci-dessus.
+    `docs/ARCHITECTURE.md` §8.1 n'est pas appliqué en M6, pas plus que la
+    cadence `autosaveSeconds` : la durabilité immédiate avant acquittement de
+    chaque commande appliquée est préférée, au prix du coût ci-dessus, et les
+    préférences `autosave`/`autosaveSeconds` ne pilotent pas les écritures ;
+  - le reset automatique du WAL après enregistrement explicite `.imgn` n'est
+    pas branché dans l'UI M6 (`reset_autosave` existe côté FFI seulement) ;
+  - la copie presse-papiers reste un placeholder V1 et SAF/`ShareSheet` ne sont
+    pas testés sur appareil réel (APK debug compilé seulement).
 - Impacts : `imagin-app` (`ports.rs`, `actor.rs`, `command.rs`, `archive.rs`),
   `imagin-io` (`wal.rs`, `imgn.rs`), `imagin-ffi`
   (`set_storage_dir`/`recover_autosave`), Dart (`configureStorage`,
   `recoverAutosave`), tests de trames (CRC, troncature, queue corrompue,
-  reset, reprise), budget d'écriture et tests de non-régression de session.
+  reset, reprise ; 4 tests `imagin-io/tests/wal.rs`), budget d'écriture et tests de
+  non-régression de session.
 
 ## Réversibilité
 
@@ -180,7 +194,7 @@ stockage ; l'acteur ne connaît qu'un trait. On peut :
 
 - remplacer le contenu des trames par des deltas de tuiles/contrôles
   (option C) ou un instantané périodique + journal de deltas, en changeant
-  `WalJournal` et une nouvelle constante de magie (`IMGNLOG2`) avec lecture
+  `WalJournal` et une nouvelle constante de magie (`IMGWAL2\n`) avec lecture
   de l'ancien format ;
 - déporter les écritures sur un thread d'E/S ou les regrouper par intervalle
   (60 s / 50 commandes) sans changer `DocumentJournal` ;

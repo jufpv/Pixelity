@@ -11,11 +11,20 @@ pont FFI 0.4.1. **M5** ajoute le panneau Réglages complet (18 réglages,
 histogramme, avant/après, presets, copier/coller, éditeur de courbe et « Courbe
 en S »), le sélecteur de profil dans le panneau Couleur, l'anti-rebond 16 ms et
 le retrait du filtre Dart sur les frames Rust, avec le pont FFI 0.5.0.
-`MockSession` reste le double de test.
+**M6** branche l'import/export réel (`exportDocumentFile`, `saveNativeDocument`,
+`openDocumentBytes`), le stockage/reprise autosave (`configureStorage`,
+`recoverAutosave`), le canal natif Android `com.jufpv.imagin/io` (`PlatformIo` :
+`getStorageDir`, `pickDocument`, `saveDocument`, `shareDocument`), le choix
+`.imgn`/image par signature dans Rust et la bannière « Session récupérée », avec
+le pont FFI 0.6.0. `MockSession` reste le double de test.
 
 ## État
 
-- Écran Documents : récents, nouveau document, modèles (V2), accès aux préférences.
+- Écran Documents : récents, nouveau document, **Importer** (SAF via
+  `PlatformIo.pickDocument` → `openDocumentBytes`, annulation silencieuse,
+  erreurs typées), bannière « Session récupérée » au démarrage si le WAL a été
+  repris (`initializeSessionStorage` dans `core/startup.dart`), modèles (V2),
+  accès aux préférences.
 - Éditeur : canevas plein cadre zoomable (frames Rust, anti-rebond 90 ms,
   ramené à 8 ms pendant un trait et à **16 ms** pour réglages/profil/avant-après,
   plafond 2 048 px ; aucun `ColorFilter` Dart sur une frame Rust, badge
@@ -31,8 +40,21 @@ le retrait du filtre Dart sur les frames Rust, avec le pont FFI 0.5.0.
   curseur « Courbe en S », options de calque), effets (31 effets, 9 catégories),
   couleur (roue, harmonies, nuancier, **profil du document**), historique,
   bibliothèque (pinceaux, formes).
-- Export : 8 formats, qualité, échelle, profil, métadonnées, transparence.
-- Préférences : général, édition, canevas, espace de travail, stockage, à propos.
+- Export réel M6 : PNG/JPEG/WebP (sans perte)/TIFF encodés par Rust, échelle,
+  profil de sortie converti, transparence ; HEIC/PSD/PDF/SVG affichés avec
+  badge V2 et refusés (`unsupported_format`). Actions « Enregistrer sur
+  l'appareil » (SAF `ACTION_CREATE_DOCUMENT`) et « Partager vers une autre
+  application » (`FileProvider` + `ShareSheet`) via `PlatformIo` ; la copie
+  dans le presse-papiers reste un placeholder V1. `keep_metadata` est transmis
+  mais sans réinjection EXIF/ICC en M6 ; la qualité WebP est ignorée (encodeur
+  sans perte uniquement).
+- Éditeur : menu/panneau Plus « Enregistrer (.imgn) » (`saveNativeDocument` →
+  `PlatformIo.saveDocument`, MIME `application/x-imgn`), « Partager (PNG) » ;
+  export réel via `showExportSheet` ; les erreurs typées sont affichées en
+  toasts/messages sans fermer la feuille.
+- Préférences : général, édition, canevas, espace de travail, stockage, à propos
+  (dont « Sauvegarde automatique » et « Dossier de travail » ; le WAL écrit à
+  chaque commande appliquée, pas selon `autosaveSeconds`).
 
 ## Structure
 
@@ -48,9 +70,12 @@ lib/
     controls.dart          descripteurs de contrôles
     catalog.dart           catalogue (outils, réglages, effets, pinceaux, formes)
     session.dart           contrat ImaginSession (miroir du futur pont FFI)
+  core/
+    startup.dart           getStorageDir → configureStorage → recoverAutosave
   data/
-    mock_session.dart      implémentation locale (double de test)
-    ffi_session.dart       adaptateur du pont Rust (M2)
+    mock_session.dart      implémentation locale (double de test, M6 en mémoire)
+    ffi_session.dart       adaptateur du pont Rust (contrat 0.6.0)
+    platform_io.dart       canal natif Android com.jufpv.imagin/io
   src/rust/                bindings Dart générés par flutter_rust_bridge (ne pas éditer)
   features/
     documents/             écran d'accueil, nouveau document
@@ -68,11 +93,13 @@ rust_builder/              intégration Gradle (cargokit) de core/imagin-ffi
   `ImaginError` converties en exceptions Dart.
 - **Bootstrap** : l'application tente d'initialiser le pont (`RustLib.init()` + création du
   handle) ; en cas d'échec (test, plateforme sans natif), elle retombe sur `MockSession`.
-  Les écrans ne connaissent que `ImaginSession` (contrat **0.5.0** : sélections,
+  Les écrans ne connaissent que `ImaginSession` (contrat **0.6.0** : sélections,
   couleur d'avant-plan, stroke `begin/update/end`, recadrage, transformations,
   `applyAdjustmentWithControls`, `previewBypass`/`setPreviewBypass`,
   `setDocumentProfile`, `computeHistogram` → `requestHistogram`,
-  `HistogramData`).
+  `HistogramData`, et pour M6 `exportDocumentFile`, `saveNativeDocument`,
+  `openDocumentBytes`, `configureStorage`, `recoverAutosave`). Le garde-fou
+  `bootstrap.dart` exige `API_VERSION == '0.6.0'` des deux côtés.
 - **Codegen** : les sources Rust de `core/imagin-ffi/src/api/**` produisent `lib/src/rust/**`.
   Ne jamais éditer `lib/src/rust/**` à la main ; relancer la génération après toute évolution
   de la surface :
@@ -84,8 +111,20 @@ rust_builder/              intégration Gradle (cargokit) de core/imagin-ffi
 - **`rust_builder/`** (cargokit) est branché au projet Android : Gradle compile
   `core/imagin-ffi` pour les ABI demandées (`arm64-v8a`, `x86_64`), sans script manuel.
   En cas d'échec, `../tools/build_rust_android.sh` isole le problème NDK/Rust.
-- **Test FFI** : le test d'intégration (19 tests, dont 2 M5) charge la
-  bibliothèque hôte construite par Cargo.
+- **Canal Android M6** : `MainActivity.kt` expose `MethodChannel('com.jufpv.imagin/io')`
+  avec `getStorageDir` (`filesDir/autosave`), `pickDocument`
+  (`ACTION_OPEN_DOCUMENT`, lecture `ContentResolver`), `saveDocument`
+  (`ACTION_CREATE_DOCUMENT`), `shareDocument` (cache privé + `FileProvider`
+  `com.jufpv.imagin.fileprovider` + `ACTION_SEND`). Aucune permission de
+  stockage ; `AndroidManifest.xml` déclare le `FileProvider` et
+  `res/xml/file_paths.xml` limite le partage. Hors Android/test, `PlatformIo`
+  retombe proprement sur `null`/`false` (`MissingPluginException` capturée).
+  Compilation APK debug OK ; SAF et `ShareSheet` restent à tester sur appareil
+  réel.
+- **Test FFI** : le test d'intégration (24 tests réussis, dont 6 M6 : export réel
+  PNG, formats expérimentaux rejetés, `.imgn` puis réouverture, import PNG,
+  octets invalides, reprise WAL) charge la bibliothèque hôte construite par
+  Cargo.
 
   ```bash
   cd ../core && cargo build -p imagin-ffi && cd ../ui
@@ -101,7 +140,9 @@ rust_builder/              intégration Gradle (cargokit) de core/imagin-ffi
 - Aucun calcul d'image dans Dart : le canevas affiche des frames fournies par Rust
   (le filtre `CanvasPreview` et l'éditeur de courbe ne servent qu'au repli
   procédural / à l'aperçu de contrôle).
-- Pas de logique métier dans les widgets : tout passe par `ImaginSession`.
+- Pas de logique métier dans les widgets : tout passe par `ImaginSession` ;
+  les échanges de fichiers/octets natifs passent par `PlatformIo` (canal
+  Android) et l'encodage/décodage reste dans Rust.
 - Les panneaux sont générés depuis les descripteurs ; ajouter un réglage = ajouter un descripteur
   (côté Rust et catalogue Dart), et un preset/copier-coller ne crée qu'une
   commande `applyAdjustmentWithControls`.

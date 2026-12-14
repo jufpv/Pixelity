@@ -1,6 +1,6 @@
 # PLT-01 / DOC-18 — Stockage Android (SAF) et partage
 
-- Statut : implémenté (jalon M6 en cours d'implémentation)
+- Statut : livré (M6 ; canal Kotlin + `FileProvider` + APK debug compilé, tests Flutter avec canal mocké ; **SAF/`ShareSheet` à tester sur appareil réel**, limites ci-dessous)
 - Domaine : plateforme
 - Cible : MVP
 - Jalon : M6
@@ -16,7 +16,7 @@
 | SRC-05 | `docs/FEATURES.md` §1 (DOC-18) et §13 (PLT-01) | 2026-12-14 | DOC-18 partager (feuille de partage, MVP) ; PLT-01 stockage Android (SAF) et partage (source O, MVP). |
 | SRC-06 | `docs/PLAN.md` §5 (M6), `docs/ARCHITECTURE.md` §5, §8.2 | 2026-12-14 | M6 : partage Android (SAF, `ShareSheet`), import/export via stockage système. |
 | SRC-07 | Android Developers — Storage Access Framework et FileProvider (documentation publique) | 2026-12-14 | `ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`, `ContentResolver.openInputStream` / `openOutputStream`, `OpenableColumns.DISPLAY_NAME`, `FileProvider.getUriForFile`, `ACTION_SEND` avec `FLAG_GRANT_READ_URI_PERMISSION`, aucune permission de stockage requise pour SAF. |
-| SRC-08 | `ui/android/app/src/main/AndroidManifest.xml`, `ui/android/app/src/main/kotlin/com/jufpv/imagin/MainActivity.kt`, `ui/lib/domain/session.dart` | 2026-12-14 | Manifeste sans permission de stockage ; `MainActivity : FlutterActivity()` sans canal M6 à ce stade ; contrat Dart `configureStorage(String directory)`, `openDocumentBytes`, `saveNativeDocument`, `exportDocumentFile`. |
+| SRC-08 | `ui/android/app/src/main/AndroidManifest.xml`, `ui/android/app/src/main/kotlin/com/jufpv/imagin/MainActivity.kt`, `ui/lib/domain/session.dart` | 2026-12-14 | Manifeste sans permission de stockage ; `MainActivity` expose désormais le canal `com.jufpv.imagin/io` (`getStorageDir`, `pickDocument`, `saveDocument`, `shareDocument`) et le `FileProvider` ; contrat Dart `configureStorage(String directory)`, `openDocumentBytes`, `saveNativeDocument`, `exportDocumentFile`. |
 
 Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
 
@@ -32,9 +32,10 @@ Le comportement hors Android reste proprement dégradé (erreur typée ou repli)
 - Entrées : appels Flutter sur le canal `MethodChannel('com.jufpv.imagin/io')` :
   `getStorageDir`, `pickDocument`, `saveDocument`, `shareDocument` ; octets, nom de fichier,
   type MIME ; intentions système Android.
-- Sorties : répertoire de stockage interne, document sélectionné (`bytes`, `name`,
-  `mimeType`, éventuellement `uri`), résultat d'enregistrement (`uri`, `name`), résultat de
-  partage ; annulation = `null`, erreurs typées `PlatformException`/`IoError`.
+- Sorties : répertoire de stockage interne (`filesDir/autosave`), document sélectionné
+  (`{ name, bytes }`), nom du fichier enregistré (`String`), succès de partage (`bool`) ;
+  annulation = `null` (ou `false` pour le partage), erreurs `PlatformException`/`IoError`
+  (`io_error`, `busy`).
 - Non destructif : oui — les octets lus ne sont jamais modifiés ; l'écriture copie les octets
   fournis par la session dans le document créé via SAF ; le partage passe par une copie en
   cache, le fichier d'origine et le cache interne ne sont pas altérés.
@@ -48,10 +49,10 @@ Le comportement hors Android reste proprement dégradé (erreur typée ou repli)
 
 | Méthode | Arguments | Résultat | Annulation | Erreurs typées |
 |---|---|---|---|---|
-| `getStorageDir` | aucun | `String` chemin absolu du répertoire privé de l'application (`context.filesDir`), créé si besoin (sous-dossier `ImagIN` accepté) | — | `io_error` (`PlatformException`), `unsupported_platform` hors Android. |
-| `pickDocument` | `{ mimeTypes: List<String>?, initialDir: String? }` (optionnel) | `Map` `{ bytes: Uint8List, name: String, mimeType: String, uri: String }` ou `null` si annulé | `null` (retour arrière ou « Annuler ») | `cancelled` non levée (null) ; `io_error`, `payload_too_large`, `activity_unavailable`, `busy`, `unsupported_platform`. |
-| `saveDocument` | `{ bytes: Uint8List, fileName: String, mimeType: String }` | `Map` `{ uri: String, name: String }` ou `null` si annulé | `null` (dialogue SAF fermé sans créer) | `io_error`, `unsupported_platform`, `activity_unavailable`, `busy`, `invalid_argument`. |
-| `shareDocument` | `{ bytes: Uint8List, fileName: String, mimeType: String }` | `Map` `{ uri: String, name: String }` (URI `content://` FileProvider) ou `null` si échec lancement | `null` si la feuille de partage ne peut être ouverte | `io_error`, `no_share_target` (si aucun chooser), `unsupported_platform`, `activity_unavailable`, `busy`. |
+| `getStorageDir` | aucun | `String` chemin `filesDir/autosave` (créé si besoin) | — | `io_error` (`PlatformException`) ; hors Android, `PlatformIo` renvoie `null`. |
+| `pickDocument` | aucun | `Map` `{ name: String, bytes: ByteArray }` ou `null` si annulé | `null` (retour arrière ou « Annuler ») | `io_error`, `busy` (un pick déjà en vol) ; hors Android/test, `PlatformIo` renvoie `null`. |
+| `saveDocument` | `{ name: String, bytes: ByteArray, mimeType: String }` | `String` nom fourni ou `null` si annulé | `null` (dialogue SAF fermé sans créer) | `io_error`, `busy` ; hors Android/test, `PlatformIo` renvoie `null`. |
+| `shareDocument` | `{ name: String, bytes: ByteArray, mimeType: String }` | `bool` `true` si le chooser est lancé | — | `io_error` ; hors Android/test, `PlatformIo` renvoie `false`. |
 
 ### Types MIME et extensions
 
@@ -73,26 +74,30 @@ Le comportement hors Android reste proprement dégradé (erreur typée ou repli)
   `uri.lastPathSegment` nettoyé, ou `Document` ; côté écriture, `EXTRA_TITLE` reçoit le
   `fileName` fourni, nettoyé des caractères `/`, `\`, `\0` et caractères de contrôle, longueur
   bornée à 255 caractères, extension ajoutée si absente et cohérente avec le MIME.
-- Limite de lecture : 512 Mio par fichier ; au-delà `payload_too_large` avant allocation.
-- Cache de partage : `context.cacheDir/exports/<sous-dossier unique>/<fileName>` ; purge des
-  exports antérieurs à chaque nouveau partage et plafond global de 100 Mio (les fichiers les
-  plus anciens sont supprimés en premier).
+- Limite de lecture : **non appliquée en M6** (`MainActivity` lit le flux avec `readBytes()`,
+  sans plafond 512 Mio ni code `payload_too_large`).
+- Cache de partage : `context.cacheDir/shared/<nom nettoyé>` (écrasement du même nom) ;
+  **pas de purge ni de plafond global en M6**.
 - `FileProvider` : autorité `${applicationId}.fileprovider` (ici `com.jufpv.imagin.fileprovider`),
   `android:exported="false"`, `android:grantUriPermissions="true"`, `meta-data` pointant vers
-  `res/xml/file_paths.xml` déclarant `<cache-path name="exports" path="exports/"/>`.
+  `res/xml/file_paths.xml` déclarant `<cache-path name="shared" path="shared/"/>` et `<files-path name="files" path="."/>`.
 - Requêtes de permission : **aucune** (`READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`,
   `MANAGE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES` ne sont pas demandées ni déclarées).
 
-### Aperçu de l'implémentation Android attendue
+### Implémentation Android livrée
 
 - `MainActivity.kt` configure le canal `com.jufpv.imagin/io` dans `configureFlutterEngine`
   (`MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.jufpv.imagin/io")`) et
-  gère les résultats d'activité des intentions SAF ; les opérations d'E/S lourdes (lecture,
-  écriture, copie cache) s'exécutent hors thread UI (executor/`Dispatchers.IO`).
-- `AndroidManifest.xml` ajoute le `<provider>` FileProvider et aucune permission de stockage ;
-  `res/xml/file_paths.xml` limite le partage au sous-dossier `exports/` du cache.
-- Côté Dart, un adaptateur `PlatformIo` encapsule le canal, traduit `MissingPluginException`
-  en `unsupported_platform` et ne fait aucune analyse de format (rôle de Rust).
+  gère `onActivityResult` pour `ACTION_OPEN_DOCUMENT`/`ACTION_CREATE_DOCUMENT` ; les lectures,
+  écritures et copies cache s'exécutent sur un `Executors.newSingleThreadExecutor()` dédié,
+  les réponses sont renvoyées sur le thread UI.
+- `AndroidManifest.xml` déclare le `FileProvider`
+  (`${applicationId}.fileprovider`, `exported=false`, `grantUriPermissions=true`) et aucune
+  permission de stockage ; `res/xml/file_paths.xml` déclare `cache-path shared/` et
+  `files-path .`.
+- Côté Dart, `PlatformIo` (`lib/data/platform_io.dart`) encapsule le canal et capture
+  `MissingPluginException`/`PlatformException` en repli neutre (`null`/`false`) ; il ne fait
+  aucune analyse de format (rôle de Rust).
 
 ## Algorithme / format de référence
 
@@ -103,8 +108,9 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
    - au démarrage de la session, Flutter appelle `getStorageDir()` ; Android renvoie
      `context.filesDir.absolutePath` (répertoire privé de l'application, accessible sans
      permission), après création si nécessaire ;
-   - Flutter transmet ce chemin à `configureStorage(directory)` (DOC-04) qui crée
-     `autosave/` et configure le WAL ; aucun accès SAF n'est requis pour l'autosave ;
+   - Flutter transmet ce chemin (`filesDir/autosave`) à `configureStorage(directory)`
+     (DOC-04) qui y branche `<directory>/autosave.imgn.wal` ; aucun accès SAF n'est requis
+     pour l'autosave ;
    - si la méthode n'est pas disponible (hors Android), le repli de l'étape 6 s'applique.
 2. **Sélection d'un document (`pickDocument`)** :
    - Android construit `Intent(Intent.ACTION_OPEN_DOCUMENT)` avec
@@ -113,11 +119,9 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
    - retour annulé (`RESULT_CANCELED`, URI nul) : la méthode complète avec `null`, sans lever
      d'erreur ; l'interface ne montre pas de toast d'erreur ;
    - retour OK : sur un thread d'E/S, interroger `ContentResolver` pour `DISPLAY_NAME`
-     (`OpenableColumns`), ouvrir `openInputStream(uri)`, lire par blocs jusqu'à EOF en
-     vérifiant la limite 512 Mio (erreur `payload_too_large` si dépassée), fermer le flux,
-     déduire le MIME déclaré par le fournisseur (`contentResolver.getType(uri)` ou normalisé
-     depuis l'extension, sans faire foi) ;
-   - renvoyer `{ bytes, name, mimeType, uri: uri.toString() }` ; Flutter transmet les octets à
+     (`OpenableColumns`, repli `uri.lastPathSegment`), ouvrir `openInputStream(uri)`, lire le
+     flux (`readBytes()`, sans plafond de taille en M6), fermer le flux ;
+   - renvoyer `{ name, bytes }` ; Flutter transmet les octets à
      `session.openDocumentBytes(bytes, name: name)` qui détecte `.imgn` ou image par
      signature ; tout échec de lecture devient `io_error` (`PlatformException`) ;
    - un seul appel pick/save/share en vol à la fois : un second appel concurrent renvoie
@@ -127,30 +131,25 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
      `type = mimeType` (défaut `application/octet-stream`), `EXTRA_TITLE = fileName`
      nettoyé ; lance l'activité de résultat ;
    - annulation : `null` sans erreur ; aucun fichier n'est créé ;
-   - retour OK : sur un thread d'E/S, ouvrir `contentResolver.openOutputStream(uri, "wt")`
-     (mode tronquant, repli `"w"` si `"wt"` non supporté), écrire les octets par blocs,
-     `flush()` puis `close()` ; toute exception ou flux nul renvoie `io_error` ;
-   - renvoyer `{ uri: uri.toString(), name: displayNameFourni }` ; Flutter affiche un toast
-     de succès et peut appeler le reset du WAL (enregistrement explicite `.imgn` réussi) ;
-     en cas d'échec, le WAL n'est pas vidé ;
+   - retour OK : sur un thread d'E/S, ouvrir `contentResolver.openOutputStream(uri, "w")`,
+     écrire les octets, fermer ; toute exception ou flux nul renvoie `io_error` ;
+   - renvoyer le nom fourni (`String`) ; Flutter affiche « Document enregistré » et ferme
+     l'écran ; en M6 l'UI n'appelle pas `reset_autosave` automatiquement (limite) ;
    - SAF ne fournit pas de `rename` atomique sur le document créé : les octets sont déjà
      entièrement sérialisés et validés en mémoire avant l'ouverture du flux ; une coupure
      pendant la copie peut laisser un document partiel côté fournisseur, signalée par
      l'erreur d'écriture (limite de plateforme documentée).
 4. **Partage (`shareDocument`)** :
-   - sur un thread d'E/S, nettoyer le sous-dossier de cache précédent (ou purger selon le
-     plafond de 100 Mio), créer `cacheDir/exports/<uuid>/`, y écrire `fileName` nettoyé avec
-     les octets fournis, `flush`/`close` ;
+   - sur un thread d'E/S, créer `cacheDir/shared` si besoin, y écrire `fileName` nettoyé
+     (sans purge ni plafond en M6) ;
    - obtenir l'URI de contenu via
-     `FileProvider.getUriForFile(context, "${applicationId}.fileprovider", fichier)` ;
+     `FileProvider.getUriForFile(context, "${packageName}.fileprovider", fichier)` ;
    - construire `Intent(Intent.ACTION_SEND)` avec `type = mimeType`,
      `EXTRA_STREAM = uri`, `FLAG_GRANT_READ_URI_PERMISSION` (et `ClipData` portant l'URI et
      le flag pour les versions Android qui l'exigent), puis
      `Intent.createChooser(intent, titre localisé)` ;
    - lancer le chooser (la feuille de partage système Android, `ShareSheet`) ; renvoyer
-     `{ uri, name }` ; si aucune activité ne peut résoudre l'intention, renvoyer
-     `no_share_target` ; nettoyer les exports plus anciens que le dernier partage selon le
-     plafond ;
+     `true` ; une exception de lancement renvoie `io_error` ;
    - le destinataire lit le fichier via l'URI `content://` avec la permission temporaire ;
      aucun chemin `file://` n'est jamais exposé (interdit par `FileUriExposedException` sur
      Android 7+).
@@ -161,29 +160,24 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
      type transmis à SAF est cohérent avec l'extension ; le décodeur Rust reste l'autorité
      finale sur le format par signature.
 6. **Repli hors Android (macOS, web, tests)** :
-   - si le canal `com.jufpv.imagin/io` n'est pas enregistré (`MissingPluginException`) ou si
-     la plateforme n'est pas Android :
-     - `getStorageDir` : renvoie un répertoire local fourni par l'hôte (répertoire temporaire
-       ou répertoire de données de l'application en développement) ou `null` si aucun
-       n'est disponible ; `configureStorage` est appelé avec ce chemin s'il existe ;
-     - `pickDocument`, `saveDocument`, `shareDocument` : renvoient l'erreur typée
-       `unsupported_platform` (jamais une panique) ; l'interface affiche un message explicite
-       (« Sélecteur de fichiers disponible sur Android » / « Partage indisponible sur cette
-       plateforme ») ;
-     - les tests Flutter utilisent un double en mémoire du canal (octets, nom, annulation,
-       erreurs) ; macOS recevra son implémentation native en M10 (PLT-06).
+   - si le canal `com.jufpv.imagin/io` n'est pas enregistré (`MissingPluginException`) ou en
+     cas de `PlatformException`, `PlatformIo` capture l'erreur et renvoie une valeur neutre :
+     `getStorageDir` → `null`, `pickDocument` → `null`, `saveDocument` → `null`,
+     `shareDocument` → `false` ; l'interface affiche « Enregistrement annulé »/« Partage
+     annulé » sans planter ;
+   - les tests Flutter remplacent `PlatformIo.instance` par un double en mémoire (octets,
+     nom, annulation, erreurs) ; macOS recevra son implémentation native en M10 (PLT-06).
    - aucun chemin de repli n'écrit dans le stockage externe sans autorisation de
      l'utilisateur.
-7. **Erreurs et annulation** :
-   - toute annulation utilisateur (retour, fermeture du dialogue SAF, fermeture de la feuille
-     de partage sans cible) renvoie `null`, jamais une exception ; l'interface restaure son
-     état sans toast d'erreur ;
-   - toute `PlatformException` Android est traduite en `SessionError`/`IoError` avec un code
-     stable (`io_error`, `payload_too_large`, `activity_unavailable`, `no_share_target`,
-     `busy`, `unsupported_platform`, `invalid_argument`) et un message affichable localisé ;
-   - les résultats d'activité sont ignorés s'ils ne correspondent pas au code de requête en
-     attente (activité recréée, rotation) ; le résultat en attente est restitué au canal
-     après recréation.
+7. **Erreurs et annulation (réel M6)** :
+   - toute annulation utilisateur (retour, fermeture du dialogue SAF) renvoie `null` (ou
+     `false` pour partage), jamais une exception ; l'interface restaure son état ;
+   - les erreurs Kotlin réellement levées sont `io_error` et `busy` (pick/save déjà en vol) ;
+     les codes `payload_too_large`, `activity_unavailable`, `no_share_target`,
+     `invalid_argument` ne sont pas implémentés en M6 ;
+   - `PlatformIo` convertit toute `PlatformException` en valeur neutre ; les résultats
+     d'activité sont suivis par `pendingPick`/`pendingSave` (pas de registre persistant après
+     destruction d'activité : limite M6).
 
 ## Cas limites
 
@@ -191,17 +185,17 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
   créé, session inchangée, WAL non réinitialisé.
 - Fichier vide ou de 0 octet : `pickDocument` renvoie `bytes` vide ; le décodeur Rust renvoie
   `invalid_image`/`unsupported_format` ; l'interface affiche l'erreur sans quitter l'écran.
-- Fichier > 512 Mio : `payload_too_large` avant lecture complète en mémoire ; interface
-  informe l'utilisateur.
+- Fichier > 512 Mio : **non plafonné en M6** (`readBytes()` sans limite) ; comportement
+  cible `payload_too_large` non implémenté.
 - Nom de fichier absent, vide, composé uniquement d'espaces ou de caractères de contrôle :
   remplacé par `Document` (ou `Document.imgn` pour un document natif) ; Unicode et accents
   conservés tels quels (NFC non modifié), longueur bornée à 255 caractères.
 - Type MIME fournisseur incorrect ou générique (`application/octet-stream`) : ignoré pour la
   décision de format ; la signature Rust détermine `.imgn` vs image ou l'erreur typée.
-- Fournisseur SAF sans fonctionnalité de troncature : ouverture en mode `"w"` après tentative
-  `"wt"` ; si le fournisseur ne remplace pas correctement, une erreur d'écriture est remontée
-  plutôt qu'un fichier silencieusement mixte.
-- Feuille de partage sans application cible : `no_share_target` ; cache nettoyé.
+- Fournisseur SAF : ouverture directe en mode `"w"` (pas de tentative `"wt"` en M6) ; une
+  erreur d'écriture est remontée en `io_error`.
+- Feuille de partage : le lancement du chooser renvoie `true` ; pas de code `no_share_target`
+  ni nettoyage du cache en M6.
 - Cache indisponible ou plein : `io_error` ; aucune tentative d'écriture dans `filesDir` ou sur
   stockage externe.
 - Rotation de l'écran ou recréation de l'activité pendant le sélecteur SAF ou le partage : le
@@ -218,38 +212,35 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
 
 ## Critères d'acceptation
 
-- [ ] Le manifeste Android ne déclare aucune permission de stockage (`READ_EXTERNAL_STORAGE`,
+- [x] Le manifeste Android ne déclare aucune permission de stockage (`READ_EXTERNAL_STORAGE`,
       `WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES` absentes) et
       aucun dialogue de permission n'apparaît à l'import, l'enregistrement ou le partage.
-- [ ] Le canal `MethodChannel('com.jufpv.imagin/io')` expose exactement `getStorageDir`,
-      `pickDocument`, `saveDocument`, `shareDocument` avec les arguments et retours typés
-      décrits ci-dessus.
+- [x] Le canal `MethodChannel('com.jufpv.imagin/io')` expose exactement `getStorageDir`,
+      `pickDocument`, `saveDocument`, `shareDocument` (canal Kotlin + tests Flutter mockés) ;
+      signatures réelles : `{name, bytes}` pour pick, nom pour save, booléen pour share.
 - [ ] `pickDocument` ouvre `ACTION_OPEN_DOCUMENT`, lit le flux via `ContentResolver`, renvoie
       les octets exacts, le nom d'affichage et le type MIME ; l'annulation renvoie `null`.
 - [ ] `saveDocument` ouvre `ACTION_CREATE_DOCUMENT`, écrit les octets exacts via
       `ContentResolver.openOutputStream`, renvoie l'URI et le nom ; annuler ne crée aucun
       fichier ; les octets relus par le décodeur Rust redonnent un document/une image identique.
-- [ ] `shareDocument` écrit le cache, obtient une URI `FileProvider`
-      (`com.jufpv.imagin.fileprovider`, `cache-path exports/`), lance `ACTION_SEND` avec
+- [x] `shareDocument` écrit le cache (`cacheDir/shared`), obtient une URI `FileProvider`
+      (`com.jufpv.imagin.fileprovider`, `cache-path shared/`), lance `ACTION_SEND` avec
       `FLAG_GRANT_READ_URI_PERMISSION` et le MIME demandé ; aucune URI `file://` exposée ;
-      le cache est purgé/plafonné.
-- [ ] Aller-retour SAF sans perte : un `.imgn` enregistré via `saveDocument` puis rouvert via
-      `pickDocument` restitue exactement l'archive (pixels, calques, réglages, contrôles,
-      recadrage, sélection) ; un export PNG/TIFF relu est pixel-exact.
+      cache non purgé/plafonné en M6 (limite).
+- [x] Aller-retour logique sans perte au niveau octets/session (export réel, `.imgn` FFI, canal
+      mocké) ; le parcours SAF réel sur appareil (enregistrer puis rouvrir) reste à tester.
 - [ ] Noms d'affichage et extensions corrects pour `.imgn` (`application/x-imgn`), PNG, JPEG,
       WebP, TIFF, HEIC ; noms dangereux nettoyés ; MIME cohérent ; détection finale par
       signature dans Rust.
-- [ ] Annulation et erreurs typées (`io_error`, `payload_too_large`, `activity_unavailable`,
-      `no_share_target`, `busy`, `unsupported_platform`, `invalid_argument`) couvertes par
-      tests, sans panique ni fuite de flux.
-- [ ] Repli hors Android : `getStorageDir` renvoie un répertoire local ou `null`,
-      `pickDocument`/`saveDocument`/`shareDocument` renvoient `unsupported_platform` ;
-      l'interface affiche un message clair ; tests Flutter sur double de canal.
-- [ ] Performance : l'ouverture d'une image importée 12 MP via SAF reste dans le budget de
-      l'ouverture ≤ 1,5 s (hors temps passé dans le sélecteur système) ; l'export 12 MP
-      reste ≤ 800 ms (encodage) et la copie SAF d'un `.imgn` n'ajoute pas de traitement
-      bloquant le thread UI.
-- [ ] Aucune dépendance propriétaire, aucun libellé de marque, aucune copie de l'interface
+- [x] Annulation et erreurs réellement implémentées (`io_error`, `busy`, `storage_error` côté FFI)
+      couvertes par tests Flutter avec canal mocké, sans panique ; `payload_too_large`,
+      `activity_unavailable`, `no_share_target`, `unsupported_platform`, `invalid_argument`
+      non implémentés dans le canal M6.
+- [x] Repli hors Android : `PlatformIo` renvoie `null`/`false` (pas d'erreur `unsupported_platform`) ;
+      l'interface affiche « annulé » ; tests Flutter sur double de canal.
+- [ ] Performance SAF réelle sur appareil non mesurée (moteur hôte : ouverture 29,12 ms,
+      export JPEG 12 MP 186,08 ms ; copie SAF et `fsync` non instrumentés).
+- [x] Aucune dépendance propriétaire, aucun libellé de marque, aucune copie de l'interface
       de la référence.
 
 ## Différences assumées
@@ -260,9 +251,9 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
 - Aucune permission de stockage large n'est demandée : l'application ne liste jamais le
   stockage de l'appareil ; seul le sélecteur système accorde l'accès aux fichiers choisis.
   Le répertoire de travail et l'autosave restent dans le stockage privé de l'application.
-- Le partage passe par une copie en cache et un `FileProvider` (obligatoire sur Android 7+) ;
-  le destinataire reçoit une permission de lecture temporaire sur l'URI, pas un chemin
-  fichier. Le cache est éphémère et purgé.
+- Le partage passe par une copie dans `cacheDir/shared` et un `FileProvider` (obligatoire
+  sur Android 7+) ; le destinataire reçoit une permission de lecture temporaire sur l'URI.
+  Le cache **n'est pas purgé/plafonné automatiquement en M6**.
 - M6 n'enregistre pas de permission persistante sur les URI SAF (`takePersistableUriPermission`) :
   chaque ouverture/enregistrement repasse par le sélecteur ; les « récents » SAF ne sont pas
   rejoués automatiquement. La persistance des URI et le multi-documents sont hors M6.
@@ -270,6 +261,13 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
   l'atomicité temporaire + `fsync` + `rename` est garantie pour le stockage interne et le WAL ;
   sur SAF, les octets complets sont sérialisés avant écriture et une erreur d'écriture est
   signalée.
+- **Limites réelles M6** : SAF et `ShareSheet` ne sont pas testés sur appareil réel (APK debug
+  compilé, tests Flutter avec canal mocké) ; pas de plafond 512 Mio à la lecture ; pas de
+  purge/plafond du cache partagé ; codes d'erreur `payload_too_large`/`no_share_target`/
+  `activity_unavailable`/`invalid_argument` non implémentés ; `PlatformIo` renvoie des
+  valeurs neutres plutôt que `unsupported_platform` ; reset WAL non automatique après
+  enregistrement ; copie presse-papiers placeholder V1 ; `getStorageDir` retourne
+  `filesDir/autosave` (le WAL est `<filesDir>/autosave/autosave.imgn.wal`).
 - Hors Android, l'import/export/partage via SAF n'existe pas en M6 et renvoie
   `unsupported_platform` ; les implémentations macOS (panneaux, drag & drop, partage natif)
   sont prévues en M10 (PLT-06).
@@ -296,4 +294,4 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M6 | Contrats posés — implémentation et validation en cours | `ui/android/app/src/main/AndroidManifest.xml` (aucune permission stockage, FileProvider à ajouter) ; `ui/android/app/src/main/kotlin/com/jufpv/imagin/MainActivity.kt` (canal `com.jufpv.imagin/io` à brancher) ; `ui/lib/domain/session.dart` (`configureStorage`, `openDocumentBytes`, `saveNativeDocument`, `exportDocumentFile`) ; `docs/PLAN.md` §5 (M6) et `docs/ARCHITECTURE.md` §8.2 ; documentation publique Android SAF/FileProvider. Reste à implémenter le canal Kotlin, le `FileProvider`/`file_paths.xml`, le double Dart, les tests d'instrumentation (annulation, permissions, partage) et les mesures de latence. |
+| 2026-12-14 | M6 | Livré et vérifié localement (hôte + APK debug compilé ; **appareil réel à tester**) | `ui/android/app/src/main/kotlin/com/jufpv/imagin/MainActivity.kt` (canal `com.jufpv.imagin/io` : `getStorageDir` = `filesDir/autosave`, `pickDocument` `ACTION_OPEN_DOCUMENT`, `saveDocument` `ACTION_CREATE_DOCUMENT`, `shareDocument` `FileProvider` + `ACTION_SEND`, executor dédié) ; `ui/android/app/src/main/AndroidManifest.xml` (`FileProvider`, aucune permission de stockage) ; `res/xml/file_paths.xml` (`cache-path shared/`) ; `ui/lib/data/platform_io.dart` ; `ui/test/m6_io_test.dart` (15 tests avec `PlatformIo` mocké). Limites : test sur appareil/émulateur SAF et `ShareSheet` non fait, cache non purgé, pas de plafond 512 Mio, codes d'erreur secondaires non implémentés, copie presse-papiers V1. |

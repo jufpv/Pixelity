@@ -51,22 +51,26 @@ Contraintes :
 
 ## Décision
 
-**Option B** : `.imgn` est une archive **ZIP64** (crate `zip = 2.2`,
-`default-features = false`, feature `deflate`) contenant un `manifest.json`
-lisible, des tuiles brutes `.imgnr` et des index `tiles.json`. L'écriture et la
-lecture passent par `imagin_io::imgn` et ne dépendent pas de `imagin-ffi`.
+**Option B** : `.imgn` est une archive **ZIP** (crate `zip = 9.9`,
+`default-features = false`, feature `deflate` uniquement, ZIP64 si nécessaire)
+contenant un `manifest.json` lisible, des tuiles brutes `.imgnr` et des index
+`tiles.json`. Toutes les entrées sont compressées en **DEFLATE** avec un
+horodatage fixe (`1980-01-01 00:00:00`) et un ordre d'écriture déterministe ;
+la lecture appelle `zip.validate_header_consistency()` (RUSTSEC-2026-0548)
+avant de lire les entrées. L'écriture et la lecture passent par
+`imagin_io::imgn` et ne dépendent pas de `imagin-ffi`.
 
 ### Version de schéma
 
 - `IMGN_SCHEMA_VERSION = "1.0"` est écrit dans `manifest.json` sous
   `schema_version` : chaîne `"MAJOR.MINOR"`.
 - À la lecture, un `MAJOR` différent de `1` est **refusé** avec une erreur
-  typée (`unsupported_archive_version`), sans tentative d'interprétation ni
+  typée (`unsupported_schema`), sans tentative d'interprétation ni
   panique. Un `MINOR` supérieur est accepté tant que les champs requis de la
   version `1.0` sont présents ; les champs inconnus sont ignorés (une version
   ultérieure pourra les exploiter). Un champ requis absent, un JSON invalide ou
-  une archive corrompue donne `corrupt_archive` (ou `invalid_archive` selon le
-  point d'entrée).
+  une archive corrompue/vide donne `corrupt_archive`, `invalid_tile`,
+  `invalid_archive` ou `empty_archive` selon le point d'entrée.
 - Toute évolution incompatible incrémente `MAJOR` et fournit une migration
   explicite ; toute évolution additive incrémente `MINOR`. L'écriture reste en
   `1.0` en M6.
@@ -154,10 +158,17 @@ selection/<tx>_<ty>.imgnr     # tuiles de couverture de sélection
     photos très détaillées ; le déflate ZIP reste correct sur les zones
     transparentes et les aplats ;
   - compresser/décompresser une archive 12 MP coûte du CPU et de la mémoire à
-    chaque enregistrement (surtout couplé au WAL, ADR-0027) ;
-  - l'historique undo/redo n'est pas restauré après fermeture/réouverture ;
-  - pas de tuiles 16 bits ni de calques vecteur/texte/styles en M6 ; PSD,
-    PDF et SVG sont différés (V2) ;
+    chaque enregistrement (surtout couplé au WAL, ADR-0027) : ≈ 191 ms hôte en
+    écriture et ≈ 27 ms en lecture pour 192 tuiles, avant disque ;
+  - l'historique undo/redo n'est pas restauré après fermeture/réouverture (pas
+    de `history.jsonl`, pile neuve à l'ouverture) ;
+  - pas de tuiles 16 bits ni de vignette `thumb.png`, ni de calques
+    vecteur/texte/styles en M6 ; PSD, PDF et SVG sont différés (V2) ;
+  - toutes les entrées (y compris `.imgnr`) sont compressées en DEFLATE avec
+    `zip = 9.9` et `validate_header_consistency()` (RUSTSEC-2026-0548), pas en
+    `STORE` ; `write_archive_file` (temporaire + `fsync` + `rename`) n'est pas
+    mesuré par `io_bench` (mesure en mémoire uniquement) ; l'import d'une image
+    12 MP passe par `TileGrid::from_fn` (192 tuiles) ;
   - pas de contrôle d'intégrité cryptographique ni de signature dans la
     version `1.0` (ZIP/CRC32 assurent la détection de corruption locale).
 - Impacts : `imagin-app` (`SessionArchive`), `imagin-io` (`imgn.rs`,

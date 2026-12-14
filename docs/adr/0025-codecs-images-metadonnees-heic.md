@@ -19,7 +19,7 @@ orientation EXIF d'origine, résolution, libellé de profil reconnu, octets ICC
 bruts, entrées EXIF triées), `DecodedImage` (RGBA8 non prémultiplié, orientation
 appliquée), `EncodeOptions` et l'erreur typée `IoError { code, message }`.
 `detect_format`, `decode_image`, `metadata` et `encode_image` sont des contrats
-publics à implémenter.
+publics, implémentés en M6.
 
 Contraintes :
 
@@ -112,10 +112,10 @@ la politique de licence du projet.
     qualité est acceptée dans le contrat mais sans effet sur le WebP lossless
     en M6 ;
   - **TIFF** : RGBA8 sans perte, transparence conservée.
-- `keep_metadata` demande la conservation EXIF/ICC lorsque l'encodeur le
-  permet ; les métadonnées non prises en charge par un encodeur sont omises
-  sans transformer un export réussi en erreur. Les dimensions et la longueur
-  du tampon sont validées avant encodage (`invalid_image`).
+- `keep_metadata` est accepté dans `EncodeOptions`/`ExportSettings` mais **sans
+  effet en M6** : les EXIF et le profil ICC ne sont pas réinjectés à l'encodage
+  (limite fonctionnelle documentée). Les dimensions et la longueur du tampon
+  sont validées avant encodage (`invalid_image`).
 - **Formats non supportés en M6** : l'export HEIC, PSD, PDF et SVG — comme tout
   format hors de l'énumération `ImageFormat` — retourne une erreur typée
   `unsupported_format` sans panique ni sortie partielle. Ces formats restent
@@ -141,8 +141,14 @@ la politique de licence du projet.
 - Négatives / dette assumée :
   - WebP exporté sans perte uniquement en M6 (la qualité n'a pas d'effet) ;
   - HEIC en lecture seule, sans écriture ; PSD, PDF, SVG et RAW différés ;
+  - les EXIF/ICC ne sont pas réinjectés à l'encodage et `keep_metadata` reste
+    sans effet en M6 ;
   - la reconnaissance ICC se limite aux cinq profils du catalogue M5 ; les
     profils personnalisés restent des octets bruts à interpréter plus tard ;
+  - l'import d'une image 12 MP reconstruit 192 tuiles via `TileGrid::from_fn`
+    (séquentiel) ; SAF et `ShareSheet` ne sont pas testés sur appareil réel
+    (APK debug compilé seulement) ; la copie presse-papiers reste un
+    placeholder V1 ;
   - `heif-oxide` est une implémentation Rust pure plus jeune que libheif :
     sa couverture (profondeur, tuiles, métadonnées HEIF exotiques) peut être
     partielle et est bornée par des tests et des erreurs typées ;

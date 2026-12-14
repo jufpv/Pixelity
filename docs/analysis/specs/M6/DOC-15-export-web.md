@@ -1,6 +1,6 @@
 # DOC-15 — Export web optimisé
 
-- Statut : implémenté (jalon M6 en cours d'implémentation)
+- Statut : livré (M6 ; export réel vérifié localement hôte + tests Flutter/FFI ; limites ci-dessous)
 - Domaine : documents
 - Cible : V1
 - Jalon : M6
@@ -51,10 +51,10 @@ une version ultérieure.
 | Nom | Type | Plage | Défaut | Pas | Unité | Remarque |
 |---|---|---|---|---|---|---|
 | `format` | choix | `png`, `jpeg`, `webp`, `tiff`, `heic` (V2), `psd` (V2), `pdf` (V2), `svg` (V2) | `png` | — | — | Les 4 derniers affichent un badge « V2 » et échouent en `unsupported_format`. |
-| `quality` | réel | 0,1..1 (lossy uniquement : JPEG, WebP, HEIC) | 0,9 | 0,01 | — | Masqué pour PNG/TIFF (sans perte) ; affiché en %. |
+| `quality` | réel | 0,1..1 (lossy uniquement : JPEG, WebP, HEIC) | 0,9 | 0,01 | — | Masqué pour PNG/TIFF ; en M6, effectif pour JPEG seulement — WebP est exporté sans perte (qualité ignorée) et HEIC est refusé. |
 | `scale` | réel | 0,1..2 dans la feuille (cœur : 0,01..4) | 1,0 | 0,01 | facteur | Affiche « taille d'origine » à 100 %, sinon « N % » ; dimensions minimales 1×1. |
 | `profile` | choix | `sRGB`, `Display P3`, `Adobe RGB`, `ProPhoto RGB`, `Niveaux de gris` | `sRGB` | — | — | Profil de sortie ; conversion de sortie sans modifier le document. |
-| `keep_metadata` | booléen | vrai / faux | vrai | — | — | Libellé « Conserver les métadonnées » (EXIF, résolution, logiciel) ; l'ICC du profil de sortie reste embarqué. |
+| `keep_metadata` | booléen | vrai / faux | vrai | — | — | Libellé « Conserver les métadonnées » conservé de M1 ; **accepté mais sans effet en M6** (aucun EXIF/ICC réinjecté). |
 | `transparent` | booléen | vrai / faux | vrai | — | — | Affiché seulement pour PNG, WebP, TIFF ; masqué pour JPEG (composition blanche obligatoire). |
 | `preset` | choix | Original, Web 2×, Web 1×, Vignette, Carré | Original | — | — | Règle l'échelle : `width cible / largeur document`, bornée `[0,05, 2]` (1 pour Original). |
 | Largeur/hauteur affichées | entiers | ≥ 1 | — | — | px | `round(largeur × scale)`, `round(hauteur × scale)` (même formule que l'export réel). |
@@ -125,11 +125,12 @@ PNG/JPEG/WebP/TIFF/ICC.
      pilote jamais l'encodage ; après l'export réel, le message utilise la taille réelle des
      octets produits (ou le message de `ExportArtifact`).
 4. **Encodage réel** :
-   - `session.exportDocumentFile(settings)` compose le document à résolution native (mêmes
-     opérateurs que la preview), rééchantillonne si `scale != 1` (Lanczos3 en linéaire
-     prémultiplié), compose sur blanc si `transparent = false` ou JPEG, convertit le profil
-     de sortie si nécessaire via `imagin-color`/`lcms2`, encode dans le format demandé
-     (PNG/TIFF sans perte, JPEG/WebP avec qualité) et retourne `ExportArtifact` avec
+   - `session.exportDocumentFile(settings)` compose le document à résolution native
+     (`render_document`), rééchantillonne si `scale != 1` par plus proche voisin
+     (`resample_nearest` en M6), compose sur blanc si `transparent = false` ou JPEG,
+     convertit la frame sRGB vers le profil de sortie via `imagin-color`/`lcms2` si
+     nécessaire, encode dans le format demandé (PNG/JPEG/TIFF sans perte ou avec perte
+     selon le format ; WebP sans perte uniquement) et retourne `ExportArtifact` avec
      `bytes`, `fileName`, `mimeType`, `message`, `width`, `height` ;
    - le nom de fichier est `<nom du document nettoyé>.<extension>` ; le message reprend le
      format `Export — <nom>.<ext> (<largeur> px de large, <résumé>)` (ou le libellé M1
@@ -206,17 +207,18 @@ PNG/JPEG/WebP/TIFF/ICC.
 - [ ] La feuille expose les formats réels PNG/JPEG/WebP/TIFF et les formats expérimentaux
       HEIC/PSD/PDF/SVG avec badge V2 ; toute sélection d'un format expérimental renvoie
       l'erreur typée `unsupported_format` sans créer de fichier.
-- [ ] Le curseur de qualité (0,1..1, pas 0,01, défaut 0,9) n'est affiché que pour les formats
-      lossy et influence la taille/qualité de JPEG et WebP ; PNG/TIFF sont sans perte.
+- [x] Le curseur de qualité (0,1..1, pas 0,01, défaut 0,9) n'est affiché que pour les formats
+      lossy et influence le JPEG ; PNG/TIFF sont sans perte ; WebP est sans perte en M6
+      (qualité ignorée, limite).
 - [ ] Le curseur d'échelle (0,1..2, pas 0,01, défaut 1), les preset web (Original, Web 2×
       3840, Web 1× 1920, Vignette 640, Carré 1080) et les dimensions affichées correspondent
       aux dimensions réelles de l'export.
 - [ ] Le choix du profil (5 libellés, défaut sRGB) convertit réellement la sortie sans
       modifier le document ; ΔE00 moyen ≤ 1,0 / max ≤ 3,0 sur le corpus M5 ; profil inconnu ⇒
       `invalid_profile`.
-- [ ] Métadonnées : case présente, défaut cochée ; `keep_metadata = false` retire l'EXIF,
-      l'ICC du profil de sortie restant embarqué ; transparence : case présente uniquement
-      pour PNG/WebP/TIFF, composition sur blanc exacte sinon et pour JPEG.
+- [ ] Métadonnées : case présente, défaut cochée, transmise dans `ExportSettings` mais
+      **sans effet en M6** (EXIF/ICC non réinjectés) ; transparence : case présente uniquement
+      pour PNG/WebP/TIFF, composition sur blanc pour JPEG.
 - [ ] Nom de fichier, extension et type MIME conformes au tableau ; le message d'export
       indique dimensions et résumé cohérents ; l'estimation est recalculée en direct et
       formatée en Ko/Mo comme spécifié.
@@ -253,8 +255,12 @@ PNG/JPEG/WebP/TIFF/ICC.
   calques (DOC-19, PLT-05) nécessite une gestion du presse-papiers système et sera livré en
   V1 ; aucun faux succès n'est affiché.
 - Le libellé « Conserver les métadonnées (EXIF, XMP, position GPS) » hérité de M1 décrit la
-  cible ; en M6, l'écriture effective se limite à la résolution, à l'orientation 1 et à l'ICC
-  de sortie, sans recopier GPS/XMP de la source (voir DOC-02/03).
+  cible ; en M6, `keep_metadata` est accepté mais **sans effet** : aucun EXIF, XMP, GPS ni
+  ICC n'est réinjecté à l'export (limite fonctionnelle, voir DOC-02/03).
+- Limites M6 : WebP sans perte uniquement (qualité ignorée), HEIC/PSD/PDF/SVG refusés
+  (`unsupported_format`), échelle par plus proche voisin, copie presse-papiers placeholder
+  V1, SAF/`ShareSheet` non testés sur appareil réel (APK debug compilé), mesure 12 MP hôte
+  uniquement (186,08 ms pour JPEG q0,9).
 - L'export d'image n'est pas un enregistrement du document `.imgn` : il ne modifie ni le
   document, ni son nom, ni le WAL.
 - Aucune reprise de l'interface ou des libellés de boîte d'export de la référence ; la
@@ -282,4 +288,4 @@ PNG/JPEG/WebP/TIFF/ICC.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M6 | Contrats posés — implémentation et validation en cours | `ui/lib/features/editor/export_sheet.dart` (formats, presets, curseurs, estimations, actions à brancher) ; `ui/lib/domain/catalog.dart` (`exportFormats`, `exportPresets`, `colorProfiles`) ; `ui/lib/domain/session.dart` (`ExportSettings`, `ExportArtifact`, `exportDocumentFile`) ; `core/imagin-core/src/export.rs` (plages, résumé, simulation) ; `docs/PLAN.md` §5-6 ; `docs/FEATURES.md` §1 (DOC-15, DOC-18). Reste à brancher `exportDocumentFile`, SAF/partage, les messages d'erreur typés, le placeholder presse-papiers, les tests d'interface et les benchmarks d'export 12 MP. |
+| 2026-12-14 | M6 | Livré et vérifié localement (hôte + tests Flutter/FFI ; APK debug compilé ; SAF/partage à tester sur appareil) | `ui/lib/features/editor/export_sheet.dart` (formats réels PNG/JPEG/WebP/TIFF, formats V2 refusés avant appel, presets, échelle, profil, estimation, actions Enregistrer/Partager, placeholder presse-papiers V1, erreurs sans fermer la feuille) ; `ui/lib/data/ffi_session.dart` (`exportDocumentFile` → `ExportArtifact`) ; `core/imagin-ffi/src/api/engine.rs` (`export_document_bytes`, `resample_nearest`, `convert_rgba8`, `encode_image`) ; `ui/test/m6_io_test.dart` (tests export réel, formats expérimentaux, artefacts nuls) ; `ui/test/ffi_session_test.dart` (export PNG, formats expérimentaux) ; `docs/benchmarks/M6-io.md` (JPEG 12 MP 186,08 ms hôte, PNG 28,21 / TIFF 2,99 / WebP lossless 20,20 ms). Limites : `keep_metadata` sans effet, WebP lossless qualité ignorée, échelle plus proche voisin, SAF/partage non testés appareil, copie V1. |

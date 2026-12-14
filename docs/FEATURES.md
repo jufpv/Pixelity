@@ -234,10 +234,15 @@ Chaque ligne est une **capacité à parité**, pas une UI à copier.
 
 | Priorité | Nombre | Rôle |
 |---|---|---|
-| MVP | 22 | première tranche fonctionnelle branchée sur le cœur |
-| V1 | 52 | parité crédible pour la première version publiable |
-| V2 | 38 | effets avancés, ML, vecteur poussé |
-| HORS | 6 | plateforme Apple, format propriétaire, dépendance générative |
+| MVP | 25 | première tranche fonctionnelle branchée sur le cœur |
+| V1 | 70 | parité crédible pour la première version publiable |
+| V2 | 46 | effets avancés, ML, vecteur poussé |
+| HORS | 5 | plateforme Apple, format propriétaire, dépendance générative |
+| **Total** | **146** | **141 fonctions hors HORS** |
+
+> Comptage vérifié au jalon M6 (2026-12-14) : 146 lignes d'inventaire dont
+> 141 hors HORS ; la synthèse antérieure (118 lignes) était obsolète et a été
+> corrigée dans `docs/PARITY.md`.
 
 > **D1** : la cible est la **couverture totale** hors `HORS`. Les priorités expriment un **ordre
 > d'implémentation**, pas un abandon : toute ligne `V1`/`V2` est intégrée à un jalon de `docs/PLAN.md`.

@@ -1,6 +1,6 @@
 # DOC-10 — RAW (adaptateur optionnel, V2)
 
-- Statut : implémenté (jalon M6 : refus typé `unsupported_format` ; décodeur RAW optionnel V2 non activé)
+- Statut : livré pour le contrat de refus (M6 : `unsupported_format`, tests codec ; décodeur RAW optionnel V2 non activé)
 - Domaine : documents
 - Cible : V2
 - Jalon : M6 (contrat de refus) / V2 (adaptateur optionnel)
@@ -214,4 +214,4 @@ constructeurs documentés) et une bibliothèque Rust permissive (`rawler`) isol�
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M6 | Contrat de refus posé — décodeur RAW V2 non activé | `core/imagin-io/src/codec.rs` (`ImageFormat` sans variante RAW ; `detect_format`/`decode_image` renvoient `unsupported_format` pour tout format non pris en charge) ; `core/imagin-io/src/lib.rs` (`IoError` typée) ; `docs/PLAN.md` §1.2 et §10 (risque RAW : `rawler`/LibRaw isolé derrière un port, hors chemin critique) ; `docs/FEATURES.md` §1 (DOC-10 V2, « adaptateur optionnel, pas 750 formats ») ; `docs/ARCHITECTURE.md` §8.2 (RAW optionnel). Reste à vérifier le test d'architecture d'absence de dépendance RAW, le refus explicite des signatures RAW (DNG/CR2/ORF/RW2/RAF) et à spécifier/valider l'adaptateur optionnel en V2. |
+| 2026-12-14 | M6 | Contrat de refus livré ; décodeur RAW V2 non activé | `core/imagin-io/src/codec.rs` (`ImageFormat` sans variante RAW ; `detect_format`/`decode_image` renvoient `unsupported_format` pour toute signature non reconnue) ; `core/imagin-io/tests/codec.rs` (`detection_signatures_et_format_inconnu`, `decode_image_corrompue_renvoie_invalid_image`) ; `core/imagin-io/Cargo.toml` (aucune dépendance `rawler`/LibRaw) ; `docs/ARCHITECTURE.md` §8.2 (RAW refusé en M6, V2). Limites M6 : aucune détection dédiée des marqueurs RAW (DNG/CR2/ORF/RW2/RAF) avant le décodeur TIFF/`image` — un fichier RAW à en-tête TIFF peut être interprété comme TIFF standard ou échouer en `invalid_image`, pas de refus RAW spécifique ; test d'architecture d'absence de dépendance RAW non ajouté ; adaptateur V2 non spécifié/validé. |

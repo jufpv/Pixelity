@@ -72,11 +72,10 @@ d'échange d'octets :
 
 | Méthode Kotlin | Comportement Android | Réponse |
 |---|---|---|
-| `openDocument` | lance `Intent.ACTION_OPEN_DOCUMENT` avec `CATEGORY_OPENABLE` et types image/document (`*/*` filtré par MIME), attend le résultat via l'Activity Result API | `{ bytes, name, mimeType }` ou `null` si annulé |
-| `saveDocument` | lance `Intent.ACTION_CREATE_DOCUMENT` avec type MIME et nom suggéré, écrit les octets dans l'URI via `ContentResolver.openOutputStream` | nom/URI ou booléen de succès, `null` si annulé |
-| `shareDocument` | écrit les octets dans un fichier de cache privé, obtient une URI `content://` via `FileProvider`, lance le `ShareSheet` (`Intent.ACTION_SEND` + `FLAG_GRANT_READ_URI_PERMISSION`, `EXTRA_STREAM`, `EXTRA_TEXT`/`EXTRA_TITLE`, `createChooser`) | succès/annulation |
+| `pickDocument` | lance `Intent.ACTION_OPEN_DOCUMENT` (`CATEGORY_OPENABLE`, type `*/*` + `EXTRA_MIME_TYPES` image/zip/`application/x-imgn`/`application/imgn`), attend le résultat via `startActivityForResult`, lit le flux sur un executor dédié | `{ name, bytes }` ou `null` si annulé |
+| `saveDocument` | lance `Intent.ACTION_CREATE_DOCUMENT` avec type MIME et `EXTRA_TITLE`, écrit les octets dans l'URI via `ContentResolver.openOutputStream(uri, "w")` sur l'executor | nom fourni (`String`) ou `null` si annulé |
+| `shareDocument` | écrit les octets dans `cacheDir/shared/<nom nettoyé>`, obtient une URI `content://` via `FileProvider` `com.jufpv.imagin.fileprovider`, lance `Intent.ACTION_SEND` + `FLAG_GRANT_READ_URI_PERMISSION` + `ClipData` dans `createChooser` | `true` si le chooser est lancé, sinon erreur `io_error` |
 | `getStorageDir` | retourne `File(filesDir, "autosave")` créé si besoin, chemin privé de l'application | chaîne de chemin |
-| `copyToCache` / utilitaires | si nécessaire, copie un flux/URI vers le cache ou libère un fichier temporaire après partage | booléen/chemin |
 
 - **SAF** : l'ouverture passe par `ACTION_OPEN_DOCUMENT` et la sauvegarde par
   `ACTION_CREATE_DOCUMENT`. La lecture et l'écriture se font exclusivement via
@@ -88,13 +87,13 @@ d'échange d'octets :
   (`androidx.core.content.FileProvider`, autorité
   `com.jufpv.imagin.fileprovider`, déclaré dans `AndroidManifest.xml` avec
   `res/xml/file_paths.xml` limité à ce sous-répertoire), puis envoyés par
-  `Intent.ACTION_SEND` dans un `chooser` ; le cache est purgé à l'ouverture
-  suivante ou après un délai raisonnable.
+  `Intent.ACTION_SEND` dans un `chooser`. Le cache de partage n'est **pas
+  purgé automatiquement** en M6 (limite assumée).
 - **Répertoire d'autosave** : `getStorageDir` retourne
   `filesDir/autosave` (stockage privé de l'application, non accessible aux
   autres apps), transmis à Dart puis au cœur via `configureStorage` /
   `set_storage_dir` (ADR-0027). Le journal WAL vit dans
-  `<filesDir>/autosave/imgn.wal`.
+  `<filesDir>/autosave/autosave.imgn.wal`.
 - **Permissions** : aucune permission de stockage n'est déclarée dans le
   manifeste ; SAF accorde l'accès par URI et `FileProvider` accorde une lecture
   temporaire ciblée au receveur du partage.
@@ -108,10 +107,12 @@ d'échange d'octets :
   Android, utilise un repli.
 - `saveNativeDocument()` sérialise l'état documentaire courant en `.imgn`
   (ADR-0026) et retourne les octets ; l'UI les écrit via `saveDocument` (SAF)
-  ou `shareDocument` (feuille de partage). Un enregistrement explicite réussi
-  déclenche le reset du journal WAL (ADR-0027).
+  ou `shareDocument` (feuille de partage). La primitive `reset_autosave`
+  existe côté FFI (ADR-0027) mais l'UI M6 ne l'appelle pas automatiquement
+  après un enregistrement réussi : le reset automatique du WAL reste à
+  brancher.
 - `openDocumentBytes(bytes, name)` transmet les octets bruts lus par le canal
-  (`openDocument`) au cœur Rust : celui-ci détecte le conteneur `.imgn` ou une
+  (`pickDocument`) au cœur Rust : celui-ci détecte le conteneur `.imgn` ou une
   image (JPEG/PNG/WebP/TIFF/HEIC), applique l'orientation/EXIF/ICC et
   reconstruit le document ; retourne `true` si l'ouverture réussit, `false`
   sinon (erreur typée remontée par le cœur).
@@ -119,6 +120,8 @@ d'échange d'octets :
   `getStorageDir` (ou configuré autrement) au cœur via `set_storage_dir`.
 - `recoverAutosave()` appelle `recover_autosave` sur le cœur ; retourne `true`
   si une archive WAL valide a été restaurée, `false` sinon.
+- `resetAutosave()` appelle `reset_autosave` (primitive présente côté FFI,
+  non câblée dans l'UI M6).
 - `MockSession` et les doubles de test implémentent ces méthodes en mémoire
   (octets factices, stockage local simulé, pas de canal natif) ; les tests
   d'intégration Dart remplacent le canal par un mock (`setMockMethodCallHandler`)
@@ -151,11 +154,14 @@ d'échange d'octets :
     pourra être optimisé plus tard ;
   - le code Kotlin, le `FileProvider` et `file_paths.xml` sont spécifiques
     Android et à maintenir/tester (instrumentation non couverte par `flutter
-    test` seul) ;
+    test` seul) ; **SAF et `ShareSheet` ne sont pas testés sur appareil réel**
+    en M6 (compilation APK debug OK, tests Flutter avec canal mocké) ;
   - SAF ne donne aucun chemin stable : l'enregistrement « en place » d'une URI
     existante n'est pas géré en M6 (toujours `ACTION_CREATE_DOCUMENT`, donc
-    équivalent « Enregistrer sous ») ;
-  - le cache de partage doit être purgé pour éviter l'accumulation de fichiers ;
+    équivalent « Enregistrer sous ») et il n'est pas atomique côté fournisseur ;
+  - le cache de partage n'est pas purgé/plafonné automatiquement ; aucune
+    limite de taille de lecture (512 Mio) n'est appliquée dans `MainActivity` ;
+  - la copie dans le presse-papiers reste un placeholder V1 (DOC-19/PLT-05) ;
   - pas de glisser-déposer, d'`ACTION_EDIT` ni de multi-documents en M6
     (`DOC-06`, `DOC-07`, `DOC-20`, V1/V2).
 - Impacts : `ui/android/app/src/main/kotlin/com/jufpv/imagin/MainActivity.kt`,

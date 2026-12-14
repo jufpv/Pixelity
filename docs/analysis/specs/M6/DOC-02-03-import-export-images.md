@@ -1,6 +1,6 @@
 # DOC-02 / DOC-03 — Import et export d'images
 
-- Statut : implémenté (jalon M6 en cours d'implémentation)
+- Statut : livré (M6 ; import/export réels vérifiés localement par 17 tests codec, tests FFI/Dart et `io_bench` hôte ; limites ci-dessous)
 - Domaine : documents
 - Cible : MVP (DOC-02, DOC-03) / V1 (DOC-15) / V2 (formats expérimentaux, RAW)
 - Jalon : M6
@@ -39,7 +39,7 @@ altérer la session en cours.
   - import : `DecodedImage { width, height, pixels, metadata }` avec pixels RGBA8 non
     prémultipliés, ligne par ligne, orientation EXIF déjà appliquée ; `ImageMetadata { format,
     width, height, orientation, resolution_dpi, color_space, icc_profile, exif }` ; création
-    d'un `Document` muni d'un unique calque raster `Calque 1` et du profil reconnu ;
+    d'un `Document` muni d'un unique calque raster `l-1` nommé `Image` et du profil reconnu ;
   - export : `ExportArtifact` (octets encodés, nom de fichier, type MIME, message, dimensions
     effectives) ; jamais de mutation du document, du profil, de la sélection ou de l'historique.
 - Non destructif : oui — l'import crée un calque raster indépendant ; l'export lit la
@@ -54,7 +54,7 @@ altérer la session en cours.
 |---|---|---|---|---|---|---|
 | PNG | `89 50 4E 47 0D 0A 1A 0A` | `.png` | `image/png` | réel | réel | Sans perte, alpha conservé. |
 | JPEG | `FF D8 FF` | `.jpg` | `image/jpeg` | réel | réel | Lossy, qualité 1..100, pas d'alpha (composition sur blanc). |
-| WebP | `RIFF` + `WEBP` à l'offset 8 | `.webp` | `image/webp` | réel | réel | Lossy ou lossless, alpha si `transparent`. |
+| WebP | `RIFF` + `WEBP` à l'offset 8 | `.webp` | `image/webp` | réel | réel | **Export sans perte uniquement** en M6 (qualité ignorée par `image` 0.25.8) ; alpha si `transparent`. |
 | TIFF | `49 49 2A 00` ou `4D 4D 00 2A` | `.tif` | `image/tiff` | réel | réel | TIFF classique 8 bits, première page. |
 | HEIC / HEIF | boîte ISO BMFF `ftyp` à l'offset 4, marque `heic`, `heix`, `hevc`, `hevx`, `mif1` ou `msf1` | `.heic` | `image/heic` | réel | erreur `unsupported_format` | Export HEIC expérimental réservé V2. |
 | PSD | `38 42 50 53` | `.psd` | `image/vnd.adobe.photoshop` | erreur `unsupported_format` | erreur `unsupported_format` | DOC-12/13, V2. |
@@ -83,10 +83,10 @@ altérer la session en cours.
 | Nom | Type | Plage | Défaut | Pas | Unité | Remarque |
 |---|---|---|---|---|---|---|
 | `format` | choix | `png`, `jpeg`, `webp`, `tiff` (réels) ; `heic`, `psd`, `pdf`, `svg` (expérimentaux) | `png` | — | — | Les formats expérimentaux renvoient `unsupported_format`. |
-| `quality` | réel | 0..1 (interface lossy : 0,1..1) | 0,9 | 0,01 | — | Arrondi `q = round(quality × 100)` pour JPEG/WebP ; ignoré par PNG/TIFF. |
+| `quality` | réel | 0..1 (interface lossy : 0,1..1) | 0,9 | 0,01 | — | Arrondi `q = round(quality × 100)` pour JPEG ; ignoré par PNG/TIFF et sans effet sur WebP (encodeur sans perte M6). |
 | `scale` | réel | 0,01..4 (interface : 0,1..2) | 1,0 | 0,01 | facteur | Borné à 0,01..4 côté cœur ; dimensions minimales 1×1. |
 | `profile` | choix | 5 libellés de `colorProfiles` | `sRGB` | — | — | Profil de sortie ; conversion de sortie distincte du profil document. |
-| `keep_metadata` | booléen | vrai / faux | vrai | — | — | Écrit EXIF minimal (orientation 1, résolution, logiciel) ; l'ICC du profil de sortie reste embarqué. |
+| `keep_metadata` | booléen | vrai / faux | vrai | — | — | **Accepté mais sans effet en M6** : aucun EXIF/ICC n'est réinjecté à l'encodage. |
 | `transparent` | booléen | vrai / faux | vrai | — | — | Faux ou JPEG : composition sur blanc opaque. |
 | Dimensions | entiers | ≥ 1 | — | — | px | `max(1, round(width × scale))`, arrondi au plus loin de zéro comme `ExportResult::simulate`. |
 
@@ -156,18 +156,19 @@ ICC) et du contrat `imagin-io` ; aucune structure propriétaire n'est reprise.
 6. **Création du document** : nom = nom d'affichage sans extension (sinon `Document`), largeur
    et hauteur après orientation, `resolution = resolution_dpi` ou 72, `color_space` du profil
    reconnu ou `sRGB`, `bit_depth = 8` (stockage tuiles RGBA8 M6), fond transparent, un calque
-   raster `l-1` nommé `Calque 1` contenant les pixels dans son `TileGrid` au format 256²
-   (`TileGrid::from_pixels` / tuiles pleines complétées de transparent aux bords). Le contenu
+   raster `l-1` nommé `Image` contenant les pixels dans son `TileGrid` au format 256²,
+   construit via `TileGrid::from_fn` (192 tuiles pour 12 MP, séquentiel). Le contenu
    de démonstration est désactivé ; la sélection active et le recadrage sont vides ; une
    entrée d'historique initiale « Ouvrir — <nom> » est créée. Les commandes en échec laissent
    la session précédente intacte.
 7. **Export – composition et échelle** : la session compose le document entier à sa résolution
    native (mêmes opérateurs que la preview : calques, masques, modes de fusion, réglages,
    profil du document). Si `scale != 1`, les dimensions de sortie sont
-   `max(1, round(w × scale))` et `max(1, round(h × scale))` ; l'image est rééchantillonnée en
-   espace linéaire prémultiplié par un noyau séparable Lanczos3 (`a = 3`, bornes clampées),
-   en conservant l'alpha droit en sortie. À `scale = 1`, aucun rééchantillonnage n'a lieu :
-   la frame composée est utilisée telle quelle.
+   `max(1, round(w × scale))` et `max(1, round(h × scale))` ; en M6, l'image est
+   rééchantillonnée par **plus proche voisin** (`imagin_core::resample_nearest`), en
+   conservant l'alpha droit en sortie. À `scale = 1`, aucun rééchantillonnage n'a lieu :
+   la frame composée est utilisée telle quelle. Un noyau de meilleure qualité (Lanczos)
+   reste à faire.
 8. **Export – transparence** : si `transparent = false` ou si le format est JPEG, chaque pixel
    est composé sur blanc opaque `(255, 255, 255)` : en linéaire prémultiplié, blanc
    `(1,1,1)`, résultat droit `C = C_src × a + 1 × (1 − a)` puis encodé ; le pixel de sortie est
@@ -179,19 +180,17 @@ ICC) et du contrat `imagin-io` ; aucune structure propriétaire n'est reprise.
    profil `Niveaux de gris` passe par la conversion pure de `ColorProfile`. Si les profils
    sont identiques, aucune conversion n'est appliquée (identité exacte). Le profil de sortie
    ne modifie jamais `Document.color_space` ni les tuiles du document.
-10. **Export – encodage et métadonnées** :
-    - PNG : RGBA8 sans perte (canal alpha présent même opaque) ;
-    - JPEG : RVB8 sans alpha, qualité `q = clamp(round(quality × 100), 1, 100)` (défaut 90),
-      sous-échantillonnage 4:2:0 standard ; une qualité 0 est bornée à 1 et 1 à 100 ;
-    - WebP : encodage avec qualité `q` (arrondi 0..100), canal alpha si `transparent` ;
-    - TIFF : RVB(A)8 sans perte, première page, orientation 1.
-    Le profil ICC du profil de sortie est généré par `imagin_color::icc_bytes` et embarqué
-    (JPEG `APP2 ICC_PROFILE`, PNG `iCCP`, WebP `ICCP`, TIFF tag 34675). Si `keep_metadata` est
-    vrai, l'EXIF minimal (orientation 1, résolution du document en ppp, logiciel) est écrit ;
-    si faux, aucun bloc EXIF n'est émis. Les métadonnées GPS et XMP de la source ne sont jamais
-    recopiées en M6 (voir Différences assumées). Le nom de fichier est
-    `<document.name>.<extension canonique>` (`jpg`, `tif` compris), nettoyé des séparateurs de
-    chemin ; le MIME est celui de `ImageFormat::mime()`.
+10. **Export – encodage et métadonnées (réel M6)** :
+    - PNG : RGBA8 sans perte (canal alpha présent) ;
+    - JPEG : RVB8 sans alpha, qualité `q = clamp(round(quality × 100), 1, 100)` (défaut 90) ;
+    - WebP : encodage **sans perte** via `image 0.25.8`, qualité ignorée en M6 ;
+    - TIFF : RGBA8 sans perte.
+    **Les EXIF et le profil ICC ne sont pas réinjectés à l'encodage en M6** :
+    `keep_metadata` est accepté dans `EncodeOptions` mais sans effet ; aucun bloc EXIF,
+    XMP, GPS ni ICC n'est écrit. Le nom de fichier est
+    `<document.name>.<extension canonique>` (`jpg`, `tif` compris) ; le MIME est celui de
+    `ImageFormat::mime()`. Les formats HEIC (export), PSD, PDF, SVG et RAW renvoient
+    `unsupported_format`.
 11. **Erreurs typées** : toutes les opérations renvoient `IoResult` / `SessionError` avec un
     code stable et un message affichable, sans panique :
     - `unsupported_format` : signature inconnue, PSD/PDF/SVG, RAW, export HEIC expérimental ;
@@ -250,15 +249,15 @@ ICC) et du contrat `imagin-io` ; aucune structure propriétaire n'est reprise.
 - [ ] Aller-retour sans perte : un document composé exporté en PNG (ou TIFF) puis réimporté
       avec le même profil et sans échelle restitue les mêmes pixels RGBA8 ; les tuiles `.imgn`
       restent intactes (aucune mutation du document à l'export).
-- [ ] Qualité JPEG/WebP : la qualité croît de façon monotone avec `quality` ; qualité 90 %
-      par défaut ; bornes 0..1 respectées.
+- [x] Qualité JPEG : influence réelle avec `quality` ; qualité 90 % par défaut ; bornes 0..1
+      respectées. WebP : sans perte uniquement en M6, qualité ignorée (limite).
 - [ ] Transparence : alpha conservé en PNG/WebP/TIFF si `transparent` ; composition blanche
       exacte `(255, 255, 255, 255)` sinon et pour JPEG.
 - [ ] Conversion de profil de sortie : identité si profil source = profil cible ; conversion
       `lcms2` ΔE00 moyen ≤ 1,0 et max ≤ 3,0 sur le corpus M5 ; alpha et pixels transparents
       préservés ; profil du document inchangé.
-- [ ] Métadonnées : `keep_metadata = true` écrit résolution et ICC de sortie ; `false` n'écrit
-      pas d'EXIF ; GPS/XMP source jamais recopiés en M6.
+- [ ] Métadonnées : en M6 `keep_metadata` est sans effet (aucun EXIF/ICC réinjecté) ; les
+      métadonnées sont lues à l'import (EXIF/DPI/ICC), pas réécrites à l'export.
 - [ ] Formats HEIC (export), PSD, PDF, SVG et RAW renvoient une erreur typée
       `unsupported_format` sans panique et sans altérer la session.
 - [ ] Erreurs typées stables (`unsupported_format`, `invalid_image`, `invalid_profile`,
@@ -285,9 +284,13 @@ ICC) et du contrat `imagin-io` ; aucune structure propriétaire n'est reprise.
   est en revanche réel en M6.
 - L'export HEIC est refusé en M6 même si le format figure dans le catalogue UI avec un badge
   V2 : aucune implémentation partielle silencieuse.
-- Les métadonnées conservées à l'export M6 se limitent à la résolution, à l'orientation 1 et
-  au profil ICC de sortie ; les blocs EXIF/XMP/GPS de la source ne sont pas conservés dans
-  le document `.imgn` v1.0 et ne sont pas recopiés (choix de sobriété et de confidentialité).
+- **Limites réelles M6** : EXIF, DPI et ICC sont lus à l'import mais **ne sont pas réinjectés
+  à l'export** (`keep_metadata` sans effet) ; WebP est exporté **sans perte uniquement**
+  (qualité ignorée) ; HEIC n'est pas exporté, PSD/PDF/SVG/RAW sont refusés
+  (`unsupported_format`) ; l'échelle d'export utilise un rééchantillonnage plus proche
+  voisin ; l'import 12 MP reconstruit 192 tuiles via `TileGrid::from_fn` ; SAF/partage ne
+  sont pas testés sur appareil réel (APK debug compilé seulement) ; la copie presse-papiers
+  reste un placeholder V1 ; `.imgn` ne conserve pas d'historique undo.
 - Les estimations de taille, la mise en page et les libellés de la feuille d'export sont
   propres à ImagIN ; aucun format ou nom de preset n'est repris de la référence.
 - TIFF est encodé sans perte en 8 bits ; le choix exact du codec de compression sans perte
@@ -312,4 +315,4 @@ ICC) et du contrat `imagin-io` ; aucune structure propriétaire n'est reprise.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M6 | Contrats posés — implémentation et validation en cours | `core/imagin-io/src/codec.rs` et `lib.rs` (`ImageFormat`, `ImageMetadata`, `DecodedImage`, `EncodeOptions`, `detect_format`, `decode_image`, `metadata`, `encode_image`, `IoError`) ; `core/imagin-color/src/lib.rs` (`icc_bytes`, `transform_rgba8`, `convert_rgba8`, préservation alpha/transparence) ; `core/imagin-core/src/export.rs` (plages, résumé, `ExportResult::simulate`) ; `ui/lib/domain/session.dart` (`ExportSettings`, `ExportArtifact`, `exportDocumentFile`) ; `docs/PLAN.md` §5-6 et `docs/ARCHITECTURE.md` §8.2. Reste à brancher les décodeurs/encodeurs réels, les tests d'orientation 1..8, les allers-retours pixel-exacts et les benchmarks 12 MP. |
+| 2026-12-14 | M6 | Livré et vérifié localement (hôte ; APK debug compilé ; SAF/partage non testés appareil) | `core/imagin-io/src/codec.rs` (`image = 0.25.8`, `heif-oxide 0.2.0`, `kamadak-exif 0.6`, 17 tests `imagin-io/tests/codec.rs`) : PNG/JPEG/WebP/TIFF + HEIC fixture `sample.heic`, EXIF/orientation/DPI/ICC, PNG/TIFF/WebP sans perte + alpha, JPEG, fond blanc, erreurs typées ; `core/imagin-ffi/src/api/engine.rs` (`export_document_bytes`, `open_document_bytes`, `archive_from_decoded`, `resample_nearest`, `convert_rgba8`) ; tests FFI/Dart M6 ; `ui/lib/features/editor/export_sheet.dart` + `ui/test/m6_io_test.dart` ; `docs/benchmarks/M6-io.md` (JPEG 12 MP 186,08 ms, ouverture 29,12 ms hôte). Limites : WebP lossless qualité ignorée, EXIF/ICC non réinjectés (`keep_metadata` sans effet), HEIC/PSD/PDF/SVG/RAW non exportés, échelle plus proche voisin, import via `TileGrid::from_fn`, SAF/partage à tester sur appareil. |

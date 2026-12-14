@@ -7,38 +7,44 @@
 
 | | |
 |---|---|
-| Jalon | M5 — Couleur et réglages |
+| Jalon | M6 — I/O et persistance |
 | Date | 2026-12-14 |
-| Fonctions avec point d'entrée UI | 118 / 118 |
-| Fonctions validées fonctionnellement | 29 / 118 (M4 : 10 ; M5 : 15 réglages + 3 gestion couleur + LYR-10) |
-| Écarts ouverts | export réel/IO (M6), actions pipette/auto/lissage/LUT fichier/colorMatch source (M6), finitions ADJ-16 (V2), texte/vecteur (M7), retouche avancée/ML (M8), mesure input-to-photon tablette Android, preview « ajuster à la fenêtre », grand gamut/16 bits (M9/V2) |
+| Fonctions avec point d'entrée UI | 141 / 141 (toutes les lignes hors HORS ; inventaire `FEATURES.md` : 146 lignes dont 5 HORS) |
+| Fonctions validées fonctionnellement | 36 / 141 (M4 : 10 ; M5 : 19 ; M6 : 7 — DOC-01, DOC-02, DOC-03, DOC-04, DOC-15, DOC-18, PLT-01) |
+| Écarts ouverts | validation SAF/`ShareSheet` sur appareil réel (hôte/APK debug compilé seulement), DOC-19 presse-papiers système (V1 placeholder), DOC-20 glisser-déposer non livré, WAL complet coûteux sans delta/compaction et préférences `autosave`/`autosaveSeconds` non pilotes, EXIF/ICC non réinjectés à l'export (`keep_metadata` sans effet), WebP exporté sans perte uniquement, HEIC/PSD/PDF/SVG/RAW non exportés/importés (RAW V2), `.imgn` sans historique undo, mesures appareil Android et corpus photos réelles, actions M5 pipette/auto/lissage/LUT fichier/colorMatch source non câblées, finitions ADJ-16 (V2), texte/vecteur (M7), retouche avancée/ML (M8), grand gamut/16 bits, LUT 3D et profils personnalisés (V2/M9) |
 
-> M5 valide les réglages du catalogue (ADJ-02 à ADJ-11, ADJ-13 à ADJ-15, ADJ-17,
-> ADJ-18), la gestion couleur (CLR-01/02/04) et les calques de réglage (LYR-10).
-> ADJ-01 est partielle (température/teinte validées ; actions « Définir le point
-> gris » et « Balance automatique » présentes mais non câblées), ADJ-12 LUT n'a
-> qu'une identité sans fichier chargé (lecture/parsing M6) et ADJ-16 (finitions
-> stylisées) reste en V2. Les 18 réglages du catalogue/FEATURES sont couverts
-> contre 24 annoncés dans `docs/PLAN.md` §5 (écart de comptage documenté dans
-> `docs/M5.md` §1 et §6). Voir `docs/M5.md` §5.
+> **M6 valide** l'import réel JPEG/PNG/WebP/TIFF/HEIC (EXIF, orientation, ICC),
+> l'export réel PNG/JPEG/WebP lossless/TIFF, le format natif `.imgn` 1.0 sans
+> perte, l'autosave WAL avec reprise, l'export réel/partage Android et la
+> sauvegarde `.imgn` (DOC-01/02/03/04/15/18, PLT-01). Les parcours SAF et
+> `ShareSheet` sont implémentés et l'APK debug compile, mais ne sont pas encore
+> testés sur appareil réel ; le presse-papiers (DOC-19/PLT-05) reste un
+> placeholder V1 et le glisser-déposer (DOC-20) n'est pas livré. Les domaines
+> Couleur, Calques, Sélections, Peinture, Recadrage, Effets, Retouche, Vecteur
+> et Intelligence restent dans l'état M5/M4. Voir `docs/M6.md` §5 et §6.
+>
+> **Correction de comptage** : `FEATURES.md` contient **146** lignes (25 MVP,
+> 70 V1, 46 V2, 5 HORS) ; la synthèse précédente (118) et le tableau de bord
+> M5 (29 / 118) étaient obsolètes. Le dénominateur retenu est **141** fonctions
+> hors HORS ; la synthèse de `FEATURES.md` §14 est alignée sur ces chiffres.
 
 ## Par domaine
 
 | Domaine | Visées | Validées | Écarts | Bloquants | Commentaire |
 |---|---|---|---|---|---|
-| Documents et formats | | | | | |
+| Documents et formats | 20 | 6 | 14 | 0 | M6 : DOC-01/02/03/04/15/18 validés (import/export réels, `.imgn`, WAL/reprise, partage ; hôte/APK compilé, SAF/partage à tester sur appareil). DOC-19 presse-papiers = placeholder V1 ; DOC-20 glisser-déposer non livré ; DOC-05..14,16,17 hors M6 (PSD/PDF/SVG/RAW renvoient `unsupported_format`, RAW V2) |
 | Calques | 16 | 2 | 14 | 0 | LYR-10 calques de réglage validés (M5) ; LYR-16 transformations validé (M4) ; autres LYR en M6/M7/V1/V2 |
-| Sélections | 10 | 5 | 0 | 0 | SEL-01..04, SEL-07 validés (golden + tests) ; SEL-05/06/08..10 en V1/V2 |
-| Couleur et réglages | 18 | 15 | 3 | 0 | 18 lignes FEATURES : ADJ-02..11, 13..15, 17, 18 validés (corpus 128² + 8 goldens M5 + tests) ; ADJ-01 partielle (actions point gris/auto inertes) ; ADJ-12 LUT = identité sans fichier (M6) ; ADJ-16 V2 non traité ; `lut`/`colorMatch`/`superResolution` identités documentées |
+| Sélections | 10 | 5 | 5 | 0 | SEL-01..04, SEL-07 validés (golden + tests) ; SEL-05/06/08..10 en V1/V2 |
+| Couleur et réglages | 18 | 15 | 3 | 0 | 18 lignes FEATURES : ADJ-02..11, 13..15, 17, 18 validés (corpus 128² + 8 goldens M5 + tests) ; ADJ-01 partielle (actions point gris/auto inertes) ; ADJ-12 LUT = identité sans fichier (lecture LUT non livrée en M6) ; ADJ-16 V2 non traité ; `lut`/`colorMatch`/`superResolution` identités documentées |
 | Gestion couleur | 5 | 3 | 2 | 0 | CLR-01/02/04 validés (ICC purs + `lcms2`, ΔE00 moyen ≤ 0,005 / max ≤ 0,619 ; golden P3 ; profil réversible) ; CLR-03 (8/16 bits) et CLR-05 (grand gamut écran) V2 |
 | Effets | 11 | 0 | 11 | 0 | M5/M8/M9 |
 | Retouche | 10 | 0 | 10 | 0 | M8 (hors pinceau de base) |
 | Peinture | 8 | 2 | 6 | 0 | PNT-01/02 validés ; remplissage/dégradés en V1 |
-| Vecteur et texte | 17 | 0 | 17 | 0 | M7 |
-| Recadrage / taille | 7 | 2 | 5 | 0 | CRV-01 non destructif, CRV-07 bilinéaire validés (LYR-16 compté dans Calques) |
-| Intelligence | | | | | |
-| Interface | | | | | |
-| Plateforme | | | | | |
+| Vecteur et texte | 12 | 0 | 12 | 0 | M7 |
+| Recadrage / taille | 7 | 2 | 5 | 0 | CRV-01 non destructif, CRV-07 bilinéaire validés (LYR-16 compté dans Calques) ; CRV-06 redimensionnement document non livré (l'export M6 applique seulement une échelle de sortie) |
+| Intelligence | 8 | 0 | 8 | 0 | M8/V2 (3 lignes HORS : génératif) |
+| Interface | 14 | 0 | 14 | 0 | Points d'entrée M1 ; aucune nouvelle validation fonctionnelle comptée en M6 |
+| Plateforme | 7 | 1 | 6 | 0 | PLT-01 SAF/partage livré (canal `com.jufpv.imagin/io`, `FileProvider`, APK debug compilé, tests Flutter avec canal mocké) — **à tester sur appareil réel** ; PLT-05 presse-papiers V1 placeholder ; autres V2/V1 |
 
 ## Rendu (goldens)
 
@@ -59,33 +65,37 @@
 > aller-retour sRGB→P3→sRGB 0,058/0,630. Corpus `m5_color_corpus.rs` : ΔE00
 > moyen maximal 0,0142 (`vibrance`), max maximal 0,8835 (`levels`), SSIM minimal
 > 0,999998. Limite spatiale mesurée : 1 952 pixels de bord sur `clarity` 300².
+> M6 n'ajoute aucun golden : les 24 goldens M3/M4/M5 restent inchangés ; la
+> couverture M6 passe par 26 tests `imagin-io` (17 codec, 5 `.imgn`, 4 WAL),
+> les tests FFI (39 côté Rust, 24 côté Dart) et 15 tests Flutter M6.
 
 ## Parcours canoniques
 
 | # | Parcours | État | Durée | Notes |
 |---|---|---|---|---|
-| 1 | Recadrer et exporter | 🟡 | | recadrage/redressement non destructif livré (M4) ; export réel M6 |
+| 1 | Recadrer et exporter | 🟡 | | recadrage/redressement non destructif livré (M4) ; import réel d'images et export JPEG/PNG/WebP/TIFF livrés (M6, hôte + APK debug compilé) ; import/export SAF non testés sur appareil réel, pas de corpus photo réel 12 MP |
 | 2 | Détourer et recomposer | ⬜ | | |
-| 3 | Exposition et balance des blancs | 🟡 | | réglages livrés : opérateurs exposition et balance des blancs, calques de réglage, golden `m5_exposure_wb`, profil ; RAW/JPEG et export réels M6 ; actions pipette de gris/auto non câblées |
-| 4 | Courbe en S sur calque de réglage | ✅ | | test corpus `scenario_canonique_courbe_en_s_sur_calque_masque` (pixel-exact hors masque, tous les pixels masqués modifiés) + golden `m5_levels_curves` + curseur « Courbe en S » UI ; corpus synthétique (chargement/export réels M6) |
+| 3 | Exposition et balance des blancs | 🟡 | | réglages livrés : opérateurs exposition et balance des blancs, calques de réglage, golden `m5_exposure_wb`, profil ; import JPEG/PNG/WebP/TIFF/HEIC et export réels livrés (M6), mais RAW absent (V2), actions pipette de gris/auto non câblées et SAF à tester sur appareil |
+| 4 | Courbe en S sur calque de réglage | ✅ | | test corpus `scenario_canonique_courbe_en_s_sur_calque_masque` (pixel-exact hors masque, tous les pixels masqués modifiés) + golden `m5_levels_curves` + curseur « Courbe en S » UI ; import/export réels `.imgn`/images disponibles depuis M6 (corpus synthétique ; appareil à tester) |
 | 5 | Composition 3 calques + ombre + fusion | ⬜ | | |
 | 6 | Réparation (suppression d'objet) | ⬜ | | |
 | 7 | Clone | ⬜ | | |
 | 8 | Détourage de cheveux | ⬜ | | |
 | 9 | Affiche (dégradé, vecteurs, texte sur tracé) | ⬜ | | |
 | 10 | Super-résolution ×2 puis export | ⬜ | | |
-| 11 | Aplatir, redimensionner web, partager | ⬜ | | |
+| 11 | Aplatir, redimensionner web, partager | 🟡 | | export réel avec échelle de sortie, profils et partage Android livrés (M6, hôte + APK debug compilé) ; import/export SAF non testés sur appareil réel ; aplatir le document et redimensionner le document (CRV-06) non livrés ; presse-papiers V1 |
 | 12 | 30 undo/redo sans dérive | 🟡 | | undo réel COW depuis M3, gestes pinceau coalescés M4 ; recette 30 opérations complète en M9 |
 
 ## Performance (appareil de référence : à compléter)
 
 | Scénario | Cible | Mesuré | État |
 |---|---|---|---|
-| Ouverture 12 MP | ≤ 1,5 s | | |
+| Ouverture 12 MP (JPEG, décodage seul) | ≤ 1,5 s | 29,12 ms médiane (Apple M4, hôte ; min 28,97 ; p95 29,25 ; décodage + tuiles 41,23 ms ; PNG 16,36 ms) | ✅ hôte ; appareil à faire |
 | Pan/zoom 12 MP | 60 fps | | |
 | Slider de réglage en preview écran (1600 × 900) | ≥ 30 fps (≤ 33,33 ms) | 26,91 ms médiane (Apple M4, hôte ; p95 29,32 ms, max 30,68 ms) | ✅ hôte ; appareil à faire |
 | Application d'un réglage pleine résolution 12 MP | ≤ 300 ms | 208,99 ms médiane (Apple M4, hôte ; max 211,20 ms) | ✅ hôte ; appareil à faire |
 | Trait de pinceau 2048² | input-to-photon ≤ 50 ms | moteur p95 0,248 ms/éch. (Apple M4, hôte) | 🟡 moteur OK, mesure appareil à faire |
 | Composition 8 calques | ≤ 120 ms | 89,22 ms médiane (8 calques 12 MP, Apple M4) | ✅ |
-| Export JPEG 12 MP | ≤ 800 ms | | |
+| Export JPEG 12 MP qualité 0,9 (composition + encodage) | ≤ 800 ms | 186,08 ms médiane (Apple M4, hôte ; composition 99,03 ms + JPEG 87,16 ms ; PNG 28,21 / TIFF 2,99 / WebP lossless 20,20 ms) | ✅ hôte ; appareil à faire |
+| Aller-retour `.imgn` 12 MP (sans budget) | sans perte | écriture 190,96 ms / lecture 27,17 ms ; 2,88 Mo ; 192 tuiles identiques (50 331 648 o) | ✅ hôte (mémoire, sans `fsync`) |
 | Mémoire 24 MP / 8 calques | ≤ 1,5 Go | | |

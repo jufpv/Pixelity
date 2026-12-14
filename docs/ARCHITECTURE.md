@@ -46,13 +46,13 @@ Règles de dépendance (vérifiées en CI par `cargo-deny` + un test d'architect
 | Crate | Rôle | Dépendances clés |
 |---|---|---|
 | `imagin-core` | Document, calques, tuiles, blending, historique, géométrie, sélections, pinceau/gomme, recadrage, transformations, **profils couleur purs, réglages, histogramme**, pipeline de rendu (description) | aucune (éventuellement `glam`, `smallvec`) |
-| `imagin-app` | Cas d'usage (open, edit, export), ports, `SessionActor`, undo/redo transactionnel, recettes, commandes M5 (réglages avec contrôles, avant/après, profil, histogramme) | `core`, `thiserror` |
-| `imagin-render-cpu` | Rendu de référence déterministe, rasterisation vectorielle, texte, effets, 24 goldens, benchmarks composition/trait/réglages | `tiny-skia`, `cosmic-text`, `swash`, `lyon`, `rayon` |
+| `imagin-app` | Cas d'usage (open, edit, export), ports (dont `DocumentJournal`), `SessionArchive` (M6), `SessionActor`, undo/redo transactionnel, recettes, commandes M5/M6 (`OpenArchive`, journal, réglages avec contrôles, avant/après, profil, histogramme) | `core`, `thiserror` |
+| `imagin-render-cpu` | Rendu de référence déterministe, rasterisation vectorielle, texte, effets, 24 goldens (12 M3 + 4 M4 + 8 M5), benchmarks composition/trait/réglages | `tiny-skia`, `cosmic-text`, `swash`, `lyon`, `rayon` |
 | `imagin-render-gpu` | Viewport temps réel, composition par passes | `wgpu`, `bytemuck` |
-| `imagin-io` | Décodage/encodage (JPEG, PNG, WebP, TIFF, HEIC), EXIF, conteneur `.imgn` | `image`, `zune-*`, `zip`, `kamadak-exif`, `serde` |
-| `imagin-color` | **Profils ICC, conversions RGBA8 via `lcms2`, validation ΔE00** (M5) ; LUT 3D (M6) | `lcms2` |
+| `imagin-io` | **Codecs réels** PNG/JPEG/WebP/TIFF (`image = 0.25.8`), HEIC en lecture (`heif-oxide`), EXIF/orientation/DPI/ICC, conteneur `.imgn` 1.0 (ZIP/DEFLATE déterministe, `.imgnr`), WAL `WalJournal` (M6) | `image`, `heif-oxide`, `kamadak-exif`, `zip = 9.9`, `crc32fast`, `serde`, `serde_json` |
+| `imagin-color` | **Profils ICC, conversions RGBA8 via `lcms2`, validation ΔE00** (M5) ; LUT 3D différée (non livrée en M6) | `lcms2` |
 | `imagin-ml` | Super-résolution, débruitage, segmentation | `ort` (ONNX Runtime Mobile), *feature-gated* |
-| `imagin-ffi` | API Dart (contrat **0.5.0**), DTO, mapping d'erreurs, frames, histogramme | `flutter_rust_bridge` |
+| `imagin-ffi` | API Dart (contrat **0.6.0**), DTO, mapping d'erreurs, frames, histogramme, **export réel, `.imgn`, ouverture d'octets, stockage/reprise WAL** (M6) | `flutter_rust_bridge`, `imagin-io`, `imagin-color` |
 | `imagin-bench` | Mesures de latence reproductibles (std) ; criterion et goldens en M3/M9 | aucune (std) |
 
 ---
@@ -148,7 +148,7 @@ impl<T> DocHistory<T> {
   (`CropSpec`), ce qui rend les opérations M4 réversibles.
 - Étiquettes et index conservent la sémantique M1 (troncature du futur,
   `setDepth` sans troncature immédiate, index `-1` si vide).
-- Journal JSONL facultatif (`history.jsonl`) pour la reprise après crash (M6).
+- Reprise après crash (M6) : portée par le **WAL séparé** (`DocumentJournal`/`WalJournal`, ADR-0027), pas par `history.jsonl` — la pile undo/redo n'est pas sérialisée dans `.imgn` ni dans le WAL.
 
 ### 3.3 Outils (machines à états)
 
@@ -221,6 +221,7 @@ pub trait MlEngine       { fn upscale(&self, img: &Image, factor: u8) -> Result<
 pub trait Clipboard      { fn read_image(&self) -> Option<Image>; fn write_image(&self, img: &Image); }
 pub trait ThumbnailStore { fn put(&self, id: DocumentId, png: &[u8]) -> Result<()>; }
 pub trait Clock          { fn now(&self) -> Instant; }
+pub trait DocumentJournal { fn record(&mut self, generation: u64, archive: &SessionArchive) -> PortResult<()>; }
 ```
 
 **M5** : `LcmsColorEngine` (crate `imagin-color`) implémente `ColorEngine` —
@@ -231,6 +232,14 @@ intacts). L'adaptateur expose aussi `icc_bytes` (génération des 5 profils ICC)
 sert de référence de validation ; `lcms2` reste interdit dans `imagin-core` et
 n'est jamais appelé dans le chemin chaud `compose_tile`, où les matrices pures
 de `imagin_core::color` interprètent le profil du document.
+
+**M6** : `SessionArchive` (`imagin-app::archive`) est l'état documentaire pur échangeable
+avec les adaptateurs (document, calques, contenu COW/masques, réglages, contrôles, source,
+recadrage, sélection, avant-plan, `preview_bypass`), sans historique ni préférences UI. Le port
+`DocumentJournal` est implémenté par `imagin_io::WalJournal` et branché sur l'acteur ;
+`imagin_io::codec`/`imgn` restent des fonctions et adaptateurs sans `unsafe`, derrière les
+contrats `ImageCodec`/`DocumentStore` et le pont FFI. `imagin-io` dépend de `imagin-app` et
+`imagin-core`, jamais l'inverse.
 
 Les tests d'intégration utilisent des doubles (`InMemoryStore`, `FakeMlEngine`) ; l'app Flutter ne teste
 que l'adaptateur FFI.
@@ -310,6 +319,29 @@ Flutter isolate (UI) ──commandes typées──▶ SessionHandle (imagin-ffi)
     `ToggleAdjustment` invalident le rendu sans créer d'entrée d'historique
     dédiée en M5 (sémantique M1 conservée) : seuls
     `ApplyAdjustment(WithControls)` et `SetDocumentProfile` en créent.
+- **M6 (I/O et persistance)** :
+  - l'acteur expose `archive()` (`state.to_archive()`), `render_document()` (composition
+    1:1 pour l'export, avec génération du contenu de démonstration si nécessaire) et
+    `set_journal`/`reset_journal` ; la commande `OpenArchive(SessionArchive)` remplace
+    l'état documentaire (document, calques, contenu, réglages, contrôles, recadrage,
+    sélection, profil), désactive le contenu de démonstration et démarre un historique neuf ;
+  - **journal avant acquittement** : pour chaque commande `Apply` réussie, si un document
+    existe et qu'un journal est branché, l'acteur construit `state.to_archive()` et appelle
+    `journal.record(state.generation(), &archive)` **avant** d'envoyer la réponse et de
+    publier l'instantané. L'écriture est un best effort : une erreur de journal est ignorée
+    et n'annule ni la commande ni l'événement. Un lot coalescé peut écrire une trame par
+    commande appliquée (pas de seuil 60 s / 50 commandes ni cadence `autosaveSeconds`) ;
+  - **export réel** : `exportDocumentBytes` lit `archive()` (nom du document), compose via
+    `render_document()`, applique l'échelle demandée (rééchantillonnage plus proche voisin
+    en M6), convertit la frame sRGB vers le profil de sortie par `imagin-color` si besoin,
+    encode via `imagin-io` et retourne un `ExportFileDto` ; aucun état de session n'est muté ;
+  - **`.imgn`** : `saveNativeDocument` sérialise `archive()` par `write_archive` ;
+    `openDocumentBytes` choisit `read_archive` (signature ZIP ou `.imgn`) ou
+    `decode_image` + `TileGrid::from_fn` puis dispatche `OpenArchive` ;
+  - **stockage/WAL** : `setStorageDir` crée le répertoire, construit un `WalJournal` sur
+    `<directory>/autosave.imgn.wal` et l'envoie par `SetJournal` ; `recoverAutosave` lit la
+    dernière archive décodable via `recover_archive()` et dispatche `OpenArchive` ;
+    `resetAutosave` détache le journal, tronque le fichier et le réattache.
 
 ---
 
@@ -340,6 +372,13 @@ abstract class SessionHandle implements RustOpaqueInterface {
   Future<void> setPreviewBypass({required bool enabled});
   Future<void> setDocumentProfile({required String profile});
   Future<HistogramDto> requestHistogram();
+  // M6 : export réel, .imgn, import d'octets, stockage et reprise WAL
+  Future<ExportFileDto> exportDocumentBytes({required ExportSettingsDto settings});
+  Future<Uint8List> saveNativeDocument();
+  Future<void> openDocumentBytes({required Uint8List bytes, required String fileName});
+  Future<void> setStorageDir({required String directory});
+  Future<bool> recoverAutosave();
+  Future<void> resetAutosave();
   void shutdown();
 }
 
@@ -366,7 +405,7 @@ Future<SessionHandle> createSession();
   `invalid_history_index`, `session_closed`…). Aucun `panic!` ne doit traverser la frontière :
   FRB convertit les panics en erreurs via `catch_unwind`, ce qui exige de **conserver
   `panic = "unwind"` en release** (le profil de build ne force pas `abort`).
-- **Versionnage** : `api_version()` (constante **`0.5.0`**) et garde-fou au démarrage ; refus
+- **Versionnage** : `api_version()` (constante **`0.6.0`**) et garde-fou au démarrage ; refus
   explicite si le Dart généré et la bibliothèque native divergent.
 - **Frames (M3)** : `requestViewport(ViewportRequestDto) → FrameDto`.
   `ViewportRequestDto { x, y, width, height, out_width, out_height }` exprime la
@@ -397,6 +436,25 @@ Future<SessionHandle> createSession();
     `ControlChoiceDto` sont des DTO plats. Les bindings Dart de
     `ui/lib/src/rust/**` sont régénérés par `flutter_rust_bridge_codegen` et
     reproductibles.
+- **I/O et persistance M6 (contrat 0.6.0)** :
+  - `exportDocumentBytes(ExportSettingsDto) → ExportFileDto { bytes, file_name,
+    mime_type, message, width, height }` : export réel PNG/JPEG/WebP lossless/TIFF ;
+    `unsupported_format` pour HEIC/PSD/PDF/SVG/RAW, `invalid_profile` pour un profil
+    inconnu, `no_document` sans document ; `FfiSession` l'expose en
+    `exportDocumentFile()` → `ExportArtifact` ;
+  - `saveNativeDocument() → Vec<u8>` : octets `.imgn` 1.0 de l'état courant ;
+    `openDocumentBytes(bytes, file_name)` : archive `.imgn` ou image
+    (JPEG/PNG/WebP/TIFF/HEIC) détectée par signature, ouverture atomique en cas
+    d'échec (l'état précédent est conservé) ; `FfiSession` expose
+    `saveNativeDocument()` et `openDocumentBytes()` ;
+  - `setStorageDir(directory)` configure `<directory>/autosave.imgn.wal` et branche le
+    `WalJournal` (erreur `storage_error` si création impossible) ;
+    `recoverAutosave() → bool` restaure la dernière archive WAL décodable ;
+    `resetAutosave()` tronque le journal et le réattache ; `FfiSession` expose
+    `configureStorage()`/`recoverAutosave()` ;
+  - `setAutosave(bool)`/`setAutosaveSeconds(u32)` restent des préférences de session
+    (elles ne modulent pas la journalisation M6, qui écrit à chaque commande appliquée
+    quand le journal est configuré).
 
 ---
 
@@ -477,37 +535,75 @@ Rendu texte CPU = référence ; le GPU réutilise les glyphes en atlas.
 
 ## 8. Persistance
 
-### 8.1 Format natif `.imgn`
+### 8.1 Format natif `.imgn` (schéma `1.0`, M6)
 
-Conteneur ZIP64, manifeste lisible, sans aucune parenté avec `.pxd` :
+Conteneur ZIP déterministe (`zip = 9.9`, compression **DEFLATE** sur toutes les
+entrées, horodatage fixe `1980-01-01 00:00:00`), manifeste JSON lisible, sans
+aucune parenté avec `.pxd` :
 
 ```
-manifest.json          # schema_version, canvas, color, layer tree, recipes, assets
-layers/<id>/tiles.json # index des tuiles + rects
-layers/<id>/<tx>_<ty>.webp   # lossless, ou .imgnr brut si > 16 bits
-masks/<id>.png
-paths/<id>.json
-fonts/manifest.json    # polices référencées (jamais embarquées si licence l'interdit)
-thumb.png
-history.jsonl          # optionnel, journal de reprise
+manifest.json                     # schema_version "1.0", canvas/document, source, calques,
+                                  # réglages, contrôles, crop, avant-plan, preview_bypass,
+                                  # has_selection
+layers/<id>/tiles.json            # index { width, height, tiles: [{ x, y, path }] }
+layers/<id>/<tx>_<ty>.imgnr       # 262 144 octets RGBA8 non prémultipliés (256×256) bruts
+masks/<id>/tiles.json
+masks/<id>/<tx>_<ty>.imgnr
+selection/tiles.json
+selection/<tx>_<ty>.imgnr
 ```
 
-- Écriture **atomique** : fichier temporaire + `fsync` + `rename`.
-- Version de schéma `MAJOR.MINOR` ; migration explicite, refus si `MAJOR` inconnu.
-- Autosave : toutes les 60 s ou 50 commandes, dans un journal séparé.
+- `<id>` est un segment de chemin sûr (pourcent-encodage UTF-8 : seuls
+  `A-Z a-z 0-9 - _` restent littéraux) ; le lecteur refuse chemins inattendus,
+  traversées `..`, entrées dupliquées et tailles de tuile ≠ 262 144 octets.
+- **Écriture atomique** : fichier temporaire unique dans le même répertoire
+  (`create_new`), écriture complète, `sync_all`, `rename` atomique ; temporaire
+  supprimé en cas d'échec, cible précédente préservée.
+- **Version de schéma** `MAJOR.MINOR` : majeure ≠ 1 refusée
+  (`unsupported_schema`), mineure supérieure lisible si les champs `1.0` sont
+  présents (champs inconnus ignorés) ; données invalides/corrompues →
+  `corrupt_archive`, `empty_archive`, `invalid_tile` ou `invalid_archive`.
+- **Intégrité** : `read_archive` appelle `zip.validate_header_consistency()`
+  (RUSTSEC-2026-0548) avant toute lecture d'entrée ; CRC ZIP et validation des
+  dimensions/longueurs.
+- **Exclus en M6** : pile d'historique undo/redo (`history.jsonl` non écrit et non
+  lu), préférences UI, vignette `thumb.png`, polices et nœuds vecteur/texte
+  (M7), tuiles 16 bits. À la réouverture, l'historique repart à neuf.
+- **WAL d'autosave** (ADR-0027) : journal append-only séparé, fichier
+  `<dir>/autosave.imgn.wal` où `<dir>` est le répertoire configuré par
+  `setStorageDir` (Android : `filesDir/autosave`, soit
+  `<filesDir>/autosave/autosave.imgn.wal`). Chaque trame porte un en-tête de
+  **24 octets** — magie ASCII `IMGWAL1\n` (8 o), génération `u64` LE (8 o),
+  longueur de charge utile `u32` LE (4 o), CRC32 IEEE `u32` LE (4 o) — suivi
+  d'une archive `.imgn` complète. `append` écrit puis `sync_data` ; l'acteur
+  appelle `record(generation, archive)` **avant d'acquitter chaque commande
+  appliquée** avec succès (best effort, sans seuil 60 s / 50 commandes ni
+  cadence `autosaveSeconds`). `recover_last` ignore une queue tronquée ou
+  corrompue ; `recover_archive` remonte les trames valides jusqu'à la dernière
+  archive décodable ; `reset` tronque le journal. Coût assumé : ré-encodage
+  complet de l'archive à chaque commande appliquée (pas de delta ni compaction).
 
-### 8.2 Import/export
+### 8.2 Import/export réel (M6)
 
-| Format | v1 | Notes |
-|---|---|---|
-| PNG, JPEG, WebP | ✅ | ICC, EXIF, orientation |
-| TIFF, HEIC | ✅ lecture, TIFF écriture | via codecs système si besoin |
-| PSD | V2 (lecture), V2 (écriture) | spécification Adobe publique ; groupes, calques raster |
-| SVG / PDF | V2 | import vectoriel, export PDF via `printpdf` |
-| RAW | optionnel | adaptateur `rawler`, hors chemin critique |
-| AI / EPS | hors périmètre | dépendance externe lourde (Ghostscript) |
+| Format | Import M6 | Export M6 | Notes |
+|---|---|---|---|
+| PNG | ✅ | ✅ | RGBA8 sans perte, alpha, ICC/EXIF lus à l'import |
+| JPEG | ✅ | ✅ | qualité 1..100 (défaut 0,9), fond blanc si `transparent = false` |
+| WebP | ✅ | ✅ | export **sans perte uniquement** (qualité ignorée par `image 0.25.8`) |
+| TIFF | ✅ | ✅ | RGBA8 sans perte |
+| HEIC/HEIF | ✅ (`heif-oxide`) | ❌ `unsupported_format` | lecture seule en M6 (fixture `sample.heic`) |
+| PSD / SVG / PDF | ❌ `unsupported_format` | ❌ `unsupported_format` | V2 (DOC-12 à DOC-14) |
+| RAW | ❌ `unsupported_format` | — | V2, adaptateur optionnel DOC-10 non embarqué |
 
----
+- Décodage RGBA8 non prémultiplié, orientation EXIF 1..8 appliquée aux pixels,
+  EXIF/DPI exposés, ICC bruts + libellé reconnu parmi les 5 profils M5.
+- Encodage : PNG/JPEG/WebP lossless/TIFF ; **EXIF et ICC ne sont pas réinjectés**
+  à l'écriture, `keep_metadata` est accepté sans effet en M6. L'échelle
+  d'export diffère de 1 utilise un rééchantillonnage plus proche voisin.
+- Aucun `unsafe` ni bibliothèque C dans `imagin-io`, licences permissives
+  validées par `cargo deny` ; `imagin-core` et le rendu ne dépendent pas des
+  codecs. Mesures 12 MP : voir `docs/benchmarks/M6-io.md` (hôte uniquement ;
+  mesures Android/SAF à faire).
 
 ## 9. Flutter
 
@@ -595,6 +691,36 @@ lib/
   graphique de courbe avec curseur « Courbe en S », le copier/coller de
   réglages (presse-papiers statique UI) et les actions de preset.
   `ColorPanel` ajoute le sélecteur de profil du document.
+- **I/O et persistance M6** :
+  - `PlatformIo` (`lib/data/platform_io.dart`) encapsule le `MethodChannel`
+    `com.jufpv.imagin/io` (`getStorageDir`, `pickDocument`, `saveDocument`,
+    `shareDocument`) et capture `MissingPluginException`/`PlatformException` en
+    repli neutre (`null`/`false`) hors Android/test. `MainActivity.kt` implémente
+    SAF (`ACTION_OPEN_DOCUMENT`/`ACTION_CREATE_DOCUMENT`, `ContentResolver` sur
+    executor), le partage (`cacheDir/shared` + `FileProvider`
+    `com.jufpv.imagin.fileprovider` + `ACTION_SEND`) ; aucune permission de
+    stockage, `res/xml/file_paths.xml` limite le cache partagé.
+  - Démarrage : `initializeSessionStorage` (`lib/core/startup.dart`) appelle
+    `getStorageDir` → `configureStorage` → `recoverAutosave` ; si une session est
+    reprise, `app.dart` passe `recovered: true` à `DocumentsScreen`, qui affiche la
+    bannière `recovered-banner` « Session récupérée ».
+  - Documents : le bouton **Importer** appelle `PlatformIo.pickDocument` puis
+    `session.openDocumentBytes(bytes, name: name)` (détection `.imgn`/image côté
+    Rust), affiche un toast d'erreur typée et laisse l'état précédent intact en cas
+    d'échec ; l'annulation SAF est silencieuse.
+  - Éditeur : menu Plus « Enregistrer (.imgn) » (`saveNativeDocument` →
+    `PlatformIo.saveDocument` avec MIME `application/x-imgn`), « Partager (PNG) »
+    (export puis `shareDocument`), et feuille `export_sheet.dart` branchée sur
+    `exportDocumentFile` : formats réels PNG/JPEG/WebP/TIFF, formats expérimentaux
+    HEIC/PSD/PDF/SVG marqués V2 et refusés avant appel (`unsupported_format`),
+    échelle, profil, transparence, estimation indicative, actions « Enregistrer
+    sur l'appareil »/« Partager vers une autre application » ; l'action presse-
+    papiers reste un placeholder V1. Les erreurs typées s'affichent dans la
+    feuille sans la fermer ; l'état occupé désactive le bouton principal.
+  - `MockSession` fournit des octets factices et un stockage simulé pour les tests
+    et les captures ; les tests M6 (`m6_io_test.dart`, 15 tests) remplacent
+    `PlatformIo.instance` par un double et vérifient les échanges d'octets, les
+    annulations, les erreurs et la bannière de reprise.
 - **Panneaux générés par descripteur** : Rust expose la liste des paramètres d'un réglage
   (`nom, type, min, max, défaut, pas, unité`) ; Flutter construit l'UI. ⇒ ajouter un réglage
   ne demande aucun code UI.
@@ -623,6 +749,10 @@ lib/
 | 0022 | Espace linéaire sRGB D65, profils ICC purs et `lcms2` en validation (M5) |
 | 0023 | Moteur de réglages pur et calques de réglage non destructifs (M5) |
 | 0024 | Aperçu temps réel, avant/après, histogramme et presets (M5) |
+| 0025 | Codecs images Rust purs (`image`, `heif-oxide`, `kamadak-exif`), HEIC lecture seule, EXIF/orientation/ICC (M6) |
+| 0026 | Format `.imgn` : ZIP DEFLATE déterministe schema 1.0, manifeste JSON, tuiles brutes `.imgnr`, écriture atomique (M6) |
+| 0027 | Autosave WAL : port `DocumentJournal`, trames `.imgn` CRC32 (`IMGWAL1\n`, 24 o), reprise tolérante (M6) |
+| 0028 | Android SAF/partage via `MethodChannel com.jufpv.imagin/io`, `FileProvider`, échange d'octets Flutter (M6) |
 
 Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, conséquences, réversibilité.
 
@@ -636,11 +766,12 @@ Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, cons
 | Golden images | `tests/golden` + SSIM/ΔE00 | corpus M3 (12) + sélection, pinceau, recadrage, transformation (4 M4) + 8 scénarios couleur/réglages M5 = **24** |
 | Outils M4 | `imagin-app/tests/m4_tools.rs` + tests FFI/Flutter | sélections, gestes, recadrage, transformations, masques, canevas |
 | Réglages M5 | `imagin-core/tests/adjustments.rs`, `imagin-render-cpu/tests/m5_adjustments.rs`, `m5_color_corpus.rs`, `imagin-app/tests/m5_adjustments.rs` + tests FFI/Flutter/UI | 18 opérateurs, calques de réglage (ordre, masque, opacité, blend, alpha), 10 références analytiques, multi-tuiles, limite de tuile, scénario courbe en S masquée, presets/avant-après/histogramme |
+| I/O et persistance M6 | `imagin-io/tests/{codec,imgn,wal}.rs` (17 + 5 + 4), `imagin-app/tests/m6_archive.rs` (4), tests FFI M6, `ui/test/m6_io_test.dart` (15), tests Dart FFI M6 (6) | codecs PNG/JPEG/WebP/TIFF/HEIC, EXIF/orientation/ICC, erreurs typées, `.imgn` aller-retour exact + version/atomicité + `validate_header_consistency`, WAL (`IMGWAL1\n`, CRC32, troncature, reprise, reset), export réel, import d'octets, SAF/`PlatformIo` mocké ; SAF/`ShareSheet` non testés appareil |
 | Couleur M5 | `imagin-color/tests/color.rs`, `imagin-core::color`, golden `m5_profile_p3`, corpus profils | 5 profils ICC, pure vs `lcms2` (ΔE00 moyen ≤ 0,005, max ≤ 0,619), P3/Adobe sur corpus (moyen ≤ 0,0021, max ≤ 0,7035), changement de profil réversible |
 | Composition | `imagin-render-cpu` tests | 27 modes, groupes, masques, tuiles, viewport |
-| Performance | `compose_bench`, `stroke_bench`, `adjustment_bench` (release) | 8 calques 12 MP < 120 ms ; trait 2048² < 8,33 ms/échantillon (120 Hz) ; slider preview 26,91 ms < 33,33 ms ; réglage 12 MP 208,99 ms ≤ 300 ms (hôte M4) |
+| Performance | `compose_bench`, `stroke_bench`, `adjustment_bench`, `io_bench` (release) | 8 calques 12 MP < 120 ms ; trait 2048² < 8,33 ms/échantillon (120 Hz) ; slider preview 26,91 ms < 33,33 ms ; réglage 12 MP 208,99 ms ≤ 300 ms ; M6 hôte : décodage JPEG 12 MP 29,12 ms ≤ 1 500 ms (+ tuiles 41,23 ms), export JPEG 12 MP 186,08 ms ≤ 800 ms, `.imgn` 12 MP écriture 190,96 ms / lecture 27,17 ms (2,88 Mo, 192 tuiles exactes) |
 | Architecture | test dédié | règles de dépendance entre crates (dont `lcms2` confiné à `imagin-color`) |
-| FFI | `flutter test` + intégration Dart | contrat 0.5.0, erreurs, streams, réglages avec contrôles, avant/après, profil, histogramme |
+| FFI | `flutter test` + intégration Dart | contrat 0.6.0, erreurs, streams, réglages M5, export réel, `.imgn`, import d'octets, stockage/reprise WAL (39 tests Rust, 24 Dart) |
 | UI | goldens Flutter + tests d'interaction | écrans, gestes |
 | Performance | `criterion`, Perfetto | budgets §6 |
-| Robustesse | `cargo fuzz` | décodeurs d'images, parseur `.imgn` |
+| Robustesse | `cargo fuzz` | décodeurs d'images, parseur `.imgn` (prévu ; tests de corruption/entrées tronquées déjà couverts en M6) |
