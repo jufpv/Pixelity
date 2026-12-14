@@ -26,6 +26,10 @@
 | 0022 | Espace de travail linéaire sRGB D65, profils ICC purs et lcms2 en validation | accepté | M5 |
 | 0023 | Moteur de réglages pur et calques de réglage non destructifs | accepté | M5 |
 | 0024 | Aperçu temps réel des réglages, avant/après, histogramme et presets | accepté | M5 |
+| 0025 | Codecs images, métadonnées et HEIC : `image` épinglé, `heif-oxide` et `kamadak-exif` | accepté | M6 |
+| 0026 | Format natif `.imgn` : conteneur ZIP64 versionné, tuiles brutes `.imgnr` | accepté | M6 |
+| 0027 | Autosave WAL, port `DocumentJournal` et reprise après crash | accepté | M6 |
+| 0028 | SAF, partage Android et échange d'octets Flutter par canal natif | accepté | M6 |
 
 Cycle de vie : `proposé` → `accepté` → (`remplacé par NNNN` | `déprécié`).
 Un ADR accepté n'est jamais réécrit : une nouvelle décision crée un nouvel ADR.
