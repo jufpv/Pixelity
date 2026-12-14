@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -36,6 +37,10 @@ class FfiSession extends ImaginSession {
   final ffi.SessionHandle _handle;
   late ffi.SessionSnapshotDto _snapshot;
   StreamSubscription<ffi.SessionEventDto>? _subscription;
+
+  /// Dernière frame composée par le cœur (nulle tant qu'aucun viewport n'a été
+  /// demandé ou que la session locale est utilisée).
+  CanvasFrame? _frame;
 
   Future<void> _queue = Future<void>.value();
   Object? _lastError;
@@ -525,6 +530,63 @@ class FfiSession extends ImaginSession {
   @override
   void setCompactPanels(bool value) =>
       unawaited(_enqueue(() => _handle.setCompactPanels(value: value)));
+
+  // --- canevas ------------------------------------------------------------
+
+  @override
+  CanvasFrame? get canvasFrame => _frame;
+
+  /// Demande une frame du viewport au cœur.
+  ///
+  /// La demande passe par la même file que les commandes : la frame reflète
+  /// toujours l'état laissé par les commandes précédentes. Les réponses plus
+  /// anciennes que la frame courante sont ignorées et [notifyListeners] n'est
+  /// appelé que si les pixels ont réellement changé. Une erreur de rendu est
+  /// avalée : l'édition continue avec la frame précédente.
+  @override
+  Future<void> requestViewport(CanvasViewportRequest request) {
+    return _enqueue(() async {
+      final frame = await _handle.requestViewport(
+        request: ffi.ViewportRequestDto(
+          x: request.x,
+          y: request.y,
+          width: request.width,
+          height: request.height,
+          outWidth: request.outWidth,
+          outHeight: request.outHeight,
+        ),
+      );
+      if (_disposed) return;
+      final revision = frame.revision.toInt();
+      final current = _frame;
+      if (current != null && revision < current.revision) return;
+      if (current != null &&
+          current.width == frame.width &&
+          current.height == frame.height &&
+          current.revision == revision &&
+          _samePixels(current.pixels, frame.pixels)) {
+        return;
+      }
+      // L'ancienne frame est simplement remplacée : sa mémoire est libérée par
+      // le ramasse-miettes une fois plus aucune vue ne la référence.
+      _frame = CanvasFrame(
+        width: frame.width,
+        height: frame.height,
+        pixels: Uint8List.fromList(frame.pixels),
+        revision: revision,
+      );
+      notifyListeners();
+    });
+  }
+
+  /// Compare deux tampons RGBA sans copie ni allocation.
+  static bool _samePixels(Uint8List a, Uint8List b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   // --- aperçu -------------------------------------------------------------
 

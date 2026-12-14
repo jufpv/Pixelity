@@ -319,5 +319,38 @@ void main() {
       expect(session.history.last.label, 'Export du document');
       expect(session.history.last.icon, Icons.file_download_outlined);
     });
+
+    test('requestViewport fournit une frame 32×32', () async {
+      expect(session.canvasFrame, isNull);
+
+      final received = Completer<void>();
+      void listener() {
+        if (session.canvasFrame != null && !received.isCompleted) {
+          received.complete();
+        }
+      }
+
+      session.addListener(listener);
+      addTearDown(() => session.removeListener(listener));
+
+      const request = CanvasViewportRequest(
+        x: 0,
+        y: 0,
+        width: 512,
+        height: 512,
+        outWidth: 32,
+        outHeight: 32,
+      );
+      await session.requestViewport(request);
+      await received.future.timeout(const Duration(seconds: 5));
+
+      final frame = session.canvasFrame;
+      expect(frame, isNotNull);
+      expect(frame!.width, 32);
+      expect(frame.height, 32);
+      expect(frame.pixels.length, 32 * 32 * 4);
+      expect(frame.revision, greaterThanOrEqualTo(0));
+      expect(frame.isValid, isTrue);
+    });
   }, skip: skipReason);
 }

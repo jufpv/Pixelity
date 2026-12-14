@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Métadonnées d'un réglage.
 class AdjustmentInfoDto {
@@ -283,6 +283,57 @@ class ExportSettingsDto {
           profile == other.profile &&
           keepMetadata == other.keepMetadata &&
           transparent == other.transparent;
+}
+
+/// Frame composée du viewport.
+class FrameDto {
+  /// Largeur en pixels écran.
+  final int width;
+
+  /// Hauteur en pixels écran.
+  final int height;
+
+  /// Pixels RGBA8 sRGB non prémultipliés, ligne par ligne.
+  final Uint8List pixels;
+
+  /// Révision du document composé.
+  final BigInt revision;
+
+  /// Génération de la session au moment du rendu.
+  final BigInt generation;
+
+  /// Régions modifiées depuis la frame précédente (coordonnées écran).
+  final List<RectDto> dirty;
+
+  const FrameDto({
+    required this.width,
+    required this.height,
+    required this.pixels,
+    required this.revision,
+    required this.generation,
+    required this.dirty,
+  });
+
+  @override
+  int get hashCode =>
+      width.hashCode ^
+      height.hashCode ^
+      pixels.hashCode ^
+      revision.hashCode ^
+      generation.hashCode ^
+      dirty.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FrameDto &&
+          runtimeType == other.runtimeType &&
+          width == other.width &&
+          height == other.height &&
+          pixels == other.pixels &&
+          revision == other.revision &&
+          generation == other.generation &&
+          dirty == other.dirty;
 }
 
 /// Entrée de l'historique (annulation / rétablissement).
@@ -627,6 +678,45 @@ class RecentDocumentDto {
           seed == other.seed;
 }
 
+/// Rectangle en coordonnées entières.
+class RectDto {
+  /// Abscisse du coin haut-gauche.
+  final int x;
+
+  /// Ordonnée du coin haut-gauche.
+  final int y;
+
+  /// Largeur en pixels.
+  final int width;
+
+  /// Hauteur en pixels.
+  final int height;
+
+  const RectDto({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+  });
+
+  static Future<RectDto> default_() =>
+      RustLib.instance.api.crateApiDtoRectDtoDefault();
+
+  @override
+  int get hashCode =>
+      x.hashCode ^ y.hashCode ^ width.hashCode ^ height.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RectDto &&
+          runtimeType == other.runtimeType &&
+          x == other.x &&
+          y == other.y &&
+          width == other.width &&
+          height == other.height;
+}
+
 /// Événement diffusé après application d'un lot de commandes.
 class SessionEventDto {
   /// Génération de l'instantané.
@@ -790,4 +880,55 @@ class SessionSnapshotDto {
           preferences == other.preferences &&
           undoDepth == other.undoDepth &&
           controls == other.controls;
+}
+
+/// Fenêtre du document demandée au moteur de rendu.
+class ViewportRequestDto {
+  /// Abscisse du coin haut-gauche dans le document.
+  final double x;
+
+  /// Ordonnée du coin haut-gauche dans le document.
+  final double y;
+
+  /// Largeur demandée en pixels du document.
+  final double width;
+
+  /// Hauteur demandée en pixels du document.
+  final double height;
+
+  /// Largeur de sortie en pixels écran.
+  final int outWidth;
+
+  /// Hauteur de sortie en pixels écran.
+  final int outHeight;
+
+  const ViewportRequestDto({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.outWidth,
+    required this.outHeight,
+  });
+
+  @override
+  int get hashCode =>
+      x.hashCode ^
+      y.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      outWidth.hashCode ^
+      outHeight.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ViewportRequestDto &&
+          runtimeType == other.runtimeType &&
+          x == other.x &&
+          y == other.y &&
+          width == other.width &&
+          height == other.height &&
+          outWidth == other.outWidth &&
+          outHeight == other.outHeight;
 }

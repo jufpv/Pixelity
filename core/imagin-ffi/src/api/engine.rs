@@ -6,16 +6,18 @@
 
 use std::sync::{Arc, Mutex};
 
-use imagin_app::{SessionActor, SessionCommand};
+use imagin_app::ports::RenderRequest;
+use imagin_app::{SessionActor, SessionCommand, SessionState};
 use imagin_core::ExportSettings;
+use imagin_render_cpu::CpuRenderer;
 
 use crate::frb_generated::StreamSink;
 
 #[cfg(test)]
 use super::dto::EventKindDto;
 use super::dto::{
-    AdjustmentInfoDto, ExportResultDto, ExportSettingsDto, ImaginError, LayerKindDto,
-    NewDocumentSpecDto, RecentDocumentDto, SessionEventDto, SessionSnapshotDto,
+    AdjustmentInfoDto, ExportResultDto, ExportSettingsDto, FrameDto, ImaginError, LayerKindDto,
+    NewDocumentSpecDto, RecentDocumentDto, SessionEventDto, SessionSnapshotDto, ViewportRequestDto,
 };
 
 type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
@@ -50,18 +52,24 @@ impl SessionHandle {
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///
-/// Le puits d'événements est vide tant que Dart n'a pas créé le flux avec
-/// [`SessionHandle::listen`] ; les commandes restent applicables entre-temps.
+/// L'acteur possède un [`CpuRenderer`] réel : le viewport est composé sur le
+/// thread de session, jamais sur le thread UI. Le puits d'événements est vide
+/// tant que Dart n'a pas créé le flux avec [`SessionHandle::listen`] ; les
+/// commandes restent applicables entre-temps.
 pub fn create_session() -> Result<SessionHandle, ImaginError> {
     let sink: SharedSink = Arc::new(Mutex::new(None));
     let actor_sink = Arc::clone(&sink);
-    let actor = SessionActor::spawn(move |event| {
-        if let Ok(guard) = actor_sink.lock() {
-            if let Some(sink) = guard.as_ref() {
-                let _ = sink.add(event.into());
+    let actor = SessionActor::spawn_with_renderer(
+        SessionState::seeded(),
+        Box::new(CpuRenderer::new()),
+        move |event| {
+            if let Ok(guard) = actor_sink.lock() {
+                if let Some(sink) = guard.as_ref() {
+                    let _ = sink.add(event.into());
+                }
             }
-        }
-    })
+        },
+    )
     .map_err(ImaginError::from)?;
     Ok(SessionHandle {
         actor: Mutex::new(Some(actor)),
@@ -109,6 +117,32 @@ impl SessionHandle {
             Some(actor) => actor.export(settings).map(Into::into).map_err(Into::into),
             None => Err(session_closed()),
         }
+    }
+
+    /// Compose une frame du viewport demandé.
+    ///
+    /// La commande est sérialisée avec les autres : la frame reflète donc
+    /// toujours l'état laissé par les commandes précédentes. La génération de
+    /// session est lue après le rendu et reportée dans la frame.
+    pub fn request_viewport(&self, request: ViewportRequestDto) -> Result<FrameDto, ImaginError> {
+        let render_request = RenderRequest {
+            viewport: request.into(),
+            dirty: Vec::new(),
+        };
+        let guard = self
+            .actor
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(actor) = guard.as_ref() else {
+            return Err(session_closed());
+        };
+        let frame = actor
+            .render_viewport(render_request)
+            .map_err(ImaginError::from)?;
+        let generation = actor.snapshot().generation;
+        let mut dto = FrameDto::from(frame);
+        dto.generation = generation;
+        Ok(dto)
     }
 
     /// Arrête le thread de session.
@@ -600,5 +634,63 @@ mod tests {
             .expect_err("aucun document");
         assert_eq!(error.code, "no_document");
         handle.shutdown();
+    }
+
+    fn viewport_32() -> ViewportRequestDto {
+        ViewportRequestDto {
+            x: 0.0,
+            y: 0.0,
+            width: 512.0,
+            height: 512.0,
+            out_width: 32,
+            out_height: 32,
+        }
+    }
+
+    #[test]
+    fn frame_de_viewport_non_nulle() {
+        let handle = create_session().expect("session");
+        let frame = handle.request_viewport(viewport_32()).expect("frame");
+        assert_eq!((frame.width, frame.height), (32, 32));
+        assert_eq!(frame.pixels.len(), 32 * 32 * 4);
+        assert!(
+            frame.pixels.iter().any(|value| *value != 0),
+            "la frame de démonstration ne doit pas être vide"
+        );
+        assert!(frame.revision > 0);
+        assert!(!frame.dirty.is_empty());
+        handle.shutdown();
+    }
+
+    #[test]
+    fn frame_apres_creation_de_document_reste_coherente() {
+        let handle = create_session().expect("session");
+        handle
+            .create_document(NewDocumentSpecDto {
+                name: "Rendu".to_string(),
+                width: 512,
+                height: 512,
+                resolution: 72.0,
+                color_space: "sRGB".to_string(),
+                bit_depth: 8,
+                background: "Blanc".to_string(),
+            })
+            .expect("document");
+        let frame = handle.request_viewport(viewport_32()).expect("frame");
+        assert_eq!((frame.width, frame.height), (32, 32));
+        assert_eq!(frame.pixels.len(), 32 * 32 * 4);
+        assert_eq!(frame.generation, handle.snapshot().generation);
+        assert!(frame.revision > 0);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn viewport_apres_arret_est_type() {
+        let handle = create_session().expect("session");
+        handle.shutdown();
+        let error = handle
+            .request_viewport(viewport_32())
+            .expect_err("session fermée");
+        assert_eq!(error.code, "session_closed");
     }
 }

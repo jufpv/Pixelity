@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1797844386;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 379605623;
 
 // Section: executor
 
@@ -934,6 +934,59 @@ fn wire__crate__api__engine__SessionHandle_rename_layer_impl(
                         &*api_that_guard,
                         api_id,
                         api_name,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__engine__SessionHandle_request_viewport_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SessionHandle_request_viewport",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SessionHandle>,
+            >>::sse_decode(&mut deserializer);
+            let api_request = <crate::api::dto::ViewportRequestDto>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::dto::ImaginError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::engine::SessionHandle::request_viewport(
+                        &*api_that_guard,
+                        api_request,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -2534,6 +2587,38 @@ fn wire__crate__api__dto__preview_dto_default_impl(
         },
     )
 }
+fn wire__crate__api__dto__rect_dto_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rect_dto_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::dto::RectDto::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 
 // Section: related_funcs
 
@@ -2733,6 +2818,26 @@ impl SseDecode for f64 {
     }
 }
 
+impl SseDecode for crate::api::dto::FrameDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_width = <u32>::sse_decode(deserializer);
+        let mut var_height = <u32>::sse_decode(deserializer);
+        let mut var_pixels = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_revision = <u64>::sse_decode(deserializer);
+        let mut var_generation = <u64>::sse_decode(deserializer);
+        let mut var_dirty = <Vec<crate::api::dto::RectDto>>::sse_decode(deserializer);
+        return crate::api::dto::FrameDto {
+            width: var_width,
+            height: var_height,
+            pixels: var_pixels,
+            revision: var_revision,
+            generation: var_generation,
+            dirty: var_dirty,
+        };
+    }
+}
+
 impl SseDecode for crate::api::dto::HistoryEntryDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2893,6 +2998,18 @@ impl SseDecode for Vec<crate::api::dto::RecentDocumentDto> {
     }
 }
 
+impl SseDecode for Vec<crate::api::dto::RectDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::dto::RectDto>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for crate::api::dto::NewDocumentSpecDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3004,6 +3121,22 @@ impl SseDecode for crate::api::dto::RecentDocumentDto {
     }
 }
 
+impl SseDecode for crate::api::dto::RectDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_x = <i32>::sse_decode(deserializer);
+        let mut var_y = <i32>::sse_decode(deserializer);
+        let mut var_width = <i32>::sse_decode(deserializer);
+        let mut var_height = <i32>::sse_decode(deserializer);
+        return crate::api::dto::RectDto {
+            x: var_x,
+            y: var_y,
+            width: var_width,
+            height: var_height,
+        };
+    }
+}
+
 impl SseDecode for crate::api::dto::SessionEventDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3100,6 +3233,26 @@ impl SseDecode for usize {
     }
 }
 
+impl SseDecode for crate::api::dto::ViewportRequestDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_x = <f64>::sse_decode(deserializer);
+        let mut var_y = <f64>::sse_decode(deserializer);
+        let mut var_width = <f64>::sse_decode(deserializer);
+        let mut var_height = <f64>::sse_decode(deserializer);
+        let mut var_outWidth = <u32>::sse_decode(deserializer);
+        let mut var_outHeight = <u32>::sse_decode(deserializer);
+        return crate::api::dto::ViewportRequestDto {
+            x: var_x,
+            y: var_y,
+            width: var_width,
+            height: var_height,
+            out_width: var_outWidth,
+            out_height: var_outHeight,
+        };
+    }
+}
+
 fn pde_ffi_dispatcher_primary_impl(
     func_id: i32,
     port: flutter_rust_bridge::for_generated::MessagePort,
@@ -3192,160 +3345,167 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        18 => wire__crate__api__engine__SessionHandle_reset_owner_impl(
+        18 => wire__crate__api__engine__SessionHandle_request_viewport_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        19 => wire__crate__api__engine__SessionHandle_select_layer_impl(
+        19 => wire__crate__api__engine__SessionHandle_reset_owner_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        20 => wire__crate__api__engine__SessionHandle_select_tool_impl(
+        20 => wire__crate__api__engine__SessionHandle_select_layer_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        21 => wire__crate__api__engine__SessionHandle_set_autosave_impl(
+        21 => wire__crate__api__engine__SessionHandle_select_tool_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        22 => wire__crate__api__engine__SessionHandle_set_autosave_seconds_impl(
+        22 => wire__crate__api__engine__SessionHandle_set_autosave_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => wire__crate__api__engine__SessionHandle_set_brush_cursor_impl(
+        23 => wire__crate__api__engine__SessionHandle_set_autosave_seconds_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        24 => wire__crate__api__engine__SessionHandle_set_choice_impl(
+        24 => wire__crate__api__engine__SessionHandle_set_brush_cursor_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        25 => wire__crate__api__engine__SessionHandle_set_compact_panels_impl(
+        25 => wire__crate__api__engine__SessionHandle_set_choice_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        26 => wire__crate__api__engine__SessionHandle_set_interpolation_impl(
+        26 => wire__crate__api__engine__SessionHandle_set_compact_panels_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        27 => wire__crate__api__engine__SessionHandle_set_language_impl(
+        27 => wire__crate__api__engine__SessionHandle_set_interpolation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        28 => wire__crate__api__engine__SessionHandle_set_layer_blend_impl(
+        28 => wire__crate__api__engine__SessionHandle_set_language_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        29 => wire__crate__api__engine__SessionHandle_set_layer_opacity_impl(
+        29 => wire__crate__api__engine__SessionHandle_set_layer_blend_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        30 => wire__crate__api__engine__SessionHandle_set_number_impl(
+        30 => wire__crate__api__engine__SessionHandle_set_layer_opacity_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        31 => wire__crate__api__engine__SessionHandle_set_theme_name_impl(
+        31 => wire__crate__api__engine__SessionHandle_set_number_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        32 => wire__crate__api__engine__SessionHandle_set_tool_rail_side_impl(
+        32 => wire__crate__api__engine__SessionHandle_set_theme_name_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        33 => wire__crate__api__engine__SessionHandle_set_undo_depth_impl(
+        33 => wire__crate__api__engine__SessionHandle_set_tool_rail_side_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        34 => wire__crate__api__engine__SessionHandle_set_workspace_impl(
+        34 => wire__crate__api__engine__SessionHandle_set_undo_depth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        37 => wire__crate__api__engine__SessionHandle_toggle_adjustment_impl(
+        35 => wire__crate__api__engine__SessionHandle_set_workspace_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        38 => wire__crate__api__engine__SessionHandle_toggle_grid_impl(
+        38 => wire__crate__api__engine__SessionHandle_toggle_adjustment_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        39 => wire__crate__api__engine__SessionHandle_toggle_guides_impl(
+        39 => wire__crate__api__engine__SessionHandle_toggle_grid_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        40 => wire__crate__api__engine__SessionHandle_toggle_layer_expanded_impl(
+        40 => wire__crate__api__engine__SessionHandle_toggle_guides_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        41 => wire__crate__api__engine__SessionHandle_toggle_layer_lock_impl(
+        41 => wire__crate__api__engine__SessionHandle_toggle_layer_expanded_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        42 => wire__crate__api__engine__SessionHandle_toggle_layer_visibility_impl(
+        42 => wire__crate__api__engine__SessionHandle_toggle_layer_lock_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        43 => wire__crate__api__engine__SessionHandle_toggle_rulers_impl(
+        43 => wire__crate__api__engine__SessionHandle_toggle_layer_visibility_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        44 => wire__crate__api__engine__SessionHandle_toggle_snap_impl(
+        44 => wire__crate__api__engine__SessionHandle_toggle_rulers_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        45 => wire__crate__api__engine__SessionHandle_undo_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__engine__create_session_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__dto__preview_dto_default_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__engine__SessionHandle_toggle_snap_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        46 => wire__crate__api__engine__SessionHandle_undo_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__engine__create_session_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__dto__preview_dto_default_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__dto__rect_dto_default_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3359,9 +3519,9 @@ fn pde_ffi_dispatcher_sync_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         11 => wire__crate__api__engine__SessionHandle_listen_impl(ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__engine__SessionHandle_shutdown_impl(ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__engine__SessionHandle_snapshot_impl(ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__api_version_impl(ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__engine__SessionHandle_shutdown_impl(ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__engine__SessionHandle_snapshot_impl(ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__api_version_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3548,6 +3708,26 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::dto::ExportSettingsDto>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::dto::FrameDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+            self.pixels.into_into_dart().into_dart(),
+            self.revision.into_into_dart().into_dart(),
+            self.generation.into_into_dart().into_dart(),
+            self.dirty.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::dto::FrameDto {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::dto::FrameDto> for crate::api::dto::FrameDto {
+    fn into_into_dart(self) -> crate::api::dto::FrameDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::dto::HistoryEntryDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3729,6 +3909,24 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::dto::RecentDocumentDto>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::dto::RectDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.x.into_into_dart().into_dart(),
+            self.y.into_into_dart().into_dart(),
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::dto::RectDto {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::dto::RectDto> for crate::api::dto::RectDto {
+    fn into_into_dart(self) -> crate::api::dto::RectDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::dto::SessionEventDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3786,6 +3984,31 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::dto::SessionSnapshotDto>
     for crate::api::dto::SessionSnapshotDto
 {
     fn into_into_dart(self) -> crate::api::dto::SessionSnapshotDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::dto::ViewportRequestDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.x.into_into_dart().into_dart(),
+            self.y.into_into_dart().into_dart(),
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+            self.out_width.into_into_dart().into_dart(),
+            self.out_height.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::dto::ViewportRequestDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::dto::ViewportRequestDto>
+    for crate::api::dto::ViewportRequestDto
+{
+    fn into_into_dart(self) -> crate::api::dto::ViewportRequestDto {
         self
     }
 }
@@ -3939,6 +4162,18 @@ impl SseEncode for f64 {
     }
 }
 
+impl SseEncode for crate::api::dto::FrameDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.width, serializer);
+        <u32>::sse_encode(self.height, serializer);
+        <Vec<u8>>::sse_encode(self.pixels, serializer);
+        <u64>::sse_encode(self.revision, serializer);
+        <u64>::sse_encode(self.generation, serializer);
+        <Vec<crate::api::dto::RectDto>>::sse_encode(self.dirty, serializer);
+    }
+}
+
 impl SseEncode for crate::api::dto::HistoryEntryDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4065,6 +4300,16 @@ impl SseEncode for Vec<crate::api::dto::RecentDocumentDto> {
     }
 }
 
+impl SseEncode for Vec<crate::api::dto::RectDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::dto::RectDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for crate::api::dto::NewDocumentSpecDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4142,6 +4387,16 @@ impl SseEncode for crate::api::dto::RecentDocumentDto {
     }
 }
 
+impl SseEncode for crate::api::dto::RectDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.x, serializer);
+        <i32>::sse_encode(self.y, serializer);
+        <i32>::sse_encode(self.width, serializer);
+        <i32>::sse_encode(self.height, serializer);
+    }
+}
+
 impl SseEncode for crate::api::dto::SessionEventDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4213,6 +4468,18 @@ impl SseEncode for usize {
             .cursor
             .write_u64::<NativeEndian>(self as _)
             .unwrap();
+    }
+}
+
+impl SseEncode for crate::api::dto::ViewportRequestDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <f64>::sse_encode(self.x, serializer);
+        <f64>::sse_encode(self.y, serializer);
+        <f64>::sse_encode(self.width, serializer);
+        <f64>::sse_encode(self.height, serializer);
+        <u32>::sse_encode(self.out_width, serializer);
+        <u32>::sse_encode(self.out_height, serializer);
     }
 }
 

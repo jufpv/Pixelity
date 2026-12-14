@@ -84,6 +84,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecentDocumentDto dco_decode_box_autoadd_recent_document_dto(dynamic raw);
 
   @protected
+  ViewportRequestDto dco_decode_box_autoadd_viewport_request_dto(dynamic raw);
+
+  @protected
   ControlEntryDto dco_decode_control_entry_dto(dynamic raw);
 
   @protected
@@ -103,6 +106,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double dco_decode_f_64(dynamic raw);
+
+  @protected
+  FrameDto dco_decode_frame_dto(dynamic raw);
 
   @protected
   HistoryEntryDto dco_decode_history_entry_dto(dynamic raw);
@@ -143,6 +149,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RecentDocumentDto> dco_decode_list_recent_document_dto(dynamic raw);
 
   @protected
+  List<RectDto> dco_decode_list_rect_dto(dynamic raw);
+
+  @protected
   NewDocumentSpecDto dco_decode_new_document_spec_dto(dynamic raw);
 
   @protected
@@ -164,6 +173,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecentDocumentDto dco_decode_recent_document_dto(dynamic raw);
 
   @protected
+  RectDto dco_decode_rect_dto(dynamic raw);
+
+  @protected
   SessionEventDto dco_decode_session_event_dto(dynamic raw);
 
   @protected
@@ -183,6 +195,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  ViewportRequestDto dco_decode_viewport_request_dto(dynamic raw);
 
   @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
@@ -253,6 +268,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ViewportRequestDto sse_decode_box_autoadd_viewport_request_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ControlEntryDto sse_decode_control_entry_dto(SseDeserializer deserializer);
 
   @protected
@@ -274,6 +294,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
+  FrameDto sse_decode_frame_dto(SseDeserializer deserializer);
 
   @protected
   HistoryEntryDto sse_decode_history_entry_dto(SseDeserializer deserializer);
@@ -320,6 +343,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<RectDto> sse_decode_list_rect_dto(SseDeserializer deserializer);
+
+  @protected
   NewDocumentSpecDto sse_decode_new_document_spec_dto(
     SseDeserializer deserializer,
   );
@@ -347,6 +373,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RectDto sse_decode_rect_dto(SseDeserializer deserializer);
+
+  @protected
   SessionEventDto sse_decode_session_event_dto(SseDeserializer deserializer);
 
   @protected
@@ -368,6 +397,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
+  ViewportRequestDto sse_decode_viewport_request_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   void sse_encode_AnyhowException(
@@ -454,6 +488,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_viewport_request_dto(
+    ViewportRequestDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_control_entry_dto(
     ControlEntryDto self,
     SseSerializer serializer,
@@ -482,6 +522,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_frame_dto(FrameDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_history_entry_dto(
@@ -538,6 +581,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_rect_dto(List<RectDto> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_new_document_spec_dto(
     NewDocumentSpecDto self,
     SseSerializer serializer,
@@ -571,6 +617,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_rect_dto(RectDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_session_event_dto(
     SessionEventDto self,
     SseSerializer serializer,
@@ -596,6 +645,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_viewport_request_dto(
+    ViewportRequestDto self,
+    SseSerializer serializer,
+  );
 }
 
 // Section: wire_class

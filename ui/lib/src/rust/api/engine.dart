@@ -12,8 +12,10 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///
-/// Le puits d'événements est vide tant que Dart n'a pas créé le flux avec
-/// [`SessionHandle::listen`] ; les commandes restent applicables entre-temps.
+/// L'acteur possède un [`CpuRenderer`] réel : le viewport est composé sur le
+/// thread de session, jamais sur le thread UI. Le puits d'événements est vide
+/// tant que Dart n'a pas créé le flux avec [`SessionHandle::listen`] ; les
+/// commandes restent applicables entre-temps.
 Future<SessionHandle> createSession() =>
     RustLib.instance.api.crateApiEngineCreateSession();
 
@@ -74,6 +76,13 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Renomme un calque.
   Future<void> renameLayer({required String id, required String name});
+
+  /// Compose une frame du viewport demandé.
+  ///
+  /// La commande est sérialisée avec les autres : la frame reflète donc
+  /// toujours l'état laissé par les commandes précédentes. La génération de
+  /// session est lue après le rendu et reportée dans la frame.
+  Future<FrameDto> requestViewport({required ViewportRequestDto request});
 
   /// Réinitialise les contrôles d'un propriétaire.
   Future<void> resetOwner({required String ownerId});

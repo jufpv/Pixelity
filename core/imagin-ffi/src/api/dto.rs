@@ -285,6 +285,53 @@ pub struct ExportResultDto {
     pub height: u32,
 }
 
+/// Rectangle en coordonnées entières.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RectDto {
+    /// Abscisse du coin haut-gauche.
+    pub x: i32,
+    /// Ordonnée du coin haut-gauche.
+    pub y: i32,
+    /// Largeur en pixels.
+    pub width: i32,
+    /// Hauteur en pixels.
+    pub height: i32,
+}
+
+/// Fenêtre du document demandée au moteur de rendu.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewportRequestDto {
+    /// Abscisse du coin haut-gauche dans le document.
+    pub x: f64,
+    /// Ordonnée du coin haut-gauche dans le document.
+    pub y: f64,
+    /// Largeur demandée en pixels du document.
+    pub width: f64,
+    /// Hauteur demandée en pixels du document.
+    pub height: f64,
+    /// Largeur de sortie en pixels écran.
+    pub out_width: u32,
+    /// Hauteur de sortie en pixels écran.
+    pub out_height: u32,
+}
+
+/// Frame composée du viewport.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FrameDto {
+    /// Largeur en pixels écran.
+    pub width: u32,
+    /// Hauteur en pixels écran.
+    pub height: u32,
+    /// Pixels RGBA8 sRGB non prémultipliés, ligne par ligne.
+    pub pixels: Vec<u8>,
+    /// Révision du document composé.
+    pub revision: u64,
+    /// Génération de la session au moment du rendu.
+    pub generation: u64,
+    /// Régions modifiées depuis la frame précédente (coordonnées écran).
+    pub dirty: Vec<RectDto>,
+}
+
 /// Erreur typée traversant le pont FFI.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImaginError {

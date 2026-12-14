@@ -3,17 +3,18 @@
 //! Le mapping est volontairement exhaustif et sans effet de bord : il est testé
 //! champ par champ dans ce module.
 
+use imagin_app::ports::Frame;
 use imagin_app::{ControlEntry, Preferences, SessionError, SessionEvent, SessionSnapshot};
 use imagin_core::{
     AdjustmentInfo, AppliedAdjustment, ControlValue, Document, ExportResult, ExportSettings,
-    HistoryEntry, Layer, LayerKind, NewDocumentSpec, Preview, RecentDocument,
+    HistoryEntry, Layer, LayerKind, NewDocumentSpec, Preview, RecentDocument, Rect, Viewport,
 };
 
 use super::dto::{
     AdjustmentInfoDto, AppliedAdjustmentDto, ControlEntryDto, DocumentDto, EventKindDto,
-    ExportResultDto, ExportSettingsDto, HistoryEntryDto, ImaginError, LayerDto, LayerKindDto,
-    NewDocumentSpecDto, PreferencesDto, PreviewDto, RecentDocumentDto, SessionEventDto,
-    SessionSnapshotDto,
+    ExportResultDto, ExportSettingsDto, FrameDto, HistoryEntryDto, ImaginError, LayerDto,
+    LayerKindDto, NewDocumentSpecDto, PreferencesDto, PreviewDto, RecentDocumentDto, RectDto,
+    SessionEventDto, SessionSnapshotDto, ViewportRequestDto,
 };
 
 impl From<LayerKind> for LayerKindDto {
@@ -270,6 +271,59 @@ impl From<ExportResult> for ExportResultDto {
     }
 }
 
+impl From<Rect> for RectDto {
+    fn from(rect: Rect) -> Self {
+        Self {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        }
+    }
+}
+
+impl From<RectDto> for Rect {
+    fn from(rect: RectDto) -> Self {
+        Self {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        }
+    }
+}
+
+impl From<ViewportRequestDto> for Viewport {
+    fn from(request: ViewportRequestDto) -> Self {
+        Self {
+            x: request.x,
+            y: request.y,
+            width: request.width,
+            height: request.height,
+            out_width: request.out_width,
+            out_height: request.out_height,
+        }
+    }
+}
+
+impl From<Frame> for FrameDto {
+    /// Convertit une frame du port de rendu.
+    ///
+    /// `generation` n'appartient pas à la frame : elle est renseignée par le
+    /// pont (`SessionHandle::request_viewport`) à partir de l'instantané de
+    /// session. La conversion la laisse donc à zéro.
+    fn from(frame: Frame) -> Self {
+        Self {
+            width: frame.width,
+            height: frame.height,
+            pixels: frame.pixels,
+            revision: frame.revision,
+            generation: 0,
+            dirty: frame.dirty.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -373,6 +427,57 @@ mod tests {
         assert_eq!(error.code, "no_document");
         assert_eq!(error.message, "Aucun document.");
         assert_eq!(error.detail, None);
+    }
+
+    #[test]
+    fn rectangle_va_et_vient() {
+        let rect = Rect::new(3, -4, 12, 8);
+        let dto: RectDto = rect.into();
+        assert_eq!((dto.x, dto.y, dto.width, dto.height), (3, -4, 12, 8));
+        assert_eq!(Rect::from(dto), rect);
+    }
+
+    #[test]
+    fn viewport_demande_devient_fenetre() {
+        let dto = ViewportRequestDto {
+            x: 10.5,
+            y: 20.25,
+            width: 512.0,
+            height: 256.0,
+            out_width: 32,
+            out_height: 16,
+        };
+        let viewport: Viewport = dto.into();
+        assert_eq!(viewport.x, 10.5);
+        assert_eq!(viewport.y, 20.25);
+        assert_eq!(viewport.width, 512.0);
+        assert_eq!(viewport.height, 256.0);
+        assert_eq!(viewport.output_size(), (32, 16));
+    }
+
+    #[test]
+    fn frame_conserve_pixels_et_zones_sales() {
+        let frame = Frame {
+            width: 2,
+            height: 1,
+            pixels: vec![1, 2, 3, 4, 5, 6, 7, 8],
+            revision: 42,
+            dirty: vec![Rect::new(0, 0, 2, 1)],
+        };
+        let dto: FrameDto = frame.into();
+        assert_eq!((dto.width, dto.height), (2, 1));
+        assert_eq!(dto.pixels, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(dto.revision, 42);
+        assert_eq!(dto.generation, 0);
+        assert_eq!(
+            dto.dirty,
+            vec![RectDto {
+                x: 0,
+                y: 0,
+                width: 2,
+                height: 1
+            }]
+        );
     }
 
     #[test]
