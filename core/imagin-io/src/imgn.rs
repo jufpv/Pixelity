@@ -1,36 +1,1040 @@
 //! Conteneur natif `.imgn` : ZIP versionné et sans perte (M6).
 //!
 //! Contrat public consommé par le pont FFI et le journal WAL.
+//!
+//! # Format `.imgn` — schéma `1.0`
+//!
+//! Un conteneur ZIP (compression DEFLATE pour toutes les entrées, horodatage
+//! fixe `1980-01-01 00:00:00`, ordre d'écriture déterministe) contenant :
+//!
+//! ```text
+//! manifest.json                     # manifeste JSON UTF-8 lisible
+//! layers/<id>/tiles.json            # index { width, height, tiles: [{ x, y, path }] }
+//! layers/<id>/<tx>_<ty>.imgnr       # 262 144 octets RGBA8 non prémultipliés (256×256)
+//! masks/<id>/tiles.json             # même principe pour les masques binaires
+//! masks/<id>/<tx>_<ty>.imgnr
+//! selection/tiles.json              # même principe pour la sélection active
+//! selection/<tx>_<ty>.imgnr
+//! ```
+//!
+//! `<id>` est l'identifiant du calque encodé en un segment de chemin sûr
+//! (pourcent-encodage UTF-8 : seuls `A-Z a-z 0-9 - _` restent littéraux, tout
+//! le reste devient `%XX`). `.`, `/`, `\`, `%` et les caractères non ASCII
+//! sont donc toujours encodés, ce qui exclut `..` et toute traversée de
+//! répertoire ; le lecteur n'accepte que les motifs de chemin listés ci-dessus
+//! et rejette tout le reste.
+//!
+//! Seules les tuiles présentes dans la grille creuse (`TileGrid::iter_tiles`)
+//! sont écrites ; une tuile absente est transparente.
+//!
+//! Le manifeste contient : `schema_version` (`"1.0"`), `canvas` (document
+//! optionnel : nom, dimensions, résolution, espace colorimétrique, profondeur,
+//! graine, `dirty`), `source_width`/`source_height`, `layers` (toutes les
+//! propriétés de `Layer`, transformation affine et instance de réglage
+//! comprises), `selected_layer`, `applied_adjustments`, `controls`,
+//! `crop`, `foreground_color` (`{ r, g, b, a }`), `preview_bypass` et
+//! `has_selection`.
+//!
+//! # Versionnage
+//!
+//! `schema_version` est de la forme `MAJOR.MINOR`. Un `MAJOR` différent de `1`
+//! est refusé avec le code `unsupported_schema`. Un `MINOR` supérieur à `0`
+//! est accepté si les champs connus du schéma `1.0` sont présents et valides ;
+//! les champs supplémentaires inconnus sont ignorés (compatibilité ascendante
+//! dans la même version majeure).
+//!
+//! `SessionArchive::schema_version` (entier) est fixé à `1` à la lecture : le
+//! versionnage du conteneur est porté par `manifest.json`.
+//!
+//! # Erreurs typées
+//!
+//! - `empty_archive` : archive sans document ni aucun contenu, ou octets vides ;
+//! - `unsupported_schema` : version majeure inconnue ;
+//! - `corrupt_archive` : ZIP, manifeste JSON ou index de tuiles illisible,
+//!   chemin dangereux/inattendu, entrée manquante ou incohérente ;
+//! - `invalid_tile` : taille de tuile incorrecte (autre que 262 144 octets) ou
+//!   coordonnées hors grille ;
+//! - `io_error` : échec d'accès au système de fichiers ;
+//! - `invalid_archive` : état non sérialisable à l'écriture (identifiant vide,
+//!   flottant non fini).
+//!
+//! # Écriture atomique
+//!
+//! [`write_archive_file`] crée le répertoire parent si nécessaire, écrit dans
+//! un fichier temporaire unique du même dossier, appelle `sync_all`, puis
+//! renomme atomiquement sur la cible ; le temporaire est supprimé en cas
+//! d'échec.
 
-use std::path::Path;
+use std::collections::{BTreeMap, HashSet};
+use std::fs::{self, OpenOptions};
+use std::io::{Cursor, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use imagin_app::SessionArchive;
+use imagin_core::{
+    AdjustmentInfo, Affine, AppliedAdjustment, ContentMap, ControlStore, ControlValue, CropSpec,
+    Document, Layer, LayerKind, Rgba8, Tile, TileGrid, TileId, TILE_BYTES,
+};
+use serde::{Deserialize, Serialize};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 use crate::{IoError, IoResult};
 
 /// Version de schéma écrite dans `manifest.json`.
 pub const IMGN_SCHEMA_VERSION: &str = "1.0";
 
+const MANIFEST_NAME: &str = "manifest.json";
+const TILE_EXTENSION: &str = "imgnr";
+
+// ---------------------------------------------------------------------------
+// Manifeste sérialisable (imagin-core n'a pas serde)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Manifest {
+    schema_version: String,
+    canvas: Option<CanvasManifest>,
+    source_width: u32,
+    source_height: u32,
+    layers: Vec<LayerManifest>,
+    selected_layer: Option<String>,
+    applied_adjustments: Vec<AppliedAdjustmentManifest>,
+    controls: Vec<ControlManifest>,
+    crop: Option<CropManifest>,
+    foreground_color: RgbaManifest,
+    preview_bypass: bool,
+    has_selection: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct CanvasManifest {
+    name: String,
+    width: u32,
+    height: u32,
+    resolution: f32,
+    color_space: String,
+    bit_depth: u8,
+    seed: u32,
+    dirty: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct LayerManifest {
+    id: String,
+    name: String,
+    kind: String,
+    opacity: f32,
+    blend: String,
+    visible: bool,
+    locked: bool,
+    has_mask: bool,
+    depth: u32,
+    subtitle: Option<String>,
+    expanded: bool,
+    transform: TransformManifest,
+    adjustment_instance: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct TransformManifest {
+    a: f32,
+    b: f32,
+    c: f32,
+    d: f32,
+    e: f32,
+    f: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct AppliedAdjustmentManifest {
+    instance_id: String,
+    info: AdjustmentInfoManifest,
+    enabled: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct AdjustmentInfoManifest {
+    id: String,
+    name: String,
+    category: String,
+    summary: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct ControlManifest {
+    owner_id: String,
+    control_id: String,
+    value: ControlValueManifest,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ControlValueManifest {
+    Number { value: f64 },
+    Choice { value: String },
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct CropManifest {
+    x: f32,
+    y: f32,
+    width: u32,
+    height: u32,
+    angle_degrees: f32,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct RgbaManifest {
+    r: u8,
+    g: u8,
+    b: u8,
+    a: u8,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct TilesIndex {
+    width: u32,
+    height: u32,
+    tiles: Vec<TileRef>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct TileRef {
+    x: u32,
+    y: u32,
+    path: String,
+}
+
+// ---------------------------------------------------------------------------
+// Conversions domaine ↔ manifeste
+// ---------------------------------------------------------------------------
+
+impl From<&Document> for CanvasManifest {
+    fn from(document: &Document) -> Self {
+        Self {
+            name: document.name.clone(),
+            width: document.width,
+            height: document.height,
+            resolution: document.resolution,
+            color_space: document.color_space.clone(),
+            bit_depth: document.bit_depth,
+            seed: document.seed,
+            dirty: document.dirty,
+        }
+    }
+}
+
+impl From<CanvasManifest> for Document {
+    fn from(canvas: CanvasManifest) -> Self {
+        Self {
+            name: canvas.name,
+            width: canvas.width,
+            height: canvas.height,
+            resolution: canvas.resolution,
+            color_space: canvas.color_space,
+            bit_depth: canvas.bit_depth,
+            seed: canvas.seed,
+            dirty: canvas.dirty,
+        }
+    }
+}
+
+impl From<&Affine> for TransformManifest {
+    fn from(transform: &Affine) -> Self {
+        Self {
+            a: transform.a,
+            b: transform.b,
+            c: transform.c,
+            d: transform.d,
+            e: transform.e,
+            f: transform.f,
+        }
+    }
+}
+
+impl From<TransformManifest> for Affine {
+    fn from(transform: TransformManifest) -> Self {
+        Self {
+            a: transform.a,
+            b: transform.b,
+            c: transform.c,
+            d: transform.d,
+            e: transform.e,
+            f: transform.f,
+        }
+    }
+}
+
+impl From<&Layer> for LayerManifest {
+    fn from(layer: &Layer) -> Self {
+        Self {
+            id: layer.id.clone(),
+            name: layer.name.clone(),
+            kind: layer.kind.as_str().to_string(),
+            opacity: layer.opacity,
+            blend: layer.blend.clone(),
+            visible: layer.visible,
+            locked: layer.locked,
+            has_mask: layer.has_mask,
+            depth: layer.depth,
+            subtitle: layer.subtitle.clone(),
+            expanded: layer.expanded,
+            transform: TransformManifest::from(&layer.transform),
+            adjustment_instance: layer.adjustment_instance.clone(),
+        }
+    }
+}
+
+impl TryFrom<LayerManifest> for Layer {
+    type Error = IoError;
+
+    fn try_from(layer: LayerManifest) -> Result<Self, Self::Error> {
+        let kind = LayerKind::parse(&layer.kind)
+            .ok_or_else(|| corrupt(format!("nature de calque inconnue : {}", layer.kind)))?;
+        Ok(Self {
+            id: layer.id,
+            name: layer.name,
+            kind,
+            opacity: layer.opacity,
+            blend: layer.blend,
+            visible: layer.visible,
+            locked: layer.locked,
+            has_mask: layer.has_mask,
+            depth: layer.depth,
+            subtitle: layer.subtitle,
+            expanded: layer.expanded,
+            transform: Affine::from(layer.transform),
+            adjustment_instance: layer.adjustment_instance,
+        })
+    }
+}
+
+impl From<&AppliedAdjustment> for AppliedAdjustmentManifest {
+    fn from(applied: &AppliedAdjustment) -> Self {
+        Self {
+            instance_id: applied.instance_id.clone(),
+            info: AdjustmentInfoManifest {
+                id: applied.info.id.clone(),
+                name: applied.info.name.clone(),
+                category: applied.info.category.clone(),
+                summary: applied.info.summary.clone(),
+            },
+            enabled: applied.enabled,
+        }
+    }
+}
+
+impl From<AppliedAdjustmentManifest> for AppliedAdjustment {
+    fn from(applied: AppliedAdjustmentManifest) -> Self {
+        Self {
+            instance_id: applied.instance_id,
+            info: AdjustmentInfo::new(
+                applied.info.id,
+                applied.info.name,
+                applied.info.category,
+                applied.info.summary,
+            ),
+            enabled: applied.enabled,
+        }
+    }
+}
+
+impl From<&ControlValue> for ControlValueManifest {
+    fn from(value: &ControlValue) -> Self {
+        match value {
+            ControlValue::Number(number) => Self::Number { value: *number },
+            ControlValue::Choice(choice) => Self::Choice {
+                value: choice.clone(),
+            },
+        }
+    }
+}
+
+impl From<&CropSpec> for CropManifest {
+    fn from(crop: &CropSpec) -> Self {
+        Self {
+            x: crop.x,
+            y: crop.y,
+            width: crop.width,
+            height: crop.height,
+            angle_degrees: crop.angle_degrees,
+        }
+    }
+}
+
+impl From<CropManifest> for CropSpec {
+    fn from(crop: CropManifest) -> Self {
+        Self {
+            x: crop.x,
+            y: crop.y,
+            width: crop.width,
+            height: crop.height,
+            angle_degrees: crop.angle_degrees,
+        }
+    }
+}
+
+impl From<Rgba8> for RgbaManifest {
+    fn from(color: Rgba8) -> Self {
+        Self {
+            r: color.r,
+            g: color.g,
+            b: color.b,
+            a: color.a,
+        }
+    }
+}
+
+impl From<RgbaManifest> for Rgba8 {
+    fn from(color: RgbaManifest) -> Self {
+        Self::new(color.r, color.g, color.b, color.a)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Erreurs typées
+// ---------------------------------------------------------------------------
+
+fn corrupt(message: impl Into<String>) -> IoError {
+    IoError::new("corrupt_archive", message)
+}
+
+fn invalid_tile(message: impl Into<String>) -> IoError {
+    IoError::new("invalid_tile", message)
+}
+
+fn invalid_archive(message: impl Into<String>) -> IoError {
+    IoError::new("invalid_archive", message)
+}
+
+fn io_error(message: impl Into<String>) -> IoError {
+    IoError::new("io_error", message)
+}
+
+fn is_archive_empty(archive: &SessionArchive) -> bool {
+    archive.document.is_none()
+        && archive.layers.is_empty()
+        && archive.content.is_empty()
+        && archive.selection.is_none()
+        && archive.applied_adjustments.is_empty()
+        && archive.controls.is_empty()
+}
+
+// ---------------------------------------------------------------------------
+// Manifeste ↔ SessionArchive
+// ---------------------------------------------------------------------------
+
+fn build_manifest(archive: &SessionArchive) -> IoResult<Manifest> {
+    let mut controls = Vec::new();
+    for (key, value) in archive.controls.entries() {
+        let Some((owner_id, control_id)) = key.split_once('/') else {
+            return Err(invalid_archive(format!("clé de contrôle invalide : {key}")));
+        };
+        controls.push(ControlManifest {
+            owner_id: owner_id.to_string(),
+            control_id: control_id.to_string(),
+            value: ControlValueManifest::from(value),
+        });
+    }
+    Ok(Manifest {
+        schema_version: IMGN_SCHEMA_VERSION.to_string(),
+        canvas: archive.document.as_ref().map(CanvasManifest::from),
+        source_width: archive.source_width,
+        source_height: archive.source_height,
+        layers: archive.layers.iter().map(LayerManifest::from).collect(),
+        selected_layer: archive.selected_layer.clone(),
+        applied_adjustments: archive
+            .applied_adjustments
+            .iter()
+            .map(AppliedAdjustmentManifest::from)
+            .collect(),
+        controls,
+        crop: archive.crop.as_ref().map(CropManifest::from),
+        foreground_color: RgbaManifest::from(archive.foreground_color),
+        preview_bypass: archive.preview_bypass,
+        has_selection: archive.selection.is_some(),
+    })
+}
+
+fn parse_schema_version(schema: &str) -> IoResult<(u32, u32)> {
+    let Some((major, minor)) = schema.split_once('.') else {
+        return Err(corrupt(format!(
+            "schema_version invalide (MAJOR.MINOR attendu) : {schema}"
+        )));
+    };
+    if major.is_empty()
+        || minor.is_empty()
+        || !major.bytes().all(|byte| byte.is_ascii_digit())
+        || !minor.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return Err(corrupt(format!(
+            "schema_version invalide (MAJOR.MINOR attendu) : {schema}"
+        )));
+    }
+    let major = major
+        .parse::<u32>()
+        .map_err(|_| corrupt(format!("schema_version hors limites : {schema}")))?;
+    let minor = minor
+        .parse::<u32>()
+        .map_err(|_| corrupt(format!("schema_version hors limites : {schema}")))?;
+    Ok((major, minor))
+}
+
+fn decode_manifest(text: &str) -> IoResult<Manifest> {
+    let value: serde_json::Value = serde_json::from_str(text)
+        .map_err(|error| corrupt(format!("manifeste JSON invalide : {error}")))?;
+    let schema = value
+        .get("schema_version")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| corrupt("manifest.json : schema_version absent ou non textuel"))?;
+    let (major, _minor) = parse_schema_version(schema)?;
+    if major != 1 {
+        return Err(IoError::new(
+            "unsupported_schema",
+            format!("Version de schéma .imgn non supportée : {schema} (majeure attendue : 1)."),
+        ));
+    }
+    serde_json::from_value(value)
+        .map_err(|error| corrupt(format!("manifest.json invalide : {error}")))
+}
+
+// ---------------------------------------------------------------------------
+// Chemins sûrs dans le ZIP
+// ---------------------------------------------------------------------------
+
+fn is_safe_char(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'
+}
+
+/// Encode un identifiant de calque en un segment de chemin ZIP sûr.
+fn encode_segment(id: &str) -> String {
+    let mut encoded = String::with_capacity(id.len());
+    for &byte in id.as_bytes() {
+        if is_safe_char(byte) {
+            encoded.push(byte as char);
+        } else {
+            encoded.push('%');
+            const HEX: &[u8; 16] = b"0123456789ABCDEF";
+            encoded.push(HEX[(byte >> 4) as usize] as char);
+            encoded.push(HEX[(byte & 0x0F) as usize] as char);
+        }
+    }
+    encoded
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
+    }
+}
+
+/// Décode un segment de chemin ZIP ; refuse toute forme non canonique.
+fn decode_segment(segment: &str) -> Option<String> {
+    if segment.is_empty() {
+        return None;
+    }
+    let bytes = segment.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if is_safe_char(byte) {
+            decoded.push(byte);
+            index += 1;
+        } else if byte == b'%' {
+            if index + 2 >= bytes.len() {
+                return None;
+            }
+            let high = hex_value(bytes[index + 1])?;
+            let low = hex_value(bytes[index + 2])?;
+            decoded.push((high << 4) | low);
+            index += 3;
+        } else {
+            return None;
+        }
+    }
+    let decoded = String::from_utf8(decoded).ok()?;
+    if decoded.is_empty() || encode_segment(&decoded) != segment {
+        return None;
+    }
+    Some(decoded)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EntryNameKind {
+    Manifest,
+    LayerIndex,
+    MaskIndex,
+    SelectionIndex,
+    Tile,
+}
+
+/// Valide un nom d'entrée ZIP et refuse tout chemin inattendu ou dangereux.
+fn classify_entry(name: &str) -> IoResult<EntryNameKind> {
+    if name == MANIFEST_NAME {
+        return Ok(EntryNameKind::Manifest);
+    }
+    if name.contains('\\') || name.starts_with('/') || name.contains("..") || name.contains('\0') {
+        return Err(corrupt(format!("chemin ZIP refusé : {name}")));
+    }
+    let parts: Vec<&str> = name.split('/').collect();
+    match parts.as_slice() {
+        ["layers", segment, file] | ["masks", segment, file] => {
+            if decode_segment(segment).is_none() {
+                return Err(corrupt(format!("segment de calque invalide : {name}")));
+            }
+            let is_layer = parts[0] == "layers";
+            if *file == "tiles.json" {
+                Ok(if is_layer {
+                    EntryNameKind::LayerIndex
+                } else {
+                    EntryNameKind::MaskIndex
+                })
+            } else if parse_tile_file(file).is_some() {
+                Ok(EntryNameKind::Tile)
+            } else {
+                Err(corrupt(format!("entrée ZIP inattendue : {name}")))
+            }
+        }
+        ["selection", file] => {
+            if *file == "tiles.json" {
+                Ok(EntryNameKind::SelectionIndex)
+            } else if parse_tile_file(file).is_some() {
+                Ok(EntryNameKind::Tile)
+            } else {
+                Err(corrupt(format!("entrée ZIP inattendue : {name}")))
+            }
+        }
+        _ => Err(corrupt(format!("chemin ZIP refusé : {name}"))),
+    }
+}
+
+fn parse_tile_file(file: &str) -> Option<(u32, u32)> {
+    let stem = file.strip_suffix(&format!(".{TILE_EXTENSION}"))?;
+    let (x, y) = stem.split_once('_')?;
+    if x.is_empty()
+        || y.is_empty()
+        || !x.bytes().all(|byte| byte.is_ascii_digit())
+        || !y.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    let x = x.parse::<u32>().ok()?;
+    let y = y.parse::<u32>().ok()?;
+    // Forme canonique (pas de zéros de tête).
+    if format!("{x}_{y}.{TILE_EXTENSION}") != file {
+        return None;
+    }
+    Some((x, y))
+}
+
+// ---------------------------------------------------------------------------
+// Écriture / lecture des grilles de tuiles
+// ---------------------------------------------------------------------------
+
+fn file_options() -> SimpleFileOptions {
+    SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Deflated)
+        .last_modified_time(DateTime::default())
+}
+
+fn write_zip_entry<W: Write + std::io::Seek>(
+    zip: &mut ZipWriter<W>,
+    name: &str,
+    bytes: &[u8],
+) -> IoResult<()> {
+    zip.start_file(name, file_options())
+        .map_err(|error| io_error(format!("écriture ZIP ({name}) : {error}")))?;
+    zip.write_all(bytes)
+        .map_err(|error| io_error(format!("écriture ZIP ({name}) : {error}")))
+}
+
+fn write_grid<W: Write + std::io::Seek>(
+    zip: &mut ZipWriter<W>,
+    prefix: &str,
+    grid: &TileGrid,
+) -> IoResult<()> {
+    let mut tiles = Vec::new();
+    for (id, tile) in grid.iter_tiles() {
+        let path = format!("{prefix}/{}_{}.{TILE_EXTENSION}", id.x, id.y);
+        tiles.push(TileRef {
+            x: id.x,
+            y: id.y,
+            path: path.clone(),
+        });
+        write_zip_entry(zip, &path, tile.as_bytes())?;
+    }
+    let index = TilesIndex {
+        width: grid.width(),
+        height: grid.height(),
+        tiles,
+    };
+    let index_json = serde_json::to_vec_pretty(&index)
+        .map_err(|error| invalid_archive(format!("index de tuiles non sérialisable : {error}")))?;
+    write_zip_entry(zip, &format!("{prefix}/tiles.json"), &index_json)
+}
+
+fn read_grid(zip: &mut ZipArchive<Cursor<&[u8]>>, prefix: &str) -> IoResult<Arc<TileGrid>> {
+    let index_path = format!("{prefix}/tiles.json");
+    let mut index_entry = zip
+        .by_name(&index_path)
+        .map_err(|_| corrupt(format!("index de tuiles manquant : {index_path}")))?;
+    let mut index_text = String::new();
+    index_entry
+        .read_to_string(&mut index_text)
+        .map_err(|error| {
+            corrupt(format!(
+                "index de tuiles illisible ({index_path}) : {error}"
+            ))
+        })?;
+    drop(index_entry);
+    let index: TilesIndex = serde_json::from_str(&index_text)
+        .map_err(|error| corrupt(format!("index de tuiles invalide ({index_path}) : {error}")))?;
+    let mut grid = TileGrid::new(index.width, index.height);
+    let mut seen = HashSet::new();
+    for tile_ref in index.tiles {
+        if tile_ref.x >= grid.tile_columns() || tile_ref.y >= grid.tile_rows() {
+            return Err(invalid_tile(format!(
+                "tuile hors grille ({}, {}) pour {}×{}",
+                tile_ref.x, tile_ref.y, index.width, index.height
+            )));
+        }
+        if !seen.insert((tile_ref.x, tile_ref.y)) {
+            return Err(corrupt(format!(
+                "tuile dupliquée ({}, {}) dans {index_path}",
+                tile_ref.x, tile_ref.y
+            )));
+        }
+        let expected = format!("{prefix}/{}_{}.{TILE_EXTENSION}", tile_ref.x, tile_ref.y);
+        if tile_ref.path != expected {
+            return Err(corrupt(format!(
+                "chemin de tuile incohérent : {} (attendu {expected})",
+                tile_ref.path
+            )));
+        }
+        classify_entry(&expected)?;
+        let mut entry = zip
+            .by_name(&expected)
+            .map_err(|_| corrupt(format!("tuile manquante : {expected}")))?;
+        if entry.size() != TILE_BYTES as u64 {
+            return Err(invalid_tile(format!(
+                "taille de tuile incorrecte pour {expected} : {} octets (attendu {TILE_BYTES})",
+                entry.size()
+            )));
+        }
+        let mut bytes = Vec::with_capacity(TILE_BYTES);
+        entry
+            .by_ref()
+            .take(TILE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| corrupt(format!("tuile illisible ({expected}) : {error}")))?;
+        if bytes.len() != TILE_BYTES {
+            return Err(invalid_tile(format!(
+                "taille de tuile incorrecte pour {expected} : {} octets (attendu {TILE_BYTES})",
+                bytes.len()
+            )));
+        }
+        let mut tile = Tile::transparent();
+        tile.as_bytes_mut().copy_from_slice(&bytes);
+        grid.set_tile(TileId::new(tile_ref.x, tile_ref.y), Arc::new(tile));
+    }
+    Ok(Arc::new(grid))
+}
+
+// ---------------------------------------------------------------------------
+// API publique
+// ---------------------------------------------------------------------------
+
 /// Sérialise une archive de session en octets `.imgn`.
 pub fn write_archive(archive: &SessionArchive) -> IoResult<Vec<u8>> {
-    let _ = archive;
-    Err(IoError::new("unsupported_archive", "Archive non implémentée."))
+    if is_archive_empty(archive) {
+        return Err(IoError::new(
+            "empty_archive",
+            "Archive vide : aucun document ni contenu à enregistrer.",
+        ));
+    }
+    let manifest = build_manifest(archive)?;
+    let manifest_json = serde_json::to_vec_pretty(&manifest)
+        .map_err(|error| invalid_archive(format!("manifeste non sérialisable : {error}")))?;
+
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    write_zip_entry(&mut writer, MANIFEST_NAME, &manifest_json)?;
+
+    for (id, grid) in archive.content.rasters() {
+        let encoded = checked_segment(id)?;
+        write_grid(&mut writer, &format!("layers/{encoded}"), grid)?;
+    }
+    for (id, grid) in archive.content.masks() {
+        let encoded = checked_segment(id)?;
+        write_grid(&mut writer, &format!("masks/{encoded}"), grid)?;
+    }
+    if let Some(selection) = &archive.selection {
+        write_grid(&mut writer, "selection", selection)?;
+    }
+
+    let cursor = writer
+        .finish()
+        .map_err(|error| io_error(format!("finalisation ZIP impossible : {error}")))?;
+    Ok(cursor.into_inner())
+}
+
+fn checked_segment(id: &str) -> IoResult<String> {
+    let encoded = encode_segment(id);
+    if encoded.is_empty() {
+        return Err(invalid_archive("identifiant de calque vide"));
+    }
+    if decode_segment(&encoded).as_deref() != Some(id) {
+        return Err(invalid_archive(format!(
+            "identifiant de calque non encodable : {id:?}"
+        )));
+    }
+    Ok(encoded)
 }
 
 /// Relit une archive de session depuis des octets `.imgn`.
 pub fn read_archive(bytes: &[u8]) -> IoResult<SessionArchive> {
-    let _ = bytes;
-    Err(IoError::new("unsupported_archive", "Archive non implémentée."))
+    if bytes.is_empty() {
+        return Err(IoError::new(
+            "empty_archive",
+            "Archive vide : aucun octet à lire.",
+        ));
+    }
+    let mut zip = ZipArchive::new(Cursor::new(bytes))
+        .map_err(|error| corrupt(format!("conteneur ZIP illisible : {error}")))?;
+
+    // Valide tous les noms d'entrées et repère les index de grilles.
+    let mut names = HashSet::new();
+    let mut layer_ids: BTreeMap<String, String> = BTreeMap::new();
+    let mut mask_ids: BTreeMap<String, String> = BTreeMap::new();
+    let mut has_selection_index = false;
+    for index in 0..zip.len() {
+        let entry = zip
+            .by_index(index)
+            .map_err(|error| corrupt(format!("entrée ZIP illisible : {error}")))?;
+        let name = entry.name().to_string();
+        drop(entry);
+        classify_entry(&name)?;
+        if !names.insert(name.clone()) {
+            return Err(corrupt(format!("entrée ZIP dupliquée : {name}")));
+        }
+        let parts: Vec<&str> = name.split('/').collect();
+        match parts.as_slice() {
+            ["layers", segment, "tiles.json"] => {
+                let id = decode_segment(segment)
+                    .ok_or_else(|| corrupt(format!("segment de calque invalide : {name}")))?;
+                layer_ids.insert(id, (*segment).to_string());
+            }
+            ["masks", segment, "tiles.json"] => {
+                let id = decode_segment(segment)
+                    .ok_or_else(|| corrupt(format!("segment de calque invalide : {name}")))?;
+                mask_ids.insert(id, (*segment).to_string());
+            }
+            ["selection", "tiles.json"] => has_selection_index = true,
+            _ => {}
+        }
+    }
+    if !names.contains(MANIFEST_NAME) {
+        return Err(corrupt("manifest.json absent de l'archive"));
+    }
+
+    let mut manifest_entry = zip
+        .by_name(MANIFEST_NAME)
+        .map_err(|_| corrupt("manifest.json absent de l'archive"))?;
+    let mut manifest_text = String::new();
+    manifest_entry
+        .read_to_string(&mut manifest_text)
+        .map_err(|error| corrupt(format!("manifest.json illisible : {error}")))?;
+    drop(manifest_entry);
+    let manifest = decode_manifest(&manifest_text)?;
+
+    if manifest.has_selection && !has_selection_index {
+        return Err(corrupt(
+            "sélection annoncée mais index selection/tiles.json absent",
+        ));
+    }
+    if !manifest.has_selection && has_selection_index {
+        return Err(corrupt(
+            "index selection/tiles.json présent sans sélection annoncée",
+        ));
+    }
+
+    let layers: Vec<Layer> = manifest
+        .layers
+        .into_iter()
+        .map(Layer::try_from)
+        .collect::<IoResult<Vec<_>>>()?;
+    let applied_adjustments: Vec<AppliedAdjustment> = manifest
+        .applied_adjustments
+        .into_iter()
+        .map(AppliedAdjustment::from)
+        .collect();
+
+    let mut controls = ControlStore::new();
+    for control in manifest.controls {
+        if control.owner_id.is_empty() || control.control_id.is_empty() {
+            return Err(corrupt("contrôle avec propriétaire ou identifiant vide"));
+        }
+        match control.value {
+            ControlValueManifest::Number { value } => {
+                controls.set_number(&control.owner_id, &control.control_id, value);
+            }
+            ControlValueManifest::Choice { value } => {
+                controls.set_choice(&control.owner_id, &control.control_id, value);
+            }
+        }
+    }
+
+    let mut content = ContentMap::new();
+    for (id, encoded) in layer_ids {
+        let grid = read_grid(&mut zip, &format!("layers/{encoded}"))?;
+        content.set_raster(id, grid);
+    }
+    for (id, encoded) in mask_ids {
+        let grid = read_grid(&mut zip, &format!("masks/{encoded}"))?;
+        content.set_mask(id, grid);
+    }
+    let selection = if manifest.has_selection {
+        Some(read_grid(&mut zip, "selection")?)
+    } else {
+        None
+    };
+
+    let archive = SessionArchive {
+        schema_version: 1,
+        document: manifest.canvas.map(Document::from),
+        layers,
+        selected_layer: manifest.selected_layer,
+        content,
+        applied_adjustments,
+        controls,
+        source_width: manifest.source_width,
+        source_height: manifest.source_height,
+        crop: manifest.crop.map(CropSpec::from),
+        selection,
+        foreground_color: Rgba8::from(manifest.foreground_color),
+        preview_bypass: manifest.preview_bypass,
+    };
+    if is_archive_empty(&archive) {
+        return Err(IoError::new(
+            "empty_archive",
+            "Archive vide : aucun document ni contenu.",
+        ));
+    }
+    Ok(archive)
+}
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn unique_temp_path(parent: &Path, file_name: &std::ffi::OsStr) -> PathBuf {
+    let sequence = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let mut name = std::ffi::OsString::from(".");
+    name.push(file_name);
+    name.push(format!(".{pid}.{sequence}.tmp"));
+    parent.join(name)
 }
 
 /// Écrit un fichier `.imgn` de façon atomique (temporaire + fsync + rename).
 pub fn write_archive_file(path: &Path, archive: &SessionArchive) -> IoResult<()> {
-    let _ = (path, archive);
-    Err(IoError::new("unsupported_archive", "Archive non implémentée."))
+    let bytes = write_archive(archive)?;
+    let file_name = path.file_name().ok_or_else(|| {
+        io_error(format!(
+            "Chemin de fichier invalide (nom absent) : {}",
+            path.display()
+        ))
+    })?;
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    fs::create_dir_all(parent).map_err(|error| {
+        io_error(format!(
+            "Création du répertoire {} impossible : {error}",
+            parent.display()
+        ))
+    })?;
+
+    let mut temp_path = None;
+    let mut temp_file = None;
+    let mut last_error = None;
+    for _ in 0..64 {
+        let candidate = unique_temp_path(parent, file_name);
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => {
+                temp_path = Some(candidate);
+                temp_file = Some(file);
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                last_error = Some(error);
+                continue;
+            }
+            Err(error) => {
+                return Err(io_error(format!(
+                    "Création du fichier temporaire {} impossible : {error}",
+                    candidate.display()
+                )));
+            }
+        }
+    }
+    let Some(temp_path) = temp_path else {
+        return Err(io_error(format!(
+            "Impossible de créer un fichier temporaire dans {} : {}",
+            parent.display(),
+            last_error.map_or_else(|| "collision".to_string(), |error| error.to_string())
+        )));
+    };
+    let mut temp_file = temp_file.expect("fichier temporaire associé au chemin");
+
+    let write_result = temp_file
+        .write_all(&bytes)
+        .map_err(|error| {
+            io_error(format!(
+                "Écriture de {} impossible : {error}",
+                temp_path.display()
+            ))
+        })
+        .and_then(|()| {
+            temp_file.sync_all().map_err(|error| {
+                io_error(format!(
+                    "Synchronisation de {} impossible : {error}",
+                    temp_path.display()
+                ))
+            })
+        });
+    drop(temp_file);
+    if let Err(error) = write_result {
+        let _ = fs::remove_file(&temp_path);
+        return Err(error);
+    }
+    if let Err(error) = fs::rename(&temp_path, path) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(io_error(format!(
+            "Renommage de {} vers {} impossible : {error}",
+            temp_path.display(),
+            path.display()
+        )));
+    }
+    Ok(())
 }
 
 /// Lit un fichier `.imgn`.
 pub fn read_archive_file(path: &Path) -> IoResult<SessionArchive> {
-    let _ = path;
-    Err(IoError::new("unsupported_archive", "Archive non implémentée."))
+    let bytes = fs::read(path).map_err(|error| {
+        io_error(format!(
+            "Lecture de l'archive {} impossible : {error}",
+            path.display()
+        ))
+    })?;
+    read_archive(&bytes)
 }
