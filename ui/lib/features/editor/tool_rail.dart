@@ -87,7 +87,7 @@ class ToolRail extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Column(
             children: [
-              _ColorChip(color: const Color(0xFFF2E6D8), onTap: onPickColor),
+              _ColorChip(color: Color(session.foregroundColor), onTap: onPickColor),
               const SizedBox(height: 4),
               _ColorChip(color: const Color(0xFF1A1C24), onTap: onPickColor, outlined: true),
             ],

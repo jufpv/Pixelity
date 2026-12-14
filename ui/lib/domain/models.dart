@@ -7,6 +7,27 @@ import 'controls.dart';
 
 enum LayerKind { raster, group, text, adjustment }
 
+/// Transformation affine d'un calque (`x' = a·x + c·y + e`, `y' = b·x + d·y + f`).
+class LayerTransform {
+  const LayerTransform({
+    this.a = 1,
+    this.b = 0,
+    this.c = 0,
+    this.d = 1,
+    this.e = 0,
+    this.f = 0,
+  });
+
+  final double a;
+  final double b;
+  final double c;
+  final double d;
+  final double e;
+  final double f;
+
+  static const identity = LayerTransform();
+}
+
 class ImaginLayer {
   ImaginLayer({
     required this.id,
@@ -20,6 +41,7 @@ class ImaginLayer {
     this.depth = 0,
     this.subtitle,
     this.expanded = true,
+    this.transform = LayerTransform.identity,
   });
 
   final String id;
@@ -33,6 +55,7 @@ class ImaginLayer {
   final int depth;
   String? subtitle;
   bool expanded;
+  LayerTransform transform;
 
   bool get isGroup => kind == LayerKind.group;
 }

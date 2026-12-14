@@ -4,7 +4,23 @@
 //! `ImaginSession` côté Flutter. Elle est appliquée par l'acteur puis diffusée
 //! sous forme d'événement contenant un instantané complet.
 
-use imagin_core::{AdjustmentInfo, LayerKind, NewDocumentSpec, RecentDocument};
+use imagin_core::{AdjustmentInfo, Affine, LayerKind, NewDocumentSpec, RecentDocument};
+
+/// Point flottant en coordonnées document (traits, lassos).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PointF {
+    /// Abscisse en pixels du document.
+    pub x: f32,
+    /// Ordonnée en pixels du document.
+    pub y: f32,
+}
+
+impl PointF {
+    /// Construit un point.
+    pub const fn new(x: f32, y: f32) -> Self {
+        Self { x, y }
+    }
+}
 
 /// Nature du changement produit par une commande.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +43,10 @@ pub enum EventKind {
     Adjustments,
     /// Export demandé.
     Export,
+    /// Pixels peints, recadrage ou transformation de calque modifiés.
+    Content,
+    /// Sélection active modifiée.
+    Selection,
 }
 
 /// Commande appliquée à l'état de session.
@@ -83,6 +103,119 @@ pub enum SessionCommand {
     AddMask(String),
     /// Déplace un calque dans la pile.
     MoveLayer { id: String, delta: i32 },
+
+    // --- sélections (M4) --------------------------------------------------
+    /// Sélectionne un rectangle (coordonnées document source).
+    SelectRectangle {
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        feather: f32,
+        mode: String,
+        antialias: bool,
+    },
+    /// Sélectionne une ellipse inscrite dans un rectangle.
+    SelectEllipse {
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        feather: f32,
+        mode: String,
+        antialias: bool,
+    },
+    /// Sélection au lasso libre.
+    SelectLasso {
+        points: Vec<PointF>,
+        smooth: f32,
+        feather: f32,
+        mode: String,
+        antialias: bool,
+    },
+    /// Sélection polygonale (lasso polygonal).
+    SelectPolygon {
+        points: Vec<PointF>,
+        feather: f32,
+        mode: String,
+        antialias: bool,
+    },
+    /// Baguette magique en un point du document.
+    MagicWand {
+        x: i32,
+        y: i32,
+        tolerance: f32,
+        contiguous: bool,
+        sample_all: bool,
+        feather: f32,
+        mode: String,
+    },
+    /// Sélection par plage de couleurs autour du pixel cliqué.
+    ColorRangeSelect {
+        x: i32,
+        y: i32,
+        range: f32,
+        smoothness: f32,
+        sample_all: bool,
+        mode: String,
+    },
+    /// Inverse la sélection active.
+    InvertSelection,
+    /// Adoucit le contour de la sélection active.
+    FeatherSelection { radius: f32 },
+    /// Dilate la sélection active.
+    GrowSelection { radius: i32 },
+    /// Contracte la sélection active.
+    ShrinkSelection { radius: i32 },
+    /// Efface la sélection active.
+    ClearSelection,
+    /// Convertit la sélection active en masque bitmap du calque.
+    MaskFromSelection { layer_id: String },
+
+    // --- peinture (M4) ----------------------------------------------------
+    /// Change la couleur d'avant-plan (0xRRGGBBAA).
+    SetForegroundColor(u32),
+    /// Démarre un trait avec l'outil actif (pinceau ou gomme).
+    BeginStroke {
+        x: f32,
+        y: f32,
+        pressure: f32,
+        tilt_x: f32,
+        tilt_y: f32,
+    },
+    /// Poursuit le trait en cours.
+    UpdateStroke {
+        x: f32,
+        y: f32,
+        pressure: f32,
+        tilt_x: f32,
+        tilt_y: f32,
+    },
+    /// Termine le trait en cours (une entrée d'historique coalescée).
+    EndStroke,
+
+    // --- recadrage et transformation (M4) ---------------------------------
+    /// Applique un recadrage non destructif avec redressement (coordonnées
+    /// exprimées dans le document affiché courant).
+    ApplyCrop {
+        x: f32,
+        y: f32,
+        width: u32,
+        height: u32,
+        angle_degrees: f32,
+    },
+    /// Rétablit le canevas source entier (annule le recadrage actif).
+    ClearCrop,
+    /// Définit la transformation affine d'un calque.
+    SetLayerTransform { id: String, transform: Affine },
+    /// Translate un calque (coordonnées source).
+    TranslateLayer { id: String, dx: f32, dy: f32 },
+    /// Retourne horizontalement ou verticalement un calque autour de son centre.
+    FlipLayer { id: String, horizontal: bool },
+    /// Tourne un calque autour de son centre (degrés, sens horaire écran).
+    RotateLayer { id: String, degrees: f32 },
+    /// Remet la transformation d'un calque à l'identité.
+    ResetLayerTransform { id: String },
 
     /// Enregistre une valeur numérique de contrôle.
     SetNumber {

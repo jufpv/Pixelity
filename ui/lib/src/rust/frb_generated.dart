@@ -71,7 +71,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 379605623;
+  int get rustContentHash => 2012288374;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -104,8 +104,44 @@ abstract class RustLibApi extends BaseApi {
     required AdjustmentInfoDto info,
   });
 
+  Future<void> crateApiEngineSessionHandleApplyCrop({
+    required SessionHandle that,
+    required double x,
+    required double y,
+    required int width,
+    required int height,
+    required double angleDegrees,
+  });
+
+  Future<void> crateApiEngineSessionHandleBeginStroke({
+    required SessionHandle that,
+    required double x,
+    required double y,
+    required double pressure,
+    required double tiltX,
+    required double tiltY,
+  });
+
+  Future<void> crateApiEngineSessionHandleClearCrop({
+    required SessionHandle that,
+  });
+
+  Future<void> crateApiEngineSessionHandleClearSelection({
+    required SessionHandle that,
+  });
+
   Future<void> crateApiEngineSessionHandleCloseDocument({
     required SessionHandle that,
+  });
+
+  Future<void> crateApiEngineSessionHandleColorRangeSelect({
+    required SessionHandle that,
+    required int x,
+    required int y,
+    required double range,
+    required double smoothness,
+    required bool sampleAll,
+    required String mode,
   });
 
   Future<void> crateApiEngineSessionHandleCreateDocument({
@@ -123,9 +159,33 @@ abstract class RustLibApi extends BaseApi {
     required String id,
   });
 
+  Future<void> crateApiEngineSessionHandleEndStroke({
+    required SessionHandle that,
+  });
+
   Future<ExportResultDto> crateApiEngineSessionHandleExport({
     required SessionHandle that,
     required ExportSettingsDto settings,
+  });
+
+  Future<void> crateApiEngineSessionHandleFeatherSelection({
+    required SessionHandle that,
+    required double radius,
+  });
+
+  Future<void> crateApiEngineSessionHandleFlipLayer({
+    required SessionHandle that,
+    required String id,
+    required bool horizontal,
+  });
+
+  Future<void> crateApiEngineSessionHandleGrowSelection({
+    required SessionHandle that,
+    required int radius,
+  });
+
+  Future<void> crateApiEngineSessionHandleInvertSelection({
+    required SessionHandle that,
   });
 
   Future<void> crateApiEngineSessionHandleJumpHistory({
@@ -135,6 +195,22 @@ abstract class RustLibApi extends BaseApi {
 
   Stream<SessionEventDto> crateApiEngineSessionHandleListen({
     required SessionHandle that,
+  });
+
+  Future<void> crateApiEngineSessionHandleMagicWand({
+    required SessionHandle that,
+    required int x,
+    required int y,
+    required double tolerance,
+    required bool contiguous,
+    required bool sampleAll,
+    required double feather,
+    required String mode,
+  });
+
+  Future<void> crateApiEngineSessionHandleMaskFromSelection({
+    required SessionHandle that,
+    required String layerId,
   });
 
   Future<void> crateApiEngineSessionHandleMoveLayer({
@@ -172,14 +248,64 @@ abstract class RustLibApi extends BaseApi {
     required ViewportRequestDto request,
   });
 
+  Future<void> crateApiEngineSessionHandleResetLayerTransform({
+    required SessionHandle that,
+    required String id,
+  });
+
   Future<void> crateApiEngineSessionHandleResetOwner({
     required SessionHandle that,
     required String ownerId,
   });
 
+  Future<void> crateApiEngineSessionHandleRotateLayer({
+    required SessionHandle that,
+    required String id,
+    required double degrees,
+  });
+
+  Future<void> crateApiEngineSessionHandleSelectEllipse({
+    required SessionHandle that,
+    required int x,
+    required int y,
+    required int width,
+    required int height,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  });
+
+  Future<void> crateApiEngineSessionHandleSelectLasso({
+    required SessionHandle that,
+    required List<PointDto> points,
+    required double smooth,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  });
+
   Future<void> crateApiEngineSessionHandleSelectLayer({
     required SessionHandle that,
     required String id,
+  });
+
+  Future<void> crateApiEngineSessionHandleSelectPolygon({
+    required SessionHandle that,
+    required List<PointDto> points,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  });
+
+  Future<void> crateApiEngineSessionHandleSelectRectangle({
+    required SessionHandle that,
+    required int x,
+    required int y,
+    required int width,
+    required int height,
+    required double feather,
+    required String mode,
+    required bool antialias,
   });
 
   Future<void> crateApiEngineSessionHandleSelectTool({
@@ -214,6 +340,11 @@ abstract class RustLibApi extends BaseApi {
     required bool value,
   });
 
+  Future<void> crateApiEngineSessionHandleSetForegroundColor({
+    required SessionHandle that,
+    required int color,
+  });
+
   Future<void> crateApiEngineSessionHandleSetInterpolation({
     required SessionHandle that,
     required String value,
@@ -234,6 +365,12 @@ abstract class RustLibApi extends BaseApi {
     required SessionHandle that,
     required String id,
     required double value,
+  });
+
+  Future<void> crateApiEngineSessionHandleSetLayerTransform({
+    required SessionHandle that,
+    required String id,
+    required TransformDto transform,
   });
 
   Future<void> crateApiEngineSessionHandleSetNumber({
@@ -261,6 +398,11 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiEngineSessionHandleSetWorkspace({
     required SessionHandle that,
     required String name,
+  });
+
+  Future<void> crateApiEngineSessionHandleShrinkSelection({
+    required SessionHandle that,
+    required int radius,
   });
 
   void crateApiEngineSessionHandleShutdown({required SessionHandle that});
@@ -305,7 +447,23 @@ abstract class RustLibApi extends BaseApi {
     required SessionHandle that,
   });
 
+  Future<void> crateApiEngineSessionHandleTranslateLayer({
+    required SessionHandle that,
+    required String id,
+    required double dx,
+    required double dy,
+  });
+
   Future<void> crateApiEngineSessionHandleUndo({required SessionHandle that});
+
+  Future<void> crateApiEngineSessionHandleUpdateStroke({
+    required SessionHandle that,
+    required double x,
+    required double y,
+    required double pressure,
+    required double tiltX,
+    required double tiltY,
+  });
 
   String crateApiApiVersion();
 
@@ -490,6 +648,170 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiEngineSessionHandleApplyCrop({
+    required SessionHandle that,
+    required double x,
+    required double y,
+    required int width,
+    required int height,
+    required double angleDegrees,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_f_32(x, serializer);
+          sse_encode_f_32(y, serializer);
+          sse_encode_u_32(width, serializer);
+          sse_encode_u_32(height, serializer);
+          sse_encode_f_32(angleDegrees, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 5,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleApplyCropConstMeta,
+        argValues: [that, x, y, width, height, angleDegrees],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleApplyCropConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_apply_crop",
+        argNames: ["that", "x", "y", "width", "height", "angleDegrees"],
+      );
+
+  @override
+  Future<void> crateApiEngineSessionHandleBeginStroke({
+    required SessionHandle that,
+    required double x,
+    required double y,
+    required double pressure,
+    required double tiltX,
+    required double tiltY,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_f_32(x, serializer);
+          sse_encode_f_32(y, serializer);
+          sse_encode_f_32(pressure, serializer);
+          sse_encode_f_32(tiltX, serializer);
+          sse_encode_f_32(tiltY, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleBeginStrokeConstMeta,
+        argValues: [that, x, y, pressure, tiltX, tiltY],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleBeginStrokeConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_begin_stroke",
+        argNames: ["that", "x", "y", "pressure", "tiltX", "tiltY"],
+      );
+
+  @override
+  Future<void> crateApiEngineSessionHandleClearCrop({
+    required SessionHandle that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 7,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleClearCropConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleClearCropConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_clear_crop",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<void> crateApiEngineSessionHandleClearSelection({
+    required SessionHandle that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 8,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleClearSelectionConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleClearSelectionConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_clear_selection",
+        argNames: ["that"],
+      );
+
+  @override
   Future<void> crateApiEngineSessionHandleCloseDocument({
     required SessionHandle that,
   }) {
@@ -504,7 +826,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 9,
             port: port_,
           );
         },
@@ -526,6 +848,62 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiEngineSessionHandleColorRangeSelect({
+    required SessionHandle that,
+    required int x,
+    required int y,
+    required double range,
+    required double smoothness,
+    required bool sampleAll,
+    required String mode,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_i_32(x, serializer);
+          sse_encode_i_32(y, serializer);
+          sse_encode_f_32(range, serializer);
+          sse_encode_f_32(smoothness, serializer);
+          sse_encode_bool(sampleAll, serializer);
+          sse_encode_String(mode, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleColorRangeSelectConstMeta,
+        argValues: [that, x, y, range, smoothness, sampleAll, mode],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleColorRangeSelectConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_color_range_select",
+        argNames: [
+          "that",
+          "x",
+          "y",
+          "range",
+          "smoothness",
+          "sampleAll",
+          "mode",
+        ],
+      );
+
+  @override
   Future<void> crateApiEngineSessionHandleCreateDocument({
     required SessionHandle that,
     required NewDocumentSpecDto spec,
@@ -542,7 +920,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 11,
             port: port_,
           );
         },
@@ -580,7 +958,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 12,
             port: port_,
           );
         },
@@ -618,7 +996,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 13,
             port: port_,
           );
         },
@@ -640,6 +1018,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiEngineSessionHandleEndStroke({
+    required SessionHandle that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleEndStrokeConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleEndStrokeConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_end_stroke",
+        argNames: ["that"],
+      );
+
+  @override
   Future<ExportResultDto> crateApiEngineSessionHandleExport({
     required SessionHandle that,
     required ExportSettingsDto settings,
@@ -656,7 +1070,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 15,
             port: port_,
           );
         },
@@ -678,6 +1092,158 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiEngineSessionHandleFeatherSelection({
+    required SessionHandle that,
+    required double radius,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_f_32(radius, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 16,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleFeatherSelectionConstMeta,
+        argValues: [that, radius],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleFeatherSelectionConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_feather_selection",
+        argNames: ["that", "radius"],
+      );
+
+  @override
+  Future<void> crateApiEngineSessionHandleFlipLayer({
+    required SessionHandle that,
+    required String id,
+    required bool horizontal,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          sse_encode_bool(horizontal, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 17,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleFlipLayerConstMeta,
+        argValues: [that, id, horizontal],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleFlipLayerConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_flip_layer",
+        argNames: ["that", "id", "horizontal"],
+      );
+
+  @override
+  Future<void> crateApiEngineSessionHandleGrowSelection({
+    required SessionHandle that,
+    required int radius,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_i_32(radius, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 18,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleGrowSelectionConstMeta,
+        argValues: [that, radius],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleGrowSelectionConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_grow_selection",
+        argNames: ["that", "radius"],
+      );
+
+  @override
+  Future<void> crateApiEngineSessionHandleInvertSelection({
+    required SessionHandle that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleInvertSelectionConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleInvertSelectionConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_invert_selection",
+        argNames: ["that"],
+      );
+
+  @override
   Future<void> crateApiEngineSessionHandleJumpHistory({
     required SessionHandle that,
     required PlatformInt64 index,
@@ -694,7 +1260,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 20,
             port: port_,
           );
         },
@@ -729,7 +1295,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_StreamSink_session_event_dto_Sse(sink, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -747,6 +1313,112 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "SessionHandle_listen",
         argNames: ["that", "sink"],
+      );
+
+  @override
+  Future<void> crateApiEngineSessionHandleMagicWand({
+    required SessionHandle that,
+    required int x,
+    required int y,
+    required double tolerance,
+    required bool contiguous,
+    required bool sampleAll,
+    required double feather,
+    required String mode,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_i_32(x, serializer);
+          sse_encode_i_32(y, serializer);
+          sse_encode_f_32(tolerance, serializer);
+          sse_encode_bool(contiguous, serializer);
+          sse_encode_bool(sampleAll, serializer);
+          sse_encode_f_32(feather, serializer);
+          sse_encode_String(mode, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleMagicWandConstMeta,
+        argValues: [
+          that,
+          x,
+          y,
+          tolerance,
+          contiguous,
+          sampleAll,
+          feather,
+          mode,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleMagicWandConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_magic_wand",
+        argNames: [
+          "that",
+          "x",
+          "y",
+          "tolerance",
+          "contiguous",
+          "sampleAll",
+          "feather",
+          "mode",
+        ],
+      );
+
+  @override
+  Future<void> crateApiEngineSessionHandleMaskFromSelection({
+    required SessionHandle that,
+    required String layerId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_String(layerId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 23,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleMaskFromSelectionConstMeta,
+        argValues: [that, layerId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleMaskFromSelectionConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_mask_from_selection",
+        argNames: ["that", "layerId"],
       );
 
   @override
@@ -768,7 +1440,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 24,
             port: port_,
           );
         },
@@ -806,7 +1478,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 25,
             port: port_,
           );
         },
@@ -846,7 +1518,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 26,
             port: port_,
           );
         },
@@ -880,7 +1552,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 27,
             port: port_,
           );
         },
@@ -915,7 +1587,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 28,
             port: port_,
           );
         },
@@ -955,7 +1627,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 29,
             port: port_,
           );
         },
@@ -993,7 +1665,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1015,6 +1687,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiEngineSessionHandleResetLayerTransform({
+    required SessionHandle that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 31,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleResetLayerTransformConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleResetLayerTransformConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_reset_layer_transform",
+        argNames: ["that", "id"],
+      );
+
+  @override
   Future<void> crateApiEngineSessionHandleResetOwner({
     required SessionHandle that,
     required String ownerId,
@@ -1031,7 +1741,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1053,6 +1763,151 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiEngineSessionHandleRotateLayer({
+    required SessionHandle that,
+    required String id,
+    required double degrees,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          sse_encode_f_32(degrees, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 33,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleRotateLayerConstMeta,
+        argValues: [that, id, degrees],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleRotateLayerConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_rotate_layer",
+        argNames: ["that", "id", "degrees"],
+      );
+
+  @override
+  Future<void> crateApiEngineSessionHandleSelectEllipse({
+    required SessionHandle that,
+    required int x,
+    required int y,
+    required int width,
+    required int height,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_i_32(x, serializer);
+          sse_encode_i_32(y, serializer);
+          sse_encode_i_32(width, serializer);
+          sse_encode_i_32(height, serializer);
+          sse_encode_f_32(feather, serializer);
+          sse_encode_String(mode, serializer);
+          sse_encode_bool(antialias, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 34,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleSelectEllipseConstMeta,
+        argValues: [that, x, y, width, height, feather, mode, antialias],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleSelectEllipseConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_select_ellipse",
+        argNames: [
+          "that",
+          "x",
+          "y",
+          "width",
+          "height",
+          "feather",
+          "mode",
+          "antialias",
+        ],
+      );
+
+  @override
+  Future<void> crateApiEngineSessionHandleSelectLasso({
+    required SessionHandle that,
+    required List<PointDto> points,
+    required double smooth,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_list_point_dto(points, serializer);
+          sse_encode_f_32(smooth, serializer);
+          sse_encode_f_32(feather, serializer);
+          sse_encode_String(mode, serializer);
+          sse_encode_bool(antialias, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 35,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleSelectLassoConstMeta,
+        argValues: [that, points, smooth, feather, mode, antialias],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleSelectLassoConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_select_lasso",
+        argNames: ["that", "points", "smooth", "feather", "mode", "antialias"],
+      );
+
+  @override
   Future<void> crateApiEngineSessionHandleSelectLayer({
     required SessionHandle that,
     required String id,
@@ -1069,7 +1924,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1091,6 +1946,109 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiEngineSessionHandleSelectPolygon({
+    required SessionHandle that,
+    required List<PointDto> points,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_list_point_dto(points, serializer);
+          sse_encode_f_32(feather, serializer);
+          sse_encode_String(mode, serializer);
+          sse_encode_bool(antialias, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 37,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleSelectPolygonConstMeta,
+        argValues: [that, points, feather, mode, antialias],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleSelectPolygonConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_select_polygon",
+        argNames: ["that", "points", "feather", "mode", "antialias"],
+      );
+
+  @override
+  Future<void> crateApiEngineSessionHandleSelectRectangle({
+    required SessionHandle that,
+    required int x,
+    required int y,
+    required int width,
+    required int height,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_i_32(x, serializer);
+          sse_encode_i_32(y, serializer);
+          sse_encode_i_32(width, serializer);
+          sse_encode_i_32(height, serializer);
+          sse_encode_f_32(feather, serializer);
+          sse_encode_String(mode, serializer);
+          sse_encode_bool(antialias, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 38,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleSelectRectangleConstMeta,
+        argValues: [that, x, y, width, height, feather, mode, antialias],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleSelectRectangleConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_select_rectangle",
+        argNames: [
+          "that",
+          "x",
+          "y",
+          "width",
+          "height",
+          "feather",
+          "mode",
+          "antialias",
+        ],
+      );
+
+  @override
   Future<void> crateApiEngineSessionHandleSelectTool({
     required SessionHandle that,
     required String id,
@@ -1107,7 +2065,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1145,7 +2103,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1183,7 +2141,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1221,7 +2179,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 42,
             port: port_,
           );
         },
@@ -1263,7 +2221,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 43,
             port: port_,
           );
         },
@@ -1301,7 +2259,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 44,
             port: port_,
           );
         },
@@ -1323,6 +2281,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiEngineSessionHandleSetForegroundColor({
+    required SessionHandle that,
+    required int color,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(color, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 45,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleSetForegroundColorConstMeta,
+        argValues: [that, color],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleSetForegroundColorConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_set_foreground_color",
+        argNames: ["that", "color"],
+      );
+
+  @override
   Future<void> crateApiEngineSessionHandleSetInterpolation({
     required SessionHandle that,
     required String value,
@@ -1339,7 +2335,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 46,
             port: port_,
           );
         },
@@ -1377,7 +2373,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 47,
             port: port_,
           );
         },
@@ -1417,7 +2413,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 48,
             port: port_,
           );
         },
@@ -1457,7 +2453,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 49,
             port: port_,
           );
         },
@@ -1476,6 +2472,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "SessionHandle_set_layer_opacity",
         argNames: ["that", "id", "value"],
+      );
+
+  @override
+  Future<void> crateApiEngineSessionHandleSetLayerTransform({
+    required SessionHandle that,
+    required String id,
+    required TransformDto transform,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          sse_encode_box_autoadd_transform_dto(transform, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 50,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleSetLayerTransformConstMeta,
+        argValues: [that, id, transform],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleSetLayerTransformConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_set_layer_transform",
+        argNames: ["that", "id", "transform"],
       );
 
   @override
@@ -1499,7 +2535,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 51,
             port: port_,
           );
         },
@@ -1537,7 +2573,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 52,
             port: port_,
           );
         },
@@ -1575,7 +2611,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 53,
             port: port_,
           );
         },
@@ -1613,7 +2649,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 54,
             port: port_,
           );
         },
@@ -1651,7 +2687,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 55,
             port: port_,
           );
         },
@@ -1673,6 +2709,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiEngineSessionHandleShrinkSelection({
+    required SessionHandle that,
+    required int radius,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_i_32(radius, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 56,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleShrinkSelectionConstMeta,
+        argValues: [that, radius],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleShrinkSelectionConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_shrink_selection",
+        argNames: ["that", "radius"],
+      );
+
+  @override
   void crateApiEngineSessionHandleShutdown({required SessionHandle that}) {
     return handler.executeSync(
       SyncTask(
@@ -1682,7 +2756,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 57)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1713,7 +2787,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 37)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 58)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_session_snapshot_dto,
@@ -1749,7 +2823,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 59,
             port: port_,
           );
         },
@@ -1785,7 +2859,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 60,
             port: port_,
           );
         },
@@ -1821,7 +2895,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 61,
             port: port_,
           );
         },
@@ -1859,7 +2933,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 62,
             port: port_,
           );
         },
@@ -1897,7 +2971,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 42,
+            funcId: 63,
             port: port_,
           );
         },
@@ -1935,7 +3009,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 43,
+            funcId: 64,
             port: port_,
           );
         },
@@ -1972,7 +3046,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 65,
             port: port_,
           );
         },
@@ -2008,7 +3082,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 66,
             port: port_,
           );
         },
@@ -2030,6 +3104,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiEngineSessionHandleTranslateLayer({
+    required SessionHandle that,
+    required String id,
+    required double dx,
+    required double dy,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          sse_encode_f_32(dx, serializer);
+          sse_encode_f_32(dy, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 67,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleTranslateLayerConstMeta,
+        argValues: [that, id, dx, dy],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleTranslateLayerConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_translate_layer",
+        argNames: ["that", "id", "dx", "dy"],
+      );
+
+  @override
   Future<void> crateApiEngineSessionHandleUndo({required SessionHandle that}) {
     return handler.executeNormal(
       NormalTask(
@@ -2042,7 +3158,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 46,
+            funcId: 68,
             port: port_,
           );
         },
@@ -2061,12 +3177,58 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "SessionHandle_undo", argNames: ["that"]);
 
   @override
+  Future<void> crateApiEngineSessionHandleUpdateStroke({
+    required SessionHandle that,
+    required double x,
+    required double y,
+    required double pressure,
+    required double tiltX,
+    required double tiltY,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle(
+            that,
+            serializer,
+          );
+          sse_encode_f_32(x, serializer);
+          sse_encode_f_32(y, serializer);
+          sse_encode_f_32(pressure, serializer);
+          sse_encode_f_32(tiltX, serializer);
+          sse_encode_f_32(tiltY, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 69,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_imagin_error,
+        ),
+        constMeta: kCrateApiEngineSessionHandleUpdateStrokeConstMeta,
+        argValues: [that, x, y, pressure, tiltX, tiltY],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineSessionHandleUpdateStrokeConstMeta =>
+      const TaskConstMeta(
+        debugName: "SessionHandle_update_stroke",
+        argNames: ["that", "x", "y", "pressure", "tiltX", "tiltY"],
+      );
+
+  @override
   String crateApiApiVersion() {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 47)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 70)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -2091,7 +3253,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 71,
             port: port_,
           );
         },
@@ -2119,7 +3281,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 72,
             port: port_,
           );
         },
@@ -2146,7 +3308,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 50,
+            funcId: 73,
             port: port_,
           );
         },
@@ -2173,7 +3335,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 51,
+            funcId: 74,
             port: port_,
           );
         },
@@ -2286,6 +3448,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CropInfoDto dco_decode_box_autoadd_crop_info_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_crop_info_dto(raw);
+  }
+
+  @protected
   DocumentDto dco_decode_box_autoadd_document_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_document_dto(raw);
@@ -2316,6 +3484,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SelectionInfoDto dco_decode_box_autoadd_selection_info_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_selection_info_dto(raw);
+  }
+
+  @protected
+  TransformDto dco_decode_box_autoadd_transform_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_transform_dto(raw);
+  }
+
+  @protected
   ViewportRequestDto dco_decode_box_autoadd_viewport_request_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_viewport_request_dto(raw);
@@ -2332,6 +3512,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       controlId: dco_decode_String(arr[1]),
       number: dco_decode_opt_box_autoadd_f_64(arr[2]),
       choice: dco_decode_opt_String(arr[3]),
+    );
+  }
+
+  @protected
+  CropInfoDto dco_decode_crop_info_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return CropInfoDto(
+      x: dco_decode_f_32(arr[0]),
+      y: dco_decode_f_32(arr[1]),
+      width: dco_decode_u_32(arr[2]),
+      height: dco_decode_u_32(arr[3]),
+      angleDegrees: dco_decode_f_32(arr[4]),
     );
   }
 
@@ -2457,8 +3652,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LayerDto dco_decode_layer_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 11)
-      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return LayerDto(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -2471,6 +3666,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       depth: dco_decode_u_32(arr[8]),
       subtitle: dco_decode_opt_String(arr[9]),
       expanded: dco_decode_bool(arr[10]),
+      transform: dco_decode_transform_dto(arr[11]),
     );
   }
 
@@ -2506,6 +3702,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<LayerDto> dco_decode_list_layer_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_layer_dto).toList();
+  }
+
+  @protected
+  List<PointDto> dco_decode_list_point_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_point_dto).toList();
   }
 
   @protected
@@ -2550,6 +3752,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CropInfoDto? dco_decode_opt_box_autoadd_crop_info_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_crop_info_dto(raw);
+  }
+
+  @protected
   DocumentDto? dco_decode_opt_box_autoadd_document_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_document_dto(raw);
@@ -2559,6 +3767,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_f_64(raw);
+  }
+
+  @protected
+  SelectionInfoDto? dco_decode_opt_box_autoadd_selection_info_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_selection_info_dto(raw);
+  }
+
+  @protected
+  PointDto dco_decode_point_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return PointDto(x: dco_decode_f_32(arr[0]), y: dco_decode_f_32(arr[1]));
   }
 
   @protected
@@ -2622,6 +3845,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SelectionInfoDto dco_decode_selection_info_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return SelectionInfoDto(
+      bounds: dco_decode_rect_dto(arr[0]),
+      coverage: dco_decode_f_64(arr[1]),
+    );
+  }
+
+  @protected
   SessionEventDto dco_decode_session_event_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -2638,8 +3873,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SessionSnapshotDto dco_decode_session_snapshot_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 20)
-      throw Exception('unexpected arr length: expect 20 but see ${arr.length}');
+    if (arr.length != 24)
+      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
     return SessionSnapshotDto(
       generation: dco_decode_u_64(arr[0]),
       document: dco_decode_opt_box_autoadd_document_dto(arr[1]),
@@ -2661,6 +3896,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       preferences: dco_decode_preferences_dto(arr[17]),
       undoDepth: dco_decode_u_32(arr[18]),
       controls: dco_decode_list_control_entry_dto(arr[19]),
+      renderRevision: dco_decode_u_64(arr[20]),
+      foregroundColor: dco_decode_u_32(arr[21]),
+      selection: dco_decode_opt_box_autoadd_selection_info_dto(arr[22]),
+      crop: dco_decode_opt_box_autoadd_crop_info_dto(arr[23]),
+    );
+  }
+
+  @protected
+  TransformDto dco_decode_transform_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return TransformDto(
+      a: dco_decode_f_32(arr[0]),
+      b: dco_decode_f_32(arr[1]),
+      c: dco_decode_f_32(arr[2]),
+      d: dco_decode_f_32(arr[3]),
+      e: dco_decode_f_32(arr[4]),
+      f: dco_decode_f_32(arr[5]),
     );
   }
 
@@ -2815,6 +4070,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CropInfoDto sse_decode_box_autoadd_crop_info_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_crop_info_dto(deserializer));
+  }
+
+  @protected
   DocumentDto sse_decode_box_autoadd_document_dto(
     SseDeserializer deserializer,
   ) {
@@ -2853,6 +4116,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SelectionInfoDto sse_decode_box_autoadd_selection_info_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_selection_info_dto(deserializer));
+  }
+
+  @protected
+  TransformDto sse_decode_box_autoadd_transform_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_transform_dto(deserializer));
+  }
+
+  @protected
   ViewportRequestDto sse_decode_box_autoadd_viewport_request_dto(
     SseDeserializer deserializer,
   ) {
@@ -2872,6 +4151,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       controlId: var_controlId,
       number: var_number,
       choice: var_choice,
+    );
+  }
+
+  @protected
+  CropInfoDto sse_decode_crop_info_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_x = sse_decode_f_32(deserializer);
+    var var_y = sse_decode_f_32(deserializer);
+    var var_width = sse_decode_u_32(deserializer);
+    var var_height = sse_decode_u_32(deserializer);
+    var var_angleDegrees = sse_decode_f_32(deserializer);
+    return CropInfoDto(
+      x: var_x,
+      y: var_y,
+      width: var_width,
+      height: var_height,
+      angleDegrees: var_angleDegrees,
     );
   }
 
@@ -3017,6 +4313,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_depth = sse_decode_u_32(deserializer);
     var var_subtitle = sse_decode_opt_String(deserializer);
     var var_expanded = sse_decode_bool(deserializer);
+    var var_transform = sse_decode_transform_dto(deserializer);
     return LayerDto(
       id: var_id,
       name: var_name,
@@ -3029,6 +4326,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       depth: var_depth,
       subtitle: var_subtitle,
       expanded: var_expanded,
+      transform: var_transform,
     );
   }
 
@@ -3089,6 +4387,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <LayerDto>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_layer_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<PointDto> sse_decode_list_point_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <PointDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_point_dto(deserializer));
     }
     return ans_;
   }
@@ -3161,6 +4471,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CropInfoDto? sse_decode_opt_box_autoadd_crop_info_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_crop_info_dto(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   DocumentDto? sse_decode_opt_box_autoadd_document_dto(
     SseDeserializer deserializer,
   ) {
@@ -3182,6 +4505,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     } else {
       return null;
     }
+  }
+
+  @protected
+  SelectionInfoDto? sse_decode_opt_box_autoadd_selection_info_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_selection_info_dto(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  PointDto sse_decode_point_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_x = sse_decode_f_32(deserializer);
+    var var_y = sse_decode_f_32(deserializer);
+    return PointDto(x: var_x, y: var_y);
   }
 
   @protected
@@ -3250,6 +4594,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SelectionInfoDto sse_decode_selection_info_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_bounds = sse_decode_rect_dto(deserializer);
+    var var_coverage = sse_decode_f_64(deserializer);
+    return SelectionInfoDto(bounds: var_bounds, coverage: var_coverage);
+  }
+
+  @protected
   SessionEventDto sse_decode_session_event_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_generation = sse_decode_u_64(deserializer);
@@ -3289,6 +4641,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_preferences = sse_decode_preferences_dto(deserializer);
     var var_undoDepth = sse_decode_u_32(deserializer);
     var var_controls = sse_decode_list_control_entry_dto(deserializer);
+    var var_renderRevision = sse_decode_u_64(deserializer);
+    var var_foregroundColor = sse_decode_u_32(deserializer);
+    var var_selection = sse_decode_opt_box_autoadd_selection_info_dto(
+      deserializer,
+    );
+    var var_crop = sse_decode_opt_box_autoadd_crop_info_dto(deserializer);
     return SessionSnapshotDto(
       generation: var_generation,
       document: var_document,
@@ -3310,6 +4668,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       preferences: var_preferences,
       undoDepth: var_undoDepth,
       controls: var_controls,
+      renderRevision: var_renderRevision,
+      foregroundColor: var_foregroundColor,
+      selection: var_selection,
+      crop: var_crop,
+    );
+  }
+
+  @protected
+  TransformDto sse_decode_transform_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_a = sse_decode_f_32(deserializer);
+    var var_b = sse_decode_f_32(deserializer);
+    var var_c = sse_decode_f_32(deserializer);
+    var var_d = sse_decode_f_32(deserializer);
+    var var_e = sse_decode_f_32(deserializer);
+    var var_f = sse_decode_f_32(deserializer);
+    return TransformDto(
+      a: var_a,
+      b: var_b,
+      c: var_c,
+      d: var_d,
+      e: var_e,
+      f: var_f,
     );
   }
 
@@ -3473,6 +4854,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_crop_info_dto(
+    CropInfoDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_crop_info_dto(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_document_dto(
     DocumentDto self,
     SseSerializer serializer,
@@ -3515,6 +4905,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_selection_info_dto(
+    SelectionInfoDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_selection_info_dto(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_transform_dto(
+    TransformDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_transform_dto(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_viewport_request_dto(
     ViewportRequestDto self,
     SseSerializer serializer,
@@ -3533,6 +4941,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.controlId, serializer);
     sse_encode_opt_box_autoadd_f_64(self.number, serializer);
     sse_encode_opt_String(self.choice, serializer);
+  }
+
+  @protected
+  void sse_encode_crop_info_dto(CropInfoDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_32(self.x, serializer);
+    sse_encode_f_32(self.y, serializer);
+    sse_encode_u_32(self.width, serializer);
+    sse_encode_u_32(self.height, serializer);
+    sse_encode_f_32(self.angleDegrees, serializer);
   }
 
   @protected
@@ -3646,6 +5064,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.depth, serializer);
     sse_encode_opt_String(self.subtitle, serializer);
     sse_encode_bool(self.expanded, serializer);
+    sse_encode_transform_dto(self.transform, serializer);
   }
 
   @protected
@@ -3699,6 +5118,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_layer_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_point_dto(
+    List<PointDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_point_dto(item, serializer);
     }
   }
 
@@ -3759,6 +5190,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_crop_info_dto(
+    CropInfoDto? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_crop_info_dto(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_document_dto(
     DocumentDto? self,
     SseSerializer serializer,
@@ -3779,6 +5223,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (self != null) {
       sse_encode_box_autoadd_f_64(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_selection_info_dto(
+    SelectionInfoDto? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_selection_info_dto(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_point_dto(PointDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_32(self.x, serializer);
+    sse_encode_f_32(self.y, serializer);
   }
 
   @protected
@@ -3828,6 +5292,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_selection_info_dto(
+    SelectionInfoDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_rect_dto(self.bounds, serializer);
+    sse_encode_f_64(self.coverage, serializer);
+  }
+
+  @protected
   void sse_encode_session_event_dto(
     SessionEventDto self,
     SseSerializer serializer,
@@ -3864,6 +5338,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_preferences_dto(self.preferences, serializer);
     sse_encode_u_32(self.undoDepth, serializer);
     sse_encode_list_control_entry_dto(self.controls, serializer);
+    sse_encode_u_64(self.renderRevision, serializer);
+    sse_encode_u_32(self.foregroundColor, serializer);
+    sse_encode_opt_box_autoadd_selection_info_dto(self.selection, serializer);
+    sse_encode_opt_box_autoadd_crop_info_dto(self.crop, serializer);
+  }
+
+  @protected
+  void sse_encode_transform_dto(TransformDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_32(self.a, serializer);
+    sse_encode_f_32(self.b, serializer);
+    sse_encode_f_32(self.c, serializer);
+    sse_encode_f_32(self.d, serializer);
+    sse_encode_f_32(self.e, serializer);
+    sse_encode_f_32(self.f, serializer);
   }
 
   @protected
@@ -3951,9 +5440,67 @@ class SessionHandleImpl extends RustOpaque implements SessionHandle {
       .api
       .crateApiEngineSessionHandleApplyAdjustment(that: this, info: info);
 
+  /// Applique un recadrage non destructif avec redressement.
+  Future<void> applyCrop({
+    required double x,
+    required double y,
+    required int width,
+    required int height,
+    required double angleDegrees,
+  }) => RustLib.instance.api.crateApiEngineSessionHandleApplyCrop(
+    that: this,
+    x: x,
+    y: y,
+    width: width,
+    height: height,
+    angleDegrees: angleDegrees,
+  );
+
+  /// Démarre un trait avec l'outil actif.
+  Future<void> beginStroke({
+    required double x,
+    required double y,
+    required double pressure,
+    required double tiltX,
+    required double tiltY,
+  }) => RustLib.instance.api.crateApiEngineSessionHandleBeginStroke(
+    that: this,
+    x: x,
+    y: y,
+    pressure: pressure,
+    tiltX: tiltX,
+    tiltY: tiltY,
+  );
+
+  /// Rétablit le canevas source entier.
+  Future<void> clearCrop() =>
+      RustLib.instance.api.crateApiEngineSessionHandleClearCrop(that: this);
+
+  /// Efface la sélection active.
+  Future<void> clearSelection() => RustLib.instance.api
+      .crateApiEngineSessionHandleClearSelection(that: this);
+
   /// Ferme le document courant.
   Future<void> closeDocument() =>
       RustLib.instance.api.crateApiEngineSessionHandleCloseDocument(that: this);
+
+  /// Sélection par plage de couleurs.
+  Future<void> colorRangeSelect({
+    required int x,
+    required int y,
+    required double range,
+    required double smoothness,
+    required bool sampleAll,
+    required String mode,
+  }) => RustLib.instance.api.crateApiEngineSessionHandleColorRangeSelect(
+    that: this,
+    x: x,
+    y: y,
+    range: range,
+    smoothness: smoothness,
+    sampleAll: sampleAll,
+    mode: mode,
+  );
 
   /// Crée un document et réinitialise la session.
   Future<void> createDocument({required NewDocumentSpecDto spec}) => RustLib
@@ -3969,12 +5516,38 @@ class SessionHandleImpl extends RustOpaque implements SessionHandle {
   Future<void> duplicateLayer({required String id}) => RustLib.instance.api
       .crateApiEngineSessionHandleDuplicateLayer(that: this, id: id);
 
+  /// Termine le trait en cours.
+  Future<void> endStroke() =>
+      RustLib.instance.api.crateApiEngineSessionHandleEndStroke(that: this);
+
   /// Demande un export (simulé en M2).
   Future<ExportResultDto> export_({required ExportSettingsDto settings}) =>
       RustLib.instance.api.crateApiEngineSessionHandleExport(
         that: this,
         settings: settings,
       );
+
+  /// Adoucit le contour de la sélection active.
+  Future<void> featherSelection({required double radius}) => RustLib
+      .instance
+      .api
+      .crateApiEngineSessionHandleFeatherSelection(that: this, radius: radius);
+
+  /// Retourne un calque horizontalement ou verticalement.
+  Future<void> flipLayer({required String id, required bool horizontal}) =>
+      RustLib.instance.api.crateApiEngineSessionHandleFlipLayer(
+        that: this,
+        id: id,
+        horizontal: horizontal,
+      );
+
+  /// Dilate la sélection active.
+  Future<void> growSelection({required int radius}) => RustLib.instance.api
+      .crateApiEngineSessionHandleGrowSelection(that: this, radius: radius);
+
+  /// Inverse la sélection active.
+  Future<void> invertSelection() => RustLib.instance.api
+      .crateApiEngineSessionHandleInvertSelection(that: this);
 
   /// Saute à un état d'historique.
   Future<void> jumpHistory({required PlatformInt64 index}) => RustLib
@@ -3990,6 +5563,33 @@ class SessionHandleImpl extends RustOpaque implements SessionHandle {
   /// commande émise ensuite ne peut perdre son événement.
   Stream<SessionEventDto> listen() =>
       RustLib.instance.api.crateApiEngineSessionHandleListen(that: this);
+
+  /// Baguette magique.
+  Future<void> magicWand({
+    required int x,
+    required int y,
+    required double tolerance,
+    required bool contiguous,
+    required bool sampleAll,
+    required double feather,
+    required String mode,
+  }) => RustLib.instance.api.crateApiEngineSessionHandleMagicWand(
+    that: this,
+    x: x,
+    y: y,
+    tolerance: tolerance,
+    contiguous: contiguous,
+    sampleAll: sampleAll,
+    feather: feather,
+    mode: mode,
+  );
+
+  /// Convertit la sélection active en masque du calque.
+  Future<void> maskFromSelection({required String layerId}) =>
+      RustLib.instance.api.crateApiEngineSessionHandleMaskFromSelection(
+        that: this,
+        layerId: layerId,
+      );
 
   /// Déplace un calque dans la pile.
   Future<void> moveLayer({required String id, required int delta}) => RustLib
@@ -4041,13 +5641,95 @@ class SessionHandleImpl extends RustOpaque implements SessionHandle {
         request: request,
       );
 
+  /// Remet la transformation d'un calque à l'identité.
+  Future<void> resetLayerTransform({required String id}) => RustLib.instance.api
+      .crateApiEngineSessionHandleResetLayerTransform(that: this, id: id);
+
   /// Réinitialise les contrôles d'un propriétaire.
   Future<void> resetOwner({required String ownerId}) => RustLib.instance.api
       .crateApiEngineSessionHandleResetOwner(that: this, ownerId: ownerId);
 
+  /// Tourne un calque autour de son centre.
+  Future<void> rotateLayer({required String id, required double degrees}) =>
+      RustLib.instance.api.crateApiEngineSessionHandleRotateLayer(
+        that: this,
+        id: id,
+        degrees: degrees,
+      );
+
+  /// Sélectionne une ellipse inscrite dans un rectangle.
+  Future<void> selectEllipse({
+    required int x,
+    required int y,
+    required int width,
+    required int height,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  }) => RustLib.instance.api.crateApiEngineSessionHandleSelectEllipse(
+    that: this,
+    x: x,
+    y: y,
+    width: width,
+    height: height,
+    feather: feather,
+    mode: mode,
+    antialias: antialias,
+  );
+
+  /// Sélection au lasso libre.
+  Future<void> selectLasso({
+    required List<PointDto> points,
+    required double smooth,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  }) => RustLib.instance.api.crateApiEngineSessionHandleSelectLasso(
+    that: this,
+    points: points,
+    smooth: smooth,
+    feather: feather,
+    mode: mode,
+    antialias: antialias,
+  );
+
   /// Sélectionne un calque.
   Future<void> selectLayer({required String id}) => RustLib.instance.api
       .crateApiEngineSessionHandleSelectLayer(that: this, id: id);
+
+  /// Sélection polygonale.
+  Future<void> selectPolygon({
+    required List<PointDto> points,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  }) => RustLib.instance.api.crateApiEngineSessionHandleSelectPolygon(
+    that: this,
+    points: points,
+    feather: feather,
+    mode: mode,
+    antialias: antialias,
+  );
+
+  /// Sélectionne un rectangle (coordonnées du document affiché).
+  Future<void> selectRectangle({
+    required int x,
+    required int y,
+    required int width,
+    required int height,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  }) => RustLib.instance.api.crateApiEngineSessionHandleSelectRectangle(
+    that: this,
+    x: x,
+    y: y,
+    width: width,
+    height: height,
+    feather: feather,
+    mode: mode,
+    antialias: antialias,
+  );
 
   /// Sélectionne un outil.
   Future<void> selectTool({required String id}) => RustLib.instance.api
@@ -4084,6 +5766,10 @@ class SessionHandleImpl extends RustOpaque implements SessionHandle {
   Future<void> setCompactPanels({required bool value}) => RustLib.instance.api
       .crateApiEngineSessionHandleSetCompactPanels(that: this, value: value);
 
+  /// Change la couleur d'avant-plan (ARGB 0xAARRGGBB).
+  Future<void> setForegroundColor({required int color}) => RustLib.instance.api
+      .crateApiEngineSessionHandleSetForegroundColor(that: this, color: color);
+
   /// Change l'interpolation d'affichage.
   Future<void> setInterpolation({required String value}) => RustLib.instance.api
       .crateApiEngineSessionHandleSetInterpolation(that: this, value: value);
@@ -4107,6 +5793,16 @@ class SessionHandleImpl extends RustOpaque implements SessionHandle {
         id: id,
         value: value,
       );
+
+  /// Définit la transformation affine d'un calque.
+  Future<void> setLayerTransform({
+    required String id,
+    required TransformDto transform,
+  }) => RustLib.instance.api.crateApiEngineSessionHandleSetLayerTransform(
+    that: this,
+    id: id,
+    transform: transform,
+  );
 
   /// Enregistre une valeur numérique de contrôle.
   Future<void> setNumber({
@@ -4135,6 +5831,10 @@ class SessionHandleImpl extends RustOpaque implements SessionHandle {
   /// Change d'espace de travail.
   Future<void> setWorkspace({required String name}) => RustLib.instance.api
       .crateApiEngineSessionHandleSetWorkspace(that: this, name: name);
+
+  /// Contracte la sélection active.
+  Future<void> shrinkSelection({required int radius}) => RustLib.instance.api
+      .crateApiEngineSessionHandleShrinkSelection(that: this, radius: radius);
 
   /// Arrête le thread de session.
   void shutdown() =>
@@ -4181,7 +5881,35 @@ class SessionHandleImpl extends RustOpaque implements SessionHandle {
   Future<void> toggleSnap() =>
       RustLib.instance.api.crateApiEngineSessionHandleToggleSnap(that: this);
 
+  /// Translate un calque.
+  Future<void> translateLayer({
+    required String id,
+    required double dx,
+    required double dy,
+  }) => RustLib.instance.api.crateApiEngineSessionHandleTranslateLayer(
+    that: this,
+    id: id,
+    dx: dx,
+    dy: dy,
+  );
+
   /// Annule la dernière commande.
   Future<void> undo() =>
       RustLib.instance.api.crateApiEngineSessionHandleUndo(that: this);
+
+  /// Poursuit le trait en cours.
+  Future<void> updateStroke({
+    required double x,
+    required double y,
+    required double pressure,
+    required double tiltX,
+    required double tiltY,
+  }) => RustLib.instance.api.crateApiEngineSessionHandleUpdateStroke(
+    that: this,
+    x: x,
+    y: y,
+    pressure: pressure,
+    tiltX: tiltX,
+    tiltY: tiltY,
+  );
 }

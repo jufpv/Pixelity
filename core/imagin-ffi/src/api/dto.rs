@@ -39,6 +39,10 @@ pub enum EventKindDto {
     Adjustments,
     /// Export demandé.
     Export,
+    /// Pixels peints, recadrage ou transformation de calque modifiés.
+    Content,
+    /// Sélection active modifiée.
+    Selection,
 }
 
 /// Document ouvert dans la session.
@@ -60,6 +64,56 @@ pub struct DocumentDto {
     pub dirty: bool,
     /// Graine de l'aperçu provisoire.
     pub seed: u32,
+}
+
+/// Transformation affine d'un calque.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TransformDto {
+    /// Coefficient `x·x`.
+    pub a: f32,
+    /// Coefficient `x·y`.
+    pub b: f32,
+    /// Coefficient `y·x`.
+    pub c: f32,
+    /// Coefficient `y·y`.
+    pub d: f32,
+    /// Translation horizontale.
+    pub e: f32,
+    /// Translation verticale.
+    pub f: f32,
+}
+
+/// Point flottant en coordonnées document.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointDto {
+    /// Abscisse.
+    pub x: f32,
+    /// Ordonnée.
+    pub y: f32,
+}
+
+/// Résumé de la sélection active.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SelectionInfoDto {
+    /// Boîte englobante de la sélection.
+    pub bounds: RectDto,
+    /// Couverture moyenne `[0, 1]`.
+    pub coverage: f64,
+}
+
+/// Recadrage non destructif actif.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CropInfoDto {
+    /// Coin haut-gauche de la fenêtre dans le document source.
+    pub x: f32,
+    /// Ordonnée du coin haut-gauche.
+    pub y: f32,
+    /// Largeur de sortie.
+    pub width: u32,
+    /// Hauteur de sortie.
+    pub height: u32,
+    /// Angle de redressement en degrés.
+    pub angle_degrees: f32,
 }
 
 /// Calque tel qu'affiché dans le panneau.
@@ -87,6 +141,8 @@ pub struct LayerDto {
     pub subtitle: Option<String>,
     /// État déplié d'un groupe.
     pub expanded: bool,
+    /// Transformation du calque.
+    pub transform: TransformDto,
 }
 
 /// Entrée de la liste des documents récents.
@@ -225,6 +281,14 @@ pub struct SessionSnapshotDto {
     pub undo_depth: u32,
     /// Dérogations de contrôles.
     pub controls: Vec<ControlEntryDto>,
+    /// Révision de contenu (rendu) de la session.
+    pub render_revision: u64,
+    /// Couleur d'avant-plan ARGB (0xAARRGGBB).
+    pub foreground_color: u32,
+    /// Sélection active, si elle n'est pas vide.
+    pub selection: Option<SelectionInfoDto>,
+    /// Recadrage non destructif actif.
+    pub crop: Option<CropInfoDto>,
 }
 
 /// Événement diffusé après application d'un lot de commandes.

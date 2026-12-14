@@ -26,6 +26,13 @@ const Map<String, IconData> _iconsByName = {
   'file_download_outlined': Icons.file_download_outlined,
   'category_outlined': Icons.category_outlined,
   'auto_awesome': Icons.auto_awesome,
+  'crop_square': Icons.crop_square,
+  'invert_colors': Icons.invert_colors,
+  'open_with': Icons.open_with,
+  'flip': Icons.flip,
+  'rotate_90_degrees_cw': Icons.rotate_90_degrees_cw,
+  'restart_alt': Icons.restart_alt,
+  'masks': Icons.masks,
 };
 
 final Map<IconData, String> _namesByIcon = {

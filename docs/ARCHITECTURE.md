@@ -45,7 +45,7 @@ Règles de dépendance (vérifiées en CI par `cargo-deny` + un test d'architect
 
 | Crate | Rôle | Dépendances clés |
 |---|---|---|
-| `imagin-core` | Document, calques, tuiles, blending, historique, géométrie, sélections, machines à états des outils, pipeline de rendu (description) | aucune (éventuellement `glam`, `smallvec`) |
+| `imagin-core` | Document, calques, tuiles, blending, historique, géométrie, sélections, pinceau/gomme, recadrage, transformations, pipeline de rendu (description) | aucune (éventuellement `glam`, `smallvec`) |
 | `imagin-app` | Cas d'usage (open, edit, export), ports, `SessionActor`, undo/redo transactionnel, recettes | `core`, `thiserror` |
 | `imagin-render-cpu` | Rendu de référence déterministe, rasterisation vectorielle, texte, effets | `tiny-skia`, `cosmic-text`, `swash`, `lyon`, `rayon` |
 | `imagin-render-gpu` | Viewport temps réel, composition par passes | `wgpu`, `bytemuck` |
@@ -71,9 +71,11 @@ Deux représentations coopèrent (ADR-0018) :
 ```rust
 // imagin-core::tree — modèle de rendu (M3)
 pub struct DocModel {
-    pub width: u32, pub height: u32,
-    pub root: LayerNode,             // groupe implicite, traversant
-    pub revision: u64,               // change si le rendu change
+    pub width: u32, pub height: u32,             // canevas de sortie effectif
+    pub source_width: u32, pub source_height: u32, // espace des tuiles sources
+    pub view: Affine,                            // sortie → source (recadrage/redressement)
+    pub root: LayerNode,                         // groupe implicite, traversant
+    pub revision: u64,                           // change si le rendu change
 }
 
 pub struct LayerNode {
@@ -83,7 +85,7 @@ pub struct LayerNode {
     pub visible: bool, pub locked: bool, pub expanded: bool,
     pub opacity: f32,                // [0,1]
     pub blend: BlendMode,            // 27 modes documentés
-    pub transform: Affine,
+    pub transform: Affine,           // libre : translation, échelle, rotation, miroir
     pub content: LayerContent,       // Empty | Raster(Arc<TileGrid>)
     pub mask: Option<Arc<TileGrid>>,
     pub children: Vec<LayerNode>,    // ordre d'affichage (haut → bas)
@@ -140,6 +142,8 @@ impl<T> DocHistory<T> {
   sans jamais supprimer l'état courant.
 - Les gestes continus (trait de pinceau, slider) sont **coalescés** : une seule
   entrée, mise à jour à chaque échantillon (`begin_gesture`/`update_gesture`).
+  L'état sauvegardé inclut aussi la **sélection active** et le **recadrage**
+  (`CropSpec`), ce qui rend les opérations M4 réversibles.
 - Étiquettes et index conservent la sémantique M1 (troncature du futur,
   `setDepth` sans troncature immédiate, index `-1` si vide).
 - Journal JSONL facultatif (`history.jsonl`) pour la reprise après crash (M6).
@@ -158,6 +162,22 @@ pub trait Tool {
 ```
 
 Cela rend les outils testables sans UI et identiques sur Android et macOS.
+
+**M4** matérialise ces principes avec des modules purs :
+
+- `imagin_core::selection` : masque `TileGrid` creux (couverture dans le canal
+  `r`, tuile absente = 0), primitives rectangle/ellipse/lasso/polygone/baguette
+  magique/plage de couleurs, combinaisons, inversion, feather, grow/shrink,
+  résumé bornes/couverture ;
+- `imagin_core::paint` : `BrushSettings`, `PointerSample`, `PaintStroke` —
+  accumulation par trait (opacité plafonnée, flux par touche), espacement,
+  dureté, pression, inclinaison, stabilisation, gomme, sélection, fusion ;
+  `base` immuable et `target` COW, rectangles sales bornés aux touches ;
+- `imagin_core::crop` : `CropSpec` (fenêtre + angle), transformation
+  sortie→source, composition de recadrages, bornage ;
+- `SessionState` orchestre les gestes (`BeginStroke`/`UpdateStroke`/`EndStroke`)
+  avec `DocHistory::begin_gesture`/`update_gesture`/`end_gesture` : un trait =
+  une entrée d'historique, une seule révision de rendu par échantillon.
 
 ---
 
@@ -222,8 +242,12 @@ Flutter isolate (UI) ──commandes typées──▶ SessionHandle (imagin-ffi)
   sa révision et ses rectangles sales.
 - Le rendu ne bloque jamais l'interface : `requestViewport` est asynchrone côté
   Dart et la file de commandes reste FIFO. Le coalescing temporel des demandes
-  est assuré côté Flutter (anti-rebond de 80–120 ms) ; l'acteur coalesce déjà
-  les lots de commandes.
+  est assuré côté Flutter (anti-rebond de 90 ms pour pan/zoom, ramené à 8 ms
+  pendant un trait de pinceau) ; l'acteur coalesce déjà les lots de commandes.
+- **Instantané M4** : en plus des propriétés M1–M3, il expose `render_revision`
+  (pour déclencher une frame pendant un geste sans nouvelle entrée
+  d'historique), `foreground_color` (ARGB), `selection` (bornes + couverture) et
+  `crop` (recadrage actif). Les calques exposent leur `transform` affine.
 
 ---
 
@@ -241,6 +265,10 @@ abstract class SessionHandle implements RustOpaqueInterface {
   Future<ExportResultDto> export_({required ExportSettingsDto settings});
   SessionSnapshotDto snapshot();   // lecture du cache, synchrone
   Future<FrameDto> requestViewport({required ViewportRequestDto request});
+  // M4 : sélections, pinceau, recadrage, transformations
+  Future<void> selectRectangle(...); Future<void> magicWand(...);
+  Future<void> beginStroke(...); Future<void> endStroke();
+  Future<void> applyCrop(...); Future<void> setLayerTransform(...);
   void shutdown();
 }
 
@@ -267,7 +295,7 @@ Future<SessionHandle> createSession();
   `invalid_history_index`, `session_closed`…). Aucun `panic!` ne doit traverser la frontière :
   FRB convertit les panics en erreurs via `catch_unwind`, ce qui exige de **conserver
   `panic = "unwind"` en release** (le profil de build ne force pas `abort`).
-- **Versionnage** : `api_version()` (constante `0.3.0`) et garde-fou au démarrage ; refus
+- **Versionnage** : `api_version()` (constante `0.4.0`) et garde-fou au démarrage ; refus
   explicite si le Dart généré et la bibliothèque native divergent.
 - **Frames (M3)** : `requestViewport(ViewportRequestDto) → FrameDto`.
   `ViewportRequestDto { x, y, width, height, out_width, out_height }` exprime la
@@ -275,6 +303,14 @@ Future<SessionHandle> createSession();
   droit), revision, generation, dirty }` renvoie une image bornée par la taille
   de l'écran. Une copie par frame est assumée ; le chemin zéro-copie
   (`SurfaceTexture`/`wgpu`) est étudié en M8.
+- **Outils M4** : commandes typées `selectRectangle/selectEllipse/selectLasso/
+  selectPolygon/magicWand/colorRangeSelect/invertSelection/featherSelection/
+  growSelection/shrinkSelection/clearSelection/maskFromSelection`,
+  `setForegroundColor`, `beginStroke/updateStroke/endStroke`,
+  `applyCrop/clearCrop`, `setLayerTransform/translateLayer/flipLayer/
+  rotateLayer/resetLayerTransform`. Types plats associés : `PointDto`,
+  `TransformDto`, `SelectionInfoDto`, `CropInfoDto` ; `LayerDto` porte
+  `transform` ; `EventKindDto` ajoute `Content` et `Selection`.
 
 ---
 
@@ -315,6 +351,11 @@ Test de cohérence : à chaque jalon, un test compare CPU vs GPU sur 20 document
   n'invalide que les rectangles sales et rééchantillonne le viewport.
 - `imagin_core::render::compose_document` : composition séquentielle 1:1 pour
   les goldens et l'export.
+- **M4** : `DocModel.view` (sortie → source) applique le recadrage/redressement
+  non destructif ; la transformation d'un calque est échantillonnée en
+  **bilinéaire** dans l'espace linéaire prémultiplié (chemin exact conservé pour
+  identité/translation entière, donc goldens M3 inchangés). Les masques de
+  calque suivent la transformation ; les masques de groupe suivent la vue.
 - Métriques de comparaison dans `imagin_core::metrics` (SSIM, ΔE00, PSNR), sans
   dépendance.
 
@@ -423,6 +464,14 @@ lib/
   (double de test `MockSession`, web, macOS sans build), le canevas retombe sur
   l'illustration procédurale de M1, à l'identique — les captures de référence
   restent donc stables.
+- **Canevas M4** : avec le cœur Rust, un doigt agit avec l'outil actif
+  (pinceau/gomme avec pression et inclinaison stylet, sélections par
+  glissement/lasso/polygone/baguette, recadrage avec grille et redressement,
+  déplacement de calque) ; deux doigts pan/zoom. Un `Listener` brut reçoit les
+  événements pointeur (pression/inclinaison) ; les aperçus de sélection, de
+  lasso, de recadrage et le curseur pinceau sont peints localement. Le double
+  local `MockSession` conserve le comportement M1 (pan/zoom au glissement) pour
+  les tests et captures.
 - **Panneaux générés par descripteur** : Rust expose la liste des paramètres d'un réglage
   (`nom, type, min, max, défaut, pas, unité`) ; Flutter construit l'UI. ⇒ ajouter un réglage
   ne demande aucun code UI.
@@ -445,6 +494,9 @@ lib/
 | 0007 | Tuiles 256×256 + cache LRU, dirty-rect (M3) |
 | 0017 | Historique par instantanés COW, gestes coalescés (M3) |
 | 0018 | Modèle de rendu dérivé de la vue aplatie (M3) |
+| 0019 | Sélections en tuiles, masques et cycle de vie du contenu (M4) |
+| 0020 | Moteur de pinceau pur et transactions de geste (M4) |
+| 0021 | Recadrage par vue affine et transformations bilinéaires (M4) |
 
 Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, conséquences, réversibilité.
 
@@ -455,9 +507,10 @@ Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, cons
 | Niveau | Outil | Portée |
 |---|---|---|
 | Unitaire domaine | `cargo test` | blending, historique, géométrie, outils |
-| Golden images | `tests/golden` + SSIM/ΔE00 | opérateurs, recettes complètes, corpus M3 |
+| Golden images | `tests/golden` + SSIM/ΔE00 | corpus M3 (12) + sélection, pinceau, recadrage, transformation (4 M4) |
+| Outils M4 | `imagin-app/tests/m4_tools.rs` + tests FFI/Flutter | sélections, gestes, recadrage, transformations, masques, canevas |
 | Composition | `imagin-render-cpu` tests | 27 modes, groupes, masques, tuiles, viewport |
-| Performance | `compose_bench` (release) | 8 calques 12 MP < 120 ms |
+| Performance | `compose_bench` + `stroke_bench` (release) | 8 calques 12 MP < 120 ms ; trait 2048² < 8,33 ms/échantillon (120 Hz) |
 | Architecture | test dédié | règles de dépendance entre crates |
 | FFI | `flutter test` + intégration Dart | contrat, erreurs, streams |
 | UI | goldens Flutter + tests d'interaction | écrans, gestes |

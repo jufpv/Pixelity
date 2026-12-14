@@ -134,10 +134,11 @@ impl Rect {
 
 /// Transformation affine 2D (`x' = a·x + c·y + e`, `y' = b·x + d·y + f`).
 ///
-/// Les calques portent une transformation ; la composition de M3 n'applique
-/// que la translation (le redimensionnement et la rotation arrivent avec
-/// l'outil de transformation libre de M4), mais le modèle est complet pour ne
-/// pas migrer les documents plus tard.
+/// Les calques portent une transformation, et les documents une vue
+/// (recadrage/redressement). La composition M4 échantillonne le contenu de
+/// façon bilinéaire dès que la transformation combinée n'est pas une
+/// translation entière ; le modèle reste complet pour les outils de
+/// transformation libre (déplacement, échelle, rotation, miroir).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Affine {
     /// Coefficient `x·x`.
@@ -187,6 +188,35 @@ impl Affine {
             d: factor,
             ..Self::IDENTITY
         }
+    }
+
+    /// Échelle indépendante sur chaque axe.
+    pub const fn scale_xy(sx: f32, sy: f32) -> Self {
+        Self {
+            a: sx,
+            d: sy,
+            ..Self::IDENTITY
+        }
+    }
+
+    /// Applique `linear` autour du point `(pivot_x, pivot_y)`.
+    ///
+    /// C'est la composition `T(pivot) · linear · T(−pivot)` : le pivot reste
+    /// fixe, ce qui permet de tourner, redimensionner ou retourner une couche
+    /// autour de son centre sans translation parasite.
+    pub fn around(pivot_x: f32, pivot_y: f32, linear: Affine) -> Self {
+        Affine::translation(pivot_x, pivot_y) * linear * Affine::translation(-pivot_x, -pivot_y)
+    }
+
+    /// Réflexion horizontale et/ou verticale autour d'un pivot.
+    ///
+    /// `horizontal` retourne l'axe des abscisses (miroir gauche/droite),
+    /// `vertical` l'axe des ordonnées (miroir haut/bas). Les deux à `false`
+    /// donnent l'identité. Le pivot reste fixe.
+    pub fn flip(horizontal: bool, vertical: bool, pivot_x: f32, pivot_y: f32) -> Self {
+        let sx = if horizontal { -1.0 } else { 1.0 };
+        let sy = if vertical { -1.0 } else { 1.0 };
+        Self::around(pivot_x, pivot_y, Self::scale_xy(sx, sy))
     }
 
     /// Rotation d'angle `theta` (radians, sens horaire à l'écran).
@@ -377,5 +407,34 @@ mod tests {
         let rect = rotated.transform_rect(Rect::new(0, 0, 10, 20));
         // La boîte englobante d'un rectangle tourné de 90° est transposée.
         assert!(rect.width >= 20 && rect.height >= 10);
+    }
+
+    #[test]
+    fn echelle_et_rotation_autour_d_un_pivot() {
+        let scaled = Affine::around(10.0, 20.0, Affine::scale_xy(2.0, 3.0));
+        assert_eq!(scaled.apply(10.0, 20.0), (10.0, 20.0));
+        assert_eq!(scaled.apply(11.0, 21.0), (12.0, 23.0));
+
+        let quarter = Affine::around(5.0, 5.0, Affine::rotation(std::f32::consts::FRAC_PI_2));
+        let (x, y) = quarter.apply(5.0, 4.0);
+        assert!((x - 6.0).abs() < 1e-5 && (y - 5.0).abs() < 1e-5);
+        assert!(Affine::around(0.0, 0.0, Affine::IDENTITY).is_identity());
+    }
+
+    #[test]
+    fn miroirs_autour_d_un_pivot() {
+        let horizontal = Affine::flip(true, false, 4.0, 8.0);
+        assert_eq!(horizontal.apply(4.0, 8.0), (4.0, 8.0));
+        assert_eq!(horizontal.apply(1.0, 2.0), (7.0, 2.0));
+        assert_eq!(horizontal.apply(7.0, 2.0), (1.0, 2.0));
+
+        let vertical = Affine::flip(false, true, 4.0, 8.0);
+        assert_eq!(vertical.apply(1.0, 2.0), (1.0, 14.0));
+
+        let both = Affine::flip(true, true, 4.0, 8.0);
+        assert_eq!(both.apply(1.0, 2.0), (7.0, 14.0));
+        assert!(Affine::flip(false, false, 4.0, 8.0).is_identity());
+        // Deux réflexions identiques se composent en identité.
+        assert!((horizontal * horizontal).is_identity());
     }
 }

@@ -69,6 +69,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AdjustmentInfoDto dco_decode_box_autoadd_adjustment_info_dto(dynamic raw);
 
   @protected
+  CropInfoDto dco_decode_box_autoadd_crop_info_dto(dynamic raw);
+
+  @protected
   DocumentDto dco_decode_box_autoadd_document_dto(dynamic raw);
 
   @protected
@@ -84,10 +87,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecentDocumentDto dco_decode_box_autoadd_recent_document_dto(dynamic raw);
 
   @protected
+  SelectionInfoDto dco_decode_box_autoadd_selection_info_dto(dynamic raw);
+
+  @protected
+  TransformDto dco_decode_box_autoadd_transform_dto(dynamic raw);
+
+  @protected
   ViewportRequestDto dco_decode_box_autoadd_viewport_request_dto(dynamic raw);
 
   @protected
   ControlEntryDto dco_decode_control_entry_dto(dynamic raw);
+
+  @protected
+  CropInfoDto dco_decode_crop_info_dto(dynamic raw);
 
   @protected
   DocumentDto dco_decode_document_dto(dynamic raw);
@@ -143,6 +155,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LayerDto> dco_decode_list_layer_dto(dynamic raw);
 
   @protected
+  List<PointDto> dco_decode_list_point_dto(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
@@ -158,10 +173,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  CropInfoDto? dco_decode_opt_box_autoadd_crop_info_dto(dynamic raw);
+
+  @protected
   DocumentDto? dco_decode_opt_box_autoadd_document_dto(dynamic raw);
 
   @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
+
+  @protected
+  SelectionInfoDto? dco_decode_opt_box_autoadd_selection_info_dto(dynamic raw);
+
+  @protected
+  PointDto dco_decode_point_dto(dynamic raw);
 
   @protected
   PreferencesDto dco_decode_preferences_dto(dynamic raw);
@@ -176,10 +200,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RectDto dco_decode_rect_dto(dynamic raw);
 
   @protected
+  SelectionInfoDto dco_decode_selection_info_dto(dynamic raw);
+
+  @protected
   SessionEventDto dco_decode_session_event_dto(dynamic raw);
 
   @protected
   SessionSnapshotDto dco_decode_session_snapshot_dto(dynamic raw);
+
+  @protected
+  TransformDto dco_decode_transform_dto(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -247,6 +277,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  CropInfoDto sse_decode_box_autoadd_crop_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DocumentDto sse_decode_box_autoadd_document_dto(SseDeserializer deserializer);
 
   @protected
@@ -268,12 +303,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SelectionInfoDto sse_decode_box_autoadd_selection_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TransformDto sse_decode_box_autoadd_transform_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ViewportRequestDto sse_decode_box_autoadd_viewport_request_dto(
     SseDeserializer deserializer,
   );
 
   @protected
   ControlEntryDto sse_decode_control_entry_dto(SseDeserializer deserializer);
+
+  @protected
+  CropInfoDto sse_decode_crop_info_dto(SseDeserializer deserializer);
 
   @protected
   DocumentDto sse_decode_document_dto(SseDeserializer deserializer);
@@ -335,6 +383,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LayerDto> sse_decode_list_layer_dto(SseDeserializer deserializer);
 
   @protected
+  List<PointDto> sse_decode_list_point_dto(SseDeserializer deserializer);
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
@@ -354,12 +405,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  CropInfoDto? sse_decode_opt_box_autoadd_crop_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DocumentDto? sse_decode_opt_box_autoadd_document_dto(
     SseDeserializer deserializer,
   );
 
   @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
+  SelectionInfoDto? sse_decode_opt_box_autoadd_selection_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PointDto sse_decode_point_dto(SseDeserializer deserializer);
 
   @protected
   PreferencesDto sse_decode_preferences_dto(SseDeserializer deserializer);
@@ -376,12 +440,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RectDto sse_decode_rect_dto(SseDeserializer deserializer);
 
   @protected
+  SelectionInfoDto sse_decode_selection_info_dto(SseDeserializer deserializer);
+
+  @protected
   SessionEventDto sse_decode_session_event_dto(SseDeserializer deserializer);
 
   @protected
   SessionSnapshotDto sse_decode_session_snapshot_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  TransformDto sse_decode_transform_dto(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -461,6 +531,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_crop_info_dto(
+    CropInfoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_document_dto(
     DocumentDto self,
     SseSerializer serializer,
@@ -488,6 +564,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_selection_info_dto(
+    SelectionInfoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_transform_dto(
+    TransformDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_viewport_request_dto(
     ViewportRequestDto self,
     SseSerializer serializer,
@@ -498,6 +586,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     ControlEntryDto self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_crop_info_dto(CropInfoDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_document_dto(DocumentDto self, SseSerializer serializer);
@@ -569,6 +660,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_layer_dto(List<LayerDto> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_point_dto(List<PointDto> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
@@ -593,6 +687,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_crop_info_dto(
+    CropInfoDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_document_dto(
     DocumentDto? self,
     SseSerializer serializer,
@@ -600,6 +700,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_selection_info_dto(
+    SelectionInfoDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_point_dto(PointDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_preferences_dto(
@@ -620,6 +729,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_rect_dto(RectDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_selection_info_dto(
+    SelectionInfoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_session_event_dto(
     SessionEventDto self,
     SseSerializer serializer,
@@ -630,6 +745,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     SessionSnapshotDto self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_transform_dto(TransformDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

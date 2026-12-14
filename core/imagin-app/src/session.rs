@@ -6,14 +6,19 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::Arc;
 
+use imagin_core::blend::BlendMode;
+use imagin_core::crop::CropSpec;
+use imagin_core::paint::{BrushSettings, PaintStroke, PointerSample};
+use imagin_core::selection::{self, SelectionMode};
 use imagin_core::{
-    AdjustmentInfo, AppliedAdjustment, ContentMap, ControlStore, ControlValue, CoreError,
+    AdjustmentInfo, Affine, AppliedAdjustment, ContentMap, ControlStore, ControlValue, CoreError,
     DirtyRegion, DocHistory, DocModel, Document, ExportResult, ExportSettings, HistoryEntry, Layer,
-    LayerKind, NewDocumentSpec, Preview, RecentDocument, Rect, TileId,
+    LayerKind, NewDocumentSpec, Preview, RecentDocument, Rect, Rgba8, TileGrid, TileId,
 };
 
-use crate::command::{EventKind, SessionCommand};
+use crate::command::{EventKind, PointF, SessionCommand};
 
 /// Erreur typée exposée au pont FFI.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +111,30 @@ pub struct ControlEntry {
     pub value: ControlValue,
 }
 
+/// Résumé de la sélection active exposé à l'interface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SelectionInfo {
+    /// Boîte englobante dans le document affiché.
+    pub bounds: Rect,
+    /// Fraction de pixels couverts dans `[0, 1]`.
+    pub coverage: f64,
+}
+
+/// Recadrage non destructif actif exposé à l'interface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CropInfo {
+    /// Coin haut-gauche de la fenêtre dans le document source.
+    pub x: f32,
+    /// Ordonnée du coin haut-gauche.
+    pub y: f32,
+    /// Largeur de sortie.
+    pub width: u32,
+    /// Hauteur de sortie.
+    pub height: u32,
+    /// Angle de redressement en degrés.
+    pub angle_degrees: f32,
+}
+
 /// Instantané complet et immuable de la session.
 ///
 /// C'est l'unité échangée avec Flutter : les commandes sont des intentions,
@@ -154,6 +183,14 @@ pub struct SessionSnapshot {
     pub undo_depth: u32,
     /// Dérogations de contrôles.
     pub controls: Vec<ControlEntry>,
+    /// Révision de contenu (rendu) de la session.
+    pub render_revision: u64,
+    /// Couleur d'avant-plan ARGB (`0xAARRGGBB`).
+    pub foreground_color: u32,
+    /// Sélection active, si elle n'est pas vide.
+    pub selection: Option<SelectionInfo>,
+    /// Recadrage non destructif actif.
+    pub crop: Option<CropInfo>,
 }
 
 /// Événement diffusé après application d'un lot de commandes.
@@ -194,6 +231,21 @@ struct HistoryState {
     controls: ControlStore,
     content: ContentMap,
     content_version: u64,
+    selection: Option<Arc<TileGrid>>,
+    crop: Option<CropSpec>,
+}
+
+/// Trait de pinceau/gomme en cours (geste coalescé).
+#[derive(Clone, Debug)]
+struct ActiveStroke {
+    layer_id: String,
+    base: Arc<TileGrid>,
+    target: TileGrid,
+    stroke: PaintStroke,
+    history_started: bool,
+    gesture_id: Option<u64>,
+    label: String,
+    icon: String,
 }
 
 /// État de session pur.
@@ -221,6 +273,13 @@ pub struct SessionState {
     preferences: Preferences,
     seq: u32,
     generation: u64,
+    source_width: u32,
+    source_height: u32,
+    selection: Option<Arc<TileGrid>>,
+    foreground_color: Rgba8,
+    crop: Option<CropSpec>,
+    active_stroke: Option<ActiveStroke>,
+    gesture_seq: u64,
 }
 
 impl Default for SessionState {
@@ -306,6 +365,13 @@ impl SessionState {
             preferences: Preferences::default(),
             seq: 0,
             generation: 0,
+            source_width: 5472,
+            source_height: 2736,
+            selection: None,
+            foreground_color: Rgba8::from_hex(0xF2_E6_D8_FF),
+            crop: None,
+            active_stroke: None,
+            gesture_seq: 0,
         };
 
         // Les cinq états de la graine M1 partagent le même état documentaire :
@@ -333,13 +399,28 @@ impl SessionState {
     /// Modèle de rendu immuable dérivé de l'état courant.
     pub fn document_model(&self) -> DocModel {
         match &self.document {
-            Some(document) => DocModel::from_layers(
-                document.width,
-                document.height,
-                &self.layers,
-                &self.content,
-                self.render_revision,
-            ),
+            Some(document) => match &self.crop {
+                Some(crop) => {
+                    let (width, height) = crop.output_size();
+                    DocModel::from_layers_with_view(
+                        width,
+                        height,
+                        self.source_width,
+                        self.source_height,
+                        crop.output_to_source(),
+                        &self.layers,
+                        &self.content,
+                        self.render_revision,
+                    )
+                }
+                None => DocModel::from_layers(
+                    document.width,
+                    document.height,
+                    &self.layers,
+                    &self.content,
+                    self.render_revision,
+                ),
+            },
             None => DocModel::empty(1, 1, self.render_revision),
         }
     }
@@ -363,14 +444,11 @@ impl SessionState {
     /// annulation ne fasse pas disparaître l'illustration. Retourne le nombre
     /// de tuiles générées.
     pub fn ensure_demo_region(&mut self, region: Rect) -> usize {
-        let Some(document) = self.document.as_ref() else {
-            return 0;
-        };
-        if !self.demo_enabled {
+        if self.document.is_none() || !self.demo_enabled {
             return 0;
         }
-        let width = document.width;
-        let height = document.height;
+        let width = self.source_width;
+        let height = self.source_height;
         let region = region.clip(width, height);
         if region.is_empty() {
             return 0;
@@ -451,6 +529,16 @@ impl SessionState {
                     })
                 })
                 .collect(),
+            render_revision: self.render_revision,
+            foreground_color: self.foreground_argb(),
+            selection: self.selection_info(),
+            crop: self.crop.map(|crop| CropInfo {
+                x: crop.x,
+                y: crop.y,
+                width: crop.width,
+                height: crop.height,
+                angle_degrees: crop.angle_degrees,
+            }),
         }
     }
 
@@ -572,6 +660,12 @@ impl SessionState {
                 if let Some(layer) = self.layer_mut(&id) {
                     layer.has_mask = true;
                     let name = layer.name.clone();
+                    if self.content.mask(&id).is_none() {
+                        let width = self.source_width;
+                        let height = self.source_height;
+                        let mask = Arc::new(TileGrid::from_fn(width, height, |_, _| Rgba8::WHITE));
+                        self.content.set_mask(id.clone(), mask);
+                    }
                     self.push_history(format!("Ajouter un masque — {name}"), "masks_outlined");
                 }
                 Ok(EventKind::Layers)
@@ -579,6 +673,158 @@ impl SessionState {
             C::MoveLayer { id, delta } => {
                 self.move_layer(&id, delta);
                 Ok(EventKind::Layers)
+            }
+            C::SelectRectangle {
+                x,
+                y,
+                width,
+                height,
+                feather,
+                mode,
+                antialias,
+            } => {
+                self.select_rectangle(x, y, width, height, feather, &mode, antialias);
+                Ok(EventKind::Selection)
+            }
+            C::SelectEllipse {
+                x,
+                y,
+                width,
+                height,
+                feather,
+                mode,
+                antialias,
+            } => {
+                self.select_ellipse(x, y, width, height, feather, &mode, antialias);
+                Ok(EventKind::Selection)
+            }
+            C::SelectLasso {
+                points,
+                smooth,
+                feather,
+                mode,
+                antialias,
+            } => {
+                self.select_lasso(&points, smooth, feather, &mode, antialias);
+                Ok(EventKind::Selection)
+            }
+            C::SelectPolygon {
+                points,
+                feather,
+                mode,
+                antialias,
+            } => {
+                self.select_polygon(&points, feather, &mode, antialias);
+                Ok(EventKind::Selection)
+            }
+            C::MagicWand {
+                x,
+                y,
+                tolerance,
+                contiguous,
+                sample_all,
+                feather,
+                mode,
+            } => {
+                self.magic_wand(x, y, tolerance, contiguous, sample_all, feather, &mode);
+                Ok(EventKind::Selection)
+            }
+            C::ColorRangeSelect {
+                x,
+                y,
+                range,
+                smoothness,
+                sample_all,
+                mode,
+            } => {
+                self.color_range_select(x, y, range, smoothness, sample_all, &mode);
+                Ok(EventKind::Selection)
+            }
+            C::InvertSelection => {
+                self.invert_selection();
+                Ok(EventKind::Selection)
+            }
+            C::FeatherSelection { radius } => {
+                self.feather_selection(radius);
+                Ok(EventKind::Selection)
+            }
+            C::GrowSelection { radius } => {
+                self.grow_selection(radius);
+                Ok(EventKind::Selection)
+            }
+            C::ShrinkSelection { radius } => {
+                self.shrink_selection(radius);
+                Ok(EventKind::Selection)
+            }
+            C::ClearSelection => {
+                self.clear_selection();
+                Ok(EventKind::Selection)
+            }
+            C::MaskFromSelection { layer_id } => {
+                self.mask_from_selection(&layer_id);
+                Ok(EventKind::Layers)
+            }
+            C::SetForegroundColor(color) => {
+                self.set_foreground_color(color);
+                Ok(EventKind::Tool)
+            }
+            C::BeginStroke {
+                x,
+                y,
+                pressure,
+                tilt_x,
+                tilt_y,
+            } => {
+                self.begin_stroke(x, y, pressure, tilt_x, tilt_y);
+                Ok(EventKind::Content)
+            }
+            C::UpdateStroke {
+                x,
+                y,
+                pressure,
+                tilt_x,
+                tilt_y,
+            } => {
+                self.update_stroke(x, y, pressure, tilt_x, tilt_y);
+                Ok(EventKind::Content)
+            }
+            C::EndStroke => {
+                self.end_stroke();
+                Ok(EventKind::Content)
+            }
+            C::ApplyCrop {
+                x,
+                y,
+                width,
+                height,
+                angle_degrees,
+            } => {
+                self.apply_crop(x, y, width, height, angle_degrees);
+                Ok(EventKind::Content)
+            }
+            C::ClearCrop => {
+                self.clear_crop();
+                Ok(EventKind::Content)
+            }
+            C::SetLayerTransform { id, transform } => {
+                self.set_layer_transform(&id, transform);
+                Ok(EventKind::Content)
+            }
+            C::TranslateLayer { id, dx, dy } => {
+                self.translate_layer(&id, dx, dy);
+                Ok(EventKind::Content)
+            }
+            C::FlipLayer { id, horizontal } => {
+                self.flip_layer(&id, horizontal);
+                Ok(EventKind::Content)
+            }
+            C::RotateLayer { id, degrees } => {
+                self.rotate_layer(&id, degrees);
+                Ok(EventKind::Content)
+            }
+            C::ResetLayerTransform { id } => {
+                self.reset_layer_transform(&id);
+                Ok(EventKind::Content)
             }
             C::SetNumber {
                 owner_id,
@@ -624,6 +870,7 @@ impl SessionState {
                 Ok(EventKind::Adjustments)
             }
             C::Undo => {
+                self.active_stroke = None;
                 let state = self.history.undo().cloned();
                 if let Some(state) = state {
                     self.restore(state);
@@ -631,6 +878,7 @@ impl SessionState {
                 Ok(EventKind::History)
             }
             C::Redo => {
+                self.active_stroke = None;
                 let state = self.history.redo().cloned();
                 if let Some(state) = state {
                     self.restore(state);
@@ -638,6 +886,7 @@ impl SessionState {
                 Ok(EventKind::History)
             }
             C::JumpHistory(index) => {
+                self.active_stroke = None;
                 let state = self.history.jump(index)?.clone();
                 self.restore(state);
                 Ok(EventKind::History)
@@ -693,11 +942,103 @@ impl SessionState {
 
     // --- helpers ----------------------------------------------------------
 
+    fn effective_size(&self) -> (u32, u32) {
+        match &self.crop {
+            Some(crop) => crop.output_size(),
+            None => (self.source_width, self.source_height),
+        }
+    }
+
+    fn sync_document_size(&mut self) {
+        let (width, height) = self.effective_size();
+        if let Some(document) = self.document.as_mut() {
+            document.width = width;
+            document.height = height;
+        }
+    }
+
+    fn foreground_argb(&self) -> u32 {
+        let color = self.foreground_color;
+        ((color.a as u32) << 24)
+            | ((color.r as u32) << 16)
+            | ((color.g as u32) << 8)
+            | color.b as u32
+    }
+
+    fn set_foreground_color(&mut self, color: u32) {
+        self.foreground_color = Rgba8::new(
+            ((color >> 16) & 0xFF) as u8,
+            ((color >> 8) & 0xFF) as u8,
+            (color & 0xFF) as u8,
+            ((color >> 24) & 0xFF) as u8,
+        );
+    }
+
+    fn selection_info(&self) -> Option<SelectionInfo> {
+        let mask = self.selection.as_deref()?;
+        let summary = selection::summary(mask);
+        if summary.bounds.is_empty() {
+            return None;
+        }
+        let bounds = match &self.crop {
+            Some(crop) => crop.source_rect_to_output(summary.bounds),
+            None => summary.bounds,
+        };
+        let (width, height) = self.effective_size();
+        let clipped = bounds.clip(width, height);
+        Some(SelectionInfo {
+            bounds: if clipped.is_empty() { bounds } else { clipped },
+            coverage: summary.covered,
+        })
+    }
+
+    fn output_to_source_point(&self, x: f32, y: f32) -> (f32, f32) {
+        match &self.crop {
+            Some(crop) => crop.output_to_source().apply(x, y),
+            None => (x, y),
+        }
+    }
+
+    fn output_delta_to_source(&self, dx: f32, dy: f32) -> (f32, f32) {
+        match &self.crop {
+            Some(crop) => {
+                let view = crop.output_to_source();
+                let (x0, y0) = view.apply(0.0, 0.0);
+                let (x1, y1) = view.apply(dx, dy);
+                (x1 - x0, y1 - y0)
+            }
+            None => (dx, dy),
+        }
+    }
+
+    fn output_rect_to_source_rect(&self, rect: Rect) -> Rect {
+        match &self.crop {
+            Some(crop) => crop.output_rect_to_source(rect),
+            None => rect,
+        }
+    }
+
     fn touch(&mut self) {
+        let (width, height) = self.effective_size();
         if let Some(document) = self.document.as_mut() {
             document.dirty = true;
-            let bounds = Rect::from_size(document.width, document.height);
-            self.dirty.add(bounds);
+            self.dirty.add(Rect::from_size(width, height));
+        }
+        self.render_revision += 1;
+    }
+
+    fn touch_region(&mut self, source_rect: Rect) {
+        let (width, height) = self.effective_size();
+        let out_rect = match &self.crop {
+            Some(crop) => crop.source_rect_to_output(source_rect),
+            None => source_rect,
+        }
+        .clip(width, height);
+        if let Some(document) = self.document.as_mut() {
+            document.dirty = true;
+            if !out_rect.is_empty() {
+                self.dirty.add(out_rect);
+            }
         }
         self.render_revision += 1;
     }
@@ -709,6 +1050,8 @@ impl SessionState {
             controls: self.controls.clone(),
             content: self.content.clone(),
             content_version: self.content_version,
+            selection: self.selection.clone(),
+            crop: self.crop,
         }
     }
 
@@ -718,6 +1061,10 @@ impl SessionState {
         self.controls = state.controls;
         self.content = state.content;
         self.content_version = state.content_version;
+        self.selection = state.selection;
+        self.crop = state.crop;
+        self.active_stroke = None;
+        self.sync_document_size();
         self.touch();
     }
 
@@ -734,15 +1081,652 @@ impl SessionState {
         }
     }
 
+    /// Surcoût mémoire d'une mise à jour de geste par rapport à l'état qui
+    /// précède l'entrée du geste (l'index courant est déjà celle du geste).
+    fn delta_bytes_previous(&self, state: &HistoryState) -> usize {
+        let index = self.history.index() - 1;
+        if index >= 0 {
+            if let Some(previous) = self.history.entries().get(index as usize) {
+                return state.content.diff_bytes(&previous.state.content);
+            }
+        }
+        state.content.byte_len()
+    }
+
     fn push_history(&mut self, label: impl Into<String>, icon: &str) {
         self.touch();
         self.push_history_entry(HistoryEntry::new(label, icon));
+    }
+
+    fn push_history_plain(&mut self, label: impl Into<String>, icon: &str) {
+        let state = self.history_state();
+        let delta = self.delta_bytes(&state);
+        self.history
+            .push(HistoryEntry::new(label, icon), state, delta);
     }
 
     fn push_history_entry(&mut self, entry: HistoryEntry) {
         let state = self.history_state();
         let delta = self.delta_bytes(&state);
         self.history.push(entry, state, delta);
+    }
+
+    fn active_raster_layer_id(&self) -> Option<String> {
+        let selected = self
+            .selected_layer
+            .as_deref()
+            .and_then(|id| self.layers.iter().find(|layer| layer.id == id))
+            .or_else(|| self.layers.first());
+        if let Some(layer) = selected {
+            if layer.kind == LayerKind::Raster {
+                return Some(layer.id.clone());
+            }
+        }
+        self.layers
+            .iter()
+            .find(|layer| layer.kind == LayerKind::Raster)
+            .map(|layer| layer.id.clone())
+    }
+
+    fn apply_selection_mask(
+        &mut self,
+        shape: TileGrid,
+        feather: f32,
+        mode: &str,
+        label: &str,
+        icon: &str,
+    ) {
+        let shape = if feather > 0.0 {
+            selection::feather(&shape, feather)
+        } else {
+            shape
+        };
+        let combined = selection::combine(
+            self.selection.as_deref(),
+            &shape,
+            SelectionMode::parse(mode),
+        );
+        let summary = selection::summary(&combined);
+        self.selection = if summary.bounds.is_empty() {
+            None
+        } else {
+            Some(Arc::new(combined))
+        };
+        self.push_history_plain(label, icon);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn select_rectangle(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        feather: f32,
+        mode: &str,
+        antialias: bool,
+    ) {
+        if self.document.is_none() {
+            return;
+        }
+        let rect = self.output_rect_to_source_rect(Rect::new(x, y, width, height));
+        let shape = selection::from_rect(self.source_width, self.source_height, rect, antialias);
+        self.apply_selection_mask(shape, feather, mode, "Sélection — Rectangle", "crop_square");
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn select_ellipse(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        feather: f32,
+        mode: &str,
+        antialias: bool,
+    ) {
+        if self.document.is_none() {
+            return;
+        }
+        let rect = self.output_rect_to_source_rect(Rect::new(x, y, width, height));
+        let shape = selection::from_ellipse(self.source_width, self.source_height, rect, antialias);
+        self.apply_selection_mask(shape, feather, mode, "Sélection — Ellipse", "crop_square");
+    }
+
+    fn source_points(&self, points: &[PointF]) -> Vec<(f32, f32)> {
+        points
+            .iter()
+            .map(|point| self.output_to_source_point(point.x, point.y))
+            .collect()
+    }
+
+    fn select_lasso(
+        &mut self,
+        points: &[PointF],
+        smooth: f32,
+        feather: f32,
+        mode: &str,
+        antialias: bool,
+    ) {
+        if self.document.is_none() {
+            return;
+        }
+        let points = self.source_points(points);
+        let shape = selection::from_lasso(
+            self.source_width,
+            self.source_height,
+            &points,
+            smooth,
+            antialias,
+        );
+        self.apply_selection_mask(shape, feather, mode, "Sélection — Lasso", "crop_square");
+    }
+
+    fn select_polygon(&mut self, points: &[PointF], feather: f32, mode: &str, antialias: bool) {
+        if self.document.is_none() {
+            return;
+        }
+        let points = self.source_points(points);
+        let shape =
+            selection::from_polygon(self.source_width, self.source_height, &points, antialias);
+        self.apply_selection_mask(shape, feather, mode, "Sélection — Polygone", "crop_square");
+    }
+
+    /// Grille source échantillonnée pour la baguette / plage de couleurs.
+    fn sample_source_grid(&mut self, sample_all: bool) -> Option<TileGrid> {
+        let width = self.source_width;
+        let height = self.source_height;
+        if width == 0 || height == 0 {
+            return None;
+        }
+        if sample_all {
+            let model = DocModel::from_layers(
+                width,
+                height,
+                &self.layers,
+                &self.content,
+                self.render_revision,
+            );
+            let frame = imagin_core::compose_document(&model);
+            return Some(TileGrid::from_fn(width, height, |x, y| {
+                let offset = ((y as usize) * width as usize + x as usize) * 4;
+                if offset + 3 < frame.pixels.len() {
+                    Rgba8::new(
+                        frame.pixels[offset],
+                        frame.pixels[offset + 1],
+                        frame.pixels[offset + 2],
+                        frame.pixels[offset + 3],
+                    )
+                } else {
+                    Rgba8::TRANSPARENT
+                }
+            }));
+        }
+        let id = self.active_raster_layer_id()?;
+        if self.demo_enabled && self.content.tiles(&id).is_none_or(|grid| grid.is_empty()) {
+            self.ensure_demo_region(Rect::from_size(width, height));
+        }
+        let tiles = self
+            .content
+            .tiles(&id)
+            .cloned()
+            .unwrap_or_else(|| Arc::new(TileGrid::new(width, height)));
+        Some((*tiles).clone())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn magic_wand(
+        &mut self,
+        x: i32,
+        y: i32,
+        tolerance: f32,
+        contiguous: bool,
+        sample_all: bool,
+        feather: f32,
+        mode: &str,
+    ) {
+        if self.document.is_none() {
+            return;
+        }
+        let (sx, sy) = self.output_to_source_point(x as f32, y as f32);
+        let seed = (sx.floor() as i32, sy.floor() as i32);
+        let Some(source) = self.sample_source_grid(sample_all) else {
+            return;
+        };
+        let shape = selection::from_magic_wand(
+            &source,
+            self.source_width,
+            self.source_height,
+            seed,
+            tolerance,
+            contiguous,
+        );
+        self.apply_selection_mask(
+            shape,
+            feather,
+            mode,
+            "Sélection — Baguette magique",
+            "auto_fix_high",
+        );
+    }
+
+    fn color_range_select(
+        &mut self,
+        x: i32,
+        y: i32,
+        range: f32,
+        smoothness: f32,
+        sample_all: bool,
+        mode: &str,
+    ) {
+        if self.document.is_none() {
+            return;
+        }
+        let (sx, sy) = self.output_to_source_point(x as f32, y as f32);
+        let Some(source) = self.sample_source_grid(sample_all) else {
+            return;
+        };
+        let target = source.get(sx.floor() as i32, sy.floor() as i32);
+        let shape = selection::from_color_range(
+            self.source_width,
+            self.source_height,
+            &source,
+            target,
+            range,
+            smoothness,
+        );
+        self.apply_selection_mask(
+            shape,
+            0.0,
+            mode,
+            "Sélection — Plage de couleurs",
+            "invert_colors",
+        );
+    }
+
+    fn invert_selection(&mut self) {
+        if self.document.is_none() {
+            return;
+        }
+        let (mask, label) = match self.selection.as_deref() {
+            Some(mask) => (selection::invert(mask), "Inverser la sélection"),
+            None => (
+                selection::from_rect(
+                    self.source_width,
+                    self.source_height,
+                    Rect::from_size(self.source_width, self.source_height),
+                    false,
+                ),
+                "Sélection — Tout",
+            ),
+        };
+        let summary = selection::summary(&mask);
+        self.selection = if summary.bounds.is_empty() {
+            None
+        } else {
+            Some(Arc::new(mask))
+        };
+        self.push_history_plain(label, "invert_colors");
+    }
+
+    fn feather_selection(&mut self, radius: f32) {
+        let Some(mask) = self.selection.as_deref() else {
+            return;
+        };
+        let next = selection::feather(mask, radius);
+        let summary = selection::summary(&next);
+        self.selection = if summary.bounds.is_empty() {
+            None
+        } else {
+            Some(Arc::new(next))
+        };
+        self.push_history_plain("Contour progressif", "crop_square");
+    }
+
+    fn grow_selection(&mut self, radius: i32) {
+        let Some(mask) = self.selection.as_deref() else {
+            return;
+        };
+        let next = selection::grow(mask, radius);
+        let summary = selection::summary(&next);
+        self.selection = if summary.bounds.is_empty() {
+            None
+        } else {
+            Some(Arc::new(next))
+        };
+        self.push_history_plain("Dilater la sélection", "crop_square");
+    }
+
+    fn shrink_selection(&mut self, radius: i32) {
+        let Some(mask) = self.selection.as_deref() else {
+            return;
+        };
+        let next = selection::shrink(mask, radius);
+        let summary = selection::summary(&next);
+        self.selection = if summary.bounds.is_empty() {
+            None
+        } else {
+            Some(Arc::new(next))
+        };
+        self.push_history_plain("Contracter la sélection", "crop_square");
+    }
+
+    fn clear_selection(&mut self) {
+        if self.selection.take().is_some() {
+            self.push_history_plain("Effacer la sélection", "crop_square");
+        }
+    }
+
+    fn mask_from_selection(&mut self, layer_id: &str) {
+        let Some(mask) = self.selection.as_deref().map(|mask| Arc::new(mask.clone())) else {
+            return;
+        };
+        let Some(layer) = self.layer_mut(layer_id) else {
+            return;
+        };
+        layer.has_mask = true;
+        let name = layer.name.clone();
+        self.content.set_mask(layer_id.to_string(), mask);
+        self.push_history(
+            format!("Masque depuis la sélection — {name}"),
+            "masks_outlined",
+        );
+    }
+
+    fn build_brush_settings(&self) -> BrushSettings {
+        let erase = self.active_tool == "erase";
+        let owner = if erase { "tool:erase" } else { "tool:brush" };
+        let number = |id: &str, default: f64| -> f32 {
+            self.controls.number(owner, id).unwrap_or(default) as f32
+        };
+        let size = number("size", if erase { 60.0 } else { 40.0 }).max(1.0);
+        let hardness = number("hardness", if erase { 0.6 } else { 0.7 }).clamp(0.0, 1.0);
+        let opacity = number("opacity", 1.0).clamp(0.0, 1.0);
+        let flow = number("flow", if erase { 1.0 } else { 0.8 }).clamp(0.0, 1.0);
+        let spacing = number("spacing", 0.08).clamp(0.01, 2.0);
+        let pressure_sensitivity = number("pressure", 0.6).clamp(0.0, 1.0);
+        let smoothing = number("smoothing", if erase { 0.1 } else { 0.2 }).clamp(0.0, 1.0);
+        let tilt_sensitivity = if erase {
+            0.0
+        } else {
+            number("tilt", 0.5).clamp(0.0, 1.0)
+        };
+        let blend_label = if erase {
+            "Normal".to_string()
+        } else {
+            self.controls
+                .choice(owner, "blend")
+                .unwrap_or("Normal")
+                .to_string()
+        };
+        BrushSettings {
+            size,
+            hardness,
+            opacity,
+            flow,
+            spacing,
+            pressure_sensitivity,
+            smoothing,
+            tilt_sensitivity,
+            blend: BlendMode::from_label_or_normal(&blend_label),
+            erase,
+        }
+    }
+
+    fn begin_stroke(&mut self, x: f32, y: f32, pressure: f32, tilt_x: f32, tilt_y: f32) {
+        if self.document.is_none() {
+            return;
+        }
+        if self.active_stroke.is_some() {
+            self.end_stroke();
+        }
+        let Some(layer_id) = self.active_raster_layer_id() else {
+            return;
+        };
+        if self
+            .layers
+            .iter()
+            .find(|layer| layer.id == layer_id)
+            .is_some_and(|layer| layer.locked)
+        {
+            return;
+        }
+        let settings = self.build_brush_settings();
+        let (sx, sy) = self.output_to_source_point(x, y);
+        let width = self.source_width;
+        let height = self.source_height;
+        if self.demo_enabled {
+            let radius = settings.size.max(1.0) * 1.5 + 4.0;
+            let region = Rect::new(
+                (sx - radius).floor() as i32,
+                (sy - radius).floor() as i32,
+                (2.0 * radius).ceil() as i32 + 1,
+                (2.0 * radius).ceil() as i32 + 1,
+            );
+            self.ensure_demo_region(region);
+        }
+        let base = self
+            .content
+            .tiles(&layer_id)
+            .cloned()
+            .unwrap_or_else(|| Arc::new(TileGrid::new(width, height)));
+        let mut target = (*base).clone();
+        let erase = settings.erase;
+        let mut stroke = PaintStroke::new(
+            width,
+            height,
+            settings,
+            self.foreground_color,
+            self.selection.clone(),
+        );
+        let sample = PointerSample {
+            x: sx,
+            y: sy,
+            pressure,
+            tilt_x,
+            tilt_y,
+        };
+        let dirty = stroke.begin(sample, &base, &mut target);
+        self.active_stroke = Some(ActiveStroke {
+            layer_id,
+            base,
+            target,
+            stroke,
+            history_started: false,
+            gesture_id: None,
+            label: if erase {
+                "Gomme".to_string()
+            } else {
+                "Pinceau".to_string()
+            },
+            icon: if erase {
+                "cleaning_services_outlined".to_string()
+            } else {
+                "brush".to_string()
+            },
+        });
+        self.commit_stroke_dirty(dirty);
+    }
+
+    fn update_stroke(&mut self, x: f32, y: f32, pressure: f32, tilt_x: f32, tilt_y: f32) {
+        let (sx, sy) = self.output_to_source_point(x, y);
+        let sample = PointerSample {
+            x: sx,
+            y: sy,
+            pressure,
+            tilt_x,
+            tilt_y,
+        };
+        let dirty = {
+            let Some(active) = self.active_stroke.as_mut() else {
+                return;
+            };
+            active
+                .stroke
+                .update(sample, &active.base, &mut active.target)
+        };
+        if !dirty.is_empty() {
+            self.commit_stroke_dirty(dirty);
+        }
+    }
+
+    fn end_stroke(&mut self) {
+        let dirty = {
+            let Some(active) = self.active_stroke.as_mut() else {
+                return;
+            };
+            active.stroke.finish(&active.base, &mut active.target)
+        };
+        if !dirty.is_empty() {
+            self.commit_stroke_dirty(dirty);
+        }
+        if let Some(active) = self.active_stroke.take() {
+            if active.history_started {
+                self.history.end_gesture();
+            }
+        }
+    }
+
+    fn commit_stroke_dirty(&mut self, dirty: Rect) {
+        if dirty.is_empty() {
+            return;
+        }
+        let Some(active) = self.active_stroke.as_ref() else {
+            return;
+        };
+        let layer_id = active.layer_id.clone();
+        let target = active.target.clone();
+        let started = active.history_started;
+        let gesture_id = active.gesture_id;
+        let label = active.label.clone();
+        let icon = active.icon.clone();
+        self.content.set_raster(layer_id, Arc::new(target));
+        self.touch_region(dirty);
+        if !started {
+            let state = self.history_state();
+            let delta = self.delta_bytes(&state);
+            self.gesture_seq += 1;
+            let gid = self.gesture_seq;
+            self.history
+                .begin_gesture(gid, HistoryEntry::new(label, icon), state, delta);
+            if let Some(active) = self.active_stroke.as_mut() {
+                active.history_started = true;
+                active.gesture_id = Some(gid);
+            }
+        } else if let Some(gid) = gesture_id {
+            let state = self.history_state();
+            let delta = self.delta_bytes_previous(&state);
+            self.history.update_gesture(gid, state, delta);
+        }
+    }
+
+    fn apply_crop(&mut self, x: f32, y: f32, width: u32, height: u32, angle_degrees: f32) {
+        if self.document.is_none() {
+            return;
+        }
+        let candidate = CropSpec::new(x, y, width.max(1), height.max(1), angle_degrees);
+        let composed = match self.crop {
+            Some(existing) => existing.compose(&candidate),
+            None => candidate,
+        };
+        self.crop = Some(composed.clamped(self.source_width, self.source_height));
+        self.sync_document_size();
+        self.push_history("Recadrage", "crop");
+    }
+
+    fn clear_crop(&mut self) {
+        if self.crop.take().is_none() {
+            return;
+        }
+        self.sync_document_size();
+        self.push_history("Rétablir le canevas", "crop");
+    }
+
+    fn layer_center(&self, id: &str) -> Option<(f32, f32)> {
+        let layer = self.layers.iter().find(|layer| layer.id == id)?;
+        let local = match self.content.tiles(id) {
+            Some(tiles) => {
+                let rect = tiles.content_rect();
+                if rect.is_empty() {
+                    Rect::from_size(self.source_width, self.source_height)
+                } else {
+                    rect
+                }
+            }
+            None => Rect::from_size(self.source_width, self.source_height),
+        };
+        let bounds = layer.transform.transform_rect(local);
+        Some((
+            bounds.x as f32 + bounds.width as f32 / 2.0,
+            bounds.y as f32 + bounds.height as f32 / 2.0,
+        ))
+    }
+
+    fn set_layer_transform(&mut self, id: &str, transform: Affine) {
+        let Some(layer) = self.layer_mut(id) else {
+            return;
+        };
+        if layer.transform == transform {
+            return;
+        }
+        layer.transform = transform;
+        let name = layer.name.clone();
+        self.push_history(format!("Transformer — {name}"), "open_with");
+    }
+
+    fn translate_layer(&mut self, id: &str, dx: f32, dy: f32) {
+        let (sdx, sdy) = self.output_delta_to_source(dx, dy);
+        let Some(layer) = self.layer_mut(id) else {
+            return;
+        };
+        layer.transform = Affine::translation(sdx, sdy) * layer.transform;
+        let name = layer.name.clone();
+        self.push_history(format!("Déplacer — {name}"), "open_with");
+    }
+
+    fn flip_layer(&mut self, id: &str, horizontal: bool) {
+        let Some((cx, cy)) = self.layer_center(id) else {
+            return;
+        };
+        let Some(layer) = self.layer_mut(id) else {
+            return;
+        };
+        layer.transform = Affine::flip(horizontal, !horizontal, cx, cy) * layer.transform;
+        let name = layer.name.clone();
+        let label = if horizontal {
+            "Miroir horizontal"
+        } else {
+            "Miroir vertical"
+        };
+        self.push_history(format!("{label} — {name}"), "flip");
+    }
+
+    fn rotate_layer(&mut self, id: &str, degrees: f32) {
+        let Some((cx, cy)) = self.layer_center(id) else {
+            return;
+        };
+        let Some(layer) = self.layer_mut(id) else {
+            return;
+        };
+        layer.transform =
+            Affine::around(cx, cy, Affine::rotation(degrees.to_radians())) * layer.transform;
+        let name = layer.name.clone();
+        self.push_history(format!("Rotation — {name}"), "rotate_90_degrees_cw");
+    }
+
+    fn reset_layer_transform(&mut self, id: &str) {
+        let Some(layer) = self.layer_mut(id) else {
+            return;
+        };
+        if layer.transform == Affine::IDENTITY {
+            return;
+        }
+        layer.transform = Affine::IDENTITY;
+        let name = layer.name.clone();
+        self.push_history(
+            format!("Réinitialiser la transformation — {name}"),
+            "restart_alt",
+        );
     }
 
     fn layer_mut(&mut self, id: &str) -> Option<&mut Layer> {
@@ -792,6 +1776,11 @@ impl SessionState {
         self.demo_enabled = false;
         self.selected_layer = Some(first_id);
         self.history.clear();
+        self.source_width = spec.width;
+        self.source_height = spec.height;
+        self.selection = None;
+        self.crop = None;
+        self.active_stroke = None;
         self.render_revision += 1;
         self.dirty.add(Rect::from_size(spec.width, spec.height));
         self.push_history_entry(HistoryEntry::new("Nouveau document", "add_box_outlined"));
@@ -833,6 +1822,11 @@ impl SessionState {
         self.demo_generated.clear();
         self.demo_enabled = false;
         self.history.clear();
+        self.source_width = width;
+        self.source_height = height;
+        self.selection = None;
+        self.crop = None;
+        self.active_stroke = None;
         self.render_revision += 1;
         self.dirty.add(Rect::from_size(width, height));
         self.push_history_entry(HistoryEntry::new(
@@ -852,6 +1846,11 @@ impl SessionState {
         self.demo_enabled = false;
         self.selected_layer = None;
         self.history.clear();
+        self.source_width = 0;
+        self.source_height = 0;
+        self.selection = None;
+        self.crop = None;
+        self.active_stroke = None;
         self.render_revision += 1;
         self.dirty.clear();
     }
@@ -893,6 +1892,12 @@ impl SessionState {
         copy.locked = false;
         copy.expanded = true;
         let copy_id = copy.id.clone();
+        if let Some(tiles) = self.content.tiles(id).cloned() {
+            self.content.set_raster(copy_id.clone(), tiles);
+        }
+        if let Some(mask) = self.content.mask(id).cloned() {
+            self.content.set_mask(copy_id.clone(), mask);
+        }
         self.layers.insert(index, copy);
         self.selected_layer = Some(copy_id);
         self.push_history(format!("Dupliquer — {original_name}"), "copy");
@@ -906,6 +1911,7 @@ impl SessionState {
             return;
         };
         let removed = self.layers.remove(index);
+        self.content.clear_layer(id);
         if self.selected_layer.as_deref() == Some(id) {
             self.selected_layer = self.layers.first().map(|layer| layer.id.clone());
         }

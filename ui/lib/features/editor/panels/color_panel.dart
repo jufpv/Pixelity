@@ -23,6 +23,7 @@ class _ColorPanelState extends State<ColorPanel> {
   bool _secondary = false;
   double _alpha = 1;
   String _harmony = 'Complémentaire';
+  int? _sentColor;
 
   static const _swatches = <Color>[
     Color(0xFF0D0F14), Color(0xFF3A3F4B), Color(0xFF8A8F9C), Color(0xFFF2E6D8),
@@ -54,6 +55,14 @@ class _ColorPanelState extends State<ColorPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final color = _color;
+    final argb = color.toARGB32();
+    if (_sentColor != argb) {
+      _sentColor = argb;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.session.setForegroundColor(argb);
+      });
+    }
     return Column(
       children: [
         PanelHeader(

@@ -83,7 +83,10 @@ class ControlList extends StatelessWidget {
           label: control.label,
           hint: control.hint,
           icon: Icons.play_circle_outline,
-          onTap: () => showToast(context, '${control.label} — exécuté par le cœur en M2'),
+          onTap: () {
+            session.runToolAction(ownerId, control.id);
+            showToast(context, control.label);
+          },
         );
 
     }

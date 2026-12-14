@@ -42,6 +42,7 @@ class MockSession extends ImaginSession {
   bool _brushCursor = true;
   String _toolRailSide = 'Gauche';
   bool _compactPanels = false;
+  int _foregroundColor = 0xFFF2E6D8;
 
   int _seq = 0;
 
@@ -147,6 +148,15 @@ class MockSession extends ImaginSession {
   bool get snapEnabled => _snap;
   @override
   String get workspace => _workspace;
+
+  @override
+  int get foregroundColor => _foregroundColor;
+
+  @override
+  void setForegroundColor(int color) {
+    _foregroundColor = color;
+    notifyListeners();
+  }
 
   @override
   List<HistoryEntry> get history => List.unmodifiable(_history);
@@ -557,6 +567,33 @@ class MockSession extends ImaginSession {
     _historyIndex = _history.length - 1;
     _document?.dirty = true;
     notifyListeners();
+  }
+
+  @override
+  void runToolAction(String ownerId, String controlId) {
+    if (ownerId == 'tool:arrange' && _selectedOrNull != null) {
+      final layer = _selectedOrNull!;
+      switch (controlId) {
+        case 'flipH':
+          final t = layer.transform;
+          layer.transform = LayerTransform(
+            a: -t.a, b: -t.b, c: t.c, d: t.d, e: t.e, f: t.f,
+          );
+          pushHistory('Miroir horizontal — ${layer.name}', Icons.flip);
+        case 'flipV':
+          final t = layer.transform;
+          layer.transform = LayerTransform(
+            a: t.a, b: t.b, c: -t.c, d: -t.d, e: t.e, f: t.f,
+          );
+          pushHistory('Miroir vertical — ${layer.name}', Icons.flip);
+        case 'rotate90':
+          layer.transform = LayerTransform(a: 0, b: 1, c: -1, d: 0, e: 0, f: 0);
+          pushHistory('Rotation — ${layer.name}', Icons.rotate_90_degrees_cw);
+        case 'resetTransform':
+          layer.transform = LayerTransform.identity;
+          pushHistory('Réinitialiser la transformation — ${layer.name}', Icons.restart_alt);
+      }
+    }
   }
 
   // --- export -------------------------------------------------------------

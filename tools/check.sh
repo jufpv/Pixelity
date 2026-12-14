@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Porte de qualité M3 pour ImagIN.
+# Porte de qualité M4 pour ImagIN.
 #
 # Vérifie, dans l'ordre :
 #   1. formatage, clippy et tests du workspace Rust ;
 #   2. goldens et tests de composition (inclus dans cargo test) ;
-#   3. budget de composition 8 calques 12 MP (avec --bench) ;
+#   3. budgets de performance : composition 8 calques 12 MP et trait de pinceau
+#      120 Hz (avec --bench) ;
 #   4. build de la bibliothèque hôte du pont FFI ;
 #   5. analyse statique et tests Flutter (MockSession, UI) ;
 #   6. test d'intégration FFI si la bibliothèque et le test existent.
@@ -62,6 +63,11 @@ if [[ "$BENCH" == "1" ]]; then
   (
     cd "$ROOT/core"
     cargo run -p imagin-render-cpu --release --example compose_bench -- --budget-ms 120
+  )
+  section "Rust — trait de pinceau 2048² à 120 Hz (release, budget 8,33 ms/échantillon)"
+  (
+    cd "$ROOT/core"
+    cargo run -p imagin-render-cpu --release --example stroke_bench -- --budget-ms 8.33
   )
 fi
 
@@ -132,4 +138,4 @@ else
   )
 fi
 
-printf '\n\033[32mPorte M3 : toutes les vérifications disponibles sont passées.\033[0m\n'
+printf '\n\033[32mPorte M4 : toutes les vérifications disponibles sont passées.\033[0m\n'

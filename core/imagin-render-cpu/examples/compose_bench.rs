@@ -35,6 +35,7 @@ struct Args {
     height: u32,
     layers: u32,
     passes: u32,
+    budget_ms: f64,
 }
 
 impl Default for Args {
@@ -44,6 +45,7 @@ impl Default for Args {
             height: 3000,
             layers: 8,
             passes: 3,
+            budget_ms: BUDGET_MS,
         }
     }
 }
@@ -52,7 +54,20 @@ impl Args {
     fn parse() -> Result<Self, String> {
         let mut args = Self::default();
         let mut values = Vec::new();
-        for argument in std::env::args().skip(1) {
+        let mut iter = std::env::args().skip(1);
+        while let Some(argument) = iter.next() {
+            if argument == "--budget-ms" {
+                let value = iter
+                    .next()
+                    .ok_or_else(|| "--budget-ms attend une valeur".to_string())?;
+                args.budget_ms = value
+                    .parse::<f64>()
+                    .map_err(|_| format!("budget invalide : {value:?}"))?;
+                if !args.budget_ms.is_finite() || args.budget_ms <= 0.0 {
+                    return Err("le budget doit être un nombre positif".to_string());
+                }
+                continue;
+            }
             let parsed = argument
                 .parse::<u32>()
                 .map_err(|_| format!("argument invalide : {argument:?} (entier attendu)"))?;
@@ -162,11 +177,15 @@ fn main() -> ExitCode {
     };
 
     println!(
-        "  min {minimum:.2} ms | médiane {median:.2} ms | max {maximum:.2} ms | budget {BUDGET_MS:.0} ms"
+        "  min {minimum:.2} ms | médiane {median:.2} ms | max {maximum:.2} ms | budget {:.0} ms",
+        args.budget_ms
     );
 
-    if median > BUDGET_MS {
-        eprintln!("compose_bench : budget dépassé (médiane {median:.2} ms > {BUDGET_MS:.0} ms)");
+    if median > args.budget_ms {
+        eprintln!(
+            "compose_bench : budget dépassé (médiane {median:.2} ms > {:.0} ms)",
+            args.budget_ms
+        );
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

@@ -4,17 +4,22 @@
 //! champ par champ dans ce module.
 
 use imagin_app::ports::Frame;
-use imagin_app::{ControlEntry, Preferences, SessionError, SessionEvent, SessionSnapshot};
+use imagin_app::{
+    ControlEntry, CropInfo, PointF, Preferences, SelectionInfo, SessionError, SessionEvent,
+    SessionSnapshot,
+};
 use imagin_core::{
-    AdjustmentInfo, AppliedAdjustment, ControlValue, Document, ExportResult, ExportSettings,
-    HistoryEntry, Layer, LayerKind, NewDocumentSpec, Preview, RecentDocument, Rect, Viewport,
+    AdjustmentInfo, Affine, AppliedAdjustment, ControlValue, Document, ExportResult,
+    ExportSettings, HistoryEntry, Layer, LayerKind, NewDocumentSpec, Preview, RecentDocument, Rect,
+    Viewport,
 };
 
 use super::dto::{
-    AdjustmentInfoDto, AppliedAdjustmentDto, ControlEntryDto, DocumentDto, EventKindDto,
-    ExportResultDto, ExportSettingsDto, FrameDto, HistoryEntryDto, ImaginError, LayerDto,
-    LayerKindDto, NewDocumentSpecDto, PreferencesDto, PreviewDto, RecentDocumentDto, RectDto,
-    SessionEventDto, SessionSnapshotDto, ViewportRequestDto,
+    AdjustmentInfoDto, AppliedAdjustmentDto, ControlEntryDto, CropInfoDto, DocumentDto,
+    EventKindDto, ExportResultDto, ExportSettingsDto, FrameDto, HistoryEntryDto, ImaginError,
+    LayerDto, LayerKindDto, NewDocumentSpecDto, PointDto, PreferencesDto, PreviewDto,
+    RecentDocumentDto, RectDto, SelectionInfoDto, SessionEventDto, SessionSnapshotDto,
+    TransformDto, ViewportRequestDto,
 };
 
 impl From<LayerKind> for LayerKindDto {
@@ -52,6 +57,64 @@ impl From<imagin_app::EventKind> for EventKindDto {
             K::Controls => Self::Controls,
             K::Adjustments => Self::Adjustments,
             K::Export => Self::Export,
+            K::Content => Self::Content,
+            K::Selection => Self::Selection,
+        }
+    }
+}
+
+impl From<Affine> for TransformDto {
+    fn from(affine: Affine) -> Self {
+        Self {
+            a: affine.a,
+            b: affine.b,
+            c: affine.c,
+            d: affine.d,
+            e: affine.e,
+            f: affine.f,
+        }
+    }
+}
+
+impl From<TransformDto> for Affine {
+    fn from(transform: TransformDto) -> Self {
+        Self {
+            a: transform.a,
+            b: transform.b,
+            c: transform.c,
+            d: transform.d,
+            e: transform.e,
+            f: transform.f,
+        }
+    }
+}
+
+impl From<PointDto> for PointF {
+    fn from(point: PointDto) -> Self {
+        Self {
+            x: point.x,
+            y: point.y,
+        }
+    }
+}
+
+impl From<SelectionInfo> for SelectionInfoDto {
+    fn from(selection: SelectionInfo) -> Self {
+        Self {
+            bounds: selection.bounds.into(),
+            coverage: selection.coverage,
+        }
+    }
+}
+
+impl From<CropInfo> for CropInfoDto {
+    fn from(crop: CropInfo) -> Self {
+        Self {
+            x: crop.x,
+            y: crop.y,
+            width: crop.width,
+            height: crop.height,
+            angle_degrees: crop.angle_degrees,
         }
     }
 }
@@ -85,6 +148,7 @@ impl From<Layer> for LayerDto {
             depth: layer.depth,
             subtitle: layer.subtitle,
             expanded: layer.expanded,
+            transform: layer.transform.into(),
         }
     }
 }
@@ -210,6 +274,10 @@ impl From<SessionSnapshot> for SessionSnapshotDto {
             preferences: snapshot.preferences.into(),
             undo_depth: snapshot.undo_depth,
             controls: snapshot.controls.into_iter().map(Into::into).collect(),
+            render_revision: snapshot.render_revision,
+            foreground_color: snapshot.foreground_color,
+            selection: snapshot.selection.map(Into::into),
+            crop: snapshot.crop.map(Into::into),
         }
     }
 }
@@ -355,6 +423,8 @@ mod tests {
             (K::Controls, EventKindDto::Controls),
             (K::Adjustments, EventKindDto::Adjustments),
             (K::Export, EventKindDto::Export),
+            (K::Content, EventKindDto::Content),
+            (K::Selection, EventKindDto::Selection),
         ];
         for (kind, expected) in cases {
             assert_eq!(EventKindDto::from(kind), expected);

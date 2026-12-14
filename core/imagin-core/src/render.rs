@@ -16,9 +16,14 @@
 //! - Le résultat est converti en sRGB 8 bits **non prémultiplié** ; une tuile
 //!   entièrement transparente n'est pas matérialisée.
 //!
-//! La géométrie M3 n'applique que les translations entières de la
-//! transformation de calque ; l'échelle et la rotation seront rendues avec
-//! l'outil de transformation libre (M4) via un échantillonnage bilinéaire.
+//! La géométrie M4 applique d'abord la vue du document (recadrage et
+//! redressement), puis la transformation du calque. Une transformation
+//! combinée qui reste une translation entière conserve l'échantillonnage exact
+//! au pixel (comportement M3) ; toute autre transformation (échelle, rotation,
+//! miroir, translation fractionnaire) passe par un **échantillonnage
+//! bilinéaire** en linéaire prémultiplié. Les masques suivent la même
+//! transformation que le calque ; les masques de groupe sont lus aux
+//! coordonnées source.
 
 use crate::blend::{composite, BlendMode};
 use crate::color::{LinRgba, Rgba8};
@@ -122,6 +127,8 @@ pub fn compose_tile(doc: &DocModel, tile: TileId) -> Option<Tile> {
     let mut ctx = TileContext {
         tile,
         canvas,
+        source: doc.source_rect(),
+        view: doc.view,
         any_source: false,
     };
     composite_children(
@@ -222,7 +229,99 @@ pub fn resample_nearest(
 struct TileContext {
     tile: TileId,
     canvas: Rect,
+    source: Rect,
+    view: Affine,
     any_source: bool,
+}
+
+/// Centre d'un pixel de sortie ramené en coordonnées source par la vue.
+#[inline]
+fn view_point(view: Affine, identity: bool, x: i32, y: i32) -> (f32, f32) {
+    let point_x = x as f32 + 0.5;
+    let point_y = y as f32 + 0.5;
+    if identity {
+        (point_x, point_y)
+    } else {
+        view.apply(point_x, point_y)
+    }
+}
+
+/// Vrai si un point continu appartient au canevas source `[0, w] × [0, h]`.
+#[inline]
+fn inside_source(source: Rect, x: f32, y: f32) -> bool {
+    x >= 0.0 && y >= 0.0 && x < source.width as f32 && y < source.height as f32
+}
+
+/// Cellule bilinéaire : indices du coin haut-gauche et fractions par axe.
+///
+/// Les pixels d'indice `i` ont leur centre en `i + 0.5`, d'où le décalage de
+/// `0.5` avant le plancher.
+#[inline]
+fn bilinear_cell(x: f32, y: f32) -> Option<(i64, i64, f32, f32)> {
+    if !x.is_finite() || !y.is_finite() {
+        return None;
+    }
+    let fx = x - 0.5;
+    let fy = y - 0.5;
+    let i0 = fx.floor();
+    let j0 = fy.floor();
+    Some((i0 as i64, j0 as i64, fx - i0, fy - j0))
+}
+
+/// Pixel linéaire prémultiplié d'une grille, transparent hors bornes.
+#[inline]
+fn linear_pixel(grid: &crate::tile::TileGrid, x: i64, y: i64) -> LinRgba {
+    if x < 0 || y < 0 || x >= grid.width() as i64 || y >= grid.height() as i64 {
+        LinRgba::TRANSPARENT
+    } else {
+        grid.get(x as i32, y as i32).to_linear_premultiplied()
+    }
+}
+
+/// Échantillon bilinéaire d'une grille de tuiles en linéaire prémultiplié.
+///
+/// Hors bornes vaut transparent prémultiplié : les bords d'un calque
+/// transformé se fondent donc vers la transparence sans bande opaque.
+fn sample_bilinear(grid: &crate::tile::TileGrid, x: f32, y: f32) -> LinRgba {
+    let Some((i0, j0, tx, ty)) = bilinear_cell(x, y) else {
+        return LinRgba::TRANSPARENT;
+    };
+    let top = linear_pixel(grid, i0, j0).lerp(linear_pixel(grid, i0 + 1, j0), tx);
+    let bottom = linear_pixel(grid, i0, j0 + 1).lerp(linear_pixel(grid, i0 + 1, j0 + 1), tx);
+    top.lerp(bottom, ty)
+}
+
+/// Valeur d'un masque au pixel entier (canal rouge, `[0, 1]`).
+#[inline]
+fn mask_exact(mask: &crate::tile::TileGrid, x: i32, y: i32) -> f32 {
+    mask.get(x, y).r as f32 * (1.0 / 255.0)
+}
+
+/// Valeur d'un masque aux coordonnées continues (bilinéaire, hors bornes 0).
+fn mask_bilinear(mask: &crate::tile::TileGrid, x: f32, y: f32) -> f32 {
+    let Some((i0, j0, tx, ty)) = bilinear_cell(x, y) else {
+        return 0.0;
+    };
+    let value = |ix: i64, iy: i64| -> f32 {
+        if ix < 0 || iy < 0 || ix >= mask.width() as i64 || iy >= mask.height() as i64 {
+            0.0
+        } else {
+            mask.get(ix as i32, iy as i32).r as f32 * (1.0 / 255.0)
+        }
+    };
+    let top = value(i0, j0) + (value(i0 + 1, j0) - value(i0, j0)) * tx;
+    let bottom = value(i0, j0 + 1) + (value(i0 + 1, j0 + 1) - value(i0, j0 + 1)) * tx;
+    top + (bottom - top) * ty
+}
+
+/// Masque lu aux coordonnées source d'un point de sortie.
+#[inline]
+fn mask_at_view(mask: &crate::tile::TileGrid, integer: bool, x: f32, y: f32) -> f32 {
+    if integer {
+        mask_exact(mask, x.floor() as i32, y.floor() as i32)
+    } else {
+        mask_bilinear(mask, x, y)
+    }
 }
 
 fn composite_children(
@@ -265,16 +364,93 @@ fn composite_node(
             let rect = tile_rect.intersection(&ctx.canvas);
             let blend = node.blend;
             let use_normal = matches!(blend, BlendMode::Normal | BlendMode::PassThrough);
-            let identity = node.transform.is_identity();
+            let view = ctx.view;
+            let view_identity = view.is_identity();
+            let view_integer = view.is_integer_translation();
+            // Sortie → contenu : inverse de la transformation du calque,
+            // composée après la vue du document. Une translation entière
+            // combinée conserve l'échantillonnage exact de M3.
             let inverse = node.transform.inverse().unwrap_or(Affine::IDENTITY);
+            let combined = inverse * view;
+            let combined_identity = combined.is_identity();
+            let exact = combined.is_integer_translation();
             let grid_width = tiles.width() as i32;
             let grid_height = tiles.height() as i32;
             let mask = node.mask.as_deref();
             let parent = parent_mask;
+            let source_canvas = ctx.source;
+
+            // Chemin chaud M3/M4 : document non recadré, calque sans
+            // transformation. La boucle reste celle de M3 (lecture exacte au
+            // pixel, tuile source et masque mises en cache par ligne), ce qui
+            // préserve les goldens au pixel près et le budget de composition.
+            if view_identity && combined_identity {
+                for y in rect.y..rect.bottom() {
+                    let local_y = (y - tile_rect.y) as u32;
+                    let source_local_y = y as u32 % TILE_SIZE;
+                    let row = local_y as usize * TILE_SIZE as usize;
+                    let mut cached: Option<(TileId, &Tile)> = None;
+                    let mut mask_cached: Option<(TileId, &Tile)> = None;
+                    let mut parent_cached: Option<(TileId, &Tile)> = None;
+                    for x in rect.x..rect.right() {
+                        let local_x = (x - tile_rect.x) as u32;
+                        let doc_tile = TileId::of_pixel(x as u32, y as u32);
+                        let source_local_x = x as u32 % TILE_SIZE;
+
+                        let mut factor = opacity;
+                        if let Some(mask_tiles) = mask {
+                            if mask_cached.map(|(id, _)| id) != Some(doc_tile) {
+                                mask_cached =
+                                    mask_tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
+                            }
+                            if let Some((_, mask_value)) = mask_cached {
+                                factor *= mask_value.get(source_local_x, source_local_y).r as f32
+                                    * (1.0 / 255.0);
+                            }
+                        }
+                        if let Some(parent_tiles) = parent {
+                            if parent_cached.map(|(id, _)| id) != Some(doc_tile) {
+                                parent_cached =
+                                    parent_tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
+                            }
+                            if let Some((_, mask_value)) = parent_cached {
+                                factor *= mask_value.get(source_local_x, source_local_y).r as f32
+                                    * (1.0 / 255.0);
+                            }
+                        }
+                        if factor <= 0.0 {
+                            continue;
+                        }
+                        if cached.map(|(id, _)| id) != Some(doc_tile) {
+                            cached = tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
+                        }
+                        let Some((_, tile)) = cached else {
+                            continue;
+                        };
+                        let color = tile.get(source_local_x, source_local_y);
+                        if color.a == 0 {
+                            continue;
+                        }
+                        let source = color.to_linear_premultiplied();
+                        let source = if factor >= 1.0 {
+                            source
+                        } else {
+                            source.with_alpha(factor)
+                        };
+                        let index = row + local_x as usize;
+                        let backdrop = buffer[index];
+                        buffer[index] = if use_normal {
+                            normal(backdrop, source)
+                        } else {
+                            composite(backdrop, source, blend)
+                        };
+                    }
+                }
+                return;
+            }
 
             for y in rect.y..rect.bottom() {
                 let local_y = (y - tile_rect.y) as u32;
-                let source_local_y = y as u32 % TILE_SIZE;
                 let row = local_y as usize * TILE_SIZE as usize;
                 // Une tuile (source ou masque) est réutilisée pour tout un
                 // segment horizontal : un seul accès à la carte par tuile.
@@ -283,70 +459,115 @@ fn composite_node(
                 let mut parent_cached: Option<(TileId, &Tile)> = None;
                 for x in rect.x..rect.right() {
                     let local_x = (x - tile_rect.x) as u32;
-                    let doc_tile = TileId::of_pixel(x as u32, y as u32);
-                    let source_local_x = x as u32 % TILE_SIZE;
+                    let index = row + local_x as usize;
+                    let (source_x, source_y) = view_point(view, view_identity, x, y);
+                    if !view_identity && !inside_source(source_canvas, source_x, source_y) {
+                        continue;
+                    }
 
                     let mut factor = opacity;
-                    if let Some(mask_tiles) = mask {
-                        if mask_cached.map(|(id, _)| id) != Some(doc_tile) {
-                            mask_cached = mask_tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
-                        }
-                        if let Some((_, mask_value)) = mask_cached {
-                            factor *= mask_value.get(source_local_x, source_local_y).r as f32
-                                * (1.0 / 255.0);
-                        }
-                    }
                     if let Some(parent_tiles) = parent {
-                        if parent_cached.map(|(id, _)| id) != Some(doc_tile) {
-                            parent_cached =
-                                parent_tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
-                        }
-                        if let Some((_, mask_value)) = parent_cached {
-                            factor *= mask_value.get(source_local_x, source_local_y).r as f32
-                                * (1.0 / 255.0);
+                        if view_integer {
+                            let mask_x = source_x.floor() as i32;
+                            let mask_y = source_y.floor() as i32;
+                            let mask_tile = TileId::of_pixel(mask_x as u32, mask_y as u32);
+                            if parent_cached.map(|(id, _)| id) != Some(mask_tile) {
+                                parent_cached = parent_tiles
+                                    .tile(mask_tile)
+                                    .map(|tile| (mask_tile, &**tile));
+                            }
+                            if let Some((_, mask_value)) = parent_cached {
+                                factor *= mask_value
+                                    .get(mask_x as u32 % TILE_SIZE, mask_y as u32 % TILE_SIZE)
+                                    .r as f32
+                                    * (1.0 / 255.0);
+                            }
+                        } else {
+                            factor *= mask_bilinear(parent_tiles, source_x, source_y);
                         }
                     }
                     if factor <= 0.0 {
                         continue;
                     }
 
-                    let (source_x, source_y) = if identity {
-                        (x, y)
+                    if exact {
+                        let (content_x, content_y) = if combined_identity {
+                            (x, y)
+                        } else {
+                            let (fx, fy) = combined.apply(x as f32 + 0.5, y as f32 + 0.5);
+                            (fx.floor() as i32, fy.floor() as i32)
+                        };
+                        if content_x < 0
+                            || content_y < 0
+                            || content_x >= grid_width
+                            || content_y >= grid_height
+                        {
+                            continue;
+                        }
+                        if let Some(mask_tiles) = mask {
+                            let mask_tile = TileId::of_pixel(content_x as u32, content_y as u32);
+                            if mask_cached.map(|(id, _)| id) != Some(mask_tile) {
+                                mask_cached =
+                                    mask_tiles.tile(mask_tile).map(|tile| (mask_tile, &**tile));
+                            }
+                            if let Some((_, mask_value)) = mask_cached {
+                                factor *= mask_value
+                                    .get(content_x as u32 % TILE_SIZE, content_y as u32 % TILE_SIZE)
+                                    .r as f32
+                                    * (1.0 / 255.0);
+                            }
+                            if factor <= 0.0 {
+                                continue;
+                            }
+                        }
+                        let source_tile = TileId::of_pixel(content_x as u32, content_y as u32);
+                        if cached.map(|(id, _)| id) != Some(source_tile) {
+                            cached = tiles.tile(source_tile).map(|tile| (source_tile, &**tile));
+                        }
+                        let Some((_, tile)) = cached else {
+                            continue;
+                        };
+                        let color =
+                            tile.get(content_x as u32 % TILE_SIZE, content_y as u32 % TILE_SIZE);
+                        if color.a == 0 {
+                            continue;
+                        }
+                        let source = color.to_linear_premultiplied();
+                        let source = if factor >= 1.0 {
+                            source
+                        } else {
+                            source.with_alpha(factor)
+                        };
+                        let backdrop = buffer[index];
+                        buffer[index] = if use_normal {
+                            normal(backdrop, source)
+                        } else {
+                            composite(backdrop, source, blend)
+                        };
                     } else {
-                        let (fx, fy) = inverse.apply(x as f32 + 0.5, y as f32 + 0.5);
-                        (fx.floor() as i32, fy.floor() as i32)
-                    };
-                    if source_x < 0
-                        || source_y < 0
-                        || source_x >= grid_width
-                        || source_y >= grid_height
-                    {
-                        continue;
+                        let (content_x, content_y) = combined.apply(x as f32 + 0.5, y as f32 + 0.5);
+                        let sampled = sample_bilinear(tiles, content_x, content_y);
+                        if sampled.a <= 0.0 {
+                            continue;
+                        }
+                        if let Some(mask_tiles) = mask {
+                            factor *= mask_bilinear(mask_tiles, content_x, content_y);
+                            if factor <= 0.0 {
+                                continue;
+                            }
+                        }
+                        let source = if factor >= 1.0 {
+                            sampled
+                        } else {
+                            sampled.with_alpha(factor)
+                        };
+                        let backdrop = buffer[index];
+                        buffer[index] = if use_normal {
+                            normal(backdrop, source)
+                        } else {
+                            composite(backdrop, source, blend)
+                        };
                     }
-                    let source_tile = TileId::of_pixel(source_x as u32, source_y as u32);
-                    if cached.map(|(id, _)| id) != Some(source_tile) {
-                        cached = tiles.tile(source_tile).map(|tile| (source_tile, &**tile));
-                    }
-                    let Some((_, tile)) = cached else {
-                        continue;
-                    };
-                    let color = tile.get(source_x as u32 % TILE_SIZE, source_y as u32 % TILE_SIZE);
-                    if color.a == 0 {
-                        continue;
-                    }
-                    let source = color.to_linear_premultiplied();
-                    let source = if factor >= 1.0 {
-                        source
-                    } else {
-                        source.with_alpha(factor)
-                    };
-                    let index = row + local_x as usize;
-                    let backdrop = buffer[index];
-                    buffer[index] = if use_normal {
-                        normal(backdrop, source)
-                    } else {
-                        composite(backdrop, source, blend)
-                    };
                 }
             }
         }
@@ -367,8 +588,10 @@ fn composite_node(
             } else {
                 let mut inner = vec![LinRgba::TRANSPARENT; TILE_PIXELS];
                 composite_children(&node.children, &mut inner, ctx, 1.0, None, node.visible);
-                let mask_tile = node.mask.as_ref().and_then(|mask| mask.tile(ctx.tile));
-                let parent_mask_tile = parent_mask.and_then(|mask| mask.tile(ctx.tile));
+                let view = ctx.view;
+                let view_identity = view.is_identity();
+                let view_integer = view.is_integer_translation();
+                let node_mask = node.mask.as_deref();
                 let rect = ctx.tile.rect().intersection(&ctx.canvas);
                 let blend = if node.blend == BlendMode::PassThrough {
                     BlendMode::Normal
@@ -381,12 +604,15 @@ fn composite_node(
                     for x in rect.x..rect.right() {
                         let local_x = (x - ctx.tile.rect().x) as u32;
                         let index = row + local_x as usize;
+                        // Les masques de groupe restent dans l'espace source :
+                        // seule la vue du document les décale/redresse.
+                        let (source_x, source_y) = view_point(view, view_identity, x, y);
                         let mut factor = opacity;
-                        if let Some(mask) = mask_tile {
-                            factor *= mask.get(local_x, local_y).r as f32 * (1.0 / 255.0);
+                        if let Some(mask) = node_mask {
+                            factor *= mask_at_view(mask, view_integer, source_x, source_y);
                         }
-                        if let Some(mask) = parent_mask_tile {
-                            factor *= mask.get(local_x, local_y).r as f32 * (1.0 / 255.0);
+                        if let Some(mask) = parent_mask {
+                            factor *= mask_at_view(mask, view_integer, source_x, source_y);
                         }
                         let source = inner[index];
                         if source.a <= 0.0 || factor <= 0.0 {
@@ -579,6 +805,191 @@ mod tests {
         let frame = compose_document(&translated);
         assert_eq!(pixel(&frame, 60, 30), Rgba8::WHITE);
         assert_eq!(pixel(&frame, 10, 10), Rgba8::TRANSPARENT);
+    }
+
+    #[test]
+    fn translation_fractionnaire_interpole() {
+        // Noir en x = 0, blanc ensuite : un décalage d'un demi-pixel produit
+        // exactement 50 % de noir et 50 % de blanc en linéaire.
+        let grid = Arc::new(crate::tile::TileGrid::from_fn(64, 64, |x, _| {
+            if x == 0 {
+                Rgba8::BLACK
+            } else {
+                Rgba8::WHITE
+            }
+        }));
+        let mut content = ContentMap::new();
+        content.set_raster("l", grid);
+        let layer = Layer::new("l", "L", crate::layer::LayerKind::Raster)
+            .with_transform(Affine::translation(-0.5, 0.0));
+        let doc = DocModel::from_layers(256, 256, &[layer], &content, 1);
+        let frame = compose_document(&doc);
+        let color = pixel(&frame, 0, 0);
+        assert_eq!(color.a, 255);
+        assert!((180..=196).contains(&color.r), "{color:?}");
+        assert_eq!(pixel(&frame, 10, 10), Rgba8::WHITE);
+    }
+
+    #[test]
+    fn echelle_double_et_bords_interpoles() {
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(32, 32, Rgba8::WHITE));
+        let layer = Layer::new("l", "L", crate::layer::LayerKind::Raster)
+            .with_transform(Affine::scale(2.0));
+        let doc = DocModel::from_layers(256, 256, &[layer], &content, 1);
+        let frame = compose_document(&doc);
+        // Le centre de la source reste opaque et la couverture double.
+        assert_eq!(pixel(&frame, 32, 32), Rgba8::WHITE);
+        assert_eq!(pixel(&frame, 62, 32), Rgba8::WHITE);
+        // Le coin se fond sur les deux axes, les bords sur un seul.
+        let corner = pixel(&frame, 0, 0);
+        assert!(
+            (130..=155).contains(&corner.a),
+            "coin {corner:?}, bord {:?}",
+            pixel(&frame, 63, 32)
+        );
+        assert!((180..=200).contains(&pixel(&frame, 1, 0).a));
+        assert!((180..=200).contains(&pixel(&frame, 63, 32).a));
+        // Au-delà de 64 px, plus rien.
+        assert_eq!(pixel(&frame, 70, 32).a, 0);
+    }
+
+    #[test]
+    fn rotation_quatre_vingt_dix_degres() {
+        // Bloc blanc dans le quadrant haut-gauche du contenu : une rotation
+        // horaire de 90° doit le placer en haut à droite.
+        let grid = Arc::new(crate::tile::TileGrid::from_fn(64, 64, |x, y| {
+            if x < 32 && y < 32 {
+                Rgba8::WHITE
+            } else {
+                Rgba8::TRANSPARENT
+            }
+        }));
+        let mut content = ContentMap::new();
+        content.set_raster("l", grid);
+        let layer = Layer::new("l", "L", crate::layer::LayerKind::Raster).with_transform(
+            Affine::around(32.0, 32.0, Affine::rotation(std::f32::consts::FRAC_PI_2)),
+        );
+        let doc = DocModel::from_layers(256, 256, &[layer], &content, 1);
+        let frame = compose_document(&doc);
+        assert_eq!(pixel(&frame, 48, 16), Rgba8::WHITE);
+        assert_eq!(pixel(&frame, 16, 48).a, 0);
+    }
+
+    #[test]
+    fn miroir_horizontal() {
+        let grid = Arc::new(crate::tile::TileGrid::from_fn(64, 64, |x, _| {
+            if x < 32 {
+                Rgba8::BLACK
+            } else {
+                Rgba8::WHITE
+            }
+        }));
+        let mut content = ContentMap::new();
+        content.set_raster("l", grid);
+        let layer = Layer::new("l", "L", crate::layer::LayerKind::Raster)
+            .with_transform(Affine::flip(true, false, 32.0, 32.0));
+        let doc = DocModel::from_layers(256, 256, &[layer], &content, 1);
+        let frame = compose_document(&doc);
+        assert_eq!(pixel(&frame, 10, 10), Rgba8::WHITE);
+        assert_eq!(pixel(&frame, 53, 10), Rgba8::BLACK);
+    }
+
+    #[test]
+    fn masque_suit_la_translation_du_calque() {
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(64, 64, Rgba8::WHITE));
+        content.set_mask(
+            "l",
+            Arc::new(crate::tile::TileGrid::from_fn(64, 64, |x, _| {
+                if x < 32 {
+                    Rgba8::WHITE
+                } else {
+                    Rgba8::BLACK
+                }
+            })),
+        );
+        let layer = Layer::new("l", "L", crate::layer::LayerKind::Raster)
+            .with_transform(Affine::translation(20.0, 0.0));
+        let doc = DocModel::from_layers(256, 256, &[layer], &content, 1);
+        let frame = compose_document(&doc);
+        assert_eq!(pixel(&frame, 10, 10).a, 0);
+        assert_eq!(pixel(&frame, 30, 10), Rgba8::WHITE);
+        assert_eq!(pixel(&frame, 60, 10).a, 0);
+    }
+
+    #[test]
+    fn vue_decalee_correspond_a_la_fenetre_source() {
+        let grid = Arc::new(crate::tile::TileGrid::from_fn(128, 128, |x, y| {
+            Rgba8::rgb(x as u8, y as u8, 77)
+        }));
+        let mut content = ContentMap::new();
+        content.set_raster("l", grid);
+        let layers = [Layer::new("l", "L", crate::layer::LayerKind::Raster)];
+
+        let view = Affine::translation(32.0, 16.0);
+        let doc = DocModel::from_layers_with_view(64, 64, 128, 128, view, &layers, &content, 1);
+        let frame = compose_document(&doc);
+        assert_eq!(pixel(&frame, 0, 0), Rgba8::rgb(32, 16, 77));
+        assert_eq!(pixel(&frame, 31, 15), Rgba8::rgb(63, 31, 77));
+        assert_eq!(pixel(&frame, 63, 63), Rgba8::rgb(95, 79, 77));
+
+        // Une vue décalée vers le haut-gauche fait sortir le coin de la source.
+        let outside = Affine::translation(-32.0, -16.0);
+        let doc = DocModel::from_layers_with_view(64, 64, 128, 128, outside, &layers, &content, 1);
+        let frame = compose_document(&doc);
+        assert_eq!(pixel(&frame, 0, 0).a, 0);
+        assert_eq!(pixel(&frame, 32, 16), Rgba8::rgb(0, 0, 77));
+    }
+
+    #[test]
+    fn redressement_ne_panique_pas_et_reste_centre() {
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(128, 128, Rgba8::WHITE));
+        let layers = [Layer::new("l", "L", crate::layer::LayerKind::Raster)];
+        let crop = crate::crop::CropSpec::new(0.0, 0.0, 128, 128, 30.0);
+        let doc = DocModel::from_layers_with_view(
+            128,
+            128,
+            128,
+            128,
+            crop.output_to_source(),
+            &layers,
+            &content,
+            1,
+        );
+        let frame = compose_document(&doc);
+        assert_eq!((frame.width, frame.height), (128, 128));
+        // Le centre de la rotation est invariant : il lit le centre de la source.
+        assert_eq!(pixel(&frame, 64, 64), Rgba8::WHITE);
+        // Le coin sort de la source et reste transparent.
+        assert_eq!(pixel(&frame, 0, 0).a, 0);
+    }
+
+    #[test]
+    fn groupe_et_masque_avec_vue_decalee() {
+        let mut content = ContentMap::new();
+        content.set_raster("c", solid(128, 128, Rgba8::WHITE));
+        content.set_mask(
+            "g",
+            Arc::new(crate::tile::TileGrid::from_fn(128, 128, |x, _| {
+                if x < 64 {
+                    Rgba8::WHITE
+                } else {
+                    Rgba8::BLACK
+                }
+            })),
+        );
+        let group = Layer::new("g", "Groupe", crate::layer::LayerKind::Group);
+        let child = Layer::new("c", "Enfant", crate::layer::LayerKind::Raster).with_depth(1);
+        let layers = [group, child];
+        let view = Affine::translation(32.0, 16.0);
+        let doc = DocModel::from_layers_with_view(64, 64, 128, 128, view, &layers, &content, 1);
+        let frame = compose_document(&doc);
+        // Le masque de groupe est lu dans la source : x source < 64, donc
+        // sortie x < 32 pour une translation de +32.
+        assert_eq!(pixel(&frame, 20, 20), Rgba8::WHITE);
+        assert_eq!(pixel(&frame, 40, 20).a, 0);
     }
 
     #[test]

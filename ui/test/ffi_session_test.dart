@@ -7,6 +7,7 @@ import 'package:imagin/data/ffi_session.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/domain/controls.dart';
+import 'package:imagin/domain/models.dart';
 import 'package:imagin/domain/session.dart';
 import 'package:imagin/src/rust/api/dto.dart' as ffi;
 import 'package:imagin/src/rust/api/engine.dart' show createSession;
@@ -318,6 +319,102 @@ void main() {
       await session.flush();
       expect(session.history.last.label, 'Export du document');
       expect(session.history.last.icon, Icons.file_download_outlined);
+    });
+
+    test('outils M4 : sélection, pinceau, recadrage et transformations', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'M4',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      expect(session.document?.width, 64);
+
+      session.setForegroundColor(0xFFFF0000);
+      session.selectRectangle(
+        x: 0,
+        y: 0,
+        width: 32,
+        height: 64,
+        antialias: false,
+      );
+      await session.flush();
+      expect(session.hasSelection, isTrue);
+      expect(session.selection?.width, 32);
+      expect(session.selection?.coverage, closeTo(0.5, 0.01));
+
+      session.selectTool('brush');
+      session.setNumber('tool:brush', 'size', 10);
+      session.setNumber('tool:brush', 'opacity', 1);
+      session.setNumber('tool:brush', 'flow', 1);
+      session.setNumber('tool:brush', 'hardness', 1);
+      session.setNumber('tool:brush', 'smoothing', 0);
+      session.beginStroke(x: 5, y: 30);
+      session.updateStroke(x: 15, y: 30);
+      session.updateStroke(x: 25, y: 30);
+      session.endStroke();
+      await session.flush();
+      expect(session.history.last.label, 'Pinceau');
+      expect(session.contentRevision, greaterThan(0));
+      expect(session.foregroundColor, 0xFFFF0000);
+
+      await session.requestViewport(
+        const CanvasViewportRequest(
+          x: 0,
+          y: 0,
+          width: 64,
+          height: 64,
+          outWidth: 64,
+          outHeight: 64,
+        ),
+      );
+      final frame = session.canvasFrame;
+      expect(frame, isNotNull);
+      int pixel(int x, int y, int channel) =>
+          frame!.pixels[(y * 64 + x) * 4 + channel];
+      expect(pixel(10, 30, 0), 255);
+      expect(pixel(10, 30, 3), 255);
+      expect(pixel(50, 30, 3), 0);
+
+      session.undo();
+      await session.flush();
+      expect(session.historyIndex, 1);
+      expect(session.canRedo, isTrue);
+
+      session.applyCrop(x: 0, y: 0, width: 32, height: 64, angleDegrees: 0);
+      await session.flush();
+      expect(session.document?.width, 32);
+      expect(session.crop, isNotNull);
+      session.clearCrop();
+      await session.flush();
+      expect(session.document?.width, 64);
+      expect(session.crop, isNull);
+
+      final layerId = session.selectedLayer!.id;
+      session.translateLayer(layerId, 4, 6);
+      await session.flush();
+      expect(session.layers.firstWhere((l) => l.id == layerId).transform.e, closeTo(4, 1e-5));
+      session.flipLayer(layerId, horizontal: true);
+      await session.flush();
+      expect(session.layers.firstWhere((l) => l.id == layerId).transform.a, closeTo(-1, 1e-5));
+      session.resetLayerTransform(layerId);
+      await session.flush();
+      expect(session.layers.firstWhere((l) => l.id == layerId).transform.a, closeTo(1, 1e-5));
+
+      session.selectRectangle(
+        x: 0,
+        y: 0,
+        width: 16,
+        height: 64,
+        antialias: false,
+      );
+      await session.flush();
+      session.maskFromSelection(layerId);
+      await session.flush();
+      expect(session.layers.firstWhere((l) => l.id == layerId).hasMask, isTrue);
     });
 
     test('requestViewport fournit une frame 32×32', () async {

@@ -210,7 +210,7 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 - Rendu de référence + premiers goldens (SSIM/ΔE00).
 - **DoD** : 8 calques 12 MP composites en < 120 ms, goldens verts, undo sans fuite mémoire.
 
-### M4 — Outils de base (3–4 sem)
+### M4 — Outils de base (3–4 sem) — **livré**
 
 - Sélections : rectangle, ellipse, lasso, polygone, baguette magique, inversion, feather, grow/shrink.
 - Pinceau/gomme : espacement, dureté, opacité, flux, pression et inclinaison stylet, stabilisation.
@@ -364,7 +364,7 @@ en séquence, avec revue aux portes de jalon.
 | M1 — Interface complète | 2–3 sem | 5 | ✅ |
 | M2 — Squelette Rust + pont FFI | 2–3 sem | 8 | ✅ |
 | M3 — Document & composition | 3–4 sem | 12 | ✅ |
-| M4 — Outils de base | 3–4 sem | 16 | ⬜ |
+| M4 — Outils de base | 3–4 sem | 16 | ✅ |
 | M5 — Couleur | 3–4 sem | 20 | ⬜ |
 | M6 — I/O | 2–3 sem | 23 | ⬜ |
 | M7 — Vecteur & texte | 4–5 sem | 28 | ⬜ |

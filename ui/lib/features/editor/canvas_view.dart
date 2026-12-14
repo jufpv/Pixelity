@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
+import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'canvas_zoom.dart';
@@ -39,6 +40,9 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   /// Anti-rebond des demandes de viewport pendant un pan ou un zoom.
   static const Duration _viewportDebounce = Duration(milliseconds: 90);
+
+  /// Anti-rebond court pendant un trait de pinceau (input-to-photon < 50 ms).
+  static const Duration _strokeDebounce = Duration(milliseconds: 8);
 
   /// Plus grand côté d'une frame demandée au cœur, en pixels écran.
   static const int _maxFrameSide = 2048;
@@ -81,12 +85,44 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// demande doit alors partir même si la clé existe déjà.
   bool _contentChanged = false;
 
+  // --- outils M4 : géométrie et gestes ------------------------------------
+  Offset _displayOrigin = Offset.zero;
+  double _displayScale = 1;
+  Size _viewportSize = Size.zero;
+
+  /// Pointeurs actifs (identifiant → position locale au canevas).
+  final Map<int, Offset> _pointers = {};
+  int? _singlePointer;
+  Offset? _lastPointerPos;
+  bool _panning = false;
+  bool _pinching = false;
+  double _pinchLastDistance = 1;
+  Offset _pinchLastFocal = Offset.zero;
+  bool _pointerMoved = false;
+
+  String _pointerTool = '';
+  bool _strokeActive = false;
+
+  // Aperçus locaux des gestes en cours (coordonnées document).
+  Offset? _draftStart;
+  Offset? _draftCurrent;
+  bool _draftIsCrop = false;
+  List<Offset> _lassoDraft = [];
+  List<Offset> _polygonDraft = [];
+  int _lastPolygonTapMs = 0;
+  Offset? _lastPolygonTapPos;
+  Offset? _arrangeStart;
+  Offset _arrangeDelta = Offset.zero;
+  Offset? _hoverDoc;
+  String? _lastToolId;
+
   @override
   void initState() {
     super.initState();
     widget.session.addListener(_onSessionChanged);
     _docId = _docIdOf(widget.session.document);
     _contentSignature = _contentSignatureOf(widget.session);
+    _lastToolId = widget.session.activeToolId;
     _consumeFrame();
   }
 
@@ -98,6 +134,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       widget.session.addListener(_onSessionChanged);
       _docId = _docIdOf(widget.session.document);
       _contentSignature = _contentSignatureOf(widget.session);
+      _lastToolId = widget.session.activeToolId;
       _discardFrame();
       _consumeFrame();
     }
@@ -110,6 +147,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     _viewportTimer = null;
     // Invalide les décodages en vol et libère l'image affichée.
     _decodeSerial++;
+    _pointers.clear();
+    _strokeActive = false;
     _frameImage?.dispose();
     _frameImage = null;
     super.dispose();
@@ -147,6 +186,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       );
 
       // M3 : demande au cœur la fenêtre visible, en coordonnées document.
+      _displayOrigin = origin;
+      _displayScale = display;
+      _viewportSize = Size(constraints.maxWidth, constraints.maxHeight);
+
       final geometry = _geometryFor(
         doc: doc,
         origin: origin,
@@ -169,52 +212,14 @@ class _CanvasPaneState extends State<CanvasPane> {
       return Stack(
         children: [
           Positioned.fill(
-            child: GestureDetector(
-              onScaleStart: (_) => _lastGestureScale = 1,
-              onScaleUpdate: (details) {
-                final before = widget.zoom.factor;
-                widget.zoom.zoomBy(details.scale / _lastGestureScale);
-                _lastGestureScale = details.scale;
-                // Rapport réellement appliqué (le zoom est borné).
-                final applied = before == 0 ? 1.0 : widget.zoom.factor / before;
-                final center = Offset(viewport.width / 2, viewport.height / 2);
-                setState(() {
-                  _pan = panAfterZoom(
-                    pan: _pan,
-                    focal: details.localFocalPoint,
-                    center: center,
-                    ratio: applied,
-                    delta: details.focalPointDelta,
-                  );
-                });
-              },
-              onDoubleTap: () {
-                setState(() => _pan = Offset.zero);
-                widget.zoom.fitToScreen();
-              },
-              child: ClipRect(
-                child: Stack(
-                  children: [
-                    const Positioned.fill(child: _CanvasBackdrop()),
-                    Positioned(
-                      left: origin.dx,
-                      top: origin.dy,
-                      width: canvasSize.width,
-                      height: canvasSize.height,
-                      child: _CanvasSurface(
-                        doc: doc,
-                        preview: preview,
-                        image: _frameImage,
-                        frameRect: frameRect,
-                        showGrid: session.showGrid,
-                        showGuides: session.showGuides,
-                        selection: true,
-                        handles: session.activeToolId == 'arrange',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            child: _buildGestureLayer(
+              session: session,
+              doc: doc,
+              preview: preview,
+              frameRect: frameRect,
+              origin: origin,
+              canvasSize: canvasSize,
+              viewport: viewport,
             ),
           ),
           if (session.showRulers) ...[
@@ -260,18 +265,32 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (doc == null) return '';
     final buffer = StringBuffer('${doc.width}x${doc.height}:${doc.dirty ? 1 : 0}');
     for (final layer in session.layers) {
+      final t = layer.transform;
       buffer.write(
         '|${layer.id}:${layer.visible ? 1 : 0}:'
-        '${layer.opacity.toStringAsFixed(3)}:${layer.blend}',
+        '${layer.opacity.toStringAsFixed(3)}:${layer.blend}:'
+        '${t.a.toStringAsFixed(4)},${t.b.toStringAsFixed(4)},'
+        '${t.c.toStringAsFixed(4)},${t.d.toStringAsFixed(4)},'
+        '${t.e.toStringAsFixed(3)},${t.f.toStringAsFixed(3)}',
       );
     }
     buffer.write(':${session.history.length}:${session.historyIndex}');
     buffer.write(':${session.appliedAdjustments.length}');
+    buffer.write(':${session.contentRevision}');
     return buffer.toString();
   }
 
   void _onSessionChanged() {
     final session = widget.session;
+    final toolId = session.activeToolId;
+    if (toolId != _lastToolId) {
+      _lastToolId = toolId;
+      _clearToolDrafts();
+      if (_strokeActive) {
+        session.endStroke();
+        _strokeActive = false;
+      }
+    }
     final docId = _docIdOf(session.document);
 
     if (docId != _docId) {
@@ -293,7 +312,17 @@ class _CanvasPaneState extends State<CanvasPane> {
       _lastRequestedKey = null;
       _contentChanged = true;
       final geometry = _currentGeometry;
-      if (geometry != null) _scheduleFrameRequest(geometry);
+      if (geometry != null) {
+        final strokeDelay =
+            session.usesRustCore &&
+            const {'brush', 'erase'}.contains(session.activeToolId) &&
+            !_panning &&
+            !_pinching;
+        _scheduleFrameRequest(
+          geometry,
+          delay: strokeDelay ? _strokeDebounce : _viewportDebounce,
+        );
+      }
     }
   }
 
@@ -436,7 +465,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   ///
   /// La première demande part après la frame courante ; les suivantes sont
   /// regroupées par anti-rebond pour ne pas saturer le pont FFI.
-  void _scheduleFrameRequest(_ViewportGeometry geometry) {
+  void _scheduleFrameRequest(_ViewportGeometry geometry, {Duration? delay}) {
     final key = geometry.keyWith(_frameRevision);
     // Même demande déjà programmée : on la garde (l'indicateur de contenu
     // décidera de l'envoyer), sans repousser l'anti-rebond.
@@ -457,7 +486,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         _dispatchFrameRequest();
       });
     } else {
-      _viewportTimer = Timer(_viewportDebounce, () {
+      _viewportTimer = Timer(delay ?? _viewportDebounce, () {
         if (!mounted) return;
         _dispatchFrameRequest();
       });
@@ -488,6 +517,588 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
     // Certaines sessions publient la frame sans notifier : relis l'état.
     if (mounted) _consumeFrame();
+  }
+
+  // --- gestes d'outils M4 -------------------------------------------------
+
+  bool _isBrushTool(ImaginSession session) =>
+      session.activeToolId == 'brush' || session.activeToolId == 'erase';
+
+  ControlSpec? _toolOption(ImaginSession session, String id) {
+    for (final option in session.activeTool.options) {
+      if (option.id == id) return option;
+    }
+    return null;
+  }
+
+  double _optionNumber(ImaginSession session, String id, double fallback) {
+    final option = _toolOption(session, id);
+    if (option == null) return fallback;
+    final owner = 'tool:${session.activeToolId}';
+    return session.numberValue(owner, option).toDouble();
+  }
+
+  bool _optionBool(ImaginSession session, String id, bool fallback) =>
+      _optionNumber(session, id, fallback ? 1 : 0) > 0.5;
+
+  String _optionChoice(ImaginSession session, String id, String fallback) {
+    final option = _toolOption(session, id);
+    if (option == null) return fallback;
+    final owner = 'tool:${session.activeToolId}';
+    return session.choiceValue(owner, option);
+  }
+
+  Offset _toDoc(Offset local) => Offset(
+    (local.dx - _displayOrigin.dx) / _displayScale,
+    (local.dy - _displayOrigin.dy) / _displayScale,
+  );
+
+  Offset _clampDoc(Offset point, ImaginDocument doc) => Offset(
+    point.dx.clamp(0.0, doc.width.toDouble()),
+    point.dy.clamp(0.0, doc.height.toDouble()),
+  );
+
+  bool _insideDoc(Offset point, ImaginDocument doc) =>
+      point.dx >= 0 &&
+      point.dy >= 0 &&
+      point.dx <= doc.width &&
+      point.dy <= doc.height;
+
+  double _pressureOf(PointerEvent event) {
+    if (event.kind != ui.PointerDeviceKind.stylus) return 1.0;
+    final maxPressure = event.pressureMax > 0 ? event.pressureMax : 1.0;
+    final normalized = event.pressure / maxPressure;
+    return normalized > 0 ? normalized.clamp(0.05, 1.0) : 1.0;
+  }
+
+  double _tiltXOf(PointerEvent event) {
+    if (event.kind != ui.PointerDeviceKind.stylus) return 0.0;
+    final magnitude = math.sin(event.tilt).abs().clamp(0.0, 1.0);
+    return magnitude * math.cos(event.orientation * 2);
+  }
+
+  double _tiltYOf(PointerEvent event) {
+    if (event.kind != ui.PointerDeviceKind.stylus) return 0.0;
+    final magnitude = math.sin(event.tilt).abs().clamp(0.0, 1.0);
+    return magnitude * math.sin(event.orientation * 2);
+  }
+
+  Rect? _draftRect() {
+    final start = _draftStart;
+    final current = _draftCurrent;
+    if (start == null || current == null) return null;
+    return Rect.fromPoints(start, current);
+  }
+
+  List<Offset>? _draftPolyline() {
+    if (_lassoDraft.isEmpty) return null;
+    return List<Offset>.of(_lassoDraft);
+  }
+
+  Offset _constrainToAspect(Offset start, Offset current, ImaginDocument doc) {
+    final session = widget.session;
+    final label = _optionChoice(session, 'ratio', 'Libre');
+    double? ratio;
+    if (label == 'Original') {
+      ratio = doc.width / math.max(1, doc.height);
+    } else if (label == '1:1') {
+      ratio = 1;
+    } else if (label == '4:3') {
+      ratio = 4 / 3;
+    } else if (label == '3:2') {
+      ratio = 3 / 2;
+    } else if (label == '16:9') {
+      ratio = 16 / 9;
+    } else if (label == '9:16') {
+      ratio = 9 / 16;
+    }
+    if (ratio == null) return _clampDoc(current, doc);
+    final dx = current.dx - start.dx;
+    final dy = current.dy - start.dy;
+    if (dx == 0 || dy == 0) return _clampDoc(current, doc);
+    var ax = dx.abs();
+    var ay = dy.abs();
+    if (ax / ay > ratio) {
+      ax = ay * ratio;
+    } else {
+      ay = ax / ratio;
+    }
+    return _clampDoc(
+      Offset(start.dx + dx.sign * ax, start.dy + dy.sign * ay),
+      doc,
+    );
+  }
+
+  Widget _buildGestureLayer({
+    required ImaginSession session,
+    required ImaginDocument doc,
+    required CanvasPreview preview,
+    required Rect frameRect,
+    required Offset origin,
+    required Size canvasSize,
+    required Size viewport,
+  }) {
+    final surface = ClipRect(
+      child: Stack(
+        children: [
+          const Positioned.fill(child: _CanvasBackdrop()),
+          Positioned(
+            left: origin.dx,
+            top: origin.dy,
+            width: canvasSize.width,
+            height: canvasSize.height,
+            child: _CanvasSurface(
+              doc: doc,
+              preview: preview,
+              image: _frameImage,
+              frameRect: frameRect,
+              showGrid: session.showGrid,
+              showGuides: session.showGuides,
+              legacySelection: !session.usesRustCore,
+              selection: session.selection,
+              draftRect: _draftRect(),
+              draftIsCrop: _draftIsCrop,
+              draftPolyline: _draftPolyline(),
+              polygonPoints: _polygonDraft,
+              brushCursor: session.usesRustCore && _isBrushTool(session) ? _hoverDoc : null,
+              brushRadiusDoc: _optionNumber(session, 'size', 40) / 2,
+              handles: session.activeToolId == 'arrange',
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (!session.usesRustCore) {
+      // Double local / tests : comportement M1 inchangé (pan/zoom au glissement).
+      return GestureDetector(
+        onScaleStart: (_) => _lastGestureScale = 1,
+        onScaleUpdate: (details) {
+          final before = widget.zoom.factor;
+          widget.zoom.zoomBy(details.scale / _lastGestureScale);
+          _lastGestureScale = details.scale;
+          final applied = before == 0 ? 1.0 : widget.zoom.factor / before;
+          final center = Offset(viewport.width / 2, viewport.height / 2);
+          setState(() {
+            _pan = panAfterZoom(
+              pan: _pan,
+              focal: details.localFocalPoint,
+              center: center,
+              ratio: applied,
+              delta: details.focalPointDelta,
+            );
+          });
+        },
+        onDoubleTap: () {
+          setState(() => _pan = Offset.zero);
+          widget.zoom.fitToScreen();
+        },
+        child: surface,
+      );
+    }
+
+    return GestureDetector(
+      onDoubleTap: _handleDoubleTap,
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: _onPointerDown,
+        onPointerMove: _onPointerMove,
+        onPointerUp: (event) => _onPointerUp(event, cancelled: false),
+        onPointerCancel: (event) => _onPointerUp(event, cancelled: true),
+        onPointerHover: (event) {
+          final active = widget.session;
+          if (!_isBrushTool(active)) return;
+          final doc = active.document;
+          if (doc == null) return;
+          final point = _toDoc(event.localPosition);
+          final hover = _insideDoc(point, doc) ? point : null;
+          if (hover != _hoverDoc) setState(() => _hoverDoc = hover);
+        },
+        child: surface,
+      ),
+    );
+  }
+
+  void _handleDoubleTap() {
+    final tool = widget.session.activeToolId;
+    if (_isBrushTool(widget.session)) return;
+    if (const {
+      'selectRect',
+      'selectEllipse',
+      'lasso',
+      'polygon',
+      'wand',
+      'colorSelect',
+      'crop',
+      'arrange',
+    }.contains(tool)) {
+      return;
+    }
+    setState(() => _pan = Offset.zero);
+    widget.zoom.fitToScreen();
+  }
+
+  void _clearToolDrafts() {
+    _draftStart = null;
+    _draftCurrent = null;
+    _draftIsCrop = false;
+    _lassoDraft = [];
+    _polygonDraft = [];
+    _lastPolygonTapMs = 0;
+    _lastPolygonTapPos = null;
+    _arrangeStart = null;
+    _arrangeDelta = Offset.zero;
+    _pointerTool = '';
+  }
+
+  void _cancelActiveTool() {
+    final session = widget.session;
+    if (_strokeActive) {
+      session.endStroke();
+      _strokeActive = false;
+    }
+    _clearToolDrafts();
+    if (mounted) setState(() {});
+  }
+
+  void _onPointerDown(PointerDownEvent event) {
+    final session = widget.session;
+    final doc = session.document;
+    if (doc == null) return;
+    _pointers[event.pointer] = event.localPosition;
+    if (_pointers.length == 1) {
+      _singlePointer = event.pointer;
+      _lastPointerPos = event.localPosition;
+      _pointerMoved = false;
+      final tool = session.activeToolId;
+      if (tool == 'hand' || tool == 'zoom') {
+        _panning = true;
+        _pointerTool = 'view';
+        return;
+      }
+      _panning = false;
+      _startToolPointer(event, doc);
+    } else if (_pointers.length == 2) {
+      if (_singlePointer != null) {
+        _cancelActiveTool();
+        _singlePointer = null;
+      }
+      _panning = false;
+      _pinching = true;
+      _startPinch();
+    }
+  }
+
+  void _startPinch() {
+    final points = _pointers.values.take(2).toList();
+    if (points.length < 2) return;
+    _pinchLastDistance = (points[0] - points[1]).distance;
+    _pinchLastFocal = (points[0] + points[1]) / 2;
+  }
+
+  void _startToolPointer(PointerDownEvent event, ImaginDocument doc) {
+    final session = widget.session;
+    final tool = session.activeToolId;
+    final point = _toDoc(event.localPosition);
+    if (_isBrushTool(session)) {
+      _pointerTool = 'stroke';
+      _strokeActive = true;
+      _hoverDoc = point;
+      session.beginStroke(
+        x: point.dx,
+        y: point.dy,
+        pressure: _pressureOf(event),
+        tiltX: _tiltXOf(event),
+        tiltY: _tiltYOf(event),
+      );
+      if (mounted) setState(() {});
+      return;
+    }
+    if (tool == 'selectRect' || tool == 'selectEllipse' || tool == 'crop') {
+      _pointerTool = tool;
+      _draftStart = _clampDoc(point, doc);
+      _draftCurrent = _draftStart;
+      _draftIsCrop = tool == 'crop';
+      if (mounted) setState(() {});
+      return;
+    }
+    if (tool == 'lasso') {
+      _pointerTool = 'lasso';
+      _lassoDraft = [_clampDoc(point, doc)];
+      if (mounted) setState(() {});
+      return;
+    }
+    if (tool == 'polygon') {
+      _pointerTool = 'polygon';
+      return;
+    }
+    if (tool == 'arrange') {
+      _pointerTool = 'arrange';
+      _arrangeStart = point;
+      _arrangeDelta = Offset.zero;
+      return;
+    }
+    if (tool == 'wand' || tool == 'colorSelect') {
+      _pointerTool = 'click';
+      return;
+    }
+    // Outils sans interaction M4 (texte, vecteur, retouche avancée…) : le
+    // glissement à un doigt reste un pan de la vue.
+    _panning = true;
+    _pointerTool = 'view';
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    if (!_pointers.containsKey(event.pointer)) return;
+    _pointers[event.pointer] = event.localPosition;
+    if (_pointers.length >= 2 && _pinching) {
+      final points = _pointers.values.take(2).toList();
+      final focal = (points[0] + points[1]) / 2;
+      final distance = (points[0] - points[1]).distance;
+      final ratio = _pinchLastDistance <= 0 ? 1.0 : distance / _pinchLastDistance;
+      final before = widget.zoom.factor;
+      widget.zoom.zoomBy(ratio);
+      final applied = before == 0 ? 1.0 : widget.zoom.factor / before;
+      final center = Offset(_viewportSize.width / 2, _viewportSize.height / 2);
+      setState(() {
+        _pan = panAfterZoom(
+          pan: _pan,
+          focal: focal,
+          center: center,
+          ratio: applied,
+          delta: focal - _pinchLastFocal,
+        );
+      });
+      _pinchLastDistance = distance;
+      _pinchLastFocal = focal;
+      return;
+    }
+    if (event.pointer != _singlePointer) return;
+    final previous = _lastPointerPos ?? event.localPosition;
+    final delta = event.localPosition - previous;
+    _lastPointerPos = event.localPosition;
+    if (delta.distanceSquared > 0) _pointerMoved = true;
+    final session = widget.session;
+    final doc = session.document;
+    if (doc == null) return;
+    if (_panning) {
+      setState(() => _pan += delta);
+      return;
+    }
+    final point = _toDoc(event.localPosition);
+    if (_pointerTool == 'stroke') {
+      if (_strokeActive) {
+        _hoverDoc = point;
+        session.updateStroke(
+          x: point.dx,
+          y: point.dy,
+          pressure: _pressureOf(event),
+          tiltX: _tiltXOf(event),
+          tiltY: _tiltYOf(event),
+        );
+      }
+      return;
+    }
+    if (_pointerTool == 'selectRect' ||
+        _pointerTool == 'selectEllipse' ||
+        _pointerTool == 'crop') {
+      final start = _draftStart ?? _clampDoc(point, doc);
+      final next = _pointerTool == 'crop'
+          ? _constrainToAspect(start, point, doc)
+          : _clampDoc(point, doc);
+      setState(() => _draftCurrent = next);
+      return;
+    }
+    if (_pointerTool == 'lasso') {
+      final clamped = _clampDoc(point, doc);
+      final step = 1.0 / math.max(_displayScale, 1e-6);
+      if (_lassoDraft.isEmpty || (_lassoDraft.last - clamped).distance >= step) {
+        setState(() => _lassoDraft.add(clamped));
+      }
+      return;
+    }
+    if (_pointerTool == 'arrange') {
+      final start = _arrangeStart ?? point;
+      setState(() => _arrangeDelta = point - start);
+    }
+  }
+
+  void _onPointerUp(PointerEvent event, {required bool cancelled}) {
+    if (!_pointers.containsKey(event.pointer)) return;
+    _pointers.remove(event.pointer);
+    final session = widget.session;
+    final doc = session.document;
+    if (_pinching) {
+      if (_pointers.length < 2) {
+        _pinching = false;
+        _singlePointer = null;
+        _lastPointerPos = null;
+        _panning = false;
+      }
+      return;
+    }
+    if (event.pointer != _singlePointer) return;
+    final tool = _pointerTool;
+    final moved = _pointerMoved;
+    _singlePointer = null;
+    _lastPointerPos = null;
+    _panning = false;
+    if (doc == null) {
+      _pointerTool = '';
+      return;
+    }
+    if (cancelled) {
+      _cancelActiveTool();
+      return;
+    }
+    final point = _toDoc(event.localPosition);
+    if (tool == 'stroke') {
+      if (_strokeActive) {
+        session.updateStroke(
+          x: point.dx,
+          y: point.dy,
+          pressure: _pressureOf(event),
+          tiltX: _tiltXOf(event),
+          tiltY: _tiltYOf(event),
+        );
+        session.endStroke();
+        _strokeActive = false;
+      }
+    } else if (tool == 'selectRect' ||
+        tool == 'selectEllipse' ||
+        tool == 'crop') {
+      final start = _draftStart;
+      final end = _draftCurrent ?? point;
+      if (start != null) {
+        final rect = Rect.fromPoints(start, end);
+        if (rect.width >= 1 && rect.height >= 1) {
+          if (tool == 'crop') {
+            session.applyCrop(
+              x: rect.left,
+              y: rect.top,
+              width: rect.width,
+              height: rect.height,
+              angleDegrees: _optionNumber(session, 'straighten', 0),
+            );
+          } else {
+            final mode = _optionChoice(session, 'mode', 'Nouveau');
+            final feather = _optionNumber(session, 'feather', 0);
+            if (tool == 'selectRect') {
+              session.selectRectangle(
+                x: rect.left,
+                y: rect.top,
+                width: rect.width,
+                height: rect.height,
+                feather: feather,
+                mode: mode,
+                antialias: _optionBool(session, 'antialias', true),
+              );
+            } else {
+              session.selectEllipse(
+                x: rect.left,
+                y: rect.top,
+                width: rect.width,
+                height: rect.height,
+                feather: feather,
+                mode: mode,
+              );
+            }
+          }
+        }
+      }
+      _draftStart = null;
+      _draftCurrent = null;
+      _draftIsCrop = false;
+    } else if (tool == 'lasso') {
+      if (_lassoDraft.length >= 3) {
+        session.selectLasso(
+          points: [
+            for (final p in _lassoDraft) CanvasPoint(p.dx, p.dy),
+          ],
+          smooth: _optionNumber(session, 'smooth', 0),
+          feather: _optionNumber(session, 'feather', 0),
+          mode: _optionChoice(session, 'mode', 'Nouveau'),
+          antialias: _optionBool(session, 'antialias', true),
+        );
+      }
+      _lassoDraft = [];
+    } else if (tool == 'polygon') {
+      _handlePolygonTap(point, doc, moved);
+    } else if (tool == 'arrange') {
+      final selected = session.selectedLayer;
+      if (selected != null && _arrangeDelta.distance > 0.01) {
+        session.translateLayer(selected.id, _arrangeDelta.dx, _arrangeDelta.dy);
+      }
+      _arrangeStart = null;
+      _arrangeDelta = Offset.zero;
+    } else if (tool == 'click') {
+      _handleCanvasClick(session, doc, point, moved);
+    }
+    _pointerTool = '';
+    if (mounted) setState(() {});
+  }
+
+  void _handlePolygonTap(Offset point, ImaginDocument doc, bool moved) {
+    if (moved || !_insideDoc(point, doc)) return;
+    final session = widget.session;
+    final clamped = _clampDoc(point, doc);
+    final threshold = 18 / math.max(_displayScale, 1e-6);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final nearFirst =
+        _polygonDraft.length >= 3 &&
+        (_polygonDraft.first - clamped).distance <= threshold;
+    final doubleTap =
+        _polygonDraft.length >= 3 &&
+        now - _lastPolygonTapMs < 320 &&
+        _lastPolygonTapPos != null &&
+        (_lastPolygonTapPos! - clamped).distance <= threshold;
+    if (nearFirst || doubleTap) {
+      session.selectPolygon(
+        points: [
+          for (final p in _polygonDraft) CanvasPoint(p.dx, p.dy),
+        ],
+        feather: _optionNumber(session, 'feather', 0),
+        mode: _optionChoice(session, 'mode', 'Nouveau'),
+        antialias: _optionBool(session, 'antialias', true),
+      );
+      _polygonDraft = [];
+      _lastPolygonTapMs = 0;
+      _lastPolygonTapPos = null;
+    } else {
+      _polygonDraft = [..._polygonDraft, clamped];
+      _lastPolygonTapMs = now;
+      _lastPolygonTapPos = clamped;
+    }
+  }
+
+  void _handleCanvasClick(
+    ImaginSession session,
+    ImaginDocument doc,
+    Offset point,
+    bool moved,
+  ) {
+    if (moved || !_insideDoc(point, doc)) return;
+    final tool = session.activeToolId;
+    if (tool == 'wand') {
+      session.magicWand(
+        x: point.dx,
+        y: point.dy,
+        tolerance: _optionNumber(session, 'tolerance', 15),
+        contiguous: _optionBool(session, 'contiguous', true),
+        sampleAll: _optionBool(session, 'sampleAll', false),
+        feather: _optionNumber(session, 'feather', 0),
+        mode: _optionChoice(session, 'mode', 'Nouveau'),
+      );
+    } else if (tool == 'colorSelect') {
+      session.colorRangeSelect(
+        x: point.dx,
+        y: point.dy,
+        range: _optionNumber(session, 'range', 30),
+        smoothness: _optionNumber(session, 'smoothness', 20),
+        sampleAll: _optionBool(session, 'sampleAll', false),
+        mode: _optionChoice(session, 'mode', 'Nouveau'),
+      );
+    }
   }
 }
 
@@ -552,8 +1163,15 @@ class _CanvasSurface extends StatelessWidget {
     required this.preview,
     required this.showGrid,
     required this.showGuides,
-    required this.selection,
+    required this.legacySelection,
     required this.handles,
+    this.selection,
+    this.draftRect,
+    this.draftIsCrop = false,
+    this.draftPolyline,
+    this.polygonPoints = const [],
+    this.brushCursor,
+    this.brushRadiusDoc = 20,
     this.image,
     this.frameRect,
   });
@@ -562,7 +1180,14 @@ class _CanvasSurface extends StatelessWidget {
   final CanvasPreview preview;
   final bool showGrid;
   final bool showGuides;
-  final bool selection;
+  final bool legacySelection;
+  final SelectionSummary? selection;
+  final Rect? draftRect;
+  final bool draftIsCrop;
+  final List<Offset>? draftPolyline;
+  final List<Offset> polygonPoints;
+  final Offset? brushCursor;
+  final double brushRadiusDoc;
   final bool handles;
 
   /// Frame composée par le cœur ; `null` → illustration procédurale.
@@ -602,7 +1227,16 @@ class _CanvasSurface extends StatelessWidget {
               painter: _OverlayPainter(
                 showGrid: showGrid,
                 showGuides: showGuides,
+                legacySelection: legacySelection,
                 selection: selection,
+                draftRect: draftRect,
+                draftIsCrop: draftIsCrop,
+                draftPolyline: draftPolyline,
+                polygonPoints: polygonPoints,
+                brushCursor: brushCursor,
+                brushRadiusDoc: brushRadiusDoc,
+                docWidth: doc.width.toDouble(),
+                docHeight: doc.height.toDouble(),
                 handles: handles,
                 accent: Pal.accent,
               ),
@@ -804,14 +1438,32 @@ class _OverlayPainter extends CustomPainter {
   _OverlayPainter({
     required this.showGrid,
     required this.showGuides,
+    required this.legacySelection,
     required this.selection,
+    required this.draftRect,
+    required this.draftIsCrop,
+    required this.draftPolyline,
+    required this.polygonPoints,
+    required this.brushCursor,
+    required this.brushRadiusDoc,
+    required this.docWidth,
+    required this.docHeight,
     required this.handles,
     required this.accent,
   });
 
   final bool showGrid;
   final bool showGuides;
-  final bool selection;
+  final bool legacySelection;
+  final SelectionSummary? selection;
+  final Rect? draftRect;
+  final bool draftIsCrop;
+  final List<Offset>? draftPolyline;
+  final List<Offset> polygonPoints;
+  final Offset? brushCursor;
+  final double brushRadiusDoc;
+  final double docWidth;
+  final double docHeight;
   final bool handles;
   final Color accent;
 
@@ -819,6 +1471,11 @@ class _OverlayPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
+    final sx = docWidth > 0 ? w / docWidth : 1.0;
+    final sy = docHeight > 0 ? h / docHeight : 1.0;
+    Rect mapRect(Rect rect) =>
+        Rect.fromLTWH(rect.left * sx, rect.top * sy, rect.width * sx, rect.height * sy);
+    Offset mapPoint(Offset point) => Offset(point.dx * sx, point.dy * sy);
 
     if (showGrid) {
       final grid = Paint()
@@ -840,12 +1497,122 @@ class _OverlayPainter extends CustomPainter {
       canvas.drawLine(Offset(0, h / 2), Offset(w, h / 2), guide);
     }
 
-    if (selection) {
+    if (legacySelection) {
       final rect = Rect.fromLTRB(w * 0.18, h * 0.16, w * 0.72, h * 0.87);
       _drawDashed(canvas, rect, Colors.white, 4);
       canvas.drawRect(
         rect.deflate(1),
         Paint()..color = Colors.black.withValues(alpha: 0.12),
+      );
+    }
+
+    final summary = selection;
+    if (summary != null) {
+      final rect = mapRect(Rect.fromLTWH(summary.x, summary.y, summary.width, summary.height));
+      _drawDashed(canvas, rect, Colors.black, 4, offset: 4);
+      _drawDashed(canvas, rect, Colors.white, 4);
+    }
+
+    final polygon = polygonPoints;
+    if (polygon.isNotEmpty) {
+      final path = Path()..moveTo(mapPoint(polygon.first).dx, mapPoint(polygon.first).dy);
+      for (final point in polygon.skip(1)) {
+        final mapped = mapPoint(point);
+        path.lineTo(mapped.dx, mapped.dy);
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4,
+      );
+      final dot = Paint()..color = Colors.white;
+      for (final point in polygon) {
+        final mapped = mapPoint(point);
+        canvas.drawCircle(mapped, 3.5, dot);
+        canvas.drawCircle(
+          mapped,
+          3.5,
+          Paint()
+            ..color = accent
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2,
+        );
+      }
+    }
+
+    final line = draftPolyline;
+    if (line != null && line.length >= 2) {
+      final path = Path()..moveTo(mapPoint(line.first).dx, mapPoint(line.first).dy);
+      for (final point in line.skip(1)) {
+        final mapped = mapPoint(point);
+        path.lineTo(mapped.dx, mapped.dy);
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4,
+      );
+    }
+
+    final draft = draftRect;
+    if (draft != null) {
+      final rect = mapRect(draft);
+      if (draftIsCrop) {
+        final outside = Path.combine(
+          PathOperation.difference,
+          Path()..addRect(Offset.zero & size),
+          Path()..addRect(rect),
+        );
+        canvas.drawPath(outside, Paint()..color = Colors.black.withValues(alpha: 0.45));
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..color = accent
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6,
+        );
+        final thirds = Paint()..color = Colors.white.withValues(alpha: 0.35);
+        for (var i = 1; i < 3; i++) {
+          canvas.drawLine(
+            Offset(rect.left + rect.width * i / 3, rect.top),
+            Offset(rect.left + rect.width * i / 3, rect.bottom),
+            thirds,
+          );
+          canvas.drawLine(
+            Offset(rect.left, rect.top + rect.height * i / 3),
+            Offset(rect.right, rect.top + rect.height * i / 3),
+            thirds,
+          );
+        }
+      } else {
+        _drawDashed(canvas, rect, Colors.black, 4, offset: 4);
+        _drawDashed(canvas, rect, Colors.white, 4);
+      }
+    }
+
+    final cursor = brushCursor;
+    if (cursor != null) {
+      final center = mapPoint(cursor);
+      final radius = math.max(1.0, brushRadiusDoc * sx);
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..color = Colors.black.withValues(alpha: 0.55)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4,
+      );
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.9)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
       );
     }
 
@@ -875,16 +1642,21 @@ class _OverlayPainter extends CustomPainter {
     }
   }
 
-  void _drawDashed(Canvas canvas, Rect rect, Color color, double dash) {
+  void _drawDashed(Canvas canvas, Rect rect, Color color, double dash, {double offset = 0}) {
     final paint = Paint()
       ..color = color.withValues(alpha: 0.9)
       ..strokeWidth = 1;
 
     void line(Offset a, Offset b) {
       final total = (b - a).distance;
+      if (total <= 0) return;
       final dir = (b - a) / total;
-      for (var d = 0.0; d < total; d += dash * 2) {
-        canvas.drawLine(a + dir * d, a + dir * math.min(d + dash, total), paint);
+      for (var d = offset; d < total; d += dash * 2) {
+        final start = d.clamp(0.0, total);
+        final end = math.min(d + dash, total);
+        if (end > start) {
+          canvas.drawLine(a + dir * start, a + dir * end, paint);
+        }
       }
     }
 
@@ -898,7 +1670,14 @@ class _OverlayPainter extends CustomPainter {
   bool shouldRepaint(_OverlayPainter old) =>
       old.showGrid != showGrid ||
       old.showGuides != showGuides ||
+      old.legacySelection != legacySelection ||
       old.selection != selection ||
+      old.draftRect != draftRect ||
+      old.draftIsCrop != draftIsCrop ||
+      old.draftPolyline != draftPolyline ||
+      old.polygonPoints.length != polygonPoints.length ||
+      old.brushCursor != brushCursor ||
+      old.brushRadiusDoc != brushRadiusDoc ||
       old.handles != handles;
 }
 

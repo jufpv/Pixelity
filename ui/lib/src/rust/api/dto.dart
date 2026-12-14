@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Métadonnées d'un réglage.
 class AdjustmentInfoDto {
@@ -111,6 +111,51 @@ class ControlEntryDto {
           choice == other.choice;
 }
 
+/// Recadrage non destructif actif.
+class CropInfoDto {
+  /// Coin haut-gauche de la fenêtre dans le document source.
+  final double x;
+
+  /// Ordonnée du coin haut-gauche.
+  final double y;
+
+  /// Largeur de sortie.
+  final int width;
+
+  /// Hauteur de sortie.
+  final int height;
+
+  /// Angle de redressement en degrés.
+  final double angleDegrees;
+
+  const CropInfoDto({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.angleDegrees,
+  });
+
+  @override
+  int get hashCode =>
+      x.hashCode ^
+      y.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      angleDegrees.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CropInfoDto &&
+          runtimeType == other.runtimeType &&
+          x == other.x &&
+          y == other.y &&
+          width == other.width &&
+          height == other.height &&
+          angleDegrees == other.angleDegrees;
+}
+
 /// Document ouvert dans la session.
 class DocumentDto {
   /// Nom affiché, sans extension.
@@ -202,6 +247,12 @@ enum EventKindDto {
 
   /// Export demandé.
   export_,
+
+  /// Pixels peints, recadrage ou transformation de calque modifiés.
+  content,
+
+  /// Sélection active modifiée.
+  selection,
 }
 
 /// Résultat d'export exposé à l'interface.
@@ -419,6 +470,9 @@ class LayerDto {
   /// État déplié d'un groupe.
   final bool expanded;
 
+  /// Transformation du calque.
+  final TransformDto transform;
+
   const LayerDto({
     required this.id,
     required this.name,
@@ -431,6 +485,7 @@ class LayerDto {
     required this.depth,
     this.subtitle,
     required this.expanded,
+    required this.transform,
   });
 
   @override
@@ -445,7 +500,8 @@ class LayerDto {
       hasMask.hashCode ^
       depth.hashCode ^
       subtitle.hashCode ^
-      expanded.hashCode;
+      expanded.hashCode ^
+      transform.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -462,7 +518,8 @@ class LayerDto {
           hasMask == other.hasMask &&
           depth == other.depth &&
           subtitle == other.subtitle &&
-          expanded == other.expanded;
+          expanded == other.expanded &&
+          transform == other.transform;
 }
 
 /// Nature d'un calque.
@@ -535,6 +592,28 @@ class NewDocumentSpecDto {
           colorSpace == other.colorSpace &&
           bitDepth == other.bitDepth &&
           background == other.background;
+}
+
+/// Point flottant en coordonnées document.
+class PointDto {
+  /// Abscisse.
+  final double x;
+
+  /// Ordonnée.
+  final double y;
+
+  const PointDto({required this.x, required this.y});
+
+  @override
+  int get hashCode => x.hashCode ^ y.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PointDto &&
+          runtimeType == other.runtimeType &&
+          x == other.x &&
+          y == other.y;
 }
 
 /// Préférences persistantes de l'application.
@@ -717,6 +796,28 @@ class RectDto {
           height == other.height;
 }
 
+/// Résumé de la sélection active.
+class SelectionInfoDto {
+  /// Boîte englobante de la sélection.
+  final RectDto bounds;
+
+  /// Couverture moyenne `[0, 1]`.
+  final double coverage;
+
+  const SelectionInfoDto({required this.bounds, required this.coverage});
+
+  @override
+  int get hashCode => bounds.hashCode ^ coverage.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SelectionInfoDto &&
+          runtimeType == other.runtimeType &&
+          bounds == other.bounds &&
+          coverage == other.coverage;
+}
+
 /// Événement diffusé après application d'un lot de commandes.
 class SessionEventDto {
   /// Génération de l'instantané.
@@ -809,6 +910,18 @@ class SessionSnapshotDto {
   /// Dérogations de contrôles.
   final List<ControlEntryDto> controls;
 
+  /// Révision de contenu (rendu) de la session.
+  final BigInt renderRevision;
+
+  /// Couleur d'avant-plan ARGB (0xAARRGGBB).
+  final int foregroundColor;
+
+  /// Sélection active, si elle n'est pas vide.
+  final SelectionInfoDto? selection;
+
+  /// Recadrage non destructif actif.
+  final CropInfoDto? crop;
+
   const SessionSnapshotDto({
     required this.generation,
     this.document,
@@ -830,6 +943,10 @@ class SessionSnapshotDto {
     required this.preferences,
     required this.undoDepth,
     required this.controls,
+    required this.renderRevision,
+    required this.foregroundColor,
+    this.selection,
+    this.crop,
   });
 
   @override
@@ -853,7 +970,11 @@ class SessionSnapshotDto {
       preview.hashCode ^
       preferences.hashCode ^
       undoDepth.hashCode ^
-      controls.hashCode;
+      controls.hashCode ^
+      renderRevision.hashCode ^
+      foregroundColor.hashCode ^
+      selection.hashCode ^
+      crop.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -879,7 +1000,62 @@ class SessionSnapshotDto {
           preview == other.preview &&
           preferences == other.preferences &&
           undoDepth == other.undoDepth &&
-          controls == other.controls;
+          controls == other.controls &&
+          renderRevision == other.renderRevision &&
+          foregroundColor == other.foregroundColor &&
+          selection == other.selection &&
+          crop == other.crop;
+}
+
+/// Transformation affine d'un calque.
+class TransformDto {
+  /// Coefficient `x·x`.
+  final double a;
+
+  /// Coefficient `x·y`.
+  final double b;
+
+  /// Coefficient `y·x`.
+  final double c;
+
+  /// Coefficient `y·y`.
+  final double d;
+
+  /// Translation horizontale.
+  final double e;
+
+  /// Translation verticale.
+  final double f;
+
+  const TransformDto({
+    required this.a,
+    required this.b,
+    required this.c,
+    required this.d,
+    required this.e,
+    required this.f,
+  });
+
+  @override
+  int get hashCode =>
+      a.hashCode ^
+      b.hashCode ^
+      c.hashCode ^
+      d.hashCode ^
+      e.hashCode ^
+      f.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TransformDto &&
+          runtimeType == other.runtimeType &&
+          a == other.a &&
+          b == other.b &&
+          c == other.c &&
+          d == other.d &&
+          e == other.e &&
+          f == other.f;
 }
 
 /// Fenêtre du document demandée au moteur de rendu.

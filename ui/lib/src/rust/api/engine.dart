@@ -33,8 +33,42 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Applique un réglage.
   Future<void> applyAdjustment({required AdjustmentInfoDto info});
 
+  /// Applique un recadrage non destructif avec redressement.
+  Future<void> applyCrop({
+    required double x,
+    required double y,
+    required int width,
+    required int height,
+    required double angleDegrees,
+  });
+
+  /// Démarre un trait avec l'outil actif.
+  Future<void> beginStroke({
+    required double x,
+    required double y,
+    required double pressure,
+    required double tiltX,
+    required double tiltY,
+  });
+
+  /// Rétablit le canevas source entier.
+  Future<void> clearCrop();
+
+  /// Efface la sélection active.
+  Future<void> clearSelection();
+
   /// Ferme le document courant.
   Future<void> closeDocument();
+
+  /// Sélection par plage de couleurs.
+  Future<void> colorRangeSelect({
+    required int x,
+    required int y,
+    required double range,
+    required double smoothness,
+    required bool sampleAll,
+    required String mode,
+  });
 
   /// Crée un document et réinitialise la session.
   Future<void> createDocument({required NewDocumentSpecDto spec});
@@ -45,8 +79,23 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Duplique un calque.
   Future<void> duplicateLayer({required String id});
 
+  /// Termine le trait en cours.
+  Future<void> endStroke();
+
   /// Demande un export (simulé en M2).
   Future<ExportResultDto> export_({required ExportSettingsDto settings});
+
+  /// Adoucit le contour de la sélection active.
+  Future<void> featherSelection({required double radius});
+
+  /// Retourne un calque horizontalement ou verticalement.
+  Future<void> flipLayer({required String id, required bool horizontal});
+
+  /// Dilate la sélection active.
+  Future<void> growSelection({required int radius});
+
+  /// Inverse la sélection active.
+  Future<void> invertSelection();
 
   /// Saute à un état d'historique.
   Future<void> jumpHistory({required PlatformInt64 index});
@@ -58,6 +107,20 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// que le puits est enregistré avant le retour de `listen()` : aucune
   /// commande émise ensuite ne peut perdre son événement.
   Stream<SessionEventDto> listen();
+
+  /// Baguette magique.
+  Future<void> magicWand({
+    required int x,
+    required int y,
+    required double tolerance,
+    required bool contiguous,
+    required bool sampleAll,
+    required double feather,
+    required String mode,
+  });
+
+  /// Convertit la sélection active en masque du calque.
+  Future<void> maskFromSelection({required String layerId});
 
   /// Déplace un calque dans la pile.
   Future<void> moveLayer({required String id, required int delta});
@@ -84,11 +147,56 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// session est lue après le rendu et reportée dans la frame.
   Future<FrameDto> requestViewport({required ViewportRequestDto request});
 
+  /// Remet la transformation d'un calque à l'identité.
+  Future<void> resetLayerTransform({required String id});
+
   /// Réinitialise les contrôles d'un propriétaire.
   Future<void> resetOwner({required String ownerId});
 
+  /// Tourne un calque autour de son centre.
+  Future<void> rotateLayer({required String id, required double degrees});
+
+  /// Sélectionne une ellipse inscrite dans un rectangle.
+  Future<void> selectEllipse({
+    required int x,
+    required int y,
+    required int width,
+    required int height,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  });
+
+  /// Sélection au lasso libre.
+  Future<void> selectLasso({
+    required List<PointDto> points,
+    required double smooth,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  });
+
   /// Sélectionne un calque.
   Future<void> selectLayer({required String id});
+
+  /// Sélection polygonale.
+  Future<void> selectPolygon({
+    required List<PointDto> points,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  });
+
+  /// Sélectionne un rectangle (coordonnées du document affiché).
+  Future<void> selectRectangle({
+    required int x,
+    required int y,
+    required int width,
+    required int height,
+    required double feather,
+    required String mode,
+    required bool antialias,
+  });
 
   /// Sélectionne un outil.
   Future<void> selectTool({required String id});
@@ -112,6 +220,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Active ou désactive les panneaux compacts.
   Future<void> setCompactPanels({required bool value});
 
+  /// Change la couleur d'avant-plan (ARGB 0xAARRGGBB).
+  Future<void> setForegroundColor({required int color});
+
   /// Change l'interpolation d'affichage.
   Future<void> setInterpolation({required String value});
 
@@ -123,6 +234,12 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Change l'opacité d'un calque.
   Future<void> setLayerOpacity({required String id, required double value});
+
+  /// Définit la transformation affine d'un calque.
+  Future<void> setLayerTransform({
+    required String id,
+    required TransformDto transform,
+  });
 
   /// Enregistre une valeur numérique de contrôle.
   Future<void> setNumber({
@@ -142,6 +259,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Change d'espace de travail.
   Future<void> setWorkspace({required String name});
+
+  /// Contracte la sélection active.
+  Future<void> shrinkSelection({required int radius});
 
   /// Arrête le thread de session.
   void shutdown();
@@ -173,6 +293,22 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Active ou désactive le magnétisme.
   Future<void> toggleSnap();
 
+  /// Translate un calque.
+  Future<void> translateLayer({
+    required String id,
+    required double dx,
+    required double dy,
+  });
+
   /// Annule la dernière commande.
   Future<void> undo();
+
+  /// Poursuit le trait en cours.
+  Future<void> updateStroke({
+    required double x,
+    required double y,
+    required double pressure,
+    required double tiltX,
+    required double tiltY,
+  });
 }

@@ -227,6 +227,16 @@ impl ContentMap {
         self.masks.remove(id).is_some()
     }
 
+    /// Retire le contenu raster et le masque d'un calque supprimé.
+    ///
+    /// Les tuiles partagées restent retenues par les instantanés d'historique
+    /// qui les référencent (COW) ; l'état courant, lui, ne les référence plus.
+    pub fn clear_layer(&mut self, id: &str) -> bool {
+        let raster = self.layers.remove(id).is_some();
+        let mask = self.masks.remove(id).is_some();
+        raster || mask
+    }
+
     /// Contenu d'un calque.
     pub fn content(&self, id: &str) -> Option<&LayerContent> {
         self.layers.get(id)
@@ -294,15 +304,27 @@ impl ContentMap {
 
 /// Document prêt pour la composition.
 ///
+/// `width`/`height` sont les dimensions de **sortie** (le canevas effectif
+/// après recadrage), tandis que `source_width`/`source_height` décrivent
+/// l'espace des tuiles et des contenus. [`DocModel::view`] mappe un point de
+/// sortie vers la source : l'identité pour un document non recadré, une
+/// translation/rotation pour un recadrage redressé.
+///
 /// `revision` identifie l'état du contenu et des propriétés : le cache de
 /// rendu ne réutilise une frame que si la révision correspond (les changements
 /// d'interface purs — outil actif, règles — n'incrémentent pas la révision).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DocModel {
-    /// Largeur du canevas en pixels.
+    /// Largeur du canevas de sortie en pixels.
     pub width: u32,
-    /// Hauteur du canevas en pixels.
+    /// Hauteur du canevas de sortie en pixels.
     pub height: u32,
+    /// Largeur de l'espace des tuiles/contenus (document source).
+    pub source_width: u32,
+    /// Hauteur de l'espace des tuiles/contenus (document source).
+    pub source_height: u32,
+    /// Transformation sortie → source (identité par défaut).
+    pub view: Affine,
     /// Racine (groupe implicite, toujours visible et opaque).
     pub root: LayerNode,
     /// Révision de rendu.
@@ -317,6 +339,9 @@ impl DocModel {
         Self {
             width,
             height,
+            source_width: width,
+            source_height: height,
+            view: Affine::IDENTITY,
             root,
             revision,
         }
@@ -327,9 +352,38 @@ impl DocModel {
     /// Les `depth` de la vue décrivent l'imbrication : un calque de profondeur
     /// `d > 0` qui suit un groupe de profondeur `d - 1` devient son enfant. Un
     /// groupe sans enfant reste un groupe vide (comme dans l'interface M1).
+    /// La source a les mêmes dimensions que la sortie et la vue est l'identité.
     pub fn from_layers(
         width: u32,
         height: u32,
+        layers: &[Layer],
+        content: &ContentMap,
+        revision: u64,
+    ) -> Self {
+        Self::from_layers_with_view(
+            width,
+            height,
+            width,
+            height,
+            Affine::IDENTITY,
+            layers,
+            content,
+            revision,
+        )
+    }
+
+    /// Construit l'arbre de rendu d'un document recadré/redressé.
+    ///
+    /// `width`/`height` sont les dimensions de sortie, `source_width` et
+    /// `source_height` celles de l'espace des tuiles, et `view` la
+    /// transformation sortie → source (voir [`DocModel::view`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_layers_with_view(
+        width: u32,
+        height: u32,
+        source_width: u32,
+        source_height: u32,
+        view: Affine,
         layers: &[Layer],
         content: &ContentMap,
         revision: u64,
@@ -342,6 +396,9 @@ impl DocModel {
         Self {
             width,
             height,
+            source_width,
+            source_height,
+            view,
             root,
             revision,
         }
@@ -381,6 +438,7 @@ impl DocModel {
         node.opacity = layer.opacity.clamp(0.0, 1.0);
         node.blend = BlendMode::from_label_or_normal(&layer.blend);
         node.expanded = layer.expanded;
+        node.transform = layer.transform;
         if let Some(LayerContent::Raster(tiles)) = content.content(&layer.id) {
             node.content = LayerContent::Raster(Arc::clone(tiles));
         }
@@ -388,9 +446,14 @@ impl DocModel {
         node
     }
 
-    /// Rectangle du canevas.
+    /// Rectangle du canevas de sortie.
     pub fn canvas_rect(&self) -> Rect {
         Rect::from_size(self.width, self.height)
+    }
+
+    /// Rectangle de l'espace source (tuiles et contenus).
+    pub fn source_rect(&self) -> Rect {
+        Rect::from_size(self.source_width, self.source_height)
     }
 
     /// Recherche un nœud par identifiant.
@@ -414,9 +477,18 @@ impl DocModel {
         self.root.source_bytes()
     }
 
-    /// Boîte englobante du contenu visible.
+    /// Boîte englobante du contenu visible, en coordonnées de sortie.
+    ///
+    /// Les bornes des nœuds sont d'abord calculées dans l'espace source puis
+    /// ramenées en sortie par l'inverse de la vue (l'identité si elle n'est
+    /// pas inversible), et enfin bornées au canevas de sortie.
     pub fn content_bounds(&self) -> Rect {
-        self.root.content_bounds().clip(self.width, self.height)
+        let source = self.root.content_bounds();
+        let output = match self.view.inverse() {
+            Some(inverse) => inverse.transform_rect(source),
+            None => source,
+        };
+        output.clip(self.width, self.height)
     }
 }
 
@@ -520,5 +592,62 @@ mod tests {
         layer.blend = "Inconnu".to_string();
         let model = DocModel::from_layers(10, 10, &[layer], &ContentMap::new(), 0);
         assert_eq!(model.root.children[0].blend, BlendMode::Normal);
+    }
+
+    #[test]
+    fn transformation_recopiee_dans_le_noeud() {
+        let transform = Affine::around(32.0, 32.0, Affine::rotation(0.5));
+        let layer = raster_layer("l", 0).with_transform(transform);
+        let model = DocModel::from_layers(64, 64, &[layer], &ContentMap::new(), 0);
+        assert_eq!(model.root.children[0].transform, transform);
+        assert_eq!(model.source_rect(), Rect::from_size(64, 64));
+        assert_eq!(model.canvas_rect(), Rect::from_size(64, 64));
+        assert!(model.view.is_identity());
+    }
+
+    #[test]
+    fn source_et_vue_personnalisees() {
+        let view = Affine::translation(32.0, 16.0);
+        let model = DocModel::from_layers_with_view(
+            64,
+            64,
+            128,
+            96,
+            view,
+            &[raster_layer("l", 0)],
+            &ContentMap::new(),
+            3,
+        );
+        assert_eq!((model.width, model.height), (64, 64));
+        assert_eq!((model.source_width, model.source_height), (128, 96));
+        assert_eq!(model.view, view);
+        assert_eq!(model.source_rect(), Rect::from_size(128, 96));
+        assert_eq!(model.canvas_rect(), Rect::from_size(64, 64));
+        assert_eq!(model.revision, 3);
+    }
+
+    #[test]
+    fn bornes_de_contenu_ramenees_en_sortie() {
+        let tiles = Arc::new(TileGrid::from_fn(128, 128, |_, _| Rgba8::WHITE));
+        let mut content = ContentMap::new();
+        content.set_raster("l", tiles);
+        let layers = vec![raster_layer("l", 0)];
+        let model = DocModel::from_layers(128, 128, &layers, &content, 0);
+        assert_eq!(model.content_bounds(), Rect::new(0, 0, 128, 128));
+
+        let shifted = DocModel::from_layers_with_view(
+            64,
+            64,
+            128,
+            128,
+            Affine::translation(32.0, 16.0),
+            &layers,
+            &content,
+            0,
+        );
+        // La source est vue par la fenêtre (32, 16) → (96, 80).
+        let bounds = shifted.content_bounds();
+        assert!(bounds.x <= 0 && bounds.y <= 0);
+        assert!(bounds.right() >= 64 && bounds.bottom() >= 64);
     }
 }

@@ -120,7 +120,99 @@ abstract class ImaginSession extends ChangeNotifier {
   /// Sans effet pour le double local (`MockSession`), qui continue d'afficher
   /// l'illustration procédurale.
   Future<void> requestViewport(CanvasViewportRequest request) async {}
+
+  // --- outils M4 (sélection, peinture, recadrage, transformation) ---------
+  /// Révision de contenu du cœur (change à chaque rendu invalidé, y compris
+  /// pendant un geste sans nouvelle entrée d'historique).
+  int get contentRevision => 0;
+
+  /// Couleur d'avant-plan ARGB utilisée par le pinceau.
+  int get foregroundColor => 0xFFF2E6D8;
+
+  /// Change la couleur d'avant-plan.
+  void setForegroundColor(int color) {}
+
+  /// Sélection active (bornes et couverture), nulle s'il n'y en a pas.
+  SelectionSummary? get selection => null;
+
+  /// Vrai si une sélection active existe.
+  bool get hasSelection => selection != null;
+
+  /// Recadrage non destructif actif, s'il y en a un.
+  CropState? get crop => null;
+
+  void selectRectangle({required double x, required double y, required double width, required double height, double feather = 0, String mode = 'Nouveau', bool antialias = true}) {}
+  void selectEllipse({required double x, required double y, required double width, required double height, double feather = 0, String mode = 'Nouveau', bool antialias = true}) {}
+  void selectLasso({required List<CanvasPoint> points, double smooth = 0, double feather = 0, String mode = 'Nouveau', bool antialias = true}) {}
+  void selectPolygon({required List<CanvasPoint> points, double feather = 0, String mode = 'Nouveau', bool antialias = true}) {}
+  void magicWand({required double x, required double y, double tolerance = 15, bool contiguous = true, bool sampleAll = false, double feather = 0, String mode = 'Nouveau'}) {}
+  void colorRangeSelect({required double x, required double y, double range = 30, double smoothness = 20, bool sampleAll = false, String mode = 'Nouveau'}) {}
+  void invertSelection() {}
+  void featherSelection(double radius) {}
+  void growSelection(int radius) {}
+  void shrinkSelection(int radius) {}
+  void clearSelection() {}
+  void maskFromSelection(String layerId) {}
+
+  void beginStroke({required double x, required double y, double pressure = 1, double tiltX = 0, double tiltY = 0}) {}
+  void updateStroke({required double x, required double y, double pressure = 1, double tiltX = 0, double tiltY = 0}) {}
+  void endStroke() {}
+
+  void applyCrop({required double x, required double y, required double width, required double height, double angleDegrees = 0}) {}
+  void clearCrop() {}
+
+  void setLayerTransform(String id, LayerTransform transform) {}
+  void translateLayer(String id, double dx, double dy) {}
+  void flipLayer(String id, {required bool horizontal}) {}
+  void rotateLayer(String id, double degrees) {}
+  void resetLayerTransform(String id) {}
+
+  /// Exécute une action déclarée par un descripteur d'outil (inverser la
+  /// sélection, miroir, réinitialiser le canevas…).
+  void runToolAction(String ownerId, String controlId) {}
 }
+
+/// Point flottant en coordonnées document.
+class CanvasPoint {
+  const CanvasPoint(this.x, this.y);
+  final double x;
+  final double y;
+}
+
+/// Résumé de la sélection active exposé par le cœur.
+class SelectionSummary {
+  const SelectionSummary({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.coverage,
+  });
+
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+  final double coverage;
+}
+
+/// Recadrage non destructif actif (coordonnées source).
+class CropState {
+  const CropState({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.angleDegrees,
+  });
+
+  final double x;
+  final double y;
+  final int width;
+  final int height;
+  final double angleDegrees;
+}
+
 
 /// Frame RGBA8 sRGB non prémultiplié fournie par le cœur.
 class CanvasFrame {

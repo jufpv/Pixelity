@@ -142,6 +142,14 @@ class FfiSession extends ImaginSession {
     depth: layer.depth,
     subtitle: layer.subtitle,
     expanded: layer.expanded,
+    transform: LayerTransform(
+      a: layer.transform.a,
+      b: layer.transform.b,
+      c: layer.transform.c,
+      d: layer.transform.d,
+      e: layer.transform.e,
+      f: layer.transform.f,
+    ),
   );
 
   static LayerKind _toLayerKind(ffi.LayerKindDto kind) => switch (kind) {
@@ -586,6 +594,334 @@ class FfiSession extends ImaginSession {
       if (a[i] != b[i]) return false;
     }
     return true;
+  }
+
+  // --- outils M4 ----------------------------------------------------------
+
+  @override
+  int get contentRevision => _snapshot.renderRevision.toInt();
+
+  @override
+  int get foregroundColor => _snapshot.foregroundColor;
+
+  @override
+  void setForegroundColor(int color) =>
+      unawaited(_enqueue(() => _handle.setForegroundColor(color: color)));
+
+  @override
+  SelectionSummary? get selection {
+    final selection = _snapshot.selection;
+    if (selection == null) return null;
+    final bounds = selection.bounds;
+    return SelectionSummary(
+      x: bounds.x.toDouble(),
+      y: bounds.y.toDouble(),
+      width: bounds.width.toDouble(),
+      height: bounds.height.toDouble(),
+      coverage: selection.coverage,
+    );
+  }
+
+  @override
+  CropState? get crop {
+    final crop = _snapshot.crop;
+    if (crop == null) return null;
+    return CropState(
+      x: crop.x,
+      y: crop.y,
+      width: crop.width,
+      height: crop.height,
+      angleDegrees: crop.angleDegrees,
+    );
+  }
+
+  static List<ffi.PointDto> _points(List<CanvasPoint> points) => [
+    for (final point in points) ffi.PointDto(x: point.x, y: point.y),
+  ];
+
+  @override
+  void selectRectangle({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    double feather = 0,
+    String mode = 'Nouveau',
+    bool antialias = true,
+  }) => unawaited(
+    _enqueue(
+      () => _handle.selectRectangle(
+        x: x.round(),
+        y: y.round(),
+        width: width.round(),
+        height: height.round(),
+        feather: feather,
+        mode: mode,
+        antialias: antialias,
+      ),
+    ),
+  );
+
+  @override
+  void selectEllipse({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    double feather = 0,
+    String mode = 'Nouveau',
+    bool antialias = true,
+  }) => unawaited(
+    _enqueue(
+      () => _handle.selectEllipse(
+        x: x.round(),
+        y: y.round(),
+        width: width.round(),
+        height: height.round(),
+        feather: feather,
+        mode: mode,
+        antialias: antialias,
+      ),
+    ),
+  );
+
+  @override
+  void selectLasso({
+    required List<CanvasPoint> points,
+    double smooth = 0,
+    double feather = 0,
+    String mode = 'Nouveau',
+    bool antialias = true,
+  }) => unawaited(
+    _enqueue(
+      () => _handle.selectLasso(
+        points: _points(points),
+        smooth: smooth,
+        feather: feather,
+        mode: mode,
+        antialias: antialias,
+      ),
+    ),
+  );
+
+  @override
+  void selectPolygon({
+    required List<CanvasPoint> points,
+    double feather = 0,
+    String mode = 'Nouveau',
+    bool antialias = true,
+  }) => unawaited(
+    _enqueue(
+      () => _handle.selectPolygon(
+        points: _points(points),
+        feather: feather,
+        mode: mode,
+        antialias: antialias,
+      ),
+    ),
+  );
+
+  @override
+  void magicWand({
+    required double x,
+    required double y,
+    double tolerance = 15,
+    bool contiguous = true,
+    bool sampleAll = false,
+    double feather = 0,
+    String mode = 'Nouveau',
+  }) => unawaited(
+    _enqueue(
+      () => _handle.magicWand(
+        x: x.round(),
+        y: y.round(),
+        tolerance: tolerance,
+        contiguous: contiguous,
+        sampleAll: sampleAll,
+        feather: feather,
+        mode: mode,
+      ),
+    ),
+  );
+
+  @override
+  void colorRangeSelect({
+    required double x,
+    required double y,
+    double range = 30,
+    double smoothness = 20,
+    bool sampleAll = false,
+    String mode = 'Nouveau',
+  }) => unawaited(
+    _enqueue(
+      () => _handle.colorRangeSelect(
+        x: x.round(),
+        y: y.round(),
+        range: range,
+        smoothness: smoothness,
+        sampleAll: sampleAll,
+        mode: mode,
+      ),
+    ),
+  );
+
+  @override
+  void invertSelection() => unawaited(_enqueue(_handle.invertSelection));
+
+  @override
+  void featherSelection(double radius) =>
+      unawaited(_enqueue(() => _handle.featherSelection(radius: radius)));
+
+  @override
+  void growSelection(int radius) =>
+      unawaited(_enqueue(() => _handle.growSelection(radius: radius)));
+
+  @override
+  void shrinkSelection(int radius) =>
+      unawaited(_enqueue(() => _handle.shrinkSelection(radius: radius)));
+
+  @override
+  void clearSelection() => unawaited(_enqueue(_handle.clearSelection));
+
+  @override
+  void maskFromSelection(String layerId) =>
+      unawaited(_enqueue(() => _handle.maskFromSelection(layerId: layerId)));
+
+  @override
+  void beginStroke({
+    required double x,
+    required double y,
+    double pressure = 1,
+    double tiltX = 0,
+    double tiltY = 0,
+  }) => unawaited(
+    _enqueue(
+      () => _handle.beginStroke(
+        x: x,
+        y: y,
+        pressure: pressure,
+        tiltX: tiltX,
+        tiltY: tiltY,
+      ),
+    ),
+  );
+
+  @override
+  void updateStroke({
+    required double x,
+    required double y,
+    double pressure = 1,
+    double tiltX = 0,
+    double tiltY = 0,
+  }) => unawaited(
+    _enqueue(
+      () => _handle.updateStroke(
+        x: x,
+        y: y,
+        pressure: pressure,
+        tiltX: tiltX,
+        tiltY: tiltY,
+      ),
+    ),
+  );
+
+  @override
+  void endStroke() => unawaited(_enqueue(_handle.endStroke));
+
+  @override
+  void applyCrop({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    double angleDegrees = 0,
+  }) => unawaited(
+    _enqueue(
+      () => _handle.applyCrop(
+        x: x,
+        y: y,
+        width: width.round().clamp(1, 1 << 31),
+        height: height.round().clamp(1, 1 << 31),
+        angleDegrees: angleDegrees,
+      ),
+    ),
+  );
+
+  @override
+  void clearCrop() => unawaited(_enqueue(_handle.clearCrop));
+
+  @override
+  void setLayerTransform(String id, LayerTransform transform) => unawaited(
+    _enqueue(
+      () => _handle.setLayerTransform(
+        id: id,
+        transform: ffi.TransformDto(
+          a: transform.a,
+          b: transform.b,
+          c: transform.c,
+          d: transform.d,
+          e: transform.e,
+          f: transform.f,
+        ),
+      ),
+    ),
+  );
+
+  @override
+  void translateLayer(String id, double dx, double dy) => unawaited(
+    _enqueue(() => _handle.translateLayer(id: id, dx: dx, dy: dy)),
+  );
+
+  @override
+  void flipLayer(String id, {required bool horizontal}) => unawaited(
+    _enqueue(() => _handle.flipLayer(id: id, horizontal: horizontal)),
+  );
+
+  @override
+  void rotateLayer(String id, double degrees) => unawaited(
+    _enqueue(() => _handle.rotateLayer(id: id, degrees: degrees)),
+  );
+
+  @override
+  void resetLayerTransform(String id) =>
+      unawaited(_enqueue(() => _handle.resetLayerTransform(id: id)));
+
+  double _controlNumber(String ownerId, String controlId, double fallback) {
+    for (final entry in _snapshot.controls) {
+      if (entry.ownerId == ownerId &&
+          entry.controlId == controlId &&
+          entry.number != null) {
+        return entry.number!;
+      }
+    }
+    return fallback;
+  }
+
+  @override
+  void runToolAction(String ownerId, String controlId) {
+    final selected = selectedLayer?.id;
+    switch (controlId) {
+      case 'invert':
+        invertSelection();
+      case 'grow':
+        growSelection(_controlNumber(ownerId, 'growRadius', 10).round().clamp(1, 200));
+      case 'shrink':
+        shrinkSelection(_controlNumber(ownerId, 'growRadius', 10).round().clamp(1, 200));
+      case 'clearSelection':
+        clearSelection();
+      case 'mask':
+        if (selected != null) maskFromSelection(selected);
+      case 'flipH':
+        if (selected != null) flipLayer(selected, horizontal: true);
+      case 'flipV':
+        if (selected != null) flipLayer(selected, horizontal: false);
+      case 'rotate90':
+        if (selected != null) rotateLayer(selected, 90);
+      case 'resetTransform':
+        if (selected != null) resetLayerTransform(selected);
+      case 'resetCrop':
+        clearCrop();
+    }
   }
 
   // --- aperçu -------------------------------------------------------------

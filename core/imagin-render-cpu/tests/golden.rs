@@ -2,7 +2,7 @@
 //!
 //! ## Corpus
 //!
-//! Douze scénarios synthétiques, générés par le code (aucun asset externe),
+//! Seize scénarios synthétiques, générés par le code (aucun asset externe),
 //! dans `tests/golden/*.png` :
 //!
 //! | Golden | Taille | Ce qui est éprouvé |
@@ -19,6 +19,10 @@
 //! | `checker_fine` | 512² | damier 2 px + lignes de 1 px sur x/y = 256 |
 //! | `translate_integer` | 320 × 256 | translation entière de calque (77, 41) |
 //! | `empty_document` | 128² | document vide (frame entièrement transparente) |
+//! | `m4_selection_mask` | 192 × 128 | masque issu d'une sélection composée (ellipse + rectangle, contraction) |
+//! | `m4_brush_stroke` | 256² | trait de pinceau avec pression, flux, opacité et clipping de sélection |
+//! | `m4_crop_translate` | 160 × 144 | vue recadrée non destructive (`CropSpec`) |
+//! | `m4_transform_bilinear` | 256² | rotation + échelle bilinéaire d'un calque |
 //!
 //! La planche `blend_board` se lit ligne par ligne, de gauche à droite, dans
 //! l'ordre de `BlendMode::ALL` (Normal … Traversant). Chaque case comporte un
@@ -45,7 +49,13 @@
 
 mod support;
 
-use imagin_core::{compose_document, BlendMode, ContentMap, DocModel, Rect, Rgba8};
+use std::sync::Arc;
+
+use imagin_core::crop::CropSpec;
+use imagin_core::paint::{BrushSettings, PaintStroke, PointerSample};
+use imagin_core::{
+    compose_document, selection, Affine, BlendMode, ContentMap, DocModel, Rect, Rgba8, TileGrid,
+};
 use support::{grid, paint, solid, GoldenImage, Tolerance};
 
 /// Compose puis compare (ou met à jour) le golden `name`.
@@ -536,4 +546,160 @@ fn empty_document() {
     let frame = compose_document(&doc);
     let image = GoldenImage::from_frame(&frame);
     assert!(image.pixels.iter().all(|value| *value == 0));
+}
+
+// --- outils M4 : sélection, pinceau, recadrage, transformation ------------
+
+#[test]
+fn m4_selection_mask() {
+    let (width, height) = (192, 128);
+    let mut content = ContentMap::new();
+    content.set_raster("fond", solid(width, height, Rgba8::rgb(20, 24, 32)));
+    content.set_raster(
+        "contenu",
+        grid(width, height, |x, y| {
+            Rgba8::lerp(
+                Rgba8::rgb(240, 96, 64),
+                Rgba8::rgb(64, 140, 236),
+                x as f32 / (width - 1) as f32,
+            )
+            .lerp(
+                Rgba8::rgb(250, 220, 90),
+                y as f32 / (height - 1) as f32 * 0.35,
+            )
+        }),
+    );
+    // Union d'une ellipse adoucie et d'un rectangle, puis contraction : le
+    // masque produit par le module de sélection est utilisé tel quel.
+    let ellipse = selection::from_ellipse(width, height, Rect::new(16, 12, 112, 104), true);
+    let rect = selection::from_rect(width, height, Rect::new(112, 40, 64, 48), false);
+    let union = selection::combine(Some(&ellipse), &rect, selection::SelectionMode::Add);
+    let mask = selection::shrink(&union, 2);
+    content.set_mask("contenu", Arc::new(mask));
+    let layers = [support::raster("contenu"), support::raster("fond")];
+    let doc = support::document(width, height, &layers, &content, 20);
+    check("m4_selection_mask", &doc, Tolerance::EXACT);
+}
+
+#[test]
+fn m4_brush_stroke() {
+    let (width, height) = (256, 256);
+    let base = TileGrid::new(width, height);
+    let mut target = base.clone();
+    let settings = BrushSettings {
+        size: 26.0,
+        hardness: 0.55,
+        opacity: 0.85,
+        flow: 0.65,
+        spacing: 0.08,
+        pressure_sensitivity: 0.6,
+        smoothing: 0.15,
+        tilt_sensitivity: 0.4,
+        blend: BlendMode::Normal,
+        erase: false,
+    };
+    let clip = Arc::new(selection::from_rect(
+        width,
+        height,
+        Rect::new(16, 16, 224, 224),
+        false,
+    ));
+    let mut stroke = PaintStroke::new(
+        width,
+        height,
+        settings,
+        Rgba8::rgb(242, 176, 72),
+        Some(clip),
+    );
+    let path = |index: usize| -> PointerSample {
+        let t = index as f32 / 23.0;
+        PointerSample {
+            x: 40.0 + 176.0 * t,
+            y: 128.0 + 72.0 * (t * std::f32::consts::TAU).sin() * 0.5,
+            pressure: 0.35 + 0.65 * t,
+            tilt_x: 0.25,
+            tilt_y: 0.15,
+        }
+    };
+    let _ = stroke.begin(path(0), &base, &mut target);
+    for index in 1..24 {
+        let _ = stroke.update(path(index), &base, &mut target);
+    }
+    let _ = stroke.finish(&base, &mut target);
+    assert!(!target.is_empty());
+
+    let mut content = ContentMap::new();
+    content.set_raster("fond", solid(width, height, Rgba8::rgb(26, 32, 44)));
+    content.set_raster("trait", Arc::new(target));
+    let layers = [support::raster("trait"), support::raster("fond")];
+    let doc = support::document(width, height, &layers, &content, 21);
+    check("m4_brush_stroke", &doc, Tolerance::EXACT);
+}
+
+#[test]
+fn m4_crop_translate() {
+    let (source_width, source_height) = (256, 256);
+    let mut content = ContentMap::new();
+    content.set_raster(
+        "motif",
+        grid(source_width, source_height, |x, y| {
+            if x < 8 || y < 8 || x >= source_width - 8 || y >= source_height - 8 {
+                Rgba8::rgb(240, 80, 64)
+            } else if ((x / 16) + (y / 16)) % 2 == 0 {
+                Rgba8::rgb(228, 210, 170)
+            } else {
+                Rgba8::rgb(48, 72, 104)
+            }
+        }),
+    );
+    let layers = [support::raster("motif")];
+    let crop = CropSpec::new(40.0, 24.0, 160, 144, 0.0);
+    let source = ContentMap::clone(&content);
+    let doc = DocModel::from_layers_with_view(
+        crop.output_size().0,
+        crop.output_size().1,
+        source_width,
+        source_height,
+        crop.output_to_source(),
+        &layers,
+        &source,
+        22,
+    );
+    check("m4_crop_translate", &doc, Tolerance::EXACT);
+}
+
+#[test]
+fn m4_transform_bilinear() {
+    let (width, height) = (256, 256);
+    let mut content = ContentMap::new();
+    content.set_raster(
+        "fond",
+        grid(width, height, |_, y| {
+            Rgba8::lerp(
+                Rgba8::rgb(18, 22, 30),
+                Rgba8::rgb(42, 52, 68),
+                y as f32 / (height - 1) as f32,
+            )
+        }),
+    );
+    content.set_raster(
+        "motif",
+        grid(width, height, |x, y| {
+            let dx = x as i32 - 128;
+            let dy = y as i32 - 128;
+            if dx.abs() > 40 || dy.abs() > 40 {
+                return Rgba8::TRANSPARENT;
+            }
+            if dx.abs() < 8 || dy.abs() < 8 || ((dx / 10 + dy / 10) & 1) == 0 {
+                Rgba8::rgb(236, 92, 64)
+            } else {
+                Rgba8::rgb(64, 190, 132)
+            }
+        }),
+    );
+    let mut motif = support::raster("motif");
+    motif.transform = Affine::around(128.0, 128.0, Affine::rotation(0.42) * Affine::scale(1.35));
+    let layers = [motif, support::raster("fond")];
+    let doc = support::document(width, height, &layers, &content, 23);
+    check("m4_transform_bilinear", &doc, Tolerance::EXACT);
 }

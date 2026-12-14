@@ -1,5 +1,7 @@
 //! Calques, réglages appliqués et entrées d'historique.
 
+use crate::geom::Affine;
+
 /// Nature d'un calque.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LayerKind {
@@ -36,10 +38,13 @@ impl LayerKind {
     }
 }
 
-/// Calque tel que manipulé par les cas d'usage de M2.
+/// Calque tel que manipulé par les cas d'usage de M2/M4.
 ///
-/// Les pixels (tuiles), tracés et blocs texte arriveront en M3/M7 ; seules les
-/// propriétés observables par l'interface sont modélisées ici.
+/// La vue aplatie porte aussi la transformation géométrique du calque : elle
+/// est recopiée dans le nœud de l'arbre de rendu, qui l'applique au contenu
+/// (déplacement, échelle, rotation, miroir). Les pixels (tuiles), tracés et
+/// blocs texte suivent le même chemin ; les propriétés observables par
+/// l'interface restent modélisées ici.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
     /// Identifiant stable.
@@ -64,6 +69,8 @@ pub struct Layer {
     pub subtitle: Option<String>,
     /// État déplié d'un groupe.
     pub expanded: bool,
+    /// Transformation appliquée au contenu du calque (identité par défaut).
+    pub transform: Affine,
 }
 
 impl Layer {
@@ -81,6 +88,7 @@ impl Layer {
             depth: 0,
             subtitle: None,
             expanded: true,
+            transform: Affine::IDENTITY,
         }
     }
 
@@ -93,6 +101,12 @@ impl Layer {
     /// Renseigne la profondeur d'indentation.
     pub fn with_depth(mut self, depth: u32) -> Self {
         self.depth = depth;
+        self
+    }
+
+    /// Renseigne la transformation géométrique du calque.
+    pub fn with_transform(mut self, transform: Affine) -> Self {
+        self.transform = transform;
         self
     }
 }
@@ -201,6 +215,7 @@ mod tests {
         assert!(!layer.locked);
         assert_eq!(layer.depth, 0);
         assert!(layer.subtitle.is_none());
+        assert!(layer.transform.is_identity());
     }
 
     #[test]
@@ -211,6 +226,14 @@ mod tests {
         assert_eq!(layer.subtitle.as_deref(), Some("Archivo · 96 px"));
         assert_eq!(layer.depth, 2);
         assert_eq!(layer.kind, LayerKind::Text);
+    }
+
+    #[test]
+    fn transformation_portee_par_la_vue() {
+        let transform = Affine::translation(4.0, -2.0);
+        let layer = Layer::new("l-3", "Calque", LayerKind::Raster).with_transform(transform);
+        assert_eq!(layer.transform, transform);
+        assert_eq!(layer.transform.apply(1.0, 1.0), (5.0, -1.0));
     }
 
     #[test]

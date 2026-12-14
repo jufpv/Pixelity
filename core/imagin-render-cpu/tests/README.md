@@ -9,7 +9,7 @@ test via `DocModel` / `ContentMap` / `Layer`.
 | Fichier | Rôle |
 |---|---|
 | `support/mod.rs` | construction de documents, PNG RGBA8 (`png`), comparaison aux goldens, messages d'échec |
-| `golden.rs` | 12 scénarios de référence → `tests/golden/*.png` |
+| `golden.rs` | 16 scénarios de référence → `tests/golden/*.png` |
 | `composition.rs` | propriétés de la composition (formules, coutures, déterminisme, `compose_tile`, révision) |
 | `golden/` | références PNG versionnées (produites par nous) |
 
@@ -29,6 +29,10 @@ test via `DocModel` / `ContentMap` / `Layer`.
 | `checker_fine` | 512² | damier 2 px, lignes de 1 px sur x/y = 256 |
 | `translate_integer` | 320 × 256 | translation entière de calque (77, 41) |
 | `empty_document` | 128² | document vide, frame entièrement transparente |
+| `m4_selection_mask` | 192 × 128 | masque produit par le module de sélection (ellipse + rectangle, contraction) |
+| `m4_brush_stroke` | 256² | trait de pinceau (pression, flux, opacité, clipping de sélection) |
+| `m4_crop_translate` | 160 × 144 | recadrage non destructif par vue affine |
+| `m4_transform_bilinear` | 256² | rotation + échelle bilinéaire d'un calque |
 
 La planche `blend_board` se lit de gauche à droite puis ligne par ligne, dans
 l'ordre de `BlendMode::ALL` (Normal … Traversant). Un index binaire de 5 blocs

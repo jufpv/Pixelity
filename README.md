@@ -15,7 +15,7 @@ Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**.
 | M1 — Interface complète (Flutter, session locale) | ✅ |
 | M2 — Squelette Rust + pont FFI | ✅ |
 | M3 — Domaine document, tuiles, composition, undo | ✅ |
-| M4 — Outils de base (sélection, pinceau, recadrage) | ⬜ |
+| M4 — Outils de base (sélection, pinceau, recadrage) | ✅ |
 | M5 — Couleur et réglages | ⬜ |
 | M6 — I/O et persistance | ⬜ |
 | M7 — Vecteur et texte | ⬜ |
@@ -42,7 +42,9 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 - [`docs/PLAN.md`](docs/PLAN.md) — plan directeur : phases, jalons, budget de performance, risques
 - [`docs/M2.md`](docs/M2.md) — rapport du jalon M2 : squelette Rust, pont FFI, acteur, vérifications
 - [`docs/M3.md`](docs/M3.md) — rapport du jalon M3 : document, tuiles, composition, historique, viewport
+- [`docs/M4.md`](docs/M4.md) — rapport du jalon M4 : sélections, pinceau/gomme, recadrage, transformations
 - [`docs/benchmarks/M3-composition.md`](docs/benchmarks/M3-composition.md) — mesures de composition 12 MP
+- [`docs/benchmarks/M4-outils.md`](docs/benchmarks/M4-outils.md) — mesures du trait de pinceau (120 Hz) et de la composition
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — architecture hexagonale, crates, FFI, rendu, persistance
 - [`docs/adr/0001-pont-rust-flutter.md`](docs/adr/0001-pont-rust-flutter.md) — décision du pont `flutter_rust_bridge` v2
 - [`docs/FEATURES.md`](docs/FEATURES.md) — inventaire fonctionnel priorisé (matrice de parité)
@@ -54,14 +56,14 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 
 ```
 core/                Workspace Rust (cœur hexagonal)
-  imagin-core/       Domaine pur : document, calques, tuiles, couleur, composition, historique
-  imagin-app/        Cas d'usage + ports (traits)
+  imagin-core/       Domaine pur : document, calques, tuiles, couleur, composition, historique, sélections, pinceau, recadrage
+  imagin-app/        Cas d'usage + ports (traits), gestes transactionnels, recadrage, transformations
   imagin-render-cpu/ Adaptateur de rendu de référence (déterministe)
   imagin-render-gpu/ Adaptateur de rendu temps réel (wgpu)
   imagin-io/         Décodage/encodage, formats
   imagin-color/      Gestion couleur (ICC)
   imagin-ffi/        Pont Flutter (flutter_rust_bridge)
-  imagin-bench/      Mesures de latence (criterion en M3+)
+  imagin-bench/      Mesures de latence du cœur et benchmarks
   tests/golden/      Corpus et images attendues
 ui/                  Application Flutter (Android d'abord)
   lib/               core · features · ui

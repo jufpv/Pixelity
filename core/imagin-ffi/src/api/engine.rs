@@ -17,7 +17,8 @@ use crate::frb_generated::StreamSink;
 use super::dto::EventKindDto;
 use super::dto::{
     AdjustmentInfoDto, ExportResultDto, ExportSettingsDto, FrameDto, ImaginError, LayerKindDto,
-    NewDocumentSpecDto, RecentDocumentDto, SessionEventDto, SessionSnapshotDto, ViewportRequestDto,
+    NewDocumentSpecDto, PointDto, RecentDocumentDto, SessionEventDto, SessionSnapshotDto,
+    TransformDto, ViewportRequestDto,
 };
 
 type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
@@ -279,6 +280,267 @@ impl SessionHandle {
         self.dispatch(SessionCommand::MoveLayer { id, delta })
     }
 
+    // --- sélections (M4) --------------------------------------------------
+
+    /// Sélectionne un rectangle (coordonnées du document affiché).
+    #[allow(clippy::too_many_arguments)]
+    pub fn select_rectangle(
+        &self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        feather: f32,
+        mode: String,
+        antialias: bool,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SelectRectangle {
+            x,
+            y,
+            width,
+            height,
+            feather,
+            mode,
+            antialias,
+        })
+    }
+
+    /// Sélectionne une ellipse inscrite dans un rectangle.
+    #[allow(clippy::too_many_arguments)]
+    pub fn select_ellipse(
+        &self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        feather: f32,
+        mode: String,
+        antialias: bool,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SelectEllipse {
+            x,
+            y,
+            width,
+            height,
+            feather,
+            mode,
+            antialias,
+        })
+    }
+
+    /// Sélection au lasso libre.
+    pub fn select_lasso(
+        &self,
+        points: Vec<PointDto>,
+        smooth: f32,
+        feather: f32,
+        mode: String,
+        antialias: bool,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SelectLasso {
+            points: points.into_iter().map(Into::into).collect(),
+            smooth,
+            feather,
+            mode,
+            antialias,
+        })
+    }
+
+    /// Sélection polygonale.
+    pub fn select_polygon(
+        &self,
+        points: Vec<PointDto>,
+        feather: f32,
+        mode: String,
+        antialias: bool,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SelectPolygon {
+            points: points.into_iter().map(Into::into).collect(),
+            feather,
+            mode,
+            antialias,
+        })
+    }
+
+    /// Baguette magique.
+    #[allow(clippy::too_many_arguments)]
+    pub fn magic_wand(
+        &self,
+        x: i32,
+        y: i32,
+        tolerance: f32,
+        contiguous: bool,
+        sample_all: bool,
+        feather: f32,
+        mode: String,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::MagicWand {
+            x,
+            y,
+            tolerance,
+            contiguous,
+            sample_all,
+            feather,
+            mode,
+        })
+    }
+
+    /// Sélection par plage de couleurs.
+    #[allow(clippy::too_many_arguments)]
+    pub fn color_range_select(
+        &self,
+        x: i32,
+        y: i32,
+        range: f32,
+        smoothness: f32,
+        sample_all: bool,
+        mode: String,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::ColorRangeSelect {
+            x,
+            y,
+            range,
+            smoothness,
+            sample_all,
+            mode,
+        })
+    }
+
+    /// Inverse la sélection active.
+    pub fn invert_selection(&self) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::InvertSelection)
+    }
+
+    /// Adoucit le contour de la sélection active.
+    pub fn feather_selection(&self, radius: f32) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::FeatherSelection { radius })
+    }
+
+    /// Dilate la sélection active.
+    pub fn grow_selection(&self, radius: i32) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::GrowSelection { radius })
+    }
+
+    /// Contracte la sélection active.
+    pub fn shrink_selection(&self, radius: i32) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::ShrinkSelection { radius })
+    }
+
+    /// Efface la sélection active.
+    pub fn clear_selection(&self) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::ClearSelection)
+    }
+
+    /// Convertit la sélection active en masque du calque.
+    pub fn mask_from_selection(&self, layer_id: String) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::MaskFromSelection { layer_id })
+    }
+
+    // --- peinture (M4) ----------------------------------------------------
+
+    /// Change la couleur d'avant-plan (ARGB 0xAARRGGBB).
+    pub fn set_foreground_color(&self, color: u32) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SetForegroundColor(color))
+    }
+
+    /// Démarre un trait avec l'outil actif.
+    pub fn begin_stroke(
+        &self,
+        x: f32,
+        y: f32,
+        pressure: f32,
+        tilt_x: f32,
+        tilt_y: f32,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::BeginStroke {
+            x,
+            y,
+            pressure,
+            tilt_x,
+            tilt_y,
+        })
+    }
+
+    /// Poursuit le trait en cours.
+    pub fn update_stroke(
+        &self,
+        x: f32,
+        y: f32,
+        pressure: f32,
+        tilt_x: f32,
+        tilt_y: f32,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::UpdateStroke {
+            x,
+            y,
+            pressure,
+            tilt_x,
+            tilt_y,
+        })
+    }
+
+    /// Termine le trait en cours.
+    pub fn end_stroke(&self) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::EndStroke)
+    }
+
+    // --- recadrage et transformation (M4) ---------------------------------
+
+    /// Applique un recadrage non destructif avec redressement.
+    pub fn apply_crop(
+        &self,
+        x: f32,
+        y: f32,
+        width: u32,
+        height: u32,
+        angle_degrees: f32,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::ApplyCrop {
+            x,
+            y,
+            width,
+            height,
+            angle_degrees,
+        })
+    }
+
+    /// Rétablit le canevas source entier.
+    pub fn clear_crop(&self) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::ClearCrop)
+    }
+
+    /// Définit la transformation affine d'un calque.
+    pub fn set_layer_transform(
+        &self,
+        id: String,
+        transform: TransformDto,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SetLayerTransform {
+            id,
+            transform: transform.into(),
+        })
+    }
+
+    /// Translate un calque.
+    pub fn translate_layer(&self, id: String, dx: f32, dy: f32) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::TranslateLayer { id, dx, dy })
+    }
+
+    /// Retourne un calque horizontalement ou verticalement.
+    pub fn flip_layer(&self, id: String, horizontal: bool) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::FlipLayer { id, horizontal })
+    }
+
+    /// Tourne un calque autour de son centre.
+    pub fn rotate_layer(&self, id: String, degrees: f32) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::RotateLayer { id, degrees })
+    }
+
+    /// Remet la transformation d'un calque à l'identité.
+    pub fn reset_layer_transform(&self, id: String) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::ResetLayerTransform { id })
+    }
+
     // --- descripteurs -----------------------------------------------------
 
     /// Enregistre une valeur numérique de contrôle.
@@ -441,6 +703,10 @@ fn synthese_vide() -> SessionSnapshotDto {
         },
         undo_depth: 0,
         controls: Vec::new(),
+        render_revision: 0,
+        foreground_color: 0,
+        selection: None,
+        crop: None,
     }
 }
 
@@ -681,6 +947,119 @@ mod tests {
         assert_eq!(frame.pixels.len(), 32 * 32 * 4);
         assert_eq!(frame.generation, handle.snapshot().generation);
         assert!(frame.revision > 0);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn outils_m4_via_le_pont() {
+        let handle = create_session().expect("session");
+        handle
+            .create_document(NewDocumentSpecDto {
+                name: "M4".to_string(),
+                width: 64,
+                height: 64,
+                resolution: 72.0,
+                color_space: "sRGB".to_string(),
+                bit_depth: 8,
+                background: "Transparent".to_string(),
+            })
+            .expect("document");
+        handle.set_foreground_color(0xFFFF0000).expect("couleur");
+        assert_eq!(handle.snapshot().foreground_color, 0xFFFF0000);
+
+        handle
+            .select_rectangle(0, 0, 32, 64, 0.0, "Nouveau".to_string(), false)
+            .expect("sélection");
+        let selection = handle.snapshot().selection.expect("sélection active");
+        assert_eq!(selection.bounds.width, 32);
+        assert!(selection.coverage > 0.49 && selection.coverage < 0.51);
+
+        handle.select_tool("brush".to_string()).expect("outil");
+        handle
+            .set_number("tool:brush".to_string(), "size".to_string(), 10.0)
+            .expect("taille");
+        handle
+            .set_number("tool:brush".to_string(), "opacity".to_string(), 1.0)
+            .expect("opacité");
+        handle
+            .set_number("tool:brush".to_string(), "flow".to_string(), 1.0)
+            .expect("flux");
+        handle
+            .set_number("tool:brush".to_string(), "hardness".to_string(), 1.0)
+            .expect("dureté");
+        handle
+            .set_number("tool:brush".to_string(), "smoothing".to_string(), 0.0)
+            .expect("lissage");
+        handle
+            .begin_stroke(5.0, 30.0, 1.0, 0.0, 0.0)
+            .expect("début");
+        handle
+            .update_stroke(25.0, 30.0, 1.0, 0.0, 0.0)
+            .expect("suite");
+        handle.end_stroke().expect("fin");
+        let snapshot = handle.snapshot();
+        assert_eq!(snapshot.history.last().unwrap().label, "Pinceau");
+        assert!(snapshot.render_revision > 0);
+
+        let frame = handle
+            .request_viewport(ViewportRequestDto {
+                x: 0.0,
+                y: 0.0,
+                width: 64.0,
+                height: 64.0,
+                out_width: 64,
+                out_height: 64,
+            })
+            .expect("frame");
+        let pixel = |x: usize, y: usize| -> (u8, u8, u8, u8) {
+            let offset = (y * 64 + x) * 4;
+            (
+                frame.pixels[offset],
+                frame.pixels[offset + 1],
+                frame.pixels[offset + 2],
+                frame.pixels[offset + 3],
+            )
+        };
+        assert_eq!(pixel(10, 30), (255, 0, 0, 255));
+        assert_eq!(pixel(50, 30), (0, 0, 0, 0));
+
+        handle.apply_crop(0.0, 0.0, 32, 64, 0.0).expect("recadrage");
+        let cropped = handle.snapshot();
+        assert_eq!(cropped.document.unwrap().width, 32);
+        assert!(cropped.crop.is_some());
+        handle.undo().expect("annuler recadrage");
+        assert_eq!(handle.snapshot().document.unwrap().width, 64);
+
+        handle
+            .translate_layer("l-1".to_string(), 2.0, 3.0)
+            .expect("déplacer");
+        let layer = handle
+            .snapshot()
+            .layers
+            .into_iter()
+            .find(|layer| layer.id == "l-1")
+            .expect("calque");
+        assert!((layer.transform.e - 2.0).abs() < 1e-5);
+        handle
+            .reset_layer_transform("l-1".to_string())
+            .expect("réinitialiser");
+        handle.flip_layer("l-1".to_string(), true).expect("miroir");
+        handle
+            .rotate_layer("l-1".to_string(), 90.0)
+            .expect("rotation");
+        handle
+            .set_layer_transform(
+                "l-1".to_string(),
+                TransformDto {
+                    a: 1.0,
+                    b: 0.0,
+                    c: 0.0,
+                    d: 1.0,
+                    e: 0.0,
+                    f: 0.0,
+                },
+            )
+            .expect("transformation");
         handle.shutdown();
     }
 
