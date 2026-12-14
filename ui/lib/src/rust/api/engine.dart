@@ -8,7 +8,7 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `dispatch`, `session_closed`, `synthese_vide`
+// These functions are ignored because they are not marked as `pub`: `dispatch`, `session_closed`
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///
@@ -51,6 +51,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required double tiltY,
   });
 
+  /// Annule le trait en cours sans entrée d'historique.
+  Future<void> cancelStroke();
+
   /// Rétablit le canevas source entier.
   Future<void> clearCrop();
 
@@ -82,7 +85,7 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Termine le trait en cours.
   Future<void> endStroke();
 
-  /// Demande un export (simulé en M2).
+  /// Demande un export (simulé jusqu'à M6).
   Future<ExportResultDto> export_({required ExportSettingsDto settings});
 
   /// Adoucit le contour de la sélection active.

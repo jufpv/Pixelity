@@ -829,6 +829,9 @@ class FfiSession extends ImaginSession {
   void endStroke() => unawaited(_enqueue(_handle.endStroke));
 
   @override
+  void cancelStroke() => unawaited(_enqueue(_handle.cancelStroke));
+
+  @override
   void applyCrop({
     required double x,
     required double y,
@@ -886,7 +889,7 @@ class FfiSession extends ImaginSession {
   void resetLayerTransform(String id) =>
       unawaited(_enqueue(() => _handle.resetLayerTransform(id: id)));
 
-  double _controlNumber(String ownerId, String controlId, double fallback) {
+  double _controlNumber(String ownerId, String controlId) {
     for (final entry in _snapshot.controls) {
       if (entry.ownerId == ownerId &&
           entry.controlId == controlId &&
@@ -894,33 +897,64 @@ class FfiSession extends ImaginSession {
         return entry.number!;
       }
     }
-    return fallback;
+    // Retombe sur le défaut du descripteur, seule source de vérité côté UI.
+    if (ownerId.startsWith('tool:')) {
+      final toolId = ownerId.substring('tool:'.length);
+      for (final tool in catalog.tools) {
+        if (tool.id != toolId) continue;
+        for (final option in tool.options) {
+          if (option.id == controlId) return option.defaultValue;
+        }
+      }
+    }
+    return 0;
   }
+
+  static const _selectionTools = {
+    'selectRect',
+    'selectEllipse',
+    'lasso',
+    'polygon',
+    'wand',
+    'colorSelect',
+  };
 
   @override
   void runToolAction(String ownerId, String controlId) {
     final selected = selectedLayer?.id;
-    switch (controlId) {
-      case 'invert':
-        invertSelection();
-      case 'grow':
-        growSelection(_controlNumber(ownerId, 'growRadius', 10).round().clamp(1, 200));
-      case 'shrink':
-        shrinkSelection(_controlNumber(ownerId, 'growRadius', 10).round().clamp(1, 200));
-      case 'clearSelection':
-        clearSelection();
-      case 'mask':
-        if (selected != null) maskFromSelection(selected);
-      case 'flipH':
-        if (selected != null) flipLayer(selected, horizontal: true);
-      case 'flipV':
-        if (selected != null) flipLayer(selected, horizontal: false);
-      case 'rotate90':
-        if (selected != null) rotateLayer(selected, 90);
-      case 'resetTransform':
-        if (selected != null) resetLayerTransform(selected);
-      case 'resetCrop':
-        clearCrop();
+    final toolId = ownerId.startsWith('tool:') ? ownerId.substring(5) : '';
+    if (_selectionTools.contains(toolId)) {
+      switch (controlId) {
+        case 'invert':
+          invertSelection();
+        case 'grow':
+          growSelection(_controlNumber(ownerId, 'growRadius').round().clamp(1, 100));
+        case 'shrink':
+          shrinkSelection(_controlNumber(ownerId, 'growRadius').round().clamp(1, 100));
+        case 'featherSelection':
+          featherSelection(_controlNumber(ownerId, 'feather'));
+        case 'clearSelection':
+          clearSelection();
+        case 'mask':
+          if (selected != null) maskFromSelection(selected);
+      }
+      return;
+    }
+    if (toolId == 'arrange') {
+      switch (controlId) {
+        case 'flipH':
+          if (selected != null) flipLayer(selected, horizontal: true);
+        case 'flipV':
+          if (selected != null) flipLayer(selected, horizontal: false);
+        case 'rotate90':
+          if (selected != null) rotateLayer(selected, 90);
+        case 'resetTransform':
+          if (selected != null) resetLayerTransform(selected);
+      }
+      return;
+    }
+    if (toolId == 'crop' && controlId == 'resetCrop') {
+      clearCrop();
     }
   }
 

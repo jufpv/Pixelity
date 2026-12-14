@@ -59,6 +59,9 @@ pub struct DocHistory<T> {
     max_bytes: usize,
     bytes: usize,
     gesture: Option<u64>,
+    /// Branche future mise de côté par `begin_gesture`, restaurée si le geste
+    /// est annulé (`cancel_gesture`) au lieu d'être validé.
+    gesture_future: Vec<Snapshot<T>>,
 }
 
 impl<T> Default for DocHistory<T> {
@@ -82,6 +85,7 @@ impl<T> DocHistory<T> {
             max_bytes,
             bytes: 0,
             gesture: None,
+            gesture_future: Vec::new(),
         }
     }
 
@@ -157,6 +161,7 @@ impl<T> DocHistory<T> {
         self.index = -1;
         self.bytes = 0;
         self.gesture = None;
+        self.gesture_future.clear();
     }
 
     /// État courant, si la pile n'est pas vide.
@@ -176,6 +181,7 @@ impl<T> DocHistory<T> {
     /// pas se fondre dans le geste précédent.
     pub fn push(&mut self, entry: HistoryEntry, state: T, delta_bytes: usize) {
         self.gesture = None;
+        self.gesture_future.clear();
         self.push_entry(entry, state, delta_bytes);
     }
 
@@ -188,7 +194,34 @@ impl<T> DocHistory<T> {
         delta_bytes: usize,
     ) {
         self.gesture = Some(gesture);
-        self.push_entry(entry, state, delta_bytes);
+        self.gesture_future = self.take_future_entries();
+        self.push_entry_without_truncate(entry, state, delta_bytes);
+    }
+
+    /// Annule le geste en cours : retire son entrée et restaure la branche
+    /// future éventuellement tronquée par `begin_gesture`.
+    ///
+    /// Retourne `false` si aucun geste de cet identifiant n'est actif.
+    pub fn cancel_gesture(&mut self, gesture: u64) -> bool {
+        if self.gesture != Some(gesture) || self.index < 0 {
+            return false;
+        }
+        let index = self.index as usize;
+        if index + 1 != self.entries.len() {
+            return false;
+        }
+        let removed = self.entries.remove(index);
+        self.bytes = self.bytes.saturating_sub(removed.delta_bytes);
+        self.index = self.entries.len() as i64 - 1;
+        let mut future = std::mem::take(&mut self.gesture_future);
+        if index == self.entries.len() {
+            for entry in future.drain(..) {
+                self.bytes += entry.delta_bytes;
+                self.entries.push(entry);
+            }
+        }
+        self.gesture = None;
+        true
     }
 
     /// Remplace l'état de l'entrée courante si le geste correspond.
@@ -223,6 +256,7 @@ impl<T> DocHistory<T> {
     /// Termine le geste courant (les commandes suivantes sont des intentions).
     pub fn end_gesture(&mut self) {
         self.gesture = None;
+        self.gesture_future.clear();
     }
 
     /// Applique une mise à jour à tous les états conservés.
@@ -240,6 +274,7 @@ impl<T> DocHistory<T> {
     /// Recule d'un état et retourne l'état à restaurer.
     pub fn undo(&mut self) -> Option<&T> {
         self.gesture = None;
+        self.gesture_future.clear();
         if !self.can_undo() {
             return None;
         }
@@ -250,6 +285,7 @@ impl<T> DocHistory<T> {
     /// Avance d'un état et retourne l'état à restaurer.
     pub fn redo(&mut self) -> Option<&T> {
         self.gesture = None;
+        self.gesture_future.clear();
         if !self.can_redo() {
             return None;
         }
@@ -263,17 +299,30 @@ impl<T> DocHistory<T> {
             return Err(CoreError::InvalidHistoryIndex(index));
         }
         self.gesture = None;
+        self.gesture_future.clear();
         self.index = index;
         self.current().ok_or(CoreError::InvalidHistoryIndex(index))
     }
 
-    fn push_entry(&mut self, entry: HistoryEntry, state: T, delta_bytes: usize) {
+    fn take_future_entries(&mut self) -> Vec<Snapshot<T>> {
         if self.index < self.entries.len() as i64 - 1 {
             let keep = (self.index + 1).max(0) as usize;
-            for removed in self.entries.drain(keep..) {
-                self.bytes = self.bytes.saturating_sub(removed.delta_bytes);
+            let removed: Vec<_> = self.entries.drain(keep..).collect();
+            for entry in &removed {
+                self.bytes = self.bytes.saturating_sub(entry.delta_bytes);
             }
+            removed
+        } else {
+            Vec::new()
         }
+    }
+
+    fn push_entry(&mut self, entry: HistoryEntry, state: T, delta_bytes: usize) {
+        self.take_future_entries();
+        self.push_entry_without_truncate(entry, state, delta_bytes);
+    }
+
+    fn push_entry_without_truncate(&mut self, entry: HistoryEntry, state: T, delta_bytes: usize) {
         self.entries.push(Snapshot {
             label: entry.label,
             icon: entry.icon,
@@ -436,6 +485,51 @@ mod tests {
         history.undo();
         assert_eq!(history.gesture(), None);
         assert_eq!(history.current(), Some(&1));
+    }
+
+    #[test]
+    fn geste_annule_retire_l_entree() {
+        let mut history = DocHistory::new(10);
+        history.push(entry("A"), 1u32, 0);
+        history.push(entry("B"), 2, 0);
+        history.begin_gesture(7, entry("Pinceau"), 3, 10);
+        assert!(history.cancel_gesture(7));
+        assert_eq!(history.gesture(), None);
+        assert_eq!(history.len(), 2);
+        assert_eq!(history.current(), Some(&2));
+        assert_eq!(history.index(), 1);
+        assert_eq!(history.bytes_used(), 0);
+        assert!(!history.cancel_gesture(7));
+        // Un geste validé n'est plus annulable.
+        history.begin_gesture(8, entry("Gomme"), 4, 10);
+        history.end_gesture();
+        assert!(!history.cancel_gesture(8));
+        assert_eq!(history.current(), Some(&4));
+    }
+
+    #[test]
+    fn geste_annule_restaure_la_branche_future() {
+        let mut history = DocHistory::new(10);
+        history.push(entry("A"), 1u32, 0);
+        history.push(entry("B"), 2, 0);
+        history.push(entry("C"), 3, 0);
+        history.undo();
+        assert_eq!(history.current(), Some(&2));
+        history.begin_gesture(7, entry("Pinceau"), 9, 10);
+        assert_eq!(history.len(), 3);
+        assert_eq!(history.labels()[2].label, "Pinceau");
+        assert!(history.cancel_gesture(7));
+        assert_eq!(
+            history
+                .labels()
+                .iter()
+                .map(|item| item.label.as_str())
+                .collect::<Vec<_>>(),
+            ["A", "B", "C"]
+        );
+        assert_eq!(history.index(), 1);
+        assert_eq!(history.current(), Some(&2));
+        assert_eq!(history.redo(), Some(&3));
     }
 
     #[test]

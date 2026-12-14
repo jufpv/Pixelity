@@ -22,7 +22,7 @@ Contraintes : document jusqu'à 24 MP, budget mémoire 1,5 Go (`docs/PLAN.md` §
 par instantanés COW (ADR-0017), contenu raster et masques déjà stockés en `TileGrid` RGBA8
 sRGB 8 bits avec canal alpha, composition lisant le canal rouge du masque (ADR-0018),
 déterminisme et goldens pixel-exacts pour la classe géométrie/masques/vecteurs (§7.1), API
-FFI à faire évoluer en 0.4.0.
+FFI à faire évoluer en 0.4.1.
 
 ## Options
 
@@ -70,7 +70,7 @@ source :
   ADR-0017) ; `duplicate_layer` clone logiquement contenu **et** masque (partage COW des `Arc`,
   copie à la première écriture) ;
 - FFI : commandes typées de sélection et de conversion en masque, snapshot enrichi (bornes de
-  sélection, couleur de premier plan, transformations), `API_VERSION` 0.4.0.
+  sélection, couleur de premier plan, transformations), `API_VERSION` 0.4.1.
 
 ## Conséquences
 
@@ -95,7 +95,7 @@ source :
 - Impacts :
   - `imagin-core` : module sélection, masques et `ContentMap` (suppression, duplication) ;
   - `imagin-app` : état de sélection, commandes, instantané, historique ;
-  - `imagin-ffi` : commandes typées, DTO d'instantané, `API_VERSION` 0.4.0 ;
+  - `imagin-ffi` : commandes typées, DTO d'instantané, `API_VERSION` 0.4.1 ;
   - Flutter : overlay par cadre, aperçu local, panneau contextuel ;
   - tests : goldens pixel-exacts de sélection/masques, tests de non-fuite à la suppression et
     de duplication avec masque ; budget mémoire §6.

@@ -138,6 +138,7 @@ pub fn compose_tile(doc: &DocModel, tile: TileId) -> Option<Tile> {
         doc.root.opacity,
         doc.root.mask.as_deref(),
         doc.root.visible,
+        doc.root.transform,
     );
 
     if !ctx.any_source {
@@ -314,13 +315,23 @@ fn mask_bilinear(mask: &crate::tile::TileGrid, x: f32, y: f32) -> f32 {
     top + (bottom - top) * ty
 }
 
-/// Masque lu aux coordonnées source d'un point de sortie.
+/// Masque lu à des coordonnées locales déjà transformées.
 #[inline]
-fn mask_at_view(mask: &crate::tile::TileGrid, integer: bool, x: f32, y: f32) -> f32 {
-    if integer {
+fn mask_at_local(mask: &crate::tile::TileGrid, exact: bool, x: f32, y: f32) -> f32 {
+    if exact {
         mask_exact(mask, x.floor() as i32, y.floor() as i32)
     } else {
         mask_bilinear(mask, x, y)
+    }
+}
+
+/// Coordonnées locales d'un point source sous l'inverse d'une transformation.
+#[inline]
+fn local_point(inverse: Affine, x: f32, y: f32) -> (f32, f32) {
+    if inverse.is_identity() {
+        (x, y)
+    } else {
+        inverse.apply(x, y)
     }
 }
 
@@ -331,12 +342,20 @@ fn composite_children(
     parent_opacity: f32,
     parent_mask: Option<&crate::tile::TileGrid>,
     parent_visible: bool,
+    parent_transform: Affine,
 ) {
     if !parent_visible || parent_opacity <= 0.0 {
         return;
     }
     for child in children.iter().rev() {
-        composite_node(child, buffer, ctx, parent_opacity, parent_mask);
+        composite_node(
+            child,
+            buffer,
+            ctx,
+            parent_opacity,
+            parent_mask,
+            parent_transform,
+        );
     }
 }
 
@@ -346,11 +365,14 @@ fn composite_node(
     ctx: &mut TileContext,
     parent_opacity: f32,
     parent_mask: Option<&crate::tile::TileGrid>,
+    parent_transform: Affine,
 ) {
     if !node.visible || node.opacity <= 0.0 {
         return;
     }
     let opacity = (node.opacity * parent_opacity).clamp(0.0, 1.0);
+    // Transformation cumulée espace local du nœud → source.
+    let total_transform = parent_transform * node.transform;
     match node.kind {
         NodeKind::Raster => {
             let Some(tiles) = node.content.tiles() else {
@@ -367,10 +389,11 @@ fn composite_node(
             let view = ctx.view;
             let view_identity = view.is_identity();
             let view_integer = view.is_integer_translation();
-            // Sortie → contenu : inverse de la transformation du calque,
-            // composée après la vue du document. Une translation entière
-            // combinée conserve l'échantillonnage exact de M3.
-            let inverse = node.transform.inverse().unwrap_or(Affine::IDENTITY);
+            // Sortie → contenu : inverse de la transformation cumulée du
+            // calque (groupes compris), composée après la vue du document.
+            // Une translation entière combinée conserve l'échantillonnage
+            // exact de M3.
+            let inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
             let combined = inverse * view;
             let combined_identity = combined.is_identity();
             let exact = combined.is_integer_translation();
@@ -378,13 +401,19 @@ fn composite_node(
             let grid_height = tiles.height() as i32;
             let mask = node.mask.as_deref();
             let parent = parent_mask;
+            let parent_inverse = parent_transform.inverse().unwrap_or(Affine::IDENTITY);
+            let parent_exact = view_integer && parent_inverse.is_integer_translation();
             let source_canvas = ctx.source;
 
             // Chemin chaud M3/M4 : document non recadré, calque sans
-            // transformation. La boucle reste celle de M3 (lecture exacte au
-            // pixel, tuile source et masque mises en cache par ligne), ce qui
-            // préserve les goldens au pixel près et le budget de composition.
-            if view_identity && combined_identity {
+            // transformation (ni groupe parent transformé). La boucle reste
+            // celle de M3 (lecture exacte au pixel, tuile source et masque mises
+            // en cache par ligne), ce qui préserve les goldens au pixel près et
+            // le budget de composition.
+            if view_identity
+                && combined_identity
+                && (parent.is_none() || parent_transform.is_identity())
+            {
                 for y in rect.y..rect.bottom() {
                     let local_y = (y - tile_rect.y) as u32;
                     let source_local_y = y as u32 % TILE_SIZE;
@@ -467,23 +496,29 @@ fn composite_node(
 
                     let mut factor = opacity;
                     if let Some(parent_tiles) = parent {
-                        if view_integer {
-                            let mask_x = source_x.floor() as i32;
-                            let mask_y = source_y.floor() as i32;
-                            let mask_tile = TileId::of_pixel(mask_x as u32, mask_y as u32);
-                            if parent_cached.map(|(id, _)| id) != Some(mask_tile) {
-                                parent_cached = parent_tiles
-                                    .tile(mask_tile)
-                                    .map(|tile| (mask_tile, &**tile));
-                            }
-                            if let Some((_, mask_value)) = parent_cached {
-                                factor *= mask_value
-                                    .get(mask_x as u32 % TILE_SIZE, mask_y as u32 % TILE_SIZE)
-                                    .r as f32
-                                    * (1.0 / 255.0);
+                        if parent_exact {
+                            let (local_x, local_y) =
+                                local_point(parent_inverse, source_x, source_y);
+                            let mask_x = local_x.floor() as i32;
+                            let mask_y = local_y.floor() as i32;
+                            if mask_x >= 0 && mask_y >= 0 {
+                                let mask_tile = TileId::of_pixel(mask_x as u32, mask_y as u32);
+                                if parent_cached.map(|(id, _)| id) != Some(mask_tile) {
+                                    parent_cached = parent_tiles
+                                        .tile(mask_tile)
+                                        .map(|tile| (mask_tile, &**tile));
+                                }
+                                if let Some((_, mask_value)) = parent_cached {
+                                    factor *= mask_value
+                                        .get(mask_x as u32 % TILE_SIZE, mask_y as u32 % TILE_SIZE)
+                                        .r as f32
+                                        * (1.0 / 255.0);
+                                }
                             }
                         } else {
-                            factor *= mask_bilinear(parent_tiles, source_x, source_y);
+                            let (local_x, local_y) =
+                                local_point(parent_inverse, source_x, source_y);
+                            factor *= mask_bilinear(parent_tiles, local_x, local_y);
                         }
                     }
                     if factor <= 0.0 {
@@ -582,16 +617,29 @@ fn composite_node(
                     buffer,
                     ctx,
                     opacity,
-                    parent_mask,
+                    None,
                     node.visible,
+                    total_transform,
                 );
             } else {
                 let mut inner = vec![LinRgba::TRANSPARENT; TILE_PIXELS];
-                composite_children(&node.children, &mut inner, ctx, 1.0, None, node.visible);
+                composite_children(
+                    &node.children,
+                    &mut inner,
+                    ctx,
+                    1.0,
+                    None,
+                    node.visible,
+                    total_transform,
+                );
                 let view = ctx.view;
                 let view_identity = view.is_identity();
                 let view_integer = view.is_integer_translation();
                 let node_mask = node.mask.as_deref();
+                let node_inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
+                let node_exact = view_integer && node_inverse.is_integer_translation();
+                let parent_inverse = parent_transform.inverse().unwrap_or(Affine::IDENTITY);
+                let parent_exact = view_integer && parent_inverse.is_integer_translation();
                 let rect = ctx.tile.rect().intersection(&ctx.canvas);
                 let blend = if node.blend == BlendMode::PassThrough {
                     BlendMode::Normal
@@ -604,15 +652,18 @@ fn composite_node(
                     for x in rect.x..rect.right() {
                         let local_x = (x - ctx.tile.rect().x) as u32;
                         let index = row + local_x as usize;
-                        // Les masques de groupe restent dans l'espace source :
+                        // Les masques de groupe sont lus dans l'espace local du
+                        // groupe (transformations de calque/groupe incluses),
                         // seule la vue du document les décale/redresse.
                         let (source_x, source_y) = view_point(view, view_identity, x, y);
                         let mut factor = opacity;
                         if let Some(mask) = node_mask {
-                            factor *= mask_at_view(mask, view_integer, source_x, source_y);
+                            let (mask_x, mask_y) = local_point(node_inverse, source_x, source_y);
+                            factor *= mask_at_local(mask, node_exact, mask_x, mask_y);
                         }
                         if let Some(mask) = parent_mask {
-                            factor *= mask_at_view(mask, view_integer, source_x, source_y);
+                            let (mask_x, mask_y) = local_point(parent_inverse, source_x, source_y);
+                            factor *= mask_at_local(mask, parent_exact, mask_x, mask_y);
                         }
                         let source = inner[index];
                         if source.a <= 0.0 || factor <= 0.0 {
@@ -990,6 +1041,52 @@ mod tests {
         // sortie x < 32 pour une translation de +32.
         assert_eq!(pixel(&frame, 20, 20), Rgba8::WHITE);
         assert_eq!(pixel(&frame, 40, 20).a, 0);
+    }
+
+    #[test]
+    fn transformation_d_un_groupe_s_applique_aux_enfants() {
+        let mut content = ContentMap::new();
+        content.set_raster("a", solid(32, 32, Rgba8::WHITE));
+        let mut group = Layer::new("g", "Groupe", crate::layer::LayerKind::Group)
+            .with_transform(Affine::translation(40.0, 8.0));
+        group.opacity = 0.5;
+        let layers = vec![
+            group,
+            Layer::new("a", "Enfant", crate::layer::LayerKind::Raster).with_depth(1),
+        ];
+        let frame = compose_document(&model_with(layers, content));
+        // Le groupe est isolé (opacité 0,5) et sa transformation s'applique
+        // au contenu de l'enfant : alpha 128 à l'emplacement décalé.
+        let moved = pixel(&frame, 45, 12);
+        assert_eq!(moved.r, 255);
+        assert_eq!(moved.a, 128);
+        assert_eq!(pixel(&frame, 5, 12).a, 0);
+        assert_eq!(pixel(&frame, 45, 60).a, 0);
+    }
+
+    #[test]
+    fn transformation_d_un_groupe_deplace_son_masque() {
+        let mut content = ContentMap::new();
+        content.set_raster("a", solid(32, 32, Rgba8::WHITE));
+        content.set_mask(
+            "g",
+            Arc::new(crate::tile::TileGrid::from_fn(32, 32, |x, _| {
+                if x < 16 {
+                    Rgba8::WHITE
+                } else {
+                    Rgba8::BLACK
+                }
+            })),
+        );
+        let group = Layer::new("g", "Groupe", crate::layer::LayerKind::Group)
+            .with_transform(Affine::translation(40.0, 8.0));
+        let layers = vec![
+            group,
+            Layer::new("a", "Enfant", crate::layer::LayerKind::Raster).with_depth(1),
+        ];
+        let frame = compose_document(&model_with(layers, content));
+        assert_eq!(pixel(&frame, 45, 12).a, 255);
+        assert_eq!(pixel(&frame, 65, 12).a, 0);
     }
 
     #[test]

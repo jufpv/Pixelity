@@ -109,11 +109,12 @@ class _CanvasPaneState extends State<CanvasPane> {
   bool _draftIsCrop = false;
   List<Offset> _lassoDraft = [];
   List<Offset> _polygonDraft = [];
-  int _lastPolygonTapMs = 0;
+  Duration _lastPolygonTapAt = Duration.zero;
   Offset? _lastPolygonTapPos;
   Offset? _arrangeStart;
   Offset _arrangeDelta = Offset.zero;
   Offset? _hoverDoc;
+  Offset _hoverTilt = Offset.zero;
   String? _lastToolId;
 
   @override
@@ -147,8 +148,11 @@ class _CanvasPaneState extends State<CanvasPane> {
     _viewportTimer = null;
     // Invalide les décodages en vol et libère l'image affichée.
     _decodeSerial++;
+    if (_strokeActive) {
+      _strokeActive = false;
+      widget.session.cancelStroke();
+    }
     _pointers.clear();
-    _strokeActive = false;
     _frameImage?.dispose();
     _frameImage = null;
     super.dispose();
@@ -258,26 +262,14 @@ class _CanvasPaneState extends State<CanvasPane> {
     return '${doc.name}|${doc.width}x${doc.height}|${doc.seed}';
   }
 
-  /// Empreinte des données qui modifient le rendu (document, calques,
-  /// historique). Les événements sans effet visuel ne relancent pas de rendu.
+  /// Empreinte des données qui modifient le rendu : dimensions effectives et
+  /// révision de contenu du cœur (qui couvre calques, contenu, vue et
+  /// historique restauré). Les événements sans effet visuel (sélection, outil,
+  /// contrôles, préférences) ne relancent pas de rendu.
   String _contentSignatureOf(ImaginSession session) {
     final doc = session.document;
     if (doc == null) return '';
-    final buffer = StringBuffer('${doc.width}x${doc.height}:${doc.dirty ? 1 : 0}');
-    for (final layer in session.layers) {
-      final t = layer.transform;
-      buffer.write(
-        '|${layer.id}:${layer.visible ? 1 : 0}:'
-        '${layer.opacity.toStringAsFixed(3)}:${layer.blend}:'
-        '${t.a.toStringAsFixed(4)},${t.b.toStringAsFixed(4)},'
-        '${t.c.toStringAsFixed(4)},${t.d.toStringAsFixed(4)},'
-        '${t.e.toStringAsFixed(3)},${t.f.toStringAsFixed(3)}',
-      );
-    }
-    buffer.write(':${session.history.length}:${session.historyIndex}');
-    buffer.write(':${session.appliedAdjustments.length}');
-    buffer.write(':${session.contentRevision}');
-    return buffer.toString();
+    return '${doc.width}x${doc.height}:${session.contentRevision}';
   }
 
   void _onSessionChanged() {
@@ -287,7 +279,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       _lastToolId = toolId;
       _clearToolDrafts();
       if (_strokeActive) {
-        session.endStroke();
+        session.cancelStroke();
         _strokeActive = false;
       }
     }
@@ -658,11 +650,23 @@ class _CanvasPaneState extends State<CanvasPane> {
               selection: session.selection,
               draftRect: _draftRect(),
               draftIsCrop: _draftIsCrop,
+              cropOverlay: _optionChoice(session, 'cropOverlay', 'Tiers'),
               draftPolyline: _draftPolyline(),
               polygonPoints: _polygonDraft,
-              brushCursor: session.usesRustCore && _isBrushTool(session) ? _hoverDoc : null,
+              brushCursor: session.usesRustCore &&
+                      session.brushCursor &&
+                      _isBrushTool(session)
+                  ? _hoverDoc
+                  : null,
               brushRadiusDoc: _optionNumber(session, 'size', 40) / 2,
-              handles: session.activeToolId == 'arrange',
+              brushTilt: _hoverTilt,
+              brushTiltSensitivity:
+                  session.activeToolId == 'erase' ? 0 : _optionNumber(session, 'tilt', 0.5),
+              handles: session.activeToolId == 'arrange' &&
+                  session.selectedLayer != null &&
+                  !session.selectedLayer!.locked,
+              handleTransform: session.selectedLayer?.transform ??
+                  LayerTransform.identity,
             ),
           ),
         ],
@@ -712,7 +716,13 @@ class _CanvasPaneState extends State<CanvasPane> {
           if (doc == null) return;
           final point = _toDoc(event.localPosition);
           final hover = _insideDoc(point, doc) ? point : null;
-          if (hover != _hoverDoc) setState(() => _hoverDoc = hover);
+          final tilt = Offset(_tiltXOf(event), _tiltYOf(event));
+          if (hover != _hoverDoc || tilt != _hoverTilt) {
+            setState(() {
+              _hoverDoc = hover;
+              _hoverTilt = tilt;
+            });
+          }
         },
         child: surface,
       ),
@@ -744,7 +754,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _draftIsCrop = false;
     _lassoDraft = [];
     _polygonDraft = [];
-    _lastPolygonTapMs = 0;
+    _lastPolygonTapAt = Duration.zero;
     _lastPolygonTapPos = null;
     _arrangeStart = null;
     _arrangeDelta = Offset.zero;
@@ -754,7 +764,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _cancelActiveTool() {
     final session = widget.session;
     if (_strokeActive) {
-      session.endStroke();
+      session.cancelStroke();
       _strokeActive = false;
     }
     _clearToolDrafts();
@@ -804,6 +814,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       _pointerTool = 'stroke';
       _strokeActive = true;
       _hoverDoc = point;
+      _hoverTilt = Offset(_tiltXOf(event), _tiltYOf(event));
       session.beginStroke(
         x: point.dx,
         y: point.dy,
@@ -1023,7 +1034,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       }
       _lassoDraft = [];
     } else if (tool == 'polygon') {
-      _handlePolygonTap(point, doc, moved);
+      _handlePolygonTap(point, doc, moved, event.timeStamp);
     } else if (tool == 'arrange') {
       final selected = session.selectedLayer;
       if (selected != null && _arrangeDelta.distance > 0.01) {
@@ -1038,18 +1049,22 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (mounted) setState(() {});
   }
 
-  void _handlePolygonTap(Offset point, ImaginDocument doc, bool moved) {
+  void _handlePolygonTap(
+    Offset point,
+    ImaginDocument doc,
+    bool moved,
+    Duration timestamp,
+  ) {
     if (moved || !_insideDoc(point, doc)) return;
     final session = widget.session;
     final clamped = _clampDoc(point, doc);
     final threshold = 18 / math.max(_displayScale, 1e-6);
-    final now = DateTime.now().millisecondsSinceEpoch;
     final nearFirst =
         _polygonDraft.length >= 3 &&
         (_polygonDraft.first - clamped).distance <= threshold;
     final doubleTap =
         _polygonDraft.length >= 3 &&
-        now - _lastPolygonTapMs < 320 &&
+        timestamp - _lastPolygonTapAt < const Duration(milliseconds: 320) &&
         _lastPolygonTapPos != null &&
         (_lastPolygonTapPos! - clamped).distance <= threshold;
     if (nearFirst || doubleTap) {
@@ -1062,11 +1077,11 @@ class _CanvasPaneState extends State<CanvasPane> {
         antialias: _optionBool(session, 'antialias', true),
       );
       _polygonDraft = [];
-      _lastPolygonTapMs = 0;
+      _lastPolygonTapAt = Duration.zero;
       _lastPolygonTapPos = null;
     } else {
       _polygonDraft = [..._polygonDraft, clamped];
-      _lastPolygonTapMs = now;
+      _lastPolygonTapAt = timestamp;
       _lastPolygonTapPos = clamped;
     }
   }
@@ -1168,10 +1183,14 @@ class _CanvasSurface extends StatelessWidget {
     this.selection,
     this.draftRect,
     this.draftIsCrop = false,
+    this.cropOverlay = 'Tiers',
     this.draftPolyline,
     this.polygonPoints = const [],
     this.brushCursor,
     this.brushRadiusDoc = 20,
+    this.brushTilt = Offset.zero,
+    this.brushTiltSensitivity = 0.5,
+    this.handleTransform = LayerTransform.identity,
     this.image,
     this.frameRect,
   });
@@ -1184,11 +1203,15 @@ class _CanvasSurface extends StatelessWidget {
   final SelectionSummary? selection;
   final Rect? draftRect;
   final bool draftIsCrop;
+  final String cropOverlay;
   final List<Offset>? draftPolyline;
   final List<Offset> polygonPoints;
   final Offset? brushCursor;
   final double brushRadiusDoc;
+  final Offset brushTilt;
+  final double brushTiltSensitivity;
   final bool handles;
+  final LayerTransform handleTransform;
 
   /// Frame composée par le cœur ; `null` → illustration procédurale.
   final ui.Image? image;
@@ -1231,13 +1254,17 @@ class _CanvasSurface extends StatelessWidget {
                 selection: selection,
                 draftRect: draftRect,
                 draftIsCrop: draftIsCrop,
+                cropOverlay: cropOverlay,
                 draftPolyline: draftPolyline,
                 polygonPoints: polygonPoints,
                 brushCursor: brushCursor,
                 brushRadiusDoc: brushRadiusDoc,
+                brushTilt: brushTilt,
+                brushTiltSensitivity: brushTiltSensitivity,
                 docWidth: doc.width.toDouble(),
                 docHeight: doc.height.toDouble(),
                 handles: handles,
+                handleTransform: handleTransform,
                 accent: Pal.accent,
               ),
             ),
@@ -1442,13 +1469,17 @@ class _OverlayPainter extends CustomPainter {
     required this.selection,
     required this.draftRect,
     required this.draftIsCrop,
+    required this.cropOverlay,
     required this.draftPolyline,
     required this.polygonPoints,
     required this.brushCursor,
     required this.brushRadiusDoc,
+    required this.brushTilt,
+    required this.brushTiltSensitivity,
     required this.docWidth,
     required this.docHeight,
     required this.handles,
+    required this.handleTransform,
     required this.accent,
   });
 
@@ -1458,13 +1489,17 @@ class _OverlayPainter extends CustomPainter {
   final SelectionSummary? selection;
   final Rect? draftRect;
   final bool draftIsCrop;
+  final String cropOverlay;
   final List<Offset>? draftPolyline;
   final List<Offset> polygonPoints;
   final Offset? brushCursor;
   final double brushRadiusDoc;
+  final Offset brushTilt;
+  final double brushTiltSensitivity;
   final double docWidth;
   final double docHeight;
   final bool handles;
+  final LayerTransform handleTransform;
   final Color accent;
 
   @override
@@ -1575,18 +1610,25 @@ class _OverlayPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.6,
         );
-        final thirds = Paint()..color = Colors.white.withValues(alpha: 0.35);
-        for (var i = 1; i < 3; i++) {
-          canvas.drawLine(
-            Offset(rect.left + rect.width * i / 3, rect.top),
-            Offset(rect.left + rect.width * i / 3, rect.bottom),
-            thirds,
-          );
-          canvas.drawLine(
-            Offset(rect.left, rect.top + rect.height * i / 3),
-            Offset(rect.right, rect.top + rect.height * i / 3),
-            thirds,
-          );
+        final guide = Paint()
+          ..color = Colors.white.withValues(alpha: 0.35)
+          ..strokeWidth = 1;
+        if (cropOverlay == 'Tiers') {
+          for (var i = 1; i < 3; i++) {
+            canvas.drawLine(
+              Offset(rect.left + rect.width * i / 3, rect.top),
+              Offset(rect.left + rect.width * i / 3, rect.bottom),
+              guide,
+            );
+            canvas.drawLine(
+              Offset(rect.left, rect.top + rect.height * i / 3),
+              Offset(rect.right, rect.top + rect.height * i / 3),
+              guide,
+            );
+          }
+        } else if (cropOverlay == 'Diagonale') {
+          canvas.drawLine(rect.topLeft, rect.bottomRight, guide);
+          canvas.drawLine(rect.topRight, rect.bottomLeft, guide);
         }
       } else {
         _drawDashed(canvas, rect, Colors.black, 4, offset: 4);
@@ -1598,45 +1640,82 @@ class _OverlayPainter extends CustomPainter {
     if (cursor != null) {
       final center = mapPoint(cursor);
       final radius = math.max(1.0, brushRadiusDoc * sx);
-      canvas.drawCircle(
-        center,
-        radius,
+      final tiltMagnitude = math.min(1.0, brushTilt.distance);
+      final stretch = 1 + 1.5 * brushTiltSensitivity * tiltMagnitude;
+      final angle = tiltMagnitude > 0 ? math.atan2(brushTilt.dy, brushTilt.dx) : 0.0;
+      final outline = Rect.fromCenter(
+        center: Offset.zero,
+        width: radius * 2 * stretch,
+        height: radius * 2,
+      );
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      canvas.rotate(angle);
+      canvas.drawOval(
+        outline,
         Paint()
           ..color = Colors.black.withValues(alpha: 0.55)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.4,
       );
-      canvas.drawCircle(
-        center,
-        radius,
+      canvas.drawOval(
+        outline,
         Paint()
           ..color = Colors.white.withValues(alpha: 0.9)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2,
       );
+      canvas.restore();
     }
 
     if (handles) {
-      final rect = Rect.fromLTRB(w * 0.3, h * 0.24, w * 0.64, h * 0.8);
+      final t = handleTransform;
+      Offset mapDoc(Offset p) {
+        final x = t.a * p.dx + t.c * p.dy + t.e;
+        final y = t.b * p.dx + t.d * p.dy + t.f;
+        return Offset(x * sx, y * sy);
+      }
+
+      final corners = [
+        mapDoc(Offset.zero),
+        mapDoc(Offset(docWidth, 0)),
+        mapDoc(Offset(docWidth, docHeight)),
+        mapDoc(Offset(0, docHeight)),
+      ];
+      final path = Path()..moveTo(corners.first.dx, corners.first.dy);
+      for (final point in corners.skip(1)) {
+        path.lineTo(point.dx, point.dy);
+      }
+      path.close();
       final border = Paint()
         ..color = accent
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.4;
-      canvas.drawRect(rect, border);
+      canvas.drawPath(path, border);
 
       final handle = Paint()..color = Colors.white;
       final handleBorder = Paint()
         ..color = accent
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.2;
-      for (final p in [rect.topLeft, rect.topRight, rect.bottomLeft, rect.bottomRight, rect.centerLeft, rect.centerRight]) {
+      final topMid = (corners[0] + corners[1]) / 2;
+      final center = (corners[0] + corners[2]) / 2;
+      final outward = topMid - center;
+      final length = outward.distance;
+      final rot = length > 0 ? topMid + outward / length * 18 : Offset(topMid.dx, topMid.dy - 18);
+      canvas.drawLine(topMid, rot, border);
+      final points = <Offset>[
+        ...corners,
+        (corners[0] + corners[1]) / 2,
+        (corners[1] + corners[2]) / 2,
+        (corners[2] + corners[3]) / 2,
+        (corners[3] + corners[0]) / 2,
+      ];
+      for (final p in points) {
         final r = Rect.fromCenter(center: p, width: 7, height: 7);
         canvas.drawRect(r, handle);
         canvas.drawRect(r, handleBorder);
       }
-
-      final rot = Offset(rect.center.dx, rect.top - 18);
-      canvas.drawLine(Offset(rect.center.dx, rect.top), rot, border);
       canvas.drawCircle(rot, 4.5, handle);
       canvas.drawCircle(rot, 4.5, handleBorder);
     }
@@ -1674,11 +1753,15 @@ class _OverlayPainter extends CustomPainter {
       old.selection != selection ||
       old.draftRect != draftRect ||
       old.draftIsCrop != draftIsCrop ||
+      old.cropOverlay != cropOverlay ||
       old.draftPolyline != draftPolyline ||
       old.polygonPoints.length != polygonPoints.length ||
       old.brushCursor != brushCursor ||
       old.brushRadiusDoc != brushRadiusDoc ||
-      old.handles != handles;
+      old.brushTilt != brushTilt ||
+      old.brushTiltSensitivity != brushTiltSensitivity ||
+      old.handles != handles ||
+      old.handleTransform != handleTransform;
 }
 
 class _RulerPainter extends CustomPainter {

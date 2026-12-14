@@ -130,7 +130,7 @@ dans les fiches de capacités :
 - [ ] Cibles tactiles ≥ 48 dp ; libellés sans vocabulaire de marque ; thème sombre par défaut.
 - [ ] Snapshot enrichi consommé par l'UI : bornes de sélection, couleur de premier plan,
       transformations des calques, recadrage et dimensions effectives.
-- [ ] `API_VERSION` 0.4.0 : commandes typées M4 (sélections, begin/update/end stroke,
+- [ ] `API_VERSION` 0.4.1 : commandes typées M4 (sélections, begin/update/end stroke,
       apply/clear crop, set/translate/flip/rotate/reset layer transform, foreground color)
       couvertes par les tests FFI Dart.
 - [ ] Aucune régression des captures ou tests de parité M1/M3.

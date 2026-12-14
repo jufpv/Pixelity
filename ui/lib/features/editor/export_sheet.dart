@@ -7,8 +7,6 @@ import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 
-void _noop() {}
-
 Future<String?> showExportSheet(BuildContext context, ImaginSession session) {
   return showModalBottomSheet<String>(
     context: context,
@@ -172,9 +170,22 @@ class _ExportSheetState extends State<ExportSheet> {
                   onChanged: (v) => setState(() => _transparent = v),
                 ),
               const SectionTitle('Destination'),
-              const ActionRow(label: 'Enregistrer sur l\'appareil', icon: Icons.save_alt, hint: 'Stockage via SAF', onTap: _noop),
-              const ActionRow(label: 'Partager vers une autre application', icon: Icons.share_outlined, onTap: _noop),
-              const ActionRow(label: 'Copier dans le presse-papiers', icon: Icons.copy_all_outlined, onTap: _noop),
+              ActionRow(
+                label: 'Enregistrer sur l\'appareil',
+                icon: Icons.save_alt,
+                hint: 'Stockage via SAF',
+                onTap: () => showToast(context, 'Destination disponible en M6'),
+              ),
+              ActionRow(
+                label: 'Partager vers une autre application',
+                icon: Icons.share_outlined,
+                onTap: () => showToast(context, 'Partage disponible en M6'),
+              ),
+              ActionRow(
+                label: 'Copier dans le presse-papiers',
+                icon: Icons.copy_all_outlined,
+                onTap: () => showToast(context, 'Presse-papiers disponible en M6'),
+              ),
             ],
           ),
         ),

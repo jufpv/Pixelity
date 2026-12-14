@@ -81,7 +81,7 @@ Contraintes :
 5. **FFI et UI** : commandes typées `begin`/`update`/`end` de trait, couleur de premier plan
    dans l'état de session et le snapshot ; Flutter dessine localement le curseur pinceau
    (cercle ou ellipse selon l'inclinaison), un doigt/stylet peint, deux doigts pan/zoom et
-   annulent le geste outil en cours ; `API_VERSION` 0.4.0.
+   annulent le geste outil en cours ; `API_VERSION` 0.4.1.
 
 ## Conséquences
 
@@ -106,7 +106,7 @@ Contraintes :
 - Impacts :
   - `imagin-core` : module `paint`, intégration aux tuiles et à la zone sale ;
   - `imagin-app` : transaction de geste, calque actif, couleur de premier plan, snapshot ;
-  - `imagin-ffi` : commandes de trait, snapshot enrichi, `API_VERSION` 0.4.0 ;
+  - `imagin-ffi` : commandes de trait, snapshot enrichi, `API_VERSION` 0.4.1 ;
   - Flutter : curseur local, gestes un doigt / deux doigts, panneau contextuel existant ;
   - tests : goldens internes pixel-exacts, test d'indépendance des lots, test de lecture
     sélection, bench 2048² et suivi input-to-photon sur appareil (`docs/PLAN.md` §6).

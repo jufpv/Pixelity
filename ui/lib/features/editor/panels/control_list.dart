@@ -102,12 +102,6 @@ class _PaletteDialog extends StatefulWidget {
 }
 
 class _PaletteDialogState extends State<_PaletteDialog> {
-  static const _swatches = [
-    Color(0xFF000000), Color(0xFF3A3A3C), Color(0xFF7F7F7F), Color(0xFFFFFFFF),
-    Color(0xFFFF5A6E), Color(0xFFFFB020), Color(0xFFF5E663), Color(0xFF7BD88F),
-    Color(0xFF2DD4BF), Color(0xFF4FA9FF), Color(0xFF7C5CFF), Color(0xFFD46BFF),
-  ];
-
   Color _current = Colors.white;
 
   @override
@@ -138,7 +132,7 @@ class _PaletteDialogState extends State<_PaletteDialog> {
               spacing: Gaps.s,
               runSpacing: Gaps.s,
               children: [
-                for (final c in _swatches)
+                for (final c in Pal.swatches)
                   GestureDetector(
                     onTap: () => setState(() => _current = c),
                     child: Container(

@@ -266,6 +266,173 @@ fn baguette_magique_et_plage_de_couleurs() {
 }
 
 #[test]
+fn trait_annule_restaure_contenu_et_branche_future() {
+    let mut state = new_state(64, 64);
+    apply(&mut state, SessionCommand::SetForegroundColor(0xFFFF0000));
+    paint_full(&mut state, 64, 64);
+    // Annule le premier trait : une branche future (rouge) existe.
+    apply(&mut state, SessionCommand::Undo);
+    let before = state.snapshot();
+    assert_eq!(before.history.len(), 2);
+    assert_eq!(before.history_index, 0);
+    assert!(before.can_redo);
+
+    set_number(&mut state, "tool:brush", "size", 10.0);
+    set_number(&mut state, "tool:brush", "hardness", 1.0);
+    set_number(&mut state, "tool:brush", "opacity", 1.0);
+    set_number(&mut state, "tool:brush", "flow", 1.0);
+    set_number(&mut state, "tool:brush", "smoothing", 0.0);
+    apply(&mut state, SessionCommand::SetForegroundColor(0xFF00FF00));
+    apply(
+        &mut state,
+        SessionCommand::BeginStroke {
+            x: 10.0,
+            y: 10.0,
+            pressure: 1.0,
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::UpdateStroke {
+            x: 40.0,
+            y: 10.0,
+            pressure: 1.0,
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+        },
+    );
+    apply(&mut state, SessionCommand::CancelStroke);
+
+    let cancelled = state.snapshot();
+    assert_eq!(cancelled.history.len(), before.history.len());
+    assert_eq!(cancelled.history_index, before.history_index);
+    assert!(cancelled.can_redo);
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 20, 10), Rgba8::TRANSPARENT);
+    // La branche future est intacte : rétablir restaure le premier trait rouge.
+    apply(&mut state, SessionCommand::Redo);
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 55, 55), Rgba8::rgb(255, 0, 0));
+}
+
+#[test]
+fn peinture_ignore_calque_non_raster_verrouille_ou_invisible() {
+    let mut state = new_state(64, 64);
+    let raster = state.snapshot().layers[0].id.clone();
+    set_number(&mut state, "tool:brush", "size", 20.0);
+    set_number(&mut state, "tool:brush", "opacity", 1.0);
+    set_number(&mut state, "tool:brush", "flow", 1.0);
+    set_number(&mut state, "tool:brush", "hardness", 1.0);
+    set_number(&mut state, "tool:brush", "smoothing", 0.0);
+
+    // Calque actif non raster : aucun pixel ni entrée d'historique.
+    apply(
+        &mut state,
+        SessionCommand::AddLayer {
+            kind: LayerKind::Text,
+            name: "Texte".to_string(),
+        },
+    );
+    let history_before = state.snapshot().history.len();
+    paint_dab(&mut state, 20.0, 20.0);
+    assert_eq!(state.snapshot().history.len(), history_before);
+
+    // Verrouillé puis invisible : la peinture est ignorée.
+    apply(&mut state, SessionCommand::SelectLayer(raster.clone()));
+    apply(&mut state, SessionCommand::ToggleLayerLock(raster.clone()));
+    paint_dab(&mut state, 20.0, 20.0);
+    assert_eq!(state.snapshot().history.len(), history_before);
+    apply(&mut state, SessionCommand::ToggleLayerLock(raster.clone()));
+    apply(&mut state, SessionCommand::ToggleLayerVisibility(raster));
+    let history_visible = state.snapshot().history.len();
+    paint_dab(&mut state, 20.0, 20.0);
+    assert_eq!(state.snapshot().history.len(), history_visible);
+    assert_eq!(
+        state.snapshot().history.last().unwrap().label,
+        "Masquer — Calque 1"
+    );
+    assert!(state.document_model().source_bytes() == 0);
+}
+
+#[test]
+fn magie_sur_calque_vide_donne_selection_vide() {
+    let mut state = new_state(64, 64);
+    apply(
+        &mut state,
+        SessionCommand::MagicWand {
+            x: 10,
+            y: 10,
+            tolerance: 100.0,
+            contiguous: true,
+            sample_all: false,
+            feather: 0.0,
+            mode: "Nouveau".to_string(),
+        },
+    );
+    assert!(state.snapshot().selection.is_none());
+}
+
+#[test]
+fn transformations_sans_effet_n_ajoutent_pas_d_historique() {
+    let mut state = new_state(64, 64);
+    let layer_id = state.snapshot().layers[0].id.clone();
+    let before = state.snapshot().history.len();
+    apply(
+        &mut state,
+        SessionCommand::TranslateLayer {
+            id: layer_id.clone(),
+            dx: 0.0,
+            dy: 0.0,
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::RotateLayer {
+            id: layer_id.clone(),
+            degrees: 0.0,
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::SetLayerTransform {
+            id: layer_id.clone(),
+            transform: Affine::IDENTITY,
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::ResetLayerTransform {
+            id: layer_id.clone(),
+        },
+    );
+    assert_eq!(state.snapshot().history.len(), before);
+}
+
+#[test]
+fn modifications_de_selection_sans_effet_ignorees() {
+    let mut state = new_state(64, 64);
+    apply(
+        &mut state,
+        SessionCommand::SelectRectangle {
+            x: 0,
+            y: 0,
+            width: 32,
+            height: 32,
+            feather: 0.0,
+            mode: "Nouveau".to_string(),
+            antialias: false,
+        },
+    );
+    let before = state.snapshot().history.len();
+    apply(&mut state, SessionCommand::FeatherSelection { radius: 0.0 });
+    apply(&mut state, SessionCommand::GrowSelection { radius: 0 });
+    apply(&mut state, SessionCommand::ShrinkSelection { radius: 0 });
+    assert_eq!(state.snapshot().history.len(), before);
+}
+
+#[test]
 fn pinceau_geste_unique_et_annulation() {
     let mut state = new_state(64, 64);
     apply(&mut state, SessionCommand::SetForegroundColor(0xFF204080));

@@ -248,7 +248,7 @@ class _Header extends StatelessWidget {
           IconAction(
             icon: Icons.search,
             tooltip: 'Rechercher',
-            onPressed: () => showToast(context, 'Recherche globale — M2'),
+            onPressed: () => showToast(context, 'Recherche globale — V1'),
           ),
           IconAction(
             icon: Icons.tune,

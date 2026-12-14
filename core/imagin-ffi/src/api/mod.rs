@@ -8,7 +8,7 @@ pub use dto::*;
 pub use engine::{create_session, SessionHandle};
 
 /// Version du contrat d'API exposé à Dart.
-pub const API_VERSION: &str = "0.4.0";
+pub const API_VERSION: &str = "0.4.1";
 
 /// Initialisation appelée une fois par `RustLib.init()`.
 #[flutter_rust_bridge::frb(init)]

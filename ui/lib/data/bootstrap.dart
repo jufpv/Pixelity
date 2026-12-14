@@ -15,7 +15,7 @@ Future<ImaginSession> createAppSession() async {
   try {
     await RustLib.init();
     final version = rust.apiVersion();
-    if (version != '0.4.0') {
+    if (version != '0.4.1') {
       throw StateError('Contrat FFI incompatible : $version');
     }
     debugPrint('Cœur Rust actif — contrat $version');

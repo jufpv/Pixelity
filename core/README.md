@@ -32,7 +32,7 @@ core/
 | `imagin-io` | Décodage/encodage, EXIF, conteneur `.imgn` (M6). | squelette compilant |
 | `imagin-color` | Profils ICC, conversions, LUT 3D (M5). | squelette compilant |
 | `imagin-ml` | Inférence ONNX optionnelle (M8). | squelette compilant |
-| `imagin-ffi` | Seul crate à parler à Dart : `SessionHandle` opaque, méthodes typées, stream d'événements, frames de viewport, DTO plats, `ImaginError` (contrat 0.4.0). | outils M4 + snapshot enrichi |
+| `imagin-ffi` | Seul crate à parler à Dart : `SessionHandle` opaque, méthodes typées, stream d'événements, frames de viewport, DTO plats, `ImaginError` (contrat 0.4.1). | outils M4 + snapshot enrichi |
 | `imagin-bench` | Mesure p50/p95/p99 de l'aller-retour commande → instantané. | inchangé ; performances mesurées par `compose_bench.rs` et `stroke_bench.rs` |
 
 Règles :

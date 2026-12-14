@@ -19,21 +19,63 @@ class ColorPanel extends StatefulWidget {
 }
 
 class _ColorPanelState extends State<ColorPanel> {
-  HSVColor _hsv = HSVColor.fromColor(const Color(0xFFF2E6D8));
+  late HSVColor _hsv;
   bool _secondary = false;
-  double _alpha = 1;
+  late double _alpha;
   String _harmony = 'Complémentaire';
-  int? _sentColor;
-
-  static const _swatches = <Color>[
-    Color(0xFF0D0F14), Color(0xFF3A3F4B), Color(0xFF8A8F9C), Color(0xFFF2E6D8),
-    Color(0xFFE4572E), Color(0xFFF3A712), Color(0xFFF0C808), Color(0xFF7BD88F),
-    Color(0xFF2DD4BF), Color(0xFF3F88C5), Color(0xFF7C5CFF), Color(0xFFD46BFF),
-  ];
+  late int _lastSyncedColor;
 
   static const _harmonies = ['Complémentaire', 'Analogique', 'Triade', 'Tétrade', 'Monochrome'];
 
   Color get _color => _hsv.withAlpha(_alpha).toColor();
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFromSession();
+    widget.session.addListener(_onSessionChanged);
+  }
+
+  @override
+  void didUpdateWidget(ColorPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.removeListener(_onSessionChanged);
+      widget.session.addListener(_onSessionChanged);
+      _syncFromSession();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.session.removeListener(_onSessionChanged);
+    super.dispose();
+  }
+
+  void _syncFromSession() {
+    final argb = widget.session.foregroundColor;
+    _lastSyncedColor = argb;
+    final color = Color(argb);
+    _hsv = HSVColor.fromColor(color);
+    _alpha = color.a;
+  }
+
+  void _onSessionChanged() {
+    if (widget.session.foregroundColor == _lastSyncedColor) return;
+    setState(_syncFromSession);
+  }
+
+  void _commitColor() {
+    final argb = _color.toARGB32();
+    if (argb == _lastSyncedColor) return;
+    _lastSyncedColor = argb;
+    widget.session.setForegroundColor(argb);
+  }
+
+  void _updateColor(VoidCallback change) {
+    setState(change);
+    _commitColor();
+  }
 
   List<Color> get _harmonyColors {
     final base = _hsv.hue;
@@ -55,14 +97,6 @@ class _ColorPanelState extends State<ColorPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final color = _color;
-    final argb = color.toARGB32();
-    if (_sentColor != argb) {
-      _sentColor = argb;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.session.setForegroundColor(argb);
-      });
-    }
     return Column(
       children: [
         PanelHeader(
@@ -83,7 +117,7 @@ class _ColorPanelState extends State<ColorPanel> {
             padding: const EdgeInsets.only(bottom: Gaps.xl),
             children: [
               const SizedBox(height: Gaps.m),
-              Center(child: _ColorWheel(hsv: _hsv, onChanged: (v) => setState(() => _hsv = v))),
+              Center(child: _ColorWheel(hsv: _hsv, onChanged: (v) => _updateColor(() => _hsv = v))),
               const SizedBox(height: Gaps.m),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
@@ -118,7 +152,7 @@ class _ColorPanelState extends State<ColorPanel> {
               _rgbSlider('R', _color.r, (v) => _setRgb(r: (v * 255).round())),
               _rgbSlider('V', _color.g, (v) => _setRgb(g: (v * 255).round())),
               _rgbSlider('B', _color.b, (v) => _setRgb(b: (v * 255).round())),
-              _rgbSlider('Alpha', _alpha, (v) => setState(() => _alpha = v)),
+              _rgbSlider('Alpha', _alpha, (v) => _updateColor(() => _alpha = v)),
               const Divider(height: Gaps.l),
               const Padding(
                 padding: EdgeInsets.fromLTRB(Gaps.m, 0, Gaps.m, 6),
@@ -130,9 +164,9 @@ class _ColorPanelState extends State<ColorPanel> {
                   spacing: Gaps.s,
                   runSpacing: Gaps.s,
                   children: [
-                    for (final c in [..._swatches, _color])
+                    for (final c in [...Pal.swatches, _color])
                       GestureDetector(
-                        onTap: () => setState(() => _hsv = HSVColor.fromColor(c)),
+                        onTap: () => _updateColor(() => _hsv = HSVColor.fromColor(c)),
                         child: Container(
                           width: 26,
                           height: 26,
@@ -224,7 +258,7 @@ class _ColorPanelState extends State<ColorPanel> {
       g ?? (_color.g * 255).round(),
       b ?? (_color.b * 255).round(),
     );
-    setState(() => _hsv = HSVColor.fromColor(c));
+    _updateColor(() => _hsv = HSVColor.fromColor(c));
   }
 
 }

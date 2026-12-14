@@ -295,7 +295,7 @@ Future<SessionHandle> createSession();
   `invalid_history_index`, `session_closed`…). Aucun `panic!` ne doit traverser la frontière :
   FRB convertit les panics en erreurs via `catch_unwind`, ce qui exige de **conserver
   `panic = "unwind"` en release** (le profil de build ne force pas `abort`).
-- **Versionnage** : `api_version()` (constante `0.4.0`) et garde-fou au démarrage ; refus
+- **Versionnage** : `api_version()` (constante `0.4.1`) et garde-fou au démarrage ; refus
   explicite si le Dart généré et la bibliothèque native divergent.
 - **Frames (M3)** : `requestViewport(ViewportRequestDto) → FrameDto`.
   `ViewportRequestDto { x, y, width, height, out_width, out_height }` exprime la
@@ -306,7 +306,7 @@ Future<SessionHandle> createSession();
 - **Outils M4** : commandes typées `selectRectangle/selectEllipse/selectLasso/
   selectPolygon/magicWand/colorRangeSelect/invertSelection/featherSelection/
   growSelection/shrinkSelection/clearSelection/maskFromSelection`,
-  `setForegroundColor`, `beginStroke/updateStroke/endStroke`,
+  `setForegroundColor`, `beginStroke/updateStroke/endStroke/cancelStroke`,
   `applyCrop/clearCrop`, `setLayerTransform/translateLayer/flipLayer/
   rotateLayer/resetLayerTransform`. Types plats associés : `PointDto`,
   `TransformDto`, `SelectionInfoDto`, `CropInfoDto` ; `LayerDto` porte

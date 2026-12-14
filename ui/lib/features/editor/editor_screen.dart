@@ -80,7 +80,11 @@ class _EditorScreenState extends State<EditorScreen> {
                 child: GlassHeader(
                   child: SizedBox(
                     height: _topBarHeight,
-                    child: _TopBar(session: session, zoom: _zoom),
+                    child: _TopBar(
+                      session: session,
+                      zoom: _zoom,
+                      onExport: () => _export(context),
+                    ),
                   ),
                 ),
               ),
@@ -185,7 +189,6 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _export(BuildContext context) async {
     final result = await showExportSheet(context, session);
     if (result != null && context.mounted) {
-      session.pushHistory('Export du document', Icons.file_download_outlined);
       showToast(context, result);
     }
   }
@@ -252,10 +255,11 @@ class _EditorScreenState extends State<EditorScreen> {
 // ---------------------------------------------------------------------------
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.session, required this.zoom});
+  const _TopBar({required this.session, required this.zoom, required this.onExport});
 
   final ImaginSession session;
   final CanvasZoom zoom;
+  final VoidCallback onExport;
 
   @override
   Widget build(BuildContext context) {
@@ -307,7 +311,7 @@ class _TopBar extends StatelessWidget {
           IconAction(icon: Icons.redo, tooltip: 'Rétablir', onPressed: session.canRedo ? session.redo : null),
           _ZoomChip(zoom: zoom),
           const SizedBox(width: 2),
-          _MoreMenu(session: session),
+          _MoreMenu(session: session, onExport: onExport),
           const SizedBox(width: 4),
         ],
       ),
@@ -368,8 +372,9 @@ class _ZoomChip extends StatelessWidget {
 }
 
 class _MoreMenu extends StatelessWidget {
-  const _MoreMenu({required this.session});
+  const _MoreMenu({required this.session, required this.onExport});
   final ImaginSession session;
+  final VoidCallback onExport;
 
   @override
   Widget build(BuildContext context) {
@@ -377,11 +382,10 @@ class _MoreMenu extends StatelessWidget {
       tooltip: 'Plus',
       icon: const Icon(Icons.more_horiz, size: 19, color: Pal.textDim),
       color: Pal.surfaceHigh,
-      onSelected: (value) async {
+      onSelected: (value) {
         switch (value) {
           case 'export':
-            final result = await showExportSheet(context, session);
-            if (result != null && context.mounted) showToast(context, result);
+            onExport();
           case 'settings':
             if (context.mounted) {
               Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(session: session)));

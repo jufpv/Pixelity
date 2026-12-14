@@ -7,7 +7,7 @@
 use std::sync::{Arc, Mutex};
 
 use imagin_app::ports::RenderRequest;
-use imagin_app::{SessionActor, SessionCommand, SessionState};
+use imagin_app::{SessionActor, SessionCommand, SessionSnapshot, SessionState};
 use imagin_core::ExportSettings;
 use imagin_render_cpu::CpuRenderer;
 
@@ -32,6 +32,9 @@ type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
 pub struct SessionHandle {
     actor: Mutex<Option<SessionActor>>,
     sink: SharedSink,
+    /// Cache d'instantanés partagé avec l'acteur : `snapshot()` peut le lire
+    /// sans attendre la fin d'une commande en cours.
+    latest: Arc<Mutex<SessionSnapshot>>,
 }
 
 impl SessionHandle {
@@ -72,9 +75,11 @@ pub fn create_session() -> Result<SessionHandle, ImaginError> {
         },
     )
     .map_err(ImaginError::from)?;
+    let latest = actor.snapshot_cache();
     Ok(SessionHandle {
         actor: Mutex::new(Some(actor)),
         sink,
+        latest,
     })
 }
 
@@ -97,17 +102,14 @@ impl SessionHandle {
     /// Dernier instantané publié par l'acteur.
     #[flutter_rust_bridge::frb(sync)]
     pub fn snapshot(&self) -> SessionSnapshotDto {
-        let guard = self
-            .actor
+        self.latest
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        match guard.as_ref() {
-            Some(actor) => actor.snapshot().into(),
-            None => synthese_vide(),
-        }
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+            .into()
     }
 
-    /// Demande un export (simulé en M2).
+    /// Demande un export (simulé jusqu'à M6).
     pub fn export(&self, settings: ExportSettingsDto) -> Result<ExportResultDto, ImaginError> {
         let settings: ExportSettings = settings.into();
         let guard = self
@@ -484,6 +486,11 @@ impl SessionHandle {
         self.dispatch(SessionCommand::EndStroke)
     }
 
+    /// Annule le trait en cours sans entrée d'historique.
+    pub fn cancel_stroke(&self) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::CancelStroke)
+    }
+
     // --- recadrage et transformation (M4) ---------------------------------
 
     /// Applique un recadrage non destructif avec redressement.
@@ -671,45 +678,6 @@ fn session_closed() -> ImaginError {
     }
 }
 
-/// Instantané neutre utilisé si le handle a déjà été arrêté.
-fn synthese_vide() -> SessionSnapshotDto {
-    SessionSnapshotDto {
-        generation: 0,
-        document: None,
-        layers: Vec::new(),
-        selected_layer: None,
-        recents: Vec::new(),
-        active_tool: String::new(),
-        show_rulers: false,
-        show_grid: false,
-        show_guides: false,
-        snap_enabled: false,
-        workspace: String::new(),
-        applied_adjustments: Vec::new(),
-        history: Vec::new(),
-        history_index: -1,
-        can_undo: false,
-        can_redo: false,
-        preview: Default::default(),
-        preferences: super::dto::PreferencesDto {
-            autosave: false,
-            autosave_seconds: 0,
-            language: String::new(),
-            theme_name: String::new(),
-            interpolation: String::new(),
-            brush_cursor: false,
-            tool_rail_side: String::new(),
-            compact_panels: false,
-        },
-        undo_depth: 0,
-        controls: Vec::new(),
-        render_revision: 0,
-        foreground_color: 0,
-        selection: None,
-        crop: None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -722,10 +690,12 @@ mod tests {
             let _ = tx.send(event.into());
         })
         .expect("acteur de test");
+        let latest = actor.snapshot_cache();
         (
             SessionHandle {
                 actor: Mutex::new(Some(actor)),
                 sink: Arc::new(Mutex::new(None)),
+                latest,
             },
             rx,
         )

@@ -107,7 +107,7 @@ pour notre architecture et nos contraintes Android, et testables sur nos propres
   matrice singulière retombe sur l'identité au rendu.
 - Bornes d'interface : cibles ≥ 48 dp, un doigt/stylet outil, deux doigts pan/zoom avec
   annulation du geste outil en cours, aperçu local des sélections, du recadrage et des
-  poignées, curseur pinceau local ; `API_VERSION` 0.4.0 et snapshot enrichi.
+  poignées, curseur pinceau local ; `API_VERSION` 0.4.1 et snapshot enrichi.
 
 ## 4. Ce qui n'a pas été fait (garanties clean-room)
 

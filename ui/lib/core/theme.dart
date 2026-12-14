@@ -27,6 +27,13 @@ abstract final class Pal {
   static const danger = Color(0xFFFF5A6E);
 
   static const canvasEdge = Color(0xFF07080B);
+
+  /// Nuancier commun aux sélecteurs de couleur (panneau Couleur et dialogues).
+  static const swatches = <Color>[
+    Color(0xFF0D0F14), Color(0xFF3A3F4B), Color(0xFF8A8F9C), Color(0xFFF2E6D8),
+    Color(0xFFE4572E), Color(0xFFF3A712), Color(0xFFF0C808), Color(0xFF7BD88F),
+    Color(0xFF2DD4BF), Color(0xFF3F88C5), Color(0xFF7C5CFF), Color(0xFFD46BFF),
+  ];
 }
 
 abstract final class UiFont {

@@ -373,5 +373,6 @@ class _LayersFooter extends StatelessWidget {
       ),
     );
     if (name != null && name.trim().isNotEmpty) session.renameLayer(layer.id, name.trim());
+    controller.dispose();
   }
 }

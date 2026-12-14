@@ -115,7 +115,7 @@ class SettingsScreen extends StatelessWidget {
                           label: 'Dossier de travail',
                           hint: 'Stockage interne de l\'application',
                           icon: Icons.folder_outlined,
-                          onTap: () => showToast(context, 'Sélecteur de dossier — M2'),
+                          onTap: () => showToast(context, 'Sélecteur de dossier — M6'),
                         ),
                         ActionRow(
                           label: 'Cache des aperçus',
@@ -127,7 +127,7 @@ class SettingsScreen extends StatelessWidget {
                           label: 'Importer / exporter les préférences',
                           hint: '.imgnconfig',
                           icon: Icons.import_export,
-                          onTap: () => showToast(context, 'Import / export de configuration — M2'),
+                          onTap: () => showToast(context, 'Import / export de configuration — V1'),
                         ),
                         const SectionTitle('À propos'),
                         _AboutCard(),
@@ -215,7 +215,7 @@ class _AboutCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(appName, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                    Text('$appVersion · M1 — interface complète', style: TextStyle(fontSize: 11, color: Pal.textDim)),
+                    Text('$appVersion · M4 — outils de base', style: TextStyle(fontSize: 11, color: Pal.textDim)),
                   ],
                 ),
               ),

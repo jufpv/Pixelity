@@ -245,9 +245,6 @@ enum EventKindDto {
   /// Pile de réglages modifiée.
   adjustments,
 
-  /// Export demandé.
-  export_,
-
   /// Pixels peints, recadrage ou transformation de calque modifiés.
   content,
 

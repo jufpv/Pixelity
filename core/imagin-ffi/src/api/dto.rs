@@ -37,8 +37,6 @@ pub enum EventKindDto {
     Controls,
     /// Pile de réglages modifiée.
     Adjustments,
-    /// Export demandé.
-    Export,
     /// Pixels peints, recadrage ou transformation de calque modifiés.
     Content,
     /// Sélection active modifiée.

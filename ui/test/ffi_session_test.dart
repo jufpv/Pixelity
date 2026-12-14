@@ -417,6 +417,45 @@ void main() {
       expect(session.layers.firstWhere((l) => l.id == layerId).hasMask, isTrue);
     });
 
+    test('outils M4 : un trait annulé ne laisse aucune trace', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Annulation',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.selectTool('brush');
+      session.setNumber('tool:brush', 'size', 10);
+      session.setNumber('tool:brush', 'opacity', 1);
+      session.setNumber('tool:brush', 'flow', 1);
+      session.setNumber('tool:brush', 'hardness', 1);
+      session.setNumber('tool:brush', 'smoothing', 0);
+      session.setForegroundColor(0xFFFF0000);
+      final historyBefore = session.history.length;
+      session.beginStroke(x: 10, y: 20);
+      session.updateStroke(x: 40, y: 20);
+      session.cancelStroke();
+      await session.flush();
+      expect(session.history.length, historyBefore);
+      expect(session.historyIndex, 0);
+      await session.requestViewport(
+        const CanvasViewportRequest(
+          x: 0,
+          y: 0,
+          width: 64,
+          height: 64,
+          outWidth: 64,
+          outHeight: 64,
+        ),
+      );
+      final frame = session.canvasFrame!;
+      final alpha = frame.pixels[(20 * 64 + 20) * 4 + 3];
+      expect(alpha, 0);
+    }, skip: skipReason);
+
     test('requestViewport fournit une frame 32×32', () async {
       expect(session.canvasFrame, isNull);
 

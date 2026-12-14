@@ -41,8 +41,6 @@ pub enum EventKind {
     Controls,
     /// Pile de réglages modifiée.
     Adjustments,
-    /// Export demandé.
-    Export,
     /// Pixels peints, recadrage ou transformation de calque modifiés.
     Content,
     /// Sélection active modifiée.
@@ -173,7 +171,7 @@ pub enum SessionCommand {
     MaskFromSelection { layer_id: String },
 
     // --- peinture (M4) ----------------------------------------------------
-    /// Change la couleur d'avant-plan (0xRRGGBBAA).
+    /// Change la couleur d'avant-plan (ARGB `0xAARRGGBB`).
     SetForegroundColor(u32),
     /// Démarre un trait avec l'outil actif (pinceau ou gomme).
     BeginStroke {
@@ -193,6 +191,8 @@ pub enum SessionCommand {
     },
     /// Termine le trait en cours (une entrée d'historique coalescée).
     EndStroke,
+    /// Annule le trait en cours sans créer ni modifier d'entrée d'historique.
+    CancelStroke,
 
     // --- recadrage et transformation (M4) ---------------------------------
     /// Applique un recadrage non destructif avec redressement (coordonnées

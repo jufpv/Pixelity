@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/theme.dart';
+import 'theme.dart';
 
 /// Pilule de choix unique, style commun à tous les panneaux.
 class ChoicePill extends StatelessWidget {

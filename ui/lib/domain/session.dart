@@ -157,6 +157,7 @@ abstract class ImaginSession extends ChangeNotifier {
   void beginStroke({required double x, required double y, double pressure = 1, double tiltX = 0, double tiltY = 0}) {}
   void updateStroke({required double x, required double y, double pressure = 1, double tiltX = 0, double tiltY = 0}) {}
   void endStroke() {}
+  void cancelStroke() {}
 
   void applyCrop({required double x, required double y, required double width, required double height, double angleDegrees = 0}) {}
   void clearCrop() {}

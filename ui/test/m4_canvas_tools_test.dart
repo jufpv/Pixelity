@@ -35,6 +35,9 @@ class _RecordingSession extends MockSession {
   void endStroke() => calls.add('end');
 
   @override
+  void cancelStroke() => calls.add('cancel');
+
+  @override
   void selectRectangle({
     required double x,
     required double y,
@@ -171,6 +174,33 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(session.calls, isNotEmpty);
     expect(session.calls.last, startsWith('wand:'));
+  });
+
+  testWidgets('un second doigt annule le trait en cours sans le valider', (
+    tester,
+  ) async {
+    final session = await pump(tester);
+    session.selectTool('brush');
+    await tester.pump();
+    final first = await tester.startGesture(
+      screenOf(tester, const Offset(20, 20)),
+      pointer: 1,
+    );
+    await first.moveBy(const Offset(60, 0));
+    await tester.pump();
+    expect(session.calls.any((call) => call.startsWith('begin:')), isTrue);
+    expect(session.calls.any((call) => call.startsWith('update:')), isTrue);
+
+    final second = await tester.startGesture(
+      screenOf(tester, const Offset(70, 70)),
+      pointer: 2,
+    );
+    await tester.pump();
+    expect(session.calls.last, 'cancel');
+    expect(session.calls.contains('end'), isFalse);
+    await first.up();
+    await second.up();
+    await tester.pump(const Duration(milliseconds: 400));
   });
 
   testWidgets('la main déplace la vue sans envoyer de commande d\'outil', (

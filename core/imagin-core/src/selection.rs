@@ -94,7 +94,7 @@ fn get_coverage(mask: &TileGrid, x: i32, y: i32) -> u8 {
 }
 
 /// Écrit la couverture d'un pixel ; hors bornes, sans effet.
-#[allow(dead_code)]
+#[cfg(test)]
 #[inline]
 fn set_coverage(mask: &mut TileGrid, x: i32, y: i32, value: u8) {
     if x < 0 || y < 0 || x >= mask.width() as i32 || y >= mask.height() as i32 {
@@ -109,7 +109,7 @@ fn set_coverage(mask: &mut TileGrid, x: i32, y: i32, value: u8) {
     }
 }
 
-/// Pixel RGBA correspondant à une couverture (transparent si nulle).
+/// Pixel RGBA correspondant à une couverture (transparent si nul).
 #[inline]
 fn coverage_pixel(value: u8) -> Rgba8 {
     if value == 0 {

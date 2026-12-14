@@ -23,7 +23,7 @@ Contraintes :
 - composition déterministe en linéaire prémultiplié (ADR-0003/0007), échantillonnage bilinéaire ;
 - mémoire maîtrisée (pas de recopie ni de rééchantillonnage à chaque recadrage) et budget
   viewport 60 fps ;
-- FFI typé, snapshot enrichi, `API_VERSION` 0.4.0 ; aperçu local Flutter du cadre de
+- FFI typé, snapshot enrichi, `API_VERSION` 0.4.1 ; aperçu local Flutter du cadre de
   recadrage et des poignées de transformation.
 
 ## Options
@@ -102,7 +102,7 @@ Contraintes :
   `translateLayer`, `flipLayer`, `rotateLayer`, `resetLayerTransform` (en plus des sélections
   et du trait de peinture, ADR-0019 et ADR-0020) ; snapshot enrichi (recadrage et dimensions
   effectives, transformations des calques, bornes de sélection, couleur de premier plan) ;
-  `API_VERSION` 0.4.0.
+  `API_VERSION` 0.4.1.
 
 ## Conséquences
 
@@ -130,7 +130,7 @@ Contraintes :
     et `geom` ;
   - `imagin-app` : recadrage dans l'état/historique, commandes de transformation, dimensions
     effectives dans le snapshot ;
-  - `imagin-ffi` : commandes et DTO, `API_VERSION` 0.4.0 ;
+  - `imagin-ffi` : commandes et DTO, `API_VERSION` 0.4.1 ;
   - Flutter : aperçu local du cadre/grille/poignées, gestes un doigt / deux doigts ;
   - tests : non-régression des 12 goldens M3, nouveaux goldens recadrage/transformation/masque,
     tests d'annulation exacte, comparaison à la référence selon §7.1.

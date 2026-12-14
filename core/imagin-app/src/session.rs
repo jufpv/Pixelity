@@ -792,6 +792,10 @@ impl SessionState {
                 self.end_stroke();
                 Ok(EventKind::Content)
             }
+            C::CancelStroke => {
+                self.cancel_stroke();
+                Ok(EventKind::Content)
+            }
             C::ApplyCrop {
                 x,
                 y,
@@ -832,7 +836,7 @@ impl SessionState {
                 value,
             } => {
                 self.controls.set_number(&owner_id, &control_id, value);
-                self.touch();
+                self.mark_document_dirty();
                 Ok(EventKind::Controls)
             }
             C::SetChoice {
@@ -841,7 +845,7 @@ impl SessionState {
                 value,
             } => {
                 self.controls.set_choice(&owner_id, &control_id, value);
-                self.touch();
+                self.mark_document_dirty();
                 Ok(EventKind::Controls)
             }
             C::ResetOwner(owner_id) => {
@@ -1018,6 +1022,14 @@ impl SessionState {
         }
     }
 
+    /// Marque le document modifié sans invalider le rendu Rust (contrôles
+    /// d'outil ou d'aperçu tant que leur effet n'est pas composé par le cœur).
+    fn mark_document_dirty(&mut self) {
+        if let Some(document) = self.document.as_mut() {
+            document.dirty = true;
+        }
+    }
+
     fn touch(&mut self) {
         let (width, height) = self.effective_size();
         if let Some(document) = self.document.as_mut() {
@@ -1111,21 +1123,28 @@ impl SessionState {
         self.history.push(entry, state, delta);
     }
 
-    fn active_raster_layer_id(&self) -> Option<String> {
-        let selected = self
-            .selected_layer
+    /// Calque effectivement sélectionné (pointeur explicite, sinon premier).
+    fn effective_selected_layer(&self) -> Option<&Layer> {
+        self.selected_layer
             .as_deref()
             .and_then(|id| self.layers.iter().find(|layer| layer.id == id))
-            .or_else(|| self.layers.first());
-        if let Some(layer) = selected {
-            if layer.kind == LayerKind::Raster {
-                return Some(layer.id.clone());
-            }
-        }
-        self.layers
-            .iter()
-            .find(|layer| layer.kind == LayerKind::Raster)
+            .or_else(|| self.layers.first())
+    }
+
+    /// Calque raster sélectionné, pour l'échantillonnage des sélections.
+    fn selected_raster_layer_id(&self) -> Option<String> {
+        self.effective_selected_layer()
+            .filter(|layer| layer.kind == LayerKind::Raster)
             .map(|layer| layer.id.clone())
+    }
+
+    /// Cible de peinture : calque raster actif, visible et déverrouillé.
+    fn paint_target_layer_id(&self) -> Option<String> {
+        self.selected_raster_layer_id().filter(|id| {
+            self.layers
+                .iter()
+                .any(|layer| &layer.id == id && layer.visible && !layer.locked)
+        })
     }
 
     fn apply_selection_mask(
@@ -1233,6 +1252,10 @@ impl SessionState {
     }
 
     /// Grille source échantillonnée pour la baguette / plage de couleurs.
+    ///
+    /// `None` signifie qu'aucun calque raster actif n'est disponible
+    /// (`sample_all = false`) ou que le document est dégénéré : la sélection
+    /// résultante doit être vide.
     fn sample_source_grid(&mut self, sample_all: bool) -> Option<TileGrid> {
         let width = self.source_width;
         let height = self.source_height;
@@ -1240,6 +1263,9 @@ impl SessionState {
             return None;
         }
         if sample_all {
+            if self.demo_enabled {
+                self.ensure_demo_region(Rect::from_size(width, height));
+            }
             let model = DocModel::from_layers(
                 width,
                 height,
@@ -1262,15 +1288,14 @@ impl SessionState {
                 }
             }));
         }
-        let id = self.active_raster_layer_id()?;
+        let id = self.selected_raster_layer_id()?;
         if self.demo_enabled && self.content.tiles(&id).is_none_or(|grid| grid.is_empty()) {
             self.ensure_demo_region(Rect::from_size(width, height));
         }
-        let tiles = self
-            .content
-            .tiles(&id)
-            .cloned()
-            .unwrap_or_else(|| Arc::new(TileGrid::new(width, height)));
+        let tiles = self.content.tiles(&id).cloned()?;
+        if tiles.is_empty() {
+            return None;
+        }
         Some((*tiles).clone())
     }
 
@@ -1290,17 +1315,17 @@ impl SessionState {
         }
         let (sx, sy) = self.output_to_source_point(x as f32, y as f32);
         let seed = (sx.floor() as i32, sy.floor() as i32);
-        let Some(source) = self.sample_source_grid(sample_all) else {
-            return;
+        let shape = match self.sample_source_grid(sample_all) {
+            Some(source) => selection::from_magic_wand(
+                &source,
+                self.source_width,
+                self.source_height,
+                seed,
+                tolerance,
+                contiguous,
+            ),
+            None => TileGrid::new(self.source_width, self.source_height),
         };
-        let shape = selection::from_magic_wand(
-            &source,
-            self.source_width,
-            self.source_height,
-            seed,
-            tolerance,
-            contiguous,
-        );
         self.apply_selection_mask(
             shape,
             feather,
@@ -1323,18 +1348,20 @@ impl SessionState {
             return;
         }
         let (sx, sy) = self.output_to_source_point(x as f32, y as f32);
-        let Some(source) = self.sample_source_grid(sample_all) else {
-            return;
+        let shape = match self.sample_source_grid(sample_all) {
+            Some(source) => {
+                let target = source.get(sx.floor() as i32, sy.floor() as i32);
+                selection::from_color_range(
+                    self.source_width,
+                    self.source_height,
+                    &source,
+                    target,
+                    range,
+                    smoothness,
+                )
+            }
+            None => TileGrid::new(self.source_width, self.source_height),
         };
-        let target = source.get(sx.floor() as i32, sy.floor() as i32);
-        let shape = selection::from_color_range(
-            self.source_width,
-            self.source_height,
-            &source,
-            target,
-            range,
-            smoothness,
-        );
         self.apply_selection_mask(
             shape,
             0.0,
@@ -1370,6 +1397,9 @@ impl SessionState {
     }
 
     fn feather_selection(&mut self, radius: f32) {
+        if !radius.is_finite() || radius <= 0.0 {
+            return;
+        }
         let Some(mask) = self.selection.as_deref() else {
             return;
         };
@@ -1384,6 +1414,9 @@ impl SessionState {
     }
 
     fn grow_selection(&mut self, radius: i32) {
+        if radius <= 0 {
+            return;
+        }
         let Some(mask) = self.selection.as_deref() else {
             return;
         };
@@ -1398,6 +1431,9 @@ impl SessionState {
     }
 
     fn shrink_selection(&mut self, radius: i32) {
+        if radius <= 0 {
+            return;
+        }
         let Some(mask) = self.selection.as_deref() else {
             return;
         };
@@ -1480,17 +1516,9 @@ impl SessionState {
         if self.active_stroke.is_some() {
             self.end_stroke();
         }
-        let Some(layer_id) = self.active_raster_layer_id() else {
+        let Some(layer_id) = self.paint_target_layer_id() else {
             return;
         };
-        if self
-            .layers
-            .iter()
-            .find(|layer| layer.id == layer_id)
-            .is_some_and(|layer| layer.locked)
-        {
-            return;
-        }
         let settings = self.build_brush_settings();
         let (sx, sy) = self.output_to_source_point(x, y);
         let width = self.source_width;
@@ -1587,6 +1615,22 @@ impl SessionState {
         }
     }
 
+    fn cancel_stroke(&mut self) {
+        let Some(active) = self.active_stroke.take() else {
+            return;
+        };
+        if let (true, Some(gid)) = (active.history_started, active.gesture_id) {
+            if self.history.cancel_gesture(gid) {
+                if let Some(state) = self.history.current().cloned() {
+                    self.restore(state);
+                } else {
+                    self.content.set_raster(active.layer_id, active.base);
+                    self.touch();
+                }
+            }
+        }
+    }
+
     fn commit_stroke_dirty(&mut self, dirty: Rect) {
         if dirty.is_empty() {
             return;
@@ -1663,6 +1707,19 @@ impl SessionState {
     }
 
     fn set_layer_transform(&mut self, id: &str, transform: Affine) {
+        let finite = [
+            transform.a,
+            transform.b,
+            transform.c,
+            transform.d,
+            transform.e,
+            transform.f,
+        ]
+        .iter()
+        .all(|value| value.is_finite());
+        if !finite {
+            return;
+        }
         let Some(layer) = self.layer_mut(id) else {
             return;
         };
@@ -1675,11 +1732,18 @@ impl SessionState {
     }
 
     fn translate_layer(&mut self, id: &str, dx: f32, dy: f32) {
+        if !dx.is_finite() || !dy.is_finite() {
+            return;
+        }
         let (sdx, sdy) = self.output_delta_to_source(dx, dy);
         let Some(layer) = self.layer_mut(id) else {
             return;
         };
-        layer.transform = Affine::translation(sdx, sdy) * layer.transform;
+        let next = Affine::translation(sdx, sdy) * layer.transform;
+        if next == layer.transform {
+            return;
+        }
+        layer.transform = next;
         let name = layer.name.clone();
         self.push_history(format!("Déplacer — {name}"), "open_with");
     }
@@ -1691,7 +1755,11 @@ impl SessionState {
         let Some(layer) = self.layer_mut(id) else {
             return;
         };
-        layer.transform = Affine::flip(horizontal, !horizontal, cx, cy) * layer.transform;
+        let next = Affine::flip(horizontal, !horizontal, cx, cy) * layer.transform;
+        if next == layer.transform {
+            return;
+        }
+        layer.transform = next;
         let name = layer.name.clone();
         let label = if horizontal {
             "Miroir horizontal"
@@ -1702,14 +1770,20 @@ impl SessionState {
     }
 
     fn rotate_layer(&mut self, id: &str, degrees: f32) {
+        if !degrees.is_finite() || degrees == 0.0 {
+            return;
+        }
         let Some((cx, cy)) = self.layer_center(id) else {
             return;
         };
         let Some(layer) = self.layer_mut(id) else {
             return;
         };
-        layer.transform =
-            Affine::around(cx, cy, Affine::rotation(degrees.to_radians())) * layer.transform;
+        let next = Affine::around(cx, cy, Affine::rotation(degrees.to_radians())) * layer.transform;
+        if next == layer.transform {
+            return;
+        }
+        layer.transform = next;
         let name = layer.name.clone();
         self.push_history(format!("Rotation — {name}"), "rotate_90_degrees_cw");
     }

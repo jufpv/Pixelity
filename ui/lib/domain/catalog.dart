@@ -14,6 +14,55 @@ import 'models.dart';
 // Outils
 // ---------------------------------------------------------------------------
 
+const _mode4 = ControlSpec(
+  id: 'mode',
+  label: 'Mode',
+  kind: ControlKind.choice,
+  options: ['Nouveau', 'Ajouter', 'Soustraire', 'Intersection'],
+);
+const _mode3 = ControlSpec(
+  id: 'mode',
+  label: 'Mode',
+  kind: ControlKind.choice,
+  options: ['Nouveau', 'Ajouter', 'Soustraire'],
+);
+const _feather = ControlSpec(
+  id: 'feather',
+  label: 'Contour progressif',
+  kind: ControlKind.slider,
+  min: 0,
+  max: 250,
+  defaultValue: 0,
+  step: 1,
+  unit: 'px',
+);
+const _antialias = ControlSpec(
+  id: 'antialias',
+  label: 'Lisser les bords',
+  kind: ControlKind.toggle,
+  defaultValue: 1,
+);
+const _growRadius = ControlSpec(
+  id: 'growRadius',
+  label: 'Rayon de modification',
+  kind: ControlKind.slider,
+  min: 1,
+  max: 100,
+  defaultValue: 10,
+  step: 1,
+  unit: 'px',
+);
+
+/// Actions communes de modification de la sélection active (SEL-07).
+const List<ControlSpec> _selectionActions = [
+  ControlSpec(id: 'invert', label: 'Inverser la sélection', kind: ControlKind.action),
+  ControlSpec(id: 'grow', label: 'Dilater la sélection', kind: ControlKind.action),
+  ControlSpec(id: 'shrink', label: 'Contracter la sélection', kind: ControlKind.action),
+  ControlSpec(id: 'featherSelection', label: 'Adoucir la sélection', kind: ControlKind.action),
+  ControlSpec(id: 'mask', label: 'Masquer le calque par la sélection', kind: ControlKind.action),
+  ControlSpec(id: 'clearSelection', label: 'Effacer la sélection', kind: ControlKind.action),
+];
+
 const List<ToolSpec> tools = [
   ToolSpec(
     id: 'arrange',
@@ -39,15 +88,11 @@ const List<ToolSpec> tools = [
     icon: Icons.crop_square,
     shortcut: 'M',
     options: [
-      ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Nouveau', 'Ajouter', 'Soustraire', 'Intersection']),
-      ControlSpec(id: 'feather', label: 'Contour progressif', kind: ControlKind.slider, min: 0, max: 250, defaultValue: 0, step: 1, unit: 'px'),
-      ControlSpec(id: 'antialias', label: 'Lisser les bords', kind: ControlKind.toggle, defaultValue: 1),
-      ControlSpec(id: 'growRadius', label: 'Rayon de modification', kind: ControlKind.slider, min: 1, max: 100, defaultValue: 10, step: 1, unit: 'px'),
-      ControlSpec(id: 'invert', label: 'Inverser la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'grow', label: 'Dilater la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'shrink', label: 'Contracter la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'mask', label: 'Masquer le calque par la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'clearSelection', label: 'Effacer la sélection', kind: ControlKind.action),
+      _mode4,
+      _feather,
+      _antialias,
+      _growRadius,
+      ..._selectionActions,
     ],
   ),
   ToolSpec(
@@ -57,14 +102,10 @@ const List<ToolSpec> tools = [
     icon: Icons.circle_outlined,
     shortcut: 'M',
     options: [
-      ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Nouveau', 'Ajouter', 'Soustraire']),
-      ControlSpec(id: 'feather', label: 'Contour progressif', kind: ControlKind.slider, min: 0, max: 250, defaultValue: 0, step: 1, unit: 'px'),
-      ControlSpec(id: 'growRadius', label: 'Rayon de modification', kind: ControlKind.slider, min: 1, max: 100, defaultValue: 10, step: 1, unit: 'px'),
-      ControlSpec(id: 'invert', label: 'Inverser la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'grow', label: 'Dilater la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'shrink', label: 'Contracter la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'mask', label: 'Masquer le calque par la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'clearSelection', label: 'Effacer la sélection', kind: ControlKind.action),
+      _mode3,
+      _feather,
+      _growRadius,
+      ..._selectionActions,
     ],
   ),
   ToolSpec(
@@ -74,15 +115,11 @@ const List<ToolSpec> tools = [
     icon: Icons.gesture,
     shortcut: 'L',
     options: [
-      ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Nouveau', 'Ajouter', 'Soustraire']),
-      ControlSpec(id: 'feather', label: 'Contour progressif', kind: ControlKind.slider, min: 0, max: 250, defaultValue: 0, step: 1, unit: 'px'),
+      _mode3,
+      _feather,
       ControlSpec(id: 'smooth', label: 'Lissage', kind: ControlKind.slider, min: 0, max: 10, defaultValue: 3, step: 0.1),
-      ControlSpec(id: 'growRadius', label: 'Rayon de modification', kind: ControlKind.slider, min: 1, max: 100, defaultValue: 10, step: 1, unit: 'px'),
-      ControlSpec(id: 'invert', label: 'Inverser la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'grow', label: 'Dilater la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'shrink', label: 'Contracter la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'mask', label: 'Masquer le calque par la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'clearSelection', label: 'Effacer la sélection', kind: ControlKind.action),
+      _growRadius,
+      ..._selectionActions,
     ],
   ),
   ToolSpec(
@@ -92,14 +129,10 @@ const List<ToolSpec> tools = [
     icon: Icons.polyline,
     shortcut: 'L',
     options: [
-      ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Nouveau', 'Ajouter', 'Soustraire']),
-      ControlSpec(id: 'feather', label: 'Contour progressif', kind: ControlKind.slider, min: 0, max: 250, defaultValue: 0, step: 1, unit: 'px'),
-      ControlSpec(id: 'growRadius', label: 'Rayon de modification', kind: ControlKind.slider, min: 1, max: 100, defaultValue: 10, step: 1, unit: 'px'),
-      ControlSpec(id: 'invert', label: 'Inverser la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'grow', label: 'Dilater la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'shrink', label: 'Contracter la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'mask', label: 'Masquer le calque par la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'clearSelection', label: 'Effacer la sélection', kind: ControlKind.action),
+      _mode3,
+      _feather,
+      _growRadius,
+      ..._selectionActions,
     ],
   ),
   ToolSpec(
@@ -112,14 +145,10 @@ const List<ToolSpec> tools = [
       ControlSpec(id: 'tolerance', label: 'Tolérance', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 15, step: 1, unit: '%'),
       ControlSpec(id: 'contiguous', label: 'Contigu', kind: ControlKind.toggle, defaultValue: 1),
       ControlSpec(id: 'sampleAll', label: 'Échantillonner tous les calques', kind: ControlKind.toggle, defaultValue: 0),
-      ControlSpec(id: 'feather', label: 'Contour progressif', kind: ControlKind.slider, min: 0, max: 250, defaultValue: 0, step: 1, unit: 'px'),
-      ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Nouveau', 'Ajouter', 'Soustraire', 'Intersection']),
-      ControlSpec(id: 'growRadius', label: 'Rayon de modification', kind: ControlKind.slider, min: 1, max: 100, defaultValue: 10, step: 1, unit: 'px'),
-      ControlSpec(id: 'invert', label: 'Inverser la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'grow', label: 'Dilater la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'shrink', label: 'Contracter la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'mask', label: 'Masquer le calque par la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'clearSelection', label: 'Effacer la sélection', kind: ControlKind.action),
+      _feather,
+      _mode4,
+      _growRadius,
+      ..._selectionActions,
     ],
   ),
   ToolSpec(
@@ -131,13 +160,9 @@ const List<ToolSpec> tools = [
     options: [
       ControlSpec(id: 'range', label: 'Plage', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 30, step: 1, unit: '%'),
       ControlSpec(id: 'smoothness', label: 'Adoucissement', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 20, step: 1, unit: '%'),
-      ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Nouveau', 'Ajouter', 'Soustraire', 'Intersection']),
-      ControlSpec(id: 'growRadius', label: 'Rayon de modification', kind: ControlKind.slider, min: 1, max: 100, defaultValue: 10, step: 1, unit: 'px'),
-      ControlSpec(id: 'invert', label: 'Inverser la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'grow', label: 'Dilater la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'shrink', label: 'Contracter la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'mask', label: 'Masquer le calque par la sélection', kind: ControlKind.action),
-      ControlSpec(id: 'clearSelection', label: 'Effacer la sélection', kind: ControlKind.action),
+      _mode4,
+      _growRadius,
+      ..._selectionActions,
     ],
   ),
   ToolSpec(

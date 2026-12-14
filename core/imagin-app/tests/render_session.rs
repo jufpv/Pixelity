@@ -48,6 +48,29 @@ fn la_revision_de_rendu_ignore_les_changements_de_vue() {
 }
 
 #[test]
+fn les_controles_ne_relancent_pas_le_rendu_rust() {
+    let mut state = SessionState::seeded();
+    let before = state.render_revision();
+    state
+        .apply(SessionCommand::SetNumber {
+            owner_id: "adj:adj-1".into(),
+            control_id: "exposure".into(),
+            value: 0.5,
+        })
+        .unwrap();
+    state
+        .apply(SessionCommand::SetChoice {
+            owner_id: "tool:brush".into(),
+            control_id: "blend".into(),
+            value: "Produit".into(),
+        })
+        .unwrap();
+    assert_eq!(state.render_revision(), before);
+    assert!(state.snapshot().document.expect("document").dirty);
+    assert!(state.take_dirty().is_empty());
+}
+
+#[test]
 fn les_zones_sales_couvrent_les_changements_de_rendu() {
     let mut state = SessionState::seeded();
     state.take_dirty();

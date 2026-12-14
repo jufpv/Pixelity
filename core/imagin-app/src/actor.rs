@@ -159,6 +159,12 @@ impl SessionActor {
             .clone()
     }
 
+    /// Accès partagé au cache d'instantanés, pour les adaptateurs qui doivent
+    /// lire l'état sans prendre le verrou du handle pendant une commande.
+    pub fn snapshot_cache(&self) -> Arc<Mutex<SessionSnapshot>> {
+        Arc::clone(&self.latest)
+    }
+
     /// Demande un export (simulé en M2).
     pub fn export(&self, settings: ExportSettings) -> Result<ExportResult, SessionError> {
         let (reply, response) = mpsc::channel();

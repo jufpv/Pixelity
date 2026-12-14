@@ -7,7 +7,7 @@ composées par Rust** (`requestViewport` → `CanvasFrame` → `ui.Image`), avec
 procédural identique pour le double de test. **M4** ajoute les gestes d'outils
 sur le canevas (pinceau/gomme avec pression et inclinaison stylet, sélections,
 recadrage, déplacement de calque) et les actions du panneau contextuel, avec le
-pont FFI 0.4.0. `MockSession` reste le double de test.
+pont FFI 0.4.1. `MockSession` reste le double de test.
 
 ## État
 
@@ -59,7 +59,7 @@ rust_builder/              intégration Gradle (cargokit) de core/imagin-ffi
   `ImaginError` converties en exceptions Dart.
 - **Bootstrap** : l'application tente d'initialiser le pont (`RustLib.init()` + création du
   handle) ; en cas d'échec (test, plateforme sans natif), elle retombe sur `MockSession`.
-  Les écrans ne connaissent que `ImaginSession` (contrat 0.4.0 : sélections,
+  Les écrans ne connaissent que `ImaginSession` (contrat 0.4.1 : sélections,
   couleur d'avant-plan, stroke `begin/update/end`, recadrage, transformations).
 - **Codegen** : les sources Rust de `core/imagin-ffi/src/api/**` produisent `lib/src/rust/**`.
   Ne jamais éditer `lib/src/rust/**` à la main ; relancer la génération après toute évolution

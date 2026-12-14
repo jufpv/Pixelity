@@ -8,8 +8,8 @@ import 'panels/control_list.dart';
 /// Réglages de l'outil actif, en volet vertical défilant.
 ///
 /// Remplace la barre contextuelle horizontale : les contrôles sont empilés
-/// (sliders, bascules, choix) et défilent verticalement, dans un panneau
-/// étroit placé à gauche du rail d'outils.
+/// (sliders, bascules, choix) et défilent verticalement dans le panneau
+/// flottant unique, à gauche du rail d'outils (ADR-0014).
 class ToolSettingsPanel extends StatelessWidget {
   const ToolSettingsPanel({super.key, required this.session, this.onClose});
 

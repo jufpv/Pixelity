@@ -56,7 +56,6 @@ impl From<imagin_app::EventKind> for EventKindDto {
             K::Preferences => Self::Preferences,
             K::Controls => Self::Controls,
             K::Adjustments => Self::Adjustments,
-            K::Export => Self::Export,
             K::Content => Self::Content,
             K::Selection => Self::Selection,
         }
@@ -422,7 +421,6 @@ mod tests {
             (K::Preferences, EventKindDto::Preferences),
             (K::Controls, EventKindDto::Controls),
             (K::Adjustments, EventKindDto::Adjustments),
-            (K::Export, EventKindDto::Export),
             (K::Content, EventKindDto::Content),
             (K::Selection, EventKindDto::Selection),
         ];

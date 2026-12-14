@@ -89,8 +89,17 @@ class _LibraryPanelState extends State<LibraryPanel> {
                     const SectionTitle('Réglages du pinceau'),
                     ControlList(session: widget.session, ownerId: 'brush:$_brush', controls: _brushControls),
                     const SectionTitle('Gestion'),
-                    ActionRow(label: 'Créer un pinceau', icon: Icons.add, hint: 'À partir des réglages courants', onTap: () {}),
-                    ActionRow(label: 'Importer un pinceau (.imgnbrush)', icon: Icons.file_open_outlined, onTap: () {}),
+                    ActionRow(
+                      label: 'Créer un pinceau',
+                      icon: Icons.add,
+                      hint: 'À partir des réglages courants',
+                      onTap: () => showToast(context, 'Création de pinceau — V1'),
+                    ),
+                    ActionRow(
+                      label: 'Importer un pinceau (.imgnbrush)',
+                      icon: Icons.file_open_outlined,
+                      onTap: () => showToast(context, 'Import de pinceau — V1'),
+                    ),
                   ],
                 )
               : GridView.builder(
