@@ -1,17 +1,27 @@
 #!/usr/bin/env bash
-# Porte de qualité M2 pour ImagIN.
+# Porte de qualité M3 pour ImagIN.
 #
 # Vérifie, dans l'ordre :
 #   1. formatage, clippy et tests du workspace Rust ;
-#   2. build de la bibliothèque hôte du pont FFI ;
-#   3. analyse statique et tests Flutter (MockSession, UI) ;
-#   4. test d'intégration FFI si la bibliothèque et le test existent.
+#   2. goldens et tests de composition (inclus dans cargo test) ;
+#   3. budget de composition 8 calques 12 MP (avec --bench) ;
+#   4. build de la bibliothèque hôte du pont FFI ;
+#   5. analyse statique et tests Flutter (MockSession, UI) ;
+#   6. test d'intégration FFI si la bibliothèque et le test existent.
 #
 # Usage :
 #   ./tools/check.sh
+#   ./tools/check.sh --bench
 #   IMAGIN_FFI_LIB=/chemin/libimagin_ffi.dylib ./tools/check.sh
 #
 # Compatible macOS et Linux. N'effectue aucun build Android.
+BENCH=0
+for arg in "$@"; do
+  case "$arg" in
+    --bench) BENCH=1 ;;
+    *) ;;
+  esac
+done
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -46,6 +56,14 @@ section "Rust — tests"
   cd "$ROOT/core"
   cargo test --workspace
 )
+
+if [[ "$BENCH" == "1" ]]; then
+  section "Rust — composition 8 calques 12 MP (release, budget 120 ms)"
+  (
+    cd "$ROOT/core"
+    cargo run -p imagin-render-cpu --release --example compose_bench -- --budget-ms 120
+  )
+fi
 
 if command -v cargo-deny >/dev/null 2>&1; then
   section "Rust — licences, avis et sources (cargo deny)"
@@ -114,4 +132,4 @@ else
   )
 fi
 
-printf '\n\033[32mPorte M2 : toutes les vérifications disponibles sont passées.\033[0m\n'
+printf '\n\033[32mPorte M3 : toutes les vérifications disponibles sont passées.\033[0m\n'
