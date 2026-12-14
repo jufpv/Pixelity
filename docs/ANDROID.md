@@ -65,9 +65,9 @@ Sorties : `ui/build/app/outputs/flutter-apk/` et `ui/build/app/outputs/bundle/re
 
 | Artefact | Taille | Usage |
 |---|---|---|
-| `imagin-0.1.7+8-universal-release.apk` | ≈ 50 Mo | installation simple, toutes ABIs |
-| `imagin-0.1.7+8-arm64-v8a-release.apk` | ≈ 19 Mo | appareils récents (recommandé) |
-| `imagin-0.1.7+8-armeabi-v7a-release.apk` | ≈ 17 Mo | appareils 32 bits |
+| `imagin-0.1.8+9-universal-release.apk` | ≈ 50 Mo | installation simple, toutes ABIs |
+| `imagin-0.1.8+9-arm64-v8a-release.apk` | ≈ 19 Mo | appareils récents (recommandé) |
+| `imagin-0.1.8+9-armeabi-v7a-release.apk` | ≈ 17 Mo | appareils 32 bits |
 | `app-x86_64-release.apk` | ≈ 20 Mo | émulateurs x86_64 |
 
 Les APK et leurs sommes sont déposés dans `dist/` (non versionné, voir `.gitignore`).
@@ -76,7 +76,7 @@ Les APK et leurs sommes sont déposés dans `dist/` (non versionné, voir `.giti
 
 ```bash
 APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-"$APKSIGNER" verify --verbose --print-certs dist/imagin-0.1.7+8-arm64-v8a-release.apk
+"$APKSIGNER" verify --verbose --print-certs dist/imagin-0.1.8+9-arm64-v8a-release.apk
 shasum -a 256 -c dist/SHA256SUMS
 ```
 
@@ -86,7 +86,7 @@ empreinte SHA-256 égale à celle du tableau.
 ## Installer
 
 ```bash
-adb install -r "dist/imagin-0.1.7+8-arm64-v8a-release.apk"
+adb install -r "dist/imagin-0.1.8+9-arm64-v8a-release.apk"
 ```
 
 Ou transfert manuel : autoriser l'installation depuis une source inconnue, ouvrir le fichier.
