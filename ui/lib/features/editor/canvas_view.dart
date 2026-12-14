@@ -17,7 +17,6 @@ class CanvasPane extends StatefulWidget {
     super.key,
     required this.session,
     this.bottomInset = 0,
-    this.leftInset = 0,
   });
 
   final ImaginSession session;
@@ -25,7 +24,6 @@ class CanvasPane extends StatefulWidget {
   /// Espace réservé aux panneaux flottants : le canevas reste plein cadre,
   /// seules ses pastilles d'information s'écartent des panneaux.
   final double bottomInset;
-  final double leftInset;
 
   @override
   State<CanvasPane> createState() => _CanvasPaneState();
@@ -131,7 +129,7 @@ class _CanvasPaneState extends State<CanvasPane> {
             ),
           ],
           Positioned(
-            left: rulerOffset + Gaps.m + widget.leftInset,
+            left: rulerOffset + Gaps.m,
             bottom: Gaps.m + widget.bottomInset,
             child: _ZoomControls(
               zoom: effectiveZoom,

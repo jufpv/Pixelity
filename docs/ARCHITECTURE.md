@@ -280,11 +280,13 @@ lib/
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │  en-tête bord à bord (barre d'état + document), bord franc   │
-│ ┌──────────────┐                  ┌────────────────────────┐ │
-│ │ calques      │   canevas        │ colonne droite :       │ │
-│ │ (verre)      │   plein cadre    │ réglages d'outil ou    │ │
-│ └──────────────┘                  │ inspecteur (à la demande)│ │
-│                                   └────────────────────────┘ │
+│ ┌──────────────────────────────────────────────────────────┐ │
+│ │            canevas plein cadre (aucun panneau à gauche)  │ │
+│ └──────────────────────────────────────────────────────────┘ │
+│                    ┌────────────────────────┐  ┌───────────┐ │
+│                    │ panneau flottant unique│  │ rail      │ │
+│                    │ (outils/calques/…)     │  │ d'outils  │ │
+│                    └────────────────────────┘  └───────────┘ │
 │ ┌──────────────┐                              ┌───────────┐  │
 │ │ calques      │        canevas plein cadre   │ réglages  │  │
 │ │ (verre,      │        (rendu Rust,          │ (verre)   │  │
@@ -300,12 +302,11 @@ lib/
 - L'en-tête est **bord à bord et à une rangée** : barre d'état Android, nom du fichier,
   historique, zoom, menu. Bord inférieur franc. Les barres système sont transparentes
   (`SystemUiMode.edgeToEdge`), les marges viennent de `MediaQuery`.
-- Les **réglages de l'outil** occupent une **colonne verticale flottante** à gauche du rail
-  (largeur `clamp(34 %, 220, 320)`, pleine hauteur, défilement vertical).
-- **Colonne droite unique** : les réglages d'outil y sont affichés par défaut ; l'inspecteur
-  (Réglages, Effets, Couleur, Historique, Bibliothèque) ou « Plus » remplacent ce contenu à la
-  demande, et la fermeture ramène les réglages d'outil. Sur desktop, l'inspecteur est fermé par
-  défaut (calques à gauche, réglages d'outil à droite).
+- **Un seul panneau flottant**, toujours à droite, à gauche du rail : même position, même largeur
+  (`clamp(34 %, 240, 340)`), même hauteur (sous l'en-tête → bas de l'écran), même habillage.
+- Il accueille **tous** les contenus : réglages de l'outil (par défaut), calques, ajustements,
+  effets, couleur, historique, bibliothèque, plus. Un seul à la fois ; le rail ouvre, re-taper ou
+  la croix ferme. Aucun panneau à gauche : le canevas est plein largeur.
 - Plus de dock : les panneaux se lancent depuis le **rail d'outils** (zone fixe en bas du rail) —
   Calques, Réglages, Effets, Couleur, Plus. Le rail reste visible quand un panneau est ouvert.
   Sur téléphone, un seul panneau flottant à la fois, arrêté à gauche du rail.

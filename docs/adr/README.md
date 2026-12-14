@@ -15,6 +15,7 @@
 | 0011 | Barre contextuelle intégrée à l'en-tête, bords francs | accepté | M1 |
 | 0012 | Réglages d'outil en volet flottant, en-tête à une rangée | accepté | M1 |
 | 0013 | Réglages d'outil en colonne verticale, badge document supprimé | accepté | M1 |
+| 0014 | Panneau flottant unique à droite (calques inclus) | accepté | M1 |
 
 Cycle de vie : `proposé` → `accepté` → (`remplacé par NNNN` | `déprécié`).
 Un ADR accepté n'est jamais réécrit : une nouvelle décision crée un nouvel ADR.

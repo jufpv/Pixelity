@@ -33,7 +33,7 @@ Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**.
 |---|---|---|---|
 | ![Éditeur téléphone](docs/screenshots/03-editeur-phone.png) | ![Réglages](docs/screenshots/04-reglages.png) | ![Effets](docs/screenshots/05-effets.png) | ![Couleur](docs/screenshots/06-couleur.png) |
 
-En-tête bord à bord (barre d'état Android + document), réglages d'outil en colonne verticale et panneaux en verre (flou d'arrière-plan, fermables) au-dessus d'un canevas plein cadre — voir [`docs/adr/0009-panneaux-flottants.md`](docs/adr/0009-panneaux-flottants.md).
+En-tête bord à bord (barre d'état Android + document), panneau flottant unique à droite (calques, réglages, effets…) en verre (flou d'arrière-plan, fermables) au-dessus d'un canevas plein cadre — voir [`docs/adr/0009-panneaux-flottants.md`](docs/adr/0009-panneaux-flottants.md).
 
 Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter test --update-goldens test/screenshots_test.dart`).
 

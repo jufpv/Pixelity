@@ -30,6 +30,8 @@ void main() {
     await _configure(tester, const Size(1360, 860));
     final session = MockSession();
     await _pump(tester, MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: EditorScreen(session: session)));
+    await tester.tap(find.byKey(const ValueKey('rail-panel-Calques')));
+    await tester.pumpAndSettle();
     await _capture(tester, '02-editeur-large.png');
   }, skip: !enabled);
 
