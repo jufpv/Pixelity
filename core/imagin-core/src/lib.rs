@@ -1,28 +1,45 @@
 //! Cœur métier d'ImagIN : domaine pur, sans OS, sans GPU, sans horloge.
 //!
 //! Ce crate ne connaît ni Flutter, ni le système de fichiers. Il décrit le
-//! document, son arbre de calques, l'historique, les valeurs de contrôles et les
-//! calculs déterministes qui peuvent être testés sans interface (aperçu du
-//! canevas, libellé d'export).
+//! document, son arbre de calques, les tuiles, la composition déterministe,
+//! l'historique, les valeurs de contrôles et les calculs qui peuvent être
+//! testés sans interface.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod blend;
+pub mod color;
 pub mod controls;
 pub mod document;
 pub mod error;
 pub mod export;
+pub mod geom;
 pub mod history;
 pub mod layer;
+pub mod metrics;
 pub mod preview;
+pub mod raster;
+pub mod render;
+pub mod tile;
+pub mod tree;
+pub mod undo;
 
+pub use blend::{composite, BlendMode};
+pub use color::{linear_to_srgb_u8, srgb_u8_to_linear, LinRgba, Rgba8};
 pub use controls::{ControlStore, ControlValue};
 pub use document::{Document, NewDocumentSpec, RecentDocument};
 pub use error::CoreError;
 pub use export::{ExportResult, ExportSettings};
+pub use geom::{Affine, Rect};
 pub use history::History;
 pub use layer::{AdjustmentInfo, AppliedAdjustment, HistoryEntry, Layer, LayerKind};
+pub use metrics::{compare as compare_images, delta_e00, srgb_to_lab, ImageMetrics};
 pub use preview::Preview;
+pub use render::{compose_document, compose_tile, resample_nearest, Frame, Viewport};
+pub use tile::{DirtyRegion, LruCache, Tile, TileGrid, TileId, TILE_BYTES, TILE_SIZE};
+pub use tree::{ContentMap, DocModel, LayerContent, LayerNode, NodeId, NodeKind};
+pub use undo::{DocHistory, Snapshot};
 
 /// Version du modèle de domaine sérialisable (format natif, M6).
-pub const MODEL_VERSION: &str = "0.1";
+pub const MODEL_VERSION: &str = "0.2";
