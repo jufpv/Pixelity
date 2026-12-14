@@ -24,9 +24,52 @@
 //! bilinéaire** en linéaire prémultiplié. Les masques suivent la même
 //! transformation que le calque ; les masques de groupe sont lus aux
 //! coordonnées source.
+//!
+//! ## Profil colorimétrique (M5)
+//!
+//! Les tuiles stockent toujours des `Rgba8` dans le profil du document
+//! (`DocModel::profile`). Chaque échantillon est interprété via
+//! [`Rgba8::to_linear_premultiplied_in`] vers l'espace de travail linéaire
+//! sRGB D65, y compris dans `sample_bilinear` (les quatre coins sont convertis
+//! avant l'interpolation). La composition (fusions, réglages) se fait dans cet
+//! espace, et la sortie de la tuile reste encodée en sRGB via
+//! [`Rgba8::from_linear_premultiplied`] pour l'affichage. Pour
+//! `ColorProfile::Srgb`, la conversion est l'identité historique : les goldens
+//! M3/M4 restent bit à bit identiques.
+//!
+//! ## Calques de réglage (M5)
+//!
+//! Un nœud [`NodeKind::Adjustment`] dont l'opérateur est présent et non
+//! neutre ([`crate::adjustments::AdjustmentOp`]) s'applique au tampon
+//! `LinRgba` déjà accumulé par les calques situés **en dessous** (parcours
+//! bas → haut) : dans la tuile courante, `op.apply_buffer` est évalué sur une
+//! copie du tampon, puis chaque pixel est mélangé de l'original vers l'ajusté
+//! selon `facteur = opacité × masque`.
+//!
+//! La formule retenue est la suivante, pour un pixel d'alpha `a > 0` :
+//!
+//! - en mode `Normal` (ou `PassThrough`), mélange linéaire prémultiplié
+//!   `out = original + (ajusté − original) × facteur`, l'alpha de sortie
+//!   restant exactement celui de l'original ;
+//! - pour les autres modes, la fonction de fusion `B` est appliquée aux
+//!   couleurs **droites** linéaires (`B(original/a, ajusté/a)`), puis le
+//!   résultat est prémultiplié par `a` et mélangé à l'original selon le même
+//!   facteur, en conservant l'alpha d'origine.
+//!
+//! Les pixels d'alpha nul restent strictement transparents : un calque de
+//! réglage seul (ou appliqué à une zone vide) ne crée donc jamais de pixel.
+//! Un opérateur absent ou neutre ne modifie rien et n'alloue pas de copie du
+//! tampon, ce qui préserve le chemin chaud M3/M4. Le masque du calque de
+//! réglage est lu dans l'espace local du calque (transformation et vue
+//! comprises), avec le même échantillonnage exact/bilinéaire que les masques
+//! raster. Les opérations spatiales d'un réglage (`apply_buffer`) restent
+//! bornées à la tuile courante : leurs bords ne voient pas les tuiles
+//! voisines (limite documentée pour les réglages spatiaux).
+//!
+//! [`crate::adjustments::AdjustmentOp`]: crate::adjustments::AdjustmentOp
 
 use crate::blend::{composite, BlendMode};
-use crate::color::{LinRgba, Rgba8};
+use crate::color::{ColorProfile, LinRgba, Rgba8};
 use crate::geom::{Affine, Rect};
 use crate::tile::{Tile, TileId, TILE_PIXELS, TILE_SIZE};
 use crate::tree::{DocModel, LayerNode, NodeKind};
@@ -129,6 +172,7 @@ pub fn compose_tile(doc: &DocModel, tile: TileId) -> Option<Tile> {
         canvas,
         source: doc.source_rect(),
         view: doc.view,
+        profile: doc.profile,
         any_source: false,
     };
     composite_children(
@@ -232,6 +276,7 @@ struct TileContext {
     canvas: Rect,
     source: Rect,
     view: Affine,
+    profile: ColorProfile,
     any_source: bool,
 }
 
@@ -269,26 +314,31 @@ fn bilinear_cell(x: f32, y: f32) -> Option<(i64, i64, f32, f32)> {
     Some((i0 as i64, j0 as i64, fx - i0, fy - j0))
 }
 
-/// Pixel linéaire prémultiplié d'une grille, transparent hors bornes.
+/// Pixel linéaire prémultiplié d'une grille dans le profil du document,
+/// transparent hors bornes.
 #[inline]
-fn linear_pixel(grid: &crate::tile::TileGrid, x: i64, y: i64) -> LinRgba {
+fn linear_pixel(grid: &crate::tile::TileGrid, x: i64, y: i64, profile: ColorProfile) -> LinRgba {
     if x < 0 || y < 0 || x >= grid.width() as i64 || y >= grid.height() as i64 {
         LinRgba::TRANSPARENT
     } else {
-        grid.get(x as i32, y as i32).to_linear_premultiplied()
+        grid.get(x as i32, y as i32)
+            .to_linear_premultiplied_in(profile)
     }
 }
 
 /// Échantillon bilinéaire d'une grille de tuiles en linéaire prémultiplié.
 ///
+/// Les quatre coins sont d'abord décodés du profil du document vers l'espace
+/// de travail linéaire sRGB, puis interpolés en prémultiplié.
 /// Hors bornes vaut transparent prémultiplié : les bords d'un calque
 /// transformé se fondent donc vers la transparence sans bande opaque.
-fn sample_bilinear(grid: &crate::tile::TileGrid, x: f32, y: f32) -> LinRgba {
+fn sample_bilinear(grid: &crate::tile::TileGrid, x: f32, y: f32, profile: ColorProfile) -> LinRgba {
     let Some((i0, j0, tx, ty)) = bilinear_cell(x, y) else {
         return LinRgba::TRANSPARENT;
     };
-    let top = linear_pixel(grid, i0, j0).lerp(linear_pixel(grid, i0 + 1, j0), tx);
-    let bottom = linear_pixel(grid, i0, j0 + 1).lerp(linear_pixel(grid, i0 + 1, j0 + 1), tx);
+    let top = linear_pixel(grid, i0, j0, profile).lerp(linear_pixel(grid, i0 + 1, j0, profile), tx);
+    let bottom = linear_pixel(grid, i0, j0 + 1, profile)
+        .lerp(linear_pixel(grid, i0 + 1, j0 + 1, profile), tx);
     top.lerp(bottom, ty)
 }
 
@@ -332,6 +382,92 @@ fn local_point(inverse: Affine, x: f32, y: f32) -> (f32, f32) {
         (x, y)
     } else {
         inverse.apply(x, y)
+    }
+}
+
+/// Chemin chaud M3/M4 d'un calque raster (lecture exacte au pixel, tuiles et
+/// masques mis en cache par ligne).
+///
+/// La const générique `SRGB` spécialise le décodage des pixels : pour sRGB, la
+/// boucle appelle directement `to_linear_premultiplied` (chemin historique,
+/// sans branche de profil par pixel) et conserve le budget de composition ;
+/// pour les autres profils, chaque pixel passe par le profil du document.
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn composite_raster_fast<const SRGB: bool>(
+    tiles: &crate::tile::TileGrid,
+    buffer: &mut [LinRgba],
+    rect: Rect,
+    tile_rect: Rect,
+    opacity: f32,
+    mask: Option<&crate::tile::TileGrid>,
+    parent: Option<&crate::tile::TileGrid>,
+    profile: ColorProfile,
+    use_normal: bool,
+    blend: BlendMode,
+) {
+    for y in rect.y..rect.bottom() {
+        let local_y = (y - tile_rect.y) as u32;
+        let source_local_y = y as u32 % TILE_SIZE;
+        let row = local_y as usize * TILE_SIZE as usize;
+        let mut cached: Option<(TileId, &Tile)> = None;
+        let mut mask_cached: Option<(TileId, &Tile)> = None;
+        let mut parent_cached: Option<(TileId, &Tile)> = None;
+        for x in rect.x..rect.right() {
+            let local_x = (x - tile_rect.x) as u32;
+            let doc_tile = TileId::of_pixel(x as u32, y as u32);
+            let source_local_x = x as u32 % TILE_SIZE;
+
+            let mut factor = opacity;
+            if let Some(mask_tiles) = mask {
+                if mask_cached.map(|(id, _)| id) != Some(doc_tile) {
+                    mask_cached = mask_tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
+                }
+                if let Some((_, mask_value)) = mask_cached {
+                    factor *=
+                        mask_value.get(source_local_x, source_local_y).r as f32 * (1.0 / 255.0);
+                }
+            }
+            if let Some(parent_tiles) = parent {
+                if parent_cached.map(|(id, _)| id) != Some(doc_tile) {
+                    parent_cached = parent_tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
+                }
+                if let Some((_, mask_value)) = parent_cached {
+                    factor *=
+                        mask_value.get(source_local_x, source_local_y).r as f32 * (1.0 / 255.0);
+                }
+            }
+            if factor <= 0.0 {
+                continue;
+            }
+            if cached.map(|(id, _)| id) != Some(doc_tile) {
+                cached = tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
+            }
+            let Some((_, tile)) = cached else {
+                continue;
+            };
+            let color = tile.get(source_local_x, source_local_y);
+            if color.a == 0 {
+                continue;
+            }
+            let source = if SRGB {
+                color.to_linear_premultiplied()
+            } else {
+                color.to_linear_premultiplied_in(profile)
+            };
+            let source = if factor >= 1.0 {
+                source
+            } else {
+                source.with_alpha(factor)
+            };
+            let index = row + local_x as usize;
+            let backdrop = buffer[index];
+            buffer[index] = if use_normal {
+                normal(backdrop, source)
+            } else {
+                composite(backdrop, source, blend)
+            };
+        }
     }
 }
 
@@ -404,6 +540,8 @@ fn composite_node(
             let parent_inverse = parent_transform.inverse().unwrap_or(Affine::IDENTITY);
             let parent_exact = view_integer && parent_inverse.is_integer_translation();
             let source_canvas = ctx.source;
+            let profile = ctx.profile;
+            let srgb_profile = profile == ColorProfile::Srgb;
 
             // Chemin chaud M3/M4 : document non recadré, calque sans
             // transformation (ni groupe parent transformé). La boucle reste
@@ -414,66 +552,16 @@ fn composite_node(
                 && combined_identity
                 && (parent.is_none() || parent_transform.is_identity())
             {
-                for y in rect.y..rect.bottom() {
-                    let local_y = (y - tile_rect.y) as u32;
-                    let source_local_y = y as u32 % TILE_SIZE;
-                    let row = local_y as usize * TILE_SIZE as usize;
-                    let mut cached: Option<(TileId, &Tile)> = None;
-                    let mut mask_cached: Option<(TileId, &Tile)> = None;
-                    let mut parent_cached: Option<(TileId, &Tile)> = None;
-                    for x in rect.x..rect.right() {
-                        let local_x = (x - tile_rect.x) as u32;
-                        let doc_tile = TileId::of_pixel(x as u32, y as u32);
-                        let source_local_x = x as u32 % TILE_SIZE;
-
-                        let mut factor = opacity;
-                        if let Some(mask_tiles) = mask {
-                            if mask_cached.map(|(id, _)| id) != Some(doc_tile) {
-                                mask_cached =
-                                    mask_tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
-                            }
-                            if let Some((_, mask_value)) = mask_cached {
-                                factor *= mask_value.get(source_local_x, source_local_y).r as f32
-                                    * (1.0 / 255.0);
-                            }
-                        }
-                        if let Some(parent_tiles) = parent {
-                            if parent_cached.map(|(id, _)| id) != Some(doc_tile) {
-                                parent_cached =
-                                    parent_tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
-                            }
-                            if let Some((_, mask_value)) = parent_cached {
-                                factor *= mask_value.get(source_local_x, source_local_y).r as f32
-                                    * (1.0 / 255.0);
-                            }
-                        }
-                        if factor <= 0.0 {
-                            continue;
-                        }
-                        if cached.map(|(id, _)| id) != Some(doc_tile) {
-                            cached = tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
-                        }
-                        let Some((_, tile)) = cached else {
-                            continue;
-                        };
-                        let color = tile.get(source_local_x, source_local_y);
-                        if color.a == 0 {
-                            continue;
-                        }
-                        let source = color.to_linear_premultiplied();
-                        let source = if factor >= 1.0 {
-                            source
-                        } else {
-                            source.with_alpha(factor)
-                        };
-                        let index = row + local_x as usize;
-                        let backdrop = buffer[index];
-                        buffer[index] = if use_normal {
-                            normal(backdrop, source)
-                        } else {
-                            composite(backdrop, source, blend)
-                        };
-                    }
+                if srgb_profile {
+                    composite_raster_fast::<true>(
+                        tiles, buffer, rect, tile_rect, opacity, mask, parent, profile, use_normal,
+                        blend,
+                    );
+                } else {
+                    composite_raster_fast::<false>(
+                        tiles, buffer, rect, tile_rect, opacity, mask, parent, profile, use_normal,
+                        blend,
+                    );
                 }
                 return;
             }
@@ -567,7 +655,11 @@ fn composite_node(
                         if color.a == 0 {
                             continue;
                         }
-                        let source = color.to_linear_premultiplied();
+                        let source = if srgb_profile {
+                            color.to_linear_premultiplied()
+                        } else {
+                            color.to_linear_premultiplied_in(profile)
+                        };
                         let source = if factor >= 1.0 {
                             source
                         } else {
@@ -581,7 +673,7 @@ fn composite_node(
                         };
                     } else {
                         let (content_x, content_y) = combined.apply(x as f32 + 0.5, y as f32 + 0.5);
-                        let sampled = sample_bilinear(tiles, content_x, content_y);
+                        let sampled = sample_bilinear(tiles, content_x, content_y, profile);
                         if sampled.a <= 0.0 {
                             continue;
                         }
@@ -680,8 +772,104 @@ fn composite_node(
                 }
             }
         }
-        // Le texte est rasterisé en M7, les réglages composés en M5.
-        NodeKind::Text | NodeKind::Adjustment => {}
+        NodeKind::Adjustment => {
+            // Un calque de réglage absent ou neutre ne change rien et
+            // n'alloue rien : le chemin chaud M3/M4 reste intact.
+            let Some(op) = node.adjustment.as_ref() else {
+                return;
+            };
+            if op.is_neutral() || !ctx.any_source {
+                return;
+            }
+            let view = ctx.view;
+            let view_identity = view.is_identity();
+            let view_integer = view.is_integer_translation();
+            let inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
+            let combined = inverse * view;
+            let combined_identity = combined.is_identity();
+            let combined_exact = combined.is_integer_translation();
+            let parent_inverse = parent_transform.inverse().unwrap_or(Affine::IDENTITY);
+            let parent_exact = view_integer && parent_inverse.is_integer_translation();
+            let tile_rect = ctx.tile.rect();
+            let rect = tile_rect.intersection(&ctx.canvas);
+            let mask_grid = node.mask.as_deref();
+            let blend = if node.blend == BlendMode::PassThrough {
+                BlendMode::Normal
+            } else {
+                node.blend
+            };
+            // Copie allouée uniquement pour un réglage actif ; l'opérateur
+            // travaille sur la tuile complète (256 × 256) en linéaire
+            // prémultiplié, puis seules les zones d'opacité/masque non nulles
+            // sont mélangées dans le tampon accumulé.
+            let mut adjusted = buffer.to_vec();
+            op.apply_buffer(&mut adjusted, TILE_SIZE, TILE_SIZE);
+            for y in rect.y..rect.bottom() {
+                let local_y = (y - tile_rect.y) as u32;
+                let row = local_y as usize * TILE_SIZE as usize;
+                for x in rect.x..rect.right() {
+                    let local_x = (x - tile_rect.x) as u32;
+                    let index = row + local_x as usize;
+                    let original = buffer[index];
+                    // Un pixel transparent reste transparent : un calque de
+                    // réglage ne crée jamais de couverture.
+                    if original.a <= 0.0 {
+                        continue;
+                    }
+                    let mut factor = opacity;
+                    if let Some(mask) = mask_grid {
+                        let (mask_x, mask_y) = if combined_identity {
+                            (x as f32, y as f32)
+                        } else {
+                            combined.apply(x as f32 + 0.5, y as f32 + 0.5)
+                        };
+                        factor *= mask_at_local(mask, combined_exact, mask_x, mask_y);
+                    }
+                    if let Some(parent_grid) = parent_mask {
+                        let (source_x, source_y) = view_point(view, view_identity, x, y);
+                        let (mask_x, mask_y) = local_point(parent_inverse, source_x, source_y);
+                        factor *= mask_at_local(parent_grid, parent_exact, mask_x, mask_y);
+                    }
+                    if factor <= 0.0 {
+                        continue;
+                    }
+                    let factor = factor.clamp(0.0, 1.0);
+                    let alpha = original.a;
+                    let target = if matches!(blend, BlendMode::Normal) {
+                        // Mélange linéaire prémultiplié : l'alpha d'origine
+                        // est conservé, les composantes restent bornées par
+                        // cet alpha.
+                        let source = adjusted[index];
+                        LinRgba {
+                            r: source.r.clamp(0.0, alpha),
+                            g: source.g.clamp(0.0, alpha),
+                            b: source.b.clamp(0.0, alpha),
+                            a: alpha,
+                        }
+                    } else {
+                        // Modes de fusion : B est évaluée sur les couleurs
+                        // droites, puis le résultat est prémultiplié par
+                        // l'alpha d'origine avant le mélange.
+                        let blended = blend.blend(original.straight(), adjusted[index].straight());
+                        LinRgba {
+                            r: (blended[0] * alpha).clamp(0.0, alpha),
+                            g: (blended[1] * alpha).clamp(0.0, alpha),
+                            b: (blended[2] * alpha).clamp(0.0, alpha),
+                            a: alpha,
+                        }
+                    };
+                    let mixed = original.lerp(target, factor);
+                    buffer[index] = LinRgba {
+                        r: mixed.r.clamp(0.0, alpha),
+                        g: mixed.g.clamp(0.0, alpha),
+                        b: mixed.b.clamp(0.0, alpha),
+                        a: alpha,
+                    };
+                }
+            }
+        }
+        // Le texte est rasterisé en M7.
+        NodeKind::Text => {}
     }
 }
 
@@ -700,12 +888,63 @@ fn normal(backdrop: LinRgba, source: LinRgba) -> LinRgba {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layer::Layer;
+    use crate::adjustments::AdjustmentOp;
+    use crate::controls::ControlStore;
+    use crate::layer::{AdjustmentInfo, Layer, LayerKind};
     use crate::tree::ContentMap;
     use std::sync::Arc;
 
     fn model_with(layers: Vec<Layer>, content: ContentMap) -> DocModel {
         DocModel::from_layers(256, 256, &layers, &content, 1)
+    }
+
+    fn exposure_op(exposure: f64) -> AdjustmentOp {
+        let info = AdjustmentInfo::new("exposure", "Exposition", "Lumière", "Test");
+        let mut controls = ControlStore::new();
+        controls.set_number("adj:x", "exposure", exposure);
+        AdjustmentOp::resolve(&info, "adj:x", &controls)
+    }
+
+    fn render_doc(
+        width: u32,
+        height: u32,
+        layers: &[Layer],
+        content: &ContentMap,
+        profile: ColorProfile,
+        adjustments: &[(String, AdjustmentOp)],
+        revision: u64,
+    ) -> DocModel {
+        DocModel::from_layers_with_render(
+            width,
+            height,
+            width,
+            height,
+            Affine::IDENTITY,
+            profile,
+            layers,
+            content,
+            adjustments,
+            revision,
+        )
+    }
+
+    fn adjustment_layers(above: &[Layer], below: &[Layer]) -> Vec<Layer> {
+        let mut layers = above.to_vec();
+        layers.push(Layer::new("reglage", "Réglage", LayerKind::Adjustment));
+        layers.extend_from_slice(below);
+        layers
+    }
+
+    fn expected_exposure(color: Rgba8, exposure: f64, factor: f32) -> LinRgba {
+        let original = color.to_linear_premultiplied_in(ColorProfile::Srgb);
+        let gain = 2f64.powf(exposure) as f32;
+        let adjusted = LinRgba {
+            r: (original.r * gain).clamp(0.0, original.a),
+            g: (original.g * gain).clamp(0.0, original.a),
+            b: (original.b * gain).clamp(0.0, original.a),
+            a: original.a,
+        };
+        original.lerp(adjusted, factor)
     }
 
     fn solid(width: u32, height: u32, color: Rgba8) -> Arc<crate::tile::TileGrid> {
@@ -1118,5 +1357,517 @@ mod tests {
         };
         assert_eq!(fractional.doc_rect(), Rect::new(0, 0, 11, 11));
         assert_eq!(fractional.output_size(), (20, 20));
+    }
+
+    // --- M5 : calques de réglage -------------------------------------------
+
+    #[test]
+    fn reglage_exposition_eclaircit_en_dessous_et_pas_au_dessus() {
+        let mut content = ContentMap::new();
+        let base = Rgba8::rgb(100, 100, 100);
+        content.set_raster("bas", solid(256, 256, base));
+        content.set_raster(
+            "haut",
+            Arc::new(crate::tile::TileGrid::from_fn(256, 256, |x, y| {
+                if x < 64 && y < 64 {
+                    Rgba8::rgb(30, 80, 200)
+                } else {
+                    Rgba8::TRANSPARENT
+                }
+            })),
+        );
+        let layers = adjustment_layers(
+            &[Layer::new("haut", "Haut", LayerKind::Raster)],
+            &[Layer::new("bas", "Bas", LayerKind::Raster)],
+        );
+        let adjustments = vec![("reglage".to_string(), exposure_op(1.0))];
+        let doc = render_doc(
+            256,
+            256,
+            &layers,
+            &content,
+            ColorProfile::Srgb,
+            &adjustments,
+            1,
+        );
+        let frame = compose_document(&doc);
+        // Le calque inférieur est éclairci par le réglage situé au-dessus.
+        let lower = pixel(&frame, 10, 200);
+        assert_eq!(lower.a, 255);
+        assert!(lower.r > base.r && lower.g > base.g && lower.b > base.b);
+        // Le calque situé au-dessus n'est pas affecté.
+        assert_eq!(pixel(&frame, 10, 10), Rgba8::rgb(30, 80, 200));
+
+        // Un réglage placé sous le calque raster s'applique à un tampon vide
+        // et ne modifie donc pas le calque peint au-dessus de lui.
+        let under = vec![
+            Layer::new("bas", "Bas", LayerKind::Raster),
+            Layer::new("reglage", "Réglage", LayerKind::Adjustment),
+        ];
+        let doc = render_doc(
+            256,
+            256,
+            &under,
+            &content,
+            ColorProfile::Srgb,
+            &adjustments,
+            2,
+        );
+        assert_eq!(pixel(&compose_document(&doc), 10, 200), base);
+    }
+
+    #[test]
+    fn reglage_opacite_visibilite_absence_et_neutre() {
+        let base = Rgba8::rgb(100, 100, 100);
+        let mut content = ContentMap::new();
+        content.set_raster("bas", solid(256, 256, base));
+        let bottom = [Layer::new("bas", "Bas", LayerKind::Raster)];
+        let layers = adjustment_layers(&[], &bottom);
+        let reference = compose_document(&render_doc(
+            256,
+            256,
+            &layers,
+            &content,
+            ColorProfile::Srgb,
+            &[],
+            1,
+        ));
+
+        // Opacité 0,5 : mélange linéaire moitié original / moitié ajusté.
+        let mut half = adjustment_layers(&[], &bottom);
+        half[0].opacity = 0.5;
+        let adjustments = vec![("reglage".to_string(), exposure_op(1.0))];
+        let frame = compose_document(&render_doc(
+            256,
+            256,
+            &half,
+            &content,
+            ColorProfile::Srgb,
+            &adjustments,
+            2,
+        ));
+        let expected = Rgba8::from_linear_premultiplied(expected_exposure(base, 1.0, 0.5));
+        let actual = pixel(&frame, 0, 0);
+        for (left, right) in [
+            (actual.r, expected.r),
+            (actual.g, expected.g),
+            (actual.b, expected.b),
+            (actual.a, expected.a),
+        ] {
+            assert!(
+                (left as i32 - right as i32).abs() <= 1,
+                "{actual:?} != {expected:?}"
+            );
+        }
+        assert_eq!(actual.a, 255);
+
+        // Visibilité désactivée : aucun changement.
+        let mut hidden = adjustment_layers(&[], &bottom);
+        hidden[0].visible = false;
+        let frame = compose_document(&render_doc(
+            256,
+            256,
+            &hidden,
+            &content,
+            ColorProfile::Srgb,
+            &adjustments,
+            3,
+        ));
+        assert_eq!(frame.pixels, reference.pixels);
+
+        // Absence d'opérateur résolu : aucun changement.
+        let frame = compose_document(&render_doc(
+            256,
+            256,
+            &layers,
+            &content,
+            ColorProfile::Srgb,
+            &[],
+            4,
+        ));
+        assert_eq!(frame.pixels, reference.pixels);
+
+        // Opérateur neutre (exposition 0) : aucun changement.
+        let neutral = vec![("reglage".to_string(), exposure_op(0.0))];
+        let frame = compose_document(&render_doc(
+            256,
+            256,
+            &layers,
+            &content,
+            ColorProfile::Srgb,
+            &neutral,
+            5,
+        ));
+        assert_eq!(frame.pixels, reference.pixels);
+    }
+
+    #[test]
+    fn reglage_masque_binaire_et_doux() {
+        let base = Rgba8::rgb(100, 100, 100);
+        let mut content = ContentMap::new();
+        content.set_raster("bas", solid(256, 256, base));
+        let bottom = [Layer::new("bas", "Bas", LayerKind::Raster)];
+        let adjustments = vec![("reglage".to_string(), exposure_op(1.0))];
+
+        let layers = adjustment_layers(&[], &bottom);
+        content.set_mask(
+            "reglage",
+            Arc::new(crate::tile::TileGrid::from_fn(256, 256, |x, _| {
+                if x < 128 {
+                    Rgba8::WHITE
+                } else {
+                    Rgba8::BLACK
+                }
+            })),
+        );
+        let doc = render_doc(
+            256,
+            256,
+            &layers,
+            &content,
+            ColorProfile::Srgb,
+            &adjustments,
+            1,
+        );
+        let frame = compose_document(&doc);
+        assert!(pixel(&frame, 10, 10).r > base.r);
+        assert_eq!(pixel(&frame, 200, 10), base);
+
+        // Masque doux constant à 50 % : le réglage est atténué de moitié.
+        content.set_mask(
+            "reglage",
+            Arc::new(crate::tile::TileGrid::from_fn(256, 256, |_, _| {
+                Rgba8::rgb(128, 128, 128)
+            })),
+        );
+        let doc = render_doc(
+            256,
+            256,
+            &layers,
+            &content,
+            ColorProfile::Srgb,
+            &adjustments,
+            2,
+        );
+        let frame = compose_document(&doc);
+        let expected =
+            Rgba8::from_linear_premultiplied(expected_exposure(base, 1.0, 128.0 * (1.0 / 255.0)));
+        let actual = pixel(&frame, 10, 10);
+        for (left, right) in [
+            (actual.r, expected.r),
+            (actual.g, expected.g),
+            (actual.b, expected.b),
+            (actual.a, expected.a),
+        ] {
+            assert!(
+                (left as i32 - right as i32).abs() <= 1,
+                "{actual:?} != {expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn reglage_masque_suit_transformation_et_groupe_isole() {
+        let base = Rgba8::rgb(100, 100, 100);
+        let mut content = ContentMap::new();
+        content.set_raster("bas", solid(256, 256, base));
+        content.set_mask(
+            "reglage",
+            Arc::new(crate::tile::TileGrid::from_fn(64, 64, |x, _| {
+                if x < 32 {
+                    Rgba8::WHITE
+                } else {
+                    Rgba8::BLACK
+                }
+            })),
+        );
+        let adjustment = Layer::new("reglage", "Réglage", LayerKind::Adjustment)
+            .with_transform(Affine::translation(20.0, 0.0));
+        let layers = vec![adjustment, Layer::new("bas", "Bas", LayerKind::Raster)];
+        let adjustments = vec![("reglage".to_string(), exposure_op(1.0))];
+        let frame = compose_document(&render_doc(
+            256,
+            256,
+            &layers,
+            &content,
+            ColorProfile::Srgb,
+            &adjustments,
+            1,
+        ));
+        // Le masque est décalé de +20 px avec le calque : x local < 32.
+        assert_eq!(pixel(&frame, 10, 10), base);
+        assert!(pixel(&frame, 30, 10).r > base.r);
+        assert_eq!(pixel(&frame, 60, 10), base);
+
+        // Groupe isolé (opacité 0,5) : le réglage interne n'affecte que le
+        // tampon du groupe, pas le calque extérieur situé en dessous.
+        let mut content = ContentMap::new();
+        content.set_raster(
+            "dedans",
+            Arc::new(crate::tile::TileGrid::from_fn(256, 256, |x, y| {
+                if x < 128 && y < 128 {
+                    base
+                } else {
+                    Rgba8::TRANSPARENT
+                }
+            })),
+        );
+        content.set_raster("dehors", solid(256, 256, Rgba8::rgb(40, 40, 40)));
+        let mut group = Layer::new("g", "Groupe", LayerKind::Group);
+        group.opacity = 0.5;
+        let layers = vec![
+            group,
+            Layer::new("reglage", "Réglage", LayerKind::Adjustment).with_depth(1),
+            Layer::new("dedans", "Dedans", LayerKind::Raster).with_depth(1),
+            Layer::new("dehors", "Dehors", LayerKind::Raster),
+        ];
+        let frame = compose_document(&render_doc(
+            256,
+            256,
+            &layers,
+            &content,
+            ColorProfile::Srgb,
+            &adjustments,
+            2,
+        ));
+        // Hors de la zone du groupe, le fond extérieur reste intact.
+        assert_eq!(pixel(&frame, 200, 200), Rgba8::rgb(40, 40, 40));
+        // Dans le groupe, le pixel est un mélange à 50 % du calque éclairci.
+        let inside = pixel(&frame, 10, 10);
+        assert!(inside.r > Rgba8::rgb(40, 40, 40).r);
+    }
+
+    #[test]
+    fn reglage_mode_produit_borne_et_attendu() {
+        let base = Rgba8::rgb(128, 128, 128);
+        let mut content = ContentMap::new();
+        content.set_raster("bas", solid(256, 256, base));
+        let mut layers = adjustment_layers(&[], &[Layer::new("bas", "Bas", LayerKind::Raster)]);
+        layers[0].blend = BlendMode::Multiply.label().to_string();
+        let adjustments = vec![("reglage".to_string(), exposure_op(1.0))];
+        let frame = compose_document(&render_doc(
+            256,
+            256,
+            &layers,
+            &content,
+            ColorProfile::Srgb,
+            &adjustments,
+            1,
+        ));
+
+        let original = base.to_linear_premultiplied();
+        let adjusted = LinRgba {
+            r: (original.r * 2.0).clamp(0.0, original.a),
+            g: (original.g * 2.0).clamp(0.0, original.a),
+            b: (original.b * 2.0).clamp(0.0, original.a),
+            a: original.a,
+        };
+        let blended = BlendMode::Multiply.blend(original.straight(), adjusted.straight());
+        let target = LinRgba {
+            r: blended[0] * original.a,
+            g: blended[1] * original.a,
+            b: blended[2] * original.a,
+            a: original.a,
+        };
+        let expected = Rgba8::from_linear_premultiplied(original.lerp(target, 1.0));
+        let actual = pixel(&frame, 10, 10);
+        assert!(
+            (actual.r as i32 - expected.r as i32).abs() <= 1,
+            "{actual:?} != {expected:?}"
+        );
+        assert_eq!(actual.a, 255);
+        // Produit d'une valeur linéaire par son double : plus sombre que
+        // l'original (borne attendue du mode).
+        assert!(actual.r < base.r, "{actual:?}");
+    }
+
+    #[test]
+    fn reglage_seul_reste_transparent() {
+        let layers = [Layer::new("reglage", "Réglage", LayerKind::Adjustment)];
+        let adjustments = vec![("reglage".to_string(), exposure_op(2.0))];
+        let doc = render_doc(
+            256,
+            256,
+            &layers,
+            &ContentMap::new(),
+            ColorProfile::Srgb,
+            &adjustments,
+            1,
+        );
+        assert!(compose_tile(&doc, TileId::new(0, 0)).is_none());
+        assert!(compose_document(&doc)
+            .pixels
+            .iter()
+            .all(|value| *value == 0));
+    }
+
+    #[test]
+    fn reglage_preserve_alpha_premultiplie() {
+        let base = Rgba8::new(100, 100, 100, 128);
+        let mut content = ContentMap::new();
+        content.set_raster("bas", solid(256, 256, base));
+        let layers = adjustment_layers(&[], &[Layer::new("bas", "Bas", LayerKind::Raster)]);
+        let adjustments = vec![("reglage".to_string(), exposure_op(1.0))];
+        let frame = compose_document(&render_doc(
+            256,
+            256,
+            &layers,
+            &content,
+            ColorProfile::Srgb,
+            &adjustments,
+            1,
+        ));
+        let out = pixel(&frame, 10, 10);
+        assert_eq!(out.a, 128);
+        assert!(out.r > base.r && out.g > base.g && out.b > base.b);
+        assert!(out.r < 255);
+
+        // Forte exposition : les composantes sont bornées par l'alpha de
+        // sortie, qui reste inchangé.
+        let strong = vec![("reglage".to_string(), exposure_op(10.0))];
+        let frame = compose_document(&render_doc(
+            256,
+            256,
+            &layers,
+            &content,
+            ColorProfile::Srgb,
+            &strong,
+            2,
+        ));
+        assert_eq!(pixel(&frame, 10, 10), Rgba8::new(255, 255, 255, 128));
+    }
+
+    // --- M5 : profils colorimétriques --------------------------------------
+
+    #[test]
+    fn profil_srgb_identique_a_la_conversion_historique() {
+        let color = Rgba8::rgb(37, 190, 83);
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(64, 64, color));
+        let layers = [Layer::new("l", "L", LayerKind::Raster)];
+        let doc = render_doc(64, 64, &layers, &content, ColorProfile::Srgb, &[], 1);
+        let expected =
+            Rgba8::from_linear_premultiplied(color.to_linear_premultiplied_in(ColorProfile::Srgb));
+        assert_eq!(pixel(&compose_document(&doc), 8, 8), expected);
+        assert_eq!(
+            color.to_linear_premultiplied_in(ColorProfile::Srgb),
+            color.to_linear_premultiplied()
+        );
+    }
+
+    #[test]
+    fn profils_non_srgb_convertissent_les_couleurs_et_preservent_les_gris() {
+        let color = Rgba8::rgb(0, 255, 0);
+        let layers = [Layer::new("l", "L", LayerKind::Raster)];
+        let compose = |profile: ColorProfile, color: Rgba8| {
+            let mut content = ContentMap::new();
+            content.set_raster("l", solid(64, 64, color));
+            let doc = render_doc(64, 64, &layers, &content, profile, &[], 1);
+            pixel(&compose_document(&doc), 8, 8)
+        };
+        let srgb = compose(ColorProfile::Srgb, color);
+        for profile in [ColorProfile::DisplayP3, ColorProfile::AdobeRgb] {
+            let actual = compose(profile, color);
+            let expected =
+                Rgba8::from_linear_premultiplied(color.to_linear_premultiplied_in(profile));
+            assert_eq!(actual, expected, "profil {:?}", profile);
+            // Tant que les matrices de `color.rs` sont le squelette d'identité,
+            // la conversion est identique à sRGB ; dès qu'elles sont livrées,
+            // le vert doit différer réellement de sRGB.
+            if profile.to_linear_premultiplied(color)
+                != ColorProfile::Srgb.to_linear_premultiplied(color)
+            {
+                assert_ne!(actual, srgb, "profil {:?} doit convertir le vert", profile);
+            }
+
+            let out = compose(profile, Rgba8::rgb(128, 128, 128));
+            assert_eq!(out.r, out.g, "gris altéré par {:?} : {out:?}", profile);
+            assert_eq!(out.g, out.b, "gris altéré par {:?} : {out:?}", profile);
+            assert_eq!(out.a, 255);
+        }
+    }
+
+    #[test]
+    fn profil_applique_au_chemin_bilineaire() {
+        let color = Rgba8::rgb(20, 200, 120);
+        // Chemin général : transformation non entière → sample_bilinear.
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(64, 64, color));
+        let layer = Layer::new("l", "L", LayerKind::Raster).with_transform(Affine::scale(2.0));
+        for profile in [
+            ColorProfile::Srgb,
+            ColorProfile::DisplayP3,
+            ColorProfile::AdobeRgb,
+        ] {
+            let doc = render_doc(
+                64,
+                64,
+                std::slice::from_ref(&layer),
+                &content,
+                profile,
+                &[],
+                1,
+            );
+            let frame = compose_document(&doc);
+            let expected =
+                Rgba8::from_linear_premultiplied(color.to_linear_premultiplied_in(profile));
+            assert_eq!(pixel(&frame, 32, 32), expected, "profil {:?}", profile);
+        }
+
+        // Les quatre coins sont convertis avant l'interpolation.
+        let grid = Arc::new(crate::tile::TileGrid::from_fn(2, 2, |x, y| {
+            Rgba8::rgb((x * 255) as u8, (y * 255) as u8, 77)
+        }));
+        for profile in [
+            ColorProfile::Srgb,
+            ColorProfile::DisplayP3,
+            ColorProfile::AdobeRgb,
+        ] {
+            let sampled = sample_bilinear(&grid, 0.75, 0.75, profile);
+            let c00 = grid.get(0, 0).to_linear_premultiplied_in(profile);
+            let c10 = grid.get(1, 0).to_linear_premultiplied_in(profile);
+            let c01 = grid.get(0, 1).to_linear_premultiplied_in(profile);
+            let c11 = grid.get(1, 1).to_linear_premultiplied_in(profile);
+            let (i0, j0, tx, ty) = bilinear_cell(0.75, 0.75).unwrap();
+            assert_eq!((i0, j0), (0, 0));
+            let expected = c00.lerp(c10, tx).lerp(c01.lerp(c11, tx), ty);
+            for (left, right) in [
+                (sampled.r, expected.r),
+                (sampled.g, expected.g),
+                (sampled.b, expected.b),
+                (sampled.a, expected.a),
+            ] {
+                assert!(
+                    (left - right).abs() < 1e-6,
+                    "profil {:?} : {sampled:?} != {expected:?}",
+                    profile
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn from_layers_with_render_transmet_les_reglages_par_id() {
+        let op = exposure_op(1.5);
+        let layers = vec![
+            Layer::new("adj-a", "A", LayerKind::Adjustment),
+            Layer::new("adj-b", "B", LayerKind::Adjustment),
+        ];
+        let adjustments = vec![("adj-a".to_string(), op.clone())];
+        let doc = render_doc(
+            16,
+            16,
+            &layers,
+            &ContentMap::new(),
+            ColorProfile::Srgb,
+            &adjustments,
+            1,
+        );
+        assert_eq!(doc.find("adj-a").unwrap().adjustment.as_ref(), Some(&op));
+        assert!(doc.find("adj-b").unwrap().adjustment.is_none());
+
+        // Les constructeurs M3/M4 n'associent aucun opérateur.
+        let legacy = DocModel::from_layers(16, 16, &layers, &ContentMap::new(), 1);
+        assert!(legacy.find("adj-a").unwrap().adjustment.is_none());
     }
 }
