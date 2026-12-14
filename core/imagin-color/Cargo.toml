@@ -1,0 +1,17 @@
+[package]
+name = "imagin-color"
+description = "ImagIN — profils ICC, conversions et LUT 3D."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "imagin_color"
+path = "src/lib.rs"
+
+[features]
+default = []
+
+[lints]
+workspace = true

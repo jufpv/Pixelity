@@ -1,0 +1,282 @@
+//! Acteur de session : un thread dédié possède l'état, les commandes arrivent
+//! par canal FIFO et les instantanés sont coalescés avant diffusion.
+//!
+//! Le coalescing borne la fréquence des événements (utile pour les curseurs qui
+//! émettent à 60 Hz et plus) tout en garantissant l'ordre des commandes.
+
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+
+use imagin_core::{ExportResult, ExportSettings};
+
+use crate::command::{EventKind, SessionCommand};
+use crate::session::{SessionError, SessionEvent, SessionSnapshot, SessionState};
+
+enum ActorRequest {
+    Apply {
+        command: SessionCommand,
+        reply: Sender<Result<(), SessionError>>,
+    },
+    Export {
+        settings: ExportSettings,
+        reply: Sender<Result<ExportResult, SessionError>>,
+    },
+    Shutdown,
+}
+
+/// Poignée d'un acteur de session.
+///
+/// `dispatch` et `export` bloquent le thread appelant jusqu'à la réponse de
+/// l'acteur ; ils sont destinés à être appelés depuis un thread de travail FFI,
+/// jamais depuis le thread UI Dart. `snapshot` lit un cache partagé sans
+/// bloquer l'acteur.
+pub struct SessionActor {
+    tx: Sender<ActorRequest>,
+    latest: Arc<Mutex<SessionSnapshot>>,
+    join: Option<JoinHandle<()>>,
+}
+
+impl SessionActor {
+    /// Démarre un acteur avec l'état de démonstration de M1.
+    pub fn spawn<F>(emit: F) -> Self
+    where
+        F: Fn(SessionEvent) + Send + 'static,
+    {
+        Self::spawn_with_state(SessionState::seeded(), emit)
+    }
+
+    /// Démarre un acteur avec un état explicite (tests, scénarios).
+    pub fn spawn_with_state<F>(state: SessionState, emit: F) -> Self
+    where
+        F: Fn(SessionEvent) + Send + 'static,
+    {
+        let (tx, rx) = mpsc::channel();
+        let latest = Arc::new(Mutex::new(state.snapshot()));
+        let latest_thread = Arc::clone(&latest);
+
+        let join = thread::Builder::new()
+            .name("imagin-session".to_string())
+            .spawn(move || run(state, rx, latest_thread, emit))
+            .expect("le thread de session doit démarrer");
+
+        Self {
+            tx,
+            latest,
+            join: Some(join),
+        }
+    }
+
+    /// Envoie une commande et attend son application.
+    pub fn dispatch(&self, command: SessionCommand) -> Result<(), SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::Apply { command, reply })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
+    /// Lit le dernier instantané publié.
+    pub fn snapshot(&self) -> SessionSnapshot {
+        self.latest
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Demande un export (simulé en M2).
+    pub fn export(&self, settings: ExportSettings) -> Result<ExportResult, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::Export { settings, reply })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
+    /// Arrête proprement le thread de session.
+    pub fn shutdown(&mut self) {
+        let _ = self.tx.send(ActorRequest::Shutdown);
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
+impl Drop for SessionActor {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+fn session_closed() -> SessionError {
+    SessionError::new("session_closed", "La session est fermée.")
+}
+
+fn run<F>(
+    mut state: SessionState,
+    rx: Receiver<ActorRequest>,
+    latest: Arc<Mutex<SessionSnapshot>>,
+    emit: F,
+) where
+    F: Fn(SessionEvent),
+{
+    loop {
+        let first = match rx.recv() {
+            Ok(request) => request,
+            Err(_) => return,
+        };
+
+        // Coalesce toutes les commandes déjà en attente : un seul instantané
+        // sera publié pour le lot.
+        let mut batch = vec![first];
+        while let Ok(request) = rx.try_recv() {
+            batch.push(request);
+        }
+
+        let mut last_kind: Option<EventKind> = None;
+        for request in batch {
+            match request {
+                ActorRequest::Apply { command, reply } => {
+                    let result = state.apply(command);
+                    let kind = result.as_ref().ok().copied();
+                    if kind.is_some() {
+                        let snapshot = state.snapshot();
+                        {
+                            let mut guard = latest
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            *guard = snapshot;
+                        }
+                    }
+                    let _ = reply.send(result.map(|_| ()));
+                    if let Some(kind) = kind {
+                        last_kind = Some(kind);
+                    }
+                }
+                ActorRequest::Export { settings, reply } => {
+                    let _ = reply.send(state.export(&settings));
+                }
+                ActorRequest::Shutdown => return,
+            }
+        }
+
+        if let Some(kind) = last_kind {
+            let snapshot = state.snapshot();
+            {
+                let mut guard = latest
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                *guard = snapshot.clone();
+            }
+            emit(SessionEvent {
+                generation: snapshot.generation,
+                kind,
+                snapshot,
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::{self, Receiver};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::command::SessionCommand;
+
+    fn actor() -> (SessionActor, Receiver<SessionEvent>) {
+        let (tx, rx) = mpsc::channel();
+        let actor = SessionActor::spawn(move |event| {
+            let _ = tx.send(event);
+        });
+        (actor, rx)
+    }
+
+    #[test]
+    fn commande_produit_un_evenement() {
+        let (mut actor, events) = actor();
+        actor.dispatch(SessionCommand::ToggleRulers).unwrap();
+        let event = events.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(event.snapshot.show_rulers);
+        assert_eq!(event.generation, 1);
+        actor.shutdown();
+    }
+
+    #[test]
+    fn erreur_typee_remontee() {
+        let (mut actor, _events) = actor();
+        let error = actor.dispatch(SessionCommand::JumpHistory(42)).unwrap_err();
+        assert_eq!(error.code, "invalid_history_index");
+        actor.shutdown();
+    }
+
+    #[test]
+    fn instantane_partage() {
+        let (mut actor, _events) = actor();
+        assert!(!actor.snapshot().show_grid);
+        actor.dispatch(SessionCommand::ToggleGrid).unwrap();
+        assert!(actor.snapshot().show_grid);
+        actor.shutdown();
+    }
+
+    #[test]
+    fn export_sans_document_est_type() {
+        let (mut actor, _events) = actor();
+        actor.dispatch(SessionCommand::CloseDocument).unwrap();
+        let error = actor.export(ExportSettings::default()).unwrap_err();
+        assert_eq!(error.code, "no_document");
+        actor.shutdown();
+    }
+
+    #[test]
+    fn latence_locale_sous_le_budget() {
+        let (mut actor, _events) = actor();
+        let mut samples = Vec::new();
+        for _ in 0..200 {
+            let start = Instant::now();
+            actor.dispatch(SessionCommand::ToggleSnap).unwrap();
+            samples.push(start.elapsed());
+        }
+        samples.sort();
+        let p95 = samples[samples.len() * 95 / 100];
+        assert!(
+            p95 < Duration::from_millis(16),
+            "p95 = {p95:?} dépasse le budget de 16 ms"
+        );
+        actor.shutdown();
+    }
+
+    #[test]
+    fn arret_ferme_le_canal() {
+        let (mut actor, _events) = actor();
+        actor.shutdown();
+        let error = actor.dispatch(SessionCommand::Undo).unwrap_err();
+        assert_eq!(error.code, "session_closed");
+    }
+
+    #[test]
+    fn etat_partage_entre_threads() {
+        let (actor, events) = actor();
+        let handle = std::thread::spawn(move || {
+            actor
+                .dispatch(SessionCommand::SelectTool("wand".into()))
+                .unwrap();
+            actor
+        });
+        let event = events.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert_eq!(event.snapshot.active_tool, "wand");
+        let mut actor = handle.join().unwrap();
+        actor.shutdown();
+    }
+
+    #[test]
+    fn plusieurs_abonnes_ne_bloquent_pas() {
+        // Le cache d'instantané est lisible sans passer par le canal.
+        let (mut actor, _events) = actor();
+        let snapshot = Arc::new(actor.snapshot());
+        assert_eq!(snapshot.layers.len(), 5);
+        actor.shutdown();
+    }
+}

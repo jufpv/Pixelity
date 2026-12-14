@@ -1,0 +1,19 @@
+//! Cas d'usage d'ImagIN : état de session, commandes, événements et ports.
+//!
+//! L'acteur de session possède le document ; l'interface n'envoie que des
+//! commandes et reçoit des instantanés. Aucune règle métier ne vit côté
+//! Flutter.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+pub mod actor;
+pub mod command;
+pub mod ports;
+pub mod session;
+
+pub use actor::SessionActor;
+pub use command::{EventKind, SessionCommand};
+pub use session::{
+    ControlEntry, Preferences, SessionError, SessionEvent, SessionSnapshot, SessionState,
+};

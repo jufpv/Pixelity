@@ -1,0 +1,17 @@
+[package]
+name = "imagin-render-gpu"
+description = "ImagIN — rendu GPU temps réel (wgpu), viewport interactif."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "imagin_render_gpu"
+path = "src/lib.rs"
+
+[features]
+default = []
+
+[lints]
+workspace = true

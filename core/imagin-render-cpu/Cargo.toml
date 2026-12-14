@@ -1,0 +1,17 @@
+[package]
+name = "imagin-render-cpu"
+description = "ImagIN — rendu CPU déterministe (référence, goldens, export)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "imagin_render_cpu"
+path = "src/lib.rs"
+
+[features]
+default = []
+
+[lints]
+workspace = true

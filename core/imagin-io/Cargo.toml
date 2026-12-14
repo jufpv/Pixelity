@@ -1,0 +1,17 @@
+[package]
+name = "imagin-io"
+description = "ImagIN — codecs, métadonnées et conteneur natif .imgn."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "imagin_io"
+path = "src/lib.rs"
+
+[features]
+default = []
+
+[lints]
+workspace = true

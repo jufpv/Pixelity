@@ -1,0 +1,202 @@
+//! Calques, réglages appliqués et entrées d'historique.
+
+/// Nature d'un calque.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LayerKind {
+    /// Calque pixel.
+    Raster,
+    /// Groupe de calques.
+    Group,
+    /// Calque texte.
+    Text,
+    /// Calque de réglage non destructif.
+    Adjustment,
+}
+
+impl LayerKind {
+    /// Identifiant stable côté interface (`raster`, `group`, `text`, `adjustment`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LayerKind::Raster => "raster",
+            LayerKind::Group => "group",
+            LayerKind::Text => "text",
+            LayerKind::Adjustment => "adjustment",
+        }
+    }
+
+    /// Inverse de [`LayerKind::as_str`].
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "raster" => Some(LayerKind::Raster),
+            "group" => Some(LayerKind::Group),
+            "text" => Some(LayerKind::Text),
+            "adjustment" => Some(LayerKind::Adjustment),
+            _ => None,
+        }
+    }
+}
+
+/// Calque tel que manipulé par les cas d'usage de M2.
+///
+/// Les pixels (tuiles), tracés et blocs texte arriveront en M3/M7 ; seules les
+/// propriétés observables par l'interface sont modélisées ici.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layer {
+    /// Identifiant stable.
+    pub id: String,
+    /// Nom affiché.
+    pub name: String,
+    /// Nature.
+    pub kind: LayerKind,
+    /// Opacité `[0, 1]`.
+    pub opacity: f32,
+    /// Mode de fusion (libellé du catalogue, 27 modes en M1).
+    pub blend: String,
+    /// Visibilité.
+    pub visible: bool,
+    /// Verrouillage.
+    pub locked: bool,
+    /// Présence d'un masque.
+    pub has_mask: bool,
+    /// Profondeur d'indentation dans le panneau.
+    pub depth: u32,
+    /// Sous-titre affiché (taille, police, résumé de réglage…).
+    pub subtitle: Option<String>,
+    /// État déplié d'un groupe.
+    pub expanded: bool,
+}
+
+impl Layer {
+    /// Calque aux valeurs par défaut de l'interface.
+    pub fn new(id: impl Into<String>, name: impl Into<String>, kind: LayerKind) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            kind,
+            opacity: 1.0,
+            blend: "Normal".to_string(),
+            visible: true,
+            locked: false,
+            has_mask: false,
+            depth: 0,
+            subtitle: None,
+            expanded: true,
+        }
+    }
+
+    /// Renseigne le sous-titre.
+    pub fn with_subtitle(mut self, subtitle: impl Into<String>) -> Self {
+        self.subtitle = Some(subtitle.into());
+        self
+    }
+
+    /// Renseigne la profondeur d'indentation.
+    pub fn with_depth(mut self, depth: u32) -> Self {
+        self.depth = depth;
+        self
+    }
+}
+
+/// Entrée de l'historique (undo/redo).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryEntry {
+    /// Libellé affiché (« Pinceau — 4 traits »).
+    pub label: String,
+    /// Nom d'icône stable, résolu côté Flutter.
+    pub icon: String,
+}
+
+impl HistoryEntry {
+    /// Construit une entrée.
+    pub fn new(label: impl Into<String>, icon: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            icon: icon.into(),
+        }
+    }
+}
+
+/// Métadonnées d'un réglage appliqué (le catalogue complet reste côté UI en M2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdjustmentInfo {
+    /// Identifiant du réglage (`exposure`, `colorBalance`…).
+    pub id: String,
+    /// Nom affiché.
+    pub name: String,
+    /// Catégorie affichée.
+    pub category: String,
+    /// Résumé affiché.
+    pub summary: String,
+}
+
+impl AdjustmentInfo {
+    /// Construit les métadonnées d'un réglage.
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        category: impl Into<String>,
+        summary: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            category: category.into(),
+            summary: summary.into(),
+        }
+    }
+}
+
+/// Réglage appliqué à la pile du document.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppliedAdjustment {
+    /// Identifiant d'instance (plusieurs instances d'un même réglage possible).
+    pub instance_id: String,
+    /// Métadonnées du réglage.
+    pub info: AdjustmentInfo,
+    /// Activation.
+    pub enabled: bool,
+}
+
+impl AppliedAdjustment {
+    /// Construit un réglage actif.
+    pub fn new(instance_id: impl Into<String>, info: AdjustmentInfo) -> Self {
+        Self {
+            instance_id: instance_id.into(),
+            info,
+            enabled: true,
+        }
+    }
+
+    /// Préfixe des clés de contrôles de cette instance (`adj:<id>`).
+    pub fn owner_id(&self) -> String {
+        format!("adj:{}", self.instance_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kind_va_et_vient() {
+        for kind in [
+            LayerKind::Raster,
+            LayerKind::Group,
+            LayerKind::Text,
+            LayerKind::Adjustment,
+        ] {
+            assert_eq!(LayerKind::parse(kind.as_str()), Some(kind));
+        }
+        assert_eq!(LayerKind::parse("inconnu"), None);
+    }
+
+    #[test]
+    fn valeurs_par_defaut() {
+        let layer = Layer::new("l-1", "Calque", LayerKind::Raster);
+        assert_eq!(layer.opacity, 1.0);
+        assert_eq!(layer.blend, "Normal");
+        assert!(layer.visible);
+        assert!(layer.expanded);
+        assert!(!layer.has_mask);
+    }
+}

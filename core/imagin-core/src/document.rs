@@ -1,0 +1,154 @@
+//! Document : toile, profil colorimétrique et graine d'aperçu.
+
+/// Document ouvert dans une session.
+///
+/// Le seed ne sert qu'à l'aperçu déterministe de M2 (aucun pixel n'est encore
+/// produit par le cœur) ; il disparaîtra au profit des tuiles en M3.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Document {
+    /// Nom affiché (sans extension).
+    pub name: String,
+    /// Largeur en pixels.
+    pub width: u32,
+    /// Hauteur en pixels.
+    pub height: u32,
+    /// Résolution en points par pouce.
+    pub resolution: f32,
+    /// Espace colorimétrique de travail (libellé de profil).
+    pub color_space: String,
+    /// Profondeur de bits déclarée à l'import.
+    pub bit_depth: u8,
+    /// Vrai dès qu'une commande a modifié le document.
+    pub dirty: bool,
+    /// Graine de l'aperçu provisoire.
+    pub seed: u32,
+}
+
+impl Document {
+    /// Document neuf avec les valeurs par défaut de l'application.
+    pub fn new(name: impl Into<String>, width: u32, height: u32) -> Self {
+        Self {
+            name: name.into(),
+            width,
+            height,
+            resolution: 72.0,
+            color_space: "sRGB".to_string(),
+            bit_depth: 8,
+            dirty: false,
+            seed: 1,
+        }
+    }
+
+    /// Libellé de taille affiché dans l'interface (« 5472 × 2736 px »).
+    pub fn size_label(&self) -> String {
+        format!("{} × {} px", self.width, self.height)
+    }
+}
+
+/// Spécification de création d'un document.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewDocumentSpec {
+    /// Nom du document.
+    pub name: String,
+    /// Largeur en pixels.
+    pub width: u32,
+    /// Hauteur en pixels.
+    pub height: u32,
+    /// Résolution en points par pouce.
+    pub resolution: f32,
+    /// Espace colorimétrique.
+    pub color_space: String,
+    /// Profondeur de bits.
+    pub bit_depth: u8,
+    /// Fond : `Transparent`, `Blanc`, `Noir` ou `Couleur personnalisée`.
+    pub background: String,
+}
+
+impl NewDocumentSpec {
+    /// Document carré transparent, pratique pour les tests.
+    pub fn square(name: impl Into<String>, side: u32) -> Self {
+        Self {
+            name: name.into(),
+            width: side,
+            height: side,
+            resolution: 72.0,
+            color_space: "sRGB".to_string(),
+            bit_depth: 8,
+            background: "Transparent".to_string(),
+        }
+    }
+}
+
+/// Entrée de la liste des documents récents.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecentDocument {
+    /// Nom du document.
+    pub name: String,
+    /// Taille affichée (« 2480 × 3508 px »).
+    pub size: String,
+    /// Ancienneté affichée (« hier », « lundi »…).
+    pub age: String,
+    /// Graine de l'aperçu.
+    pub seed: u32,
+}
+
+impl RecentDocument {
+    /// Construit une entrée récente.
+    pub fn new(
+        name: impl Into<String>,
+        size: impl Into<String>,
+        age: impl Into<String>,
+        seed: u32,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            size: size.into(),
+            age: age.into(),
+            seed,
+        }
+    }
+
+    /// Extrait `(largeur, hauteur)` du libellé de taille.
+    ///
+    /// Tolère les espaces autour du séparateur `×` et l'absence du suffixe
+    /// `px`. Retourne `(3000, 2000)` si le libellé n'est pas exploitable,
+    /// exactement comme la session locale de M1.
+    pub fn dimensions(&self) -> (u32, u32) {
+        let cleaned = self.size.replace(" px", "");
+        let mut parts = cleaned.split('×');
+        let width = parts
+            .next()
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .unwrap_or(3000);
+        let height = parts
+            .next()
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .unwrap_or(2000);
+        (width, height)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn taille_lisible() {
+        let doc = Document::new("Test", 1920, 1080);
+        assert_eq!(doc.size_label(), "1920 × 1080 px");
+    }
+
+    #[test]
+    fn dimensions_recentes() {
+        let recent = RecentDocument::new("A", "2480 × 3508 px", "hier", 7);
+        assert_eq!(recent.dimensions(), (2480, 3508));
+    }
+
+    #[test]
+    fn dimensions_tolerantes() {
+        let recent = RecentDocument::new("A", " 640× 480 ", "hier", 7);
+        assert_eq!(recent.dimensions(), (640, 480));
+        let broken = RecentDocument::new("B", "illisible", "hier", 7);
+        assert_eq!(broken.dimensions(), (3000, 2000));
+    }
+}
