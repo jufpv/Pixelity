@@ -300,7 +300,7 @@ lib/
 - `GlassPanel` = `ClipRRect` + `BackdropFilter` + teinte + liseré + ombre. Un filtre par panneau
   visible ; `GlassPanel.blurOverride = 0` désactive le flou (accessibilité, appareil faible).
 - L'en-tête est **bord à bord et à une rangée** : barre d'état Android, nom du fichier,
-  historique, zoom, menu. Bord inférieur franc. Les barres système sont transparentes
+  historique, **indicateur de zoom dynamique** (`CanvasZoom`, pincement temps réel + menu), menu. Bord inférieur franc. Les barres système sont transparentes
   (`SystemUiMode.edgeToEdge`), les marges viennent de `MediaQuery`.
 - **Un seul panneau flottant**, toujours à droite, à gauche du rail : même position, même largeur
   (`clamp(34 %, 240, 340)`), même hauteur (sous l'en-tête → bas de l'écran), même habillage.

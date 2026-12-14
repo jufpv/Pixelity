@@ -6,6 +6,7 @@ import '../../domain/catalog.dart' as catalog;
 import '../../domain/session.dart';
 import '../settings/settings_screen.dart';
 import 'canvas_view.dart';
+import 'canvas_zoom.dart';
 import 'export_sheet.dart';
 import 'panels/adjustments_panel.dart';
 import 'panels/color_panel.dart';
@@ -27,8 +28,15 @@ class EditorScreen extends StatefulWidget {
 
 class _EditorScreenState extends State<EditorScreen> {
   String? _rightPanel = 'Outils';
+  final CanvasZoom _zoom = CanvasZoom();
 
   static const double _topBarHeight = 50;
+
+  @override
+  void dispose() {
+    _zoom.dispose();
+    super.dispose();
+  }
 
   ImaginSession get session => widget.session;
 
@@ -56,9 +64,13 @@ class _EditorScreenState extends State<EditorScreen> {
           body: Stack(
             children: [
               Positioned.fill(
-                child: CanvasPane(
-                  session: session,
-                  bottomInset: navBottom + 4,
+                child: ListenableBuilder(
+                  listenable: _zoom,
+                  builder: (context, _) => CanvasPane(
+                    session: session,
+                    zoom: _zoom,
+                    bottomInset: navBottom + 4,
+                  ),
                 ),
               ),
               Positioned(
@@ -68,7 +80,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 child: GlassHeader(
                   child: SizedBox(
                     height: _topBarHeight,
-                    child: _TopBar(session: session),
+                    child: _TopBar(session: session, zoom: _zoom),
                   ),
                 ),
               ),
@@ -260,13 +272,14 @@ class _PropRow extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.session});
+  const _TopBar({required this.session, required this.zoom});
+
   final ImaginSession session;
+  final CanvasZoom zoom;
 
   @override
   Widget build(BuildContext context) {
     final doc = session.document!;
-    final compact = MediaQuery.sizeOf(context).width < 620;
 
     return Container(
       height: 46,
@@ -312,10 +325,8 @@ class _TopBar extends StatelessWidget {
           ),
           IconAction(icon: Icons.undo, tooltip: 'Annuler', onPressed: session.canUndo ? session.undo : null),
           IconAction(icon: Icons.redo, tooltip: 'Rétablir', onPressed: session.canRedo ? session.redo : null),
-          if (!compact) ...[
-            _ZoomMenu(session: session),
-            const SizedBox(width: 2),
-          ],
+          _ZoomChip(zoom: zoom),
+          const SizedBox(width: 2),
           _MoreMenu(session: session),
           const SizedBox(width: 4),
         ],
@@ -324,37 +335,52 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-class _ZoomMenu extends StatelessWidget {
-  const _ZoomMenu({required this.session});
-  final ImaginSession session;
+class _ZoomChip extends StatelessWidget {
+  const _ZoomChip({required this.zoom});
+
+  final CanvasZoom zoom;
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<double>(
-      tooltip: 'Zoom',
-      initialValue: session.zoom,
-      onSelected: session.setZoom,
-      color: Pal.surfaceHigh,
-      itemBuilder: (_) => [
-        for (final z in [0.1, 0.25, 0.32, 0.5, 1.0, 2.0, 4.0])
-          PopupMenuItem(value: z, height: 34, child: Text('${(z * 100).round()} %', style: const TextStyle(fontSize: 12))),
-        const PopupMenuDivider(),
-        PopupMenuItem(
-          height: 34,
-          onTap: session.fitScreen,
-          child: const Text('Ajuster à l\'écran', style: TextStyle(fontSize: 12)),
-        ),
-      ],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-        decoration: BoxDecoration(
-          color: Pal.surfaceAlt,
-          borderRadius: BorderRadius.circular(Radii.s),
-          border: Border.all(color: Pal.border),
-        ),
-        child: Text(
-          '${(session.zoom * 100).round()} %',
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]),
+    return ListenableBuilder(
+      listenable: zoom,
+      builder: (context, _) => PopupMenuButton<double>(
+        tooltip: 'Zoom',
+        onSelected: (value) {
+          if (value == -1) {
+            zoom.zoomBy(1.25);
+          } else if (value == -2) {
+            zoom.zoomBy(0.8);
+          } else if (value == 0) {
+            zoom.fitToScreen();
+          } else {
+            zoom.setPercent(value);
+          }
+        },
+        color: Pal.surfaceHigh,
+        itemBuilder: (_) => [
+          const PopupMenuItem(value: -1, height: 34, child: Text('Zoom avant', style: TextStyle(fontSize: 12))),
+          const PopupMenuItem(value: -2, height: 34, child: Text('Zoom arrière', style: TextStyle(fontSize: 12))),
+          const PopupMenuItem(value: 0, height: 34, child: Text('Ajuster à l\'écran', style: TextStyle(fontSize: 12))),
+          const PopupMenuDivider(),
+          for (final p in [25.0, 50.0, 100.0, 200.0, 400.0])
+            PopupMenuItem(value: p, height: 34, child: Text('${p.round()} %', style: const TextStyle(fontSize: 12))),
+        ],
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          decoration: BoxDecoration(
+            color: Pal.surfaceAlt,
+            borderRadius: BorderRadius.circular(Radii.s),
+            border: Border.all(color: Pal.border),
+          ),
+          child: Text(
+            '${zoom.percent} %',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
         ),
       ),
     );
@@ -383,8 +409,6 @@ class _MoreMenu extends StatelessWidget {
           case 'close':
             session.closeDocument();
             if (context.mounted) Navigator.of(context).maybePop();
-          case 'fit':
-            session.fitScreen();
           case 'rulers':
             session.toggleRulers();
           case 'grid':

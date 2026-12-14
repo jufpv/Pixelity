@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
+import 'canvas_zoom.dart';
 
 /// Surface de canevas.
 ///
@@ -16,10 +17,12 @@ class CanvasPane extends StatefulWidget {
   const CanvasPane({
     super.key,
     required this.session,
+    required this.zoom,
     this.bottomInset = 0,
   });
 
   final ImaginSession session;
+  final CanvasZoom zoom;
 
   /// Espace réservé aux panneaux flottants : le canevas reste plein cadre,
   /// seules ses pastilles d'information s'écartent des panneaux.
@@ -31,10 +34,8 @@ class CanvasPane extends StatefulWidget {
 
 class _CanvasPaneState extends State<CanvasPane> {
   static const double _ruler = 22;
-  static const double _fitZoom = 0.32;
 
   Offset _pan = Offset.zero;
-  double _scale = 1;
   double _lastGestureScale = 1;
 
   @override
@@ -45,7 +46,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       return const Center(child: Text('Aucun document'));
     }
 
-    final effectiveZoom = session.zoom * _scale;
     final preview = session.preview;
 
     return LayoutBuilder(builder: (context, constraints) {
@@ -54,8 +54,15 @@ class _CanvasPaneState extends State<CanvasPane> {
         math.max(1, constraints.maxWidth - rulerOffset),
         math.max(1, constraints.maxHeight - rulerOffset - widget.bottomInset),
       );
-      final fit = math.min((viewport.width - 56) / doc.width, (viewport.height - 56) / doc.height);
-      final display = fit * (effectiveZoom / _fitZoom);
+      final fit = math.max(
+        0.0001,
+        math.min((viewport.width - 56) / doc.width, (viewport.height - 56) / doc.height),
+      );
+      // Le fit est publié pour l'indicateur de zoom de l'en-tête.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.zoom.setFit(fit);
+      });
+      final display = fit * widget.zoom.factor;
       final canvasSize = Size(doc.width * display, doc.height * display);
       final origin = Offset(
         (viewport.width - canvasSize.width) / 2 + _pan.dx,
@@ -68,19 +75,14 @@ class _CanvasPaneState extends State<CanvasPane> {
             child: GestureDetector(
               onScaleStart: (_) => _lastGestureScale = 1,
               onScaleUpdate: (details) {
-                setState(() {
-                  _pan += details.focalPointDelta;
-                  final ratio = details.scale / _lastGestureScale;
-                  _lastGestureScale = details.scale;
-                  _scale = (_scale * ratio).clamp(0.2, 8);
-                });
+                final ratio = details.scale / _lastGestureScale;
+                _lastGestureScale = details.scale;
+                setState(() => _pan += details.focalPointDelta);
+                widget.zoom.zoomBy(ratio);
               },
               onDoubleTap: () {
-                setState(() {
-                  _pan = Offset.zero;
-                  _scale = 1;
-                });
-                session.fitScreen();
+                setState(() => _pan = Offset.zero);
+                widget.zoom.fitToScreen();
               },
               child: ClipRect(
                 child: Stack(
@@ -128,22 +130,6 @@ class _CanvasPaneState extends State<CanvasPane> {
               child: Container(color: Pal.surface, child: const Icon(Icons.straighten, size: 12, color: Pal.textFaint)),
             ),
           ],
-          Positioned(
-            left: rulerOffset + Gaps.m,
-            bottom: Gaps.m + widget.bottomInset,
-            child: _ZoomControls(
-              zoom: effectiveZoom,
-              onOut: session.zoomOut,
-              onIn: session.zoomIn,
-              onFit: () {
-                session.fitScreen();
-                setState(() {
-                  _pan = Offset.zero;
-                  _scale = 1;
-                });
-              },
-            ),
-          ),
         ],
       );
     });
@@ -237,58 +223,6 @@ class _CanvasSurface extends StatelessWidget {
       c(0.213 * (1 - saturation)), c(0.715 * (1 - saturation)), c(0.072 * (1 - saturation) + saturation), 0, 128 * (1 - contrast) - t * 18,
       0, 0, 0, 1, 0,
     ]);
-  }
-}
-
-class _ZoomControls extends StatelessWidget {
-  const _ZoomControls({required this.zoom, required this.onOut, required this.onIn, required this.onFit});
-
-  final double zoom;
-  final VoidCallback onOut;
-  final VoidCallback onIn;
-  final VoidCallback onFit;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Pal.surface.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(Radii.pill),
-        border: Border.all(color: Pal.border),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 3),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            onPressed: onOut,
-            icon: const Icon(Icons.remove, size: 15),
-            tooltip: 'Zoom arrière',
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-            padding: EdgeInsets.zero,
-          ),
-          InkWell(
-            onTap: onFit,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-              child: Text(
-                '${(zoom * 100).round().clamp(1, 1600)} %',
-                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]),
-              ),
-            ),
-          ),
-          IconButton(
-            onPressed: onIn,
-            icon: const Icon(Icons.add, size: 15),
-            tooltip: 'Zoom avant',
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-            padding: EdgeInsets.zero,
-          ),
-        ],
-      ),
-    );
   }
 }
 

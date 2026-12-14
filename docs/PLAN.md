@@ -181,8 +181,8 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 - Application Flutter `ui/` : écran Documents (récents, nouveau document), éditeur, préférences.
 - **Panneaux flottants en verre** au-dessus d'un canevas plein cadre : calques à gauche, inspecteur
   et rail d'outils à droite ; en-tête bord à bord (barre d'état + document) ; **panneau flottant unique à droite** (outils,
-  calques, réglages, effets, couleur, historique, bibliothèque, plus) à gauche du rail ; pas de
-  panneau à gauche ni de dock (ADR-0009 à ADR-0014).
+  calques, réglages, effets, couleur, historique, bibliothèque, plus) à gauche du rail ; zoom
+  dynamique dans l'en-tête ; pas de panneau à gauche ni de dock (ADR-0009 à ADR-0015).
 - Canevas : zoom/pan, règles, grille, repères, poignées de transformation, filtre de prévisualisation.
 - 30 outils avec barre contextuelle générée par descripteurs (sélection, peinture, retouche,
   vecteur, texte, vue).

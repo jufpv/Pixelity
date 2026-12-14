@@ -24,7 +24,6 @@ class MockSession extends ImaginSession {
   final Map<String, Object> _values = {};
 
   String _activeToolId = 'brush';
-  double _zoom = 0.32;
   bool _showRulers = false;
   bool _showGrid = false;
   bool _showGuides = true;
@@ -137,9 +136,6 @@ class MockSession extends ImaginSession {
 
   @override
   ToolSpec get activeTool => catalog.tools.firstWhere((t) => t.id == _activeToolId);
-
-  @override
-  double get zoom => _zoom;
 
   @override
   bool get showRulers => _showRulers;
@@ -263,7 +259,6 @@ class MockSession extends ImaginSession {
       ..clear()
       ..add(HistoryEntry('Ouverture — ${recent.name}', icon: Icons.folder_open));
     _historyIndex = 0;
-    _zoom = 0.32;
     notifyListeners();
   }
 
@@ -303,24 +298,6 @@ class MockSession extends ImaginSession {
   }
 
   // --- vue ----------------------------------------------------------------
-  @override
-  void setZoom(double zoom) {
-    _zoom = zoom.clamp(0.05, 8);
-    notifyListeners();
-  }
-
-  @override
-  void zoomIn() => setZoom(_zoom * 1.25);
-
-  @override
-  void zoomOut() => setZoom(_zoom / 1.25);
-
-  @override
-  void fitScreen() {
-    _zoom = 0.32;
-    notifyListeners();
-  }
-
   @override
   void toggleRulers() {
     _showRulers = !_showRulers;

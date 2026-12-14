@@ -27,12 +27,6 @@ abstract class ImaginSession extends ChangeNotifier {
   void selectTool(String id);
 
   // --- vue ----------------------------------------------------------------
-  double get zoom;
-  void setZoom(double zoom);
-  void zoomIn();
-  void zoomOut();
-  void fitScreen();
-
   bool get showRulers;
   bool get showGrid;
   bool get showGuides;
