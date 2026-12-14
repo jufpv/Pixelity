@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
@@ -8,7 +6,6 @@ import '../../domain/catalog.dart' as catalog;
 import '../../domain/session.dart';
 import '../settings/settings_screen.dart';
 import 'canvas_view.dart';
-import 'context_bar.dart';
 import 'export_sheet.dart';
 import 'panels/adjustments_panel.dart';
 import 'panels/color_panel.dart';
@@ -17,6 +14,7 @@ import 'panels/history_panel.dart';
 import 'panels/layers_panel.dart';
 import 'panels/library_panel.dart';
 import 'tool_rail.dart';
+import 'tool_settings_panel.dart';
 
 class EditorScreen extends StatefulWidget {
   const EditorScreen({super.key, required this.session});
@@ -33,11 +31,9 @@ class _EditorScreenState extends State<EditorScreen> {
   String _widePanel = 'Réglages';
   String? _phonePanel;
   bool _layersOpen = true;
-  bool _inspectorOpen = true;
+  bool _inspectorOpen = false;
 
   static const double _topBarHeight = 50;
-  static const double _toolPanelHeight = 44;
-  static const double _toolPanelWidth = 320;
 
   ImaginSession get session => widget.session;
 
@@ -56,7 +52,8 @@ class _EditorScreenState extends State<EditorScreen> {
         final navBottom = media.viewPadding.bottom;
         final headerHeight = statusTop + _topBarHeight;
         final panelTop = headerHeight + Gaps.s;
-        final toolPanelWidth = math.min(_toolPanelWidth, media.size.width - 70);
+        // « pas trop large » : environ un tiers de l'écran, borné pour rester lisible.
+        final toolPanelWidth = (media.size.width * 0.34).clamp(220.0, 320.0);
 
         return Scaffold(
           backgroundColor: Pal.bg,
@@ -70,9 +67,6 @@ class _EditorScreenState extends State<EditorScreen> {
                       session: session,
                       bottomInset: navBottom + 4,
                       leftInset: wide && _layersOpen ? 296 : 0,
-                      rightInset: wide
-                          ? 54 + (_inspectorOpen ? 346 : 0)
-                          : 54,
                     ),
                   ),
                   Positioned(
@@ -86,20 +80,10 @@ class _EditorScreenState extends State<EditorScreen> {
                       ),
                     ),
                   ),
-                  Positioned(
-                    top: panelTop,
-                    right: 62,
-                    width: toolPanelWidth,
-                    child: GlassPanel(
-                      radius: Radii.m,
-                      blur: 22,
-                      child: ContextBar(session: session),
-                    ),
-                  ),
                   if (wide)
-                    ..._buildWidePanels(context, panelTop, navBottom)
+                    ..._buildWidePanels(context, panelTop, navBottom, toolPanelWidth)
                   else
-                    ..._buildPhonePanels(context, panelTop, navBottom),
+                    ..._buildPhonePanels(context, panelTop, navBottom, toolPanelWidth),
                 ],
               );
             },
@@ -110,7 +94,7 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   // --- panneaux flottants (tablette / desktop) -----------------------------
-  List<Widget> _buildWidePanels(BuildContext context, double top, double navBottom) {
+  List<Widget> _buildWidePanels(BuildContext context, double top, double navBottom, double toolWidth) {
     return [
       if (_layersOpen)
         Positioned(
@@ -142,37 +126,30 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
         ),
       ),
-      if (_inspectorOpen)
-        Positioned(
-          right: 62,
-          top: top + _toolPanelHeight + Gaps.s,
-          bottom: 8 + navBottom,
-          width: 338,
-          child: GlassPanel(
-            child: _Inspector(
-              session: session,
-              panel: _widePanel,
-              onChanged: (p) => setState(() => _widePanel = p),
-              onClose: () => setState(() => _inspectorOpen = false),
-            ),
-          ),
+      Positioned(
+        right: 62,
+        top: top,
+        bottom: 8 + navBottom,
+        width: _inspectorOpen ? 338 : toolWidth,
+        child: GlassPanel(
+          radius: Radii.m,
+          blur: 22,
+          child: _inspectorOpen
+              ? _Inspector(
+                  session: session,
+                  panel: _widePanel,
+                  onChanged: (p) => setState(() => _widePanel = p),
+                  onClose: () => setState(() => _inspectorOpen = false),
+                )
+              : ToolSettingsPanel(session: session),
         ),
+      ),
     ];
   }
 
   // --- panneaux flottants (téléphone) --------------------------------------
-  List<Widget> _buildPhonePanels(BuildContext context, double top, double navBottom) {
-    final size = MediaQuery.sizeOf(context);
+  List<Widget> _buildPhonePanels(BuildContext context, double top, double navBottom, double toolWidth) {
     final panel = _phonePanel;
-    final panelCard = panel == null
-        ? null
-        : Positioned(
-            left: 8,
-            right: 62,
-            bottom: 8 + navBottom,
-            height: math.min(size.height * 0.62, 560),
-            child: GlassPanel(child: _phonePanelWidget(panel)),
-          );
 
     return [
       Positioned(
@@ -192,7 +169,26 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
         ),
       ),
-      ?panelCard,
+      if (panel != null)
+        Positioned(
+          left: 8,
+          right: 62,
+          top: top,
+          bottom: 8 + navBottom,
+          child: GlassPanel(child: _phonePanelWidget(panel)),
+        )
+      else
+        Positioned(
+          right: 62,
+          top: top,
+          bottom: 8 + navBottom,
+          width: toolWidth,
+          child: GlassPanel(
+            radius: Radii.m,
+            blur: 22,
+            child: ToolSettingsPanel(session: session),
+          ),
+        ),
     ];
   }
 

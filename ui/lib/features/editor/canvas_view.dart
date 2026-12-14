@@ -18,7 +18,6 @@ class CanvasPane extends StatefulWidget {
     required this.session,
     this.bottomInset = 0,
     this.leftInset = 0,
-    this.rightInset = 0,
   });
 
   final ImaginSession session;
@@ -27,7 +26,6 @@ class CanvasPane extends StatefulWidget {
   /// seules ses pastilles d'information s'écartent des panneaux.
   final double bottomInset;
   final double leftInset;
-  final double rightInset;
 
   @override
   State<CanvasPane> createState() => _CanvasPaneState();
@@ -147,11 +145,6 @@ class _CanvasPaneState extends State<CanvasPane> {
                 });
               },
             ),
-          ),
-          Positioned(
-            right: Gaps.m + widget.rightInset,
-            bottom: Gaps.m + widget.bottomInset,
-            child: _DocumentBadge(doc: doc, tool: session.activeTool.name),
           ),
         ],
       );
@@ -294,41 +287,6 @@ class _ZoomControls extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints.tightFor(width: 32, height: 32),
             padding: EdgeInsets.zero,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DocumentBadge extends StatelessWidget {
-  const _DocumentBadge({required this.doc, required this.tool});
-
-  final ImaginDocument doc;
-  final String tool;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: Pal.surface.withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(Radii.pill),
-        border: Border.all(color: Pal.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.brush, size: 12, color: Pal.accent),
-          const SizedBox(width: 6),
-          Text(
-            tool,
-            style: const TextStyle(fontSize: 11, color: Pal.text),
-          ),
-          Container(width: 1, height: 12, margin: const EdgeInsets.symmetric(horizontal: 8), color: Pal.border),
-          Text(
-            '${doc.sizeLabel} · ${doc.colorSpace} · ${doc.bitDepth} bits',
-            style: const TextStyle(fontSize: 10.5, color: Pal.textDim, fontFeatures: [FontFeature.tabularFigures()]),
           ),
         ],
       ),

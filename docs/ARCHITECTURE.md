@@ -280,8 +280,10 @@ lib/
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │  en-tête bord à bord (barre d'état + document), bord franc   │
-│                                   ┌────────────────────────┐ │
-│                                   │ réglages de l'outil    │ │
+│ ┌──────────────┐                  ┌────────────────────────┐ │
+│ │ calques      │   canevas        │ colonne droite :       │ │
+│ │ (verre)      │   plein cadre    │ réglages d'outil ou    │ │
+│ └──────────────┘                  │ inspecteur (à la demande)│ │
 │                                   └────────────────────────┘ │
 │ ┌──────────────┐                              ┌───────────┐  │
 │ │ calques      │        canevas plein cadre   │ réglages  │  │
@@ -298,8 +300,12 @@ lib/
 - L'en-tête est **bord à bord et à une rangée** : barre d'état Android, nom du fichier,
   historique, zoom, menu. Bord inférieur franc. Les barres système sont transparentes
   (`SystemUiMode.edgeToEdge`), les marges viennent de `MediaQuery`.
-- Les **réglages de l'outil** vivent dans un volet flottant compact (320 px) en haut, à gauche du
-  rail d'outils ; l'inspecteur commence dessous sur tablette/desktop.
+- Les **réglages de l'outil** occupent une **colonne verticale flottante** à gauche du rail
+  (largeur `clamp(34 %, 220, 320)`, pleine hauteur, défilement vertical).
+- **Colonne droite unique** : les réglages d'outil y sont affichés par défaut ; l'inspecteur
+  (Réglages, Effets, Couleur, Historique, Bibliothèque) ou « Plus » remplacent ce contenu à la
+  demande, et la fermeture ramène les réglages d'outil. Sur desktop, l'inspecteur est fermé par
+  défaut (calques à gauche, réglages d'outil à droite).
 - Plus de dock : les panneaux se lancent depuis le **rail d'outils** (zone fixe en bas du rail) —
   Calques, Réglages, Effets, Couleur, Plus. Le rail reste visible quand un panneau est ouvert.
   Sur téléphone, un seul panneau flottant à la fois, arrêté à gauche du rail.

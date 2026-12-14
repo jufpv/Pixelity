@@ -1,7 +1,7 @@
 name: imagin
 description: "ImagIN — éditeur d'images par calques, clean-room. UI Flutter, cœur Rust."
 publish_to: 'none'
-version: 0.1.3+4
+version: 0.1.4+5
 
 environment:
   sdk: ^3.14.0
