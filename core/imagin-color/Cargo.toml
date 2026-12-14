@@ -13,5 +13,10 @@ path = "src/lib.rs"
 [features]
 default = []
 
+[dependencies]
+imagin-core = { workspace = true }
+imagin-app = { workspace = true }
+lcms2 = "6"
+
 [lints]
 workspace = true

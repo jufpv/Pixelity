@@ -64,7 +64,7 @@ const ADAPTERS: [&str; 5] = [
 /// Bibliothèques tierces autorisées dans les adaptateurs (licences permissives
 /// validées par `cargo deny`, aucune dépendance au pont Flutter ni au domaine
 /// d'un adaptateur voisin).
-const ADAPTER_LIBRARIES: [&str; 2] = ["rayon", "png"];
+const ADAPTER_LIBRARIES: [&str; 3] = ["lcms2", "rayon", "png"];
 
 #[test]
 fn le_parseur_lit_les_manifestes_reels() {

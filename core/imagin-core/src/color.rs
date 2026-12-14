@@ -65,15 +65,96 @@ impl ColorProfile {
 
     /// Décode une couleur encodée dans ce profil vers le linéaire sRGB de
     /// travail (primaires sRGB, blanc D65).
+    ///
+    /// Les profils étendus peuvent produire des composantes linéaires hors de
+    /// `[0, 1]` (gamut hors sRGB) : le résultat n'est donc pas borné. Les
+    /// appelants qui composent en linéaire bornent au moment de la conversion
+    /// vers 8 bits (`to_linear_premultiplied`, `encode_rgb_from_linear_srgb`).
+    ///
+    /// Sources des primaires et des blancs (CIE 1931 2°) :
+    /// - sRGB : IEC 61966-2-1 — R `(0.64, 0.33)`, G `(0.30, 0.60)`,
+    ///   B `(0.15, 0.06)`, blanc D65 `(0.3127, 0.3290)` ; transfert sRGB.
+    /// - Display P3 : primaires DCI-P3 — R `(0.68, 0.32)`, G `(0.265, 0.69)`,
+    ///   B `(0.15, 0.06)`, blanc D65 ; transfert sRGB.
+    /// - Adobe RGB (1998) : R `(0.64, 0.33)`, G `(0.21, 0.71)`,
+    ///   B `(0.15, 0.06)`, blanc D65 ; gamma `563/256`.
+    /// - ProPhoto RGB : primaires ROMM — R `(0.7347, 0.2653)`,
+    ///   G `(0.1596, 0.8404)`, B `(0.0366, 0.0001)`, blanc D50
+    ///   `(0.34567, 0.35850)` ; adaptation chromatique Bradford D50↔D65 ;
+    ///   gamma `1.8`.
+    /// - Niveaux de gris : luminance relative Rec. 709
+    ///   (`0.2126 R + 0.7152 G + 0.0722 B`) en linéaire, blanc D65.
     pub fn decode_rgb_to_linear_srgb(self, r: f32, g: f32, b: f32) -> [f32; 3] {
-        let _ = self;
-        [srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b)]
+        match self {
+            ColorProfile::Srgb => [srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b)],
+            ColorProfile::DisplayP3 => {
+                let linear = [srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b)];
+                mul_matrix(P3_TO_SRGB, linear)
+            }
+            ColorProfile::AdobeRgb => {
+                let linear = [
+                    gamma_decode(r, ADOBE_GAMMA),
+                    gamma_decode(g, ADOBE_GAMMA),
+                    gamma_decode(b, ADOBE_GAMMA),
+                ];
+                mul_matrix(ADOBE_TO_SRGB, linear)
+            }
+            ColorProfile::ProPhotoRgb => {
+                let linear = [
+                    gamma_decode(r, PROPHOTO_GAMMA),
+                    gamma_decode(g, PROPHOTO_GAMMA),
+                    gamma_decode(b, PROPHOTO_GAMMA),
+                ];
+                mul_matrix(PROPHOTO_TO_SRGB, linear)
+            }
+            ColorProfile::Gray => {
+                let linear = [srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b)];
+                let luma = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+                [luma, luma, luma]
+            }
+        }
     }
 
     /// Encode une couleur linéaire sRGB de travail vers ce profil.
+    ///
+    /// La sortie est bornée dans `[0, 1]` (écretage du gamut du profil cible).
+    /// Le chemin sRGB délègue exactement à [`linear_to_srgb`] afin de préserver
+    /// les goldens au bit près.
     pub fn encode_rgb_from_linear_srgb(self, r: f32, g: f32, b: f32) -> [f32; 3] {
-        let _ = self;
-        [linear_to_srgb(r), linear_to_srgb(g), linear_to_srgb(b)]
+        match self {
+            ColorProfile::Srgb => [linear_to_srgb(r), linear_to_srgb(g), linear_to_srgb(b)],
+            ColorProfile::DisplayP3 => {
+                let linear = mul_matrix(SRGB_TO_P3, [r, g, b]);
+                [
+                    linear_to_srgb(linear[0]),
+                    linear_to_srgb(linear[1]),
+                    linear_to_srgb(linear[2]),
+                ]
+            }
+            ColorProfile::AdobeRgb => {
+                let linear = mul_matrix(SRGB_TO_ADOBE, [r, g, b]);
+                [
+                    gamma_encode(linear[0], ADOBE_GAMMA),
+                    gamma_encode(linear[1], ADOBE_GAMMA),
+                    gamma_encode(linear[2], ADOBE_GAMMA),
+                ]
+            }
+            ColorProfile::ProPhotoRgb => {
+                let linear = mul_matrix(SRGB_TO_PROPHOTO, [r, g, b]);
+                [
+                    gamma_encode(linear[0], PROPHOTO_GAMMA),
+                    gamma_encode(linear[1], PROPHOTO_GAMMA),
+                    gamma_encode(linear[2], PROPHOTO_GAMMA),
+                ]
+            }
+            ColorProfile::Gray => {
+                let luma = 0.2126 * r.clamp(0.0, 1.0)
+                    + 0.7152 * g.clamp(0.0, 1.0)
+                    + 0.0722 * b.clamp(0.0, 1.0);
+                let value = linear_to_srgb(luma);
+                [value, value, value]
+            }
+        }
     }
 
     /// Convertit un pixel RGBA8 stocké dans ce profil vers le linéaire
@@ -96,6 +177,85 @@ impl ColorProfile {
         }
     }
 }
+
+/// Gamma d'Adobe RGB (1998) : 563/256 = 2,19921875.
+const ADOBE_GAMMA: f32 = 563.0 / 256.0;
+/// Gamma de ProPhoto RGB : 1,8.
+const PROPHOTO_GAMMA: f32 = 1.8;
+
+/// Matrice 3×3 ligne par ligne (`RVB → XYZ` ou `XYZ → RVB`).
+type Matrix3 = [[f32; 3]; 3];
+
+/// Applique une matrice 3×3 à un vecteur colonne.
+fn mul_matrix(matrix: Matrix3, vector: [f32; 3]) -> [f32; 3] {
+    [
+        matrix[0][0] * vector[0] + matrix[0][1] * vector[1] + matrix[0][2] * vector[2],
+        matrix[1][0] * vector[0] + matrix[1][1] * vector[1] + matrix[1][2] * vector[2],
+        matrix[2][0] * vector[0] + matrix[2][1] * vector[1] + matrix[2][2] * vector[2],
+    ]
+}
+
+/// Décodage d'une courbe gamma pure (Adobe RGB, ProPhoto).
+fn gamma_decode(value: f32, gamma: f32) -> f32 {
+    value.clamp(0.0, 1.0).powf(gamma)
+}
+
+/// Encodage d'une courbe gamma pure, borné dans `[0, 1]`.
+fn gamma_encode(linear: f32, gamma: f32) -> f32 {
+    linear.clamp(0.0, 1.0).powf(1.0 / gamma)
+}
+
+// Matrices dérivées des primaires et blancs standards (CIE 1931 2°), calculées
+// en f64 puis arrondies à 9 décimales en f32. Les chaînes de primaires sont
+// normalisées au blanc Y = 1, et ProPhoto est adapté par Bradford (matrice de
+// cônes standard 0.8951/0.2664/-0.1614…) du D50 (0.34567, 0.35850) au D65
+// (0.3127, 0.3290). La composition des adaptations Bradford est exacte, ce qui
+// rend le résultat cohérent avec un moteur ICC qui passe par le PCS D50.
+
+/// Linéaire Display P3 → linéaire sRGB (même blanc D65, sans adaptation).
+/// `(sRGB→XYZ)⁻¹ × (P3→XYZ)`.
+const P3_TO_SRGB: Matrix3 = [
+    [1.224_940_2, -0.224_940_18, 0.0],
+    [-0.042_056_955, 1.042_056_9, 0.0],
+    [-0.019_637_555, -0.078_636_04, 1.098_273_6],
+];
+
+/// Linéaire sRGB → linéaire Display P3, inverse de [`P3_TO_SRGB`].
+const SRGB_TO_P3: Matrix3 = [
+    [0.822_461_97, 0.177_538_03, 0.0],
+    [0.033_194_2, 0.966_805_8, 0.0],
+    [0.017_082_631, 0.072_397_44, 0.910_519_93],
+];
+
+/// Linéaire Adobe RGB (1998) → linéaire sRGB (même blanc D65).
+const ADOBE_TO_SRGB: Matrix3 = [
+    [1.398_355_7, -0.398_355_74, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, -0.042_928_99, 1.042_929],
+];
+
+/// Linéaire sRGB → linéaire Adobe RGB (1998), inverse de [`ADOBE_TO_SRGB`].
+const SRGB_TO_ADOBE: Matrix3 = [
+    [0.715_125_6, 0.284_874_4, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 0.041_161_948, 0.958_838_05],
+];
+
+/// Linéaire ProPhoto RGB (D50) → linéaire sRGB (D65) :
+/// `(sRGB→XYZ)⁻¹ × Bradford(D50→D65) × (ROMM→XYZ D50)`.
+const PROPHOTO_TO_SRGB: Matrix3 = [
+    [2.034_289_2, -0.727_507_8, -0.306_781_34],
+    [-0.228_802, 1.231_725_5, -0.002_923_555],
+    [-0.008_562_279, -0.153_265_3, 1.161_827_6],
+];
+
+/// Linéaire sRGB (D65) → linéaire ProPhoto RGB (D50), inverse de
+/// [`PROPHOTO_TO_SRGB`].
+const SRGB_TO_PROPHOTO: Matrix3 = [
+    [0.529_293, 0.330_116_15, 0.140_590_85],
+    [0.098_360_085, 0.873_469_9, 0.028_169_994],
+    [0.016_876_12, 0.117_658_74, 0.865_465_14],
+];
 
 /// Pixel sRGB 8 bits, alpha droit (non prémultiplié).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -446,6 +606,181 @@ mod tests {
         let middle = black.lerp(white, 0.5);
         // Le mélange linéaire du noir et du blanc donne ~188 en sRGB.
         assert!((180..=196).contains(&middle.r));
+    }
+
+    #[test]
+    fn profil_srgb_identique_aux_fonctions_srgb() {
+        for value in 0u8..=255 {
+            let normalized = value as f32 / 255.0;
+            let decoded =
+                ColorProfile::Srgb.decode_rgb_to_linear_srgb(normalized, normalized, normalized);
+            assert_eq!(
+                decoded,
+                [
+                    srgb_to_linear(normalized),
+                    srgb_to_linear(normalized),
+                    srgb_to_linear(normalized)
+                ]
+            );
+            let encoded =
+                ColorProfile::Srgb.encode_rgb_from_linear_srgb(decoded[0], decoded[1], decoded[2]);
+            assert_eq!(
+                encoded,
+                [
+                    linear_to_srgb(decoded[0]),
+                    linear_to_srgb(decoded[1]),
+                    linear_to_srgb(decoded[2])
+                ]
+            );
+        }
+        let pixel = Rgba8::new(13, 200, 77, 255);
+        assert_eq!(
+            pixel.to_linear_premultiplied_in(ColorProfile::Srgb),
+            pixel.to_linear_premultiplied()
+        );
+        assert_eq!(
+            Rgba8::from_linear_premultiplied_in(
+                pixel.to_linear_premultiplied(),
+                ColorProfile::Srgb
+            ),
+            pixel
+        );
+    }
+
+    #[test]
+    fn gris_neutres_et_luminance_rec709() {
+        for profile in ColorProfile::ALL {
+            for value in [0.0f32, 0.05, 0.25, 0.5, 0.75, 1.0] {
+                let [r, g, b] = profile.decode_rgb_to_linear_srgb(value, value, value);
+                assert!((r - g).abs() < 1e-5 && (g - b).abs() < 1e-5, "{profile:?}");
+                let [er, eg, eb] = profile.encode_rgb_from_linear_srgb(r, g, b);
+                assert!((er - value).abs() < 1e-4, "{profile:?} {value}: {er}");
+                assert!((eg - value).abs() < 1e-4, "{profile:?} {value}: {eg}");
+                assert!((eb - value).abs() < 1e-4, "{profile:?} {value}: {eb}");
+            }
+        }
+        // Luminance Rec. 709 appliquée par le profil gris.
+        let [r, g, b] = ColorProfile::Gray.decode_rgb_to_linear_srgb(1.0, 0.0, 0.0);
+        assert!((r - 0.2126).abs() < 1e-5 && r == g && g == b);
+        let [r, g, b] = ColorProfile::Gray.decode_rgb_to_linear_srgb(0.0, 1.0, 0.0);
+        assert!((r - 0.7152).abs() < 1e-5 && r == g && g == b);
+        let [r, g, b] = ColorProfile::Gray.decode_rgb_to_linear_srgb(0.0, 0.0, 1.0);
+        assert!((r - 0.0722).abs() < 1e-5 && r == g && g == b);
+    }
+
+    #[test]
+    fn aller_retour_profils_etendus_dans_le_gamut() {
+        let samples = [
+            [0.0f32, 0.0, 0.0],
+            [1.0, 1.0, 1.0],
+            [0.5, 0.5, 0.5],
+            [0.25, 0.5, 0.75],
+            [0.8, 0.3, 0.2],
+            [0.1, 0.7, 0.4],
+            [0.9, 0.85, 0.2],
+        ];
+        for profile in [
+            ColorProfile::DisplayP3,
+            ColorProfile::AdobeRgb,
+            ColorProfile::ProPhotoRgb,
+        ] {
+            for [r, g, b] in samples {
+                let linear = profile.decode_rgb_to_linear_srgb(r, g, b);
+                assert!(linear.iter().all(|v| v.is_finite()));
+                let roundtrip =
+                    profile.encode_rgb_from_linear_srgb(linear[0], linear[1], linear[2]);
+                for (before, after) in [r, g, b].into_iter().zip(roundtrip) {
+                    assert!(
+                        (before - after).abs() < 2e-3,
+                        "{profile:?} {r},{g},{b}: {before} vs {after}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn monotonie_bornage_et_identite_des_blancs() {
+        for profile in ColorProfile::ALL {
+            let linear = profile.decode_rgb_to_linear_srgb(1.0, 1.0, 1.0);
+            let encoded = profile.encode_rgb_from_linear_srgb(1.0, 1.0, 1.0);
+            // Le blanc doit rester à 1 (tolérance d'arrondi f32 des matrices).
+            assert!(
+                linear.iter().all(|v| (-1e-5..=1.0 + 1e-5).contains(v)),
+                "{profile:?} : {linear:?}"
+            );
+            assert!(
+                encoded.iter().all(|v| (v - 1.0).abs() < 1e-4),
+                "{profile:?} blanc : {encoded:?}"
+            );
+            let black = profile.encode_rgb_from_linear_srgb(0.0, 0.0, 0.0);
+            assert!(black.iter().all(|v| v.abs() < 1e-6), "{profile:?}");
+            // Les sorties restent bornées même pour des entrées hors domaine.
+            for (r, g, b) in [(-1.0, 2.0, 0.5), (0.5, -0.25, 1.5)] {
+                let out = profile.encode_rgb_from_linear_srgb(r, g, b);
+                assert!(
+                    out.iter().all(|v| (0.0..=1.0).contains(v)),
+                    "{profile:?} : {out:?}"
+                );
+            }
+            // Monotonie sur un dégradé neutre (décodage puis encodage).
+            let mut previous = -1.0f32;
+            for step in 0..=32 {
+                let value = step as f32 / 32.0;
+                let decoded = profile.decode_rgb_to_linear_srgb(value, value, value)[1];
+                assert!(decoded >= previous - 1e-6, "{profile:?} à {value}");
+                previous = decoded;
+            }
+        }
+        // Un profil étendu accepte un rouge pur sRGB et reste borné à l'encodage.
+        let p3 = ColorProfile::DisplayP3.encode_rgb_from_linear_srgb(1.0, 0.0, 0.0);
+        assert!(p3[0] <= 1.0 && p3[0] > 0.8 && p3[1] <= 1.0 && p3[2] <= 1.0);
+    }
+
+    #[test]
+    fn conversions_profil_et_alpha_preserve() {
+        for profile in [
+            ColorProfile::Srgb,
+            ColorProfile::DisplayP3,
+            ColorProfile::AdobeRgb,
+            ColorProfile::ProPhotoRgb,
+        ] {
+            // Couleur modérée dans le gamut commun à tous les profils.
+            let pixel = Rgba8::new(96, 128, 160, 192);
+            let linear = pixel.to_linear_premultiplied_in(profile);
+            assert!((linear.a - 192.0 / 255.0).abs() < 1e-6);
+            let back = Rgba8::from_linear_premultiplied_in(linear, profile);
+            assert_eq!(back.a, 192);
+            assert!(
+                (back.r as i16 - 96).abs() <= 2
+                    && (back.g as i16 - 128).abs() <= 2
+                    && (back.b as i16 - 160).abs() <= 2,
+                "{profile:?} : {back:?}"
+            );
+        }
+        // Le profil gris est achromatique : il ne conserve que la luminance.
+        let gray = Rgba8::new(120, 120, 120, 192);
+        let linear = gray.to_linear_premultiplied_in(ColorProfile::Gray);
+        let back = Rgba8::from_linear_premultiplied_in(linear, ColorProfile::Gray);
+        assert_eq!(back.a, 192);
+        assert!(
+            (back.r as i16 - 120).abs() <= 2 && back.r == back.g && back.g == back.b,
+            "{back:?}"
+        );
+        let colored = Rgba8::new(96, 128, 160, 255);
+        let luma = colored.to_linear_premultiplied_in(ColorProfile::Gray);
+        assert!((luma.r - luma.g).abs() < 1e-6 && (luma.g - luma.b).abs() < 1e-6);
+        for profile in ColorProfile::ALL {
+            let transparent = Rgba8::new(255, 0, 0, 0);
+            assert_eq!(
+                transparent.to_linear_premultiplied_in(profile),
+                LinRgba::TRANSPARENT
+            );
+            assert_eq!(
+                Rgba8::from_linear_premultiplied_in(LinRgba::TRANSPARENT, profile),
+                Rgba8::TRANSPARENT
+            );
+        }
     }
 
     #[test]
