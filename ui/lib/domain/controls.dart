@@ -2,7 +2,7 @@
 /// la persistance et, plus tard, la génération des panneaux depuis Rust.
 library;
 
-enum ControlKind { slider, toggle, choice, color, action, info }
+enum ControlKind { slider, toggle, choice, color, action }
 
 class ControlSpec {
   const ControlSpec({
@@ -17,7 +17,6 @@ class ControlSpec {
     this.options = const [],
     this.defaultChoice = '',
     this.hint,
-    this.mono = false,
   });
 
   final String id;
@@ -31,9 +30,6 @@ class ControlSpec {
   final List<String> options;
   final String defaultChoice;
   final String? hint;
-  final bool mono;
-
-  String get defaultFormatted => _fmt(defaultValue);
 
   String format(num v) => _fmt(v);
 
@@ -57,7 +53,6 @@ ControlSpec sld(
   double? step,
   String? unit,
   String? hint,
-  bool mono = false,
 }) =>
     ControlSpec(
       id: id,
@@ -69,7 +64,6 @@ ControlSpec sld(
       step: step ?? ((max - min) / 100),
       unit: unit,
       hint: hint,
-      mono: mono,
     );
 
 ControlSpec tog(String id, String label, {bool value = false, String? hint}) => ControlSpec(
@@ -123,12 +117,10 @@ class EffectSpec {
     required this.name,
     required this.category,
     required this.controls,
-    this.subtitle = '',
   });
 
   final String id;
   final String name;
   final String category;
   final List<ControlSpec> controls;
-  final String subtitle;
 }

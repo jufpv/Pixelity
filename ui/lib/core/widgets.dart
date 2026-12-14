@@ -2,6 +2,8 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'choice_pill.dart';
+import 'format.dart';
 import 'theme.dart';
 
 
@@ -17,17 +19,11 @@ class GlassPanel extends StatelessWidget {
     required this.child,
     this.radius = Radii.l,
     this.blur = 26,
-    this.opacity = 0.58,
-    this.margin = EdgeInsets.zero,
-    this.shadow = true,
   });
 
   final Widget child;
   final double radius;
   final double blur;
-  final double opacity;
-  final EdgeInsets margin;
-  final bool shadow;
 
   /// Diagnostic / accessibilité : `0` désactive le flou d'arrière-plan.
   static double? blurOverride;
@@ -37,31 +33,21 @@ class GlassPanel extends StatelessWidget {
     final shape = BorderRadius.circular(radius);
     final sigma = blurOverride ?? blur;
 
-    return Padding(
-      padding: margin,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: shape,
-          boxShadow: shadow
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.42),
-                    blurRadius: 32,
-                    spreadRadius: -4,
-                    offset: const Offset(0, 14),
-                  ),
-                ]
-              : null,
-        ),
-        child: ClipRRect(
-          borderRadius: shape,
-          child: _GlassLayer(
-            sigma: sigma,
-            radius: shape,
-            opacity: opacity,
-            child: child,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: shape,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.42),
+            blurRadius: 32,
+            spreadRadius: -4,
+            offset: const Offset(0, 14),
           ),
-        ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: shape,
+        child: _GlassLayer(sigma: sigma, radius: shape, child: child),
       ),
     );
   }
@@ -71,20 +57,18 @@ class _GlassLayer extends StatelessWidget {
   const _GlassLayer({
     required this.sigma,
     required this.radius,
-    required this.opacity,
     required this.child,
   });
 
   final double sigma;
   final BorderRadius radius;
-  final double opacity;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final content = DecoratedBox(
       decoration: BoxDecoration(
-        color: Pal.glass.withValues(alpha: opacity),
+        color: Pal.glass.withValues(alpha: 0.58),
         borderRadius: radius,
         border: Border.all(color: Pal.glassBorder),
         gradient: LinearGradient(
@@ -116,32 +100,21 @@ class _GlassLayer extends StatelessWidget {
 /// Remplace la barre flottante détachée : le contenu (nom du fichier, annuler,
 /// zoom, menu) reste identique, seule l'enveloppe change.
 class GlassHeader extends StatelessWidget {
-  const GlassHeader({
-    super.key,
-    required this.child,
-    this.blur = 28,
-    this.opacity = 0.62,
-    this.bottomRadius = 0,
-  });
+  const GlassHeader({super.key, required this.child});
 
   final Widget child;
-  final double blur;
-  final double opacity;
-  final double bottomRadius;
 
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
-    final shape = BorderRadius.vertical(bottom: Radius.circular(bottomRadius));
 
-    return ClipRRect(
-      borderRadius: shape,
+    return ClipRect(
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: TileMode.clamp),
+        filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28, tileMode: TileMode.clamp),
         child: Container(
           padding: EdgeInsets.only(top: top),
           decoration: BoxDecoration(
-            color: Pal.glass.withValues(alpha: opacity),
+            color: Pal.glass.withValues(alpha: 0.58),
             border: const Border(bottom: BorderSide(color: Pal.glassBorder)),
             gradient: LinearGradient(
               begin: Alignment.topLeft,
@@ -166,12 +139,14 @@ class PanelHeader extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.leading,
     this.actions = const [],
     this.onClose,
   });
 
   final String title;
   final String? subtitle;
+  final Widget? leading;
   final List<Widget> actions;
   final VoidCallback? onClose;
 
@@ -181,6 +156,7 @@ class PanelHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.s, Gaps.s, Gaps.s),
       child: Row(
         children: [
+          if (leading != null) ...[leading!, const SizedBox(width: Gaps.s)],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -276,6 +252,72 @@ class IconAction extends StatelessWidget {
   }
 }
 
+/// Champ de recherche compact, style commun aux panneaux.
+class PanelSearchField extends StatelessWidget {
+  const PanelSearchField({super.key, required this.hint, required this.onChanged});
+
+  final String hint;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(Gaps.m),
+      child: TextField(
+        onChanged: onChanged,
+        style: const TextStyle(fontSize: 12.5),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: hint,
+          hintStyle: const TextStyle(fontSize: 12.5, color: Pal.textFaint),
+          prefixIcon: const Icon(Icons.search, size: 17, color: Pal.textFaint),
+          filled: true,
+          fillColor: Pal.surfaceAlt,
+          contentPadding: const EdgeInsets.symmetric(vertical: 10),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.s), borderSide: BorderSide.none),
+        ),
+      ),
+    );
+  }
+}
+
+/// Ligne « libellé / valeur » utilisée dans les dialogues et l'à-propos.
+class InfoRow extends StatelessWidget {
+  const InfoRow(
+    this.label,
+    this.value, {
+    super.key,
+    this.labelWidth = 150,
+    this.fontSize = 12,
+    this.labelColor = Pal.textDim,
+    this.valueColor = Pal.text,
+  });
+
+  final String label;
+  final String value;
+  final double labelWidth;
+  final double fontSize;
+  final Color labelColor;
+  final Color valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: labelWidth,
+            child: Text(label, style: TextStyle(fontSize: fontSize, color: labelColor)),
+          ),
+          Expanded(child: Text(value, style: TextStyle(fontSize: fontSize, color: valueColor))),
+        ],
+      ),
+    );
+  }
+}
+
 class SliderRow extends StatelessWidget {
   const SliderRow({
     super.key,
@@ -287,7 +329,6 @@ class SliderRow extends StatelessWidget {
     required this.display,
     required this.onChanged,
     this.defaultValue,
-    this.compact = false,
   });
 
   final String label;
@@ -298,13 +339,12 @@ class SliderRow extends StatelessWidget {
   final String display;
   final ValueChanged<double> onChanged;
   final double? defaultValue;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final modified = defaultValue != null && (value - defaultValue!).abs() > 1e-9;
     return Padding(
-      padding: EdgeInsets.fromLTRB(Gaps.m, compact ? 0 : Gaps.xs, Gaps.m, compact ? 0 : Gaps.xs),
+      padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.xs, Gaps.m, Gaps.xs),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -337,11 +377,11 @@ class SliderRow extends StatelessWidget {
             ),
           ),
           SizedBox(
-            height: compact ? 24 : 28,
+            height: 28,
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
-                trackHeight: compact ? 2 : 3,
-                thumbShape: RoundSliderThumbShape(enabledThumbRadius: compact ? 5 : 6.5),
+                trackHeight: 3,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5),
               ),
               child: Slider(
                 value: value.clamp(min, max),
@@ -409,42 +449,15 @@ class ChoiceRow extends StatelessWidget {
     required this.options,
     required this.value,
     required this.onChanged,
-    this.wrap = true,
   });
 
   final String label;
   final List<String> options;
   final String value;
   final ValueChanged<String> onChanged;
-  final bool wrap;
 
   @override
   Widget build(BuildContext context) {
-    final chips = [
-      for (final o in options)
-        Padding(
-          padding: const EdgeInsets.only(right: Gaps.xs, bottom: Gaps.xs),
-          child: ChoiceChip(
-            label: Text(o),
-            selected: o == value,
-            onSelected: (_) => onChanged(o),
-            visualDensity: VisualDensity.compact,
-            labelStyle: TextStyle(fontFamily: UiFont.family, 
-              fontSize: 11.5,
-              color: o == value ? Colors.white : Pal.textDim,
-              fontWeight: o == value ? FontWeight.w600 : FontWeight.w500,
-            ),
-            backgroundColor: Pal.surfaceAlt,
-            selectedColor: Pal.accent,
-            side: BorderSide(color: o == value ? Pal.accent : Pal.border),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
-            showCheckmark: false,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-        ),
-    ];
-
     return Padding(
       padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.xs, Gaps.m, Gaps.xs),
       child: Column(
@@ -452,7 +465,12 @@ class ChoiceRow extends StatelessWidget {
         children: [
           Text(label, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Pal.textDim)),
           const SizedBox(height: 6),
-          if (wrap) Wrap(children: chips) else SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: chips)),
+          ChoicePillWrap(
+            options: options,
+            value: value,
+            fontSize: 11.5,
+            onChanged: onChanged,
+          ),
         ],
       ),
     );
@@ -475,7 +493,7 @@ class ColorRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hex = '#${color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
+    final hex = hexOf(color);
     return InkWell(
       onTap: onTap,
       child: Padding(
@@ -593,11 +611,11 @@ class SheetGrabber extends StatelessWidget {
 }
 
 class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required this.icon, required this.title, this.message, this.action});
+  const EmptyState({super.key, required this.icon, required this.title, this.message});
+
   final IconData icon;
   final String title;
   final String? message;
-  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -618,10 +636,59 @@ class EmptyState extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
-            if (action != null) ...[const SizedBox(height: Gaps.m), action!],
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Barre d'action commune aux panneaux de détail (réinitialiser / appliquer).
+class PanelApplyBar extends StatelessWidget {
+  const PanelApplyBar({
+    super.key,
+    required this.onReset,
+    required this.onApply,
+    this.applyLabel = 'Appliquer',
+    this.applyIcon = Icons.check,
+  });
+
+  final VoidCallback onReset;
+  final VoidCallback onApply;
+  final String applyLabel;
+  final IconData applyIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsets.all(Gaps.m),
+          child: Row(
+            children: [
+              Expanded(
+                child: SecondaryButton(
+                  label: 'Réinitialiser',
+                  icon: Icons.restart_alt,
+                  onPressed: onReset,
+                ),
+              ),
+              const SizedBox(width: Gaps.s),
+              Expanded(
+                flex: 2,
+                child: PrimaryButton(
+                  label: applyLabel,
+                  icon: applyIcon,
+                  expanded: true,
+                  onPressed: onApply,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

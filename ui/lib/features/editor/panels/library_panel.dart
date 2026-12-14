@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/choice_pill.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/catalog.dart' as catalog;
@@ -23,21 +24,25 @@ class _LibraryPanelState extends State<LibraryPanel> {
   String _family = 'Tous';
   String _brush = 'Douce ronde';
 
-  static final List<ControlSpec> _brushControls = [
-    sld('size', 'Taille', 1, 500, 40, unit: 'px'),
-    sld('hardness', 'Dureté', 0, 1, 0.7, unit: '%'),
-    sld('opacity', 'Opacité', 0, 1, 1, unit: '%'),
-    sld('flow', 'Flux', 0, 1, 0.8, unit: '%'),
-    sld('spacing', 'Espacement', 0.01, 1, 0.08, unit: '%'),
-    sld('angle', 'Angle', 0, 360, 0, unit: '°'),
-    sld('scatter', 'Dispersion', 0, 1, 0, unit: '%'),
-    sld('wet', 'Humidité', 0, 1, 0, unit: '%'),
-    cho('tip', 'Pointe', ['Ronde', 'Carrée', 'Biseautée', 'Custom']),
-    tog('pressure', 'Sensibilité à la pression', value: true),
-  ];
-
   BrushSpec get _selectedBrush =>
       catalog.brushes.firstWhere((b) => b.name == _brush, orElse: () => catalog.brushes.first);
+
+  /// Les réglages sont initialisés avec les valeurs du pinceau sélectionné.
+  List<ControlSpec> get _brushControls {
+    final b = _selectedBrush;
+    return [
+      sld('size', 'Taille', 1, 500, b.size, unit: 'px'),
+      sld('hardness', 'Dureté', 0, 1, b.hardness, unit: '%'),
+      sld('opacity', 'Opacité', 0, 1, b.opacity, unit: '%'),
+      sld('flow', 'Flux', 0, 1, b.flow, unit: '%'),
+      sld('spacing', 'Espacement', 0.01, 1, b.spacing, unit: '%'),
+      sld('angle', 'Angle', 0, 360, b.angle, unit: '°'),
+      sld('scatter', 'Dispersion', 0, 1, b.scatter, unit: '%'),
+      sld('wet', 'Humidité', 0, 1, b.wet, unit: '%'),
+      cho('tip', 'Pointe', ['Ronde', 'Carrée', 'Biseautée', 'Custom']),
+      tog('pressure', 'Sensibilité à la pression', value: true),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -67,31 +72,12 @@ class _LibraryPanelState extends State<LibraryPanel> {
               ? ListView(
                   padding: const EdgeInsets.only(bottom: Gaps.xl),
                   children: [
-                    SizedBox(
+                    ChoicePillScroller(
+                      options: families,
+                      value: _family,
+                      fontSize: 10.5,
                       height: 30,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-                        itemCount: families.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: Gaps.xs),
-                        itemBuilder: (context, i) {
-                          final f = families[i];
-                          final active = f == _family;
-                          return ChoiceChip(
-                            label: Text(f),
-                            selected: active,
-                            onSelected: (_) => setState(() => _family = f),
-                            showCheckmark: false,
-                            labelStyle: TextStyle(fontFamily: UiFont.family, fontSize: 10.5, color: active ? Colors.white : Pal.textDim),
-                            backgroundColor: Pal.surfaceAlt,
-                            selectedColor: Pal.accent,
-                            side: BorderSide(color: active ? Pal.accent : Pal.border),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
-                            visualDensity: VisualDensity.compact,
-                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          );
-                        },
-                      ),
+                      onChanged: (f) => setState(() => _family = f),
                     ),
                     const SizedBox(height: Gaps.s),
                     for (final b in brushes)

@@ -201,15 +201,15 @@ class _EditorScreenState extends State<EditorScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _PropRow('Nom', doc.name),
-              _PropRow('Dimensions', doc.sizeLabel),
-              _PropRow('Résolution', '${doc.resolution.round()} dpi'),
-              _PropRow('Profil', doc.colorSpace),
-              _PropRow('Profondeur', '${doc.bitDepth} bits/canal'),
-              _PropRow('Calques', '${session.layers.length}'),
-              _PropRow('Réglages appliqués', '${session.appliedAdjustments.length}'),
-              _PropRow('États d\'historique', '${session.history.length}'),
-              _PropRow('Format natif', '.imgn (conteneur ZIP versionné)'),
+              InfoRow('Nom', doc.name),
+              InfoRow('Dimensions', doc.sizeLabel),
+              InfoRow('Résolution', '${doc.resolution.round()} dpi'),
+              InfoRow('Profil', doc.colorSpace),
+              InfoRow('Profondeur', '${doc.bitDepth} bits/canal'),
+              InfoRow('Calques', '${session.layers.length}'),
+              InfoRow('Réglages appliqués', '${session.appliedAdjustments.length}'),
+              InfoRow('États d\'historique', '${session.history.length}'),
+              InfoRow('Format natif', '.imgn (conteneur ZIP versionné)'),
             ],
           ),
         ),
@@ -242,26 +242,6 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _PropRow extends StatelessWidget {
-  const _PropRow(this.label, this.value);
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(width: 150, child: Text(label, style: const TextStyle(fontSize: 12, color: Pal.textDim))),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 12))),
-        ],
       ),
     );
   }

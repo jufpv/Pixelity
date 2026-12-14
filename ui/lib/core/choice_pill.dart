@@ -1,0 +1,126 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/theme.dart';
+
+/// Pilule de choix unique, style commun à tous les panneaux.
+class ChoicePill extends StatelessWidget {
+  const ChoicePill({
+    super.key,
+    this.label,
+    this.child,
+    required this.selected,
+    required this.onSelected,
+    this.fontSize = 11,
+  }) : assert(label != null || child != null, 'label ou child requis');
+
+  final String? label;
+  final Widget? child;
+  final bool selected;
+  final VoidCallback onSelected;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return ChoiceChip(
+      label: child ??
+          Text(
+            label!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+      selected: selected,
+      onSelected: (_) => onSelected(),
+      showCheckmark: false,
+      labelStyle: TextStyle(
+        fontFamily: UiFont.family,
+        fontSize: fontSize,
+        color: selected ? Colors.white : Pal.textDim,
+        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+      ),
+      backgroundColor: Pal.surfaceAlt,
+      selectedColor: Pal.accent,
+      side: BorderSide(color: selected ? Pal.accent : Pal.border),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+    );
+  }
+}
+
+/// Rangée de pilules qui passe à la ligne.
+class ChoicePillWrap extends StatelessWidget {
+  const ChoicePillWrap({
+    super.key,
+    required this.options,
+    required this.value,
+    required this.onChanged,
+    this.fontSize = 11,
+    this.spacing = Gaps.xs,
+  });
+
+  final List<String> options;
+  final String value;
+  final ValueChanged<String> onChanged;
+  final double fontSize;
+  final double spacing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: spacing,
+      runSpacing: spacing,
+      children: [
+        for (final option in options)
+          ChoicePill(
+            label: option,
+            selected: option == value,
+            fontSize: fontSize,
+            onSelected: () => onChanged(option),
+          ),
+      ],
+    );
+  }
+}
+
+/// Rangée de pilules défilant horizontalement.
+class ChoicePillScroller extends StatelessWidget {
+  const ChoicePillScroller({
+    super.key,
+    required this.options,
+    required this.value,
+    required this.onChanged,
+    this.fontSize = 11,
+    this.height = 32,
+    this.padding = const EdgeInsets.symmetric(horizontal: Gaps.m),
+  });
+
+  final List<String> options;
+  final String value;
+  final ValueChanged<String> onChanged;
+  final double fontSize;
+  final double height;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: height,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: padding,
+        itemCount: options.length,
+        separatorBuilder: (_, _) => const SizedBox(width: Gaps.xs),
+        itemBuilder: (context, i) {
+          final option = options[i];
+          return ChoicePill(
+            label: option,
+            selected: option == value,
+            fontSize: fontSize,
+            onSelected: () => onChanged(option),
+          );
+        },
+      ),
+    );
+  }
+}

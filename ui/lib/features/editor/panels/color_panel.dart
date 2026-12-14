@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/choice_pill.dart';
+import '../../../core/format.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/session.dart';
@@ -56,7 +58,7 @@ class _ColorPanelState extends State<ColorPanel> {
       children: [
         PanelHeader(
           title: 'Couleur',
-          subtitle: 'Avant-plan · ${_hex(_color)}',
+          subtitle: 'Avant-plan · ${hexOf(_color)}',
           onClose: widget.onClose,
           actions: [
             IconAction(
@@ -89,7 +91,7 @@ class _ColorPanelState extends State<ColorPanel> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            _hex(_color),
+                            hexOf(_color),
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]),
                           ),
                           Text(
@@ -145,26 +147,10 @@ class _ColorPanelState extends State<ColorPanel> {
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-                child: Wrap(
-                  spacing: Gaps.xs,
-                  children: [
-                    for (final h in _harmonies)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: Gaps.xs),
-                        child: ChoiceChip(
-                          label: Text(h),
-                          selected: h == _harmony,
-                          onSelected: (_) => setState(() => _harmony = h),
-                          showCheckmark: false,
-                          labelStyle: TextStyle(fontFamily: UiFont.family, fontSize: 11, color: h == _harmony ? Colors.white : Pal.textDim),
-                          backgroundColor: Pal.surfaceAlt,
-                          selectedColor: Pal.accent,
-                          side: BorderSide(color: h == _harmony ? Pal.accent : Pal.border),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ),
-                  ],
+                child: ChoicePillWrap(
+                  options: _harmonies,
+                  value: _harmony,
+                  onChanged: (h) => setState(() => _harmony = h),
                 ),
               ),
               const SizedBox(height: Gaps.s),
@@ -232,7 +218,6 @@ class _ColorPanelState extends State<ColorPanel> {
     setState(() => _hsv = HSVColor.fromColor(c));
   }
 
-  String _hex(Color c) => '#${c.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
 }
 
 class _SwatchPair extends StatelessWidget {

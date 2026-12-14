@@ -86,11 +86,6 @@ class ControlList extends StatelessWidget {
           onTap: () => showToast(context, '${control.label} — exécuté par le cœur en M2'),
         );
 
-      case ControlKind.info:
-        return Padding(
-          padding: const EdgeInsets.all(Gaps.m),
-          child: Text(control.label, style: const TextStyle(fontSize: 12, color: Pal.textDim)),
-        );
     }
   }
 }

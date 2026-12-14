@@ -18,8 +18,6 @@ abstract class ImaginSession extends ChangeNotifier {
   void createDocument(NewDocumentSpec spec);
   void openRecent(RecentDocument recent);
   void closeDocument();
-  void renameDocument(String name);
-  void setDocumentDirty(bool dirty);
 
   // --- outils -------------------------------------------------------------
   String get activeToolId;
@@ -57,7 +55,6 @@ abstract class ImaginSession extends ChangeNotifier {
   // --- descripteurs -------------------------------------------------------
   num numberValue(String ownerId, ControlSpec control);
   String choiceValue(String ownerId, ControlSpec control);
-  bool ownerIsModified(String ownerId);
   void setNumber(String ownerId, String controlId, num value);
   void setChoice(String ownerId, String controlId, String value);
   void resetOwner(String ownerId);

@@ -816,22 +816,22 @@ const List<String> colorProfiles = ['sRGB', 'Display P3', 'Adobe RGB', 'ProPhoto
 const List<String> backgrounds = ['Transparent', 'Blanc', 'Noir', 'Couleur personnalisée'];
 
 const List<ExportFormat> exportFormats = [
-  ExportFormat('png', 'PNG', 'png', mime: 'image/png'),
-  ExportFormat('jpeg', 'JPEG', 'jpg', mime: 'image/jpeg'),
-  ExportFormat('webp', 'WebP', 'webp', mime: 'image/webp'),
-  ExportFormat('tiff', 'TIFF', 'tif', mime: 'image/tiff'),
-  ExportFormat('heic', 'HEIC', 'heic', mime: 'image/heic', experimental: true),
+  ExportFormat('png', 'PNG', 'png'),
+  ExportFormat('jpeg', 'JPEG', 'jpg'),
+  ExportFormat('webp', 'WebP', 'webp'),
+  ExportFormat('tiff', 'TIFF', 'tif'),
+  ExportFormat('heic', 'HEIC', 'heic', experimental: true),
   ExportFormat('psd', 'PSD', 'psd', experimental: true),
   ExportFormat('pdf', 'PDF', 'pdf', experimental: true),
   ExportFormat('svg', 'SVG', 'svg', experimental: true),
 ];
 
 const List<ExportPreset> exportPresets = [
-  ExportPreset('Original', 0, 0),
-  ExportPreset('Web 2×', 3840, 2160),
-  ExportPreset('Web 1×', 1920, 1080),
-  ExportPreset('Vignette', 640, 360),
-  ExportPreset('Carré', 1080, 1080),
+  ExportPreset('Original', 0),
+  ExportPreset('Web 2×', 3840),
+  ExportPreset('Web 1×', 1920),
+  ExportPreset('Vignette', 640),
+  ExportPreset('Carré', 1080),
 ];
 
 const List<RecentDocument> recentDocuments = [

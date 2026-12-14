@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_info.dart';
+import '../../core/choice_pill.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart' as catalog;
@@ -102,24 +104,10 @@ class SettingsScreen extends StatelessWidget {
                         const SizedBox(height: Gaps.s),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-                          child: Wrap(
-                            spacing: Gaps.xs,
-                            runSpacing: Gaps.xs,
-                            children: [
-                              for (final w in catalog.workspacePresets)
-                                ChoiceChip(
-                                  label: Text(w),
-                                  selected: w == session.workspace,
-                                  onSelected: (_) => session.setWorkspace(w),
-                                  showCheckmark: false,
-                                  labelStyle: TextStyle(fontFamily: UiFont.family, fontSize: 11, color: w == session.workspace ? Colors.white : Pal.textDim),
-                                  backgroundColor: Pal.surfaceAlt,
-                                  selectedColor: Pal.accent,
-                                  side: BorderSide(color: w == session.workspace ? Pal.accent : Pal.border),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                            ],
+                          child: ChoicePillWrap(
+                            options: catalog.workspacePresets,
+                            value: session.workspace,
+                            onChanged: session.setWorkspace,
                           ),
                         ),
                         const SectionTitle('Stockage'),
@@ -226,8 +214,8 @@ class _AboutCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('ImagIN', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                    Text('0.1.7 · M1 — interface complète', style: TextStyle(fontSize: 11, color: Pal.textDim)),
+                    Text(appName, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                    Text('$appVersion · M1 — interface complète', style: TextStyle(fontSize: 11, color: Pal.textDim)),
                   ],
                 ),
               ),
@@ -242,30 +230,10 @@ class _AboutCard extends StatelessWidget {
             style: TextStyle(fontSize: 11.5, color: Pal.textDim, height: 1.4),
           ),
           const Divider(height: Gaps.l),
-          const _CreditRow('Moteur', 'Rust · wgpu · tiny-skia · lcms2 · cosmic-text'),
-          const _CreditRow('Interface', 'Flutter 3.50 · Material 3'),
-          const _CreditRow('Palette et typographie', 'créations originales du projet'),
-          const _CreditRow('Licence', 'à définir (voir docs/PLAN.md, décision D3)'),
-        ],
-      ),
-    );
-  }
-}
-
-class _CreditRow extends StatelessWidget {
-  const _CreditRow(this.label, this.value);
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(width: 150, child: Text(label, style: const TextStyle(fontSize: 11, color: Pal.textFaint))),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 11, color: Pal.textDim))),
+          const InfoRow('Moteur', 'Rust · wgpu · tiny-skia · lcms2 · cosmic-text', fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),
+          const InfoRow('Interface', 'Flutter 3.50 · Material 3', fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),
+          const InfoRow('Palette et typographie', 'créations originales du projet', fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),
+          const InfoRow('Licence', 'à définir (voir docs/PLAN.md, décision D3)', fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),
         ],
       ),
     );

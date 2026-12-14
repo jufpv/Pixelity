@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/choice_pill.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/controls.dart';
 import '../../../domain/session.dart';
+import 'category_icons.dart';
 import 'control_list.dart';
 
 class AdjustmentsPanel extends StatefulWidget {
@@ -62,47 +64,17 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
     return ListView(
       padding: const EdgeInsets.only(bottom: Gaps.xl),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.m, Gaps.m, Gaps.s),
-          child: TextField(
-            onChanged: (v) => setState(() => _query = v),
-            style: const TextStyle(fontSize: 12.5),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: 'Rechercher un réglage',
-              hintStyle: const TextStyle(fontSize: 12.5, color: Pal.textFaint),
-              prefixIcon: const Icon(Icons.search, size: 17, color: Pal.textFaint),
-              filled: true,
-              fillColor: Pal.surfaceAlt,
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.s), borderSide: BorderSide.none),
-            ),
-          ),
+        PanelSearchField(
+          hint: 'Rechercher un réglage',
+          onChanged: (v) => setState(() => _query = v),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Gaps.s),
-          child: Wrap(
-            spacing: Gaps.xs,
-            runSpacing: Gaps.xs,
-            children: [
-              for (final c in categories)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: ChoiceChip(
-                    label: Text(c),
-                    selected: c == _category,
-                    onSelected: (_) => setState(() => _category = c),
-                    showCheckmark: false,
-                    labelStyle: TextStyle(fontFamily: UiFont.family, fontSize: 10.5, color: c == _category ? Colors.white : Pal.textDim),
-                    backgroundColor: Pal.surfaceAlt,
-                    selectedColor: Pal.accent,
-                    side: BorderSide(color: c == _category ? Pal.accent : Pal.border),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-            ],
+          padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
+          child: ChoicePillWrap(
+            options: categories,
+            value: _category,
+            fontSize: 10.5,
+            onChanged: (c) => setState(() => _category = c),
           ),
         ),
         if (session.appliedAdjustments.isNotEmpty) ...[
@@ -146,7 +118,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
                 ),
                 child: Row(
                   children: [
-                    Icon(_iconFor(spec.category), size: 18, color: Pal.accent),
+                    Icon(adjustmentCategoryIcon(spec.category), size: 18, color: Pal.accent),
                     const SizedBox(width: Gaps.m),
                     Expanded(
                       child: Text(
@@ -178,46 +150,18 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
             ],
           ),
         ),
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.all(Gaps.m),
-          child: Row(
-            children: [
-              Expanded(
-                child: SecondaryButton(
-                  label: 'Réinitialiser',
-                  icon: Icons.restart_alt,
-                  onPressed: () => session.resetOwner(owner),
-                ),
-              ),
-              const SizedBox(width: Gaps.s),
-              Expanded(
-                flex: 2,
-                child: PrimaryButton(
-                  label: 'Appliquer',
-                  icon: Icons.check,
-                  expanded: true,
-                  onPressed: () {
-                    session.applyAdjustment(spec);
-                    setState(() => _open = null);
-                    showToast(context, 'Calque de réglage « ${spec.name} » ajouté');
-                  },
-                ),
-              ),
-            ],
-          ),
+        PanelApplyBar(
+          onReset: () => session.resetOwner(owner),
+          onApply: () {
+            session.applyAdjustment(spec);
+            setState(() => _open = null);
+            showToast(context, 'Calque de réglage « ${spec.name} » ajouté');
+          },
         ),
       ],
     );
   }
 
-  IconData _iconFor(String category) => switch (category) {
-        'Lumière et couleur' => Icons.wb_sunny_outlined,
-        'Couleur' => Icons.palette_outlined,
-        'Détail' => Icons.details_outlined,
-        'Automatique' => Icons.auto_awesome,
-        _ => Icons.tune,
-      };
 }
 
 class _AppliedRow extends StatelessWidget {
@@ -287,13 +231,7 @@ class _AdjustmentTile extends StatelessWidget {
                 border: Border.all(color: Pal.border),
               ),
               child: Icon(
-                switch (spec.category) {
-                  'Lumière et couleur' => Icons.wb_sunny_outlined,
-                  'Couleur' => Icons.palette_outlined,
-                  'Détail' => Icons.details_outlined,
-                  'Automatique' => Icons.auto_awesome,
-                  _ => Icons.tune,
-                },
+                adjustmentCategoryIcon(spec.category),
                 size: 15,
                 color: Pal.textDim,
               ),

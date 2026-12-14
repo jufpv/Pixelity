@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_info.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/models.dart';
@@ -118,7 +119,7 @@ class DocumentsScreen extends StatelessWidget {
                       ),
                     ),
                   ),
-                  SliverToBoxAdapter(child: _Footer(session: session)),
+                  const SliverToBoxAdapter(child: _Footer()),
                 ],
               ),
             ),
@@ -169,9 +170,9 @@ class _Header extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('ImagIN', style: Theme.of(context).textTheme.titleLarge),
+                Text(appName, style: Theme.of(context).textTheme.titleLarge),
                 Text(
-                  'Éditeur d\'images par calques · ${session.layers.isEmpty ? 'aucun document' : 'workspace ${session.workspace}'}',
+                  '$appTagline · ${session.layers.isEmpty ? 'aucun document' : 'workspace ${session.workspace}'}',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -352,8 +353,7 @@ class _ThumbPainter extends CustomPainter {
 }
 
 class _Footer extends StatelessWidget {
-  const _Footer({required this.session});
-  final ImaginSession session;
+  const _Footer();
 
   @override
   Widget build(BuildContext context) {
@@ -369,11 +369,11 @@ class _Footer extends StatelessWidget {
               const SizedBox(width: Gaps.s),
               Expanded(
                 child: Text(
-                  'Projet indépendant, non affilié à Apple. Interface M1 alimentée par une session locale.',
+                  '$cleanRoomNotice Interface M1 alimentée par une session locale.',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 10.5),
                 ),
               ),
-              Text('v0.1.7', style: const TextStyle(fontSize: 10.5, color: Pal.textFaint)),
+              const Text('v$appVersion', style: TextStyle(fontSize: 10.5, color: Pal.textFaint)),
             ],
           ),
         ],

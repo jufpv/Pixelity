@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/choice_pill.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart' as catalog;
@@ -90,8 +91,11 @@ class _ExportSheetState extends State<ExportSheet> {
                   runSpacing: Gaps.xs,
                   children: [
                     for (final f in catalog.exportFormats)
-                      ChoiceChip(
-                        label: Row(
+                      ChoicePill(
+                        selected: _format == f.id,
+                        fontSize: 11.5,
+                        onSelected: () => setState(() => _format = f.id),
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(f.name),
@@ -101,15 +105,6 @@ class _ExportSheetState extends State<ExportSheet> {
                             ],
                           ],
                         ),
-                        selected: _format == f.id,
-                        onSelected: (_) => setState(() => _format = f.id),
-                        showCheckmark: false,
-                        labelStyle: TextStyle(fontFamily: UiFont.family, fontSize: 11.5, color: _format == f.id ? Colors.white : Pal.textDim),
-                        backgroundColor: Pal.surfaceAlt,
-                        selectedColor: Pal.accent,
-                        side: BorderSide(color: _format == f.id ? Pal.accent : Pal.border),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
-                        visualDensity: VisualDensity.compact,
                       ),
                   ],
                 ),
@@ -125,21 +120,13 @@ class _ExportSheetState extends State<ExportSheet> {
                   itemBuilder: (context, i) {
                     final p = catalog.exportPresets[i];
                     final active = i == _preset;
-                    return ChoiceChip(
-                      label: Text(p.name),
+                    return ChoicePill(
+                      label: p.name,
                       selected: active,
-                      showCheckmark: false,
-                      onSelected: (_) => setState(() {
+                      onSelected: () => setState(() {
                         _preset = i;
                         _scale = p.width == 0 ? 1 : (p.width / (doc?.width ?? p.width)).clamp(0.05, 2);
                       }),
-                      labelStyle: TextStyle(fontFamily: UiFont.family, fontSize: 11, color: active ? Colors.white : Pal.textDim),
-                      backgroundColor: Pal.surfaceAlt,
-                      selectedColor: Pal.accent,
-                      side: BorderSide(color: active ? Pal.accent : Pal.border),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     );
                   },
                 ),

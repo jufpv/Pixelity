@@ -24,44 +24,26 @@ class ToolSettingsPanel extends StatelessWidget {
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.m, Gaps.s, Gaps.s),
-          child: Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: Pal.accentSoft,
-                  borderRadius: BorderRadius.circular(Radii.s),
-                ),
-                child: Icon(tool.icon, size: 16, color: Pal.accent),
-              ),
-              const SizedBox(width: Gaps.s),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(tool.name, style: Theme.of(context).textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    Text(
-                      [tool.group, if (tool.shortcut != null) 'Raccourci ${tool.shortcut}'].join(' · '),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 10.5),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              IconAction(
-                icon: Icons.restart_alt,
-                tooltip: 'Réinitialiser les réglages',
-                onPressed: options.isEmpty ? null : () => session.resetOwner(owner),
-              ),
-              if (onClose != null)
-                IconAction(icon: Icons.close, tooltip: 'Fermer', onPressed: onClose),
-            ],
+        PanelHeader(
+          leading: Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: Pal.accentSoft,
+              borderRadius: BorderRadius.circular(Radii.s),
+            ),
+            child: Icon(tool.icon, size: 16, color: Pal.accent),
           ),
+          title: tool.name,
+          subtitle: [tool.group, if (tool.shortcut != null) 'Raccourci ${tool.shortcut}'].join(' · '),
+          onClose: onClose,
+          actions: [
+            IconAction(
+              icon: Icons.restart_alt,
+              tooltip: 'Réinitialiser les réglages',
+              onPressed: options.isEmpty ? null : () => session.resetOwner(owner),
+            ),
+          ],
         ),
         const Divider(height: 1),
         Expanded(

@@ -44,12 +44,10 @@ class MockSession extends ImaginSession {
 
   void _seedDocument() {
     _document = ImaginDocument(
-      id: 'doc-1',
       name: 'Painted Hills',
       width: 5472,
       height: 2736,
       resolution: 300,
-      modified: DateTime.now().subtract(const Duration(minutes: 12)),
       seed: 3,
     );
 
@@ -81,7 +79,6 @@ class MockSession extends ImaginSession {
         kind: LayerKind.adjustment,
         subtitle: 'Ombres · Hautes lumières',
         depth: 1,
-        adjustmentIds: const ['colorBalance'],
         opacity: 0.85,
       ),
       ImaginLayer(
@@ -208,7 +205,6 @@ class MockSession extends ImaginSession {
   @override
   void createDocument(NewDocumentSpec spec) {
     _document = ImaginDocument(
-      id: 'doc-${++_seq}',
       name: spec.name,
       width: spec.width,
       height: spec.height,
@@ -242,7 +238,6 @@ class MockSession extends ImaginSession {
     final w = int.tryParse(parts.first.trim()) ?? 3000;
     final h = int.tryParse(parts.last.trim()) ?? 2000;
     _document = ImaginDocument(
-      id: 'doc-${++_seq}',
       name: recent.name,
       width: w,
       height: h,
@@ -271,23 +266,6 @@ class MockSession extends ImaginSession {
     _selectedLayerId = null;
     _history.clear();
     _historyIndex = -1;
-    notifyListeners();
-  }
-
-  @override
-  void renameDocument(String name) {
-    final doc = _document;
-    if (doc == null) return;
-    doc
-      ..name = name
-      ..dirty = true;
-    pushHistory('Renommer le document', Icons.edit_outlined);
-    notifyListeners();
-  }
-
-  @override
-  void setDocumentDirty(bool dirty) {
-    _document?.dirty = dirty;
     notifyListeners();
   }
 
@@ -421,7 +399,6 @@ class MockSession extends ImaginSession {
       hasMask: l.hasMask,
       depth: l.depth,
       subtitle: l.subtitle,
-      adjustmentIds: List.of(l.adjustmentIds),
     );
     _layers.insert(_layers.indexOf(l), copy);
     _selectedLayerId = copy.id;
@@ -485,10 +462,6 @@ class MockSession extends ImaginSession {
   }
 
   @override
-  bool ownerIsModified(String ownerId) =>
-      _values.keys.any((k) => k.startsWith('$ownerId/'));
-
-  @override
   void setNumber(String ownerId, String controlId, num value) {
     _values[_key(ownerId, controlId)] = value;
     _document?.dirty = true;
@@ -520,7 +493,6 @@ class MockSession extends ImaginSession {
         name: 'Réglage — ${spec.name}',
         kind: LayerKind.adjustment,
         subtitle: spec.summary,
-        adjustmentIds: [spec.id],
       ),
     );
     _selectedLayerId = _layers.first.id;

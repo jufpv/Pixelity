@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/choice_pill.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart' as catalog;
@@ -66,31 +67,11 @@ class _NewDocumentSheetState extends State<NewDocumentSheet> {
                   ),
                 ),
               ),
-              SizedBox(
+              ChoicePillScroller(
+                options: const ['Photo', 'Réseaux', 'Impression', 'Écran'],
+                value: _category,
                 height: 34,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-                  children: [
-                    for (final c in ['Photo', 'Réseaux', 'Impression', 'Écran'])
-                      Padding(
-                        padding: const EdgeInsets.only(right: Gaps.xs),
-                        child: ChoiceChip(
-                          label: Text(c),
-                          selected: c == _category,
-                          onSelected: (_) => setState(() => _category = c),
-                          showCheckmark: false,
-                          labelStyle: TextStyle(fontFamily: UiFont.family, fontSize: 11, color: c == _category ? Colors.white : Pal.textDim),
-                          backgroundColor: Pal.surfaceAlt,
-                          selectedColor: Pal.accent,
-                          side: BorderSide(color: c == _category ? Pal.accent : Pal.border),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                      ),
-                  ],
-                ),
+                onChanged: (c) => setState(() => _category = c),
               ),
               const SizedBox(height: Gaps.s),
               GridView.builder(
@@ -158,71 +139,28 @@ class _NewDocumentSheetState extends State<NewDocumentSheet> {
               const SectionTitle('Profil colorimétrique'),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-                child: Wrap(
-                  spacing: Gaps.xs,
-                  runSpacing: Gaps.xs,
-                  children: [
-                    for (final p in catalog.colorProfiles)
-                      ChoiceChip(
-                        label: Text(p),
-                        selected: p == _profile,
-                        onSelected: (_) => setState(() => _profile = p),
-                        showCheckmark: false,
-                        labelStyle: TextStyle(fontFamily: UiFont.family, fontSize: 11, color: p == _profile ? Colors.white : Pal.textDim),
-                        backgroundColor: Pal.surfaceAlt,
-                        selectedColor: Pal.accent,
-                        side: BorderSide(color: p == _profile ? Pal.accent : Pal.border),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                  ],
+                child: ChoicePillWrap(
+                  options: catalog.colorProfiles,
+                  value: _profile,
+                  onChanged: (p) => setState(() => _profile = p),
                 ),
               ),
               const SectionTitle('Profondeur'),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-                child: Row(
-                  children: [
-                    for (final d in [8, 16, 32])
-                      Padding(
-                        padding: const EdgeInsets.only(right: Gaps.xs),
-                        child: ChoiceChip(
-                          label: Text('$d bits'),
-                          selected: d == _depth,
-                          onSelected: (_) => setState(() => _depth = d),
-                          showCheckmark: false,
-                          labelStyle: TextStyle(fontFamily: UiFont.family, fontSize: 11, color: d == _depth ? Colors.white : Pal.textDim),
-                          backgroundColor: Pal.surfaceAlt,
-                          selectedColor: Pal.accent,
-                          side: BorderSide(color: d == _depth ? Pal.accent : Pal.border),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ),
-                  ],
+                child: ChoicePillWrap(
+                  options: const ['8 bits', '16 bits', '32 bits'],
+                  value: '$_depth bits',
+                  onChanged: (v) => setState(() => _depth = int.parse(v.split(' ').first)),
                 ),
               ),
               const SectionTitle('Fond'),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-                child: Wrap(
-                  spacing: Gaps.xs,
-                  runSpacing: Gaps.xs,
-                  children: [
-                    for (final b in catalog.backgrounds)
-                      ChoiceChip(
-                        label: Text(b),
-                        selected: b == _background,
-                        onSelected: (_) => setState(() => _background = b),
-                        showCheckmark: false,
-                        labelStyle: TextStyle(fontFamily: UiFont.family, fontSize: 11, color: b == _background ? Colors.white : Pal.textDim),
-                        backgroundColor: Pal.surfaceAlt,
-                        selectedColor: Pal.accent,
-                        side: BorderSide(color: b == _background ? Pal.accent : Pal.border),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                  ],
+                child: ChoicePillWrap(
+                  options: catalog.backgrounds,
+                  value: _background,
+                  onChanged: (b) => setState(() => _background = b),
                 ),
               ),
             ],

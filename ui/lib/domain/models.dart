@@ -5,27 +5,7 @@ import 'controls.dart';
 /// Modèles de l'interface. Ils reflètent le contrat du futur cœur Rust
 /// (`imagin-core`) : noms indépendants, aucune structure propriétaire.
 
-enum LayerKind { raster, group, text, vector, adjustment, video }
-
-extension LayerKindX on LayerKind {
-  String get label => switch (this) {
-        LayerKind.raster => 'Pixel',
-        LayerKind.group => 'Groupe',
-        LayerKind.text => 'Texte',
-        LayerKind.vector => 'Vecteur',
-        LayerKind.adjustment => 'Réglage',
-        LayerKind.video => 'Vidéo',
-      };
-
-  IconData get icon => switch (this) {
-        LayerKind.raster => Icons.image_outlined,
-        LayerKind.group => Icons.folder_outlined,
-        LayerKind.text => Icons.title,
-        LayerKind.vector => Icons.category_outlined,
-        LayerKind.adjustment => Icons.tune,
-        LayerKind.video => Icons.movie_outlined,
-      };
-}
+enum LayerKind { raster, group, text, adjustment }
 
 class ImaginLayer {
   ImaginLayer({
@@ -37,10 +17,8 @@ class ImaginLayer {
     this.visible = true,
     this.locked = false,
     this.hasMask = false,
-    this.clipped = false,
     this.depth = 0,
     this.subtitle,
-    this.adjustmentIds = const [],
     this.expanded = true,
   });
 
@@ -52,10 +30,8 @@ class ImaginLayer {
   bool visible;
   bool locked;
   bool hasMask;
-  bool clipped;
   final int depth;
   String? subtitle;
-  List<String> adjustmentIds;
   bool expanded;
 
   bool get isGroup => kind == LayerKind.group;
@@ -63,7 +39,6 @@ class ImaginLayer {
 
 class ImaginDocument {
   ImaginDocument({
-    required this.id,
     required this.name,
     required this.width,
     required this.height,
@@ -71,11 +46,9 @@ class ImaginDocument {
     this.colorSpace = 'sRGB',
     this.bitDepth = 8,
     this.dirty = false,
-    DateTime? modified,
     this.seed = 1,
-  }) : modified = modified ?? DateTime.now();
+  });
 
-  final String id;
   String name;
   final int width;
   final int height;
@@ -83,7 +56,6 @@ class ImaginDocument {
   final String colorSpace;
   final int bitDepth;
   bool dirty;
-  DateTime modified;
   final int seed;
 
   String get sizeLabel => '$width × $height px';
@@ -177,19 +149,19 @@ class ShapeSpec {
 }
 
 class ExportFormat {
-  const ExportFormat(this.id, this.name, this.extension, {this.mime = '', this.experimental = false});
+  const ExportFormat(this.id, this.name, this.extension, {this.experimental = false});
+
   final String id;
   final String name;
   final String extension;
-  final String mime;
   final bool experimental;
 }
 
 class ExportPreset {
-  const ExportPreset(this.name, this.width, this.height);
+  const ExportPreset(this.name, this.width);
+
   final String name;
   final int width;
-  final int height;
 }
 
 class RecentDocument {
