@@ -75,10 +75,21 @@ class _CanvasPaneState extends State<CanvasPane> {
             child: GestureDetector(
               onScaleStart: (_) => _lastGestureScale = 1,
               onScaleUpdate: (details) {
-                final ratio = details.scale / _lastGestureScale;
+                final before = widget.zoom.factor;
+                widget.zoom.zoomBy(details.scale / _lastGestureScale);
                 _lastGestureScale = details.scale;
-                setState(() => _pan += details.focalPointDelta);
-                widget.zoom.zoomBy(ratio);
+                // Rapport réellement appliqué (le zoom est borné).
+                final applied = before == 0 ? 1.0 : widget.zoom.factor / before;
+                final center = Offset(viewport.width / 2, viewport.height / 2);
+                setState(() {
+                  _pan = panAfterZoom(
+                    pan: _pan,
+                    focal: details.localFocalPoint,
+                    center: center,
+                    ratio: applied,
+                    delta: details.focalPointDelta,
+                  );
+                });
               },
               onDoubleTap: () {
                 setState(() => _pan = Offset.zero);

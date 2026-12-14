@@ -41,3 +41,19 @@ class CanvasZoom extends ChangeNotifier {
     setFactor((percent / 100) / _fitScale);
   }
 }
+
+/// Décale le contenu pour que le point du document sous [focal] reste sous les
+/// doigts pendant un zoom de rapport [ratio].
+///
+/// [pan] est le décalage du canevas par rapport au centre du viewport [center],
+/// [focal] la position courante du centre des deux doigts (après déplacement),
+/// [delta] le déplacement des doigts pendant la frame.
+Offset panAfterZoom({
+  required Offset pan,
+  required Offset focal,
+  required Offset center,
+  required double ratio,
+  Offset delta = Offset.zero,
+}) {
+  return pan * ratio + (focal - center) * (1 - ratio) + delta * ratio;
+}

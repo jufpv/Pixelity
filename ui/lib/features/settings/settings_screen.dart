@@ -227,7 +227,7 @@ class _AboutCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('ImagIN', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                    Text('0.1.6 · M1 — interface complète', style: TextStyle(fontSize: 11, color: Pal.textDim)),
+                    Text('0.1.7 · M1 — interface complète', style: TextStyle(fontSize: 11, color: Pal.textDim)),
                   ],
                 ),
               ),
