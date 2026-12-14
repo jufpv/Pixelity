@@ -45,6 +45,7 @@ class MockSession extends ImaginSession {
   int _foregroundColor = 0xFFF2E6D8;
 
   int _seq = 0;
+  bool _previewBypass = false;
 
   void _seedDocument() {
     _document = ImaginDocument(
@@ -533,6 +534,58 @@ class MockSession extends ImaginSession {
       if (a.instanceId == instanceId) a.enabled = !a.enabled;
     }
     notifyListeners();
+  }
+
+  @override
+  void applyAdjustmentWithControls(
+    AdjustmentSpec spec, {
+    Map<String, num> numbers = const {},
+    Map<String, String> choices = const {},
+  }) {
+    applyAdjustment(spec);
+    final instance = _applied.first.instanceId;
+    for (final entry in numbers.entries) {
+      _values['adj:$instance/${entry.key}'] = entry.value;
+    }
+    for (final entry in choices.entries) {
+      _values['adj:$instance/${entry.key}'] = entry.value;
+    }
+    notifyListeners();
+  }
+
+  @override
+  bool get previewBypass => _previewBypass;
+
+  @override
+  void setPreviewBypass(bool enabled) {
+    if (_previewBypass == enabled) return;
+    _previewBypass = enabled;
+    notifyListeners();
+  }
+
+  @override
+  void setDocumentProfile(String profile) {
+    final doc = _document;
+    if (doc == null || doc.colorSpace == profile) return;
+    doc.colorSpace = profile;
+    doc.dirty = true;
+    notifyListeners();
+  }
+
+  @override
+  Future<HistogramData?> computeHistogram() async {
+    final seed = _document?.seed ?? 1;
+    List<int> bins(int channel) => List<int>.generate(256, (i) {
+      final center = 96 + channel * 24 + (seed % 13);
+      final d = (i - center) / 42.0;
+      return (1200 * (0.25 + 0.75 * (1 / (1 + d * d)))).round();
+    });
+    return HistogramData(
+      red: bins(0),
+      green: bins(1),
+      blue: bins(2),
+      luma: bins(1),
+    );
   }
 
   // --- historique ---------------------------------------------------------

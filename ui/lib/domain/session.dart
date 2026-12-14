@@ -68,6 +68,28 @@ abstract class ImaginSession extends ChangeNotifier {
   void removeAdjustment(String instanceId);
   void toggleAdjustment(String instanceId);
 
+  /// Applique un réglage en fixant immédiatement des dérogations de contrôles
+  /// (M5 : évite un aller-retour brouillon → instance appliquée).
+  void applyAdjustmentWithControls(
+    AdjustmentSpec spec, {
+    Map<String, num> numbers = const {},
+    Map<String, String> choices = const {},
+  }) {
+    applyAdjustment(spec);
+  }
+
+  /// Vrai si l'aperçu contourne les réglages (comparaison avant/après M5).
+  bool get previewBypass => false;
+
+  /// Active ou désactive le contournement des réglages (avant/après).
+  void setPreviewBypass(bool enabled) {}
+
+  /// Change le profil colorimétrique du document (M5).
+  void setDocumentProfile(String profile) {}
+
+  /// Calcule l'histogramme de l'image composée (M5), nul si indisponible.
+  Future<HistogramData?> computeHistogram() async => null;
+
   // --- historique ---------------------------------------------------------
   List<HistoryEntry> get history;
   int get historyIndex;
@@ -250,6 +272,27 @@ class CanvasViewportRequest {
   final double height;
   final int outWidth;
   final int outHeight;
+}
+
+/// Histogramme 256 classes par canal (M5).
+class HistogramData {
+  const HistogramData({
+    required this.red,
+    required this.green,
+    required this.blue,
+    required this.luma,
+  });
+
+  final List<int> red;
+  final List<int> green;
+  final List<int> blue;
+  final List<int> luma;
+
+  bool get isValid =>
+      red.length == 256 &&
+      green.length == 256 &&
+      blue.length == 256 &&
+      luma.length == 256;
 }
 
 /// Aperçu provisoire : seuls quelques réglages sont traduits en filtre.

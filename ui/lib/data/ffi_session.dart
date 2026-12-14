@@ -420,6 +420,25 @@ class FfiSession extends ImaginSession {
     _enqueue(() => _handle.toggleAdjustment(instanceId: instanceId)),
   );
 
+  @override
+  void applyAdjustmentWithControls(
+    AdjustmentSpec spec, {
+    Map<String, num> numbers = const {},
+    Map<String, String> choices = const {},
+  }) => applyAdjustment(spec);
+
+  @override
+  bool get previewBypass => false;
+
+  @override
+  void setPreviewBypass(bool enabled) {}
+
+  @override
+  void setDocumentProfile(String profile) {}
+
+  @override
+  Future<HistogramData?> computeHistogram() async => null;
+
   // --- historique ---------------------------------------------------------
 
   @override

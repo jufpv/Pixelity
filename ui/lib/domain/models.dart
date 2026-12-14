@@ -76,7 +76,7 @@ class ImaginDocument {
   final int width;
   final int height;
   final double resolution;
-  final String colorSpace;
+  String colorSpace;
   final int bitDepth;
   bool dirty;
   final int seed;
