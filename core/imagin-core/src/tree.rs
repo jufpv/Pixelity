@@ -261,10 +261,12 @@ impl ContentMap {
     ///
     /// Utilisé par la sérialisation `.imgn` (M6) sans exposer la carte interne.
     pub fn rasters(&self) -> impl Iterator<Item = (&str, &Arc<TileGrid>)> {
-        self.layers.iter().filter_map(|(id, content)| match content {
-            LayerContent::Raster(tiles) => Some((id.as_str(), tiles)),
-            LayerContent::Empty => None,
-        })
+        self.layers
+            .iter()
+            .filter_map(|(id, content)| match content {
+                LayerContent::Raster(tiles) => Some((id.as_str(), tiles)),
+                LayerContent::Empty => None,
+            })
     }
 
     /// Masques bitmap présents, dans l'ordre déterministe des identifiants.

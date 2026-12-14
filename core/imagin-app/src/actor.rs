@@ -309,6 +309,18 @@ fn run<F>(
                     let result = state.apply(command);
                     let kind = result.as_ref().ok().copied();
                     if kind.is_some() {
+                        // Le journal est mis à jour avant d'acquitter la
+                        // commande : un crash ou une reprise immédiatement
+                        // après le retour FFI voit toujours l'état appliqué.
+                        if state.document_size().is_some() {
+                            if let Some(journal) = journal.as_mut() {
+                                let archive = state.to_archive();
+                                // Best effort : une erreur de journalisation ne
+                                // doit jamais faire échouer la commande déjà
+                                // appliquée.
+                                let _ = journal.record(state.generation(), &archive);
+                            }
+                        }
                         let snapshot = state.snapshot();
                         {
                             let mut guard = latest
@@ -354,15 +366,6 @@ fn run<F>(
                     let _ = reply.send(Ok(()));
                 }
                 ActorRequest::Shutdown => return,
-            }
-        }
-
-        if last_kind.is_some() && state.document_size().is_some() {
-            if let Some(journal) = journal.as_mut() {
-                let archive = state.to_archive();
-                // Best effort : une erreur de journalisation ne doit jamais
-                // faire échouer la commande utilisateur déjà appliquée.
-                let _ = journal.record(state.generation(), &archive);
             }
         }
 
