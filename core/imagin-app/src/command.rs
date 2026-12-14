@@ -22,6 +22,24 @@ impl PointF {
     }
 }
 
+/// Valeur numérique de contrôle fournie avec un réglage appliqué (M5).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlNumber {
+    /// Identifiant du contrôle dans le descripteur.
+    pub control_id: String,
+    /// Valeur numérique explicite.
+    pub value: f64,
+}
+
+/// Valeur de choix de contrôle fournie avec un réglage appliqué (M5).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlChoice {
+    /// Identifiant du contrôle dans le descripteur.
+    pub control_id: String,
+    /// Libellé de l'option choisie.
+    pub value: String,
+}
+
 /// Nature du changement produit par une commande.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventKind {
@@ -234,6 +252,21 @@ pub enum SessionCommand {
 
     /// Applique un réglage.
     ApplyAdjustment(AdjustmentInfo),
+    /// Applique un réglage et fixe immédiatement des dérogations de contrôles
+    /// numériques et de choix sur la nouvelle instance (M5).
+    ApplyAdjustmentWithControls {
+        /// Métadonnées du réglage à appliquer.
+        info: AdjustmentInfo,
+        /// Dérogations numériques initiales.
+        numbers: Vec<ControlNumber>,
+        /// Dérogations de choix initiales.
+        choices: Vec<ControlChoice>,
+    },
+    /// Active ou désactive le contournement des réglages pour la comparaison
+    /// avant/après (M5).
+    SetPreviewBypass(bool),
+    /// Change le profil colorimétrique du document (M5).
+    SetDocumentProfile(String),
     /// Retire un réglage.
     RemoveAdjustment(String),
     /// Active ou désactive un réglage.

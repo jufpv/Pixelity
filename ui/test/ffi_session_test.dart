@@ -456,6 +456,72 @@ void main() {
       expect(alpha, 0);
     }, skip: skipReason);
 
+    test('M5 : réglage avec contrôles, contournement et profil', () async {
+      final exposure = catalog.adjustments.firstWhere(
+        (a) => a.id == 'exposure',
+      );
+      final control = exposure.controls.firstWhere((c) => c.id == 'exposure');
+      session.applyAdjustmentWithControls(
+        exposure,
+        numbers: {'exposure': 0.5},
+      );
+      await session.flush();
+      expect(session.lastError, isNull);
+      expect(session.appliedAdjustments.length, 2);
+      expect(session.appliedAdjustments.first.spec.id, 'exposure');
+      expect(session.history.last.label, 'Réglage — Exposition');
+      expect(
+        session.numberValue('adj:adj-1', control),
+        closeTo(0.5, 1e-9),
+      );
+
+      expect(session.previewBypass, isFalse);
+      session.setPreviewBypass(true);
+      await session.flush();
+      expect(session.previewBypass, isTrue);
+      session.setPreviewBypass(false);
+      await session.flush();
+      expect(session.previewBypass, isFalse);
+
+      session.setDocumentProfile('Display P3');
+      await session.flush();
+      expect(session.document?.colorSpace, 'Display P3');
+      expect(session.history.last.label, 'Profil — Display P3');
+
+      final historyLength = session.history.length;
+      session.setDocumentProfile('Profil inconnu');
+      await session.flush();
+      final error = session.lastError;
+      expect(error, isA<ffi.ImaginError>());
+      expect((error! as ffi.ImaginError).code, 'invalid_profile');
+      expect(session.document?.colorSpace, 'Display P3');
+      expect(session.history.length, historyLength);
+
+      session.undo();
+      await session.flush();
+      expect(session.document?.colorSpace, 'sRGB');
+    });
+
+    test('M5 : histogramme sur un petit document', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Histogramme',
+          width: 32,
+          height: 32,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      final histogram = await session.computeHistogram();
+      expect(session.lastError, isNull);
+      expect(histogram, isNotNull);
+      expect(histogram!.isValid, isTrue);
+      expect(histogram.red.every((count) => count == 0), isTrue);
+      expect(histogram.green.every((count) => count == 0), isTrue);
+      expect(histogram.blue.every((count) => count == 0), isTrue);
+      expect(histogram.luma.every((count) => count == 0), isTrue);
+    });
+
     test('requestViewport fournit une frame 32×32', () async {
       expect(session.canvasFrame, isNull);
 

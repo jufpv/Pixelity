@@ -33,6 +33,13 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Applique un réglage.
   Future<void> applyAdjustment({required AdjustmentInfoDto info});
 
+  /// Applique un réglage et fixe ses dérogations initiales en une commande.
+  Future<void> applyAdjustmentWithControls({
+    required AdjustmentInfoDto info,
+    required List<ControlNumberDto> numbers,
+    required List<ControlChoiceDto> choices,
+  });
+
   /// Applique un recadrage non destructif avec redressement.
   Future<void> applyCrop({
     required double x,
@@ -143,6 +150,12 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Renomme un calque.
   Future<void> renameLayer({required String id, required String name});
 
+  /// Calcule l'histogramme de l'image composée courante.
+  ///
+  /// Bloquant sur le thread de travail FFI comme l'export ; les commandes
+  /// précédentes sont appliquées avant que la requête ne soit traitée.
+  Future<HistogramDto> requestHistogram();
+
   /// Compose une frame du viewport demandé.
   ///
   /// La commande est sérialisée avec les autres : la frame reflète donc
@@ -223,6 +236,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Active ou désactive les panneaux compacts.
   Future<void> setCompactPanels({required bool value});
 
+  /// Change le profil colorimétrique du document.
+  Future<void> setDocumentProfile({required String profile});
+
   /// Change la couleur d'avant-plan (ARGB 0xAARRGGBB).
   Future<void> setForegroundColor({required int color});
 
@@ -250,6 +266,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required String controlId,
     required double value,
   });
+
+  /// Active ou désactive le contournement des réglages (avant/après).
+  Future<void> setPreviewBypass({required bool enabled});
 
   /// Change le thème.
   Future<void> setThemeName({required String value});

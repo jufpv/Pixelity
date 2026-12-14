@@ -13,12 +13,13 @@ use imagin_core::crop::CropSpec;
 use imagin_core::paint::{BrushSettings, PaintStroke, PointerSample};
 use imagin_core::selection::{self, SelectionMode};
 use imagin_core::{
-    AdjustmentInfo, Affine, AppliedAdjustment, ContentMap, ControlStore, ControlValue, CoreError,
-    DirtyRegion, DocHistory, DocModel, Document, ExportResult, ExportSettings, HistoryEntry, Layer,
-    LayerKind, NewDocumentSpec, Preview, RecentDocument, Rect, Rgba8, TileGrid, TileId,
+    AdjustmentInfo, AdjustmentOp, Affine, AppliedAdjustment, ColorProfile, ContentMap,
+    ControlStore, ControlValue, CoreError, DirtyRegion, DocHistory, DocModel, Document,
+    ExportResult, ExportSettings, HistoryEntry, Layer, LayerKind, NewDocumentSpec, Preview,
+    RecentDocument, Rect, Rgba8, TileGrid, TileId,
 };
 
-use crate::command::{EventKind, PointF, SessionCommand};
+use crate::command::{ControlChoice, ControlNumber, EventKind, PointF, SessionCommand};
 
 /// Erreur typée exposée au pont FFI.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -191,6 +192,8 @@ pub struct SessionSnapshot {
     pub selection: Option<SelectionInfo>,
     /// Recadrage non destructif actif.
     pub crop: Option<CropInfo>,
+    /// Vrai si l'aperçu contourne les réglages (comparaison avant/après M5).
+    pub preview_bypass: bool,
 }
 
 /// Événement diffusé après application d'un lot de commandes.
@@ -233,6 +236,7 @@ struct HistoryState {
     content_version: u64,
     selection: Option<Arc<TileGrid>>,
     crop: Option<CropSpec>,
+    document_color_space: String,
 }
 
 /// Trait de pinceau/gomme en cours (geste coalescé).
@@ -280,6 +284,7 @@ pub struct SessionState {
     crop: Option<CropSpec>,
     active_stroke: Option<ActiveStroke>,
     gesture_seq: u64,
+    preview_bypass: bool,
 }
 
 impl Default for SessionState {
@@ -372,6 +377,7 @@ impl SessionState {
             crop: None,
             active_stroke: None,
             gesture_seq: 0,
+            preview_bypass: false,
         };
 
         // Les cinq états de la graine M1 partagent le même état documentaire :
@@ -396,31 +402,71 @@ impl SessionState {
         self.render_revision
     }
 
+    /// Opérateurs de réglage résolus, associés à l'identifiant de leur calque.
+    ///
+    /// Un calque de réglage n'apparaît que si son instance est active et que
+    /// l'opérateur résolu n'est pas neutre ; le contournement d'aperçu vide la
+    /// liste. Le premier réglage actif correspondant l'emporte (la pile
+    /// `applied` est ordonnée du plus récent au plus ancien), ce qui gère la
+    /// collision historique `adj-1` de la graine M1.
+    fn resolved_adjustments(&self) -> Vec<(String, AdjustmentOp)> {
+        if self.preview_bypass {
+            return Vec::new();
+        }
+        self.layers
+            .iter()
+            .filter_map(|layer| {
+                let instance = layer.adjustment_instance.as_ref()?;
+                let applied = self
+                    .applied
+                    .iter()
+                    .find(|item| item.instance_id == *instance && item.enabled)?;
+                let op = AdjustmentOp::resolve(&applied.info, &applied.owner_id(), &self.controls);
+                if op.is_neutral() {
+                    None
+                } else {
+                    Some((layer.id.clone(), op))
+                }
+            })
+            .collect()
+    }
+
     /// Modèle de rendu immuable dérivé de l'état courant.
     pub fn document_model(&self) -> DocModel {
         match &self.document {
-            Some(document) => match &self.crop {
-                Some(crop) => {
-                    let (width, height) = crop.output_size();
-                    DocModel::from_layers_with_view(
-                        width,
-                        height,
+            Some(document) => {
+                let profile = ColorProfile::parse_label(&document.color_space).unwrap_or_default();
+                let adjustments = self.resolved_adjustments();
+                match &self.crop {
+                    Some(crop) => {
+                        let (width, height) = crop.output_size();
+                        DocModel::from_layers_with_render(
+                            width,
+                            height,
+                            self.source_width,
+                            self.source_height,
+                            crop.output_to_source(),
+                            profile,
+                            &self.layers,
+                            &self.content,
+                            &adjustments,
+                            self.render_revision,
+                        )
+                    }
+                    None => DocModel::from_layers_with_render(
+                        document.width,
+                        document.height,
                         self.source_width,
                         self.source_height,
-                        crop.output_to_source(),
+                        Affine::IDENTITY,
+                        profile,
                         &self.layers,
                         &self.content,
+                        &adjustments,
                         self.render_revision,
-                    )
+                    ),
                 }
-                None => DocModel::from_layers(
-                    document.width,
-                    document.height,
-                    &self.layers,
-                    &self.content,
-                    self.render_revision,
-                ),
-            },
+            }
             None => DocModel::empty(1, 1, self.render_revision),
         }
     }
@@ -539,6 +585,7 @@ impl SessionState {
                 height: crop.height,
                 angle_degrees: crop.angle_degrees,
             }),
+            preview_bypass: self.preview_bypass,
         }
     }
 
@@ -836,7 +883,11 @@ impl SessionState {
                 value,
             } => {
                 self.controls.set_number(&owner_id, &control_id, value);
-                self.mark_document_dirty();
+                if owner_id.starts_with("adj:") {
+                    self.touch();
+                } else {
+                    self.mark_document_dirty();
+                }
                 Ok(EventKind::Controls)
             }
             C::SetChoice {
@@ -845,31 +896,68 @@ impl SessionState {
                 value,
             } => {
                 self.controls.set_choice(&owner_id, &control_id, value);
-                self.mark_document_dirty();
+                if owner_id.starts_with("adj:") {
+                    self.touch();
+                } else {
+                    self.mark_document_dirty();
+                }
                 Ok(EventKind::Controls)
             }
             C::ResetOwner(owner_id) => {
+                let had_entries = self
+                    .controls
+                    .entries()
+                    .any(|(key, _)| key.starts_with(&format!("{owner_id}/")));
                 self.controls.reset_owner(&owner_id);
+                if had_entries && owner_id.starts_with("adj:") {
+                    self.touch();
+                }
                 Ok(EventKind::Controls)
             }
             C::ApplyAdjustment(info) => {
                 self.apply_adjustment(info);
                 Ok(EventKind::Adjustments)
             }
+            C::ApplyAdjustmentWithControls {
+                info,
+                numbers,
+                choices,
+            } => {
+                self.apply_adjustment_with_controls(info, &numbers, &choices);
+                Ok(EventKind::Adjustments)
+            }
+            C::SetPreviewBypass(enabled) => {
+                if self.preview_bypass != enabled {
+                    self.preview_bypass = enabled;
+                    self.touch();
+                }
+                Ok(EventKind::Adjustments)
+            }
+            C::SetDocumentProfile(profile) => {
+                self.set_document_profile(&profile)?;
+                Ok(EventKind::Document)
+            }
             C::RemoveAdjustment(instance_id) => {
-                self.remove_adjustment(&instance_id);
+                if self.remove_adjustment(&instance_id) {
+                    self.touch();
+                }
                 Ok(EventKind::Adjustments)
             }
             C::ToggleAdjustment(instance_id) => {
                 // M1 parcourt toute la pile : si deux instances partagent le
                 // même identifiant (graine `adj-1` puis premier réglage), les
                 // deux sont basculées.
+                let mut changed = false;
                 for applied in self
                     .applied
                     .iter_mut()
                     .filter(|item| item.instance_id == instance_id)
                 {
                     applied.enabled = !applied.enabled;
+                    changed = true;
+                }
+                if changed {
+                    self.touch();
                 }
                 Ok(EventKind::Adjustments)
             }
@@ -1064,6 +1152,11 @@ impl SessionState {
             content_version: self.content_version,
             selection: self.selection.clone(),
             crop: self.crop,
+            document_color_space: self
+                .document
+                .as_ref()
+                .map(|document| document.color_space.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -1076,6 +1169,9 @@ impl SessionState {
         self.selection = state.selection;
         self.crop = state.crop;
         self.active_stroke = None;
+        if let Some(document) = self.document.as_mut() {
+            document.color_space = state.document_color_space;
+        }
         self.sync_document_size();
         self.touch();
     }
@@ -1855,6 +1951,7 @@ impl SessionState {
         self.selection = None;
         self.crop = None;
         self.active_stroke = None;
+        self.preview_bypass = false;
         self.render_revision += 1;
         self.dirty.add(Rect::from_size(spec.width, spec.height));
         self.push_history_entry(HistoryEntry::new("Nouveau document", "add_box_outlined"));
@@ -1901,6 +1998,7 @@ impl SessionState {
         self.selection = None;
         self.crop = None;
         self.active_stroke = None;
+        self.preview_bypass = false;
         self.render_revision += 1;
         self.dirty.add(Rect::from_size(width, height));
         self.push_history_entry(HistoryEntry::new(
@@ -1925,6 +2023,7 @@ impl SessionState {
         self.selection = None;
         self.crop = None;
         self.active_stroke = None;
+        self.preview_bypass = false;
         self.render_revision += 1;
         self.dirty.clear();
     }
@@ -2014,14 +2113,14 @@ impl SessionState {
         self.push_history(format!("Réorganiser — {name}"), "swap_vert");
     }
 
-    fn apply_adjustment(&mut self, info: AdjustmentInfo) {
+    fn insert_adjustment(&mut self, info: AdjustmentInfo) -> String {
         self.seq += 1;
         let instance_id = format!("adj-{}", self.seq);
         self.seq += 1;
         let layer_id = format!("l-{}", self.seq);
 
         self.applied
-            .insert(0, AppliedAdjustment::new(instance_id, info.clone()));
+            .insert(0, AppliedAdjustment::new(instance_id.clone(), info.clone()));
         self.layers.insert(
             0,
             Layer::new(
@@ -2029,14 +2128,67 @@ impl SessionState {
                 format!("Réglage — {}", info.name),
                 LayerKind::Adjustment,
             )
-            .with_subtitle(info.summary.clone()),
+            .with_subtitle(info.summary.clone())
+            .with_adjustment_instance(instance_id.clone()),
         );
         self.selected_layer = Some(layer_id);
-        self.push_history(format!("Réglage — {}", info.name), "tune");
+        instance_id
     }
 
-    fn remove_adjustment(&mut self, instance_id: &str) {
-        self.controls.reset_owner(&format!("adj:{instance_id}"));
+    fn apply_adjustment(&mut self, info: AdjustmentInfo) {
+        let name = info.name.clone();
+        self.insert_adjustment(info);
+        self.push_history(format!("Réglage — {name}"), "tune");
+    }
+
+    fn apply_adjustment_with_controls(
+        &mut self,
+        info: AdjustmentInfo,
+        numbers: &[ControlNumber],
+        choices: &[ControlChoice],
+    ) {
+        let name = info.name.clone();
+        let instance_id = self.insert_adjustment(info);
+        let owner_id = format!("adj:{instance_id}");
+        for item in numbers {
+            self.controls
+                .set_number(&owner_id, &item.control_id, item.value);
+        }
+        for item in choices {
+            self.controls
+                .set_choice(&owner_id, &item.control_id, &item.value);
+        }
+        self.push_history(format!("Réglage — {name}"), "tune");
+    }
+
+    fn set_document_profile(&mut self, profile: &str) -> Result<(), SessionError> {
+        let parsed = ColorProfile::parse_label(profile).ok_or_else(|| {
+            SessionError::new(
+                "invalid_profile",
+                format!("Profil colorimétrique inconnu : {profile}"),
+            )
+        })?;
+        let label = parsed.label();
+        let Some(document) = self.document.as_mut() else {
+            return Err(CoreError::NoDocument.into());
+        };
+        if document.color_space == label {
+            return Ok(());
+        }
+        document.color_space = label.to_string();
+        self.push_history(format!("Profil — {label}"), "color_lens");
+        Ok(())
+    }
+
+    /// Retire un réglage et retourne vrai si la pile ou les contrôles ont
+    /// effectivement changé.
+    fn remove_adjustment(&mut self, instance_id: &str) -> bool {
+        let owner_id = format!("adj:{instance_id}");
+        let had_controls = self
+            .controls
+            .entries()
+            .any(|(key, _)| key.starts_with(&format!("{owner_id}/")));
+        self.controls.reset_owner(&owner_id);
         // M1 conserve le nom de la *dernière* instance trouvée : la boucle
         // Dart écrase `name` à chaque correspondance.
         let name = self
@@ -2045,12 +2197,18 @@ impl SessionState {
             .rev()
             .find(|item| item.instance_id == instance_id)
             .map(|item| item.info.name.clone());
+        let before_applied = self.applied.len();
         self.applied.retain(|item| item.instance_id != instance_id);
+        let mut removed = self.applied.len() != before_applied;
         if let Some(name) = name {
             let layer_name = format!("Réglage — {name}");
+            let before_layers = self.layers.len();
             self.layers
                 .retain(|layer| !(layer.kind == LayerKind::Adjustment && layer.name == layer_name));
+            removed |= self.layers.len() != before_layers;
         }
+        removed |= had_controls;
+        removed
     }
 }
 

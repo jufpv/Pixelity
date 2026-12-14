@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use imagin_core::{ExportResult, ExportSettings};
+use imagin_core::{ExportResult, ExportSettings, Histogram};
 
 use crate::command::{EventKind, SessionCommand};
 use crate::ports::{Frame, NullRenderer, RenderRequest, Renderer};
@@ -26,6 +26,9 @@ enum ActorRequest {
     Viewport {
         request: RenderRequest,
         reply: Sender<Result<Frame, SessionError>>,
+    },
+    Histogram {
+        reply: Sender<Result<Histogram, SessionError>>,
     },
     Shutdown,
 }
@@ -187,6 +190,19 @@ impl SessionActor {
         response.recv().map_err(|_| session_closed())?
     }
 
+    /// Calcule l'histogramme de l'image composée courante (M5).
+    ///
+    /// Bloque le thread appelant (thread de travail FFI) jusqu'à ce que
+    /// l'acteur ait composé le document. Ne génère pas le contenu de
+    /// démonstration : l'histogramme reflète les tuiles actuellement chargées.
+    pub fn histogram(&self) -> Result<Histogram, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::Histogram { reply })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
     /// Arrête proprement le thread de session.
     pub fn shutdown(&mut self) {
         let _ = self.tx.send(ActorRequest::Shutdown);
@@ -253,6 +269,13 @@ fn run<F>(
                 }
                 ActorRequest::Viewport { request, reply } => {
                     let _ = reply.send(render_frame(&mut state, &mut *renderer, request));
+                }
+                ActorRequest::Histogram { reply } => {
+                    let document = state.document_model();
+                    let result = renderer
+                        .render_document(&document)
+                        .map(|frame| imagin_core::histogram::compute(&frame.pixels));
+                    let _ = reply.send(result);
                 }
                 ActorRequest::Shutdown => return,
             }
@@ -390,6 +413,31 @@ mod tests {
         let event = events.recv_timeout(Duration::from_secs(1)).unwrap();
         assert_eq!(event.snapshot.active_tool, "wand");
         let mut actor = handle.join().unwrap();
+        actor.shutdown();
+    }
+
+    #[test]
+    fn histogramme_sur_petit_document() {
+        let (mut actor, _events) = actor();
+        actor
+            .dispatch(SessionCommand::CreateDocument(
+                imagin_core::NewDocumentSpec::square("H", 8),
+            ))
+            .unwrap();
+        let histogram = actor.histogram().expect("histogramme");
+        assert_eq!(histogram.red.len(), 256);
+        assert_eq!(histogram.green.len(), 256);
+        assert_eq!(histogram.blue.len(), 256);
+        assert_eq!(histogram.luma.len(), 256);
+        let red: u32 = histogram.red.iter().sum();
+        let green: u32 = histogram.green.iter().sum();
+        let blue: u32 = histogram.blue.iter().sum();
+        let luma: u32 = histogram.luma.iter().sum();
+        assert_eq!(red, green);
+        assert_eq!(green, blue);
+        assert_eq!(blue, luma);
+        // Document transparent : aucun pixel compté.
+        assert_eq!(red, 0);
         actor.shutdown();
     }
 

@@ -14,7 +14,7 @@ pub mod ports;
 pub mod session;
 
 pub use actor::SessionActor;
-pub use command::{EventKind, PointF, SessionCommand};
+pub use command::{ControlChoice, ControlNumber, EventKind, PointF, SessionCommand};
 pub use session::{
     ControlEntry, CropInfo, Preferences, SelectionInfo, SessionError, SessionEvent,
     SessionSnapshot, SessionState,

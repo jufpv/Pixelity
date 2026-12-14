@@ -223,6 +223,37 @@ pub struct PreferencesDto {
     pub compact_panels: bool,
 }
 
+/// Valeur numérique de contrôle fournie avec un réglage appliqué (M5).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlNumberDto {
+    /// Identifiant du contrôle dans le descripteur.
+    pub control_id: String,
+    /// Valeur numérique explicite.
+    pub value: f64,
+}
+
+/// Valeur de choix de contrôle fournie avec un réglage appliqué (M5).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlChoiceDto {
+    /// Identifiant du contrôle dans le descripteur.
+    pub control_id: String,
+    /// Libellé de l'option choisie.
+    pub value: String,
+}
+
+/// Histogramme 256 classes par canal (M5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistogramDto {
+    /// Canal rouge.
+    pub red: Vec<u32>,
+    /// Canal vert.
+    pub green: Vec<u32>,
+    /// Canal bleu.
+    pub blue: Vec<u32>,
+    /// Luminance relative (Rec. 709).
+    pub luma: Vec<u32>,
+}
+
 /// Dérogation explicite d'un contrôle.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ControlEntryDto {
@@ -287,6 +318,8 @@ pub struct SessionSnapshotDto {
     pub selection: Option<SelectionInfoDto>,
     /// Recadrage non destructif actif.
     pub crop: Option<CropInfoDto>,
+    /// Vrai si l'aperçu contourne les réglages (avant/après M5).
+    pub preview_bypass: bool,
 }
 
 /// Événement diffusé après application d'un lot de commandes.

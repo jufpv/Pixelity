@@ -5,21 +5,21 @@
 
 use imagin_app::ports::Frame;
 use imagin_app::{
-    ControlEntry, CropInfo, PointF, Preferences, SelectionInfo, SessionError, SessionEvent,
-    SessionSnapshot,
+    ControlChoice, ControlEntry, ControlNumber, CropInfo, PointF, Preferences, SelectionInfo,
+    SessionError, SessionEvent, SessionSnapshot,
 };
 use imagin_core::{
     AdjustmentInfo, Affine, AppliedAdjustment, ControlValue, Document, ExportResult,
-    ExportSettings, HistoryEntry, Layer, LayerKind, NewDocumentSpec, Preview, RecentDocument, Rect,
-    Viewport,
+    ExportSettings, Histogram, HistoryEntry, Layer, LayerKind, NewDocumentSpec, Preview,
+    RecentDocument, Rect, Viewport,
 };
 
 use super::dto::{
-    AdjustmentInfoDto, AppliedAdjustmentDto, ControlEntryDto, CropInfoDto, DocumentDto,
-    EventKindDto, ExportResultDto, ExportSettingsDto, FrameDto, HistoryEntryDto, ImaginError,
-    LayerDto, LayerKindDto, NewDocumentSpecDto, PointDto, PreferencesDto, PreviewDto,
-    RecentDocumentDto, RectDto, SelectionInfoDto, SessionEventDto, SessionSnapshotDto,
-    TransformDto, ViewportRequestDto,
+    AdjustmentInfoDto, AppliedAdjustmentDto, ControlChoiceDto, ControlEntryDto, ControlNumberDto,
+    CropInfoDto, DocumentDto, EventKindDto, ExportResultDto, ExportSettingsDto, FrameDto,
+    HistogramDto, HistoryEntryDto, ImaginError, LayerDto, LayerKindDto, NewDocumentSpecDto,
+    PointDto, PreferencesDto, PreviewDto, RecentDocumentDto, RectDto, SelectionInfoDto,
+    SessionEventDto, SessionSnapshotDto, TransformDto, ViewportRequestDto,
 };
 
 impl From<LayerKind> for LayerKindDto {
@@ -231,6 +231,35 @@ impl From<Preferences> for PreferencesDto {
     }
 }
 
+impl From<ControlNumberDto> for ControlNumber {
+    fn from(number: ControlNumberDto) -> Self {
+        Self {
+            control_id: number.control_id,
+            value: number.value,
+        }
+    }
+}
+
+impl From<ControlChoiceDto> for ControlChoice {
+    fn from(choice: ControlChoiceDto) -> Self {
+        Self {
+            control_id: choice.control_id,
+            value: choice.value,
+        }
+    }
+}
+
+impl From<Histogram> for HistogramDto {
+    fn from(histogram: Histogram) -> Self {
+        Self {
+            red: histogram.red.to_vec(),
+            green: histogram.green.to_vec(),
+            blue: histogram.blue.to_vec(),
+            luma: histogram.luma.to_vec(),
+        }
+    }
+}
+
 impl From<ControlEntry> for ControlEntryDto {
     fn from(entry: ControlEntry) -> Self {
         let (number, choice) = match entry.value {
@@ -277,6 +306,7 @@ impl From<SessionSnapshot> for SessionSnapshotDto {
             foreground_color: snapshot.foreground_color,
             selection: snapshot.selection.map(Into::into),
             crop: snapshot.crop.map(Into::into),
+            preview_bypass: snapshot.preview_bypass,
         }
     }
 }
@@ -487,6 +517,40 @@ mod tests {
         assert_eq!(choice.choice.as_deref(), Some("Doux"));
         assert_eq!(choice.number, None);
         assert!((snapshot.preview.exposure - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn controles_et_histogramme_vers_dto() {
+        let number: ControlNumber = ControlNumberDto {
+            control_id: "exposure".into(),
+            value: 0.75,
+        }
+        .into();
+        assert_eq!(number.control_id, "exposure");
+        assert_eq!(number.value, 0.75);
+        let choice: ControlChoice = ControlChoiceDto {
+            control_id: "mode".into(),
+            value: "Doux".into(),
+        }
+        .into();
+        assert_eq!(choice.control_id, "mode");
+        assert_eq!(choice.value, "Doux");
+
+        let histogram = Histogram {
+            red: core::array::from_fn(|index| index as u32),
+            green: [0; 256],
+            blue: [0; 256],
+            luma: [0; 256],
+        };
+        let dto: HistogramDto = histogram.into();
+        assert_eq!(dto.red.len(), 256);
+        assert_eq!(dto.red[255], 255);
+        assert_eq!(dto.green.len(), 256);
+        assert_eq!(dto.blue.len(), 256);
+        assert_eq!(dto.luma.len(), 256);
+
+        let snapshot: SessionSnapshotDto = SessionState::seeded().snapshot().into();
+        assert!(!snapshot.preview_bypass);
     }
 
     #[test]

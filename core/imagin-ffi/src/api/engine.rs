@@ -16,9 +16,9 @@ use crate::frb_generated::StreamSink;
 #[cfg(test)]
 use super::dto::EventKindDto;
 use super::dto::{
-    AdjustmentInfoDto, ExportResultDto, ExportSettingsDto, FrameDto, ImaginError, LayerKindDto,
-    NewDocumentSpecDto, PointDto, RecentDocumentDto, SessionEventDto, SessionSnapshotDto,
-    TransformDto, ViewportRequestDto,
+    AdjustmentInfoDto, ControlChoiceDto, ControlNumberDto, ExportResultDto, ExportSettingsDto,
+    FrameDto, HistogramDto, ImaginError, LayerKindDto, NewDocumentSpecDto, PointDto,
+    RecentDocumentDto, SessionEventDto, SessionSnapshotDto, TransformDto, ViewportRequestDto,
 };
 
 type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
@@ -590,6 +590,48 @@ impl SessionHandle {
         self.dispatch(SessionCommand::ApplyAdjustment(info.into()))
     }
 
+    /// Applique un réglage et fixe ses dérogations initiales en une commande.
+    pub fn apply_adjustment_with_controls(
+        &self,
+        info: AdjustmentInfoDto,
+        numbers: Vec<ControlNumberDto>,
+        choices: Vec<ControlChoiceDto>,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::ApplyAdjustmentWithControls {
+            info: info.into(),
+            numbers: numbers.into_iter().map(Into::into).collect(),
+            choices: choices.into_iter().map(Into::into).collect(),
+        })
+    }
+
+    /// Active ou désactive le contournement des réglages (avant/après).
+    pub fn set_preview_bypass(&self, enabled: bool) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SetPreviewBypass(enabled))
+    }
+
+    /// Change le profil colorimétrique du document.
+    pub fn set_document_profile(&self, profile: String) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SetDocumentProfile(profile))
+    }
+
+    /// Calcule l'histogramme de l'image composée courante.
+    ///
+    /// Bloquant sur le thread de travail FFI comme l'export ; les commandes
+    /// précédentes sont appliquées avant que la requête ne soit traitée.
+    pub fn request_histogram(&self) -> Result<HistogramDto, ImaginError> {
+        let guard = self
+            .actor
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(actor) = guard.as_ref() else {
+            return Err(session_closed());
+        };
+        actor
+            .histogram()
+            .map(HistogramDto::from)
+            .map_err(Into::into)
+    }
+
     /// Retire un réglage.
     pub fn remove_adjustment(&self, instance_id: String) -> Result<(), ImaginError> {
         self.dispatch(SessionCommand::RemoveAdjustment(instance_id))
@@ -1030,6 +1072,130 @@ mod tests {
                 },
             )
             .expect("transformation");
+        handle.shutdown();
+    }
+
+    #[test]
+    fn ajustements_m5_via_le_pont() {
+        let handle = create_session().expect("session");
+        assert!(!handle.snapshot().preview_bypass);
+
+        handle
+            .apply_adjustment_with_controls(
+                AdjustmentInfoDto {
+                    id: "exposure".to_string(),
+                    name: "Exposition".to_string(),
+                    category: "Lumière".to_string(),
+                    summary: "Luminosité globale".to_string(),
+                },
+                vec![ControlNumberDto {
+                    control_id: "exposure".to_string(),
+                    value: 0.5,
+                }],
+                vec![ControlChoiceDto {
+                    control_id: "mode".to_string(),
+                    value: "Doux".to_string(),
+                }],
+            )
+            .expect("réglage avec contrôles");
+        let snapshot = handle.snapshot();
+        assert_eq!(snapshot.applied_adjustments.len(), 2);
+        assert_eq!(
+            snapshot.history.last().expect("historique").label,
+            "Réglage — Exposition"
+        );
+        assert_eq!(snapshot.controls.len(), 2);
+
+        handle.set_preview_bypass(true).expect("contournement");
+        assert!(handle.snapshot().preview_bypass);
+        handle.set_preview_bypass(false).expect("rétablissement");
+        assert!(!handle.snapshot().preview_bypass);
+
+        handle
+            .set_document_profile("Display P3".to_string())
+            .expect("profil");
+        let snapshot = handle.snapshot();
+        assert_eq!(
+            snapshot.document.as_ref().expect("document").color_space,
+            "Display P3"
+        );
+        assert_eq!(
+            snapshot.history.last().expect("historique").label,
+            "Profil — Display P3"
+        );
+        assert_eq!(
+            snapshot.history.last().expect("historique").icon,
+            "color_lens"
+        );
+
+        let error = handle
+            .set_document_profile("Inconnu".to_string())
+            .expect_err("profil inconnu");
+        assert_eq!(error.code, "invalid_profile");
+        assert!(error.message.contains("Profil colorimétrique inconnu"));
+
+        handle.undo().expect("annuler profil");
+        assert_eq!(
+            handle
+                .snapshot()
+                .document
+                .as_ref()
+                .expect("document")
+                .color_space,
+            "sRGB"
+        );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn histogramme_m5_via_le_pont() {
+        let handle = create_session().expect("session");
+        handle
+            .create_document(NewDocumentSpecDto {
+                name: "Histogramme".to_string(),
+                width: 32,
+                height: 32,
+                resolution: 72.0,
+                color_space: "sRGB".to_string(),
+                bit_depth: 8,
+                background: "Transparent".to_string(),
+            })
+            .expect("document");
+        let empty = handle.request_histogram().expect("histogramme vide");
+        assert_eq!(empty.red.len(), 256);
+        assert_eq!(empty.green.len(), 256);
+        assert_eq!(empty.blue.len(), 256);
+        assert_eq!(empty.luma.len(), 256);
+        assert_eq!(empty.red.iter().sum::<u32>(), 0);
+
+        handle.set_foreground_color(0xFFFF0000).expect("couleur");
+        handle
+            .set_number("tool:brush".to_string(), "size".to_string(), 20.0)
+            .expect("taille");
+        handle
+            .set_number("tool:brush".to_string(), "hardness".to_string(), 1.0)
+            .expect("dureté");
+        handle
+            .set_number("tool:brush".to_string(), "opacity".to_string(), 1.0)
+            .expect("opacité");
+        handle
+            .set_number("tool:brush".to_string(), "flow".to_string(), 1.0)
+            .expect("flux");
+        handle
+            .begin_stroke(16.0, 16.0, 1.0, 0.0, 0.0)
+            .expect("début");
+        handle.end_stroke().expect("fin");
+
+        let filled = handle.request_histogram().expect("histogramme");
+        let red_total: u32 = filled.red.iter().sum();
+        let green_total: u32 = filled.green.iter().sum();
+        let blue_total: u32 = filled.blue.iter().sum();
+        let luma_total: u32 = filled.luma.iter().sum();
+        assert!(red_total > 0);
+        assert_eq!(red_total, green_total);
+        assert_eq!(green_total, blue_total);
+        assert_eq!(blue_total, luma_total);
+        assert!(filled.red[255] > 0);
         handle.shutdown();
     }
 

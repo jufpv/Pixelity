@@ -48,14 +48,15 @@ fn la_revision_de_rendu_ignore_les_changements_de_vue() {
 }
 
 #[test]
-fn les_controles_ne_relancent_pas_le_rendu_rust() {
+fn les_controles_d_outil_ne_relancent_pas_le_rendu_rust() {
     let mut state = SessionState::seeded();
+    state.take_dirty();
     let before = state.render_revision();
     state
         .apply(SessionCommand::SetNumber {
-            owner_id: "adj:adj-1".into(),
-            control_id: "exposure".into(),
-            value: 0.5,
+            owner_id: "tool:brush".into(),
+            control_id: "size".into(),
+            value: 44.0,
         })
         .unwrap();
     state
@@ -68,6 +69,34 @@ fn les_controles_ne_relancent_pas_le_rendu_rust() {
     assert_eq!(state.render_revision(), before);
     assert!(state.snapshot().document.expect("document").dirty);
     assert!(state.take_dirty().is_empty());
+}
+
+#[test]
+fn les_controles_de_reglage_invalident_le_rendu_rust() {
+    let mut state = SessionState::seeded();
+    state.take_dirty();
+    let before = state.render_revision();
+    state
+        .apply(SessionCommand::SetNumber {
+            owner_id: "adj:adj-1".into(),
+            control_id: "exposure".into(),
+            value: 0.5,
+        })
+        .unwrap();
+    assert!(state.render_revision() > before);
+    assert!(state.snapshot().document.expect("document").dirty);
+    assert!(!state.take_dirty().is_empty());
+
+    let after_number = state.render_revision();
+    state
+        .apply(SessionCommand::SetChoice {
+            owner_id: "adj:adj-1".into(),
+            control_id: "mode".into(),
+            value: "Doux".into(),
+        })
+        .unwrap();
+    assert!(state.render_revision() > after_number);
+    assert!(!state.take_dirty().is_empty());
 }
 
 #[test]

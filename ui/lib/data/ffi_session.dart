@@ -425,19 +425,69 @@ class FfiSession extends ImaginSession {
     AdjustmentSpec spec, {
     Map<String, num> numbers = const {},
     Map<String, String> choices = const {},
-  }) => applyAdjustment(spec);
+  }) => unawaited(
+    _enqueue(
+      () => _handle.applyAdjustmentWithControls(
+        info: ffi.AdjustmentInfoDto(
+          id: spec.id,
+          name: spec.name,
+          category: spec.category,
+          summary: spec.summary,
+        ),
+        numbers: [
+          for (final entry in numbers.entries)
+            ffi.ControlNumberDto(
+              controlId: entry.key,
+              value: entry.value.toDouble(),
+            ),
+        ],
+        choices: [
+          for (final entry in choices.entries)
+            ffi.ControlChoiceDto(controlId: entry.key, value: entry.value),
+        ],
+      ),
+    ),
+  );
 
   @override
-  bool get previewBypass => false;
+  bool get previewBypass => _snapshot.previewBypass;
 
   @override
-  void setPreviewBypass(bool enabled) {}
+  void setPreviewBypass(bool enabled) =>
+      unawaited(_enqueue(() => _handle.setPreviewBypass(enabled: enabled)));
 
   @override
-  void setDocumentProfile(String profile) {}
+  void setDocumentProfile(String profile) =>
+      unawaited(_enqueue(() => _handle.setDocumentProfile(profile: profile)));
 
   @override
-  Future<HistogramData?> computeHistogram() async => null;
+  Future<HistogramData?> computeHistogram() {
+    final completer = Completer<HistogramData?>();
+    unawaited(
+      _enqueue(() async {
+        try {
+          final histogram = await _handle.requestHistogram();
+          completer.complete(
+            HistogramData(
+              red: histogram.red.toList(growable: false),
+              green: histogram.green.toList(growable: false),
+              blue: histogram.blue.toList(growable: false),
+              luma: histogram.luma.toList(growable: false),
+            ),
+          );
+        } on ffi.ImaginError catch (error) {
+          _lastError = error;
+          debugPrint('Histogramme refusé : ${error.code} — ${error.message}');
+          completer.complete(null);
+        } catch (error) {
+          _lastError = error;
+          debugPrint('Histogramme indisponible : $error');
+          completer.complete(null);
+        }
+      }),
+    );
+    return completer.future;
+  }
 
   // --- historique ---------------------------------------------------------
 

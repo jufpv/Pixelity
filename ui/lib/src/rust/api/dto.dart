@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Métadonnées d'un réglage.
 class AdjustmentInfoDto {
@@ -75,6 +75,28 @@ class AppliedAdjustmentDto {
           enabled == other.enabled;
 }
 
+/// Valeur de choix de contrôle fournie avec un réglage appliqué (M5).
+class ControlChoiceDto {
+  /// Identifiant du contrôle dans le descripteur.
+  final String controlId;
+
+  /// Libellé de l'option choisie.
+  final String value;
+
+  const ControlChoiceDto({required this.controlId, required this.value});
+
+  @override
+  int get hashCode => controlId.hashCode ^ value.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ControlChoiceDto &&
+          runtimeType == other.runtimeType &&
+          controlId == other.controlId &&
+          value == other.value;
+}
+
 /// Dérogation explicite d'un contrôle.
 class ControlEntryDto {
   /// Propriétaire (`adj:<id>`, `tool:<id>`…).
@@ -109,6 +131,28 @@ class ControlEntryDto {
           controlId == other.controlId &&
           number == other.number &&
           choice == other.choice;
+}
+
+/// Valeur numérique de contrôle fournie avec un réglage appliqué (M5).
+class ControlNumberDto {
+  /// Identifiant du contrôle dans le descripteur.
+  final String controlId;
+
+  /// Valeur numérique explicite.
+  final double value;
+
+  const ControlNumberDto({required this.controlId, required this.value});
+
+  @override
+  int get hashCode => controlId.hashCode ^ value.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ControlNumberDto &&
+          runtimeType == other.runtimeType &&
+          controlId == other.controlId &&
+          value == other.value;
 }
 
 /// Recadrage non destructif actif.
@@ -382,6 +426,42 @@ class FrameDto {
           revision == other.revision &&
           generation == other.generation &&
           dirty == other.dirty;
+}
+
+/// Histogramme 256 classes par canal (M5).
+class HistogramDto {
+  /// Canal rouge.
+  final Uint32List red;
+
+  /// Canal vert.
+  final Uint32List green;
+
+  /// Canal bleu.
+  final Uint32List blue;
+
+  /// Luminance relative (Rec. 709).
+  final Uint32List luma;
+
+  const HistogramDto({
+    required this.red,
+    required this.green,
+    required this.blue,
+    required this.luma,
+  });
+
+  @override
+  int get hashCode =>
+      red.hashCode ^ green.hashCode ^ blue.hashCode ^ luma.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistogramDto &&
+          runtimeType == other.runtimeType &&
+          red == other.red &&
+          green == other.green &&
+          blue == other.blue &&
+          luma == other.luma;
 }
 
 /// Entrée de l'historique (annulation / rétablissement).
@@ -919,6 +999,9 @@ class SessionSnapshotDto {
   /// Recadrage non destructif actif.
   final CropInfoDto? crop;
 
+  /// Vrai si l'aperçu contourne les réglages (avant/après M5).
+  final bool previewBypass;
+
   const SessionSnapshotDto({
     required this.generation,
     this.document,
@@ -944,6 +1027,7 @@ class SessionSnapshotDto {
     required this.foregroundColor,
     this.selection,
     this.crop,
+    required this.previewBypass,
   });
 
   @override
@@ -971,7 +1055,8 @@ class SessionSnapshotDto {
       renderRevision.hashCode ^
       foregroundColor.hashCode ^
       selection.hashCode ^
-      crop.hashCode;
+      crop.hashCode ^
+      previewBypass.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1001,7 +1086,8 @@ class SessionSnapshotDto {
           renderRevision == other.renderRevision &&
           foregroundColor == other.foregroundColor &&
           selection == other.selection &&
-          crop == other.crop;
+          crop == other.crop &&
+          previewBypass == other.previewBypass;
 }
 
 /// Transformation affine d'un calque.

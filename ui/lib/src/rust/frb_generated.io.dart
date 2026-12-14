@@ -96,7 +96,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ViewportRequestDto dco_decode_box_autoadd_viewport_request_dto(dynamic raw);
 
   @protected
+  ControlChoiceDto dco_decode_control_choice_dto(dynamic raw);
+
+  @protected
   ControlEntryDto dco_decode_control_entry_dto(dynamic raw);
+
+  @protected
+  ControlNumberDto dco_decode_control_number_dto(dynamic raw);
 
   @protected
   CropInfoDto dco_decode_crop_info_dto(dynamic raw);
@@ -123,6 +129,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FrameDto dco_decode_frame_dto(dynamic raw);
 
   @protected
+  HistogramDto dco_decode_histogram_dto(dynamic raw);
+
+  @protected
   HistoryEntryDto dco_decode_history_entry_dto(dynamic raw);
 
   @protected
@@ -146,7 +155,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ControlChoiceDto> dco_decode_list_control_choice_dto(dynamic raw);
+
+  @protected
   List<ControlEntryDto> dco_decode_list_control_entry_dto(dynamic raw);
+
+  @protected
+  List<ControlNumberDto> dco_decode_list_control_number_dto(dynamic raw);
 
   @protected
   List<HistoryEntryDto> dco_decode_list_history_entry_dto(dynamic raw);
@@ -156,6 +171,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PointDto> dco_decode_list_point_dto(dynamic raw);
+
+  @protected
+  Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
@@ -318,7 +336,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ControlChoiceDto sse_decode_control_choice_dto(SseDeserializer deserializer);
+
+  @protected
   ControlEntryDto sse_decode_control_entry_dto(SseDeserializer deserializer);
+
+  @protected
+  ControlNumberDto sse_decode_control_number_dto(SseDeserializer deserializer);
 
   @protected
   CropInfoDto sse_decode_crop_info_dto(SseDeserializer deserializer);
@@ -347,6 +371,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FrameDto sse_decode_frame_dto(SseDeserializer deserializer);
 
   @protected
+  HistogramDto sse_decode_histogram_dto(SseDeserializer deserializer);
+
+  @protected
   HistoryEntryDto sse_decode_history_entry_dto(SseDeserializer deserializer);
 
   @protected
@@ -370,7 +397,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ControlChoiceDto> sse_decode_list_control_choice_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ControlEntryDto> sse_decode_list_control_entry_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ControlNumberDto> sse_decode_list_control_number_dto(
     SseDeserializer deserializer,
   );
 
@@ -384,6 +421,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PointDto> sse_decode_list_point_dto(SseDeserializer deserializer);
+
+  @protected
+  Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
@@ -582,8 +622,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_control_choice_dto(
+    ControlChoiceDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_control_entry_dto(
     ControlEntryDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_control_number_dto(
+    ControlNumberDto self,
     SseSerializer serializer,
   );
 
@@ -618,6 +670,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_frame_dto(FrameDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_histogram_dto(HistogramDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_history_entry_dto(
     HistoryEntryDto self,
     SseSerializer serializer,
@@ -645,8 +700,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_control_choice_dto(
+    List<ControlChoiceDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_control_entry_dto(
     List<ControlEntryDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_control_number_dto(
+    List<ControlNumberDto> self,
     SseSerializer serializer,
   );
 
@@ -661,6 +728,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_point_dto(List<PointDto> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_prim_u_32_strict(
+    Uint32List self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_prim_u_8_strict(
