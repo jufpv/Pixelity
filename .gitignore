@@ -1,0 +1,40 @@
+# ---------------------------------------------------------------------------
+# Rust
+# ---------------------------------------------------------------------------
+/target/
+**/*.rs.bk
+*.pdb
+
+# ---------------------------------------------------------------------------
+# Flutter / Dart
+# ---------------------------------------------------------------------------
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+.vscode/
+coverage/
+
+# Android
+apps/app/android/.gradle/
+apps/app/android/local.properties
+apps/app/android/key.properties
+*.jks
+*.keystore
+
+# macOS
+*.dSYM
+.DS_Store
+
+# ---------------------------------------------------------------------------
+# Matériel de référence propriétaire — NE JAMAIS COMMITTER
+# Captures Pixelmator Pro, pages Apple, assets App Store.
+# Voir docs/reference/CAPTURE.md et docs/clean-room/PROTOCOL.md
+# ---------------------------------------------------------------------------
+/reference/
+*.pxd

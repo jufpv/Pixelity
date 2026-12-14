@@ -1,0 +1,14 @@
+# ADR — index
+
+| Numéro | Titre | Statut | Jalon |
+|---|---|---|---|
+| 0001 | Pont Rust ↔ Flutter : `flutter_rust_bridge` v2 | proposé | M0 |
+| 0002 | Stratégie de rendu : CPU déterministe + GPU viewport | proposé | M0 |
+| 0003 | Modèle couleur : linéaire f32 prémultiplié, ICC `lcms2` | proposé | M0 |
+| 0004 | Format natif `.imgn` : conteneur ZIP versionné | proposé | M0 |
+| 0005 | ML : ONNX Runtime Mobile, modèles optionnels | proposé | M0 |
+| 0006 | Texte : `cosmic-text` + `swash` | à écrire | M6 |
+| 0007 | Tuiles 256² + cache LRU + dirty-rect | à écrire | M2 |
+
+Cycle de vie : `proposé` → `accepté` → (`remplacé par NNNN` | `déprécié`).
+Un ADR accepté n'est jamais réécrit : une nouvelle décision crée un nouvel ADR.
