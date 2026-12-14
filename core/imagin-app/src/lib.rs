@@ -9,6 +9,7 @@
 
 pub mod actor;
 pub mod command;
+pub mod demo;
 pub mod ports;
 pub mod session;
 

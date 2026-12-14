@@ -290,11 +290,17 @@ fn l_acteur_supporte_plusieurs_lots_consecutifs() {
     assert!(!snapshot.show_guides);
     assert_eq!(snapshot.generation, 4);
 
-    // Le premier événement porte l'espace de travail, le second le lot.
-    let first = next_event(&events);
-    assert_eq!(first.kind, EventKind::View);
-    assert_eq!(first.snapshot.workspace, "Peinture");
-    let second = next_event(&events);
-    assert_eq!(second.generation, 4);
+    // L'acteur peut coalescer les commandes en un ou plusieurs lots selon le
+    // moment où elles arrivent : on lit jusqu'à la génération finale, sans
+    // supposer une frontière d'événement précise (le coalescing est temporel).
+    let mut event = next_event(&events);
+    while event.generation < 4 {
+        event = next_event(&events);
+    }
+    assert_eq!(event.kind, EventKind::View);
+    assert_eq!(event.snapshot.workspace, "Peinture");
+    assert!(event.snapshot.show_rulers);
+    assert!(event.snapshot.show_grid);
+    assert!(!event.snapshot.show_guides);
     actor.shutdown();
 }

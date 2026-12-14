@@ -4,26 +4,14 @@
 //! arrivent aux jalons M3 à M8. Aucun de ces traits ne dépend d'un système ou
 //! d'une bibliothèque tierce : ils décrivent le besoin du domaine.
 
+use imagin_core::{DocModel, Document, Rect, Viewport};
+
 use crate::session::SessionError;
-use imagin_core::Document;
 
 /// Résultat d'un port.
 pub type PortResult<T> = Result<T, SessionError>;
 
-/// Rectangle en pixels du document.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rect {
-    /// Abscisse.
-    pub x: u32,
-    /// Ordonnée.
-    pub y: u32,
-    /// Largeur.
-    pub width: u32,
-    /// Hauteur.
-    pub height: u32,
-}
-
-/// Image décodée, en RGBA 8 bits prémultiplié (M2) ou linéaire f32 (M5).
+/// Image décodée, en RGBA 8 bits (M6) ou linéaire f32 (M5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DecodedImage {
     /// Largeur.
@@ -37,14 +25,77 @@ pub struct DecodedImage {
 /// Image composée transmise à l'interface.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
-    /// Largeur.
+    /// Largeur en pixels écran.
     pub width: u32,
-    /// Hauteur.
+    /// Hauteur en pixels écran.
     pub height: u32,
-    /// Pixels RGBA.
+    /// Pixels RGBA8 sRGB non prémultipliés.
     pub pixels: Vec<u8>,
-    /// Régions modifiées depuis la frame précédente.
+    /// Révision du document composé.
+    pub revision: u64,
+    /// Régions modifiées depuis la frame précédente (coordonnées écran).
     pub dirty: Vec<Rect>,
+}
+
+/// Demande de rendu d'un viewport.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RenderRequest {
+    /// Fenêtre du document et taille de sortie.
+    pub viewport: Viewport,
+    /// Zones du document modifiées depuis la dernière frame.
+    pub dirty: Vec<Rect>,
+}
+
+/// Rendu de composition.
+///
+/// Le renderer est possédé par le thread de session : `&mut self` autorise un
+/// cache interne (tuiles composées, LRU) sans verrou.
+pub trait Renderer: Send {
+    /// Compose la fenêtre demandée.
+    fn render_viewport(
+        &mut self,
+        document: &DocModel,
+        request: &RenderRequest,
+    ) -> PortResult<Frame>;
+
+    /// Compose le document entier à l'échelle 1:1 (export, goldens).
+    ///
+    /// L'implémentation par défaut est séquentielle et suffit aux cas hors
+    /// performance ; les adaptateurs peuvent la paralléliser.
+    fn render_document(&mut self, document: &DocModel) -> PortResult<Frame> {
+        let frame = imagin_core::compose_document(document);
+        Ok(Frame {
+            width: frame.width,
+            height: frame.height,
+            pixels: frame.pixels,
+            revision: frame.revision,
+            dirty: vec![Rect::from_size(frame.width, frame.height)],
+        })
+    }
+}
+
+/// Renderer neutre : renvoie une frame transparente.
+///
+/// Utilisé par les tests d'acteur et par les plateformes sans moteur de rendu
+/// (web, macOS sans build natif) afin de ne jamais bloquer la session.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NullRenderer;
+
+impl Renderer for NullRenderer {
+    fn render_viewport(
+        &mut self,
+        document: &DocModel,
+        request: &RenderRequest,
+    ) -> PortResult<Frame> {
+        let (width, height) = request.viewport.output_size();
+        Ok(Frame {
+            width,
+            height,
+            pixels: vec![0; width as usize * height as usize * 4],
+            revision: document.revision,
+            dirty: vec![Rect::from_size(width, height)],
+        })
+    }
 }
 
 /// Profil ICC opaque.
@@ -74,12 +125,6 @@ pub trait ImageCodec {
 pub trait ColorEngine {
     /// Convertit une image vers un profil.
     fn transform(&self, image: &mut DecodedImage, profile: &IccProfile) -> PortResult<()>;
-}
-
-/// Rendu de composition.
-pub trait Renderer {
-    /// Compose le document pour le viewport demandé.
-    fn render(&self, document: &Document, viewport: Rect) -> PortResult<Frame>;
 }
 
 /// Inférence locale (super-résolution, segmentation).

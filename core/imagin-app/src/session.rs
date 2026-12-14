@@ -4,12 +4,13 @@
 //! règles observables de la session locale de M1. L'acteur l'enferme dans un
 //! thread dédié et diffuse un instantané après chaque lot de commandes.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use imagin_core::{
-    AdjustmentInfo, AppliedAdjustment, ControlStore, ControlValue, CoreError, Document,
-    ExportResult, ExportSettings, History, HistoryEntry, Layer, LayerKind, NewDocumentSpec,
-    Preview, RecentDocument,
+    AdjustmentInfo, AppliedAdjustment, ContentMap, ControlStore, ControlValue, CoreError,
+    DirtyRegion, DocHistory, DocModel, Document, ExportResult, ExportSettings, HistoryEntry, Layer,
+    LayerKind, NewDocumentSpec, Preview, RecentDocument, Rect, TileId,
 };
 
 use crate::command::{EventKind, SessionCommand};
@@ -180,6 +181,21 @@ impl SessionSnapshot {
     }
 }
 
+/// État documentaire restauré par l'historique.
+///
+/// Les tuiles sont partagées par `Arc` : cloner cet état ne duplique aucun
+/// pixel. `content_version` distingue les générations de contenu (le contenu
+/// de démonstration, qui n'est pas une édition, est propagé aux instantanés
+/// antérieurs).
+#[derive(Clone, Debug, PartialEq)]
+struct HistoryState {
+    layers: Vec<Layer>,
+    applied: Vec<AppliedAdjustment>,
+    controls: ControlStore,
+    content: ContentMap,
+    content_version: u64,
+}
+
 /// État de session pur.
 #[derive(Clone, Debug)]
 pub struct SessionState {
@@ -195,7 +211,13 @@ pub struct SessionState {
     workspace: String,
     applied: Vec<AppliedAdjustment>,
     controls: ControlStore,
-    history: History,
+    content: ContentMap,
+    content_version: u64,
+    demo_generated: BTreeSet<TileId>,
+    demo_enabled: bool,
+    history: DocHistory<HistoryState>,
+    render_revision: u64,
+    dirty: DirtyRegion,
     preferences: Preferences,
     seq: u32,
     generation: u64,
@@ -244,17 +266,6 @@ impl SessionState {
             cutout,
         ];
 
-        let mut history = History::default();
-        for (label, icon) in [
-            ("Ouverture du document", "folder_open"),
-            ("Recadrage 16:9", "crop"),
-            ("Balance des blancs", "thermostat"),
-            ("Étalonnage", "gradient"),
-            ("Pinceau — 4 traits", "brush"),
-        ] {
-            history.push(HistoryEntry::new(label, icon));
-        }
-
         let grade = AdjustmentInfo::new(
             "colorBalance",
             "Étalonnage",
@@ -262,7 +273,7 @@ impl SessionState {
             "Roues lift / gamma / gain",
         );
 
-        Self {
+        let mut state = Self {
             document: Some(document),
             layers,
             selected_layer: None,
@@ -285,10 +296,119 @@ impl SessionState {
             workspace: "Édition photo".to_string(),
             applied: vec![AppliedAdjustment::new("adj-1", grade)],
             controls: ControlStore::new(),
-            history,
+            content: ContentMap::new(),
+            content_version: 0,
+            demo_generated: BTreeSet::new(),
+            demo_enabled: true,
+            history: DocHistory::default(),
+            render_revision: 1,
+            dirty: DirtyRegion::new(),
             preferences: Preferences::default(),
             seq: 0,
             generation: 0,
+        };
+
+        // Les cinq états de la graine M1 partagent le même état documentaire :
+        // annuler jusqu'au début ne change donc aucun pixel, exactement comme
+        // dans la session locale de M1.
+        for (label, icon) in [
+            ("Ouverture du document", "folder_open"),
+            ("Recadrage 16:9", "crop"),
+            ("Balance des blancs", "thermostat"),
+            ("Étalonnage", "gradient"),
+            ("Pinceau — 4 traits", "brush"),
+        ] {
+            state.push_history_entry(HistoryEntry::new(label, icon));
+        }
+        state.dirty.clear();
+        state
+    }
+
+    /// Numéro de révision de rendu (change uniquement quand les pixels ou les
+    /// propriétés composées changent).
+    pub fn render_revision(&self) -> u64 {
+        self.render_revision
+    }
+
+    /// Modèle de rendu immuable dérivé de l'état courant.
+    pub fn document_model(&self) -> DocModel {
+        match &self.document {
+            Some(document) => DocModel::from_layers(
+                document.width,
+                document.height,
+                &self.layers,
+                &self.content,
+                self.render_revision,
+            ),
+            None => DocModel::empty(1, 1, self.render_revision),
+        }
+    }
+
+    /// Zones du document modifiées depuis le dernier rendu.
+    pub fn take_dirty(&mut self) -> Vec<Rect> {
+        let mut rects = self.dirty.take();
+        rects.sort_by_key(|rect| (rect.y, rect.x));
+        rects
+    }
+
+    /// Contenu de démonstration chargé (diagnostic).
+    pub fn content_bytes(&self) -> usize {
+        self.content.byte_len()
+    }
+
+    /// Génère à la demande les tuiles de démonstration qui recouvrent `region`.
+    ///
+    /// Le contenu de démonstration n'est pas une édition : il est propagé aux
+    /// instantanés d'historique de la même génération de contenu, afin qu'une
+    /// annulation ne fasse pas disparaître l'illustration. Retourne le nombre
+    /// de tuiles générées.
+    pub fn ensure_demo_region(&mut self, region: Rect) -> usize {
+        let Some(document) = self.document.as_ref() else {
+            return 0;
+        };
+        if !self.demo_enabled {
+            return 0;
+        }
+        let width = document.width;
+        let height = document.height;
+        let region = region.clip(width, height);
+        if region.is_empty() {
+            return 0;
+        }
+        let mut content = self.content.clone();
+        let generated = crate::demo::ensure_region(
+            &mut content,
+            &mut self.demo_generated,
+            width,
+            height,
+            region,
+        );
+        if generated == 0 {
+            return 0;
+        }
+        self.content = content;
+        self.content_version += 1;
+        let version = self.content_version;
+        let content = self.content.clone();
+        self.history.update_states(|state| {
+            if state.content_version < version {
+                state.content = content.clone();
+                state.content_version = version;
+            }
+        });
+        self.render_revision += 1;
+        self.dirty.add(region);
+        generated
+    }
+
+    /// Désactive le contenu de démonstration (tests, documents importés).
+    pub fn set_demo_enabled(&mut self, enabled: bool) {
+        self.demo_enabled = enabled;
+        if !enabled {
+            self.demo_generated.clear();
+            self.content = ContentMap::new();
+            self.render_revision += 1;
+            self.dirty.clear();
         }
     }
 
@@ -312,7 +432,7 @@ impl SessionState {
             snap_enabled: self.snap_enabled,
             workspace: self.workspace.clone(),
             applied_adjustments: self.applied.clone(),
-            history: self.history.entries().to_vec(),
+            history: self.history.labels(),
             history_index: self.history.index(),
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
@@ -504,15 +624,22 @@ impl SessionState {
                 Ok(EventKind::Adjustments)
             }
             C::Undo => {
-                self.history.undo();
+                let state = self.history.undo().cloned();
+                if let Some(state) = state {
+                    self.restore(state);
+                }
                 Ok(EventKind::History)
             }
             C::Redo => {
-                self.history.redo();
+                let state = self.history.redo().cloned();
+                if let Some(state) = state {
+                    self.restore(state);
+                }
                 Ok(EventKind::History)
             }
             C::JumpHistory(index) => {
-                self.history.jump(index)?;
+                let state = self.history.jump(index)?.clone();
+                self.restore(state);
                 Ok(EventKind::History)
             }
             C::PushHistory { label, icon } => {
@@ -569,12 +696,53 @@ impl SessionState {
     fn touch(&mut self) {
         if let Some(document) = self.document.as_mut() {
             document.dirty = true;
+            let bounds = Rect::from_size(document.width, document.height);
+            self.dirty.add(bounds);
+        }
+        self.render_revision += 1;
+    }
+
+    fn history_state(&self) -> HistoryState {
+        HistoryState {
+            layers: self.layers.clone(),
+            applied: self.applied.clone(),
+            controls: self.controls.clone(),
+            content: self.content.clone(),
+            content_version: self.content_version,
+        }
+    }
+
+    fn restore(&mut self, state: HistoryState) {
+        self.layers = state.layers;
+        self.applied = state.applied;
+        self.controls = state.controls;
+        self.content = state.content;
+        self.content_version = state.content_version;
+        self.touch();
+    }
+
+    /// Calcule le surcoût mémoire d'un état par rapport au niveau précédent.
+    fn delta_bytes(&self, state: &HistoryState) -> usize {
+        let previous = self
+            .history
+            .entries()
+            .get(self.history.index() as usize)
+            .map(|entry| &entry.state.content);
+        match previous {
+            Some(previous) => state.content.diff_bytes(previous),
+            None => state.content.byte_len(),
         }
     }
 
     fn push_history(&mut self, label: impl Into<String>, icon: &str) {
-        self.history.push(HistoryEntry::new(label, icon));
         self.touch();
+        self.push_history_entry(HistoryEntry::new(label, icon));
+    }
+
+    fn push_history_entry(&mut self, entry: HistoryEntry) {
+        let state = self.history_state();
+        let delta = self.delta_bytes(&state);
+        self.history.push(entry, state, delta);
     }
 
     fn layer_mut(&mut self, id: &str) -> Option<&mut Layer> {
@@ -618,10 +786,15 @@ impl SessionState {
 
         self.applied.clear();
         self.controls.clear();
+        self.content = ContentMap::new();
+        self.content_version += 1;
+        self.demo_generated.clear();
+        self.demo_enabled = false;
         self.selected_layer = Some(first_id);
         self.history.clear();
-        self.history
-            .push(HistoryEntry::new("Nouveau document", "add_box_outlined"));
+        self.render_revision += 1;
+        self.dirty.add(Rect::from_size(spec.width, spec.height));
+        self.push_history_entry(HistoryEntry::new("Nouveau document", "add_box_outlined"));
         self.recents.insert(
             0,
             RecentDocument::new(
@@ -655,8 +828,14 @@ impl SessionState {
             Layer::new(second, "Arrière-plan", LayerKind::Raster).with_subtitle(subtitle),
         ];
         self.selected_layer = Some(first);
+        self.content = ContentMap::new();
+        self.content_version += 1;
+        self.demo_generated.clear();
+        self.demo_enabled = false;
         self.history.clear();
-        self.history.push(HistoryEntry::new(
+        self.render_revision += 1;
+        self.dirty.add(Rect::from_size(width, height));
+        self.push_history_entry(HistoryEntry::new(
             format!("Ouverture — {}", recent.name),
             "folder_open",
         ));
@@ -667,8 +846,14 @@ impl SessionState {
         self.layers.clear();
         self.applied.clear();
         self.controls.clear();
+        self.content = ContentMap::new();
+        self.content_version += 1;
+        self.demo_generated.clear();
+        self.demo_enabled = false;
         self.selected_layer = None;
         self.history.clear();
+        self.render_revision += 1;
+        self.dirty.clear();
     }
 
     fn add_layer(&mut self, kind: LayerKind, name: &str) {

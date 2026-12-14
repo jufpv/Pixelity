@@ -11,6 +11,7 @@ use std::thread::{self, JoinHandle};
 use imagin_core::{ExportResult, ExportSettings};
 
 use crate::command::{EventKind, SessionCommand};
+use crate::ports::{Frame, NullRenderer, RenderRequest, Renderer};
 use crate::session::{SessionError, SessionEvent, SessionSnapshot, SessionState};
 
 enum ActorRequest {
@@ -21,6 +22,10 @@ enum ActorRequest {
     Export {
         settings: ExportSettings,
         reply: Sender<Result<ExportResult, SessionError>>,
+    },
+    Viewport {
+        request: RenderRequest,
+        reply: Sender<Result<Frame, SessionError>>,
     },
     Shutdown,
 }
@@ -38,7 +43,8 @@ pub struct SessionActor {
 }
 
 impl SessionActor {
-    /// Démarre un acteur avec l'état de démonstration de M1.
+    /// Démarre un acteur avec l'état de démonstration de M1 et un renderer
+    /// neutre (aucune frame utile ; les tests d'acteur s'en contentent).
     pub fn spawn<F>(emit: F) -> Result<Self, SessionError>
     where
         F: Fn(SessionEvent) + Send + 'static,
@@ -46,11 +52,26 @@ impl SessionActor {
         Self::spawn_with_state(SessionState::seeded(), emit)
     }
 
-    /// Démarre un acteur avec un état explicite (tests, scénarios).
+    /// Démarre un acteur avec un état explicite et un renderer neutre.
     ///
     /// L'échec de création du thread est retourné comme une erreur typée : aucun
     /// panic ne doit traverser la frontière FFI.
     pub fn spawn_with_state<F>(state: SessionState, emit: F) -> Result<Self, SessionError>
+    where
+        F: Fn(SessionEvent) + Send + 'static,
+    {
+        Self::spawn_with_renderer(state, Box::new(NullRenderer), emit)
+    }
+
+    /// Démarre un acteur avec un renderer concret (production, tests de rendu).
+    ///
+    /// Le renderer est déplacé sur le thread de session : il possède son cache
+    /// sans verrou, et la composition ne bloque jamais l'interface.
+    pub fn spawn_with_renderer<F>(
+        state: SessionState,
+        renderer: Box<dyn Renderer>,
+        emit: F,
+    ) -> Result<Self, SessionError>
     where
         F: Fn(SessionEvent) + Send + 'static,
     {
@@ -60,7 +81,7 @@ impl SessionActor {
 
         let join = thread::Builder::new()
             .name("imagin-session".to_string())
-            .spawn(move || run(state, rx, latest_thread, emit))
+            .spawn(move || run(state, renderer, rx, latest_thread, emit))
             .map_err(|error| SessionError {
                 code: "actor_spawn".to_string(),
                 message: "Impossible de démarrer le thread de session.".to_string(),
@@ -147,6 +168,19 @@ impl SessionActor {
         response.recv().map_err(|_| session_closed())?
     }
 
+    /// Demande une frame du viewport.
+    ///
+    /// Bloque le thread appelant (thread de travail FFI) jusqu'à ce que
+    /// l'acteur ait composé la frame. Les zones sales accumulées depuis la
+    /// frame précédente sont consommées ; elles sont renvoyées dans la frame.
+    pub fn render_viewport(&self, request: RenderRequest) -> Result<Frame, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::Viewport { request, reply })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
     /// Arrête proprement le thread de session.
     pub fn shutdown(&mut self) {
         let _ = self.tx.send(ActorRequest::Shutdown);
@@ -168,6 +202,7 @@ fn session_closed() -> SessionError {
 
 fn run<F>(
     mut state: SessionState,
+    mut renderer: Box<dyn Renderer>,
     rx: Receiver<ActorRequest>,
     latest: Arc<Mutex<SessionSnapshot>>,
     emit: F,
@@ -210,6 +245,9 @@ fn run<F>(
                 ActorRequest::Export { settings, reply } => {
                     let _ = reply.send(state.export(&settings));
                 }
+                ActorRequest::Viewport { request, reply } => {
+                    let _ = reply.send(render_frame(&mut state, &mut *renderer, request));
+                }
                 ActorRequest::Shutdown => return,
             }
         }
@@ -229,6 +267,29 @@ fn run<F>(
             });
         }
     }
+}
+
+/// Compose une frame de viewport pour l'état courant.
+///
+/// Le contenu de démonstration est généré à la demande pour la zone demandée :
+/// la première frame ne paie que les tuiles visibles.
+fn render_frame(
+    state: &mut SessionState,
+    renderer: &mut dyn Renderer,
+    request: RenderRequest,
+) -> Result<Frame, SessionError> {
+    state.ensure_demo_region(request.viewport.doc_rect());
+    let dirty = state.take_dirty();
+    let document = state.document_model();
+    let request = RenderRequest {
+        viewport: request.viewport,
+        dirty: if dirty.is_empty() {
+            request.dirty
+        } else {
+            dirty
+        },
+    };
+    renderer.render_viewport(&document, &request)
 }
 
 #[cfg(test)]

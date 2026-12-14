@@ -61,6 +61,11 @@ const ADAPTERS: [&str; 5] = [
     "imagin-ml",
 ];
 
+/// Bibliothèques tierces autorisées dans les adaptateurs (licences permissives
+/// validées par `cargo deny`, aucune dépendance au pont Flutter ni au domaine
+/// d'un adaptateur voisin).
+const ADAPTER_LIBRARIES: [&str; 2] = ["rayon", "png"];
+
 #[test]
 fn le_parseur_lit_les_manifestes_reels() {
     assert_eq!(
@@ -121,13 +126,14 @@ fn aucun_adaptateur_ne_depend_du_pont_ffi() {
 }
 
 #[test]
-fn les_adaptateurs_ne_dependent_que_du_domaine_des_cas_d_usage_et_entre_eux() {
+fn les_adaptateurs_ne_dependent_que_du_domaine_des_cas_d_usage_et_de_leurs_bibliotheques() {
     let autorisees = ["imagin-core", "imagin-app"];
     for adapter in ADAPTERS {
         for dependency in dependencies(adapter) {
             assert!(
                 autorisees.contains(&dependency.as_str())
-                    || ADAPTERS.contains(&dependency.as_str()),
+                    || ADAPTERS.contains(&dependency.as_str())
+                    || ADAPTER_LIBRARIES.contains(&dependency.as_str()),
                 "{adapter} dépend de {dependency}, hors du périmètre des adaptateurs"
             );
         }
@@ -135,16 +141,23 @@ fn les_adaptateurs_ne_dependent_que_du_domaine_des_cas_d_usage_et_entre_eux() {
 }
 
 #[test]
-fn le_pont_ne_depend_que_du_domaine_des_cas_d_usage_et_de_frb() {
+fn le_pont_ne_depend_que_du_domaine_des_cas_d_usage_des_adaptateurs_et_de_frb() {
     let dependencies = dependencies("imagin-ffi");
     for dependency in &dependencies {
         assert!(
-            ["flutter_rust_bridge", "imagin-app", "imagin-core"].contains(&dependency.as_str()),
+            [
+                "flutter_rust_bridge",
+                "imagin-app",
+                "imagin-core",
+                "imagin-render-cpu"
+            ]
+            .contains(&dependency.as_str()),
             "imagin-ffi ne doit pas dépendre de {dependency} : {dependencies:?}"
         );
     }
     assert!(dependencies.iter().any(|item| item == "imagin-app"));
     assert!(dependencies.iter().any(|item| item == "imagin-core"));
+    assert!(dependencies.iter().any(|item| item == "imagin-render-cpu"));
 }
 
 #[test]
