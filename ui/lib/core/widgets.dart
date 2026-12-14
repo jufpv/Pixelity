@@ -111,7 +111,7 @@ class _GlassLayer extends StatelessWidget {
 }
 
 /// En-tête bord à bord : couvre la barre d'état Android, floute le canevas
-/// derrière lui et se termine par des coins inférieurs arrondis.
+/// derrière lui et se termine par un bord franc (pas de rayon inférieur).
 ///
 /// Remplace la barre flottante détachée : le contenu (nom du fichier, annuler,
 /// zoom, menu) reste identique, seule l'enveloppe change.
@@ -121,7 +121,7 @@ class GlassHeader extends StatelessWidget {
     required this.child,
     this.blur = 28,
     this.opacity = 0.62,
-    this.bottomRadius = Radii.l,
+    this.bottomRadius = 0,
   });
 
   final Widget child;

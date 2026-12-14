@@ -279,8 +279,8 @@ lib/
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│  en-tête bord à bord (barre d'état Android incluse, verre)   │
-│  barre contextuelle flottante                                │
+│  en-tête bord à bord (barre d'état + document + contexte)    │
+│  une seule surface de verre, bord inférieur franc            │
 │ ┌──────────────┐                              ┌───────────┐  │
 │ │ calques      │        canevas plein cadre   │ réglages  │  │
 │ │ (verre,      │        (rendu Rust,          │ (verre)   │  │
@@ -293,8 +293,9 @@ lib/
 - Le canevas est **plein cadre** ; le chrome (barres, panneaux, rail, dock) flotte au-dessus.
 - `GlassPanel` = `ClipRRect` + `BackdropFilter` + teinte + liseré + ombre. Un filtre par panneau
   visible ; `GlassPanel.blurOverride = 0` désactive le flou (accessibilité, appareil faible).
-- L'en-tête est **bord à bord** : il couvre la barre d'état (flou continu) et contient le nom du
-  fichier, l'historique, le zoom et le menu. Les barres système sont transparentes
+- L'en-tête est **bord à bord** et **à deux rangées dans une seule surface de verre** : barre
+  d'état Android, nom du fichier / historique / zoom / menu, puis réglages de l'outil actif.
+  Bord inférieur franc (pas de rayon). Les barres système sont transparentes
   (`SystemUiMode.edgeToEdge`), les marges viennent de `MediaQuery`.
 - Plus de dock : les panneaux se lancent depuis le **rail d'outils** (zone fixe en bas du rail) —
   Calques, Réglages, Effets, Couleur, Plus. Le rail reste visible quand un panneau est ouvert.

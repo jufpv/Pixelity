@@ -53,9 +53,8 @@ class _EditorScreenState extends State<EditorScreen> {
         final media = MediaQuery.of(context);
         final statusTop = media.padding.top;
         final navBottom = media.viewPadding.bottom;
-        final headerHeight = statusTop + _topBarHeight;
-        final contextTop = headerHeight + Gaps.s;
-        final panelTop = contextTop + _contextHeight + Gaps.s;
+        final headerHeight = statusTop + _topBarHeight + 1 + _contextHeight;
+        final panelTop = headerHeight + Gaps.s;
 
         return Scaffold(
           backgroundColor: Pal.bg,
@@ -79,19 +78,17 @@ class _EditorScreenState extends State<EditorScreen> {
                     left: 0,
                     right: 0,
                     child: GlassHeader(
-                      child: SizedBox(
-                        height: _topBarHeight,
-                        child: _TopBar(session: session),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            height: _topBarHeight,
+                            child: _TopBar(session: session),
+                          ),
+                          Container(height: 1, color: Pal.glassBorder),
+                          ContextBar(session: session),
+                        ],
                       ),
-                    ),
-                  ),
-                  Positioned(
-                    top: contextTop,
-                    left: 8,
-                    right: 8,
-                    child: GlassPanel(
-                      radius: Radii.m,
-                      child: ContextBar(session: session),
                     ),
                   ),
                   if (wide)

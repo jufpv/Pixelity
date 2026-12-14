@@ -8,7 +8,7 @@ en M2 sans réécrire les écrans.
 
 - Écran Documents : récents, nouveau document, modèles (V2), accès aux préférences.
 - Éditeur : canevas plein cadre zoomable, repères, grille, poignées de transformation,
-  en-tête bord à bord (barre d'état incluse) et panneaux flottants en verre,
+  en-tête bord à bord (barre d'état + réglages de l'outil, une seule surface), panneaux flottants en verre,
   lanceurs de panneaux dans la sidebar d'outils (pas de dock),
   barre d'outils complète (30 outils), barre contextuelle générée par descripteurs.
 - Panneaux : calques (modes de fusion, masques, groupes), réglages (18 réglages, 4 catégories),
