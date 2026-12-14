@@ -148,7 +148,7 @@ fn rewrite_zip(
     let mut entries = Vec::new();
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).unwrap();
-        let name = entry.name().to_string();
+        let name = entry.name().expect("nom d'entrée").to_string();
         let mut data = Vec::new();
         entry.read_to_end(&mut data).unwrap();
         entries.push((name, data));
@@ -273,7 +273,7 @@ fn manifeste_et_chemins_zip_inspectables() {
     // Tous les noms d'entrées sont sûrs (pas de traversée).
     for index in 0..zip.len() {
         let entry = zip.by_index(index).unwrap();
-        let name = entry.name().to_string();
+        let name = entry.name().expect("nom d'entrée").to_string();
         assert!(!name.contains(".."), "nom dangereux : {name}");
         assert!(!name.contains('\\'), "séparateur interdit : {name}");
         assert!(!name.starts_with('/'), "chemin absolu : {name}");

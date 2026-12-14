@@ -807,6 +807,10 @@ pub fn read_archive(bytes: &[u8]) -> IoResult<SessionArchive> {
     }
     let mut zip = ZipArchive::new(Cursor::new(bytes))
         .map_err(|error| corrupt(format!("conteneur ZIP illisible : {error}")))?;
+    // RUSTSEC-2026-0548 : refuse les en-têtes locaux qui divergent du
+    // répertoire central (noms/tailles/CRC/méthode/flags).
+    zip.validate_header_consistency()
+        .map_err(|error| corrupt(format!("en-têtes ZIP incohérents : {error}")))?;
 
     // Valide tous les noms d'entrées et repère les index de grilles.
     let mut names = HashSet::new();
@@ -817,7 +821,10 @@ pub fn read_archive(bytes: &[u8]) -> IoResult<SessionArchive> {
         let entry = zip
             .by_index(index)
             .map_err(|error| corrupt(format!("entrée ZIP illisible : {error}")))?;
-        let name = entry.name().to_string();
+        let name = entry
+            .name()
+            .map_err(|error| corrupt(format!("nom d'entrée ZIP invalide : {error}")))?
+            .to_string();
         drop(entry);
         classify_entry(&name)?;
         if !names.insert(name.clone()) {
