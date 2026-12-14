@@ -61,7 +61,8 @@ pub fn create_session() -> Result<SessionHandle, ImaginError> {
                 let _ = sink.add(event.into());
             }
         }
-    });
+    })
+    .map_err(ImaginError::from)?;
     Ok(SessionHandle {
         actor: Mutex::new(Some(actor)),
         sink,
@@ -419,7 +420,8 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let actor = SessionActor::spawn(move |event| {
             let _ = tx.send(event.into());
-        });
+        })
+        .expect("acteur de test");
         (
             SessionHandle {
                 actor: Mutex::new(Some(actor)),

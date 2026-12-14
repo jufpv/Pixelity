@@ -65,10 +65,10 @@ Sorties : `ui/build/app/outputs/flutter-apk/` et `ui/build/app/outputs/bundle/re
 
 | Artefact | Taille | Usage |
 |---|---|---|
-| `imagin-0.1.8+9-universal-release.apk` | ≈ 50 Mo | installation simple, toutes ABIs |
-| `imagin-0.1.8+9-arm64-v8a-release.apk` | ≈ 19 Mo | appareils récents (recommandé) |
-| `imagin-0.1.8+9-armeabi-v7a-release.apk` | ≈ 17 Mo | appareils 32 bits |
-| `app-x86_64-release.apk` | ≈ 20 Mo | émulateurs x86_64 |
+| `imagin-0.1.8+9-universal-release.apk` | ≈ 56 Mo | installation simple, toutes ABIs |
+| `imagin-0.1.8+9-arm64-v8a-release.apk` | ≈ 21 Mo | appareils récents (recommandé) |
+| `imagin-0.1.8+9-armeabi-v7a-release.apk` | ≈ 19 Mo | appareils 32 bits |
+| `imagin-0.1.8+9-x86_64-release.apk` | ≈ 23 Mo | émulateurs x86_64 |
 
 Les APK et leurs sommes sont déposés dans `dist/` (non versionné, voir `.gitignore`).
 
@@ -104,6 +104,7 @@ Ou transfert manuel : autoriser l'installation depuis une source inconnue, ouvri
   cargokit décrit dans `ui/rust_builder/README.md` (normalisation des noms à tiret).
 - La taille augmente avec le cœur Rust et les futurs adaptateurs ; mesure M2 : APK release
   arm64 seul de **20 Mo** (dont 716 Ko de `libimagin_ffi.so`), sous le budget de 45 Mo du
-  PLAN §6. L'APK debug universel (~121 Mo) n'est pas représentatif.
+  PLAN §6. L'APK debug universel (arm64 + x86_64) mesure **166 Mo** (165 543 625 octets,
+  artefact du 2026-12-14) et n'est pas représentatif.
 - En cas d'installation refusée pour signature différente : désinstaller l'ancienne version de
   debug (`adb uninstall com.jufpv.imagin`) avant d'installer la release.

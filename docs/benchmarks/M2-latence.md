@@ -12,14 +12,16 @@
 ## 1. Méthode
 
 1. **Périmètre mesuré** : `dispatch` d'une commande légère (`ToggleSnap`, `ToggleGrid`,
-   `SetLayerOpacity`) depuis l'appelant jusqu'à la réception de l'instantané, acteur inclus.
-   Les commandes lourdes (export, chargement) sont hors budget M2.
-2. **Échauffement** : 100 dispatchs ignorés (montée en régime du thread et du cache).
+   `ToggleRulers`, en rotation) depuis l'appelant jusqu'à la réception de l'instantané, acteur
+   inclus. Les commandes lourdes (export, chargement) sont hors budget M2.
+2. **Échauffement** : 100 dispatchs ignorés pour le cœur, 20 allers-retours pour le pont
+   (montée en régime du thread FFI, du cache et du flux d'événements).
 3. **Échantillons** : 1 000 dispatchs consécutifs (cœur), 100 (pont complet), horodatage
    `Stopwatch`/`Instant::now()` autour de l'appel bloquant.
 4. **Centiles** : tri des durées, p50 / p95 / p99 / max en microsecondes. Le seuil porte sur
    **p95 < 16 000 µs**.
-5. **Répétitions** : 3 séries par niveau ; la conclusion utilise la **médiane des p95**.
+5. **Répétitions** : 3 séries par niveau (`cargo run … -- 1000 3` pour le cœur ; 3 exécutions
+   du test pont) ; la conclusion utilise la **médiane des p95**.
 6. **Niveaux** :
    - cœur seul (`imagin-bench`, sans Dart) ;
    - pont complet (`FfiSession`/`SessionHandle` dans un test Flutter, marshalling FRB et flux
@@ -45,7 +47,7 @@
 ```bash
 # Cœur seul : p50/p95/p99, sort en erreur si p95 ≥ 16 ms
 cd core
-cargo run -p imagin-bench --bin latency -- 1000
+cargo run -p imagin-bench --bin latency -- 1000 3
 
 # Pont complet : test FFI (nécessite la lib hôte et le codegen)
 cargo build -p imagin-ffi
@@ -62,10 +64,10 @@ adb shell dumpsys gfxinfo com.jufpv.imagin framestats
 
 | Série | Échantillons | p50 (µs) | p95 (µs) | p99 (µs) | max (µs) | < 16 ms |
 |---|---|---|---|---|---|---|
-| 1 | 1000 | 16 | 27 | 35 | 69 | ✅ |
-| 2 | 1000 | 15 | 25 | 33 | 78 | ✅ |
-| 3 | 1000 | 29 | 82 | 129 | 204 | ✅ |
-| **Médiane p95** | | | **27** | | | ✅ |
+| 1 | 1000 | 7 | 12 | 16 | 31 | ✅ |
+| 2 | 1000 | 9 | 11 | 12 | 15 | ✅ |
+| 3 | 1000 | 11 | 13 | 17 | 43 | ✅ |
+| **Médiane p95** | | | **12** | | | ✅ |
 
 ## 5. Résultats — pont complet (`FfiSession`)
 
@@ -73,10 +75,10 @@ Aller-retour complet : appel Dart → commande FRB → acteur → instantané �
 
 | Série | Échantillons | p50 (ms) | p95 (ms) | p99 (ms) | max (ms) | < 16 ms |
 |---|---|---|---|---|---|---|
-| 1 | 100 | 0,185 | 0,290 | 1,295 | 1,295 | ✅ |
-| 2 | 100 | 0,186 | 0,301 | 1,308 | 1,308 | ✅ |
-| 3 | 100 | 0,185 | 0,282 | 1,289 | 1,289 | ✅ |
-| **Médiane p95** | | | **0,290** | | | ✅ |
+| 1 | 100 | 0,122 | 0,171 | 0,195 | 0,195 | ✅ |
+| 2 | 100 | 0,120 | 0,181 | 0,371 | 0,371 | ✅ |
+| 3 | 100 | 0,137 | 0,181 | 0,305 | 0,305 | ✅ |
+| **Médiane p95** | | | **0,181** | | | ✅ |
 
 ## 6. Résultats — appareil Android
 
@@ -96,12 +98,12 @@ plus de 50× sous le seuil.
 
 ## 7. Analyse
 
-- **Coût du pont** (p95 complet − p95 cœur) : ≈ **0,26 ms** (290 µs − 27 µs), soit ~1,6 % d'une
+- **Coût du pont** (p95 complet − p95 cœur) : ≈ **0,17 ms** (181 µs − 12 µs), soit ~1 % d'une
   frame à 60 Hz. Le surcoût vient du marshalling FRB, du réveil de l'acteur et de la livraison
   de l'événement.
-- **Points chauds** : le p99 du pont (~1,3 ms) correspond aux premières mesures de chaque série
-  (montée en régime du pool FRB / allocation du flux), pas au régime établi.
-- **Marge** : p95 complet à 0,29 ms contre un seuil de 16 ms, en build **debug** ; le profil
+- **Points chauds** : le p99 du pont (~0,3 ms) correspond à des réveils/allocations ponctuels du
+  pool FRB et du flux, pas au régime établi (p50 ≈ 0,12 ms).
+- **Marge** : p95 complet à 0,18 ms contre un seuil de 16 ms, en build **debug** ; le profil
   release ne peut que réduire ce coût.
 - **Conclusion vs seuil** : ✅ budget de commande M2 tenu avec une large marge. Le risque de
   latence du pont identifié au PLAN §10 est levé pour les commandes de session ; il reste à

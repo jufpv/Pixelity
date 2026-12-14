@@ -908,7 +908,8 @@ fn remove_adjustment_purge_controles_et_calque_homonyme() {
     );
     // M1 réutilise l'instance `adj-1` : le retrait enlève *toutes* les
     // instances qui portent cet identifiant, mais seulement le calque dont le
-    // nom correspond au réglage trouvé en premier.
+    // nom correspond au réglage trouvé en dernier (la boucle Dart écrase le
+    // nom à chaque correspondance).
     apply(
         &mut state,
         SessionCommand::RemoveAdjustment("adj-1".to_string()),
@@ -918,11 +919,11 @@ fn remove_adjustment_purge_controles_et_calque_homonyme() {
     assert!(snapshot
         .layers
         .iter()
-        .all(|layer| layer.name != "Réglage — Exposition"));
+        .all(|layer| layer.name != "Réglage — Étalonnage"));
     assert!(snapshot
         .layers
         .iter()
-        .any(|layer| layer.name == "Réglage — Étalonnage"));
+        .any(|layer| layer.name == "Réglage — Exposition"));
     assert!(snapshot.controls.is_empty());
     assert!(snapshot.preview.is_neutral());
     // M1 n'écrit pas d'entrée d'historique pour un retrait.
@@ -973,6 +974,44 @@ fn toggle_adjustment_desactive_l_apercu() {
         SessionCommand::ToggleAdjustment("adj-404".to_string()),
     );
     assert!(state.snapshot().applied_adjustments[0].enabled);
+}
+
+#[test]
+fn toggle_adjustment_bascule_toutes_les_instances_homonymes() {
+    // La graine porte `adj-1` ; le premier réglage appliqué réutilise cet
+    // identifiant (M1). Une bascule doit toucher les deux instances, comme la
+    // boucle de `MockSession`.
+    let mut state = seeded();
+    apply(
+        &mut state,
+        SessionCommand::ApplyAdjustment(adjustment("Exposition", "Luminosité globale")),
+    );
+    let snapshot = state.snapshot();
+    assert_eq!(snapshot.applied_adjustments.len(), 2);
+    assert!(snapshot
+        .applied_adjustments
+        .iter()
+        .all(|item| item.instance_id == "adj-1" && item.enabled));
+
+    apply(
+        &mut state,
+        SessionCommand::ToggleAdjustment("adj-1".to_string()),
+    );
+    assert!(state
+        .snapshot()
+        .applied_adjustments
+        .iter()
+        .all(|item| !item.enabled));
+
+    apply(
+        &mut state,
+        SessionCommand::ToggleAdjustment("adj-1".to_string()),
+    );
+    assert!(state
+        .snapshot()
+        .applied_adjustments
+        .iter()
+        .all(|item| item.enabled));
 }
 
 // --- historique -----------------------------------------------------------

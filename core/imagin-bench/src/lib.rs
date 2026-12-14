@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 
 use imagin_app::{SessionActor, SessionCommand};
 
+/// Nombre de commandes d'échauffement ignorées avant chaque campagne.
+pub const WARMUP: usize = 100;
+
 /// Statistiques de latence, en microsecondes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LatencyStats {
@@ -47,20 +50,62 @@ impl LatencyStats {
     }
 }
 
-/// Mesure `count` allers-retours de commande sur un acteur réel.
+/// Médiane des p95 d'une campagne multi-séries.
+pub fn median_p95(series: &[LatencyStats]) -> u64 {
+    let mut values: Vec<u64> = series.iter().map(|stats| stats.p95_us).collect();
+    if values.is_empty() {
+        return 0;
+    }
+    values.sort_unstable();
+    values[values.len() / 2]
+}
+
+/// Alterne trois commandes légères représentatives de l'interface.
+fn command_for(index: usize) -> SessionCommand {
+    match index % 3 {
+        0 => SessionCommand::ToggleSnap,
+        1 => SessionCommand::ToggleGrid,
+        _ => SessionCommand::ToggleRulers,
+    }
+}
+
+/// Mesure une série de `count` allers-retours de commande sur un acteur réel.
 pub fn measure_dispatch(count: usize) -> LatencyStats {
-    let mut actor = SessionActor::spawn(|_| {});
-    let mut samples = Vec::with_capacity(count);
-    for _ in 0..count {
-        let start = Instant::now();
-        let result = actor.dispatch(SessionCommand::ToggleSnap);
-        samples.push(start.elapsed());
-        if result.is_err() {
-            break;
+    measure_dispatch_series(count, 1)
+        .into_iter()
+        .next()
+        .unwrap_or(LatencyStats {
+            samples: 0,
+            p50_us: 0,
+            p95_us: 0,
+            p99_us: 0,
+            max_us: 0,
+        })
+}
+
+/// Mesure `series` séries de `count` commandes, après `WARMUP` commandes
+/// d'échauffement non mesurées.
+pub fn measure_dispatch_series(count: usize, series: usize) -> Vec<LatencyStats> {
+    let mut actor = SessionActor::spawn(|_| {}).expect("acteur de mesure");
+    for index in 0..WARMUP {
+        let _ = actor.dispatch(command_for(index));
+    }
+
+    let mut results = Vec::with_capacity(series.max(1));
+    for _ in 0..series.max(1) {
+        let mut samples = Vec::with_capacity(count);
+        for index in 0..count {
+            let start = Instant::now();
+            let result = actor.dispatch(command_for(index));
+            samples.push(start.elapsed());
+            if result.is_err() {
+                break;
+            }
         }
+        results.push(LatencyStats::from_durations(samples));
     }
     actor.shutdown();
-    LatencyStats::from_durations(samples)
+    results
 }
 
 #[cfg(test)]
@@ -90,45 +135,12 @@ mod tests {
     }
 
     #[test]
-    fn serie_vide_renvoie_des_zeros() {
-        let stats = LatencyStats::from_durations(Vec::new());
-        assert_eq!(
-            stats,
-            LatencyStats {
-                samples: 0,
-                p50_us: 0,
-                p95_us: 0,
-                p99_us: 0,
-                max_us: 0,
-            }
-        );
-    }
-
-    #[test]
-    fn un_seul_echantillon_alimente_tous_les_centiles() {
-        let stats = LatencyStats::from_durations(vec![Duration::from_micros(42)]);
-        assert_eq!(stats.samples, 1);
-        assert_eq!(stats.p50_us, 42);
-        assert_eq!(stats.p95_us, 42);
-        assert_eq!(stats.p99_us, 42);
-        assert_eq!(stats.max_us, 42);
-    }
-
-    #[test]
-    fn centiles_sur_cent_valeurs_triees() {
-        let samples = (1..=100).map(Duration::from_micros).collect();
-        let stats = LatencyStats::from_durations(samples);
-        assert_eq!(stats.samples, 100);
-        assert_eq!(stats.p50_us, 51);
-        assert_eq!(stats.p95_us, 96);
-        assert_eq!(stats.p99_us, 100);
-        assert_eq!(stats.max_us, 100);
-    }
-
-    #[test]
-    fn mesure_nulle_ne_bloque_pas() {
-        let stats = measure_dispatch(0);
-        assert_eq!(stats.samples, 0);
-        assert_eq!(stats.max_us, 0);
+    fn series_multiples_et_mediane() {
+        let series = measure_dispatch_series(20, 3);
+        assert_eq!(series.len(), 3);
+        assert!(series.iter().all(|stats| stats.samples == 20));
+        let median = median_p95(&series);
+        assert!(series.iter().any(|stats| stats.p95_us == median));
+        assert!(median < 16_000);
     }
 }

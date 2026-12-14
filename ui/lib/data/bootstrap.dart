@@ -18,6 +18,7 @@ Future<ImaginSession> createAppSession() async {
     if (version != '0.2.0') {
       throw StateError('Contrat FFI incompatible : $version');
     }
+    debugPrint('Cœur Rust actif — contrat $version');
     return await FfiSession.create();
   } catch (error, stackTrace) {
     debugPrint('Pont Rust indisponible, repli sur MockSession : $error');

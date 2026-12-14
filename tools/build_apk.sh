@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Construit un APK signé (ou un bundle) pour ImagIN.
+# Construit un APK signé (ou un bundle) pour ImagIN et dépose les artefacts
+# dans `dist/` avec leurs empreintes SHA-256.
 #
 #   ./tools/build_apk.sh                  # APK universel release
 #   ./tools/build_apk.sh --split-per-abi  # un APK par ABI
 #   ./tools/build_apk.sh --appbundle      # .aab Play Store
 #
-# Prérequis : JDK 17, Android SDK command-line tools, keystore configuré
+# Prérequis : JDK 17, Android SDK + NDK, keystore configuré
 # (voir docs/ANDROID.md). Sans ui/android/key.properties, le build signe en debug.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+UI="$ROOT/ui"
+DIST="$ROOT/dist"
 
 # --- JDK ---------------------------------------------------------------------
 if [[ -z "${JAVA_HOME:-}" ]]; then
@@ -43,11 +46,18 @@ export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
 echo "JAVA_HOME=${JAVA_HOME:-<non défini>}"
 echo "ANDROID_HOME=${ANDROID_HOME:-<non défini>}"
 
-cd "$ROOT/ui"
+cd "$UI"
 
 if [[ ! -f android/key.properties ]]; then
   echo "⚠️  android/key.properties absent : signature debug." >&2
 fi
+
+VERSION="$(awk -F': ' '/^version:/{print $2; exit}' pubspec.yaml)"
+[[ -n "$VERSION" ]] || { echo "erreur : version introuvable dans ui/pubspec.yaml" >&2; exit 1; }
+
+# Évite de mélanger des APK d'un build précédent (universel / split).
+rm -f build/app/outputs/flutter-apk/app-*-release.apk \
+      build/app/outputs/flutter-apk/app-release.apk
 
 case "${1:-}" in
   --appbundle)
@@ -58,8 +68,56 @@ case "${1:-}" in
     ;;
 esac
 
+mkdir -p "$DIST"
+rm -f "$DIST/SHA256SUMS"
+
+shopt -s nullglob
+if [[ "${1:-}" == "--appbundle" ]]; then
+  for f in build/app/outputs/bundle/release/*.aab; do
+    cp -f "$f" "$DIST/imagin-${VERSION}-release.aab"
+  done
+else
+  for f in build/app/outputs/flutter-apk/*.apk; do
+    base="$(basename "$f")"
+    case "$base" in
+      app-release.apk)
+        cp -f "$f" "$DIST/imagin-${VERSION}-universal-release.apk"
+        ;;
+      app-*-release.apk)
+        suffix="${base#app-}"
+        suffix="${suffix%-release.apk}"
+        cp -f "$f" "$DIST/imagin-${VERSION}-${suffix}-release.apk"
+        ;;
+    esac
+  done
+fi
+
+if compgen -G "$DIST/imagin-*.apk" >/dev/null || compgen -G "$DIST/imagin-*.aab" >/dev/null; then
+  (
+    cd "$DIST"
+    files=(imagin-*.apk imagin-*.aab)
+    shasum -a 256 "${files[@]}" > SHA256SUMS
+  )
+else
+  echo "erreur : aucun artefact produit." >&2
+  exit 1
+fi
+
 echo
-echo "Artefacts :"
-find build/app/outputs -name "*.apk" -o -name "*.aab" | while read -r f; do
-  printf '  %-70s %s\n' "$f" "$(du -h "$f" | cut -f1)"
+echo "Artefacts déposés dans dist/ :"
+ls -lh "$DIST"/imagin-* "$DIST/SHA256SUMS" | awk '{printf "  %-72s %s\n", $9, $5}'
+
+echo
+echo "Vérification de l'embarquement du cœur Rust :"
+# Ne pas mettre `unzip | grep -q` sous `pipefail` : grep -q ferme le tube au
+# premier match et unzip peut alors sortir en SIGPIPE (141), ce qui ferait
+# échouer la vérification à tort. On matérialise la liste d'abord.
+for apk in "$DIST"/imagin-*.apk; do
+  listing="$(unzip -l "$apk" 2>/dev/null || true)"
+  if grep -q 'libimagin_ffi\.so' <<<"$listing"; then
+    echo "  ✅ $(basename "$apk") contient libimagin_ffi.so"
+  else
+    echo "  ❌ $(basename "$apk") ne contient PAS libimagin_ffi.so" >&2
+    exit 1
+  fi
 done

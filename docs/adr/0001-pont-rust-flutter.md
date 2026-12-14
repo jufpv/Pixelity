@@ -89,11 +89,12 @@ Rust). La décision retient **une méthode typée par intention**, en correspond
 - Impacts : `core/imagin-ffi` (seul crate exposé), `ui/lib/src/rust/**` (généré),
   `ui/rust_builder/**` (cargokit), `ui/test/ffi_session_test.dart`, CI Flutter et Android.
   Licence : FRB est MIT/Apache-2.0, compatible avec la liste blanche `cargo-deny`.
-- Correctif cargokit : les packages Cargo à tiret (`imagin-ffi`) produisent des artefacts à
-  underscore (`libimagin_ffi.so`) ; cargokit comparait le nom brut et n'embarquait pas la
-  bibliothèque. `cargokit/build_tool/lib/src/artifacts_provider.dart` normalise désormais le nom
-  (`replaceAll('-', '_')`). Ce correctif local est à reporter lors d'une mise à jour de cargokit
-  et vérifié par `unzip -l <apk> | grep libimagin_ffi`.
+- Correctifs cargokit : les packages Cargo à tiret (`imagin-ffi`) produisent des artefacts à
+  underscore (`libimagin_ffi.so` / `.a`) ; cargokit comparait le nom brut, n'embarquait pas la
+  bibliothèque Android et produisait un nom de lib statique incorrect sur macOS.
+  `artifacts_provider.dart` et `build_pod.dart` normalisent désormais le nom
+  (`replaceAll('-', '_')`). Ces correctifs locaux sont à reporter lors d'une mise à jour de
+  cargokit, et vérifiés par `unzip -l <apk> | grep libimagin_ffi` et un build macOS debug.
 
 ## Réversibilité
 

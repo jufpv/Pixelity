@@ -34,6 +34,7 @@ coverage/
 
 # Android
 .gradle/
+ui/android/.kotlin/
 ui/android/local.properties
 ui/android/key.properties
 *.jks

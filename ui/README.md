@@ -89,7 +89,7 @@ flutter pub get
 flutter analyze
 flutter test
 flutter test test/ffi_session_test.dart   # avec IMAGIN_FFI_LIB (voir « Pont FFI »)
-flutter run -d macos      # ou -d chrome en attendant l'Android SDK
+flutter run -d macos      # cœur Rust lié par cargokit ; -d <appareil Android>
 ```
 
 La CI (`.github/workflows/ci.yml`) vérifie l'analyse, les tests et construit un APK debug

@@ -14,7 +14,8 @@ fn actor() -> (SessionActor, Receiver<SessionEvent>) {
     let (tx, rx) = mpsc::channel();
     let actor = SessionActor::spawn(move |event| {
         let _ = tx.send(event);
-    });
+    })
+    .expect("acteur de test");
     (actor, rx)
 }
 
@@ -157,7 +158,8 @@ fn coalescing_borne_le_nombre_d_evenements() {
         // Fige l'acteur après chaque publication tant que le test ne l'a pas
         // libéré : les commandes suivantes s'accumulent dans la file.
         let _ = gate_rx.recv();
-    });
+    })
+    .expect("acteur de test");
 
     // 50 bascules envoyées d'un bloc : le magnétisme revient à son état initial.
     let commands: Vec<_> = (0..50).map(|_| SessionCommand::ToggleSnap).collect();

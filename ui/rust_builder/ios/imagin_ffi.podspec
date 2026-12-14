@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
 Compile et embarque libimagin_ffi pour l'application ImagIN sur iOS.
                        DESC
   s.homepage         = 'https://example.com/imagin'
-  s.license          = { :file => '../LICENSE' }
+  s.license          = { :type => 'Proprietary', :text => 'Greffe de build interne à ImagIN.' }
   s.author           = { 'ImagIN' => 'dev@example.com' }
 
   # This will ensure the source files in Classes/ are included in the native

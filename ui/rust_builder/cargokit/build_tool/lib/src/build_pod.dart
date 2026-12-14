@@ -55,7 +55,10 @@ class BuildPod {
         .where((element) => element.type == AritifactType.dylib)
         .toList();
 
-    final libName = environment.crateInfo.packageName;
+    // Même normalisation que pour Android : le package Cargo peut contenir un
+    // tiret (`imagin-ffi`) alors que les artefacts et le podspec attendent
+    // `libimagin_ffi.a` (underscore).
+    final libName = environment.crateInfo.packageName.replaceAll('-', '_');
 
     // If there is static lib, use it and link it with pod
     if (staticLibs.isNotEmpty) {

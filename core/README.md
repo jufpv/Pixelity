@@ -18,7 +18,7 @@ core/
 ├── imagin-ml/          # ONNX (feature-gated, M8+)
 ├── imagin-ffi/         # pont Flutter (seul crate exposé à Dart)
 ├── imagin-bench/       # mesures de latence du cœur
-└── tests/golden/       # corpus et images attendues (assets produits par nous)
+└── tests/golden/       # corpus et images attendues (créé en M3)
 ```
 
 ## Rôle des crates
@@ -52,7 +52,7 @@ Dart (FfiSession)
             ├─ canal FIFO (mpsc)                ordre garanti
             ├─ thread « imagin-session »        possède SessionState
             │    └─ apply() : mutation + generation += 1
-            ├─ cache d'instantané (Arc<Mutex>)   lecture non bloquante
+            ├─ cache d'instantané (Arc<Mutex>)   snapshot() : mutex bref
             └─ SessionEvent { generation, kind, snapshot }
                  └─ Stream Dart → FfiSession → ChangeNotifier → écrans
 ```
@@ -70,7 +70,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check
-cargo run -p imagin-bench --bin latency -- 1000   # p50/p95/p99, échec si p95 ≥ 16 ms
+cargo run -p imagin-bench --bin latency -- 1000 3 # p50/p95/p99, 3 séries, échec si p95 ≥ 16 ms
 ```
 
 Build de la bibliothèque hôte pour le pont Flutter :

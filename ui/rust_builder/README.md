@@ -13,18 +13,30 @@ ces adaptations.
 
 ## Correctif cargokit (noms de package à tiret)
 
-Le package Cargo s'appelle `imagin-ffi` (convention du workspace) alors que le
-binaire produit s'appelle `libimagin_ffi.so` (underscore). Cargokit comparait le
-nom de package brut aux fichiers produits et ne trouvait donc aucun artefact :
-l'APK se construisait sans la bibliothèque Rust. Le correctif est une
-normalisation d'une ligne dans `cargokit/build_tool/lib/src/artifacts_provider.dart`
-(`libraryName.replaceAll('-', '_')`).
+Le package Cargo s'appelle `imagin-ffi` (convention du workspace) alors que les
+artefacts produits s'appellent `libimagin_ffi.so` / `libimagin_ffi.a`
+(underscore). Cargokit comparait le nom de package brut aux fichiers produits :
 
-Conséquence : lors d'une mise à jour de cargokit, vérifier que ce correctif est
-toujours présent, sinon l'APK ne contiendra pas `libimagin_ffi.so`. Le test de
-non-régression est simple :
+- **Android** : aucun artefact trouvé, l'APK se construisait sans la bibliothèque
+  Rust. Correctif dans `cargokit/build_tool/lib/src/artifacts_provider.dart`
+  (`libraryName.replaceAll('-', '_')`).
+- **macOS/iOS** : la bibliothèque statique était copiée sous
+  `libimagin-ffi.a` alors que le podspec force-load `libimagin_ffi.a`, d'où un
+  échec de link. Correctif dans `cargokit/build_tool/lib/src/build_pod.dart`
+  (même normalisation de `libName`).
+
+Les deux corrections sont locales et à reporter lors d'une mise à jour de
+cargokit.
+
+Tests de non-régression :
 
 ```bash
+# Android : la lib doit être dans l'APK
 unzip -l ui/build/app/outputs/flutter-apk/app-debug.apk | grep libimagin_ffi
+
+# macOS : le build doit linker puis charger le cœur
+cd ui && flutter build macos --debug
+./build/macos/Build/Products/Debug/imagin.app/Contents/MacOS/imagin
+# attendu dans la sortie : « Cœur Rust actif — contrat 0.2.0 »
 ```
 

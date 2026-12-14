@@ -39,7 +39,7 @@ pub struct SessionActor {
 
 impl SessionActor {
     /// Démarre un acteur avec l'état de démonstration de M1.
-    pub fn spawn<F>(emit: F) -> Self
+    pub fn spawn<F>(emit: F) -> Result<Self, SessionError>
     where
         F: Fn(SessionEvent) + Send + 'static,
     {
@@ -47,7 +47,10 @@ impl SessionActor {
     }
 
     /// Démarre un acteur avec un état explicite (tests, scénarios).
-    pub fn spawn_with_state<F>(state: SessionState, emit: F) -> Self
+    ///
+    /// L'échec de création du thread est retourné comme une erreur typée : aucun
+    /// panic ne doit traverser la frontière FFI.
+    pub fn spawn_with_state<F>(state: SessionState, emit: F) -> Result<Self, SessionError>
     where
         F: Fn(SessionEvent) + Send + 'static,
     {
@@ -58,13 +61,17 @@ impl SessionActor {
         let join = thread::Builder::new()
             .name("imagin-session".to_string())
             .spawn(move || run(state, rx, latest_thread, emit))
-            .expect("le thread de session doit démarrer");
+            .map_err(|error| SessionError {
+                code: "actor_spawn".to_string(),
+                message: "Impossible de démarrer le thread de session.".to_string(),
+                detail: Some(error.to_string()),
+            })?;
 
-        Self {
+        Ok(Self {
             tx,
             latest,
             join: Some(join),
-        }
+        })
     }
 
     /// Envoie une commande et attend son application.
@@ -237,7 +244,8 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let actor = SessionActor::spawn(move |event| {
             let _ = tx.send(event);
-        });
+        })
+        .expect("acteur de test");
         (actor, rx)
     }
 

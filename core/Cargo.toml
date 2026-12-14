@@ -36,7 +36,9 @@ unimplemented = "deny"
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
-panic = "abort"
+# Pas de `panic = "abort"` : flutter_rust_bridge convertit les panics en erreurs
+# typées via `catch_unwind` à la frontière ; l'abandon les transformerait en
+# crash du processus, y compris en production.
 
 [profile.bench]
 lto = "thin"

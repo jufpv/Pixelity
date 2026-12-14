@@ -491,10 +491,13 @@ impl SessionState {
                 Ok(EventKind::Adjustments)
             }
             C::ToggleAdjustment(instance_id) => {
-                if let Some(applied) = self
+                // M1 parcourt toute la pile : si deux instances partagent le
+                // même identifiant (graine `adj-1` puis premier réglage), les
+                // deux sont basculées.
+                for applied in self
                     .applied
                     .iter_mut()
-                    .find(|item| item.instance_id == instance_id)
+                    .filter(|item| item.instance_id == instance_id)
                 {
                     applied.enabled = !applied.enabled;
                 }
@@ -769,9 +772,12 @@ impl SessionState {
 
     fn remove_adjustment(&mut self, instance_id: &str) {
         self.controls.reset_owner(&format!("adj:{instance_id}"));
+        // M1 conserve le nom de la *dernière* instance trouvée : la boucle
+        // Dart écrase `name` à chaque correspondance.
         let name = self
             .applied
             .iter()
+            .rev()
             .find(|item| item.instance_id == instance_id)
             .map(|item| item.info.name.clone());
         self.applied.retain(|item| item.instance_id != instance_id);

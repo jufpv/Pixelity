@@ -145,12 +145,21 @@ void main() {
       expect(session.document?.dirty, isTrue);
     });
 
-    test('addLayer insère et sélectionne le nouveau calque', () async {
+    test('addLayer sans sélection insère en tête comme MockSession', () async {
+      final mock = MockSession();
+      addTearDown(mock.dispose);
+
       session.addLayer(name: 'Calque');
+      mock.addLayer(name: 'Calque');
       await session.flush();
-      expect(session.layers.length, 6);
-      expect(session.layers[1].name, 'Calque 6');
-      expect(session.selectedLayer?.id, session.layers[1].id);
+
+      expect(session.layers.length, mock.layers.length);
+      expect(
+        session.layers.map((layer) => layer.id).toList(),
+        mock.layers.map((layer) => layer.id).toList(),
+      );
+      expect(session.layers.first.name, 'Calque 6');
+      expect(session.selectedLayer?.id, mock.selectedLayer?.id);
       expect(session.history.last.label, 'Nouveau calque');
       expect(session.history.last.icon, Icons.add);
     });
@@ -237,14 +246,34 @@ void main() {
       final events = handle.listen().asBroadcastStream();
       handle.snapshot();
 
+      final commands = <Future<void> Function()>[
+        handle.toggleSnap,
+        handle.toggleGrid,
+        handle.toggleRulers,
+      ];
+
       var lastGeneration = 0;
+      Future<int> roundTrip(int index) async {
+        final next = events.firstWhere(
+          (event) => event.generation.toInt() > lastGeneration,
+        );
+        await commands[index % commands.length]();
+        final event = await next.timeout(const Duration(seconds: 2));
+        return event.generation.toInt();
+      }
+
+      // Échauffement non mesuré (thread FFI, cache, allocation du flux).
+      for (var i = 0; i < 20; i++) {
+        lastGeneration = await roundTrip(i);
+      }
+
       final samples = <int>[];
       for (var i = 0; i < 100; i++) {
         final next = events.firstWhere(
           (event) => event.generation.toInt() > lastGeneration,
         );
         final stopwatch = Stopwatch()..start();
-        await handle.toggleSnap();
+        await commands[i % commands.length]();
         final event = await next.timeout(const Duration(seconds: 2));
         stopwatch.stop();
         lastGeneration = event.generation.toInt();

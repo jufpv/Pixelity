@@ -53,7 +53,7 @@ Règles de dépendance (vérifiées en CI par `cargo-deny` + un test d'architect
 | `imagin-color` | Profils ICC, conversions, LUT 3D, ΔE00 | `lcms2` |
 | `imagin-ml` | Super-résolution, débruitage, segmentation | `ort` (ONNX Runtime Mobile), *feature-gated* |
 | `imagin-ffi` | API Dart, DTO, mapping d'erreurs, frames | `flutter_rust_bridge` |
-| `imagin-bench` | Benchmarks criterion, génération de goldens | `criterion` |
+| `imagin-bench` | Mesures de latence reproductibles (std) ; criterion et goldens en M3/M9 | aucune (std) |
 
 ---
 
@@ -170,12 +170,17 @@ Flutter isolate (UI) ──commandes typées──▶ SessionHandle (imagin-ffi)
 - **Canal FIFO** (`mpsc`) : les commandes arrivent dans l'ordre. `SessionActor` vide le canal
   par lot (`try_recv`), applique les commandes, puis émet **un seul événement par lot** avec la
   dernière nature de changement et l'instantané final (voir ADR-0016).
-- **Lecture non bloquante** : le dernier instantané est publié dans un cache partagé ; une
-  lecture (`snapshot()`) ne passe pas par l'acteur et ne consomme pas d'événement.
-- Toute commande incrémente `generation: u64`. Un événement plus ancien que l'état courant est
-  ignoré côté Dart.
-- **Aucun appel bloquant sur le thread UI Dart** : toutes les fonctions FFI sont `async` ;
-  `dispatch` s'exécute sur un thread de travail et attend la réponse de l'acteur.
+- **Lecture du cache** : le dernier instantané est publié dans un cache partagé ; `snapshot()`
+  ne passe pas par l'acteur et ne consomme pas d'événement. Le mutex du handle est brièvement
+  tenu, y compris pendant qu'une commande est en cours.
+- Toute commande **appliquée avec succès** incrémente `generation: u64` ; une commande refusée
+  (erreur typée) ne produit ni incrément ni événement. Un événement plus ancien que l'état
+  courant est ignoré côté Dart.
+- **Commandes hors du thread UI** : les mutations et l'export sont `async` ; `dispatch`
+  s'exécute sur un thread de travail et attend la réponse de l'acteur. `listen`, `snapshot`,
+  `shutdown` et `api_version` sont **synchrones** : `listen` enregistre le puits, `snapshot`
+  lit le cache, `shutdown` arrête l'acteur. En M2 ces appels durent moins d'une milliseconde ;
+  M3/M6 devront les rendre non bloquants pour les opérations longues (rendu, export).
 - `FfiSession` (Dart) enfile les commandes dans une `Future` chaînée : le pool de threads du
   pont peut exécuter deux appels concurrents dans le désordre, la file rétablit l'ordre
   observable avant l'envoi.
@@ -222,8 +227,9 @@ Future<SessionHandle> createSession();
   de M3.
 - **Erreurs** : `ImaginError { code, message, detail? }` (miroir de `SessionError`) est généré
   en classe Dart `ImaginError implements FrbException` ; codes stables (`no_document`,
-  `invalid_history_index`, `session_closed`…). Jamais de `panic!` traversant la frontière
-  (`catch_unwind` à la lisière).
+  `invalid_history_index`, `session_closed`…). Aucun `panic!` ne doit traverser la frontière :
+  FRB convertit les panics en erreurs via `catch_unwind`, ce qui exige de **conserver
+  `panic = "unwind"` en release** (le profil de build ne force pas `abort`).
 - **Versionnage** : `api_version()` (constante `0.2.0`) et garde-fou au démarrage ; refus
   explicite si le Dart généré et la bibliothèque native divergent.
 - **Frames** : `requestViewport` / `Frame` ne font pas partie de M2 (aucun moteur) ; le contrat

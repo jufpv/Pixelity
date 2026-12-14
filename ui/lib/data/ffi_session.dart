@@ -281,16 +281,9 @@ class FfiSession extends ImaginSession {
   @override
   void addLayer({LayerKind kind = LayerKind.raster, String name = 'Calque'}) =>
       unawaited(
-        _enqueue(() async {
-          // Le cœur insère après le calque sélectionné ; quand aucun calque
-          // n'est explicitement sélectionné, l'UI considère le premier comme
-          // sélectionné (comme MockSession). On aligne l'état avant l'ajout.
-          final current = _handle.snapshot();
-          if (current.selectedLayer == null && current.layers.isNotEmpty) {
-            await _handle.selectLayer(id: current.layers.first.id);
-          }
-          await _handle.addLayer(kind: _toLayerKindDto(kind), name: name);
-        }),
+        _enqueue(
+          () => _handle.addLayer(kind: _toLayerKindDto(kind), name: name),
+        ),
       );
 
   @override
