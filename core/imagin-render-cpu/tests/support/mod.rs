@@ -23,13 +23,14 @@
 // `dead_code`.
 #![allow(dead_code)]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use imagin_core::{
-    compare_images, Affine, BlendMode, ContentMap, DocModel, Frame, Layer, LayerKind, Rgba8,
-    TileGrid,
+    compare_images, descriptor, AdjustmentInfo, AdjustmentOp, Affine, BlendMode, ColorProfile,
+    ContentMap, ControlStore, DocModel, Frame, Layer, LayerKind, Rgba8, TileGrid,
 };
 
 /// Dossier des références PNG, versionné avec le corpus.
@@ -295,6 +296,79 @@ pub fn group(id: &str) -> Layer {
     Layer::new(id, id, LayerKind::Group)
 }
 
+/// Calque de réglage nommé comme son identifiant.
+pub fn adjustment_layer(id: &str) -> Layer {
+    Layer::new(id, id, LayerKind::Adjustment)
+}
+
+/// Résout un réglage du catalogue avec des dérogations de contrôles.
+///
+/// Les contrôles non renseignés retombent sur les défauts du descripteur.
+pub fn adjustment_op(
+    id: &str,
+    owner_id: &str,
+    configure: impl FnOnce(&mut ControlStore),
+) -> AdjustmentOp {
+    let descriptor = descriptor(id).unwrap_or_else(|| panic!("réglage inconnu : {id}"));
+    let info = AdjustmentInfo::new(
+        descriptor.id,
+        descriptor.name,
+        descriptor.category,
+        descriptor.summary,
+    );
+    let mut controls = ControlStore::new();
+    configure(&mut controls);
+    AdjustmentOp::resolve(&info, owner_id, &controls)
+}
+
+/// Construit un document avec profil colorimétrique et réglages résolus.
+pub fn adjustment_document(
+    width: u32,
+    height: u32,
+    profile: ColorProfile,
+    layers: &[Layer],
+    content: &ContentMap,
+    adjustments: &[(String, AdjustmentOp)],
+    revision: u64,
+) -> DocModel {
+    DocModel::from_layers_with_render(
+        width,
+        height,
+        width,
+        height,
+        Affine::IDENTITY,
+        profile,
+        layers,
+        content,
+        adjustments,
+        revision,
+    )
+}
+
+/// Nombre de couleurs RGBA distinctes dans une frame composée.
+pub fn distinct_colors(frame: &Frame) -> usize {
+    let mut colors = BTreeSet::new();
+    for pixel in frame.pixels.chunks_exact(4) {
+        colors.insert([pixel[0], pixel[1], pixel[2], pixel[3]]);
+    }
+    colors.len()
+}
+
+/// Nombre de pixels (RGBA) différents entre deux frames de même taille.
+pub fn changed_pixels(first: &Frame, second: &Frame) -> usize {
+    assert_eq!(
+        (first.width, first.height),
+        (second.width, second.height),
+        "frames de tailles différentes"
+    );
+    first
+        .pixels
+        .chunks_exact(4)
+        .zip(second.pixels.chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .count()
+}
+
 /// Renseigne le mode de fusion d'un calque depuis le catalogue.
 pub fn with_blend(mut layer: Layer, mode: BlendMode) -> Layer {
     layer.blend = mode.label().to_string();
@@ -356,4 +430,189 @@ pub fn frame_pixel(frame: &Frame, x: u32, y: u32) -> Rgba8 {
         frame.pixels[offset + 2],
         frame.pixels[offset + 3],
     )
+}
+
+// --- référence colorimétrique analytique f64 --------------------------------
+//
+// Implémentation indépendante des conversions de profils (primaires CIE et
+// blancs standards, matrices calculées en f64 à partir des coordonnées
+// chromatiques). Elle ne fait aucun appel au moteur de couleur et sert de
+// référence analytique dans les tests de rendu.
+
+/// Décodage sRGB normalisé → linéaire en f64.
+pub fn srgb_to_linear_f64(value: f64) -> f64 {
+    let value = value.clamp(0.0, 1.0);
+    if value <= 0.040_45 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Encodage linéaire → sRGB normalisé en f64.
+pub fn linear_to_srgb_f64(value: f64) -> f64 {
+    let value = value.clamp(0.0, 1.0);
+    if value <= 0.003_130_8 {
+        value * 12.92
+    } else {
+        1.055 * value.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// Encodage linéaire → sRGB 8 bits arrondi en f64.
+pub fn linear_to_srgb_u8_f64(value: f64) -> u8 {
+    (linear_to_srgb_f64(value) * 255.0)
+        .round()
+        .clamp(0.0, 255.0) as u8
+}
+
+type Mat3F64 = [[f64; 3]; 3];
+
+fn mat3_mul_vec(matrix: Mat3F64, vector: [f64; 3]) -> [f64; 3] {
+    [
+        matrix[0][0] * vector[0] + matrix[0][1] * vector[1] + matrix[0][2] * vector[2],
+        matrix[1][0] * vector[0] + matrix[1][1] * vector[1] + matrix[1][2] * vector[2],
+        matrix[2][0] * vector[0] + matrix[2][1] * vector[1] + matrix[2][2] * vector[2],
+    ]
+}
+
+fn mat3_mul(left: Mat3F64, right: Mat3F64) -> Mat3F64 {
+    let mut out = [[0.0; 3]; 3];
+    for row in 0..3 {
+        for column in 0..3 {
+            out[row][column] = (0..3)
+                .map(|index| left[row][index] * right[index][column])
+                .sum();
+        }
+    }
+    out
+}
+
+fn mat3_inverse(matrix: Mat3F64) -> Mat3F64 {
+    let [[a, b, c], [d, e, f], [g, h, i]] = matrix;
+    let determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    assert!(determinant.abs() > 1e-12, "matrice non inversible");
+    let inverse = determinant.recip();
+    [
+        [
+            (e * i - f * h) * inverse,
+            (c * h - b * i) * inverse,
+            (b * f - c * e) * inverse,
+        ],
+        [
+            (f * g - d * i) * inverse,
+            (a * i - c * g) * inverse,
+            (c * d - a * f) * inverse,
+        ],
+        [
+            (d * h - e * g) * inverse,
+            (b * g - a * h) * inverse,
+            (a * e - b * d) * inverse,
+        ],
+    ]
+}
+
+fn rgb_to_xyz_f64(primaries: [(f64, f64); 3], white: (f64, f64)) -> Mat3F64 {
+    let mut columns = [[0.0; 3]; 3];
+    for (index, (x, y)) in primaries.into_iter().enumerate() {
+        columns[0][index] = x / y;
+        columns[1][index] = 1.0;
+        columns[2][index] = (1.0 - x - y) / y;
+    }
+    // `columns[canal][primaire]` : chaque primaire occupe une colonne de la
+    // matrice RVB → XYZ.
+    let primary_matrix: Mat3F64 = [
+        [columns[0][0], columns[0][1], columns[0][2]],
+        [columns[1][0], columns[1][1], columns[1][2]],
+        [columns[2][0], columns[2][1], columns[2][2]],
+    ];
+    let white_xyz = [white.0 / white.1, 1.0, (1.0 - white.0 - white.1) / white.1];
+    let scales = mat3_mul_vec(mat3_inverse(primary_matrix), white_xyz);
+    let mut matrix = [[0.0; 3]; 3];
+    for row in 0..3 {
+        for column in 0..3 {
+            matrix[row][column] = primary_matrix[row][column] * scales[column];
+        }
+    }
+    matrix
+}
+
+const D65: (f64, f64) = (0.3127, 0.3290);
+const SRGB_PRIMARIES: [(f64, f64); 3] = [(0.64, 0.33), (0.30, 0.60), (0.15, 0.06)];
+const P3_PRIMARIES: [(f64, f64); 3] = [(0.68, 0.32), (0.265, 0.69), (0.15, 0.06)];
+const ADOBE_PRIMARIES: [(f64, f64); 3] = [(0.64, 0.33), (0.21, 0.71), (0.15, 0.06)];
+
+fn p3_to_srgb_f64() -> Mat3F64 {
+    static MATRIX: OnceLock<Mat3F64> = OnceLock::new();
+    *MATRIX.get_or_init(|| {
+        let srgb_xyz = rgb_to_xyz_f64(SRGB_PRIMARIES, D65);
+        let p3_xyz = rgb_to_xyz_f64(P3_PRIMARIES, D65);
+        mat3_mul(mat3_inverse(srgb_xyz), p3_xyz)
+    })
+}
+
+fn adobe_to_srgb_f64() -> Mat3F64 {
+    static MATRIX: OnceLock<Mat3F64> = OnceLock::new();
+    *MATRIX.get_or_init(|| {
+        let srgb_xyz = rgb_to_xyz_f64(SRGB_PRIMARIES, D65);
+        let adobe_xyz = rgb_to_xyz_f64(ADOBE_PRIMARIES, D65);
+        mat3_mul(mat3_inverse(srgb_xyz), adobe_xyz)
+    })
+}
+
+/// Convertit un pixel du profil `profile` vers la sortie sRGB 8 bits.
+///
+/// Référence analytique indépendante pour sRGB, Display P3, Adobe RGB (1998)
+/// et niveaux de gris. Les pixels transparents restent transparents.
+pub fn analytic_profile_to_srgb(profile: ColorProfile, pixel: Rgba8) -> Rgba8 {
+    if pixel.a == 0 {
+        return Rgba8::TRANSPARENT;
+    }
+    let source = [
+        pixel.r as f64 / 255.0,
+        pixel.g as f64 / 255.0,
+        pixel.b as f64 / 255.0,
+    ];
+    let linear = match profile {
+        ColorProfile::Srgb => [
+            srgb_to_linear_f64(source[0]),
+            srgb_to_linear_f64(source[1]),
+            srgb_to_linear_f64(source[2]),
+        ],
+        ColorProfile::DisplayP3 => {
+            let decoded = [
+                srgb_to_linear_f64(source[0]),
+                srgb_to_linear_f64(source[1]),
+                srgb_to_linear_f64(source[2]),
+            ];
+            mat3_mul_vec(p3_to_srgb_f64(), decoded)
+        }
+        ColorProfile::AdobeRgb => {
+            const GAMMA: f64 = 563.0 / 256.0;
+            let decoded = [
+                source[0].powf(GAMMA),
+                source[1].powf(GAMMA),
+                source[2].powf(GAMMA),
+            ];
+            mat3_mul_vec(adobe_to_srgb_f64(), decoded)
+        }
+        ColorProfile::Gray => {
+            let decoded = [
+                srgb_to_linear_f64(source[0]),
+                srgb_to_linear_f64(source[1]),
+                srgb_to_linear_f64(source[2]),
+            ];
+            let luma = 0.2126 * decoded[0] + 0.7152 * decoded[1] + 0.0722 * decoded[2];
+            [luma, luma, luma]
+        }
+        ColorProfile::ProPhotoRgb => {
+            panic!("référence analytique ProPhoto non implémentée dans les tests de rendu")
+        }
+    };
+    Rgba8 {
+        r: linear_to_srgb_u8_f64(linear[0]),
+        g: linear_to_srgb_u8_f64(linear[1]),
+        b: linear_to_srgb_u8_f64(linear[2]),
+        a: pixel.a,
+    }
 }

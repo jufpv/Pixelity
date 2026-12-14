@@ -23,6 +23,26 @@
 //! | `m4_brush_stroke` | 256² | trait de pinceau avec pression, flux, opacité et clipping de sélection |
 //! | `m4_crop_translate` | 160 × 144 | vue recadrée non destructive (`CropSpec`) |
 //! | `m4_transform_bilinear` | 256² | rotation + échelle bilinéaire d'un calque |
+//! | `m5_exposure_wb` | 256² | exposition + contraste et balance des blancs sur mire de dégradés/teintes |
+//! | `m5_levels_curves` | 256² | niveaux et courbe en S (`strength`) sur calque de réglage |
+//! | `m5_hsl_vibrance` | 256² | roue chromatique, bandes HSL et vibrance/saturation |
+//! | `m5_color_balance_mixer` | 256² | étalonnage lift/gain (ombres/hautes lumières) + mélangeur de canaux |
+//! | `m5_adjustment_mask_opacity` | 256² | réglage masqué (binaire + doux), opacité, calque raster au-dessus non affecté |
+//! | `m5_profile_p3` | 256² | mire interprétée en Display P3, sortie sRGB comparée à un calcul analytique f64 |
+//! | `m5_detail_clarity_sharpen` | 320² | mire haute fréquence/texte synthétique, clarté + netteté |
+//! | `m5_color_replace_invert` | 256² | remplacement de couleur ciblé + inversions partielles par canal |
+//!
+//! Les huit scénarios M5 utilisent des calques de réglage résolus via
+//! `AdjustmentOp::resolve` + `ControlStore` et `DocModel::from_layers_with_render`.
+//! Ils sont comparés en tolérance perceptuelle (`Tolerance::PERCEPTUAL`).
+//!
+//! Limite connue : `m5_detail_clarity_sharpen` fait 320 × 320 et traverse donc
+//! les frontières de tuiles x = 256 et y = 256. Les opérateurs spatiaux
+//! (clarté, netteté) clament leurs bords à la tuile courante de 256² : le
+//! golden capture ce comportement déterministe, sans lissage entre tuiles
+//! voisines (documenté dans `core/imagin-core/src/render.rs`). Le corpus
+//! `m5_color_corpus.rs` vérifie la même limite et l'absence de couture pour
+//! les opérations ponctuelles.
 //!
 //! La planche `blend_board` se lit ligne par ligne, de gauche à droite, dans
 //! l'ordre de `BlendMode::ALL` (Normal … Traversant). Chaque case comporte un
@@ -51,12 +71,14 @@ mod support;
 
 use std::sync::Arc;
 
+use imagin_core::adjustments::AdjustmentOp;
 use imagin_core::crop::CropSpec;
 use imagin_core::paint::{BrushSettings, PaintStroke, PointerSample};
 use imagin_core::{
-    compose_document, selection, Affine, BlendMode, ContentMap, DocModel, Rect, Rgba8, TileGrid,
+    compare_images, compose_document, selection, Affine, BlendMode, ColorProfile, ContentMap,
+    DocModel, Rect, Rgba8, TileGrid,
 };
-use support::{grid, paint, solid, GoldenImage, Tolerance};
+use support::{frame_pixel, grid, paint, solid, GoldenImage, Tolerance};
 
 /// Compose puis compare (ou met à jour) le golden `name`.
 fn check(name: &str, doc: &DocModel, tolerance: Tolerance) {
@@ -702,4 +724,787 @@ fn m4_transform_bilinear() {
     let layers = [motif, support::raster("fond")];
     let doc = support::document(width, height, &layers, &content, 23);
     check("m4_transform_bilinear", &doc, Tolerance::EXACT);
+}
+
+// --- M5 : calques de réglage et profils ------------------------------------
+
+/// Couleur HSB → Rgba8 opaque (générateur de mire, indépendant du moteur).
+fn hsv_rgb(hue: f32, saturation: f32, value: f32) -> Rgba8 {
+    let h = hue.rem_euclid(360.0) / 60.0;
+    let s = saturation.clamp(0.0, 1.0);
+    let v = value.clamp(0.0, 1.0);
+    let c = v * s;
+    let x = c * (1.0 - ((h % 2.0) - 1.0).abs());
+    let m = v - c;
+    let (r, g, b) = match h.floor() as i32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    Rgba8::rgb(
+        ((r + m) * 255.0).round().clamp(0.0, 255.0) as u8,
+        ((g + m) * 255.0).round().clamp(0.0, 255.0) as u8,
+        ((b + m) * 255.0).round().clamp(0.0, 255.0) as u8,
+    )
+}
+
+/// Couleur ARGB `0xAARRGGBB` pour les contrôles `Color`.
+fn argb(r: u8, g: u8, b: u8) -> f64 {
+    (0xFF00_0000u32 | ((r as u32) << 16) | ((g as u32) << 8) | b as u32) as f64
+}
+
+/// Vérifie les garde-fous d'un golden M5 puis compare/écrit le PNG.
+fn guarded_check(
+    name: &str,
+    base: &DocModel,
+    adjusted: &DocModel,
+    tolerance: Tolerance,
+    min_colors: usize,
+    min_changed: usize,
+) {
+    let base_frame = compose_document(base);
+    let frame = compose_document(adjusted);
+    let colors = support::distinct_colors(&frame);
+    assert!(
+        colors >= min_colors,
+        "golden `{name}` trop uniforme : {colors} couleurs distinctes (< {min_colors})"
+    );
+    let changed = support::changed_pixels(&base_frame, &frame);
+    assert!(
+        changed >= min_changed,
+        "golden `{name}` : seulement {changed} pixel(s) modifié(s) par le réglage (< {min_changed})"
+    );
+    support::check_golden(name, &frame, tolerance);
+}
+
+fn m5_exposure_mire(x: u32, y: u32) -> Rgba8 {
+    if y < 64 {
+        hsv_rgb(
+            x as f32 * 360.0 / 255.0,
+            0.85,
+            0.30 + 0.65 * (y as f32 / 63.0),
+        )
+    } else if y < 128 {
+        let t = x as f32 / 255.0;
+        let base = Rgba8::lerp(Rgba8::rgb(18, 38, 92), Rgba8::rgb(246, 196, 112), t);
+        let v = (y - 64) as f32 / 63.0;
+        Rgba8::lerp(Rgba8::rgb(20, 24, 30), base, 0.35 + 0.65 * v)
+    } else if y < 192 {
+        let level = x as u8;
+        Rgba8::rgb(level, level, level)
+    } else {
+        let palette = [
+            Rgba8::rgb(42, 36, 32),
+            Rgba8::rgb(238, 226, 204),
+            Rgba8::rgb(214, 168, 132),
+            Rgba8::rgb(132, 86, 58),
+            Rgba8::rgb(220, 58, 48),
+            Rgba8::rgb(236, 150, 42),
+            Rgba8::rgb(244, 216, 76),
+            Rgba8::rgb(64, 176, 104),
+            Rgba8::rgb(48, 160, 196),
+            Rgba8::rgb(54, 96, 226),
+            Rgba8::rgb(152, 72, 196),
+            Rgba8::rgb(220, 96, 152),
+        ];
+        let index = ((x / 32) + 4 * ((y - 192) / 16)) as usize % palette.len();
+        Rgba8::lerp(
+            palette[index],
+            Rgba8::rgb(255, 255, 255),
+            (x % 32) as f32 / 64.0,
+        )
+    }
+}
+
+#[test]
+fn m5_exposure_wb() {
+    let (width, height) = (256, 256);
+    let mut content = ContentMap::new();
+    content.set_raster("mire", grid(width, height, m5_exposure_mire));
+    let base_layers = [support::raster("mire")];
+    let base = support::document(width, height, &base_layers, &content, 30);
+
+    let layers = [
+        support::adjustment_layer("adj-exp"),
+        support::adjustment_layer("adj-wb"),
+        support::raster("mire"),
+    ];
+    let adjustments = vec![
+        (
+            "adj-exp".to_string(),
+            support::adjustment_op("exposure", "adj:exp", |controls| {
+                controls.set_number("adj:exp", "exposure", 0.55);
+                controls.set_number("adj:exp", "brightness", 0.05);
+                controls.set_number("adj:exp", "contrast", 0.30);
+                controls.set_number("adj:exp", "blackPoint", 0.02);
+                controls.set_number("adj:exp", "recovery", 0.20);
+                controls.set_number("adj:exp", "preserveLuminance", 0.0);
+            }),
+        ),
+        (
+            "adj-wb".to_string(),
+            support::adjustment_op("whiteBalance", "adj:wb", |controls| {
+                controls.set_number("adj:wb", "temperature", 8200.0);
+                controls.set_number("adj:wb", "tint", 18.0);
+            }),
+        ),
+    ];
+    let adjusted = support::adjustment_document(
+        width,
+        height,
+        ColorProfile::Srgb,
+        &layers,
+        &content,
+        &adjustments,
+        30,
+    );
+    guarded_check(
+        "m5_exposure_wb",
+        &base,
+        &adjusted,
+        Tolerance::PERCEPTUAL,
+        800,
+        10_000,
+    );
+}
+
+fn m5_tone_mire(x: u32, y: u32) -> Rgba8 {
+    if y < 64 {
+        let level = x as u8;
+        Rgba8::rgb(level, level, level)
+    } else if y < 128 {
+        let u = x as f32 / 255.0;
+        let base = Rgba8::lerp(Rgba8::rgb(28, 56, 148), Rgba8::rgb(242, 190, 78), u);
+        let v = (y - 64) as f32 / 63.0;
+        Rgba8::lerp(Rgba8::rgb(22, 26, 34), base, 0.4 + 0.6 * v)
+    } else if y < 192 {
+        hsv_rgb(
+            x as f32 * 360.0 / 255.0,
+            0.80,
+            0.25 + 0.70 * ((y - 128) as f32 / 63.0),
+        )
+    } else {
+        let palette = [
+            Rgba8::rgb(220, 58, 48),
+            Rgba8::rgb(238, 150, 42),
+            Rgba8::rgb(244, 214, 72),
+            Rgba8::rgb(70, 188, 108),
+            Rgba8::rgb(58, 186, 210),
+            Rgba8::rgb(60, 100, 230),
+            Rgba8::rgb(188, 72, 200),
+            Rgba8::rgb(128, 128, 128),
+        ];
+        let c = palette[((x / 16) as usize) % palette.len()];
+        let v = ((y - 192) as f32 / 63.0) * 0.35;
+        Rgba8::lerp(c, Rgba8::rgb(18, 20, 26), v)
+    }
+}
+
+#[test]
+fn m5_levels_curves() {
+    let (width, height) = (256, 256);
+    let mut content = ContentMap::new();
+    content.set_raster("mire", grid(width, height, m5_tone_mire));
+    let base_layers = [support::raster("mire")];
+    let base = support::document(width, height, &base_layers, &content, 31);
+
+    let layers = [
+        support::adjustment_layer("adj-curves"),
+        support::adjustment_layer("adj-levels"),
+        support::raster("mire"),
+    ];
+    let adjustments = vec![
+        (
+            "adj-curves".to_string(),
+            support::adjustment_op("curves", "adj:curves", |controls| {
+                controls.set_number("adj:curves", "strength", 0.85);
+            }),
+        ),
+        (
+            "adj-levels".to_string(),
+            support::adjustment_op("levels", "adj:levels", |controls| {
+                controls.set_number("adj:levels", "inBlack", 0.06);
+                controls.set_number("adj:levels", "inWhite", 0.92);
+                controls.set_number("adj:levels", "gamma", 1.35);
+                controls.set_number("adj:levels", "outBlack", 0.02);
+                controls.set_number("adj:levels", "outWhite", 0.97);
+            }),
+        ),
+    ];
+    let adjusted = support::adjustment_document(
+        width,
+        height,
+        ColorProfile::Srgb,
+        &layers,
+        &content,
+        &adjustments,
+        31,
+    );
+    guarded_check(
+        "m5_levels_curves",
+        &base,
+        &adjusted,
+        Tolerance::PERCEPTUAL,
+        800,
+        10_000,
+    );
+}
+
+fn m5_hsl_mire(x: u32, y: u32) -> Rgba8 {
+    if y < 144 {
+        hsv_rgb(
+            x as f32 * 360.0 / 255.0,
+            0.90,
+            0.30 + 0.65 * (y as f32 / 143.0),
+        )
+    } else if y < 208 {
+        let skin = Rgba8::lerp(
+            Rgba8::rgb(244, 206, 178),
+            Rgba8::rgb(88, 52, 38),
+            x as f32 / 255.0,
+        );
+        let v = (y - 144) as f32 / 63.0;
+        Rgba8::lerp(skin, Rgba8::rgb(255, 235, 220), v * 0.15)
+    } else {
+        hsv_rgb(
+            x as f32 * 360.0 / 255.0,
+            0.15 + 0.80 * ((y - 208) as f32 / 47.0),
+            0.85,
+        )
+    }
+}
+
+#[test]
+fn m5_hsl_vibrance() {
+    let (width, height) = (256, 256);
+    let mut content = ContentMap::new();
+    content.set_raster("roue", grid(width, height, m5_hsl_mire));
+    let base_layers = [support::raster("roue")];
+    let base = support::document(width, height, &base_layers, &content, 32);
+
+    let layers = [
+        support::adjustment_layer("adj-vib"),
+        support::adjustment_layer("adj-hsl-red"),
+        support::adjustment_layer("adj-hsl-green"),
+        support::raster("roue"),
+    ];
+    let adjustments = vec![
+        (
+            "adj-vib".to_string(),
+            support::adjustment_op("vibrance", "adj:vib", |controls| {
+                controls.set_number("adj:vib", "vibrance", 0.55);
+                controls.set_number("adj:vib", "saturation", 0.12);
+                controls.set_number("adj:vib", "skinProtect", 1.0);
+            }),
+        ),
+        (
+            "adj-hsl-red".to_string(),
+            support::adjustment_op("hsl", "adj:hsl-red", |controls| {
+                controls.set_choice("adj:hsl-red", "band", "Rouge");
+                controls.set_number("adj:hsl-red", "hue", -20.0);
+                controls.set_number("adj:hsl-red", "saturation", -0.20);
+                controls.set_number("adj:hsl-red", "luminance", 0.05);
+                controls.set_number("adj:hsl-red", "overlap", 0.4);
+            }),
+        ),
+        (
+            "adj-hsl-green".to_string(),
+            support::adjustment_op("hsl", "adj:hsl-green", |controls| {
+                controls.set_choice("adj:hsl-green", "band", "Vert");
+                controls.set_number("adj:hsl-green", "hue", 35.0);
+                controls.set_number("adj:hsl-green", "saturation", 0.35);
+                controls.set_number("adj:hsl-green", "luminance", 0.12);
+                controls.set_number("adj:hsl-green", "overlap", 0.6);
+            }),
+        ),
+    ];
+    let adjusted = support::adjustment_document(
+        width,
+        height,
+        ColorProfile::Srgb,
+        &layers,
+        &content,
+        &adjustments,
+        32,
+    );
+    guarded_check(
+        "m5_hsl_vibrance",
+        &base,
+        &adjusted,
+        Tolerance::PERCEPTUAL,
+        800,
+        10_000,
+    );
+}
+
+fn m5_calibration_mire(x: u32, y: u32) -> Rgba8 {
+    let column = x / 32;
+    let value = 0.06 + 0.90 * (y as f32 / 255.0);
+    if column == 0 {
+        let gray = (value * 255.0).round() as u8;
+        Rgba8::rgb(gray, gray, gray)
+    } else {
+        let hue = match column {
+            1 => 0.0,
+            2 => 30.0,
+            3 => 60.0,
+            4 => 120.0,
+            5 => 180.0,
+            6 => 240.0,
+            _ => 300.0,
+        };
+        hsv_rgb(hue, 0.78, value)
+    }
+}
+
+#[test]
+fn m5_color_balance_mixer() {
+    let (width, height) = (256, 256);
+    let mut content = ContentMap::new();
+    content.set_raster("echelle", grid(width, height, m5_calibration_mire));
+    let base_layers = [support::raster("echelle")];
+    let base = support::document(width, height, &base_layers, &content, 33);
+
+    let layers = [
+        support::adjustment_layer("adj-mix-red"),
+        support::adjustment_layer("adj-mix-blue"),
+        support::adjustment_layer("adj-bal-hi"),
+        support::adjustment_layer("adj-bal-sh"),
+        support::raster("echelle"),
+    ];
+    let adjustments = vec![
+        (
+            "adj-mix-red".to_string(),
+            support::adjustment_op("channelMixer", "adj:mix-red", |controls| {
+                controls.set_choice("adj:mix-red", "output", "Rouge");
+                controls.set_number("adj:mix-red", "red", 0.78);
+                controls.set_number("adj:mix-red", "green", 0.16);
+                controls.set_number("adj:mix-red", "blue", 0.06);
+            }),
+        ),
+        (
+            "adj-mix-blue".to_string(),
+            support::adjustment_op("channelMixer", "adj:mix-blue", |controls| {
+                controls.set_choice("adj:mix-blue", "output", "Bleu");
+                controls.set_number("adj:mix-blue", "red", 0.08);
+                controls.set_number("adj:mix-blue", "green", 0.12);
+                controls.set_number("adj:mix-blue", "blue", 0.80);
+            }),
+        ),
+        (
+            "adj-bal-hi".to_string(),
+            support::adjustment_op("colorBalance", "adj:bal-hi", |controls| {
+                controls.set_choice("adj:bal-hi", "range", "Hautes lumières");
+                controls.set_number("adj:bal-hi", "hue", 40.0);
+                controls.set_number("adj:bal-hi", "amount", 0.50);
+                controls.set_number("adj:bal-hi", "preserveLuminosity", 1.0);
+            }),
+        ),
+        (
+            "adj-bal-sh".to_string(),
+            support::adjustment_op("colorBalance", "adj:bal-sh", |controls| {
+                controls.set_choice("adj:bal-sh", "range", "Ombres");
+                controls.set_number("adj:bal-sh", "hue", 220.0);
+                controls.set_number("adj:bal-sh", "amount", 0.45);
+                controls.set_number("adj:bal-sh", "preserveLuminosity", 1.0);
+            }),
+        ),
+    ];
+    let adjusted = support::adjustment_document(
+        width,
+        height,
+        ColorProfile::Srgb,
+        &layers,
+        &content,
+        &adjustments,
+        33,
+    );
+    guarded_check(
+        "m5_color_balance_mixer",
+        &base,
+        &adjusted,
+        Tolerance::PERCEPTUAL,
+        600,
+        10_000,
+    );
+}
+
+#[test]
+fn m5_adjustment_mask_opacity() {
+    let (width, height) = (256, 256);
+    let mut content = ContentMap::new();
+    content.set_raster(
+        "bas",
+        grid(width, height, |x, y| {
+            let horizontal = Rgba8::lerp(
+                Rgba8::rgb(22, 34, 62),
+                Rgba8::rgb(238, 190, 120),
+                x as f32 / 255.0,
+            );
+            Rgba8::lerp(
+                horizontal,
+                Rgba8::rgb(60, 150, 130),
+                y as f32 / 255.0 * 0.35,
+            )
+        }),
+    );
+    content.set_raster(
+        "haut",
+        paint(
+            width,
+            height,
+            Rgba8::TRANSPARENT,
+            &[
+                (Rect::new(32, 32, 88, 88), Rgba8::rgb(242, 190, 64)),
+                (Rect::new(144, 136, 80, 80), Rgba8::rgb(54, 164, 206)),
+            ],
+        ),
+    );
+    // Masque du réglage : bande binaire à gauche (x < 72), rampe douce
+    // 72..128, noir ensuite.
+    let mask = grid(width, height, |x, _| {
+        let value = if x < 72 {
+            255u8
+        } else if x < 128 {
+            (((128 - x) * 255) / 56) as u8
+        } else {
+            0
+        };
+        Rgba8::rgb(value, value, value)
+    });
+    content.set_mask("adj", Arc::clone(&mask));
+
+    let base_layers = [support::raster("haut"), support::raster("bas")];
+    let base = support::document(width, height, &base_layers, &content, 34);
+
+    let mut adjustment = support::adjustment_layer("adj");
+    adjustment.opacity = 0.7;
+    let layers = [support::raster("haut"), adjustment, support::raster("bas")];
+    let adjustments = vec![(
+        "adj".to_string(),
+        support::adjustment_op("exposure", "adj:test", |controls| {
+            controls.set_number("adj:test", "exposure", 1.1);
+            controls.set_number("adj:test", "brightness", 0.05);
+            controls.set_number("adj:test", "contrast", 0.15);
+            controls.set_number("adj:test", "preserveLuminance", 0.0);
+        }),
+    )];
+    let adjusted = support::adjustment_document(
+        width,
+        height,
+        ColorProfile::Srgb,
+        &layers,
+        &content,
+        &adjustments,
+        34,
+    );
+
+    let base_frame = compose_document(&base);
+    let frame = compose_document(&adjusted);
+    let colors = support::distinct_colors(&frame);
+    assert!(colors >= 800, "mire de masque trop uniforme : {colors}");
+    let changed = support::changed_pixels(&base_frame, &frame);
+    assert!(
+        changed >= 8_000,
+        "masque : seulement {changed} pixel(s) modifié(s)"
+    );
+    // Hors du masque (x >= 128), rien ne bouge : ni le fond, ni le calque haut.
+    for y in 0..height {
+        for x in 128..width {
+            assert_eq!(
+                frame_pixel(&frame, x, y),
+                frame_pixel(&base_frame, x, y),
+                "pixel hors masque ({x}, {y}) modifié"
+            );
+        }
+    }
+    // Le calque raster au-dessus du réglage n'est jamais affecté.
+    for y in 32..120 {
+        for x in 32..120 {
+            assert_eq!(
+                frame_pixel(&frame, x, y),
+                frame_pixel(&base_frame, x, y),
+                "calque raster au-dessus affecté en ({x}, {y})"
+            );
+        }
+    }
+    support::check_golden("m5_adjustment_mask_opacity", &frame, Tolerance::PERCEPTUAL);
+}
+
+fn m5_p3_mire(x: u32, y: u32) -> Rgba8 {
+    if y < 192 {
+        hsv_rgb(
+            x as f32 * 360.0 / 255.0,
+            0.90,
+            0.35 + 0.65 * (y as f32 / 191.0),
+        )
+    } else {
+        let level = x as u8;
+        Rgba8::rgb(level, level, level)
+    }
+}
+
+#[test]
+fn m5_profile_p3() {
+    let (width, height) = (256, 256);
+    let mut content = ContentMap::new();
+    content.set_raster("mire-p3", grid(width, height, m5_p3_mire));
+    let layers = [support::raster("mire-p3")];
+    let base = support::document(width, height, &layers, &content, 35);
+    let doc = support::adjustment_document(
+        width,
+        height,
+        ColorProfile::DisplayP3,
+        &layers,
+        &content,
+        &[],
+        35,
+    );
+    let base_frame = compose_document(&base);
+    let frame = compose_document(&doc);
+    let colors = support::distinct_colors(&frame);
+    assert!(colors >= 800, "mire P3 trop uniforme : {colors}");
+    let changed = support::changed_pixels(&base_frame, &frame);
+    assert!(
+        changed >= 10_000,
+        "mire P3 : seulement {changed} pixel(s) diffèrent de l'interprétation sRGB"
+    );
+
+    // Référence analytique indépendante : primaires P3 D65 → linéaire sRGB →
+    // encodage sRGB 8 bits, calculée en f64 sans appeler le moteur de couleur.
+    let mut expected = Vec::with_capacity(frame.pixels.len());
+    for y in 0..height {
+        for x in 0..width {
+            let pixel =
+                support::analytic_profile_to_srgb(ColorProfile::DisplayP3, m5_p3_mire(x, y));
+            expected.extend_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
+        }
+    }
+    let metrics = compare_images(&expected, &frame.pixels).expect("métriques P3");
+    println!(
+        "m5_profile_p3 analytique: SSIM={:.6} ΔE00 moyen={:.4} max={:.4}",
+        metrics.ssim, metrics.delta_e_mean, metrics.delta_e_max
+    );
+    assert!(
+        metrics.ssim >= Tolerance::SSIM_MIN,
+        "m5_profile_p3 SSIM {:.6}",
+        metrics.ssim
+    );
+    assert!(
+        metrics.delta_e_mean <= Tolerance::DELTA_E_MEAN_MAX,
+        "m5_profile_p3 ΔE00 moyen {:.4}",
+        metrics.delta_e_mean
+    );
+    assert!(
+        metrics.delta_e_max <= Tolerance::DELTA_E_MAX,
+        "m5_profile_p3 ΔE00 max {:.4}",
+        metrics.delta_e_max
+    );
+    let mut max_channel_delta = 0i32;
+    for (expected_pixel, actual) in expected.chunks_exact(4).zip(frame.pixels.chunks_exact(4)) {
+        for channel in 0..4 {
+            max_channel_delta = max_channel_delta
+                .max((expected_pixel[channel] as i32 - actual[channel] as i32).abs());
+        }
+    }
+    assert!(
+        max_channel_delta <= 2,
+        "m5_profile_p3 : écart de canal max {max_channel_delta} vs analytique"
+    );
+
+    support::check_golden("m5_profile_p3", &frame, Tolerance::PERCEPTUAL);
+}
+
+const M5_TEXT: &[u8] = b"IMAGIN5";
+
+fn m5_glyph_rows(character: u8) -> [u8; 7] {
+    match character {
+        b'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        b'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
+        b'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        b'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0E],
+        b'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+        b'5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+        _ => [0x00; 7],
+    }
+}
+
+fn m5_text_ink(x: u32, y: u32) -> bool {
+    const SCALE: u32 = 3;
+    const CHAR_STRIDE: u32 = 18;
+    const COLUMNS: [u32; 2] = [20, 170];
+    const LINES: [u32; 6] = [20, 64, 108, 152, 196, 240];
+    for (line_index, &y0) in LINES.iter().enumerate() {
+        if y < y0 || y >= y0 + 7 * SCALE {
+            continue;
+        }
+        for &x0 in &COLUMNS {
+            if x < x0 || x >= x0 + (M5_TEXT.len() as u32 - 1) * CHAR_STRIDE + 5 * SCALE {
+                continue;
+            }
+            let local_x = x - x0;
+            let char_index = (local_x / CHAR_STRIDE) as usize;
+            let glyph_x = (local_x % CHAR_STRIDE) / SCALE;
+            if glyph_x >= 5 || char_index >= M5_TEXT.len() {
+                continue;
+            }
+            let glyph_y = ((y - y0) / SCALE) as usize;
+            let character = M5_TEXT[(char_index + line_index) % M5_TEXT.len()];
+            let rows = m5_glyph_rows(character);
+            if (rows[glyph_y] >> (4 - glyph_x)) & 1 == 1 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn m5_detail_mire(x: u32, y: u32) -> Rgba8 {
+    if y >= 280 {
+        return if ((x / 2) + (y / 2)) % 2 == 0 {
+            Rgba8::rgb(32, 82, 142)
+        } else {
+            Rgba8::rgb(240, 210, 124)
+        };
+    }
+    if m5_text_ink(x, y) {
+        return Rgba8::rgb(26, 30, 36);
+    }
+    let shade = 186 + ((x + y) / 18) as u8;
+    Rgba8::rgb(shade, shade.saturating_sub(4), shade.saturating_sub(14))
+}
+
+#[test]
+fn m5_detail_clarity_sharpen() {
+    let (width, height) = (320, 320);
+    let mut content = ContentMap::new();
+    content.set_raster("mire-detail", grid(width, height, m5_detail_mire));
+    let base_layers = [support::raster("mire-detail")];
+    let base = support::document(width, height, &base_layers, &content, 36);
+
+    let layers = [
+        support::adjustment_layer("adj-sharpen"),
+        support::adjustment_layer("adj-clarity"),
+        support::raster("mire-detail"),
+    ];
+    let adjustments = vec![
+        (
+            "adj-sharpen".to_string(),
+            support::adjustment_op("sharpen", "adj:sharpen", |controls| {
+                controls.set_number("adj:sharpen", "amount", 0.85);
+                controls.set_number("adj:sharpen", "radius", 1.4);
+                controls.set_number("adj:sharpen", "threshold", 0.02);
+                controls.set_number("adj:sharpen", "halo", 1.0);
+            }),
+        ),
+        (
+            "adj-clarity".to_string(),
+            support::adjustment_op("clarity", "adj:clarity", |controls| {
+                controls.set_number("adj:clarity", "clarity", 0.65);
+                controls.set_number("adj:clarity", "texture", 0.35);
+                controls.set_choice("adj:clarity", "range", "Tout");
+            }),
+        ),
+    ];
+    let adjusted = support::adjustment_document(
+        width,
+        height,
+        ColorProfile::Srgb,
+        &layers,
+        &content,
+        &adjustments,
+        36,
+    );
+    guarded_check(
+        "m5_detail_clarity_sharpen",
+        &base,
+        &adjusted,
+        Tolerance::PERCEPTUAL,
+        300,
+        10_000,
+    );
+}
+
+fn m5_replace_mire(x: u32, y: u32) -> Rgba8 {
+    let target = Rgba8::rgb(230, 58, 42);
+    if y < 128 {
+        let palette = [
+            target,
+            Rgba8::rgb(240, 140, 44),
+            Rgba8::rgb(244, 214, 72),
+            Rgba8::rgb(68, 188, 110),
+            Rgba8::rgb(56, 188, 208),
+            Rgba8::rgb(58, 100, 230),
+            Rgba8::rgb(188, 72, 200),
+            Rgba8::rgb(128, 128, 128),
+        ];
+        let c = palette[((x / 32) as usize) % palette.len()];
+        let v = (y as f32 / 127.0) * 0.45;
+        Rgba8::lerp(c, Rgba8::rgb(18, 20, 26), v)
+    } else if y < 192 {
+        Rgba8::lerp(Rgba8::rgb(40, 120, 220), target, x as f32 / 255.0)
+    } else {
+        Rgba8::lerp(target, Rgba8::rgb(250, 230, 120), x as f32 / 255.0)
+    }
+}
+
+#[test]
+fn m5_color_replace_invert() {
+    let (width, height) = (256, 256);
+    let mut content = ContentMap::new();
+    content.set_raster("nuancier", grid(width, height, m5_replace_mire));
+    let base_layers = [support::raster("nuancier")];
+    let base = support::document(width, height, &base_layers, &content, 37);
+
+    let layers = [
+        support::adjustment_layer("adj-inv-red"),
+        support::adjustment_layer("adj-inv-blue"),
+        support::adjustment_layer("adj-replace"),
+        support::raster("nuancier"),
+    ];
+    let adjustments: Vec<(String, AdjustmentOp)> = vec![
+        (
+            "adj-inv-red".to_string(),
+            support::adjustment_op("invert", "adj:inv-red", |controls| {
+                controls.set_choice("adj:inv-red", "channel", "Rouge");
+                controls.set_number("adj:inv-red", "opacity", 0.60);
+            }),
+        ),
+        (
+            "adj-inv-blue".to_string(),
+            support::adjustment_op("invert", "adj:inv-blue", |controls| {
+                controls.set_choice("adj:inv-blue", "channel", "Bleu");
+                controls.set_number("adj:inv-blue", "opacity", 0.45);
+            }),
+        ),
+        (
+            "adj-replace".to_string(),
+            support::adjustment_op("colorReplace", "adj:replace", |controls| {
+                controls.set_number("adj:replace", "target", argb(230, 58, 42));
+                controls.set_number("adj:replace", "replacement", argb(40, 170, 235));
+                controls.set_number("adj:replace", "tolerance", 0.14);
+                controls.set_number("adj:replace", "softness", 0.26);
+            }),
+        ),
+    ];
+    let adjusted = support::adjustment_document(
+        width,
+        height,
+        ColorProfile::Srgb,
+        &layers,
+        &content,
+        &adjustments,
+        37,
+    );
+    guarded_check(
+        "m5_color_replace_invert",
+        &base,
+        &adjusted,
+        Tolerance::PERCEPTUAL,
+        300,
+        10_000,
+    );
 }
