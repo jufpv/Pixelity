@@ -291,11 +291,11 @@ fn toggle_grid_inverse_l_affichage() {
 #[test]
 fn toggle_guides_inverse_l_affichage() {
     let mut state = seeded();
-    assert!(state.snapshot().show_guides);
-    apply(&mut state, SessionCommand::ToggleGuides);
     assert!(!state.snapshot().show_guides);
     apply(&mut state, SessionCommand::ToggleGuides);
     assert!(state.snapshot().show_guides);
+    apply(&mut state, SessionCommand::ToggleGuides);
+    assert!(!state.snapshot().show_guides);
 }
 
 #[test]

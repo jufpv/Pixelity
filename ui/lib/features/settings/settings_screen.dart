@@ -215,7 +215,7 @@ class _AboutCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(appName, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                    Text('$appVersion · M4 — outils de base', style: TextStyle(fontSize: 11, color: Pal.textDim)),
+                    Text('$appVersion · M6 — I/O et persistance', style: TextStyle(fontSize: 11, color: Pal.textDim)),
                   ],
                 ),
               ),

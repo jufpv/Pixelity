@@ -253,6 +253,17 @@ struct ActiveStroke {
     icon: String,
 }
 
+/// Geste de déplacement de calque en cours (coalescé en une entrée d'historique).
+#[derive(Clone, Debug)]
+struct ActiveTransform {
+    layer_id: String,
+    base: Affine,
+    history_started: bool,
+    gesture_id: Option<u64>,
+    label: String,
+    icon: String,
+}
+
 /// État de session pur.
 #[derive(Clone, Debug)]
 pub struct SessionState {
@@ -284,6 +295,7 @@ pub struct SessionState {
     foreground_color: Rgba8,
     crop: Option<CropSpec>,
     active_stroke: Option<ActiveStroke>,
+    active_transform: Option<ActiveTransform>,
     gesture_seq: u64,
     preview_bypass: bool,
 }
@@ -356,7 +368,7 @@ impl SessionState {
             active_tool: "brush".to_string(),
             show_rulers: false,
             show_grid: false,
-            show_guides: true,
+            show_guides: false,
             snap_enabled: true,
             workspace: "Édition photo".to_string(),
             applied: vec![AppliedAdjustment::new("adj-1", grade)],
@@ -377,6 +389,7 @@ impl SessionState {
             foreground_color: Rgba8::from_hex(0xF2_E6_D8_FF),
             crop: None,
             active_stroke: None,
+            active_transform: None,
             gesture_seq: 0,
             preview_bypass: false,
         };
@@ -866,6 +879,22 @@ impl SessionState {
                 self.set_layer_transform(&id, transform);
                 Ok(EventKind::Content)
             }
+            C::BeginLayerTransform { id } => {
+                self.begin_layer_transform(&id);
+                Ok(EventKind::Content)
+            }
+            C::UpdateLayerTransform { id, dx, dy } => {
+                self.update_layer_transform(&id, dx, dy);
+                Ok(EventKind::Content)
+            }
+            C::EndLayerTransform => {
+                self.end_layer_transform();
+                Ok(EventKind::Content)
+            }
+            C::CancelLayerTransform => {
+                self.cancel_layer_transform();
+                Ok(EventKind::Content)
+            }
             C::TranslateLayer { id, dx, dy } => {
                 self.translate_layer(&id, dx, dy);
                 Ok(EventKind::Content)
@@ -968,6 +997,7 @@ impl SessionState {
             }
             C::Undo => {
                 self.active_stroke = None;
+                self.active_transform = None;
                 let state = self.history.undo().cloned();
                 if let Some(state) = state {
                     self.restore(state);
@@ -976,6 +1006,7 @@ impl SessionState {
             }
             C::Redo => {
                 self.active_stroke = None;
+                self.active_transform = None;
                 let state = self.history.redo().cloned();
                 if let Some(state) = state {
                     self.restore(state);
@@ -984,6 +1015,7 @@ impl SessionState {
             }
             C::JumpHistory(index) => {
                 self.active_stroke = None;
+                self.active_transform = None;
                 let state = self.history.jump(index)?.clone();
                 self.restore(state);
                 Ok(EventKind::History)
@@ -1096,6 +1128,7 @@ impl SessionState {
         self.foreground_color = archive.foreground_color;
         self.preview_bypass = archive.preview_bypass;
         self.active_stroke = None;
+        self.active_transform = None;
         self.demo_enabled = false;
         self.demo_generated.clear();
         self.content_version += 1;
@@ -1305,6 +1338,7 @@ impl SessionState {
         self.selection = state.selection;
         self.crop = state.crop;
         self.active_stroke = None;
+        self.active_transform = None;
         if let Some(document) = self.document.as_mut() {
             document.color_space = state.document_color_space;
         }
@@ -1963,6 +1997,115 @@ impl SessionState {
         self.push_history(format!("Transformer — {name}"), "open_with");
     }
 
+    fn begin_layer_transform(&mut self, id: &str) {
+        if self
+            .active_transform
+            .as_ref()
+            .is_some_and(|active| active.layer_id == id && active.history_started)
+        {
+            return;
+        }
+        self.end_layer_transform();
+        let Some(layer) = self.layers.iter().find(|layer| layer.id == id) else {
+            return;
+        };
+        let base = layer.transform;
+        let label = format!("Déplacer — {}", layer.name);
+        self.active_transform = Some(ActiveTransform {
+            layer_id: id.to_string(),
+            base,
+            history_started: false,
+            gesture_id: None,
+            label,
+            icon: "open_with".to_string(),
+        });
+    }
+
+    fn update_layer_transform(&mut self, id: &str, dx: f32, dy: f32) {
+        if !dx.is_finite() || !dy.is_finite() {
+            return;
+        }
+        if self
+            .active_transform
+            .as_ref()
+            .map(|active| active.layer_id.as_str())
+            != Some(id)
+        {
+            self.begin_layer_transform(id);
+        }
+        let Some(active) = self.active_transform.as_ref() else {
+            return;
+        };
+        let base = active.base;
+        let (sdx, sdy) = self.output_delta_to_source(dx, dy);
+        let next = Affine::translation(sdx, sdy) * base;
+        {
+            let Some(layer) = self.layer_mut(id) else {
+                return;
+            };
+            if layer.transform == next {
+                return;
+            }
+            layer.transform = next;
+        }
+        self.touch();
+        let (started, gesture_id, label, icon) = {
+            let active = self.active_transform.as_ref().expect("geste actif");
+            (
+                active.history_started,
+                active.gesture_id,
+                active.label.clone(),
+                active.icon.clone(),
+            )
+        };
+        if !started {
+            let state = self.history_state();
+            let delta = self.delta_bytes(&state);
+            self.gesture_seq += 1;
+            let gid = self.gesture_seq;
+            self.history
+                .begin_gesture(gid, HistoryEntry::new(label, &icon), state, delta);
+            if let Some(active) = self.active_transform.as_mut() {
+                active.history_started = true;
+                active.gesture_id = Some(gid);
+            }
+        } else if let Some(gid) = gesture_id {
+            let state = self.history_state();
+            let delta = self.delta_bytes_previous(&state);
+            self.history.update_gesture(gid, state, delta);
+        }
+    }
+
+    fn end_layer_transform(&mut self) {
+        if let Some(active) = self.active_transform.take() {
+            if active.history_started {
+                self.history.end_gesture();
+            }
+        }
+    }
+
+    fn cancel_layer_transform(&mut self) {
+        let Some(active) = self.active_transform.take() else {
+            return;
+        };
+        if active.history_started {
+            if let Some(gid) = active.gesture_id {
+                if self.history.cancel_gesture(gid) {
+                    if let Some(state) = self.history.current().cloned() {
+                        self.restore(state);
+                    } else {
+                        if let Some(layer) = self.layer_mut(&active.layer_id) {
+                            layer.transform = active.base;
+                        }
+                        self.touch();
+                    }
+                }
+            }
+        } else if let Some(layer) = self.layer_mut(&active.layer_id) {
+            layer.transform = active.base;
+        }
+    }
+
     fn translate_layer(&mut self, id: &str, dx: f32, dy: f32) {
         if !dx.is_finite() || !dy.is_finite() {
             return;
@@ -2087,6 +2230,7 @@ impl SessionState {
         self.selection = None;
         self.crop = None;
         self.active_stroke = None;
+        self.active_transform = None;
         self.preview_bypass = false;
         self.render_revision += 1;
         self.dirty.add(Rect::from_size(spec.width, spec.height));
@@ -2134,6 +2278,7 @@ impl SessionState {
         self.selection = None;
         self.crop = None;
         self.active_stroke = None;
+        self.active_transform = None;
         self.preview_bypass = false;
         self.render_revision += 1;
         self.dirty.add(Rect::from_size(width, height));
@@ -2159,6 +2304,7 @@ impl SessionState {
         self.selection = None;
         self.crop = None;
         self.active_stroke = None;
+        self.active_transform = None;
         self.preview_bypass = false;
         self.render_revision += 1;
         self.dirty.clear();

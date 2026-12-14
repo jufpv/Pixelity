@@ -4,7 +4,7 @@
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use imagin_app::ports::{DocumentJournal, PortResult};
 use imagin_app::{
@@ -291,7 +291,7 @@ fn l_acteur_supporte_plusieurs_lots_consecutifs() {
     assert_eq!(snapshot.workspace, "Peinture");
     assert!(snapshot.show_rulers);
     assert!(snapshot.show_grid);
-    assert!(!snapshot.show_guides);
+    assert!(snapshot.show_guides);
     assert_eq!(snapshot.generation, 4);
 
     // L'acteur peut coalescer les commandes en un ou plusieurs lots selon le
@@ -305,7 +305,7 @@ fn l_acteur_supporte_plusieurs_lots_consecutifs() {
     assert_eq!(event.snapshot.workspace, "Peinture");
     assert!(event.snapshot.show_rulers);
     assert!(event.snapshot.show_grid);
-    assert!(!event.snapshot.show_guides);
+    assert!(event.snapshot.show_guides);
     actor.shutdown();
 }
 
@@ -353,6 +353,7 @@ fn journal_enregistre_generation_et_archive() {
             value: 0.5,
         })
         .expect("contrôle");
+    actor.flush_journal().expect("flush journal");
     {
         let records = records.lock().expect("journal");
         assert_eq!(records.len(), 1);
@@ -370,11 +371,13 @@ fn journal_enregistre_generation_et_archive() {
             name: "Calque".to_string(),
         })
         .expect("calque");
+    actor.flush_journal().expect("flush journal");
     {
         let records = records.lock().expect("journal");
-        assert_eq!(records.len(), 2);
-        assert_eq!(records[1].0, 2);
-        assert_eq!(records[1].1.layers.len(), 6);
+        assert!(records.len() >= 2);
+        let last = records.last().expect("dernier enregistrement");
+        assert_eq!(last.0, 2);
+        assert_eq!(last.1.layers.len(), 6);
     }
 
     actor.reset_journal().expect("journal retiré");
@@ -392,9 +395,13 @@ fn erreur_de_journal_ne_casse_pas_la_commande() {
         .set_journal(Some(Box::new(FailingJournal)))
         .expect("journal configuré");
     actor
-        .dispatch(SessionCommand::ToggleGrid)
+        .dispatch(SessionCommand::AddLayer {
+            kind: LayerKind::Raster,
+            name: "Calque".to_string(),
+        })
         .expect("commande appliquée malgré le journal");
-    assert!(actor.snapshot().show_grid);
+    actor.flush_journal().expect("flush best effort");
+    assert_eq!(actor.snapshot().layers.len(), 6);
     actor.shutdown();
 }
 
@@ -429,5 +436,54 @@ fn rendu_document_et_archive_sur_petit_document() {
         .expect("fermeture");
     let archive = actor.archive().expect("archive vide");
     assert!(archive.document.is_none());
+    actor.shutdown();
+}
+
+struct SlowJournal {
+    records: Arc<Mutex<Vec<u64>>>,
+    delay: Duration,
+}
+
+impl DocumentJournal for SlowJournal {
+    fn record(&mut self, generation: u64, _archive: &SessionArchive) -> PortResult<()> {
+        thread::sleep(self.delay);
+        self.records.lock().expect("journal").push(generation);
+        Ok(())
+    }
+}
+
+#[test]
+fn journal_asynchrone_ne_bloque_pas_les_commandes() {
+    let (mut actor, _events) = actor();
+    let records = Arc::new(Mutex::new(Vec::new()));
+    actor
+        .set_journal(Some(Box::new(SlowJournal {
+            records: Arc::clone(&records),
+            delay: Duration::from_millis(200),
+        })))
+        .expect("journal configuré");
+    let started = Instant::now();
+    for index in 0..20 {
+        actor
+            .dispatch(SessionCommand::SetNumber {
+                owner_id: "adj:adj-1".to_string(),
+                control_id: "exposure".to_string(),
+                value: index as f64 * 0.01,
+            })
+            .expect("contrôle");
+    }
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(1500),
+        "les commandes ont attendu le journal : {elapsed:?}"
+    );
+    actor.flush_journal().expect("flush");
+    let records = records.lock().expect("journal");
+    let last = *records.last().expect("au moins un enregistrement");
+    assert_eq!(last, 20);
+    // Les écritures sont coalescées : pas 20 encodages complets.
+    assert!(records.len() <= 3, "trop d'écritures : {}", records.len());
+    drop(records);
+    actor.reset_journal().expect("journal retiré");
     actor.shutdown();
 }

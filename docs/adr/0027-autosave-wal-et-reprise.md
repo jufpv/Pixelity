@@ -68,14 +68,16 @@ portant une archive `.imgn` complète, isolé derrière le port
   port est absent). `SetJournal` n'est pas une édition : elle ne touche ni au
   document, ni à l'historique, ni au rendu ; elle peut être appelée avant ou
   après l'ouverture d'un document.
-- **Avant d'acquitter chaque commande appliquée avec succès** (boucle `Apply`
-  de l'acteur, avant `reply.send` et avant la publication de l'instantané), si
-  un document existe et qu'un journal est configuré, l'acteur construit
-  `state.to_archive()` et appelle `record(state.generation(), &archive)`. Les
-  commandes refusées ne déclenchent aucune écriture ; un lot coalescé peut
-  écrire une trame par commande appliquée (la garantie est « aucune réponse
-  FFI sans que l'état correspondant soit journalisé », pas « une trame par
-  lot »).
+- **Après chaque lot de commandes éditées**, si un document existe et qu'un
+  journal est configuré, l'acteur dépose `state.to_archive()` dans un **worker
+  d'autosave dédié** (`imagin-autosave`) sans bloquer la réponse FFI. Le worker
+  conserve uniquement le dernier instantané (coalescence), attend un débounce
+  de 400 ms d'inactivité puis appelle `record(generation, &archive)` hors du
+  thread de session. `flush_journal`/`flush_autosave` force l'écriture
+  immédiate ; l'arrêt de l'acteur vide la file. Les commandes de vue, d'outil,
+  de préférences ou de simple sélection ne déclenchent aucune écriture.
+  (Correctif du 2026-12-15 : l'écriture synchrone avant acquittement de chaque
+  commande rendait le dessin inutilisable sur 12 MP.)
 - L'échec d'une écriture de journal est un **best effort** : il n'annule jamais
   la commande ni n'empêche l'émission de l'instantané (l'erreur est ignorée
   dans la boucle de l'acteur et la commande suivante retente) ; une session
@@ -157,27 +159,25 @@ portant une archive `.imgn` complète, isolé derrière le port
   - pas de dépendance native, licences `crc32fast` (MIT/Apache-2.0) et `zip`
     déjà compatible `cargo deny`.
 - Négatives / dette assumée :
-  - **coût élevé** : chaque commande appliquée encode et compresse une archive
-    `.imgn` complète (et la synchronise sur disque) ; sur un document 12 MP ou
-    pendant un geste continu, cela peut peser sur le thread de
-    session et sur la durée de vie de la batterie/flash ; l'optimisation par
-    **deltas de tuiles/contrôles**, le regroupement temporel ou un thread
-    d'E/S dédié sont **différés** (option C, hors M6) ;
+  - **coût élevé** : chaque écriture encode et compresse une archive `.imgn`
+    complète (et la synchronise sur disque) ; sur un document 12 MP, le worker
+    dédié consomme CPU/flash et peut encore concurrencer le rendu ; le débounce
+    de 400 ms borne la fréquence mais peut perdre les dernières éditions lors
+    d'un crash ; l'optimisation par **deltas de tuiles/contrôles** et la
+    compaction restent différées ;
   - le fichier WAL grossit jusqu'à l'enregistrement explicite ou un reset ; il
     n'y a pas encore de snapshot périodique ni de compaction ;
   - le journal ne sérialise pas l'historique undo/redo : après reprise, la
     pile d'historique est neuve ;
-  - une écriture synchrone sur le thread de session peut introduire de la
-    latence sur les gros documents : à mesurer et à déporter ultérieurement ;
   - `recover_autosave` écrase l'état courant sans demande de confirmation
     (l'interface doit poser la question avant d'appeler) ;
   - le seuil générique « toutes les 60 s ou 50 commandes » de
     `docs/ARCHITECTURE.md` §8.1 n'est pas appliqué en M6, pas plus que la
-    cadence `autosaveSeconds` : la durabilité immédiate avant acquittement de
-    chaque commande appliquée est préférée, au prix du coût ci-dessus, et les
-    préférences `autosave`/`autosaveSeconds` ne pilotent pas les écritures ;
-  - le reset automatique du WAL après enregistrement explicite `.imgn` n'est
-    pas branché dans l'UI M6 (`reset_autosave` existe côté FFI seulement) ;
+    cadence `autosaveSeconds` : le worker écrit après un débounce de 400 ms
+    d'inactivité, et les préférences `autosave`/`autosaveSeconds` ne pilotent
+    pas encore les écritures ;
+  - `saveNativeDocument` appelle `reset_autosave` après un enregistrement
+    `.imgn` explicite réussi ;
   - la copie presse-papiers reste un placeholder V1 et SAF/`ShareSheet` ne sont
     pas testés sur appareil réel (APK debug compilé seulement).
 - Impacts : `imagin-app` (`ports.rs`, `actor.rs`, `command.rs`, `archive.rs`),

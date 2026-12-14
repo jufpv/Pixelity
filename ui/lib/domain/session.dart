@@ -204,6 +204,19 @@ abstract class ImaginSession extends ChangeNotifier {
   void clearCrop() {}
 
   void setLayerTransform(String id, LayerTransform transform) {}
+
+  /// Démarre un déplacement interactif (un seul geste d'historique).
+  void beginLayerTransform(String id) {}
+
+  /// Met à jour le déplacement cumulé depuis le début du geste (pixels
+  /// affichés) ; `dx`/`dy` sont cumulés, pas incrémentaux.
+  void updateLayerTransform(String id, double dx, double dy) {}
+
+  /// Termine le déplacement interactif.
+  void endLayerTransform() {}
+
+  /// Annule le déplacement interactif et restaure la transformation initiale.
+  void cancelLayerTransform() {}
   void translateLayer(String id, double dx, double dy) {}
   void flipLayer(String id, {required bool horizontal}) {}
   void rotateLayer(String id, double degrees) {}

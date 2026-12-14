@@ -1,9 +1,11 @@
 //! Cache LRU des tuiles composées.
 //!
-//! Le cache est indexé par `(révision, tuile)` : un changement de révision
-//! (toute commande qui modifie le document) vide le cache, une invalidation
-//! ciblée retire les tuiles d'un rectangle sale. Le budget est exprimé en
-//! octets (une tuile composée = 256 Kio).
+//! Le cache est indexé par `(révision, tuile)`. Un changement de révision peut
+//! conserver les tuiles **hors zones sales** : le renderer fait avancer la
+//! révision (`sync_revision`) puis n'invalide que les rectangles touchés par
+//! les commandes (`invalidate_rect`). Sans zone sale fournie, le renderer
+//! repart d'un cache vide par prudence. Le budget est exprimé en octets (une
+//! tuile composée = 256 Kio).
 //!
 //! ## Budget mémoire
 //!
@@ -111,11 +113,13 @@ impl TileCache {
         self.revision = Some(revision);
     }
 
-    /// Vérifie la révision ; vide le cache si elle a changé.
+    /// Fait avancer la révision **sans vider le cache**.
+    ///
+    /// L'appelant doit invalider les zones réellement modifiées via
+    /// [`TileCache::invalidate_rect`] ; utiliser [`TileCache::reset`] pour un
+    /// nouveau document ou un changement global sans dirty-rect fiable.
     pub fn sync_revision(&mut self, revision: u64) {
-        if self.revision != Some(revision) {
-            self.reset(revision);
-        }
+        self.revision = Some(revision);
     }
 
     /// Lit une tuile si elle est en cache pour la révision donnée.

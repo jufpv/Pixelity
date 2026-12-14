@@ -579,6 +579,9 @@ class FfiSession extends ImaginSession {
       _enqueue(() async {
         try {
           final bytes = await _handle.saveNativeDocument();
+          // Un enregistrement explicite réussi clôt le journal d'autosave :
+          // une reprise ultérieure ne doit pas restaurer un état antérieur.
+          await _handle.resetAutosave();
           completer.complete(Uint8List.fromList(bytes));
         } on ffi.ImaginError catch (error) {
           _lastError = error;
@@ -646,6 +649,11 @@ class FfiSession extends ImaginSession {
     );
     return completer.future;
   }
+
+  /// Force l'écriture de l'instantané d'autosave en attente (tests, arrêt
+  /// explicite). Les commandes ordinaires ne paient jamais l'encodage WAL.
+  Future<void> flushAutosave() =>
+      _enqueue(() => _handle.flushAutosave());
 
   // --- préférences --------------------------------------------------------
 
@@ -1036,6 +1044,23 @@ class FfiSession extends ImaginSession {
       ),
     ),
   );
+
+  @override
+  void beginLayerTransform(String id) =>
+      unawaited(_enqueue(() => _handle.beginLayerTransform(id: id)));
+
+  @override
+  void updateLayerTransform(String id, double dx, double dy) => unawaited(
+    _enqueue(() => _handle.updateLayerTransform(id: id, dx: dx, dy: dy)),
+  );
+
+  @override
+  void endLayerTransform() =>
+      unawaited(_enqueue(() => _handle.endLayerTransform()));
+
+  @override
+  void cancelLayerTransform() =>
+      unawaited(_enqueue(() => _handle.cancelLayerTransform()));
 
   @override
   void translateLayer(String id, double dx, double dy) =>

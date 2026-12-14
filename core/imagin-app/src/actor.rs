@@ -5,8 +5,9 @@
 //! émettent à 60 Hz et plus) tout en garantissant l'ordre des commandes.
 
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use imagin_core::{CoreError, ExportResult, ExportSettings, Histogram, Rect};
 
@@ -44,7 +45,163 @@ enum ActorRequest {
     ResetJournal {
         reply: Sender<Result<(), SessionError>>,
     },
+    FlushJournal {
+        reply: Sender<Result<(), SessionError>>,
+    },
     Shutdown,
+}
+
+/// Délai d'inactivité avant l'écriture d'un instantané d'autosave.
+const JOURNAL_DEBOUNCE: Duration = Duration::from_millis(400);
+
+struct JournalState {
+    pending: Option<(u64, SessionArchive)>,
+    deadline: Option<Instant>,
+    flushing: Option<Sender<()>>,
+    stop: Option<bool>,
+    exited: bool,
+}
+
+/// Écrivain WAL asynchrone : les commandes ne paient jamais l'encodage ZIP
+/// complet ni `fsync`. Les instantanés successifs sont coalescés (seul le plus
+/// récent est conservé) et écrits après un court délai de calme.
+struct JournalWorker {
+    shared: Arc<(Mutex<JournalState>, Condvar)>,
+    join: Option<JoinHandle<()>>,
+}
+
+impl JournalWorker {
+    fn new(mut journal: Box<dyn DocumentJournal>, debounce: Duration) -> Self {
+        let shared = Arc::new((
+            Mutex::new(JournalState {
+                pending: None,
+                deadline: None,
+                flushing: None,
+                stop: None,
+                exited: false,
+            }),
+            Condvar::new(),
+        ));
+        let worker_shared = Arc::clone(&shared);
+        let join = thread::Builder::new()
+            .name("imagin-autosave".to_string())
+            .spawn(move || {
+                let (lock, condvar) = &*worker_shared;
+                let mut state = lock.lock().unwrap_or_else(|p| p.into_inner());
+                loop {
+                    if let Some(flush) = state.stop {
+                        let pending = state.pending.take();
+                        if flush {
+                            drop(state);
+                            if let Some((generation, archive)) = pending {
+                                let _ = journal.record(generation, &archive);
+                            }
+                            state = lock.lock().unwrap_or_else(|p| p.into_inner());
+                        }
+                        state.exited = true;
+                        condvar.notify_all();
+                        return;
+                    }
+                    if let Some(reply) = state.flushing.take() {
+                        let pending = state.pending.take();
+                        state.deadline = None;
+                        if let Some((generation, archive)) = pending {
+                            drop(state);
+                            let _ = journal.record(generation, &archive);
+                            state = lock.lock().unwrap_or_else(|p| p.into_inner());
+                        }
+                        let _ = reply.send(());
+                        condvar.notify_all();
+                        continue;
+                    }
+                    if let Some(deadline) = state.deadline {
+                        let now = Instant::now();
+                        if now >= deadline {
+                            let pending = state.pending.take();
+                            state.deadline = None;
+                            if let Some((generation, archive)) = pending {
+                                drop(state);
+                                let _ = journal.record(generation, &archive);
+                                state = lock.lock().unwrap_or_else(|p| p.into_inner());
+                            }
+                            condvar.notify_all();
+                            continue;
+                        }
+                        let wait = deadline.saturating_duration_since(now);
+                        let (next, _) = condvar
+                            .wait_timeout(state, wait)
+                            .unwrap_or_else(|p| p.into_inner());
+                        state = next;
+                        continue;
+                    }
+                    if state.pending.is_some() {
+                        state.deadline = Some(Instant::now() + debounce);
+                        continue;
+                    }
+                    state = condvar.wait(state).unwrap_or_else(|p| p.into_inner());
+                }
+            })
+            .ok();
+        Self { shared, join }
+    }
+
+    /// Dépose un instantané sans bloquer l'acteur ; remplace le précédent.
+    fn submit(&self, generation: u64, archive: SessionArchive) {
+        let (lock, condvar) = &*self.shared;
+        let mut state = lock.lock().unwrap_or_else(|p| p.into_inner());
+        if state.stop.is_some() || state.exited {
+            return;
+        }
+        state.pending = Some((generation, archive));
+        state.deadline = Some(Instant::now() + JOURNAL_DEBOUNCE);
+        condvar.notify_all();
+    }
+
+    /// Écrit l'instantané en attente et attend la fin de l'écriture.
+    fn flush(&self) {
+        let (lock, condvar) = &*self.shared;
+        let (reply, response) = mpsc::channel();
+        {
+            let mut state = lock.lock().unwrap_or_else(|p| p.into_inner());
+            if state.exited || state.stop.is_some() {
+                return;
+            }
+            if state.pending.is_none() && state.flushing.is_none() {
+                return;
+            }
+            state.flushing = Some(reply);
+            condvar.notify_all();
+        }
+        let _ = response.recv();
+    }
+
+    /// Arrête le thread ; `flush` écrit l'instantané en attente avant de sortir.
+    fn stop(&mut self, flush: bool) {
+        let (lock, condvar) = &*self.shared;
+        {
+            let mut state = lock.lock().unwrap_or_else(|p| p.into_inner());
+            if state.exited || state.stop.is_some() {
+                // un autre arrêt est déjà programmé
+            } else {
+                state.stop = Some(flush);
+                if !flush {
+                    state.pending = None;
+                }
+                condvar.notify_all();
+            }
+        }
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
+impl Drop for JournalWorker {
+    fn drop(&mut self) {
+        if self.join.is_some() {
+            self.stop(true);
+        }
+    }
 }
 
 /// Poignée d'un acteur de session.
@@ -225,6 +382,16 @@ impl SessionActor {
         response.recv().map_err(|_| session_closed())?
     }
 
+    /// Force l'écriture de l'instantané d'autosave en attente (M6, tests et
+    /// arrêt explicite). Ne bloque pas les commandes en cours d'application.
+    pub fn flush_journal(&self) -> Result<(), SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::FlushJournal { reply })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
     /// Demande un export (simulé en M2).
     pub fn export(&self, settings: ExportSettings) -> Result<ExportResult, SessionError> {
         let (reply, response) = mpsc::channel();
@@ -279,10 +446,37 @@ fn session_closed() -> SessionError {
     SessionError::new("session_closed", "La session est fermée.")
 }
 
+/// Vrai si la commande peut modifier l'archive documentaire (les réglages
+/// d'outil, la vue et les préférences d'interface ne sont pas journalisés).
+fn command_needs_journal(command: &SessionCommand) -> bool {
+    use SessionCommand as C;
+    !matches!(
+        command,
+        C::SelectTool(_)
+            | C::ToggleRulers
+            | C::ToggleGrid
+            | C::ToggleGuides
+            | C::ToggleSnap
+            | C::SetWorkspace(_)
+            | C::SelectLayer(_)
+            | C::ToggleLayerExpanded(_)
+            | C::PushHistory { .. }
+            | C::SetAutosave(_)
+            | C::SetAutosaveSeconds(_)
+            | C::SetUndoDepth(_)
+            | C::SetLanguage(_)
+            | C::SetThemeName(_)
+            | C::SetInterpolation(_)
+            | C::SetBrushCursor(_)
+            | C::SetToolRailSide(_)
+            | C::SetCompactPanels(_)
+    )
+}
+
 fn run<F>(
     mut state: SessionState,
     mut renderer: Box<dyn Renderer>,
-    mut journal: Option<Box<dyn DocumentJournal>>,
+    mut journal: Option<JournalWorker>,
     rx: Receiver<ActorRequest>,
     latest: Arc<Mutex<SessionSnapshot>>,
     emit: F,
@@ -303,23 +497,16 @@ fn run<F>(
         }
 
         let mut last_kind: Option<EventKind> = None;
+        let mut journal_dirty = false;
         for request in batch {
             match request {
                 ActorRequest::Apply { command, reply } => {
+                    let relevant = command_needs_journal(&command);
                     let result = state.apply(command);
                     let kind = result.as_ref().ok().copied();
                     if kind.is_some() {
-                        // Le journal est mis à jour avant d'acquitter la
-                        // commande : un crash ou une reprise immédiatement
-                        // après le retour FFI voit toujours l'état appliqué.
-                        if state.document_size().is_some() {
-                            if let Some(journal) = journal.as_mut() {
-                                let archive = state.to_archive();
-                                // Best effort : une erreur de journalisation ne
-                                // doit jamais faire échouer la commande déjà
-                                // appliquée.
-                                let _ = journal.record(state.generation(), &archive);
-                            }
+                        if relevant {
+                            journal_dirty = true;
                         }
                         let snapshot = state.snapshot();
                         {
@@ -358,14 +545,36 @@ fn run<F>(
                     journal: next,
                     reply,
                 } => {
-                    journal = next;
+                    if let Some(mut old) = journal.take() {
+                        old.stop(true);
+                    }
+                    journal = next.map(|item| JournalWorker::new(item, JOURNAL_DEBOUNCE));
                     let _ = reply.send(Ok(()));
                 }
                 ActorRequest::ResetJournal { reply } => {
-                    journal = None;
+                    if let Some(mut old) = journal.take() {
+                        old.stop(false);
+                    }
                     let _ = reply.send(Ok(()));
                 }
-                ActorRequest::Shutdown => return,
+                ActorRequest::FlushJournal { reply } => {
+                    if let Some(worker) = journal.as_ref() {
+                        worker.flush();
+                    }
+                    let _ = reply.send(Ok(()));
+                }
+                ActorRequest::Shutdown => {
+                    if let Some(mut worker) = journal.take() {
+                        worker.stop(true);
+                    }
+                    return;
+                }
+            }
+        }
+
+        if journal_dirty && state.document_size().is_some() {
+            if let Some(worker) = journal.as_ref() {
+                worker.submit(state.generation(), state.to_archive());
             }
         }
 

@@ -308,6 +308,18 @@ impl SessionHandle {
         }
     }
 
+    /// Force l'écriture immédiate de l'instantané d'autosave en attente.
+    pub fn flush_autosave(&self) -> Result<(), ImaginError> {
+        let guard = self
+            .actor
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(actor) = guard.as_ref() else {
+            return Err(session_closed());
+        };
+        actor.flush_journal().map_err(ImaginError::from)
+    }
+
     /// Tronque le journal d'autosave puis le réattache (après sauvegarde).
     pub fn reset_autosave(&self) -> Result<(), ImaginError> {
         {
@@ -739,6 +751,26 @@ impl SessionHandle {
     /// Rétablit le canevas source entier.
     pub fn clear_crop(&self) -> Result<(), ImaginError> {
         self.dispatch(SessionCommand::ClearCrop)
+    }
+
+    /// Démarre un geste de déplacement interactif coalescé.
+    pub fn begin_layer_transform(&self, id: String) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::BeginLayerTransform { id })
+    }
+
+    /// Met à jour le déplacement cumulé du geste en cours.
+    pub fn update_layer_transform(&self, id: String, dx: f32, dy: f32) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::UpdateLayerTransform { id, dx, dy })
+    }
+
+    /// Termine le geste de déplacement interactif.
+    pub fn end_layer_transform(&self) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::EndLayerTransform)
+    }
+
+    /// Annule le geste de déplacement interactif et restaure l'état initial.
+    pub fn cancel_layer_transform(&self) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::CancelLayerTransform)
     }
 
     /// Définit la transformation affine d'un calque.
@@ -1779,6 +1811,7 @@ mod tests {
         handle
             .add_layer(LayerKindDto::Raster, "Calque".to_string())
             .expect("modification");
+        handle.flush_autosave().expect("flush autosave");
 
         let recovered = create_session().expect("session");
         recovered

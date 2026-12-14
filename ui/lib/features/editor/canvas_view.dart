@@ -123,6 +123,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   Duration _lastPolygonTapAt = Duration.zero;
   Offset? _lastPolygonTapPos;
   Offset? _arrangeStart;
+  String? _arrangeLayerId;
   Offset _arrangeDelta = Offset.zero;
   Offset? _hoverDoc;
   Offset _hoverTilt = Offset.zero;
@@ -831,6 +832,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastPolygonTapAt = Duration.zero;
     _lastPolygonTapPos = null;
     _arrangeStart = null;
+    _arrangeLayerId = null;
     _arrangeDelta = Offset.zero;
     _pointerTool = '';
   }
@@ -840,6 +842,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_strokeActive) {
       session.cancelStroke();
       _strokeActive = false;
+    }
+    if (_pointerTool == 'arrange' && _arrangeLayerId != null) {
+      session.cancelLayerTransform();
     }
     _clearToolDrafts();
     if (mounted) setState(() {});
@@ -921,6 +926,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       _pointerTool = 'arrange';
       _arrangeStart = point;
       _arrangeDelta = Offset.zero;
+      _arrangeLayerId = session.selectedLayer?.id;
+      if (_arrangeLayerId != null) {
+        session.beginLayerTransform(_arrangeLayerId!);
+      }
       return;
     }
     if (tool == 'wand' || tool == 'colorSelect') {
@@ -1004,7 +1013,12 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
     if (_pointerTool == 'arrange') {
       final start = _arrangeStart ?? point;
-      setState(() => _arrangeDelta = point - start);
+      final next = point - start;
+      setState(() => _arrangeDelta = next);
+      final id = _arrangeLayerId;
+      if (id != null) {
+        session.updateLayerTransform(id, next.dx, next.dy);
+      }
     }
   }
 
@@ -1110,11 +1124,15 @@ class _CanvasPaneState extends State<CanvasPane> {
     } else if (tool == 'polygon') {
       _handlePolygonTap(point, doc, moved, event.timeStamp);
     } else if (tool == 'arrange') {
-      final selected = session.selectedLayer;
-      if (selected != null && _arrangeDelta.distance > 0.01) {
-        session.translateLayer(selected.id, _arrangeDelta.dx, _arrangeDelta.dy);
+      final id = _arrangeLayerId ?? session.selectedLayer?.id;
+      if (id != null) {
+        if (_arrangeDelta.distance > 0.01) {
+          session.updateLayerTransform(id, _arrangeDelta.dx, _arrangeDelta.dy);
+        }
+        session.endLayerTransform();
       }
       _arrangeStart = null;
+      _arrangeLayerId = null;
       _arrangeDelta = Offset.zero;
     } else if (tool == 'click') {
       _handleCanvasClick(session, doc, point, moved);

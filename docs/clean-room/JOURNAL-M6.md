@@ -142,8 +142,8 @@ performance Android, et sont testables sur nos propres mires et documents.
   dernière trame valide retournée ; `recover_archive` décode l'archive `.imgn`
   (retourne `None` si journal vide/absent ou aucune trame décodable).
 - `reset` tronque le journal après un enregistrement explicite réussi.
-- Configuration par l'acteur via `SetJournal` ; **écriture avant acquittement
-  de chaque commande appliquée avec succès** quand un document existe et qu'un
+- Configuration par l'acteur via `SetJournal` ; **écriture asynchrone coalescée
+  par un worker dédié (débounce 400 ms, flush explicite)** quand un document existe et qu'un
   journal est branché (best effort : un échec de journal n'annule pas
   l'édition) ; pas de seuil 60 s / 50 commandes ni cadence `autosaveSeconds`, un
   lot coalescé peut écrire une trame par commande appliquée.
@@ -153,7 +153,7 @@ performance Android, et sont testables sur nos propres mires et documents.
   neuf, booléen) et `reset_autosave` (tronque/reattache le journal ; non appelé
   automatiquement par l'UI M6 après enregistrement).
 - **Limites de coût assumées** : archive complète compressée et synchronisée
-  avant acquittement de chaque commande appliquée (≈ 191 ms hôte avant disque
+  dans un worker dédié après débounce (≈ 191 ms hôte avant disque
   sur 12 MP) ; optimisation par deltas de tuiles/contrôles, thread d'E/S dédié,
   regroupement périodique et compaction différés ; le seuil 60 s / 50 commandes
   et les préférences `autosave`/`autosaveSeconds` ne pilotent pas les écritures

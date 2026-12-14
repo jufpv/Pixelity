@@ -234,7 +234,19 @@ impl CpuRenderer {
 impl Renderer for CpuRenderer {
     fn render_viewport(&mut self, doc: &DocModel, request: &RenderRequest) -> PortResult<Frame> {
         let (out_width, out_height) = request.viewport.output_size();
-        self.cache.sync_revision(doc.revision);
+        let previous_revision = self.cache.revision();
+        let revision_changed =
+            previous_revision.is_some() && previous_revision != Some(doc.revision);
+        if revision_changed && request.dirty.is_empty() {
+            // Changement de révision sans dirty-rect : par prudence, aucune
+            // tuile de l'ancienne révision n'est réutilisée.
+            self.cache.reset(doc.revision);
+        } else {
+            // Sinon les tuiles hors zones sales restent valides : un trait de
+            // pinceau ou un changement local ne recompose que les tuiles
+            // touchées, même si la révision a changé.
+            self.cache.sync_revision(doc.revision);
+        }
         self.cache.reset_stats();
         self.stats = RenderStats {
             cache_bytes: self.cache.used(),
@@ -581,6 +593,27 @@ mod tests {
             .render_viewport(&doc_with(layers, &content, 2), &request())
             .expect("rendu");
         assert_eq!(renderer.stats().tiles_composed, 4);
+    }
+
+    #[test]
+    fn revision_avec_zone_sale_conserve_les_tuiles_hors_zone() {
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(Rgba8::WHITE));
+        let layers = vec![Layer::new("l", "L", LayerKind::Raster)];
+        let mut renderer = CpuRenderer::new();
+        renderer
+            .render_viewport(&doc_with(layers.clone(), &content, 1), &request())
+            .expect("rendu");
+        let dirty = RenderRequest {
+            viewport: Viewport::fit(512, 512, 512, 512),
+            dirty: vec![Rect::new(0, 0, 256, 256)],
+        };
+        renderer
+            .render_viewport(&doc_with(layers, &content, 2), &dirty)
+            .expect("rendu");
+        assert_eq!(renderer.stats().tiles_composed, 1);
+        assert!(renderer.cache().peek(2, TileId::new(1, 0)).is_some());
+        assert!(renderer.cache().peek(2, TileId::new(0, 1)).is_some());
     }
 
     #[test]

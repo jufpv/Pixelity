@@ -230,6 +230,16 @@ pub enum SessionCommand {
     ClearCrop,
     /// Définit la transformation affine d'un calque.
     SetLayerTransform { id: String, transform: Affine },
+    /// Démarre un geste de déplacement interactif coalescé (un seul historique).
+    BeginLayerTransform { id: String },
+    /// Met à jour le déplacement cumulé du geste en cours (coordonnées
+    /// affichées, comme `TranslateLayer`).
+    UpdateLayerTransform { id: String, dx: f32, dy: f32 },
+    /// Termine le geste de déplacement interactif.
+    EndLayerTransform,
+    /// Annule le geste de déplacement interactif et restaure la transformation
+    /// initiale.
+    CancelLayerTransform,
     /// Translate un calque (coordonnées source).
     TranslateLayer { id: String, dx: f32, dy: f32 },
     /// Retourne horizontalement ou verticalement un calque autour de son centre.

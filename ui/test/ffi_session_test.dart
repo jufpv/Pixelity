@@ -454,6 +454,7 @@ void main() {
       await session.flush();
       session.addLayer(name: 'Calque');
       await session.flush();
+      await session.flushAutosave();
 
       final recoveredSession = await FfiSession.create();
       addTearDown(recoveredSession.dispose);

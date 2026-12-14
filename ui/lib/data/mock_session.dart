@@ -30,7 +30,7 @@ class MockSession extends ImaginSession {
   String _activeToolId = 'brush';
   bool _showRulers = false;
   bool _showGrid = false;
-  bool _showGuides = true;
+  bool _showGuides = false;
   bool _snap = true;
   String _workspace = 'Édition photo';
 
@@ -621,6 +621,67 @@ class MockSession extends ImaginSession {
       blue: bins(2),
       luma: bins(1),
     );
+  }
+
+  // --- déplacement interactif de calque -----------------------------------
+  String? _transformLayerId;
+  LayerTransform _transformBase = LayerTransform.identity;
+  bool _transformChanged = false;
+
+  @override
+  void beginLayerTransform(String id) {
+    final l = _layer(id);
+    if (l == null) return;
+    _transformLayerId = id;
+    _transformBase = l.transform;
+    _transformChanged = false;
+  }
+
+  @override
+  void updateLayerTransform(String id, double dx, double dy) {
+    final l = _layer(id);
+    if (l == null) return;
+    if (_transformLayerId != id) {
+      _transformLayerId = id;
+      _transformBase = l.transform;
+      _transformChanged = false;
+    }
+    final b = _transformBase;
+    l.transform = LayerTransform(
+      a: b.a,
+      b: b.b,
+      c: b.c,
+      d: b.d,
+      e: b.e + dx,
+      f: b.f + dy,
+    );
+    _transformChanged = true;
+    notifyListeners();
+  }
+
+  @override
+  void endLayerTransform() {
+    final id = _transformLayerId;
+    _transformLayerId = null;
+    if (id == null || !_transformChanged) return;
+    _transformChanged = false;
+    final l = _layer(id);
+    if (l != null) {
+      pushHistory('Déplacer — ${l.name}', Icons.open_with);
+    }
+  }
+
+  @override
+  void cancelLayerTransform() {
+    final id = _transformLayerId;
+    _transformLayerId = null;
+    _transformChanged = false;
+    if (id == null) return;
+    final l = _layer(id);
+    if (l != null) {
+      l.transform = _transformBase;
+      notifyListeners();
+    }
   }
 
   // --- historique ---------------------------------------------------------

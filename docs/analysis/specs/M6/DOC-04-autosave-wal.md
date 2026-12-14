@@ -101,18 +101,20 @@ Défini par nous, sans lien avec un format propriétaire.
    - `append_bytes` convertit la longueur en `u32` (`invalid_wal` au-delà), calcule le
      CRC32, construit l'en-tête de 24 octets, ouvre le fichier en append binaire
      (création si absent), écrit la trame complète puis appelle `sync_data()` ;
-   - **acteur** : dans la boucle `Apply`, après qu'une commande a été appliquée avec
-     succès (`state.apply`), si un document existe et qu'un journal est configuré,
-     `state.to_archive()` est construite et `journal.record(state.generation(), &archive)`
-     est appelée **avant d'acquitter la commande** (`reply.send`). Les commandes
-     refusées ne déclenchent aucune écriture ; un lot coalescé peut écrire une trame
-     par commande appliquée (pas de seuil 60 s / 50 commandes ni cadence
-     `autosaveSeconds`) ;
+   - **acteur** : après un lot de commandes éditées, `state.to_archive()` est déposée
+     dans un **worker d'autosave dédié** (`imagin-autosave`) qui coalesce les
+     instantanés (seul le plus récent est conservé), attend un débounce de 400 ms
+     d'inactivité puis appelle `journal.record(state.generation(), &archive)` hors du
+     thread de session ; `flush_journal`/`flush_autosave` force l'écriture. Les
+     commandes de vue/outil/préférences/sélection ne déclenchent pas d'écriture ;
+     (correctif 2026-12-15 : remplace l'écriture synchrone avant acquittement qui
+     bloquait le dessin sur 12 MP) ;
    - **best effort** : une erreur de journalisation est ignorée dans l'acteur ; elle
      n'annule ni la commande ni l'instantané/l'événement ;
    - coût : chaque trame embarque une archive `.imgn` **complète** (pas de delta), donc
      le coût est proportionnel à l'archive (≈ 191 ms hôte pour 12 MP avant disque et
-     `sync_data`). Aucune consolidation, compaction ni thread d'E/S dédié en M6.
+     `sync_data`), exécuté dans le worker dédié après débounce et jamais dans la
+     réponse de commande. Aucune compaction en M6.
 4. **Reprise (`recover_last`, `recover_archive`, `recover_autosave`)** :
    - si le fichier n'existe pas, est vide ou ne commence pas par une trame valide :
      `Ok(None)` ;
@@ -173,8 +175,9 @@ Défini par nous, sans lien avec un format propriétaire.
   en M6 ; le journal écrit à chaque commande appliquée dès qu'un répertoire est configuré.
 - Éditions fréquentes : un lot coalescé peut produire une trame par commande appliquée ;
   chaque trame coûte l'archive complète.
-- Document 12 MP : archive volumineuse, écriture synchrone avant acquittement ; latence
-  à mesurer sur appareil réel.
+- Document 12 MP : archive volumineuse, encodée de façon asynchrone après un débounce
+  de 400 ms ; un crash dans cette fenêtre peut perdre les dernières éditions non
+  encore écrites (`flush_autosave` force l'écriture).
 - Changement de répertoire en cours de session : le nouveau chemin est utilisé pour les
   écritures suivantes ; l'ancien fichier n'est pas supprimé.
 - Échec de `reset_autosave` ou absence de fichier : `reset` crée un fichier vide si
@@ -186,7 +189,7 @@ Défini par nous, sans lien avec un format propriétaire.
       restitue une `SessionArchive` égale à l'archive d'origine (test `record_via_trait_et_repli_sur_trame_precedente`, `imgn` round-trip).
 - [x] Format de trame : magie `IMGWAL1\n`, génération `u64` LE, longueur `u32` LE, CRC32 IEEE sur
       la charge utile, en-tête 24 octets, charge utile = archive `.imgn` (`append_genere_des_trames_valides_et_recover`).
-- [x] Écriture avant acquittement de chaque commande appliquée quand un journal est branché
+- [x] Écriture asynchrone coalescée (débounce 400 ms) et flush explicite quand un journal est branché
       (best effort, génération de l'état publié) ; aucune écriture pour une commande refusée.
 - [x] Reprise : plusieurs trames valides ⇒ la dernière est renvoyée ; queue tronquée ou CRC
       invalide ⇒ la dernière trame valide précédente ; journal absent/vide ⇒ `None`
@@ -227,8 +230,8 @@ Défini par nous, sans lien avec un format propriétaire.
   sont appelés au démarrage par `initializeSessionStorage` (`ui/lib/core/startup.dart`).
 - En cas de reprise, l'écran Documents affiche la bannière « Session récupérée »
   (`recovered-banner`) ; l'éditeur n'est pas ouvert automatiquement en M6.
-- Les écritures WAL s'exécutent sur le thread de session avant la réponse FFI ; elles ne
-  passent pas par le canal natif ; les erreurs sont ignorées (best effort). Les
+- Les écritures WAL s'exécutent dans un thread `imagin-autosave` dédié, hors du thread
+  de session et hors du canal natif ; les erreurs sont ignorées (best effort). Les
   préférences « Sauvegarde automatique » et « Intervalle de sauvegarde » existent dans
   l'écran Préférences mais ne modulent pas les écritures WAL en M6.
 - Aucune permission de stockage supplémentaire ; thème sombre par défaut, FR/EN.

@@ -49,6 +49,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required double angleDegrees,
   });
 
+  /// Démarre un geste de déplacement interactif coalescé.
+  Future<void> beginLayerTransform({required String id});
+
   /// Démarre un trait avec l'outil actif.
   Future<void> beginStroke({
     required double x,
@@ -57,6 +60,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required double tiltX,
     required double tiltY,
   });
+
+  /// Annule le geste de déplacement interactif et restaure l'état initial.
+  Future<void> cancelLayerTransform();
 
   /// Annule le trait en cours sans entrée d'historique.
   Future<void> cancelStroke();
@@ -89,6 +95,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Duplique un calque.
   Future<void> duplicateLayer({required String id});
 
+  /// Termine le geste de déplacement interactif.
+  Future<void> endLayerTransform();
+
   /// Termine le trait en cours.
   Future<void> endStroke();
 
@@ -111,6 +120,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Retourne un calque horizontalement ou verticalement.
   Future<void> flipLayer({required String id, required bool horizontal});
+
+  /// Force l'écriture immédiate de l'instantané d'autosave en attente.
+  Future<void> flushAutosave();
 
   /// Dilate la sélection active.
   Future<void> growSelection({required int radius});
@@ -353,6 +365,13 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Annule la dernière commande.
   Future<void> undo();
+
+  /// Met à jour le déplacement cumulé du geste en cours.
+  Future<void> updateLayerTransform({
+    required String id,
+    required double dx,
+    required double dy,
+  });
 
   /// Poursuit le trait en cours.
   Future<void> updateStroke({
