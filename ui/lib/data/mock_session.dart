@@ -118,7 +118,8 @@ class MockSession extends ImaginSession {
   List<ImaginLayer> get layers => List.unmodifiable(_layers);
 
   @override
-  ImaginLayer? get selectedLayer => _selectedOrNull ?? (_layers.isEmpty ? null : _layers.first);
+  ImaginLayer? get selectedLayer =>
+      _selectedOrNull ?? (_layers.isEmpty ? null : _layers.first);
 
   String? _selectedLayerId;
 
@@ -138,7 +139,8 @@ class MockSession extends ImaginSession {
   String get activeToolId => _activeToolId;
 
   @override
-  ToolSpec get activeTool => catalog.tools.firstWhere((t) => t.id == _activeToolId);
+  ToolSpec get activeTool =>
+      catalog.tools.firstWhere((t) => t.id == _activeToolId);
 
   @override
   bool get showRulers => _showRulers;
@@ -199,7 +201,10 @@ class MockSession extends ImaginSession {
       final owner = 'adj:${applied.instanceId}';
       double v(String id) {
         if (!applied.spec.controls.any((c) => c.id == id)) return 0;
-        return numberValue(owner, applied.spec.controls.firstWhere((c) => c.id == id)).toDouble();
+        return numberValue(
+          owner,
+          applied.spec.controls.firstWhere((c) => c.id == id),
+        ).toDouble();
       }
 
       exposure += v('exposure');
@@ -230,12 +235,14 @@ class MockSession extends ImaginSession {
     );
     _layers
       ..clear()
-      ..add(ImaginLayer(
-        id: 'l-${++_seq}',
-        name: spec.background == 'Transparent' ? 'Calque 1' : 'Fond',
-        kind: LayerKind.raster,
-        subtitle: '${spec.width} × ${spec.height} px',
-      ));
+      ..add(
+        ImaginLayer(
+          id: 'l-${++_seq}',
+          name: spec.background == 'Transparent' ? 'Calque 1' : 'Fond',
+          kind: LayerKind.raster,
+          subtitle: '${spec.width} × ${spec.height} px',
+        ),
+      );
     _applied.clear();
     _values.clear();
     _selectedLayerId = _layers.first.id;
@@ -243,7 +250,15 @@ class MockSession extends ImaginSession {
       ..clear()
       ..add(HistoryEntry('Nouveau document', icon: Icons.add_box_outlined));
     _historyIndex = 0;
-    _recents.insert(0, RecentDocument(spec.name, '${spec.width} × ${spec.height} px', 'à l\'instant', 4));
+    _recents.insert(
+      0,
+      RecentDocument(
+        spec.name,
+        '${spec.width} × ${spec.height} px',
+        'à l\'instant',
+        4,
+      ),
+    );
     notifyListeners();
   }
 
@@ -261,13 +276,25 @@ class MockSession extends ImaginSession {
     _layers
       ..clear()
       ..addAll([
-        ImaginLayer(id: 'l-${++_seq}', name: 'Calque 1', kind: LayerKind.raster, subtitle: '$w × $h px'),
-        ImaginLayer(id: 'l-${++_seq}', name: 'Arrière-plan', kind: LayerKind.raster, subtitle: '$w × $h px'),
+        ImaginLayer(
+          id: 'l-${++_seq}',
+          name: 'Calque 1',
+          kind: LayerKind.raster,
+          subtitle: '$w × $h px',
+        ),
+        ImaginLayer(
+          id: 'l-${++_seq}',
+          name: 'Arrière-plan',
+          kind: LayerKind.raster,
+          subtitle: '$w × $h px',
+        ),
       ]);
     _selectedLayerId = _layers.first.id;
     _history
       ..clear()
-      ..add(HistoryEntry('Ouverture — ${recent.name}', icon: Icons.folder_open));
+      ..add(
+        HistoryEntry('Ouverture — ${recent.name}', icon: Icons.folder_open),
+      );
     _historyIndex = 0;
     notifyListeners();
   }
@@ -340,7 +367,10 @@ class MockSession extends ImaginSession {
     final l = _layer(id);
     if (l == null) return;
     l.visible = !l.visible;
-    pushHistory('${l.visible ? 'Afficher' : 'Masquer'} — ${l.name}', Icons.visibility);
+    pushHistory(
+      '${l.visible ? 'Afficher' : 'Masquer'} — ${l.name}',
+      Icons.visibility,
+    );
   }
 
   @override
@@ -386,7 +416,9 @@ class MockSession extends ImaginSession {
 
   @override
   void addLayer({LayerKind kind = LayerKind.raster, String name = 'Calque'}) {
-    final index = _selectedOrNull == null ? 0 : _layers.indexOf(_selectedOrNull!) + 1;
+    final index = _selectedOrNull == null
+        ? 0
+        : _layers.indexOf(_selectedOrNull!) + 1;
     _layers.insert(
       index.clamp(0, _layers.length),
       ImaginLayer(
@@ -524,7 +556,9 @@ class MockSession extends ImaginSession {
     }
     _applied.removeWhere((a) => a.instanceId == instanceId);
     if (name != null) {
-      _layers.removeWhere((l) => l.kind == LayerKind.adjustment && l.name == 'Réglage — $name');
+      _layers.removeWhere(
+        (l) => l.kind == LayerKind.adjustment && l.name == 'Réglage — $name',
+      );
     }
     notifyListeners();
   }
@@ -631,13 +665,23 @@ class MockSession extends ImaginSession {
         case 'flipH':
           final t = layer.transform;
           layer.transform = LayerTransform(
-            a: -t.a, b: -t.b, c: t.c, d: t.d, e: t.e, f: t.f,
+            a: -t.a,
+            b: -t.b,
+            c: t.c,
+            d: t.d,
+            e: t.e,
+            f: t.f,
           );
           pushHistory('Miroir horizontal — ${layer.name}', Icons.flip);
         case 'flipV':
           final t = layer.transform;
           layer.transform = LayerTransform(
-            a: t.a, b: t.b, c: -t.c, d: -t.d, e: t.e, f: t.f,
+            a: t.a,
+            b: t.b,
+            c: -t.c,
+            d: -t.d,
+            e: t.e,
+            f: t.f,
           );
           pushHistory('Miroir vertical — ${layer.name}', Icons.flip);
         case 'rotate90':
@@ -645,7 +689,10 @@ class MockSession extends ImaginSession {
           pushHistory('Rotation — ${layer.name}', Icons.rotate_90_degrees_cw);
         case 'resetTransform':
           layer.transform = LayerTransform.identity;
-          pushHistory('Réinitialiser la transformation — ${layer.name}', Icons.restart_alt);
+          pushHistory(
+            'Réinitialiser la transformation — ${layer.name}',
+            Icons.restart_alt,
+          );
       }
     }
   }
@@ -655,9 +702,9 @@ class MockSession extends ImaginSession {
   Future<String> exportDocument(ExportSettings settings) async {
     final doc = _document;
     if (doc == null) return 'Aucun document ouvert.';
-    final effective = math.max(1, (doc.width * settings.scale).round());
-    return 'Export simulé — ${doc.name}.${settings.format} '
-        '($effective px de large, ${settings.summary})';
+    final artifact = await exportDocumentFile(settings);
+    if (artifact != null) return artifact.message;
+    return 'Format non pris en charge : ${settings.format}';
   }
 
   String? _storageDir;
@@ -666,20 +713,35 @@ class MockSession extends ImaginSession {
   Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) async {
     final doc = _document;
     if (doc == null) return null;
-    final width = math.max(1, (doc.width * settings.scale).round());
-    final height = math.max(1, (doc.height * settings.scale).round());
-    final ext = settings.format == 'jpeg' ? 'jpg' : settings.format;
-    final mime = switch (settings.format) {
-      'jpeg' => 'image/jpeg',
+    final format = settings.format.trim().toLowerCase();
+    final ext = switch (format) {
+      'png' => 'png',
+      'jpeg' || 'jpg' => 'jpg',
+      'webp' => 'webp',
+      'tiff' || 'tif' => 'tif',
+      _ => null,
+    };
+    if (ext == null) return null;
+    final mime = switch (format) {
+      'jpeg' || 'jpg' => 'image/jpeg',
       'webp' => 'image/webp',
-      'tiff' => 'image/tiff',
+      'tiff' || 'tif' => 'image/tiff',
       _ => 'image/png',
     };
+    final width = math.max(1, (doc.width * settings.scale).round());
+    final height = math.max(1, (doc.height * settings.scale).round());
+    final bytes = switch (format) {
+      'png' => [0x89, 0x50, 0x4E, 0x47],
+      'jpeg' || 'jpg' => [0xFF, 0xD8, 0xFF],
+      'webp' => [0x52, 0x49, 0x46, 0x46],
+      _ => [0x49, 0x49, 0x2A, 0x00],
+    };
     return ExportArtifact(
-      bytes: Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]),
+      bytes: Uint8List.fromList(bytes),
       fileName: '${doc.name}.$ext',
       mimeType: mime,
-      message: 'Export — ${doc.name}.$ext ($width px de large, ${settings.summary})',
+      message:
+          'Export — ${doc.name}.$ext ($width px de large, ${settings.summary})',
       width: width,
       height: height,
     );
@@ -707,18 +769,22 @@ class MockSession extends ImaginSession {
     );
     _layers
       ..clear()
-      ..add(ImaginLayer(
-        id: 'l-${++_seq}',
-        name: 'Calque 1',
-        kind: LayerKind.raster,
-        subtitle: '512 × 512 px',
-      ));
+      ..add(
+        ImaginLayer(
+          id: 'l-${++_seq}',
+          name: 'Calque 1',
+          kind: LayerKind.raster,
+          subtitle: '512 × 512 px',
+        ),
+      );
     _selectedLayerId = _layers.first.id;
     _applied.clear();
     _values.clear();
     _history
       ..clear()
-      ..add(HistoryEntry('Ouverture — ${_document!.name}', icon: Icons.folder_open));
+      ..add(
+        HistoryEntry('Ouverture — ${_document!.name}', icon: Icons.folder_open),
+      );
     _historyIndex = 0;
     notifyListeners();
     return true;

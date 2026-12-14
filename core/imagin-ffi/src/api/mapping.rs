@@ -16,10 +16,10 @@ use imagin_core::{
 
 use super::dto::{
     AdjustmentInfoDto, AppliedAdjustmentDto, ControlChoiceDto, ControlEntryDto, ControlNumberDto,
-    CropInfoDto, DocumentDto, EventKindDto, ExportResultDto, ExportSettingsDto, FrameDto,
-    HistogramDto, HistoryEntryDto, ImaginError, LayerDto, LayerKindDto, NewDocumentSpecDto,
-    PointDto, PreferencesDto, PreviewDto, RecentDocumentDto, RectDto, SelectionInfoDto,
-    SessionEventDto, SessionSnapshotDto, TransformDto, ViewportRequestDto,
+    CropInfoDto, DocumentDto, EventKindDto, ExportFileDto, ExportResultDto, ExportSettingsDto,
+    FrameDto, HistogramDto, HistoryEntryDto, ImaginError, LayerDto, LayerKindDto,
+    NewDocumentSpecDto, PointDto, PreferencesDto, PreviewDto, RecentDocumentDto, RectDto,
+    SelectionInfoDto, SessionEventDto, SessionSnapshotDto, TransformDto, ViewportRequestDto,
 };
 
 impl From<LayerKind> for LayerKindDto {
@@ -368,6 +368,36 @@ impl From<ExportResult> for ExportResultDto {
     }
 }
 
+impl From<ExportFileDto> for ExportResultDto {
+    fn from(file: ExportFileDto) -> Self {
+        Self {
+            message: file.message,
+            width: file.width,
+            height: file.height,
+        }
+    }
+}
+
+impl From<imagin_io::IoError> for ImaginError {
+    fn from(error: imagin_io::IoError) -> Self {
+        Self {
+            code: error.code,
+            message: error.message,
+            detail: None,
+        }
+    }
+}
+
+impl From<imagin_color::ColorError> for ImaginError {
+    fn from(error: imagin_color::ColorError) -> Self {
+        Self {
+            code: error.code().to_string(),
+            message: error.message,
+            detail: None,
+        }
+    }
+}
+
 impl From<Rect> for RectDto {
     fn from(rect: Rect) -> Self {
         Self {
@@ -639,5 +669,37 @@ mod tests {
         let core: ExportSettings = settings.into();
         assert_eq!(core.format, "jpeg");
         assert_eq!(core.scale, 0.5);
+    }
+
+    #[test]
+    fn fichier_export_devient_resultat() {
+        let file = ExportFileDto {
+            bytes: vec![1, 2, 3],
+            file_name: "Test.png".into(),
+            mime_type: "image/png".into(),
+            message: "Export — Test.png".into(),
+            width: 32,
+            height: 16,
+        };
+        let result: ExportResultDto = file.into();
+        assert_eq!(result.message, "Export — Test.png");
+        assert_eq!((result.width, result.height), (32, 16));
+    }
+
+    #[test]
+    fn erreurs_io_et_couleur_conservent_le_code() {
+        let io: ImaginError = imagin_io::IoError::new("unsupported_format", "Codec absent").into();
+        assert_eq!(io.code, "unsupported_format");
+        assert_eq!(io.message, "Codec absent");
+        use imagin_color::ColorProfile;
+        let color =
+            imagin_color::convert_rgba8(&[0, 0, 0, 255], ColorProfile::Srgb, ColorProfile::Srgb)
+                .err();
+        assert!(color.is_none());
+        let too_short =
+            imagin_color::convert_rgba8(&[0, 0, 0], ColorProfile::Srgb, ColorProfile::DisplayP3)
+                .expect_err("longueur invalide");
+        let mapped: ImaginError = too_short.into();
+        assert_eq!(mapped.code, "invalid_length");
     }
 }

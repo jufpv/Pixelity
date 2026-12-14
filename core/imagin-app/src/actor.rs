@@ -8,10 +8,11 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use imagin_core::{ExportResult, ExportSettings, Histogram};
+use imagin_core::{CoreError, ExportResult, ExportSettings, Histogram, Rect};
 
+use crate::archive::SessionArchive;
 use crate::command::{EventKind, SessionCommand};
-use crate::ports::{Frame, NullRenderer, RenderRequest, Renderer};
+use crate::ports::{DocumentJournal, Frame, NullRenderer, RenderRequest, Renderer};
 use crate::session::{SessionError, SessionEvent, SessionSnapshot, SessionState};
 
 enum ActorRequest {
@@ -29,6 +30,19 @@ enum ActorRequest {
     },
     Histogram {
         reply: Sender<Result<Histogram, SessionError>>,
+    },
+    DocumentFrame {
+        reply: Sender<Result<Frame, SessionError>>,
+    },
+    Archive {
+        reply: Sender<Result<SessionArchive, SessionError>>,
+    },
+    SetJournal {
+        journal: Option<Box<dyn DocumentJournal>>,
+        reply: Sender<Result<(), SessionError>>,
+    },
+    ResetJournal {
+        reply: Sender<Result<(), SessionError>>,
     },
     Shutdown,
 }
@@ -84,7 +98,7 @@ impl SessionActor {
 
         let join = thread::Builder::new()
             .name("imagin-session".to_string())
-            .spawn(move || run(state, renderer, rx, latest_thread, emit))
+            .spawn(move || run(state, renderer, None, rx, latest_thread, emit))
             .map_err(|error| SessionError {
                 code: "actor_spawn".to_string(),
                 message: "Impossible de démarrer le thread de session.".to_string(),
@@ -168,6 +182,49 @@ impl SessionActor {
         Arc::clone(&self.latest)
     }
 
+    /// Compose le document entier à l'échelle 1:1 (export, M6).
+    ///
+    /// Le contenu de démonstration nécessaire est généré à la demande, comme
+    /// pour un export réel ; un document importé (`demo_enabled = false`) ne
+    /// paie aucun coût supplémentaire.
+    pub fn render_document(&self) -> Result<Frame, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::DocumentFrame { reply })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
+    /// Archive documentaire complète de l'état courant (`.imgn`, WAL, M6).
+    pub fn archive(&self) -> Result<SessionArchive, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::Archive { reply })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
+    /// Configure (ou retire) le journal d'autosave de l'acteur (M6).
+    pub fn set_journal(
+        &self,
+        journal: Option<Box<dyn DocumentJournal>>,
+    ) -> Result<(), SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::SetJournal { journal, reply })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
+    /// Détache le journal d'autosave courant (M6).
+    pub fn reset_journal(&self) -> Result<(), SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::ResetJournal { reply })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
     /// Demande un export (simulé en M2).
     pub fn export(&self, settings: ExportSettings) -> Result<ExportResult, SessionError> {
         let (reply, response) = mpsc::channel();
@@ -225,6 +282,7 @@ fn session_closed() -> SessionError {
 fn run<F>(
     mut state: SessionState,
     mut renderer: Box<dyn Renderer>,
+    mut journal: Option<Box<dyn DocumentJournal>>,
     rx: Receiver<ActorRequest>,
     latest: Arc<Mutex<SessionSnapshot>>,
     emit: F,
@@ -277,7 +335,34 @@ fn run<F>(
                         .map(|frame| imagin_core::histogram::compute(&frame.pixels));
                     let _ = reply.send(result);
                 }
+                ActorRequest::DocumentFrame { reply } => {
+                    let result = render_document(&mut state, &mut *renderer);
+                    let _ = reply.send(result);
+                }
+                ActorRequest::Archive { reply } => {
+                    let _ = reply.send(Ok(state.to_archive()));
+                }
+                ActorRequest::SetJournal {
+                    journal: next,
+                    reply,
+                } => {
+                    journal = next;
+                    let _ = reply.send(Ok(()));
+                }
+                ActorRequest::ResetJournal { reply } => {
+                    journal = None;
+                    let _ = reply.send(Ok(()));
+                }
                 ActorRequest::Shutdown => return,
+            }
+        }
+
+        if last_kind.is_some() && state.document_size().is_some() {
+            if let Some(journal) = journal.as_mut() {
+                let archive = state.to_archive();
+                // Best effort : une erreur de journalisation ne doit jamais
+                // faire échouer la commande utilisateur déjà appliquée.
+                let _ = journal.record(state.generation(), &archive);
             }
         }
 
@@ -296,6 +381,22 @@ fn run<F>(
             });
         }
     }
+}
+
+/// Compose le document entier à l'échelle 1:1 pour l'export ou l'archive.
+///
+/// La démo est générée sur toute la surface effective comme pour un export
+/// réel ; un document importé ou créé (`demo_enabled = false`) n'a aucun coût.
+fn render_document(
+    state: &mut SessionState,
+    renderer: &mut dyn Renderer,
+) -> Result<Frame, SessionError> {
+    let Some((width, height)) = state.document_size() else {
+        return Err(CoreError::NoDocument.into());
+    };
+    state.ensure_demo_region(Rect::from_size(width, height));
+    let document = state.document_model();
+    renderer.render_document(&document)
 }
 
 /// Compose une frame de viewport pour l'état courant.

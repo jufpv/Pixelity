@@ -2,10 +2,14 @@
 //! événements, cohérence de l'instantané partagé et arrêt propre.
 
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use imagin_app::{EventKind, SessionActor, SessionCommand, SessionEvent};
+use imagin_app::ports::{DocumentJournal, PortResult};
+use imagin_app::{
+    EventKind, SessionActor, SessionArchive, SessionCommand, SessionError, SessionEvent,
+};
 use imagin_core::{ExportSettings, LayerKind, NewDocumentSpec};
 
 // --- helpers --------------------------------------------------------------
@@ -302,5 +306,128 @@ fn l_acteur_supporte_plusieurs_lots_consecutifs() {
     assert!(event.snapshot.show_rulers);
     assert!(event.snapshot.show_grid);
     assert!(!event.snapshot.show_guides);
+    actor.shutdown();
+}
+
+// --- M6 : archive, rendu document, journal WAL -----------------------------
+
+struct RecordingJournal {
+    records: Arc<Mutex<Vec<(u64, SessionArchive)>>>,
+}
+
+impl DocumentJournal for RecordingJournal {
+    fn record(&mut self, generation: u64, archive: &SessionArchive) -> PortResult<()> {
+        self.records
+            .lock()
+            .expect("journal")
+            .push((generation, archive.clone()));
+        Ok(())
+    }
+}
+
+struct FailingJournal;
+
+impl DocumentJournal for FailingJournal {
+    fn record(&mut self, _generation: u64, _archive: &SessionArchive) -> PortResult<()> {
+        Err(SessionError::new(
+            "journal_error",
+            "Échec simulé du journal.",
+        ))
+    }
+}
+
+#[test]
+fn journal_enregistre_generation_et_archive() {
+    let (mut actor, _events) = actor();
+    let records = Arc::new(Mutex::new(Vec::new()));
+    actor
+        .set_journal(Some(Box::new(RecordingJournal {
+            records: Arc::clone(&records),
+        })))
+        .expect("journal configuré");
+
+    actor
+        .dispatch(SessionCommand::SetNumber {
+            owner_id: "adj:adj-1".to_string(),
+            control_id: "exposure".to_string(),
+            value: 0.5,
+        })
+        .expect("contrôle");
+    {
+        let records = records.lock().expect("journal");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].0, 1);
+        assert!(records[0]
+            .1
+            .controls
+            .entries()
+            .any(|(key, _)| key == "adj:adj-1/exposure"));
+    }
+
+    actor
+        .dispatch(SessionCommand::AddLayer {
+            kind: LayerKind::Raster,
+            name: "Calque".to_string(),
+        })
+        .expect("calque");
+    {
+        let records = records.lock().expect("journal");
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[1].0, 2);
+        assert_eq!(records[1].1.layers.len(), 6);
+    }
+
+    actor.reset_journal().expect("journal retiré");
+    actor
+        .dispatch(SessionCommand::ToggleGrid)
+        .expect("commande après reset");
+    assert_eq!(records.lock().expect("journal").len(), 2);
+    actor.shutdown();
+}
+
+#[test]
+fn erreur_de_journal_ne_casse_pas_la_commande() {
+    let (mut actor, _events) = actor();
+    actor
+        .set_journal(Some(Box::new(FailingJournal)))
+        .expect("journal configuré");
+    actor
+        .dispatch(SessionCommand::ToggleGrid)
+        .expect("commande appliquée malgré le journal");
+    assert!(actor.snapshot().show_grid);
+    actor.shutdown();
+}
+
+#[test]
+fn rendu_document_et_archive_sur_petit_document() {
+    let (mut actor, _events) = actor();
+    actor
+        .dispatch(SessionCommand::CloseDocument)
+        .expect("fermeture");
+    let error = actor.render_document().expect_err("aucun document ouvert");
+    assert_eq!(error.code, "no_document");
+
+    actor
+        .dispatch(SessionCommand::CreateDocument(NewDocumentSpec::square(
+            "Petit", 16,
+        )))
+        .expect("document");
+    let frame = actor.render_document().expect("frame du document");
+    assert_eq!((frame.width, frame.height), (16, 16));
+    assert_eq!(frame.pixels.len(), 16 * 16 * 4);
+    assert!(frame.revision > 0);
+
+    let archive = actor.archive().expect("archive");
+    assert_eq!(archive.schema_version, 1);
+    let document = archive.document.expect("document dans l'archive");
+    assert_eq!(document.name, "Petit");
+    assert_eq!((archive.source_width, archive.source_height), (16, 16));
+    assert_eq!(archive.layers.len(), 1);
+
+    actor
+        .dispatch(SessionCommand::CloseDocument)
+        .expect("fermeture");
+    let archive = actor.archive().expect("archive vide");
+    assert!(archive.document.is_none());
     actor.shutdown();
 }

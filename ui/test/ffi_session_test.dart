@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -295,15 +296,173 @@ void main() {
       expect(p95, lessThan(16000));
     });
 
-    test('exportDocument reprend le libellé simulé', () async {
-      final message = await session.exportDocument(ExportSettings());
-      expect(
-        message,
-        startsWith(
-          'Export simulé — Painted Hills.png '
-          '(5472 px de large, PNG · qualité 90 % · taille d\'origine · sRGB)',
+    test('M6 : exportDocumentFile PNG réel et exportDocument', () async {
+      // Dépend des codecs réels d'imagin-io (stubs dans ce worktree).
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Export',
+          width: 32,
+          height: 32,
+          background: 'Transparent',
         ),
       );
+      await session.flush();
+      session.setForegroundColor(0xFFFF0000);
+      session.beginStroke(x: 8, y: 8);
+      session.endStroke();
+      await session.flush();
+
+      final artifact = await session.exportDocumentFile(
+        ExportSettings(format: 'png'),
+      );
+      expect(session.lastError, isNull);
+      expect(artifact, isNotNull);
+      expect(artifact!.fileName, 'Export.png');
+      expect(artifact.mimeType, 'image/png');
+      expect(artifact.width, 32);
+      expect(artifact.height, 32);
+      expect(artifact.bytes.sublist(0, 8), [
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+      ]);
+      expect(
+        artifact.message,
+        startsWith('Export — Export.png (32 px de large, PNG'),
+      );
+      expect(artifact.message.contains('simulé'), isFalse);
+
+      final message = await session.exportDocument(
+        ExportSettings(format: 'png'),
+      );
+      expect(message, startsWith('Export — Export.png (32 px de large, PNG'));
+    });
+
+    test('M6 : formats expérimentaux rejetés de façon typée', () async {
+      // Ne dépend pas des codecs : refus avant rendu/encodage.
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Export',
+          width: 16,
+          height: 16,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      for (final format in ['pdf', 'psd', 'svg', 'heic']) {
+        final artifact = await session.exportDocumentFile(
+          ExportSettings(format: format),
+        );
+        expect(artifact, isNull, reason: format);
+        final error = session.lastError;
+        expect(error, isA<ffi.ImaginError>(), reason: format);
+        expect((error! as ffi.ImaginError).code, 'unsupported_format');
+        final message = await session.exportDocument(
+          ExportSettings(format: format),
+        );
+        expect(message, contains('non pris en charge'));
+      }
+    });
+
+    test('M6 : sauvegarde native .imgn puis réouverture', () async {
+      // Dépend du conteneur .imgn réel (stub dans ce worktree).
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Sauvegarde',
+          width: 16,
+          height: 16,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.addLayer(name: 'Calque');
+      await session.flush();
+      final bytes = await session.saveNativeDocument();
+      expect(session.lastError, isNull);
+      expect(bytes, isNotNull);
+      expect(bytes!.sublist(0, 4), [0x50, 0x4B, 0x03, 0x04]);
+
+      final other = await FfiSession.create();
+      addTearDown(other.dispose);
+      final opened = await other.openDocumentBytes(
+        bytes,
+        name: 'sauvegarde.imgn',
+      );
+      expect(opened, isTrue);
+      expect(other.lastError, isNull);
+      expect(other.document?.name, 'Sauvegarde');
+      expect(other.layers.length, 2);
+    });
+
+    test('M6 : import PNG construit le document et son calque', () async {
+      // Dépend du décodeur réel (stub dans ce worktree).
+      final png = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      );
+      final opened = await session.openDocumentBytes(
+        Uint8List.fromList(png),
+        name: 'pixel.png',
+      );
+      expect(opened, isTrue);
+      expect(session.lastError, isNull);
+      expect(session.document?.name, 'pixel');
+      expect(session.document?.width, 1);
+      expect(session.document?.height, 1);
+      expect(session.layers.length, 1);
+      expect(session.layers.first.name, 'Image');
+      expect(session.layers.first.subtitle, '1 × 1 px');
+    });
+
+    test('M6 : octets invalides renvoient une erreur typée', () async {
+      final opened = await session.openDocumentBytes(
+        Uint8List.fromList([0, 1, 2, 3]),
+        name: 'mystere.bin',
+      );
+      expect(opened, isFalse);
+      final error = session.lastError;
+      expect(error, isA<ffi.ImaginError>());
+      final code = (error! as ffi.ImaginError).code;
+      expect(
+        code == 'unsupported_format' || code == 'invalid_image',
+        isTrue,
+        reason: 'code inattendu : $code',
+      );
+    });
+
+    test('M6 : reprise WAL après configuration du stockage', () async {
+      // Dépend du WAL et de l'archive .imgn réels (stubs dans ce worktree).
+      final directory = await Directory.systemTemp.createTemp('imagin_m6_');
+      addTearDown(() async {
+        if (await directory.exists()) {
+          await directory.delete(recursive: true);
+        }
+      });
+      await session.configureStorage(directory.path);
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'WAL',
+          width: 12,
+          height: 12,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.addLayer(name: 'Calque');
+      await session.flush();
+
+      final recoveredSession = await FfiSession.create();
+      addTearDown(recoveredSession.dispose);
+      await recoveredSession.configureStorage(directory.path);
+      final recovered = await recoveredSession.recoverAutosave();
+      expect(recoveredSession.lastError, isNull);
+      expect(recovered, isTrue);
+      expect(recoveredSession.document?.name, 'WAL');
+      expect(recoveredSession.layers.length, 2);
     });
 
     test('exportDocument sans document retourne le message du cœur', () async {
@@ -321,101 +480,116 @@ void main() {
       expect(session.history.last.icon, Icons.file_download_outlined);
     });
 
-    test('outils M4 : sélection, pinceau, recadrage et transformations', () async {
-      session.createDocument(
-        NewDocumentSpec(
-          name: 'M4',
-          width: 64,
-          height: 64,
-          background: 'Transparent',
-        ),
-      );
-      await session.flush();
-      expect(session.document?.width, 64);
+    test(
+      'outils M4 : sélection, pinceau, recadrage et transformations',
+      () async {
+        session.createDocument(
+          NewDocumentSpec(
+            name: 'M4',
+            width: 64,
+            height: 64,
+            background: 'Transparent',
+          ),
+        );
+        await session.flush();
+        expect(session.document?.width, 64);
 
-      session.setForegroundColor(0xFFFF0000);
-      session.selectRectangle(
-        x: 0,
-        y: 0,
-        width: 32,
-        height: 64,
-        antialias: false,
-      );
-      await session.flush();
-      expect(session.hasSelection, isTrue);
-      expect(session.selection?.width, 32);
-      expect(session.selection?.coverage, closeTo(0.5, 0.01));
-
-      session.selectTool('brush');
-      session.setNumber('tool:brush', 'size', 10);
-      session.setNumber('tool:brush', 'opacity', 1);
-      session.setNumber('tool:brush', 'flow', 1);
-      session.setNumber('tool:brush', 'hardness', 1);
-      session.setNumber('tool:brush', 'smoothing', 0);
-      session.beginStroke(x: 5, y: 30);
-      session.updateStroke(x: 15, y: 30);
-      session.updateStroke(x: 25, y: 30);
-      session.endStroke();
-      await session.flush();
-      expect(session.history.last.label, 'Pinceau');
-      expect(session.contentRevision, greaterThan(0));
-      expect(session.foregroundColor, 0xFFFF0000);
-
-      await session.requestViewport(
-        const CanvasViewportRequest(
+        session.setForegroundColor(0xFFFF0000);
+        session.selectRectangle(
           x: 0,
           y: 0,
-          width: 64,
+          width: 32,
           height: 64,
-          outWidth: 64,
-          outHeight: 64,
-        ),
-      );
-      final frame = session.canvasFrame;
-      expect(frame, isNotNull);
-      int pixel(int x, int y, int channel) =>
-          frame!.pixels[(y * 64 + x) * 4 + channel];
-      expect(pixel(10, 30, 0), 255);
-      expect(pixel(10, 30, 3), 255);
-      expect(pixel(50, 30, 3), 0);
+          antialias: false,
+        );
+        await session.flush();
+        expect(session.hasSelection, isTrue);
+        expect(session.selection?.width, 32);
+        expect(session.selection?.coverage, closeTo(0.5, 0.01));
 
-      session.undo();
-      await session.flush();
-      expect(session.historyIndex, 1);
-      expect(session.canRedo, isTrue);
+        session.selectTool('brush');
+        session.setNumber('tool:brush', 'size', 10);
+        session.setNumber('tool:brush', 'opacity', 1);
+        session.setNumber('tool:brush', 'flow', 1);
+        session.setNumber('tool:brush', 'hardness', 1);
+        session.setNumber('tool:brush', 'smoothing', 0);
+        session.beginStroke(x: 5, y: 30);
+        session.updateStroke(x: 15, y: 30);
+        session.updateStroke(x: 25, y: 30);
+        session.endStroke();
+        await session.flush();
+        expect(session.history.last.label, 'Pinceau');
+        expect(session.contentRevision, greaterThan(0));
+        expect(session.foregroundColor, 0xFFFF0000);
 
-      session.applyCrop(x: 0, y: 0, width: 32, height: 64, angleDegrees: 0);
-      await session.flush();
-      expect(session.document?.width, 32);
-      expect(session.crop, isNotNull);
-      session.clearCrop();
-      await session.flush();
-      expect(session.document?.width, 64);
-      expect(session.crop, isNull);
+        await session.requestViewport(
+          const CanvasViewportRequest(
+            x: 0,
+            y: 0,
+            width: 64,
+            height: 64,
+            outWidth: 64,
+            outHeight: 64,
+          ),
+        );
+        final frame = session.canvasFrame;
+        expect(frame, isNotNull);
+        int pixel(int x, int y, int channel) =>
+            frame!.pixels[(y * 64 + x) * 4 + channel];
+        expect(pixel(10, 30, 0), 255);
+        expect(pixel(10, 30, 3), 255);
+        expect(pixel(50, 30, 3), 0);
 
-      final layerId = session.selectedLayer!.id;
-      session.translateLayer(layerId, 4, 6);
-      await session.flush();
-      expect(session.layers.firstWhere((l) => l.id == layerId).transform.e, closeTo(4, 1e-5));
-      session.flipLayer(layerId, horizontal: true);
-      await session.flush();
-      expect(session.layers.firstWhere((l) => l.id == layerId).transform.a, closeTo(-1, 1e-5));
-      session.resetLayerTransform(layerId);
-      await session.flush();
-      expect(session.layers.firstWhere((l) => l.id == layerId).transform.a, closeTo(1, 1e-5));
+        session.undo();
+        await session.flush();
+        expect(session.historyIndex, 1);
+        expect(session.canRedo, isTrue);
 
-      session.selectRectangle(
-        x: 0,
-        y: 0,
-        width: 16,
-        height: 64,
-        antialias: false,
-      );
-      await session.flush();
-      session.maskFromSelection(layerId);
-      await session.flush();
-      expect(session.layers.firstWhere((l) => l.id == layerId).hasMask, isTrue);
-    });
+        session.applyCrop(x: 0, y: 0, width: 32, height: 64, angleDegrees: 0);
+        await session.flush();
+        expect(session.document?.width, 32);
+        expect(session.crop, isNotNull);
+        session.clearCrop();
+        await session.flush();
+        expect(session.document?.width, 64);
+        expect(session.crop, isNull);
+
+        final layerId = session.selectedLayer!.id;
+        session.translateLayer(layerId, 4, 6);
+        await session.flush();
+        expect(
+          session.layers.firstWhere((l) => l.id == layerId).transform.e,
+          closeTo(4, 1e-5),
+        );
+        session.flipLayer(layerId, horizontal: true);
+        await session.flush();
+        expect(
+          session.layers.firstWhere((l) => l.id == layerId).transform.a,
+          closeTo(-1, 1e-5),
+        );
+        session.resetLayerTransform(layerId);
+        await session.flush();
+        expect(
+          session.layers.firstWhere((l) => l.id == layerId).transform.a,
+          closeTo(1, 1e-5),
+        );
+
+        session.selectRectangle(
+          x: 0,
+          y: 0,
+          width: 16,
+          height: 64,
+          antialias: false,
+        );
+        await session.flush();
+        session.maskFromSelection(layerId);
+        await session.flush();
+        expect(
+          session.layers.firstWhere((l) => l.id == layerId).hasMask,
+          isTrue,
+        );
+      },
+    );
 
     test('outils M4 : un trait annulé ne laisse aucune trace', () async {
       session.createDocument(
@@ -461,19 +635,13 @@ void main() {
         (a) => a.id == 'exposure',
       );
       final control = exposure.controls.firstWhere((c) => c.id == 'exposure');
-      session.applyAdjustmentWithControls(
-        exposure,
-        numbers: {'exposure': 0.5},
-      );
+      session.applyAdjustmentWithControls(exposure, numbers: {'exposure': 0.5});
       await session.flush();
       expect(session.lastError, isNull);
       expect(session.appliedAdjustments.length, 2);
       expect(session.appliedAdjustments.first.spec.id, 'exposure');
       expect(session.history.last.label, 'Réglage — Exposition');
-      expect(
-        session.numberValue('adj:adj-1', control),
-        closeTo(0.5, 1e-9),
-      );
+      expect(session.numberValue('adj:adj-1', control), closeTo(0.5, 1e-9));
 
       expect(session.previewBypass, isFalse);
       session.setPreviewBypass(true);

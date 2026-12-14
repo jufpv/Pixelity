@@ -6,6 +6,8 @@
 
 use imagin_core::{AdjustmentInfo, Affine, LayerKind, NewDocumentSpec, RecentDocument};
 
+use crate::archive::SessionArchive;
+
 /// Point flottant en coordonnées document (traits, lassos).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PointF {
@@ -76,6 +78,8 @@ pub enum SessionCommand {
     CreateDocument(NewDocumentSpec),
     /// Ouvre un document récent.
     OpenRecent(RecentDocument),
+    /// Ouvre une archive documentaire complète (`.imgn`, WAL, import, M6).
+    OpenArchive(SessionArchive),
     /// Ferme le document courant.
     CloseDocument,
 

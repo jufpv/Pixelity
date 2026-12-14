@@ -114,6 +114,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EventKindDto dco_decode_event_kind_dto(dynamic raw);
 
   @protected
+  ExportFileDto dco_decode_export_file_dto(dynamic raw);
+
+  @protected
   ExportResultDto dco_decode_export_result_dto(dynamic raw);
 
   @protected
@@ -174,6 +177,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
+
+  @protected
+  List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
@@ -354,6 +360,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EventKindDto sse_decode_event_kind_dto(SseDeserializer deserializer);
 
   @protected
+  ExportFileDto sse_decode_export_file_dto(SseDeserializer deserializer);
+
+  @protected
   ExportResultDto sse_decode_export_result_dto(SseDeserializer deserializer);
 
   @protected
@@ -424,6 +433,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
+
+  @protected
+  List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
@@ -649,6 +661,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_event_kind_dto(EventKindDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_export_file_dto(ExportFileDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_export_result_dto(
     ExportResultDto self,
     SseSerializer serializer,
@@ -734,6 +749,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     Uint32List self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_strict(

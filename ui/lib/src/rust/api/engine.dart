@@ -8,7 +8,7 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `dispatch`, `session_closed`
+// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `dispatch`, `no_document`, `session_closed`
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///
@@ -92,8 +92,19 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Termine le trait en cours.
   Future<void> endStroke();
 
-  /// Demande un export (simulé jusqu'à M6).
+  /// Demande un export réel et retourne uniquement le libellé et les
+  /// dimensions (compatibilité avec le contrat 0.5.0).
   Future<ExportResultDto> export_({required ExportSettingsDto settings});
+
+  /// Encode réellement le document courant dans le format demandé (M6).
+  ///
+  /// Compose le document à l'échelle 1:1 via l'acteur, rééchantillonne à
+  /// l'échelle demandée, convertit le profil colorimétrique puis encode avec
+  /// `imagin-io`. Les formats non pris en charge (`pdf`, `psd`, `svg`,
+  /// `heic`…) et les profils inconnus renvoient une erreur typée.
+  Future<ExportFileDto> exportDocumentBytes({
+    required ExportSettingsDto settings,
+  });
 
   /// Adoucit le contour de la sélection active.
   Future<void> featherSelection({required double radius});
@@ -135,11 +146,20 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Déplace un calque dans la pile.
   Future<void> moveLayer({required String id, required int delta});
 
+  /// Ouvre des octets bruts : archive `.imgn` (ZIP) ou image décodable (M6).
+  Future<void> openDocumentBytes({
+    required List<int> bytes,
+    required String fileName,
+  });
+
   /// Ouvre un document récent.
   Future<void> openRecent({required RecentDocumentDto recent});
 
   /// Journalise une action déclenchée par l'interface.
   Future<void> pushHistory({required String label, required String icon});
+
+  /// Reprend la dernière archive valide du journal WAL, si elle existe (M6).
+  Future<bool> recoverAutosave();
 
   /// Rétablit la commande annulée.
   Future<void> redo();
@@ -163,6 +183,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// session est lue après le rendu et reportée dans la frame.
   Future<FrameDto> requestViewport({required ViewportRequestDto request});
 
+  /// Tronque le journal d'autosave puis le réattache (après sauvegarde).
+  Future<void> resetAutosave();
+
   /// Remet la transformation d'un calque à l'identité.
   Future<void> resetLayerTransform({required String id});
 
@@ -171,6 +194,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Tourne un calque autour de son centre.
   Future<void> rotateLayer({required String id, required double degrees});
+
+  /// Sérialise le document courant au format natif `.imgn` (M6).
+  Future<Uint8List> saveNativeDocument();
 
   /// Sélectionne une ellipse inscrite dans un rectangle.
   Future<void> selectEllipse({
@@ -269,6 +295,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Active ou désactive le contournement des réglages (avant/après).
   Future<void> setPreviewBypass({required bool enabled});
+
+  /// Configure le répertoire de stockage et branche le journal WAL (M6).
+  Future<void> setStorageDir({required String directory});
 
   /// Change le thème.
   Future<void> setThemeName({required String value});

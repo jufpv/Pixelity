@@ -4,11 +4,16 @@
 //! l'acteur ait appliqué la commande : Dart les enchaîne donc dans l'ordre via
 //! une file de `Future`s. Les instantanés arrivent ensuite par le flux.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use imagin_app::ports::RenderRequest;
-use imagin_app::{SessionActor, SessionCommand, SessionSnapshot, SessionState};
-use imagin_core::ExportSettings;
+use imagin_app::ports::{DocumentJournal, RenderRequest};
+use imagin_app::{SessionActor, SessionArchive, SessionCommand, SessionSnapshot, SessionState};
+use imagin_core::{
+    ColorProfile, ContentMap, ControlStore, Document, ExportSettings, Layer, LayerKind, Rgba8,
+    TileGrid,
+};
+use imagin_io::{DecodedImage, EncodeOptions, ImageFormat, WalJournal};
 use imagin_render_cpu::CpuRenderer;
 
 use crate::frb_generated::StreamSink;
@@ -16,9 +21,10 @@ use crate::frb_generated::StreamSink;
 #[cfg(test)]
 use super::dto::EventKindDto;
 use super::dto::{
-    AdjustmentInfoDto, ControlChoiceDto, ControlNumberDto, ExportResultDto, ExportSettingsDto,
-    FrameDto, HistogramDto, ImaginError, LayerKindDto, NewDocumentSpecDto, PointDto,
-    RecentDocumentDto, SessionEventDto, SessionSnapshotDto, TransformDto, ViewportRequestDto,
+    AdjustmentInfoDto, ControlChoiceDto, ControlNumberDto, ExportFileDto, ExportResultDto,
+    ExportSettingsDto, FrameDto, HistogramDto, ImaginError, LayerKindDto, NewDocumentSpecDto,
+    PointDto, RecentDocumentDto, SessionEventDto, SessionSnapshotDto, TransformDto,
+    ViewportRequestDto,
 };
 
 type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
@@ -35,6 +41,8 @@ pub struct SessionHandle {
     /// Cache d'instantanés partagé avec l'acteur : `snapshot()` peut le lire
     /// sans attendre la fin d'une commande en cours.
     latest: Arc<Mutex<SessionSnapshot>>,
+    /// Répertoire de stockage et d'autosave configuré par Dart (M6).
+    storage_dir: Mutex<Option<PathBuf>>,
 }
 
 impl SessionHandle {
@@ -80,6 +88,7 @@ pub fn create_session() -> Result<SessionHandle, ImaginError> {
         actor: Mutex::new(Some(actor)),
         sink,
         latest,
+        storage_dir: Mutex::new(None),
     })
 }
 
@@ -109,17 +118,233 @@ impl SessionHandle {
             .into()
     }
 
-    /// Demande un export (simulé jusqu'à M6).
+    /// Demande un export réel et retourne uniquement le libellé et les
+    /// dimensions (compatibilité avec le contrat 0.5.0).
     pub fn export(&self, settings: ExportSettingsDto) -> Result<ExportResultDto, ImaginError> {
-        let settings: ExportSettings = settings.into();
-        let guard = self
-            .actor
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        match guard.as_ref() {
-            Some(actor) => actor.export(settings).map(Into::into).map_err(Into::into),
-            None => Err(session_closed()),
+        self.export_document_bytes(settings).map(Into::into)
+    }
+
+    /// Encode réellement le document courant dans le format demandé (M6).
+    ///
+    /// Compose le document à l'échelle 1:1 via l'acteur, rééchantillonne à
+    /// l'échelle demandée, convertit le profil colorimétrique puis encode avec
+    /// `imagin-io`. Les formats non pris en charge (`pdf`, `psd`, `svg`,
+    /// `heic`…) et les profils inconnus renvoient une erreur typée.
+    pub fn export_document_bytes(
+        &self,
+        settings: ExportSettingsDto,
+    ) -> Result<ExportFileDto, ImaginError> {
+        let core_settings: ExportSettings = settings.clone().into();
+        let format = ImageFormat::parse(&settings.format)
+            .filter(|format| !matches!(format, ImageFormat::Heic))
+            .ok_or_else(|| ImaginError {
+                code: "unsupported_format".to_string(),
+                message: format!("Format d'export non pris en charge : {}", settings.format),
+                detail: None,
+            })?;
+        let target_profile =
+            ColorProfile::parse_label(&settings.profile).ok_or_else(|| ImaginError {
+                code: "invalid_profile".to_string(),
+                message: format!("Profil colorimétrique inconnu : {}", settings.profile),
+                detail: None,
+            })?;
+        let quality = if settings.quality.is_finite() {
+            settings.quality.clamp(0.0, 1.0) as f32
+        } else {
+            0.9
+        };
+
+        let (document_name, frame) = {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            let archive = actor.archive().map_err(ImaginError::from)?;
+            let Some(document) = archive.document else {
+                return Err(no_document());
+            };
+            let frame = actor.render_document().map_err(ImaginError::from)?;
+            (document.name, frame)
+        };
+        if frame.width == 0
+            || frame.height == 0
+            || frame.pixels.len() != frame.width as usize * frame.height as usize * 4
+        {
+            return Err(ImaginError {
+                code: "invalid_render".to_string(),
+                message: "Frame de document invalide.".to_string(),
+                detail: None,
+            });
         }
+
+        let scale = if settings.scale.is_finite() {
+            settings.scale.clamp(0.01, 4.0)
+        } else {
+            1.0
+        };
+        let width = ((frame.width as f64 * scale).round().max(1.0)) as u32;
+        let height = ((frame.height as f64 * scale).round().max(1.0)) as u32;
+        let mut pixels = if width == frame.width && height == frame.height {
+            frame.pixels
+        } else {
+            imagin_core::resample_nearest(&frame.pixels, frame.width, frame.height, width, height)
+        };
+        if target_profile != ColorProfile::Srgb {
+            pixels = imagin_color::convert_rgba8(&pixels, ColorProfile::Srgb, target_profile)
+                .map_err(ImaginError::from)?;
+        }
+
+        let options = EncodeOptions {
+            format,
+            quality,
+            keep_metadata: settings.keep_metadata,
+            transparent: settings.transparent,
+        };
+        let bytes =
+            imagin_io::encode_image(width, height, &pixels, &options).map_err(ImaginError::from)?;
+        let file_name = format!("{document_name}.{}", format.extension());
+        let message = format!(
+            "Export — {file_name} ({width} px de large, {})",
+            core_settings.summary()
+        );
+        Ok(ExportFileDto {
+            bytes,
+            file_name,
+            mime_type: format.mime().to_string(),
+            message,
+            width,
+            height,
+        })
+    }
+
+    /// Sérialise le document courant au format natif `.imgn` (M6).
+    pub fn save_native_document(&self) -> Result<Vec<u8>, ImaginError> {
+        let archive = {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            actor.archive().map_err(ImaginError::from)?
+        };
+        imagin_io::write_archive(&archive).map_err(ImaginError::from)
+    }
+
+    /// Ouvre des octets bruts : archive `.imgn` (ZIP) ou image décodable (M6).
+    pub fn open_document_bytes(
+        &self,
+        bytes: Vec<u8>,
+        file_name: String,
+    ) -> Result<(), ImaginError> {
+        let lower_name = file_name.to_ascii_lowercase();
+        let is_archive =
+            bytes.starts_with(&[0x50, 0x4B, 0x03, 0x04]) || lower_name.ends_with(".imgn");
+        let archive = if is_archive {
+            imagin_io::read_archive(&bytes).map_err(ImaginError::from)?
+        } else {
+            let decoded = imagin_io::decode_image(&bytes).map_err(ImaginError::from)?;
+            archive_from_decoded(decoded, &file_name)?
+        };
+        self.dispatch(SessionCommand::OpenArchive(archive))
+    }
+
+    /// Configure le répertoire de stockage et branche le journal WAL (M6).
+    pub fn set_storage_dir(&self, directory: String) -> Result<(), ImaginError> {
+        let directory = PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).map_err(|error| ImaginError {
+            code: "storage_error".to_string(),
+            message: format!("Impossible de créer le répertoire de stockage : {error}"),
+            detail: Some(error.to_string()),
+        })?;
+        let wal_path = directory.join("autosave.imgn.wal");
+        let journal = WalJournal::new(wal_path);
+        {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            actor
+                .set_journal(Some(Box::new(journal) as Box<dyn DocumentJournal>))
+                .map_err(ImaginError::from)?;
+        }
+        *self
+            .storage_dir
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(directory);
+        Ok(())
+    }
+
+    /// Reprend la dernière archive valide du journal WAL, si elle existe (M6).
+    pub fn recover_autosave(&self) -> Result<bool, ImaginError> {
+        let directory = self
+            .storage_dir
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let Some(directory) = directory else {
+            return Ok(false);
+        };
+        let wal_path = directory.join("autosave.imgn.wal");
+        if !wal_path.exists() {
+            return Ok(false);
+        }
+        let archive = WalJournal::new(wal_path)
+            .recover_archive()
+            .map_err(ImaginError::from)?;
+        match archive {
+            Some(archive) => {
+                self.dispatch(SessionCommand::OpenArchive(archive))?;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// Tronque le journal d'autosave puis le réattache (après sauvegarde).
+    pub fn reset_autosave(&self) -> Result<(), ImaginError> {
+        {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            actor.reset_journal().map_err(ImaginError::from)?;
+        }
+        let directory = self
+            .storage_dir
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(directory) = directory {
+            let wal_path = directory.join("autosave.imgn.wal");
+            if wal_path.exists() {
+                let mut journal = WalJournal::new(wal_path.clone());
+                journal.reset().map_err(ImaginError::from)?;
+            }
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            actor
+                .set_journal(Some(
+                    Box::new(WalJournal::new(wal_path)) as Box<dyn DocumentJournal>
+                ))
+                .map_err(ImaginError::from)?;
+        }
+        Ok(())
     }
 
     /// Compose une frame du viewport demandé.
@@ -720,6 +945,95 @@ fn session_closed() -> ImaginError {
     }
 }
 
+fn no_document() -> ImaginError {
+    ImaginError {
+        code: "no_document".to_string(),
+        message: "Aucun document ouvert.".to_string(),
+        detail: None,
+    }
+}
+
+/// Construit une archive de document depuis une image décodée (import M6).
+fn archive_from_decoded(
+    decoded: DecodedImage,
+    file_name: &str,
+) -> Result<SessionArchive, ImaginError> {
+    let DecodedImage {
+        width,
+        height,
+        pixels,
+        metadata,
+    } = decoded;
+    let expected = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|pixels_count| pixels_count.checked_mul(4))
+        .ok_or_else(|| ImaginError {
+            code: "invalid_image".to_string(),
+            message: "Dimensions d'image décodée invalides.".to_string(),
+            detail: None,
+        })?;
+    if width == 0 || height == 0 || pixels.len() != expected {
+        return Err(ImaginError {
+            code: "invalid_image".to_string(),
+            message: "Dimensions ou pixels décodés incohérents.".to_string(),
+            detail: None,
+        });
+    }
+    let stem = Path::new(file_name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .map(str::trim)
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or("document")
+        .to_string();
+    let resolution = metadata
+        .resolution_dpi
+        .filter(|dpi| dpi.is_finite() && *dpi > 0.0)
+        .unwrap_or(72.0);
+    let color_space = metadata
+        .color_space
+        .filter(|profile| !profile.trim().is_empty())
+        .unwrap_or_else(|| "sRGB".to_string());
+    let document = Document {
+        name: stem,
+        width,
+        height,
+        resolution,
+        color_space,
+        bit_depth: 8,
+        dirty: false,
+        seed: 1,
+    };
+    let layer = Layer::new("l-1", "Image", LayerKind::Raster)
+        .with_subtitle(format!("{width} × {height} px"));
+    let grid = TileGrid::from_fn(width, height, |x, y| {
+        let offset = ((y as usize) * width as usize + x as usize) * 4;
+        Rgba8::new(
+            pixels[offset],
+            pixels[offset + 1],
+            pixels[offset + 2],
+            pixels[offset + 3],
+        )
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("l-1", Arc::new(grid));
+    Ok(SessionArchive {
+        schema_version: 1,
+        document: Some(document),
+        layers: vec![layer],
+        selected_layer: Some("l-1".to_string()),
+        content,
+        applied_adjustments: Vec::new(),
+        controls: ControlStore::new(),
+        source_width: width,
+        source_height: height,
+        crop: None,
+        selection: None,
+        foreground_color: Rgba8::from_hex(0xF2_E6_D8_FF),
+        preview_bypass: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -738,6 +1052,7 @@ mod tests {
                 actor: Mutex::new(Some(actor)),
                 sink: Arc::new(Mutex::new(None)),
                 latest,
+                storage_dir: Mutex::new(None),
             },
             rx,
         )
@@ -836,23 +1151,60 @@ mod tests {
         handle.shutdown();
     }
 
-    #[test]
-    fn export_et_session_fermee() {
-        let handle = create_session().expect("session");
-        let result = handle
-            .export(ExportSettingsDto {
-                format: "png".to_string(),
-                quality: 0.9,
-                scale: 1.0,
-                profile: "sRGB".to_string(),
-                keep_metadata: true,
-                transparent: true,
+    fn small_document(handle: &SessionHandle, name: &str, width: u32, height: u32) {
+        handle
+            .create_document(NewDocumentSpecDto {
+                name: name.to_string(),
+                width,
+                height,
+                resolution: 72.0,
+                color_space: "sRGB".to_string(),
+                bit_depth: 8,
+                background: "Transparent".to_string(),
             })
-            .expect("export");
-        assert!(result
-            .message
-            .starts_with("Export simulé — Painted Hills.png"));
-        assert_eq!(result.width, 5472);
+            .expect("document");
+    }
+
+    fn paint_red(handle: &SessionHandle) {
+        handle.set_foreground_color(0xFFFF0000).expect("couleur");
+        handle
+            .set_number("tool:brush".to_string(), "size".to_string(), 8.0)
+            .expect("taille");
+        handle
+            .set_number("tool:brush".to_string(), "hardness".to_string(), 1.0)
+            .expect("dureté");
+        handle
+            .set_number("tool:brush".to_string(), "opacity".to_string(), 1.0)
+            .expect("opacité");
+        handle
+            .set_number("tool:brush".to_string(), "flow".to_string(), 1.0)
+            .expect("flux");
+        handle.begin_stroke(8.0, 8.0, 1.0, 0.0, 0.0).expect("début");
+        handle.end_stroke().expect("fin");
+    }
+
+    fn export_settings(format: &str, scale: f64, profile: &str) -> ExportSettingsDto {
+        ExportSettingsDto {
+            format: format.to_string(),
+            quality: 0.9,
+            scale,
+            profile: profile.to_string(),
+            keep_metadata: true,
+            transparent: true,
+        }
+    }
+
+    #[test]
+    fn export_reel_et_session_fermee() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Petit", 16, 16);
+        paint_red(&handle);
+        let result = handle
+            .export(export_settings("png", 1.0, "sRGB"))
+            .expect("export réel");
+        assert!(result.message.starts_with("Export — Petit.png "));
+        assert!(!result.message.contains("simulé"));
+        assert_eq!((result.width, result.height), (16, 16));
         handle.shutdown();
         let error = handle.undo().expect_err("session fermée");
         assert_eq!(error.code, "session_closed");
@@ -1207,5 +1559,260 @@ mod tests {
             .request_viewport(viewport_32())
             .expect_err("session fermée");
         assert_eq!(error.code, "session_closed");
+    }
+
+    #[test]
+    fn version_du_contrat_est_0_6_0() {
+        assert_eq!(crate::api::API_VERSION, "0.6.0");
+        assert_eq!(crate::api::api_version(), "0.6.0");
+    }
+
+    #[test]
+    fn export_png_reel_sur_petit_document() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Petit", 32, 32);
+        paint_red(&handle);
+        let file = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG");
+        assert!(file
+            .bytes
+            .starts_with(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]));
+        assert_eq!(file.file_name, "Petit.png");
+        assert_eq!(file.mime_type, "image/png");
+        assert_eq!((file.width, file.height), (32, 32));
+        assert!(file
+            .message
+            .starts_with("Export — Petit.png (32 px de large, PNG"));
+        assert!(!file.message.contains("simulé"));
+        handle.shutdown();
+    }
+
+    #[test]
+    fn export_jpeg_webp_tiff_signatures() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Formats", 16, 16);
+        paint_red(&handle);
+
+        let jpeg = handle
+            .export_document_bytes(export_settings("jpeg", 1.0, "sRGB"))
+            .expect("export JPEG");
+        assert!(jpeg.bytes.starts_with(&[0xFF, 0xD8]));
+        assert_eq!(jpeg.file_name, "Formats.jpg");
+        assert_eq!(jpeg.mime_type, "image/jpeg");
+
+        let webp = handle
+            .export_document_bytes(export_settings("webp", 1.0, "sRGB"))
+            .expect("export WebP");
+        assert!(webp.bytes.starts_with(b"RIFF"));
+        assert_eq!(&webp.bytes[8..12], b"WEBP");
+        assert_eq!(webp.file_name, "Formats.webp");
+        assert_eq!(webp.mime_type, "image/webp");
+
+        let tiff = handle
+            .export_document_bytes(export_settings("tiff", 1.0, "sRGB"))
+            .expect("export TIFF");
+        assert!(
+            tiff.bytes.starts_with(&[0x49, 0x49, 0x2A, 0x00])
+                || tiff.bytes.starts_with(&[0x4D, 0x4D, 0x00, 0x2A])
+        );
+        assert_eq!(tiff.file_name, "Formats.tif");
+        assert_eq!(tiff.mime_type, "image/tiff");
+        handle.shutdown();
+    }
+
+    #[test]
+    fn export_formats_experimentaux_rejetes() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Petit", 8, 8);
+        for format in ["pdf", "psd", "svg", "heic", "inconnu"] {
+            let error = handle
+                .export_document_bytes(export_settings(format, 1.0, "sRGB"))
+                .expect_err("format refusé");
+            assert_eq!(error.code, "unsupported_format", "format {format}");
+        }
+        handle.shutdown();
+    }
+
+    #[test]
+    fn export_echelle_demi_dimensions() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Echelle", 32, 16);
+        paint_red(&handle);
+        let file = handle
+            .export_document_bytes(export_settings("png", 0.5, "sRGB"))
+            .expect("export 50 %");
+        assert_eq!((file.width, file.height), (16, 8));
+        assert!(file.message.contains("16 px de large"));
+        handle.shutdown();
+    }
+
+    #[test]
+    fn export_profil_inconnu_refuse() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Profil", 8, 8);
+        let error = handle
+            .export_document_bytes(export_settings("png", 1.0, "Profil imaginaire"))
+            .expect_err("profil refusé");
+        assert_eq!(error.code, "invalid_profile");
+        handle.shutdown();
+    }
+
+    #[test]
+    fn export_profil_display_p3_accepte() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "P3", 8, 8);
+        paint_red(&handle);
+        let file = handle
+            .export_document_bytes(export_settings("png", 1.0, "Display P3"))
+            .expect("profil Display P3");
+        assert!(file.bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47]));
+        handle.shutdown();
+    }
+
+    #[test]
+    fn export_sans_document_refuse() {
+        let handle = create_session().expect("session");
+        handle.close_document().expect("fermeture");
+        let error = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect_err("aucun document");
+        assert_eq!(error.code, "no_document");
+        assert_eq!(error.message, "Aucun document ouvert.");
+        handle.shutdown();
+    }
+
+    #[test]
+    fn sauvegarde_native_et_reouverture() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Sauvegarde", 16, 16);
+        paint_red(&handle);
+        handle
+            .add_layer(LayerKindDto::Raster, "Calque".to_string())
+            .expect("calque");
+        handle
+            .set_number("tool:brush".to_string(), "size".to_string(), 12.0)
+            .expect("contrôle");
+        let bytes = handle.save_native_document().expect("archive .imgn");
+        assert!(bytes.starts_with(&[0x50, 0x4B, 0x03, 0x04]));
+
+        let imported = create_session().expect("session");
+        imported
+            .open_document_bytes(bytes, "sauvegarde.imgn".to_string())
+            .expect("ouverture .imgn");
+        let snapshot = imported.snapshot();
+        let document = snapshot.document.expect("document");
+        assert_eq!(document.name, "Sauvegarde");
+        assert_eq!((document.width, document.height), (16, 16));
+        assert_eq!(snapshot.layers.len(), 2);
+        assert!(snapshot
+            .controls
+            .iter()
+            .any(|control| control.owner_id == "tool:brush" && control.control_id == "size"));
+        handle.shutdown();
+        imported.shutdown();
+    }
+
+    #[test]
+    fn import_png_construit_document_et_calque() {
+        let pixels = vec![255u8; 8 * 6 * 4];
+        let png = imagin_io::encode_image(
+            8,
+            6,
+            &pixels,
+            &EncodeOptions {
+                format: ImageFormat::Png,
+                ..EncodeOptions::default()
+            },
+        )
+        .expect("PNG encodé");
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(png, "photo.png".to_string())
+            .expect("import PNG");
+        let snapshot = handle.snapshot();
+        let document = snapshot.document.expect("document");
+        assert_eq!(document.name, "photo");
+        assert_eq!((document.width, document.height), (8, 6));
+        assert_eq!(snapshot.layers.len(), 1);
+        assert_eq!(snapshot.layers[0].name, "Image");
+        assert_eq!(snapshot.layers[0].subtitle.as_deref(), Some("8 × 6 px"));
+        assert_eq!(snapshot.selected_layer.as_deref(), Some("l-1"));
+        assert_eq!(
+            snapshot.history.last().expect("historique").label,
+            "Ouverture — photo"
+        );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn import_octets_invalides_erreur_typee() {
+        let handle = create_session().expect("session");
+        let error = handle
+            .open_document_bytes(vec![0, 1, 2, 3], "mystere.bin".to_string())
+            .expect_err("octets invalides");
+        assert!(
+            error.code == "unsupported_format" || error.code == "invalid_image",
+            "code inattendu : {}",
+            error.code
+        );
+        assert!(!error.message.is_empty());
+        handle.shutdown();
+    }
+
+    fn unique_temp_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!("imagin-m6-{tag}-{}-{nanos}", std::process::id()))
+    }
+
+    #[test]
+    fn autosave_wal_reprise_et_reset() {
+        let directory = unique_temp_dir("wal");
+        let handle = create_session().expect("session");
+        handle
+            .set_storage_dir(directory.to_string_lossy().to_string())
+            .expect("stockage");
+        small_document(&handle, "WAL", 12, 12);
+        handle
+            .add_layer(LayerKindDto::Raster, "Calque".to_string())
+            .expect("modification");
+
+        let recovered = create_session().expect("session");
+        recovered
+            .set_storage_dir(directory.to_string_lossy().to_string())
+            .expect("stockage");
+        assert!(recovered.recover_autosave().expect("reprise"));
+        let snapshot = recovered.snapshot();
+        assert_eq!(snapshot.document.as_ref().expect("document").name, "WAL");
+        assert_eq!(snapshot.layers.len(), 2);
+
+        recovered.reset_autosave().expect("reset journal");
+        let after_reset = create_session().expect("session");
+        after_reset
+            .set_storage_dir(directory.to_string_lossy().to_string())
+            .expect("stockage");
+        assert!(!after_reset.recover_autosave().expect("reprise vide"));
+
+        handle.shutdown();
+        recovered.shutdown();
+        after_reset.shutdown();
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn autosave_sans_wal_renvoie_false() {
+        let directory = unique_temp_dir("vide");
+        let handle = create_session().expect("session");
+        assert!(!handle.recover_autosave().expect("aucun stockage"));
+        handle
+            .set_storage_dir(directory.to_string_lossy().to_string())
+            .expect("stockage");
+        assert!(!handle.recover_autosave().expect("aucun WAL"));
+        handle.reset_autosave().expect("reset sans WAL");
+        handle.shutdown();
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }

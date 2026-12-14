@@ -521,28 +521,51 @@ class FfiSession extends ImaginSession {
 
   // --- export -------------------------------------------------------------
 
+  ffi.ExportSettingsDto _exportSettingsDto(ExportSettings settings) =>
+      ffi.ExportSettingsDto(
+        format: settings.format,
+        quality: settings.quality,
+        scale: settings.scale,
+        profile: settings.profile,
+        keepMetadata: settings.keepMetadata,
+        transparent: settings.transparent,
+      );
+
   @override
-  Future<String> exportDocument(ExportSettings settings) {
-    final completer = Completer<String>();
+  Future<String> exportDocument(ExportSettings settings) async {
+    if (document == null) return 'Aucun document ouvert.';
+    final artifact = await exportDocumentFile(settings);
+    if (artifact != null) return artifact.message;
+    final error = _lastError;
+    if (error is ffi.ImaginError) return error.message;
+    return 'Export impossible.';
+  }
+
+  @override
+  Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) {
+    final completer = Completer<ExportArtifact?>();
     unawaited(
       _enqueue(() async {
         try {
-          final result = await _handle.export_(
-            settings: ffi.ExportSettingsDto(
-              format: settings.format,
-              quality: settings.quality,
-              scale: settings.scale,
-              profile: settings.profile,
-              keepMetadata: settings.keepMetadata,
-              transparent: settings.transparent,
+          final file = await _handle.exportDocumentBytes(
+            settings: _exportSettingsDto(settings),
+          );
+          completer.complete(
+            ExportArtifact(
+              bytes: Uint8List.fromList(file.bytes),
+              fileName: file.fileName,
+              mimeType: file.mimeType,
+              message: file.message,
+              width: file.width,
+              height: file.height,
             ),
           );
-          completer.complete(result.message);
         } on ffi.ImaginError catch (error) {
-          completer.complete(error.message);
+          _lastError = error;
+          completer.complete(null);
         } catch (error) {
           _lastError = error;
-          completer.complete('Export impossible.');
+          completer.complete(null);
         }
       }),
     );
@@ -550,23 +573,79 @@ class FfiSession extends ImaginSession {
   }
 
   @override
-  Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) async =>
-      null;
+  Future<Uint8List?> saveNativeDocument() {
+    final completer = Completer<Uint8List?>();
+    unawaited(
+      _enqueue(() async {
+        try {
+          final bytes = await _handle.saveNativeDocument();
+          completer.complete(Uint8List.fromList(bytes));
+        } on ffi.ImaginError catch (error) {
+          _lastError = error;
+          completer.complete(null);
+        } catch (error) {
+          _lastError = error;
+          completer.complete(null);
+        }
+      }),
+    );
+    return completer.future;
+  }
+
+  void _syncSnapshot() {
+    if (_disposed) return;
+    final latest = _handle.snapshot();
+    if (latest.generation.toInt() >= _snapshot.generation.toInt()) {
+      _snapshot = latest;
+      notifyListeners();
+    }
+  }
 
   @override
-  Future<Uint8List?> saveNativeDocument() async => null;
+  Future<bool> openDocumentBytes(Uint8List bytes, {String name = 'document'}) {
+    final completer = Completer<bool>();
+    unawaited(
+      _enqueue(() async {
+        try {
+          await _handle.openDocumentBytes(bytes: bytes, fileName: name);
+          _syncSnapshot();
+          completer.complete(true);
+        } on ffi.ImaginError catch (error) {
+          _lastError = error;
+          completer.complete(false);
+        } catch (error) {
+          _lastError = error;
+          completer.complete(false);
+        }
+      }),
+    );
+    return completer.future;
+  }
 
   @override
-  Future<bool> openDocumentBytes(
-    Uint8List bytes, {
-    String name = 'document',
-  }) async => false;
+  Future<void> configureStorage(String directory) =>
+      _enqueue(() => _handle.setStorageDir(directory: directory));
 
   @override
-  Future<void> configureStorage(String directory) async {}
-
-  @override
-  Future<bool> recoverAutosave() async => false;
+  Future<bool> recoverAutosave() {
+    final completer = Completer<bool>();
+    unawaited(
+      _enqueue(() async {
+        try {
+          final recovered = await _handle.recoverAutosave();
+          if (recovered) _syncSnapshot();
+          completer.complete(recovered);
+        } on ffi.ImaginError catch (error) {
+          _lastError = error;
+          completer.complete(false);
+        } catch (error) {
+          _lastError = error;
+          completer.complete(false);
+        }
+      }),
+    );
+    return completer.future;
+  }
 
   // --- préférences --------------------------------------------------------
 
@@ -959,9 +1038,8 @@ class FfiSession extends ImaginSession {
   );
 
   @override
-  void translateLayer(String id, double dx, double dy) => unawaited(
-    _enqueue(() => _handle.translateLayer(id: id, dx: dx, dy: dy)),
-  );
+  void translateLayer(String id, double dx, double dy) =>
+      unawaited(_enqueue(() => _handle.translateLayer(id: id, dx: dx, dy: dy)));
 
   @override
   void flipLayer(String id, {required bool horizontal}) => unawaited(
@@ -969,9 +1047,8 @@ class FfiSession extends ImaginSession {
   );
 
   @override
-  void rotateLayer(String id, double degrees) => unawaited(
-    _enqueue(() => _handle.rotateLayer(id: id, degrees: degrees)),
-  );
+  void rotateLayer(String id, double degrees) =>
+      unawaited(_enqueue(() => _handle.rotateLayer(id: id, degrees: degrees)));
 
   @override
   void resetLayerTransform(String id) =>
@@ -1016,9 +1093,13 @@ class FfiSession extends ImaginSession {
         case 'invert':
           invertSelection();
         case 'grow':
-          growSelection(_controlNumber(ownerId, 'growRadius').round().clamp(1, 100));
+          growSelection(
+            _controlNumber(ownerId, 'growRadius').round().clamp(1, 100),
+          );
         case 'shrink':
-          shrinkSelection(_controlNumber(ownerId, 'growRadius').round().clamp(1, 100));
+          shrinkSelection(
+            _controlNumber(ownerId, 'growRadius').round().clamp(1, 100),
+          );
         case 'featherSelection':
           featherSelection(_controlNumber(ownerId, 'feather'));
         case 'clearSelection':

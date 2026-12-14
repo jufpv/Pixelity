@@ -19,6 +19,7 @@ use imagin_core::{
     RecentDocument, Rect, Rgba8, TileGrid, TileId,
 };
 
+use crate::archive::SessionArchive;
 use crate::command::{ControlChoice, ControlNumber, EventKind, PointF, SessionCommand};
 
 /// Erreur typée exposée au pont FFI.
@@ -607,6 +608,10 @@ impl SessionState {
                 self.open_recent(recent);
                 Ok(EventKind::Document)
             }
+            C::OpenArchive(archive) => {
+                self.apply_archive(archive);
+                Ok(EventKind::Document)
+            }
             C::CloseDocument => {
                 self.close_document();
                 Ok(EventKind::Document)
@@ -1026,10 +1031,141 @@ impl SessionState {
         }
     }
 
-    /// Simule un export (encodage réel en M6).
+    /// Simule un export (encodage réel en M6 dans `imagin-ffi`).
     pub fn export(&self, settings: &ExportSettings) -> Result<ExportResult, SessionError> {
         let document = self.document.as_ref().ok_or(CoreError::NoDocument)?;
         Ok(ExportResult::simulate(document, settings))
+    }
+
+    /// Archive documentaire complète et sans perte de la session (M6).
+    ///
+    /// Capture le document, les calques, leur contenu, les réglages et
+    /// contrôles, les dimensions source, le recadrage, la sélection, la couleur
+    /// d'avant-plan, le contournement d'aperçu et la version de schéma.
+    pub fn to_archive(&self) -> SessionArchive {
+        SessionArchive {
+            schema_version: 1,
+            document: self.document.clone(),
+            layers: self.layers.clone(),
+            selected_layer: self.selected_layer.clone(),
+            content: self.content.clone(),
+            applied_adjustments: self.applied.clone(),
+            controls: self.controls.clone(),
+            source_width: self.source_width,
+            source_height: self.source_height,
+            crop: self.crop,
+            selection: self.selection.clone(),
+            foreground_color: self.foreground_color,
+            preview_bypass: self.preview_bypass,
+        }
+    }
+
+    /// Reconstruit une session neuve depuis une archive documentaire (M6).
+    ///
+    /// Les préférences d'interface et la liste des documents récents gardent
+    /// leurs valeurs par défaut ; l'état documentaire est entièrement restauré,
+    /// la pile d'historique est vidée puis initialisée avec une entrée
+    /// « Ouverture — <nom> », et la séquence d'identifiants est avancée pour
+    /// éviter toute collision avec les identifiants `l-N` / `adj-N` importés.
+    pub fn from_archive(archive: SessionArchive) -> Self {
+        let mut state = Self::seeded();
+        state.apply_archive(archive);
+        state
+    }
+
+    /// Taille effective (après recadrage) du document ouvert, si présent.
+    pub fn document_size(&self) -> Option<(u32, u32)> {
+        self.document.as_ref().map(|_| self.effective_size())
+    }
+
+    fn apply_archive(&mut self, archive: SessionArchive) {
+        let name = archive
+            .document
+            .as_ref()
+            .map(|document| document.name.clone());
+        self.document = archive.document;
+        self.layers = archive.layers;
+        self.selected_layer = archive.selected_layer;
+        self.content = archive.content;
+        self.applied = archive.applied_adjustments;
+        self.controls = archive.controls;
+        self.source_width = archive.source_width;
+        self.source_height = archive.source_height;
+        self.crop = archive.crop;
+        self.selection = archive.selection;
+        self.foreground_color = archive.foreground_color;
+        self.preview_bypass = archive.preview_bypass;
+        self.active_stroke = None;
+        self.demo_enabled = false;
+        self.demo_generated.clear();
+        self.content_version += 1;
+        self.render_revision += 1;
+        if let Some(document) = self.document.as_ref() {
+            if self.source_width == 0 || self.source_height == 0 {
+                self.source_width = document.width;
+                self.source_height = document.height;
+            }
+        }
+        self.sync_document_size();
+        let max_sequence = self.scan_max_sequence();
+        self.seq = self.seq.max(max_sequence.saturating_add(2));
+        self.history.clear();
+        self.dirty.clear();
+        if let Some((width, height)) = self.document_size() {
+            self.dirty.add(Rect::from_size(width, height));
+        }
+        if let Some(name) = name {
+            self.push_history_entry(HistoryEntry::new(
+                format!("Ouverture — {name}"),
+                "folder_open",
+            ));
+        }
+        if let Some(document) = self.document.clone() {
+            let existing_seed = self
+                .recents
+                .iter()
+                .find(|recent| recent.name == document.name)
+                .map(|recent| recent.seed)
+                .unwrap_or(document.seed);
+            self.recents.retain(|recent| recent.name != document.name);
+            self.recents.insert(
+                0,
+                RecentDocument::new(
+                    document.name.clone(),
+                    document.size_label(),
+                    "à l'instant",
+                    existing_seed,
+                ),
+            );
+        }
+    }
+
+    /// Plus grand suffixe numérique des identifiants `l-N` / `adj-N` présents.
+    fn scan_max_sequence(&self) -> u32 {
+        let mut max = 0u32;
+        let mut consider = |id: &str| {
+            let suffix = id.strip_prefix("l-").or_else(|| id.strip_prefix("adj-"));
+            if let Some(number) = suffix.and_then(|value| value.parse::<u32>().ok()) {
+                max = max.max(number);
+            }
+        };
+        for layer in &self.layers {
+            consider(&layer.id);
+            if let Some(instance) = layer.adjustment_instance.as_deref() {
+                consider(instance);
+            }
+        }
+        for applied in &self.applied {
+            consider(&applied.instance_id);
+        }
+        for (key, _) in self.controls.entries() {
+            if let Some((owner, _)) = key.split_once('/') {
+                if let Some(instance) = owner.strip_prefix("adj:") {
+                    consider(instance);
+                }
+            }
+        }
+        max
     }
 
     // --- helpers ----------------------------------------------------------

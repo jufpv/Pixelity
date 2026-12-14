@@ -380,6 +380,23 @@ pub struct ExportResultDto {
     pub height: u32,
 }
 
+/// Fichier encodé produit par un export réel (M6).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportFileDto {
+    /// Octets encodés dans le format demandé.
+    pub bytes: Vec<u8>,
+    /// Nom de fichier proposé (extension canonique).
+    pub file_name: String,
+    /// Type MIME du fichier encodé.
+    pub mime_type: String,
+    /// Message affiché à l'utilisateur.
+    pub message: String,
+    /// Largeur effective en pixels.
+    pub width: u32,
+    /// Hauteur effective en pixels.
+    pub height: u32,
+}
+
 /// Rectangle en coordonnées entières.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RectDto {
