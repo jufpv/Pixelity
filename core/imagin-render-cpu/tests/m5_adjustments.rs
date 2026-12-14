@@ -126,6 +126,61 @@ fn reglage_masque_suit_la_vue() {
 }
 
 #[test]
+fn inversion_du_canal_alpha_par_un_calque_de_reglage() {
+    let (width, height) = (64, 64);
+    let mut content = ContentMap::new();
+    content.set_raster("bas", support::solid(width, height, Rgba8::WHITE));
+    let info = AdjustmentInfo::new("invert", "Inversion", "Couleur", "Test M5");
+    let mut controls = ControlStore::new();
+    controls.set_choice("adj:x", "channel", "Alpha");
+    let op = AdjustmentOp::resolve(&info, "adj:x", &controls);
+    let mut layers = vec![
+        Layer::new("reglage", "Réglage", LayerKind::Adjustment),
+        Layer::new("bas", "Bas", LayerKind::Raster),
+    ];
+    let adjustments = vec![("reglage".to_string(), op)];
+    let doc = DocModel::from_layers_with_render(
+        width,
+        height,
+        width,
+        height,
+        Affine::IDENTITY,
+        ColorProfile::Srgb,
+        &layers,
+        &content,
+        &adjustments,
+        4,
+    );
+    let frame = compose_document(&doc);
+    assert_eq!(
+        frame_pixel(&frame, 10, 10).a,
+        0,
+        "alpha opaque inversé en transparent"
+    );
+
+    // Opacité 0,5 : l'alpha est mélangé (0,5) et la couleur droite reste blanche.
+    layers[0].opacity = 0.5;
+    let doc = DocModel::from_layers_with_render(
+        width,
+        height,
+        width,
+        height,
+        Affine::IDENTITY,
+        ColorProfile::Srgb,
+        &layers,
+        &content,
+        &adjustments,
+        5,
+    );
+    let frame = compose_document(&doc);
+    let half = frame_pixel(&frame, 10, 10);
+    assert_eq!(half.a, 128);
+    assert_eq!(half.r, 255);
+    assert_eq!(half.g, 255);
+    assert_eq!(half.b, 255);
+}
+
+#[test]
 fn profil_couleur_transmis_au_renderer() {
     let (width, height) = (320, 256);
     let color = Rgba8::rgb(30, 200, 90);

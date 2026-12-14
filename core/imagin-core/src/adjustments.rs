@@ -799,7 +799,7 @@ impl AdjustmentOp {
                 target,
                 replacement,
                 ..
-            } => target[0..3] == replacement[0..3],
+            } => target[1..4] == replacement[1..4],
             Op::Invert { opacity, .. } => *opacity == 0.0,
             Op::Lut { .. } => true,
             Op::Sharpen { amount, .. } => *amount == 0.0,

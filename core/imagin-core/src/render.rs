@@ -50,11 +50,14 @@
 //!
 //! - en mode `Normal` (ou `PassThrough`), mélange linéaire prémultiplié
 //!   `out = original + (ajusté − original) × facteur`, l'alpha de sortie
-//!   restant exactement celui de l'original ;
+//!   restant exactement celui de l'original ; exception : si l'opérateur
+//!   modifie lui-même l'alpha (`invert` canal `Alpha`), le mélange porte aussi
+//!   sur l'alpha et la cible prémultipliée est celle de l'ajusté ;
 //! - pour les autres modes, la fonction de fusion `B` est appliquée aux
 //!   couleurs **droites** linéaires (`B(original/a, ajusté/a)`), puis le
-//!   résultat est prémultiplié par `a` et mélangé à l'original selon le même
-//!   facteur, en conservant l'alpha d'origine.
+//!   résultat est prémultiplié par l'alpha de sortie et mélangé à l'original
+//!   selon le même facteur (alpha d'origine conservé, sauf opérateur qui
+//!   modifie l'alpha, où l'alpha cible est celui de l'ajusté).
 //!
 //! Les pixels d'alpha nul restent strictement transparents : un calque de
 //! réglage seul (ou appliqué à une zone vide) ne crée donc jamais de pixel.
@@ -834,31 +837,38 @@ fn composite_node(
                         continue;
                     }
                     let factor = factor.clamp(0.0, 1.0);
-                    let alpha = original.a;
+                    let source = adjusted[index];
+                    // Tous les réglages préservent l'alpha, sauf `invert` sur
+                    // le canal Alpha : dans ce cas la cible peut changer
+                    // l'alpha et le mélange prémultiplié porte sur les quatre
+                    // canaux.
+                    let alpha_changes = source.a != original.a;
+                    let target_alpha = if alpha_changes {
+                        source.a.clamp(0.0, 1.0)
+                    } else {
+                        original.a
+                    };
                     let target = if matches!(blend, BlendMode::Normal) {
-                        // Mélange linéaire prémultiplié : l'alpha d'origine
-                        // est conservé, les composantes restent bornées par
-                        // cet alpha.
-                        let source = adjusted[index];
                         LinRgba {
-                            r: source.r.clamp(0.0, alpha),
-                            g: source.g.clamp(0.0, alpha),
-                            b: source.b.clamp(0.0, alpha),
-                            a: alpha,
+                            r: source.r.clamp(0.0, target_alpha),
+                            g: source.g.clamp(0.0, target_alpha),
+                            b: source.b.clamp(0.0, target_alpha),
+                            a: target_alpha,
                         }
                     } else {
                         // Modes de fusion : B est évaluée sur les couleurs
                         // droites, puis le résultat est prémultiplié par
-                        // l'alpha d'origine avant le mélange.
-                        let blended = blend.blend(original.straight(), adjusted[index].straight());
+                        // l'alpha cible avant le mélange.
+                        let blended = blend.blend(original.straight(), source.straight());
                         LinRgba {
-                            r: (blended[0] * alpha).clamp(0.0, alpha),
-                            g: (blended[1] * alpha).clamp(0.0, alpha),
-                            b: (blended[2] * alpha).clamp(0.0, alpha),
-                            a: alpha,
+                            r: (blended[0] * target_alpha).clamp(0.0, target_alpha),
+                            g: (blended[1] * target_alpha).clamp(0.0, target_alpha),
+                            b: (blended[2] * target_alpha).clamp(0.0, target_alpha),
+                            a: target_alpha,
                         }
                     };
                     let mixed = original.lerp(target, factor);
+                    let alpha = mixed.a.clamp(0.0, 1.0);
                     buffer[index] = LinRgba {
                         r: mixed.r.clamp(0.0, alpha),
                         g: mixed.g.clamp(0.0, alpha),

@@ -455,6 +455,25 @@ fn remplacement_de_couleur_doux() {
 }
 
 #[test]
+fn remplacement_de_couleur_ne_compare_pas_le_canal_alpha() {
+    // Deux couleurs ne différant que par le bleu (même alpha) ne sont pas
+    // neutres : la comparaison porte sur RGB, pas sur (A, R, G).
+    let mut store = ControlStore::new();
+    store.set_number("adj:test", "target", 0xFFFF_0000u32 as f64);
+    store.set_number("adj:test", "replacement", 0xFFFF_00FFu32 as f64);
+    store.set_number("adj:test", "tolerance", 0.1);
+    store.set_number("adj:test", "softness", 0.0);
+    let op = resolve("colorReplace", &store);
+    assert!(!op.is_neutral());
+    let red = LinRgba::from_straight(1.0, 0.0, 0.0, 1.0);
+    let out = op.apply_pixel(red);
+    assert!(
+        out.b > 0.9 && out.r > 0.9 && out.g < 0.1,
+        "magenta attendu : {out:?}"
+    );
+}
+
+#[test]
 fn inversion_alpha_et_modes() {
     let invert = resolve("invert", &ControlStore::new());
     let black = invert.apply_pixel(LinRgba::BLACK);
