@@ -16,7 +16,7 @@ Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**.
 | M2 — Squelette Rust + pont FFI | ✅ |
 | M3 — Domaine document, tuiles, composition, undo | ✅ |
 | M4 — Outils de base (sélection, pinceau, recadrage) | ✅ |
-| M5 — Couleur et réglages | ⬜ |
+| M5 — Couleur et réglages | ✅ |
 | M6 — I/O et persistance | ⬜ |
 | M7 — Vecteur et texte | ⬜ |
 | M8 — Retouche assistée | ⬜ |
@@ -43,8 +43,10 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 - [`docs/M2.md`](docs/M2.md) — rapport du jalon M2 : squelette Rust, pont FFI, acteur, vérifications
 - [`docs/M3.md`](docs/M3.md) — rapport du jalon M3 : document, tuiles, composition, historique, viewport
 - [`docs/M4.md`](docs/M4.md) — rapport du jalon M4 : sélections, pinceau/gomme, recadrage, transformations
+- [`docs/M5.md`](docs/M5.md) — rapport du jalon M5 : couleur linéaire et profils ICC, 18 réglages, calques de réglage, presets, avant/après, histogramme
 - [`docs/benchmarks/M3-composition.md`](docs/benchmarks/M3-composition.md) — mesures de composition 12 MP
 - [`docs/benchmarks/M4-outils.md`](docs/benchmarks/M4-outils.md) — mesures du trait de pinceau (120 Hz) et de la composition
+- [`docs/benchmarks/M5-couleur.md`](docs/benchmarks/M5-couleur.md) — mesures des réglages (preview 30 fps, 12 MP) et validation ΔE00
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — architecture hexagonale, crates, FFI, rendu, persistance
 - [`docs/adr/0001-pont-rust-flutter.md`](docs/adr/0001-pont-rust-flutter.md) — décision du pont `flutter_rust_bridge` v2
 - [`docs/FEATURES.md`](docs/FEATURES.md) — inventaire fonctionnel priorisé (matrice de parité)
@@ -56,13 +58,13 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 
 ```
 core/                Workspace Rust (cœur hexagonal)
-  imagin-core/       Domaine pur : document, calques, tuiles, couleur, composition, historique, sélections, pinceau, recadrage
-  imagin-app/        Cas d'usage + ports (traits), gestes transactionnels, recadrage, transformations
-  imagin-render-cpu/ Adaptateur de rendu de référence (déterministe)
+  imagin-core/       Domaine pur : document, calques, tuiles, couleur/profils, réglages, histogramme, composition, historique, sélections, pinceau, recadrage
+  imagin-app/        Cas d'usage + ports (traits), gestes transactionnels, recadrage, transformations, réglages/profils
+  imagin-render-cpu/ Adaptateur de rendu de référence (déterministe), goldens et benchmarks
   imagin-render-gpu/ Adaptateur de rendu temps réel (wgpu)
   imagin-io/         Décodage/encodage, formats
-  imagin-color/      Gestion couleur (ICC)
-  imagin-ffi/        Pont Flutter (flutter_rust_bridge)
+  imagin-color/      Gestion couleur (profils ICC, conversions lcms2, validation ΔE00)
+  imagin-ffi/        Pont Flutter (flutter_rust_bridge, contrat 0.5.0)
   imagin-bench/      Mesures de latence du cœur et benchmarks
   tests/golden/      Corpus et images attendues
 ui/                  Application Flutter (Android d'abord)

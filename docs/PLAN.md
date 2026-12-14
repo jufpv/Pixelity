@@ -217,11 +217,12 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 - Recadrage/redressement, transformation libre (déplacer, échelle, rotation, flip).
 - **DoD** : trait continu à 120 Hz, input-to-photon < 50 ms, recadrage non destructif réversible.
 
-### M5 — Couleur et réglages (3–4 sem)
+### M5 — Couleur et réglages (3–4 sem) — **livré**
 
 - Espace de travail linéaire, profils ICC (sRGB, Display P3, Adobe RGB), conversion via `lcms2`.
 - Les 24 réglages de l'interface, calques de réglage, presets, avant/après.
 - **DoD** : ΔE00 moyen ≤ 1.0 et max ≤ 3.0 sur le corpus ; sliders à 30 fps en preview.
+- Rapport : [`docs/M5.md`](M5.md) (18 réglages du catalogue couverts ; écart de comptage avec « 24 » documenté).
 
 ### M6 — I/O et persistance (2–3 sem)
 
@@ -365,7 +366,7 @@ en séquence, avec revue aux portes de jalon.
 | M2 — Squelette Rust + pont FFI | 2–3 sem | 8 | ✅ |
 | M3 — Document & composition | 3–4 sem | 12 | ✅ |
 | M4 — Outils de base | 3–4 sem | 16 | ✅ |
-| M5 — Couleur | 3–4 sem | 20 | ⬜ |
+| M5 — Couleur | 3–4 sem | 20 | ✅ |
 | M6 — I/O | 2–3 sem | 23 | ⬜ |
 | M7 — Vecteur & texte | 4–5 sem | 28 | ⬜ |
 | M8 — Retouche assistée | 3–4 sem | 32 | ⬜ |

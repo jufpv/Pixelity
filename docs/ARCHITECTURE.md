@@ -45,14 +45,14 @@ Règles de dépendance (vérifiées en CI par `cargo-deny` + un test d'architect
 
 | Crate | Rôle | Dépendances clés |
 |---|---|---|
-| `imagin-core` | Document, calques, tuiles, blending, historique, géométrie, sélections, pinceau/gomme, recadrage, transformations, pipeline de rendu (description) | aucune (éventuellement `glam`, `smallvec`) |
-| `imagin-app` | Cas d'usage (open, edit, export), ports, `SessionActor`, undo/redo transactionnel, recettes | `core`, `thiserror` |
-| `imagin-render-cpu` | Rendu de référence déterministe, rasterisation vectorielle, texte, effets | `tiny-skia`, `cosmic-text`, `swash`, `lyon`, `rayon` |
+| `imagin-core` | Document, calques, tuiles, blending, historique, géométrie, sélections, pinceau/gomme, recadrage, transformations, **profils couleur purs, réglages, histogramme**, pipeline de rendu (description) | aucune (éventuellement `glam`, `smallvec`) |
+| `imagin-app` | Cas d'usage (open, edit, export), ports, `SessionActor`, undo/redo transactionnel, recettes, commandes M5 (réglages avec contrôles, avant/après, profil, histogramme) | `core`, `thiserror` |
+| `imagin-render-cpu` | Rendu de référence déterministe, rasterisation vectorielle, texte, effets, 24 goldens, benchmarks composition/trait/réglages | `tiny-skia`, `cosmic-text`, `swash`, `lyon`, `rayon` |
 | `imagin-render-gpu` | Viewport temps réel, composition par passes | `wgpu`, `bytemuck` |
 | `imagin-io` | Décodage/encodage (JPEG, PNG, WebP, TIFF, HEIC), EXIF, conteneur `.imgn` | `image`, `zune-*`, `zip`, `kamadak-exif`, `serde` |
-| `imagin-color` | Profils ICC, conversions, LUT 3D, ΔE00 | `lcms2` |
+| `imagin-color` | **Profils ICC, conversions RGBA8 via `lcms2`, validation ΔE00** (M5) ; LUT 3D (M6) | `lcms2` |
 | `imagin-ml` | Super-résolution, débruitage, segmentation | `ort` (ONNX Runtime Mobile), *feature-gated* |
-| `imagin-ffi` | API Dart, DTO, mapping d'erreurs, frames | `flutter_rust_bridge` |
+| `imagin-ffi` | API Dart (contrat **0.5.0**), DTO, mapping d'erreurs, frames, histogramme | `flutter_rust_bridge` |
 | `imagin-bench` | Mesures de latence reproductibles (std) ; criterion et goldens en M3/M9 | aucune (std) |
 
 ---
@@ -74,6 +74,7 @@ pub struct DocModel {
     pub width: u32, pub height: u32,             // canevas de sortie effectif
     pub source_width: u32, pub source_height: u32, // espace des tuiles sources
     pub view: Affine,                            // sortie → source (recadrage/redressement)
+    pub profile: ColorProfile,                   // profil d'interprétation des tuiles (M5)
     pub root: LayerNode,                         // groupe implicite, traversant
     pub revision: u64,                           // change si le rendu change
 }
@@ -88,6 +89,7 @@ pub struct LayerNode {
     pub transform: Affine,           // libre : translation, échelle, rotation, miroir
     pub content: LayerContent,       // Empty | Raster(Arc<TileGrid>)
     pub mask: Option<Arc<TileGrid>>,
+    pub adjustment: Option<AdjustmentOp>, // opérateur résolu (M5, NodeKind::Adjustment)
     pub children: Vec<LayerNode>,    // ordre d'affichage (haut → bas)
 }
 
@@ -179,6 +181,33 @@ Cela rend les outils testables sans UI et identiques sur Android et macOS.
   avec `DocHistory::begin_gesture`/`update_gesture`/`end_gesture` : un trait =
   une entrée d'historique, une seule révision de rendu par échantillon.
 
+**M5** ajoute les modules purs de couleur, de réglages et d'histogramme
+(ADR-0022, ADR-0023, ADR-0024) :
+
+- `imagin_core::color` : `ColorProfile` (sRGB, Display P3, Adobe RGB,
+  ProPhoto RGB, Niveaux de gris) avec primaires, blanc, transferts et matrices
+  3×3 purs (adaptation Bradford D50→D65 pour ProPhoto) ; `decode_rgb_to_linear_srgb`
+  et `encode_rgb_from_linear_srgb` composent linéarisation, `RGB → XYZ → linéaire
+  sRGB D65` et chemin inverse ; le profil sRGB réutilise les tables M3 exactes ;
+  l'encodage borne `[0,1]` (écrêtage du gamut sRGB de sortie).
+- `imagin_core::adjustment_descriptors` / `adjustments` : les 18 descripteurs du
+  catalogue UI (plages, défauts, pas, choix, actions), `AdjustmentOp::resolve`
+  depuis `AdjustmentInfo`, `ControlStore` et propriétaire `adj:<instance>`,
+  `is_neutral`, `apply_buffer`/`apply_pixel` ; opérateurs ponctuels et spatiaux,
+  alpha préservé sauf inversion du canal `Alpha`, identités strictes pour `lut`,
+  `colorMatch` et `superResolution` sans fichier/source/modèle.
+- `imagin_core::histogram` : `Histogram` (R, V, B, luminance en 256 classes),
+  `compute` sur RGBA8 sRGB droit (alpha nul ignoré), `max`, `normalized`.
+- `DocModel::from_layers_with_render` porte le profil et les opérateurs résolus
+  par identifiant de calque ; un nœud `Adjustment` applique son opérateur au
+  tampon accumulé des calques inférieurs puis le mélange avec
+  `opacité × couverture du masque` et le mode de fusion.
+- `SessionState` porte `preview_bypass` (état de vue non historique) et
+  `document.color_space` dans `HistoryState` ; les commandes
+  `ApplyAdjustmentWithControls`, `SetPreviewBypass`, `SetDocumentProfile`
+  invalident le rendu (`render_revision++`, dirty plein document) ; l'acteur
+  répond à une requête d'histogramme à la demande.
+
 ---
 
 ## 4. Ports (`imagin-app`)
@@ -193,6 +222,15 @@ pub trait Clipboard      { fn read_image(&self) -> Option<Image>; fn write_image
 pub trait ThumbnailStore { fn put(&self, id: DocumentId, png: &[u8]) -> Result<()>; }
 pub trait Clock          { fn now(&self) -> Instant; }
 ```
+
+**M5** : `LcmsColorEngine` (crate `imagin-color`) implémente `ColorEngine` —
+`transform` convertit une `DecodedImage` RGBA8 sRGB droite vers le profil ICC
+fourni via `lcms2` (intention relative, alpha préservé, pixels transparents
+intacts). L'adaptateur expose aussi `icc_bytes` (génération des 5 profils ICC),
+`transform_rgba8`/`convert_rgba8` (conversion entre profils du catalogue) et
+sert de référence de validation ; `lcms2` reste interdit dans `imagin-core` et
+n'est jamais appelé dans le chemin chaud `compose_tile`, où les matrices pures
+de `imagin_core::color` interprètent le profil du document.
 
 Les tests d'intégration utilisent des doubles (`InMemoryStore`, `FakeMlEngine`) ; l'app Flutter ne teste
 que l'adaptateur FFI.
@@ -248,6 +286,30 @@ Flutter isolate (UI) ──commandes typées──▶ SessionHandle (imagin-ffi)
   (pour déclencher une frame pendant un geste sans nouvelle entrée
   d'historique), `foreground_color` (ARGB), `selection` (bornes + couverture) et
   `crop` (recadrage actif). Les calques exposent leur `transform` affine.
+- **M5 (couleur et réglages)** :
+  - l'instantané ajoute `preview_bypass` (comparaison avant/après) ; le
+    document expose son profil (`color_space`) et les contrôles leurs
+    dérogations (`adj:<instance>`) ;
+  - toute mutation d'un contrôle `adj:` (`SetNumber`, `SetChoice`,
+    `ResetOwner`), le changement de profil, la bascule `preview_bypass` et les
+    ajouts/retraits/bascule de réglages incrémentent `render_revision` et
+    marquent le rectangle plein document sale (un réglage peut toucher tous les
+    pixels) ; l'événement porte `Controls`, `Adjustments` ou `Document` ;
+  - `ApplyAdjustmentWithControls` résout les défauts, écrit les dérogations sous
+    `adj:<nouvelle instance>`, crée le calque lié et pousse **une seule** entrée
+    d'historique ; `SetDocumentProfile` stocke le profil dans `HistoryState` et
+    pousse « Profil — <libellé> » (undo/redo exacts, `invalid_profile` si
+    inconnu, même profil sans entrée) ; `SetPreviewBypass` n'écrit pas
+    l'historique ;
+  - l'acteur expose `histogram()` : il compose le document courant à sa
+    résolution native (`renderer.render_document`, sans générer le contenu de
+    démonstration) et appelle `imagin_core::histogram::compute` ; la requête ne
+    passe pas par le snapshot et ne bloque pas les frames du viewport au-delà
+    du passage FIFO ;
+  - les mutations de contrôles `adj:`, `RemoveAdjustment` et
+    `ToggleAdjustment` invalident le rendu sans créer d'entrée d'historique
+    dédiée en M5 (sémantique M1 conservée) : seuls
+    `ApplyAdjustment(WithControls)` et `SetDocumentProfile` en créent.
 
 ---
 
@@ -269,6 +331,15 @@ abstract class SessionHandle implements RustOpaqueInterface {
   Future<void> selectRectangle(...); Future<void> magicWand(...);
   Future<void> beginStroke(...); Future<void> endStroke();
   Future<void> applyCrop(...); Future<void> setLayerTransform(...);
+  // M5 : réglages atomiques, avant/après, profil, histogramme
+  Future<void> applyAdjustmentWithControls({
+    required AdjustmentInfoDto info,
+    required List<ControlNumberDto> numbers,
+    required List<ControlChoiceDto> choices,
+  });
+  Future<void> setPreviewBypass({required bool enabled});
+  Future<void> setDocumentProfile({required String profile});
+  Future<HistogramDto> requestHistogram();
   void shutdown();
 }
 
@@ -295,7 +366,7 @@ Future<SessionHandle> createSession();
   `invalid_history_index`, `session_closed`…). Aucun `panic!` ne doit traverser la frontière :
   FRB convertit les panics en erreurs via `catch_unwind`, ce qui exige de **conserver
   `panic = "unwind"` en release** (le profil de build ne force pas `abort`).
-- **Versionnage** : `api_version()` (constante `0.4.1`) et garde-fou au démarrage ; refus
+- **Versionnage** : `api_version()` (constante **`0.5.0`**) et garde-fou au démarrage ; refus
   explicite si le Dart généré et la bibliothèque native divergent.
 - **Frames (M3)** : `requestViewport(ViewportRequestDto) → FrameDto`.
   `ViewportRequestDto { x, y, width, height, out_width, out_height }` exprime la
@@ -311,6 +382,21 @@ Future<SessionHandle> createSession();
   rotateLayer/resetLayerTransform`. Types plats associés : `PointDto`,
   `TransformDto`, `SelectionInfoDto`, `CropInfoDto` ; `LayerDto` porte
   `transform` ; `EventKindDto` ajoute `Content` et `Selection`.
+- **Couleur et réglages M5 (contrat 0.5.0)** :
+  - `applyAdjustmentWithControls(info, numbers: Vec<ControlNumberDto>,
+    choices: Vec<ControlChoiceDto>)` → `SessionCommand::ApplyAdjustmentWithControls`
+    (une seule entrée d'historique, motif des presets et du collage) ;
+  - `setPreviewBypass(enabled)` → `SetPreviewBypass` ; `setDocumentProfile(profile)`
+    → `SetDocumentProfile` (libellés du catalogue ou alias tolérés, erreur
+    typée `invalid_profile`) ;
+  - `requestHistogram()` → `HistogramDto { red, green, blue, luma: Vec<u32> }`
+    (quatre listes de 256 compteurs), calculé à la demande par l'acteur sur
+    l'image composée ; `FfiSession` l'expose en `computeHistogram()` ;
+  - `SessionSnapshotDto` ajoute `preview_bypass`, le profil du document
+    (`document.color_space`) et les contrôles ; `ControlNumberDto` et
+    `ControlChoiceDto` sont des DTO plats. Les bindings Dart de
+    `ui/lib/src/rust/**` sont régénérés par `flutter_rust_bridge_codegen` et
+    reproductibles.
 
 ---
 
@@ -356,6 +442,28 @@ Test de cohérence : à chaque jalon, un test compare CPU vs GPU sur 20 document
   **bilinéaire** dans l'espace linéaire prémultiplié (chemin exact conservé pour
   identité/translation entière, donc goldens M3 inchangés). Les masques de
   calque suivent la transformation ; les masques de groupe suivent la vue.
+- **M5 (profil et réglages)** :
+  - chaque pixel de tuile est décodé depuis le profil du document
+    (`DocModel.profile`) vers `LinRgba` linéaire sRGB D65 prémultiplié, sur le
+    chemin rapide comme sur l'échantillonnage bilinéaire ; le profil `Srgb`
+    conserve les tables M3 exactes (aucun golden M3/M4 modifié) ;
+  - après composition, la frame est encodée en **sRGB 8 bits** droit ; les
+    valeurs hors gamut sRGB des profils larges sont écrêtées canal par canal ;
+  - un nœud `Adjustment` actif (opérateur résolu non neutre, calque visible,
+    `preview_bypass = false`) applique `AdjustmentOp::apply_buffer` à une copie
+    du tampon courant de la tuile (les calques inférieurs de la même portée),
+    puis mélange le résultat avec `factor = opacité × couverture du masque`
+    (masque éventuellement transformé/échantillonné) et le mode de fusion :
+    `Normal` → `lerp(base, ajusté, factor)`, autre mode →
+    `lerp(base, blend(base, ajusté), factor)` ; un pixel transparent reste
+    transparent ;
+  - les opérations spatiales (`clarity`, `sharpen`, `denoise`, `deband`)
+    travaillent sur la tuile 256² avec bords clampés (limite de frontières
+    documentée dans `imagin-core` et mesurée par le corpus M5) ; les opérations
+    ponctuelles sont exactes par construction ;
+  - le viewport (`CpuRenderer`), `compose_tile` et `compose_document`
+    partagent exactement ces opérateurs et ce tampon linéaire : pas de second
+    chemin de calcul en Dart.
 - Métriques de comparaison dans `imagin_core::metrics` (SSIM, ΔE00, PSNR), sans
   dépendance.
 
@@ -472,6 +580,21 @@ lib/
   lasso, de recadrage et le curseur pinceau sont peints localement. Le double
   local `MockSession` conserve le comportement M1 (pan/zoom au glissement) pour
   les tests et captures.
+- **Canevas M5** : avec une frame Rust, aucun `ColorFilter` Dart n'est superposé
+  (les réglages et le profil sont déjà rendus) ; le filtre `CanvasPreview` reste
+  réservé au repli procédural/`MockSession`. Les demandes de frame liées aux
+  réglages, au profil ou à l'avant/après sont anti-rebondies à **16 ms**
+  (pan/zoom 90 ms, trait de pinceau 8 ms) ; un badge « Avant » s'affiche quand
+  `previewBypass` est actif.
+- **Panneau Réglages M5** : `AdjustmentsPanel` expose l'histogramme
+  (`HistogramView`, calcul à la demande via `computeHistogram`, anti-rebond
+  200 ms, réponses obsolètes ignorées), le bouton « Avant / après », la
+  recherche et les catégories, les réglages appliqués, des presets propres
+  (6 du catalogue + personnalisés en mémoire UI), les 18 réglages, le détail
+  brouillon/appliqué généré par descripteurs (`ControlList`), l'éditeur
+  graphique de courbe avec curseur « Courbe en S », le copier/coller de
+  réglages (presse-papiers statique UI) et les actions de preset.
+  `ColorPanel` ajoute le sélecteur de profil du document.
 - **Panneaux générés par descripteur** : Rust expose la liste des paramètres d'un réglage
   (`nom, type, min, max, défaut, pas, unité`) ; Flutter construit l'UI. ⇒ ajouter un réglage
   ne demande aucun code UI.
@@ -497,6 +620,9 @@ lib/
 | 0019 | Sélections en tuiles, masques et cycle de vie du contenu (M4) |
 | 0020 | Moteur de pinceau pur et transactions de geste (M4) |
 | 0021 | Recadrage par vue affine et transformations bilinéaires (M4) |
+| 0022 | Espace linéaire sRGB D65, profils ICC purs et `lcms2` en validation (M5) |
+| 0023 | Moteur de réglages pur et calques de réglage non destructifs (M5) |
+| 0024 | Aperçu temps réel, avant/après, histogramme et presets (M5) |
 
 Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, conséquences, réversibilité.
 
@@ -507,12 +633,14 @@ Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, cons
 | Niveau | Outil | Portée |
 |---|---|---|
 | Unitaire domaine | `cargo test` | blending, historique, géométrie, outils |
-| Golden images | `tests/golden` + SSIM/ΔE00 | corpus M3 (12) + sélection, pinceau, recadrage, transformation (4 M4) |
+| Golden images | `tests/golden` + SSIM/ΔE00 | corpus M3 (12) + sélection, pinceau, recadrage, transformation (4 M4) + 8 scénarios couleur/réglages M5 = **24** |
 | Outils M4 | `imagin-app/tests/m4_tools.rs` + tests FFI/Flutter | sélections, gestes, recadrage, transformations, masques, canevas |
+| Réglages M5 | `imagin-core/tests/adjustments.rs`, `imagin-render-cpu/tests/m5_adjustments.rs`, `m5_color_corpus.rs`, `imagin-app/tests/m5_adjustments.rs` + tests FFI/Flutter/UI | 18 opérateurs, calques de réglage (ordre, masque, opacité, blend, alpha), 10 références analytiques, multi-tuiles, limite de tuile, scénario courbe en S masquée, presets/avant-après/histogramme |
+| Couleur M5 | `imagin-color/tests/color.rs`, `imagin-core::color`, golden `m5_profile_p3`, corpus profils | 5 profils ICC, pure vs `lcms2` (ΔE00 moyen ≤ 0,005, max ≤ 0,619), P3/Adobe sur corpus (moyen ≤ 0,0021, max ≤ 0,7035), changement de profil réversible |
 | Composition | `imagin-render-cpu` tests | 27 modes, groupes, masques, tuiles, viewport |
-| Performance | `compose_bench` + `stroke_bench` (release) | 8 calques 12 MP < 120 ms ; trait 2048² < 8,33 ms/échantillon (120 Hz) |
-| Architecture | test dédié | règles de dépendance entre crates |
-| FFI | `flutter test` + intégration Dart | contrat, erreurs, streams |
+| Performance | `compose_bench`, `stroke_bench`, `adjustment_bench` (release) | 8 calques 12 MP < 120 ms ; trait 2048² < 8,33 ms/échantillon (120 Hz) ; slider preview 26,91 ms < 33,33 ms ; réglage 12 MP 208,99 ms ≤ 300 ms (hôte M4) |
+| Architecture | test dédié | règles de dépendance entre crates (dont `lcms2` confiné à `imagin-color`) |
+| FFI | `flutter test` + intégration Dart | contrat 0.5.0, erreurs, streams, réglages avec contrôles, avant/après, profil, histogramme |
 | UI | goldens Flutter + tests d'interaction | écrans, gestes |
 | Performance | `criterion`, Perfetto | budgets §6 |
 | Robustesse | `cargo fuzz` | décodeurs d'images, parseur `.imgn` |

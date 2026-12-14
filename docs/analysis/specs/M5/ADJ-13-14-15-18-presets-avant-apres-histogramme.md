@@ -1,6 +1,6 @@
 # ADJ-13 / ADJ-14 / ADJ-15 / ADJ-18 — Presets, copier/coller des réglages, avant/après et histogramme
 
-- Statut : implémenté
+- Statut : implémenté et validé (presets personnalisés et copier/coller portés par l'UI, non persistés)
 - Domaine : couleur
 - Cible : V1
 - Jalon : M5
@@ -85,8 +85,9 @@ partir des pixels.
    capture depuis le calque actif (calque de réglage unique ou pile de réglages sélectionnée)
    les `adjustment_id` et les dérogations de `ControlStore` de leurs propriétaires
    `adj:<instance>` ; les valeurs non dérogées restent implicites (défauts du descripteur).
-   Aucun preset n'est livré avec l'application (pas de copie de presets tiers). « Appliquer un
-   preset » insère au-dessus du calque cible (ou en tête de pile si aucun calque cible) une
+   Les 6 presets du catalogue UI sont des presets propres définis par nous ; aucun preset de
+   la référence ni asset tiers n'est livré. « Appliquer un preset » insère au-dessus du
+   calque cible (ou en tête de pile si aucun calque cible) une
    instance et un calque de réglage par élément, dans l'ordre du preset, avec de nouveaux
    identifiants `adj-N` / `l-M` et les dérogations recopiées sous leurs nouveaux
    propriétaires ; l'opération est une **unique entrée d'historique** « Preset — <nom> ».
@@ -187,9 +188,10 @@ partir des pixels.
 
 ## Différences assumées
 
-- Les presets sont **exclusivement propres à l'utilisateur** : aucun preset livré, aucun
-  import/export de presets externes en M5 (la persistance est prévue en M6). La référence
-  propose des presets intégrés et un partage Mac↔iPad ; c'est hors périmètre clean-room.
+- Les presets sont **propres à l'application et à l'utilisateur** : 6 presets du catalogue
+  définis par nous et des presets personnalisés en mémoire UI ; aucun preset de la référence,
+  aucun import/export externe en M5 (la persistance est prévue en M6). La référence propose
+  des presets intégrés tiers et un partage Mac↔iPad ; c'est hors périmètre clean-room.
 - ADJ-14 et ADJ-15 ont pour source `O` (hors documentation publique) : leurs comportements
   (presse-papiers typé interne, remplacement/création selon le calque cible, contournement
   global de tous les réglages par `previewBypass`, appui maintenu ou bascule) sont **définis
@@ -221,4 +223,4 @@ partir des pixels.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Implémenté (jalon M5 en cours) — fiche et contrat de référence rédigés | Revue croisée avec `docs/FEATURES.md` §4 (ADJ-13..15, ADJ-18), `docs/PLAN.md` §5, `ui/lib/domain/session.dart` (`previewBypass`, `computeHistogram`) et `core/imagin-core/src/histogram.rs` (256 classes, alpha nul ignoré) ; tests presets/copie et histogramme à compléter jusqu'à la clôture M5. |
+| 2026-12-14 | M5 | Validé (presets, avant/après, histogramme ; copier/coller côté UI) | `core/imagin-app/tests/m5_adjustments.rs` (6 tests : apply atomique 1 entrée, invalidation `adj:`, `previewBypass`, profil + undo, retrait, profil après création) ; `core/imagin-core/src/histogram.rs` (5 tests lib : vide/transparent, RGB/luminance, alpha partiel, octets résiduels, normalisation) + test acteur `histogramme_sur_petit_document` ; FFI `ajustements_m5_via_le_pont`, `histogramme_m5_via_le_pont` ; Dart `ui/test/ffi_session_test.dart` (« M5 : réglage avec contrôles, contournement et profil », « M5 : histogramme sur un petit document ») ; UI `ui/test/m5_adjustments_test.dart` (presets, preset personnalisé, copier/coller, histogramme après changement de profil avec anti-rebond, état vide) et `ui/test/m5_editor_test.dart` (anti-rebond 16 ms, badge Avant, absence de filtre Dart) ; `scenario_canonique_courbe_en_s_sur_calque_masque`. Notes : 6 presets propres dans le catalogue + presets personnalisés en mémoire UI ; copier/coller par presse-papiers statique Dart (`AdjustmentClipboard`) via `SetNumber`/`SetChoice`, pas de commande de session atomique `CopiedSettings` ni d'historique dédié par mutation de contrôle ; `previewBypass` sans entrée d'historique ; histogramme acteur sur `render_document` (sans génération de démo), UI anti-rebond 200 ms ; `MockSession.computeHistogram` synthétique déterministe. |

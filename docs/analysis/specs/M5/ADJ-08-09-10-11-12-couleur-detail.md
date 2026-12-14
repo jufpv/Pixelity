@@ -1,6 +1,6 @@
 # ADJ-08 / ADJ-09 / ADJ-10 / ADJ-11 / ADJ-12 — Mélangeur de canaux, noir et blanc, remplacement de couleur, inversion, LUT 3D
 
-- Statut : implémenté
+- Statut : implémenté (partiel — LUT sans fichier : identité ; chargement M6)
 - Domaine : couleur
 - Cible : V2 (ADJ-08, ADJ-10, ADJ-12) / V1 (ADJ-09, ADJ-11)
 - Jalon : M5
@@ -316,4 +316,4 @@ en linéaire sRGB D65, borné `[0, 1]` par canal, puis re-prémultiplié ; `a = 
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Implémenté (jalon M5 en cours) — fiche et contrat de référence rédigés | Revue croisée avec `ui/lib/domain/catalog.dart` (`channelMixer`, `monochrome`, `colorReplace`, `invert`, `lut`, `denoise`, `deband`, `colorMatch`, `superResolution`), `docs/FEATURES.md` §4, `docs/PLAN.md` §5 et §M8 ; tests d'opérateurs, parsing LUT (M6) et identités documentées à compléter jusqu'à la clôture M5. |
+| 2026-12-14 | M5 | Implémenté et testé ; LUT/colorMatch/superResolution en identités documentées | `core/imagin-core/tests/adjustments.rs` (`etalonnage_et_melangeur_de_canaux`, `noir_et_blanc_virage`, `remplacement_de_couleur_doux`, `remplacement_de_couleur_ne_compare_pas_le_canal_alpha`, `inversion_alpha_et_modes`, `lut_correspondance_et_super_resolution_sans_effet`, `defauts_neutres_et_non_neutres`, `operations_spatiales_*`) ; corpus `core/imagin-render-cpu/tests/m5_color_corpus.rs` : références analytiques `monochrome` 1,000000 / 0,0002 / 0,3588, `channelMixer` 1,000000 / 0,0003 / 0,4551, `invert` 1,000000 / 0,0000 / 0,0000, `colorReplace` 1,000000 / 0,0010 / 0,7759, couverture 18 réglages et identités ; goldens `m5_color_balance_mixer`, `m5_color_replace_invert` ; rendu CPU `core/imagin-render-cpu/tests/m5_adjustments.rs` (`inversion_du_canal_alpha_par_un_calque_de_reglage`) ; FFI `ajustements_m5_via_le_pont` ; UI (choix de couleur, 18 réglages). Notes : `denoise`/`deband` opérateurs spatiaux par tuile (bords clampés, flou boîte, tramage haché déterministe) ; `lut` est une identité stricte sans fichier chargé (`file` non câblé, parsing M6), `colorMatch` une identité sans source (`source` M6), `superResolution` une identité sans modèle (M8) ; actions `file`/`source` inertes via `runToolAction` ; `colorReplace` compare cible/remplacement sur R/V/B (corrigé au commit `7dc9358`). |

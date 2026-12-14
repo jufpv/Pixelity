@@ -243,4 +243,5 @@ opérateur neutre n'est pas appliqué :
 | 2026-12-14 | Formules des 18 réglages, identités sans données/modèle, limites spatiales et profil documentées | conforme |
 | 2026-12-14 | Liens relatifs entre ADR, journal et protocole vérifiés | conforme |
 | 2026-12-14 | Absence de vocabulaire de marque dans les libellés UI, aucune capture/asset M5, aucun marqueur de tâche en attente | conforme |
-| 2026-12-14 | Aucun fichier de code modifié ; `docs/PLAN.md`, `docs/ARCHITECTURE.md`, `docs/PARITY.md` intacts ; seul `docs/adr/README.md` existant mis à jour | conforme |
+| 2026-12-14 | Lot initial ADR/journal/spécifications : aucun fichier de code modifié ; `docs/PLAN.md`, `docs/ARCHITECTURE.md`, `docs/PARITY.md` intacts à ce lot ; seul `docs/adr/README.md` existant mis à jour | conforme (clôture ci-dessous) |
+| 2026-12-14 | Clôture documentaire M5 : `docs/M5.md` créé, PLAN/ARCHITECTURE/PARITY/READMEs et 9 fiches de specs finalisés (statuts, vérifications, remarque `strength` corrigée) ; 443 tests Rust, 47 tests Flutter (+6 captures ignorées), 19 tests FFI Dart, 24 goldens (8 M5), ΔE00 mesurés (≤ 0,0142 moyen / ≤ 0,8835 max sur le corpus ; ≤ 0,005 / ≤ 0,619 contre `lcms2`), bench 26,91 ms preview / 208,99 ms 12 MP | conforme |

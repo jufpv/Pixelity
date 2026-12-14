@@ -1,6 +1,6 @@
 # ADJ-02 — Exposition, luminosité et contraste
 
-- Statut : implémenté
+- Statut : implémenté et validé
 - Domaine : couleur
 - Cible : MVP
 - Jalon : M5
@@ -155,4 +155,4 @@ jamais modifié.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Implémenté (jalon M5 en cours) — fiche et contrat de référence rédigés | Revue croisée avec `ui/lib/domain/catalog.dart` (`exposure`), `docs/FEATURES.md` §4, `docs/PLAN.md` §5, `core/imagin-core/src/adjustments.rs` (exemple exposition linéaire) ; tests de bornes et goldens à compléter jusqu'à la clôture M5. |
+| 2026-12-14 | M5 | Validé (tests unitaires, corpus analytique, golden, benchmark) | `core/imagin-core/tests/adjustments.rs` (`exposition_double_le_lineaire_et_neutre_si_zero`, `exposition_contraste_point_noir_et_recuperation`, `defauts_neutres_et_non_neutres`) ; corpus `core/imagin-render-cpu/tests/m5_color_corpus.rs` : référence analytique `exposure` SSIM 1,000000, ΔE00 moyen 0,0010, max 0,6873 ; golden `m5_exposure_wb` ; benchmark `adjustment_bench` (calque `exposure` + `curves` : 26,91 ms médiane preview, 208,99 ms 12 MP, `docs/benchmarks/M5-couleur.md`). Formules livrées : gain `2^EV`, point noir additif, luminosité additive `0,25·B`, contraste en sRGB encodé autour de 0,5, récupération `x/(1 + recovery·x⁴/4)` ; `preserveLuminance` conserve le rapport via la luminance Rec. 709 (variantes simplifiées, voir `docs/M5.md` §6). |

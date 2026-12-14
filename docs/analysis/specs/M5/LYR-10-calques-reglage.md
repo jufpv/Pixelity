@@ -1,6 +1,6 @@
 # LYR-10 — Calques de réglage non destructifs
 
-- Statut : implémenté
+- Statut : implémenté et validé (réserves de composition et d'historique ci-dessous)
 - Domaine : calques / couleur
 - Cible : V1
 - Jalon : M5
@@ -238,4 +238,4 @@ Défini par nous dans l'arbre de rendu et la session ; compatible avec le modèl
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Implémenté (jalon M5 en cours) — fiche et contrat de référence rédigés | Revue croisée avec `core/imagin-core/src/layer.rs` (`LayerKind::Adjustment`, `adjustment_instance`), `tree.rs` (`LayerNode.adjustment`), `core/imagin-app/src/session.rs` (application/suppression/désactivation), `ui/lib/domain/session.dart`, `docs/FEATURES.md` §2 et `docs/PLAN.md` §5 ; tests d'ordre de composition, opacité/masque/mode de fusion et historique à compléter jusqu'à la clôture M5. |
+| 2026-12-14 | M5 | Validé (arbre de rendu, ordre, masque, opacité, mode de fusion, alpha) avec réserves | Tests lib `imagin-core/src/render.rs` (`reglage_exposition_eclaircit_en_dessous_et_pas_au_dessus`, `reglage_opacite_visibilite_absence_et_neutre`, `reglage_masque_binaire_et_doux`, `reglage_masque_suit_transformation_et_groupe_isole`, `reglage_mode_produit_borne_et_attendu`, `reglage_seul_reste_transparent`, `reglage_preserve_alpha_premultiplie`, `from_layers_with_render_transmet_les_reglages_par_id`) ; `core/imagin-render-cpu/tests/m5_adjustments.rs` (4 tests : multi-tuiles/renderer, masque suivant la vue, inversion Alpha par calque, profil transmis) ; `core/imagin-app/tests/m5_adjustments.rs` (6 tests) ; goldens `m5_adjustment_mask_opacity`, `m5_exposure_wb`, `m5_levels_curves` ; corpus `m5_color_corpus.rs` (neutralité, alpha, scénario masqué) ; UI `ui/test/m5_adjustments_test.dart` (édition `adj:adj-1`, réinitialisation, avant/après). Réserves : l'ajout insère en tête de pile (`layers.insert(0, …)`) et non au-dessus du calque sélectionné ; `RemoveAdjustment`/`ToggleAdjustment` et les mutations de contrôles invalident le rendu sans créer d'entrée d'historique (seuls `ApplyAdjustment(WithControls)` et `SetDocumentProfile` en créent) ; un groupe traversant à opacité 1 sans masque partage le tampon du parent (isolation vérifiée pour un groupe isolé à opacité 0,5) ; le contrôle `clip` et les options de calque du panneau (`adjLayer:`) n'ont pas d'effet moteur, l'opacité/mode de fusion du calque passant par les commandes de session/panneau Calques. |

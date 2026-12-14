@@ -58,7 +58,7 @@ runners 2 vCPU) :
   exécutions restent sous 33,33 ms en médiane (26,84–27,22 ms). Le p95 et le
   maximum sont plus sensibles aux perturbations d'ordonnancement (un pic à
   33,01 ms sur 60 ticks mesurés au total).
-- **Correction ciblée nécessaire** : avant le commit `4cdf568`, `apply_curves`
+- **Correction ciblée nécessaire** : avant le commit `504f41e`, `apply_curves`
   reconstruisait un `CurveSampler` (et ses allocations) **pour chaque pixel**.
   Une mesure initiale sur échantillon réduit (2 ticks, 1 passe) donnait
   ≈ 157 ms en preview et ≈ 1 060 ms en pleine résolution, très au-delà des
@@ -170,5 +170,5 @@ cd ..
 - `docs/PLAN.md` §6 (budgets), §7.1 (seuils ΔE00)
 - `docs/M4.md`, `docs/benchmarks/M4-outils.md`
 - `core/imagin-render-cpu/examples/adjustment_bench.rs`
-- `core/imagin-core/src/adjustments.rs` (commit `4cdf568`)
+- `core/imagin-core/src/adjustments.rs` (commit `504f41e`)
 - `core/imagin-color/tests/color.rs`

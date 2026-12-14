@@ -1,6 +1,6 @@
 # ADJ-04 / ADJ-05 — Niveaux et courbes
 
-- Statut : implémenté
+- Statut : implémenté et validé (action Lisser non câblée)
 - Domaine : couleur
 - Cible : V1 (ADJ-04) / MVP (ADJ-05)
 - Jalon : M5
@@ -55,7 +55,7 @@ pixels.
 | `whitePoint` | curseur | 0..1 | 1 | 0,003 | — | Ordonnée du point de contrôle fixe d'abscisse 1. |
 | `interpolation` | choix | Monotone, Catmull-Rom, Linéaire | Monotone | — | — | Interpolation entre points de contrôle triés. |
 | `smooth` | action | — | — | — | — | Lisse les points intérieurs de la courbe du canal actif (défini par nous). |
-| `strength` | curseur | −1..1 | 0 | 0,01 | % (affichage) | **Défini par nous**, hors catalogue UI actuel : courbe en S appliquée après la courbe du canal, utilisée par le parcours canonique/presets. |
+| `strength` | curseur | −1..1 | 0 | 0,01 | % (affichage) | **Défini par nous** ; ajouté au catalogue Flutter et au panneau sous le libellé « Courbe en S » : courbe en S appliquée après la courbe du canal, utilisée par le parcours canonique et les presets. |
 
 Points de contrôle internes de courbes (hors catalogue) : liste ordonnée de couples `(x, y)`
 dans `[0, 1]²`, abscisses strictement croissantes, extrémités `(0, blackPoint)` et
@@ -111,8 +111,9 @@ Défini par nous. Les deux opérateurs évaluent leurs courbes dans le **domaine
    assombries et les hautes lumières éclaircies (S), pour `strength < 0` l'effet est inversé ;
    la dérivée minimale vaut `1 − 0,15·2π ≈ 0,058 > 0`, la transformation est strictement
    croissante et fixe 0 et 1. `strength = 0` est l'identité exacte. Ce paramètre est défini
-   par nous pour le parcours canonique et les presets ; il n'est pas encore exposé dans
-   `catalog.dart`.
+   par nous pour le parcours canonique et les presets ; il est exposé dans `ui/lib/domain/catalog.dart`
+   et dans le panneau de réglages sous le libellé « Courbe en S » (plage −1..1,
+   défaut 0).
 6. **Neutralité et historique** : niveaux avec `inBlack = 0`, `inWhite = 1`, `gamma = 1`,
    `outBlack = 0`, `outWhite = 1` et courbes identité avec `strength = 0` ne modifient aucun
    pixel (`is_neutral`). Les modifications de paramètres sont réversibles via l'historique,
@@ -163,9 +164,9 @@ Défini par nous. Les deux opérateurs évaluent leurs courbes dans le **domaine
   travail reste linéaire prémultiplié : c'est un choix explicite pour des points de contrôle
   perceptuellement stables (le domaine encodé est celui de l'affichage), cohérent avec les
   conversions de transfert de CLR-04.
-- Le paramètre `strength` (« Courbe en S ») est **défini par nous** et n'apparaît pas dans le
-  catalogue UI actuel (`catalog.dart`) ; il est porté par le modèle de réglage pour le
-  parcours canonique et les presets, et devra être exposé ou documenté comme réglage avancé.
+- Le paramètre `strength` (« Courbe en S ») est **défini par nous** ; il est exposé dans le
+  catalogue Flutter (`ui/lib/domain/catalog.dart`) et le panneau de réglages sous le libellé
+  « Courbe en S », et utilisé par le parcours canonique et les presets.
 - L'action « Lisser » remplace les points par une moyenne pondérée puis une interpolation
   monotone ; la référence peut avoir un lissage spline différent.
 - La courbe `blackPoint`/`whitePoint` fixe les ordonnées des extrémités de courbe ; leur
@@ -189,4 +190,4 @@ Défini par nous. Les deux opérateurs évaluent leurs courbes dans le **domaine
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Implémenté (jalon M5 en cours) — fiche et contrat de référence rédigés | Revue croisée avec `ui/lib/domain/catalog.dart` (`levels`, `curves`), `docs/FEATURES.md` §4 et `docs/PLAN.md` §5 ; tests d'interpolation monotone, bornes de niveaux et goldens à compléter jusqu'à la clôture M5. |
+| 2026-12-14 | M5 | Validé (niveaux et courbes ; action Lisser non câblée) | `core/imagin-core/tests/adjustments.rs` (`niveaux_mapping_borne_et_par_canal`, `courbes_eval_et_courbe_en_s`, `descripteurs_et_defauts_du_catalogue`, `defauts_neutres_et_non_neutres`) ; corpus `core/imagin-render-cpu/tests/m5_color_corpus.rs` : références analytiques `levels` SSIM 0,999999 ΔE00 moyen 0,0030 max 0,8835 et `curves` SSIM 1,000000 ΔE00 0,0000/0,0000 ; scénario canonique `scenario_canonique_courbe_en_s_sur_calque_masque` ; goldens `m5_levels_curves`, `m5_adjustment_mask_opacity` ; UI `ui/test/m5_adjustments_test.dart` (« courbes : contrôle Courbe en S, éditeur graphique et réinitialisation ») ; benchmark `adjustment_bench` (calque `curves`, 26,91 ms / 208,99 ms, `docs/benchmarks/M5-couleur.md`). Notes : `levels` préserve l'alpha dans tous les modes (RVBA agit sur R/V/B ; seule l'inversion `invert` canal Alpha modifie l'alpha) ; l'action `smooth` (Lisser) est présentée mais non câblée ; l'éditeur est un graphe d'aperçu de la courbe en S et des points noir/blanc, sans édition de points internes ; formules simplifiées (courbe en S par points + interpolation) par rapport à l'algorithme détaillé de la fiche (voir `docs/M5.md` §6). |

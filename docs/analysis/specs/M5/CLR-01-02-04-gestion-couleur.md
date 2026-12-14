@@ -1,6 +1,6 @@
 # CLR-01 / CLR-02 / CLR-04 — Profils ICC, changement de profil et espace de travail linéaire
 
-- Statut : implémenté
+- Statut : implémenté et validé (CLR-03/05 hors M5, V2)
 - Domaine : couleur
 - Cible : V1 (CLR-01, CLR-02) / MVP (CLR-04)
 - Jalon : M5
@@ -215,4 +215,4 @@ profils ICC arbitraires est isolée dans l'adaptateur `imagin_color` (crate `lcm
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Implémenté (jalon M5 en cours) — fiche et contrat de référence rédigés | Revue croisée avec `ui/lib/domain/catalog.dart` (`colorProfiles`), `docs/FEATURES.md` §5, `docs/PLAN.md` §5, `core/imagin-core/src/color.rs` (`ColorProfile`) et `docs/ARCHITECTURE.md` ; tests ΔE00 et intégration `lcms2` à compléter jusqu'à la clôture M5. |
+| 2026-12-14 | M5 | Validé (profils, conversion `lcms2`, espace linéaire, changement de profil réversible) | `core/imagin-color/tests/color.rs` (7 tests : ICC valides des 5 profils, pure vs `lcms2` sRGB 0,000 / Display P3 0,005 max 0,619 / Adobe RGB 0,003 max 0,564 / ProPhoto RGB 0,004 max 0,618, aller-retour sRGB→P3→sRGB 0,058 max 0,630, alpha/transparence, erreurs, port `ColorEngine`) ; tests lib `imagin-core` (`profil_srgb_identique_aux_fonctions_srgb`, `gris_neutres_et_luminance_rec709`, `aller_retour_profils_etendus_dans_le_gamut`, `monotonie_bornage_et_identite_des_blancs`, `conversions_profil_et_alpha_preserve`, `profil_srgb_identique_a_la_conversion_historique`, `profils_non_srgb_convertissent_les_couleurs_et_preservent_les_gris`, `profil_applique_au_chemin_bilineaire`) ; rendu CPU `core/imagin-render-cpu/tests/m5_adjustments.rs` (`profil_couleur_transmis_au_renderer`) ; corpus `core/imagin-render-cpu/tests/m5_color_corpus.rs` (`profils_display_p3_et_adobe_rgb_sur_le_corpus` : P3 SSIM 1,000000 ΔE00 0,0010/0,7035 ; Adobe 1,000000 0,0021/0,6676) ; golden `m5_profile_p3` (analytique SSIM 1,000000, ΔE00 0,0005/0,4906) ; session `set_document_profile_met_a_jour_modele_et_s_annule`, `profil_s_annule_aussi_apres_creation_de_document` ; FFI `ajustements_m5_via_le_pont` ; UI `ui/test/m5_adjustments_test.dart` (« le panneau Couleur change le profil du document ») ; architecture `core/imagin-app/tests/architecture.rs` (`lcms2` confiné à `imagin-color`). Limites : assignation non destructive sans conversion de tuiles ; sortie toujours sRGB 8 bits écrêtée hors gamut ; CLR-03 (16 bits) et CLR-05 (grand gamut) V2 ; profils ICC personnalisés import M6. |

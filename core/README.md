@@ -1,7 +1,7 @@
 # core/ — cœur Rust
 
 Workspace Cargo contenant le domaine et ses adaptateurs (architecture hexagonale).
-Créé en M1, peuplé en M2, M3 et M4 ; voir `docs/ARCHITECTURE.md` pour le détail des responsabilités.
+Créé en M1, peuplé en M2, M3, M4 et M5 ; voir `docs/ARCHITECTURE.md` pour le détail des responsabilités.
 
 ```
 core/
@@ -9,31 +9,31 @@ core/
 ├── deny.toml           # cargo-deny : licences, avis, sources, doublons
 ├── rust-toolchain.toml
 ├── rustfmt.toml
-├── imagin-core/        # domaine pur : document, calques, tuiles, couleur, composition, historique, sélections, pinceau, recadrage
-├── imagin-app/         # cas d'usage, ports, SessionState, SessionActor
-├── imagin-render-cpu/  # composition CPU déterministe, cache, viewport, goldens
+├── imagin-core/        # domaine pur : document, calques, tuiles, couleur/profils, réglages, histogramme, composition, historique, sélections, pinceau, recadrage
+├── imagin-app/         # cas d'usage, ports, SessionState, SessionActor, commandes M5
+├── imagin-render-cpu/  # composition CPU déterministe, cache, viewport, goldens (24), benchmarks
 ├── imagin-render-gpu/  # rendu temps réel (wgpu, M8+)
 ├── imagin-io/          # codecs, conteneur .imgn, EXIF (M6+)
-├── imagin-color/       # ICC, LUT, ΔE00 (M5+)
+├── imagin-color/       # profils ICC (lcms2), conversions RGBA8, validation ΔE00 (M5)
 ├── imagin-ml/          # ONNX (feature-gated, M8+)
-├── imagin-ffi/         # pont Flutter (seul crate exposé à Dart)
+├── imagin-ffi/         # pont Flutter (seul crate exposé à Dart), contrat 0.5.0
 ├── imagin-bench/       # mesures de latence du cœur
-└── imagin-render-cpu/tests/golden/  # corpus et images attendues (M3 + M4)
+└── imagin-render-cpu/tests/golden/  # corpus et images attendues (M3 + M4 + 8 M5 = 24)
 ```
 
 ## Rôle des crates
 
-| Crate | Rôle | M4 |
+| Crate | Rôle | M5 |
 |---|---|---|
-| `imagin-core` | Modèle pur : `Document`, calques, tuiles 256², `BlendMode` (27), composition, `DocHistory`, `ControlStore`, `Preview`, métriques, primitives raster, **`selection`**, **`paint`**, **`crop`**, transformations affines. Aucune E/S, aucune horloge, aucun GPU. | outils de base (sélections, pinceau/gomme, recadrage, transformations) |
-| `imagin-app` | `SessionState` (état privé), `SessionCommand` (intentions), `SessionActor` (thread propriétaire + renderer), `SessionSnapshot` / `SessionEvent`, `SessionError`, ports (traits), démonstration. | sélections, gestes pinceau transactionnels, recadrage, transformations, masques |
-| `imagin-render-cpu` | Composition parallèle (`rayon`), cache LRU versionné, viewport, goldens (16), benchmarks composition 12 MP + trait pinceau. | livré ; 4 goldens M4 + `stroke_bench` |
+| `imagin-core` | Modèle pur : `Document`, calques, tuiles 256², `BlendMode` (27), composition, `DocHistory`, `ControlStore`, `Preview`, métriques, primitives raster, `selection`, `paint`, `crop`, transformations affines, **`color::ColorProfile` (5 profils purs)**, **`adjustments` + `adjustment_descriptors` (18 opérateurs)**, **`histogram`**. Aucune E/S, aucune horloge, aucun GPU. | couleur linéaire/profils, moteur de réglages, histogramme, calques de réglage dans l'arbre de rendu |
+| `imagin-app` | `SessionState` (état privé), `SessionCommand` (intentions), `SessionActor` (thread propriétaire + renderer), `SessionSnapshot` / `SessionEvent`, `SessionError`, ports (traits), démonstration. | `ApplyAdjustmentWithControls`, `SetPreviewBypass`, `SetDocumentProfile`, invalidation `adj:`, undo du profil, `histogram()` à la demande |
+| `imagin-render-cpu` | Composition parallèle (`rayon`), cache LRU versionné, viewport, goldens (24), benchmarks composition 12 MP + trait pinceau + réglages. | livré ; 8 goldens M5, corpus couleur (9 tests), `adjustment_bench` |
 | `imagin-render-gpu` | Viewport temps réel `wgpu` (M8). | squelette compilant |
 | `imagin-io` | Décodage/encodage, EXIF, conteneur `.imgn` (M6). | squelette compilant |
-| `imagin-color` | Profils ICC, conversions, LUT 3D (M5). | squelette compilant |
+| `imagin-color` | Profils ICC, conversions `lcms2`, validation ΔE00 ; port `ColorEngine` (`LcmsColorEngine`) ; LUT 3D (M6). | livré (7 tests d'intégration, ΔE00 moyen ≤ 0,005 vs `lcms2`) |
 | `imagin-ml` | Inférence ONNX optionnelle (M8). | squelette compilant |
-| `imagin-ffi` | Seul crate à parler à Dart : `SessionHandle` opaque, méthodes typées, stream d'événements, frames de viewport, DTO plats, `ImaginError` (contrat 0.4.1). | outils M4 + snapshot enrichi |
-| `imagin-bench` | Mesure p50/p95/p99 de l'aller-retour commande → instantané. | inchangé ; performances mesurées par `compose_bench.rs` et `stroke_bench.rs` |
+| `imagin-ffi` | Seul crate à parler à Dart : `SessionHandle` opaque, méthodes typées, stream d'événements, frames de viewport, DTO plats, `ImaginError` (**contrat 0.5.0**). | `applyAdjustmentWithControls`, `setPreviewBypass`, `setDocumentProfile`, `requestHistogram`, DTO M5, snapshot enrichi |
+| `imagin-bench` | Mesure p50/p95/p99 de l'aller-retour commande → instantané. | inchangé ; performances mesurées par `compose_bench.rs`, `stroke_bench.rs` et `adjustment_bench.rs` |
 
 Règles :
 
@@ -73,7 +73,12 @@ cargo deny check
 cargo run -p imagin-bench --bin latency -- 1000 3 # p50/p95/p99, 3 séries, échec si p95 ≥ 16 ms
 cargo run -p imagin-render-cpu --release --example compose_bench -- --budget-ms 120
 cargo run -p imagin-render-cpu --release --example stroke_bench -- --budget-ms 8.33
+cargo run -p imagin-render-cpu --release --example adjustment_bench -- --preview-budget-ms 33.33 --full-budget-ms 300
+cargo test -p imagin-color --test color
 ```
+
+Les mesures M5 (preview slider 30 fps, réglage 12 MP, ΔE00) sont consignées dans
+[`docs/benchmarks/M5-couleur.md`](../docs/benchmarks/M5-couleur.md).
 
 Build de la bibliothèque hôte pour le pont Flutter :
 

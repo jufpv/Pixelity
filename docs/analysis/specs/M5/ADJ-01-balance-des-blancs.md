@@ -1,6 +1,6 @@
 # ADJ-01 — Balance des blancs
 
-- Statut : implémenté
+- Statut : implémenté (partiel — actions point gris/auto non câblées)
 - Domaine : couleur
 - Cible : MVP
 - Jalon : M5
@@ -179,4 +179,4 @@ leur comportement précis est spécifié ci-dessous.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Implémenté (jalon M5 en cours) — fiche et contrat de référence rédigés | Revue croisée avec `ui/lib/domain/catalog.dart` (`whiteBalance`), `docs/FEATURES.md` §4, `docs/PLAN.md` §5 et `docs/ARCHITECTURE.md` ; tests de neutralisation et d'identité à compléter jusqu'à la clôture M5. |
+| 2026-12-14 | M5 | Opérateur température/teinte validé ; actions `grayPoint`/`auto` non câblées | `core/imagin-core/tests/adjustments.rs` (`descripteurs_et_defauts_du_catalogue`, `defauts_neutres_et_non_neutres`, `balance_des_blancs_chaud_froid_et_teinte`, `alpha_transparence_et_pixels_transparents`) ; couverture des 18 réglages et neutralité dans `core/imagin-render-cpu/tests/m5_color_corpus.rs` ; golden `m5_exposure_wb` (balance des blancs chaud/teinte) ; UI `ui/test/m5_adjustments_test.dart` (18 tuiles, panneau Réglages). Limite : les lignes d'action `grayPoint`/`auto` appellent `runToolAction`, qui ne traite pas les propriétaires `adj:`/`draft:` — aucun effet moteur en M5 ; pas de référence analytique ΔE00 dédiée pour `whiteBalance` (formule livrée simplifiée à gains linéaires chaud/froid et teinte, voir `docs/M5.md` §6). |

@@ -7,20 +7,29 @@ composées par Rust** (`requestViewport` → `CanvasFrame` → `ui.Image`), avec
 procédural identique pour le double de test. **M4** ajoute les gestes d'outils
 sur le canevas (pinceau/gomme avec pression et inclinaison stylet, sélections,
 recadrage, déplacement de calque) et les actions du panneau contextuel, avec le
-pont FFI 0.4.1. `MockSession` reste le double de test.
+pont FFI 0.4.1. **M5** ajoute le panneau Réglages complet (18 réglages,
+histogramme, avant/après, presets, copier/coller, éditeur de courbe et « Courbe
+en S »), le sélecteur de profil dans le panneau Couleur, l'anti-rebond 16 ms et
+le retrait du filtre Dart sur les frames Rust, avec le pont FFI 0.5.0.
+`MockSession` reste le double de test.
 
 ## État
 
 - Écran Documents : récents, nouveau document, modèles (V2), accès aux préférences.
-- Éditeur : canevas plein cadre zoomable (frames Rust, anti-rebond 90 ms, ramené
-  à 8 ms pendant un trait, plafond 2 048 px), repères, grille, poignées de
+- Éditeur : canevas plein cadre zoomable (frames Rust, anti-rebond 90 ms,
+  ramené à 8 ms pendant un trait et à **16 ms** pour réglages/profil/avant-après,
+  plafond 2 048 px ; aucun `ColorFilter` Dart sur une frame Rust, badge
+  « Avant » pendant le contournement), repères, grille, poignées de
   transformation, outils interactifs M4 (un doigt = outil actif, deux doigts =
   pan/zoom, aperçus sélection/lasso/polygone/recadrage, curseur pinceau),
   en-tête bord à bord (barre d'état + document), panneau flottant unique à droite (outils, calques, réglages…),
   lanceurs de panneaux dans la sidebar d'outils (pas de dock),
   barre d'outils complète (30 outils), barre contextuelle générée par descripteurs.
-- Panneaux : calques (modes de fusion, masques, groupes), réglages (18 réglages, 4 catégories),
-  effets (31 effets, 9 catégories), couleur (roue, harmonies, nuancier), historique,
+- Panneaux : calques (modes de fusion, masques, groupes), **réglages** (18 réglages,
+  histogramme RVB/luminance, comparaison avant/après, presets propres + presets
+  personnalisés en mémoire, copier/coller de réglages, éditeur de courbe et
+  curseur « Courbe en S », options de calque), effets (31 effets, 9 catégories),
+  couleur (roue, harmonies, nuancier, **profil du document**), historique,
   bibliothèque (pinceaux, formes).
 - Export : 8 formats, qualité, échelle, profil, métadonnées, transparence.
 - Préférences : général, édition, canevas, espace de travail, stockage, à propos.
@@ -59,8 +68,11 @@ rust_builder/              intégration Gradle (cargokit) de core/imagin-ffi
   `ImaginError` converties en exceptions Dart.
 - **Bootstrap** : l'application tente d'initialiser le pont (`RustLib.init()` + création du
   handle) ; en cas d'échec (test, plateforme sans natif), elle retombe sur `MockSession`.
-  Les écrans ne connaissent que `ImaginSession` (contrat 0.4.1 : sélections,
-  couleur d'avant-plan, stroke `begin/update/end`, recadrage, transformations).
+  Les écrans ne connaissent que `ImaginSession` (contrat **0.5.0** : sélections,
+  couleur d'avant-plan, stroke `begin/update/end`, recadrage, transformations,
+  `applyAdjustmentWithControls`, `previewBypass`/`setPreviewBypass`,
+  `setDocumentProfile`, `computeHistogram` → `requestHistogram`,
+  `HistogramData`).
 - **Codegen** : les sources Rust de `core/imagin-ffi/src/api/**` produisent `lib/src/rust/**`.
   Ne jamais éditer `lib/src/rust/**` à la main ; relancer la génération après toute évolution
   de la surface :
@@ -72,7 +84,8 @@ rust_builder/              intégration Gradle (cargokit) de core/imagin-ffi
 - **`rust_builder/`** (cargokit) est branché au projet Android : Gradle compile
   `core/imagin-ffi` pour les ABI demandées (`arm64-v8a`, `x86_64`), sans script manuel.
   En cas d'échec, `../tools/build_rust_android.sh` isole le problème NDK/Rust.
-- **Test FFI** : le test d'intégration charge la bibliothèque hôte construite par Cargo.
+- **Test FFI** : le test d'intégration (19 tests, dont 2 M5) charge la
+  bibliothèque hôte construite par Cargo.
 
   ```bash
   cd ../core && cargo build -p imagin-ffi && cd ../ui
@@ -85,9 +98,13 @@ rust_builder/              intégration Gradle (cargokit) de core/imagin-ffi
 
 ## Règles
 
-- Aucun calcul d'image dans Dart : le canevas affichera des frames fournies par Rust.
+- Aucun calcul d'image dans Dart : le canevas affiche des frames fournies par Rust
+  (le filtre `CanvasPreview` et l'éditeur de courbe ne servent qu'au repli
+  procédural / à l'aperçu de contrôle).
 - Pas de logique métier dans les widgets : tout passe par `ImaginSession`.
-- Les panneaux sont générés depuis les descripteurs ; ajouter un réglage = ajouter un descripteur.
+- Les panneaux sont générés depuis les descripteurs ; ajouter un réglage = ajouter un descripteur
+  (côté Rust et catalogue Dart), et un preset/copier-coller ne crée qu'une
+  commande `applyAdjustmentWithControls`.
 - Thème et iconographie originaux (clean-room), aucun asset de l'application de référence.
 
 ## Commandes
