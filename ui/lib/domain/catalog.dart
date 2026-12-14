@@ -533,6 +533,7 @@ const List<AdjustmentSpec> adjustments = [
     summary: 'Courbe tonale par canal',
     controls: [
       ControlSpec(id: 'channel', label: 'Canal', kind: ControlKind.choice, options: ['RVB', 'Rouge', 'Vert', 'Bleu']),
+      ControlSpec(id: 'strength', label: 'Courbe en S', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
       ControlSpec(id: 'blackPoint', label: 'Point noir', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0, step: 0.003),
       ControlSpec(id: 'whitePoint', label: 'Point blanc', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 1, step: 0.003),
       ControlSpec(id: 'interpolation', label: 'Interpolation', kind: ControlKind.choice, options: ['Monotone', 'Catmull-Rom', 'Linéaire']),
@@ -691,6 +692,88 @@ const List<AdjustmentSpec> adjustments = [
       ControlSpec(id: 'face', label: 'Améliorer les visages', kind: ControlKind.toggle, defaultValue: 1),
       ControlSpec(id: 'engine', label: 'Moteur', kind: ControlKind.choice, options: ['Local (recommandé)', 'Serveur']),
     ],
+  ),
+];
+
+// ---------------------------------------------------------------------------
+// Presets de réglages
+// ---------------------------------------------------------------------------
+
+/// Preset de réglage : un réglage du catalogue et des surcharges de contrôles
+/// appliquées en une seule commande (`applyAdjustmentWithControls`).
+class AdjustmentPreset {
+  const AdjustmentPreset({
+    required this.id,
+    required this.name,
+    required this.group,
+    required this.description,
+    required this.adjustmentId,
+    this.numbers = const {},
+    this.choices = const {},
+  });
+
+  final String id;
+  final String name;
+  final String group;
+  final String description;
+  final String adjustmentId;
+  final Map<String, num> numbers;
+  final Map<String, String> choices;
+
+  AdjustmentSpec get spec => adjustments.firstWhere((a) => a.id == adjustmentId);
+}
+
+/// Presets fournis avec l'application (ambiances et rendus courants).
+const List<AdjustmentPreset> adjustmentPresets = [
+  AdjustmentPreset(
+    id: 'chaud',
+    name: 'Chaleureux',
+    group: 'Ambiance',
+    description: 'Balance des blancs réchauffée, teinte légèrement rosée',
+    adjustmentId: 'whiteBalance',
+    numbers: {'temperature': 7800, 'tint': 6},
+  ),
+  AdjustmentPreset(
+    id: 'froid',
+    name: 'Glacial',
+    group: 'Ambiance',
+    description: 'Balance des blancs refroidie, teinte légèrement verte',
+    adjustmentId: 'whiteBalance',
+    numbers: {'temperature': 5200, 'tint': -5},
+  ),
+  AdjustmentPreset(
+    id: 'vif',
+    name: 'Éclatant',
+    group: 'Couleur',
+    description: 'Vibrance et saturation renforcées',
+    adjustmentId: 'vibrance',
+    numbers: {'vibrance': 0.45, 'saturation': 0.12, 'skinProtect': 1},
+  ),
+  AdjustmentPreset(
+    id: 'noirEtBlanc',
+    name: 'Monochrome',
+    group: 'Noir et blanc',
+    description: 'Conversion en noir et blanc avec contraste par canal',
+    adjustmentId: 'monochrome',
+    numbers: {'red': 0.12, 'green': 0.04, 'blue': -0.1, 'toning': 0.15},
+  ),
+  AdjustmentPreset(
+    id: 'doux',
+    name: 'Doux',
+    group: 'Ambiance',
+    description: 'Clarté et texture atténuées pour un rendu feutré',
+    adjustmentId: 'clarity',
+    numbers: {'clarity': -0.3, 'texture': -0.15},
+    choices: {'range': 'Tout'},
+  ),
+  AdjustmentPreset(
+    id: 'cinema',
+    name: 'Cinéma',
+    group: 'Ambiance',
+    description: 'Courbe en S modérée et points noir/blanc resserrés',
+    adjustmentId: 'curves',
+    numbers: {'strength': 0.35, 'blackPoint': 0.015, 'whitePoint': 0.985},
+    choices: {'channel': 'RVB', 'interpolation': 'Monotone'},
   ),
 ];
 

@@ -14,8 +14,10 @@ import 'canvas_zoom.dart';
 ///
 /// Le contenu est soit l'illustration procédurale de M1 (double local, tests,
 /// web), soit la dernière frame RGBA composée par le cœur Rust (M3) quand la
-/// session en expose une. Les réglages restent traduits en filtre de couleur
-/// pour l'aperçu ; la grille, les repères et la sélection sont peints au-dessus.
+/// session en expose une. Avec une frame du cœur, les réglages sont déjà
+/// appliqués par Rust : aucun filtre de couleur Dart n'est superposé. Le filtre
+/// reste réservé au repli procédural (double local, tests, premier rendu). La
+/// grille, les repères et la sélection sont peints au-dessus.
 class CanvasPane extends StatefulWidget {
   const CanvasPane({
     super.key,
@@ -40,6 +42,10 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   /// Anti-rebond des demandes de viewport pendant un pan ou un zoom.
   static const Duration _viewportDebounce = Duration(milliseconds: 90);
+
+  /// Anti-rebond court pour les réglages, le profil et avant/après (M5) :
+  /// les curseurs doivent rafraîchir la frame quasiment en direct.
+  static const Duration _adjustmentDebounce = Duration(milliseconds: 16);
 
   /// Anti-rebond court pendant un trait de pinceau (input-to-photon < 50 ms).
   static const Duration _strokeDebounce = Duration(milliseconds: 8);
@@ -68,6 +74,11 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// Identité du document (nom, taille, graine) et empreinte du contenu.
   String? _docId;
   String _contentSignature = '';
+
+  /// Empreinte des réglages/profil/avant-après, pour distinguer une commande
+  /// de réglage d'un pan/zoom dans le choix de l'anti-rebond.
+  String _adjustmentState = '';
+  int _lastContentRevision = 0;
 
   /// Dernière géométrie calculée dans `build`, utilisée par l'écouteur.
   _ViewportGeometry? _currentGeometry;
@@ -123,6 +134,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     widget.session.addListener(_onSessionChanged);
     _docId = _docIdOf(widget.session.document);
     _contentSignature = _contentSignatureOf(widget.session);
+    _adjustmentState = _adjustmentStateOf(widget.session);
+    _lastContentRevision = widget.session.contentRevision;
     _lastToolId = widget.session.activeToolId;
     _consumeFrame();
   }
@@ -135,6 +148,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       widget.session.addListener(_onSessionChanged);
       _docId = _docIdOf(widget.session.document);
       _contentSignature = _contentSignatureOf(widget.session);
+      _adjustmentState = _adjustmentStateOf(widget.session);
+      _lastContentRevision = widget.session.contentRevision;
       _lastToolId = widget.session.activeToolId;
       _discardFrame();
       _consumeFrame();
@@ -249,6 +264,48 @@ class _CanvasPaneState extends State<CanvasPane> {
               child: Container(color: Pal.surface, child: const Icon(Icons.straighten, size: 12, color: Pal.textFaint)),
             ),
           ],
+          if (session.previewBypass)
+            Positioned(
+              top: rulerOffset + Gaps.m,
+              left: rulerOffset + Gaps.m,
+              child: IgnorePointer(
+                child: Semantics(
+                  liveRegion: true,
+                  label: 'Aperçu avant réglages actif',
+                  child: Container(
+                    key: const ValueKey('canvas-before-badge'),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Pal.surfaceHigh.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(Radii.pill),
+                      border: Border.all(color: Pal.warn.withValues(alpha: 0.8)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.visibility_outlined, size: 14, color: Pal.warn),
+                        SizedBox(width: 5),
+                        Text(
+                          'Avant',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Pal.warn,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       );
     });
@@ -262,14 +319,24 @@ class _CanvasPaneState extends State<CanvasPane> {
     return '${doc.name}|${doc.width}x${doc.height}|${doc.seed}';
   }
 
-  /// Empreinte des données qui modifient le rendu : dimensions effectives et
+  static String _adjustmentStateOf(ImaginSession session) {
+    final applied = session.appliedAdjustments
+        .map((a) => '${a.instanceId}:${a.spec.id}:${a.enabled ? 1 : 0}')
+        .join(',');
+    return '${session.document?.colorSpace ?? ''}|'
+        '${session.previewBypass ? 1 : 0}|$applied';
+  }
+
+  /// Empreinte des données qui modifient le rendu : dimensions effectives,
   /// révision de contenu du cœur (qui couvre calques, contenu, vue et
-  /// historique restauré). Les événements sans effet visuel (sélection, outil,
-  /// contrôles, préférences) ne relancent pas de rendu.
+  /// historique restauré) et état M5 (réglages appliqués, profil, avant/après).
+  /// Les événements sans effet visuel (sélection, outil, préférences) ne
+  /// relancent pas de rendu.
   String _contentSignatureOf(ImaginSession session) {
     final doc = session.document;
     if (doc == null) return '';
-    return '${doc.width}x${doc.height}:${session.contentRevision}';
+    return '${doc.width}x${doc.height}:${session.contentRevision}:'
+        '${_adjustmentStateOf(session)}';
   }
 
   void _onSessionChanged() {
@@ -289,6 +356,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       // Nouveau document : la frame précédente n'a plus de sens.
       _docId = docId;
       _contentSignature = _contentSignatureOf(session);
+      _adjustmentState = _adjustmentStateOf(session);
+      _lastContentRevision = session.contentRevision;
       _discardFrame();
       _consumeFrame();
       if (mounted) setState(() {});
@@ -300,20 +369,25 @@ class _CanvasPaneState extends State<CanvasPane> {
     final signature = _contentSignatureOf(session);
     if (signature != _contentSignature) {
       _contentSignature = signature;
+      final adjustmentState = _adjustmentStateOf(session);
+      final adjustmentChanged = adjustmentState != _adjustmentState;
+      final settingsChanged = adjustmentChanged ||
+          session.contentRevision != _lastContentRevision;
+      _adjustmentState = adjustmentState;
+      _lastContentRevision = session.contentRevision;
+      if (adjustmentChanged && mounted) setState(() {});
       // Le contenu a changé : la frame courante ne satisfait plus la vue.
       _lastRequestedKey = null;
       _contentChanged = true;
       final geometry = _currentGeometry;
       if (geometry != null) {
-        final strokeDelay =
-            session.usesRustCore &&
-            const {'brush', 'erase'}.contains(session.activeToolId) &&
-            !_panning &&
-            !_pinching;
-        _scheduleFrameRequest(
-          geometry,
-          delay: strokeDelay ? _strokeDebounce : _viewportDebounce,
-        );
+        final rustQuick = session.usesRustCore && !_panning && !_pinching;
+        final strokeDelay = rustQuick &&
+            const {'brush', 'erase'}.contains(session.activeToolId);
+        final delay = strokeDelay
+            ? _strokeDebounce
+            : (rustQuick && settingsChanged ? _adjustmentDebounce : _viewportDebounce);
+        _scheduleFrameRequest(geometry, delay: delay);
       }
     }
   }
@@ -1234,6 +1308,10 @@ class _CanvasSurface extends StatelessWidget {
             willChange: false,
           );
 
+    // Avec une frame du cœur, les réglages sont déjà rendus par Rust : le
+    // filtre Dart ne sert qu'au repli procédural pour ne pas doubler l'effet.
+    final applyPreviewFilter = image == null && !preview.isNeutral;
+
     return DecoratedBox(
       decoration: BoxDecoration(
         boxShadow: [
@@ -1245,7 +1323,7 @@ class _CanvasSurface extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (preview.isNeutral) art else ColorFiltered(colorFilter: _filter(preview), child: art),
+            if (!applyPreviewFilter) art else ColorFiltered(colorFilter: _filter(preview), child: art),
             CustomPaint(
               painter: _OverlayPainter(
                 showGrid: showGrid,

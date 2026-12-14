@@ -710,6 +710,7 @@ class PrimaryButton extends StatelessWidget {
       style: FilledButton.styleFrom(
         backgroundColor: Pal.accent,
         foregroundColor: Colors.white,
+        minimumSize: const Size(0, 48),
         padding: const EdgeInsets.symmetric(horizontal: Gaps.l, vertical: Gaps.m),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.m)),
         textStyle: const TextStyle(fontFamily: UiFont.family, fontSize: 13.5, fontWeight: FontWeight.w600),
@@ -735,6 +736,7 @@ class SecondaryButton extends StatelessWidget {
       style: OutlinedButton.styleFrom(
         foregroundColor: Pal.text,
         side: const BorderSide(color: Pal.border),
+        minimumSize: const Size(0, 48),
         padding: const EdgeInsets.symmetric(horizontal: Gaps.l, vertical: Gaps.m),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.m)),
         textStyle: const TextStyle(fontFamily: UiFont.family, fontSize: 13, fontWeight: FontWeight.w600),

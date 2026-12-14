@@ -6,6 +6,7 @@ import '../../../core/choice_pill.dart';
 import '../../../core/format.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
+import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/session.dart';
 
 class ColorPanel extends StatefulWidget {
@@ -24,6 +25,7 @@ class _ColorPanelState extends State<ColorPanel> {
   late double _alpha;
   String _harmony = 'Complémentaire';
   late int _lastSyncedColor;
+  String _lastProfile = 'sRGB';
 
   static const _harmonies = ['Complémentaire', 'Analogique', 'Triade', 'Tétrade', 'Monochrome'];
 
@@ -55,14 +57,19 @@ class _ColorPanelState extends State<ColorPanel> {
   void _syncFromSession() {
     final argb = widget.session.foregroundColor;
     _lastSyncedColor = argb;
+    _lastProfile = widget.session.document?.colorSpace ?? 'sRGB';
     final color = Color(argb);
     _hsv = HSVColor.fromColor(color);
     _alpha = color.a;
   }
 
   void _onSessionChanged() {
-    if (widget.session.foregroundColor == _lastSyncedColor) return;
-    setState(_syncFromSession);
+    final profile = widget.session.document?.colorSpace ?? 'sRGB';
+    if (widget.session.foregroundColor != _lastSyncedColor) {
+      setState(_syncFromSession);
+    } else if (profile != _lastProfile) {
+      setState(() => _lastProfile = profile);
+    }
   }
 
   void _commitColor() {
@@ -180,6 +187,27 @@ class _ColorPanelState extends State<ColorPanel> {
                           ),
                         ),
                       ),
+                  ],
+                ),
+              ),
+              const Divider(height: Gaps.l),
+              Padding(
+                key: const ValueKey('document-profile-section'),
+                padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Profil du document', style: TextStyle(fontSize: 11, color: Pal.textDim)),
+                    const SizedBox(height: 6),
+                    ChoicePillWrap(
+                      options: catalog.colorProfiles,
+                      value: _lastProfile,
+                      fontSize: 10.5,
+                      onChanged: (p) {
+                        widget.session.setDocumentProfile(p);
+                        if (mounted) setState(() => _lastProfile = p);
+                      },
+                    ),
                   ],
                 ),
               ),

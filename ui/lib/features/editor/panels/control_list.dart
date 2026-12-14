@@ -36,6 +36,7 @@ class ControlList extends StatelessWidget {
       case ControlKind.slider:
         final value = session.numberValue(ownerId, control).toDouble();
         return SliderRow(
+          key: ValueKey('control-slider-$ownerId-${control.id}'),
           label: control.label,
           value: value,
           min: control.min,
@@ -49,6 +50,7 @@ class ControlList extends StatelessWidget {
       case ControlKind.toggle:
         final on = session.numberValue(ownerId, control) > 0;
         return ToggleRow(
+          key: ValueKey('control-toggle-$ownerId-${control.id}'),
           label: control.label,
           hint: control.hint,
           value: on,
@@ -57,6 +59,7 @@ class ControlList extends StatelessWidget {
 
       case ControlKind.choice:
         return ChoiceRow(
+          key: ValueKey('control-choice-$ownerId-${control.id}'),
           label: control.label,
           options: control.options,
           value: session.choiceValue(ownerId, control),
@@ -66,6 +69,7 @@ class ControlList extends StatelessWidget {
       case ControlKind.color:
         final argb = session.numberValue(ownerId, control).toInt();
         return ColorRow(
+          key: ValueKey('control-color-$ownerId-${control.id}'),
           label: control.label,
           color: Color(argb),
           subtitle: 'Toucher pour choisir',
@@ -80,6 +84,7 @@ class ControlList extends StatelessWidget {
 
       case ControlKind.action:
         return ActionRow(
+          key: ValueKey('control-action-$ownerId-${control.id}'),
           label: control.label,
           hint: control.hint,
           icon: Icons.play_circle_outline,
