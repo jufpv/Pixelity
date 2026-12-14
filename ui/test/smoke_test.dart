@@ -1,9 +1,9 @@
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/app.dart';
+import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:imagin/core/theme.dart';
 
 void main() {
   testWidgets('l\'accueil présente les récents et ouvre l\'éditeur', (tester) async {
@@ -18,7 +18,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(EditorScreen), findsOneWidget);
-    expect(find.text('Calques'), findsWidgets);
+    expect(find.byKey(const ValueKey('rail-panel-Calques')), findsOneWidget);
   });
 
   testWidgets('le dialogue de nouveau document expose les presets', (tester) async {
@@ -32,7 +32,7 @@ void main() {
     expect(find.text('Photo 24 Mpx'), findsOneWidget);
   });
 
-  testWidgets('l\'éditeur expose outils, réglages et export', (tester) async {
+  testWidgets('l\'éditeur expose outils et panneaux dans le rail', (tester) async {
     final session = MockSession();
     session.openRecent(session.recents.first);
 
@@ -45,7 +45,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Painted Hills'), findsWidgets);
-    expect(find.text('Réglages'), findsWidgets);
-    expect(find.text('Plus'), findsWidgets);
+    expect(find.byKey(const ValueKey('rail-panel-Réglages')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-panel-Effets')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-panel-Couleur')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-panel-Plus')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Appliquer'), findsNothing);
+    expect(find.textContaining('disponibles'), findsWidgets);
   });
 }

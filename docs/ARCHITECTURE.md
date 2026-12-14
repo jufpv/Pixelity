@@ -279,21 +279,26 @@ lib/
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│  barre document (verre)  ·  barre contextuelle (verre)       │
+│  en-tête bord à bord (barre d'état Android incluse, verre)   │
+│  barre contextuelle flottante                                │
 │ ┌──────────────┐                              ┌───────────┐  │
 │ │ calques      │        canevas plein cadre   │ réglages  │  │
 │ │ (verre,      │        (rendu Rust,          │ (verre)   │  │
 │ │  fermable)   │         gestes tactiles)     │           │  │
 │ └──────────────┘                              └───────────┘  │
-│                                     rail d'outils (verre)    │
+│                              rail d'outils + panneaux (verre)│
 └──────────────────────────────────────────────────────────────┘
 ```
 
 - Le canevas est **plein cadre** ; le chrome (barres, panneaux, rail, dock) flotte au-dessus.
 - `GlassPanel` = `ClipRRect` + `BackdropFilter` + teinte + liseré + ombre. Un filtre par panneau
   visible ; `GlassPanel.blurOverride = 0` désactive le flou (accessibilité, appareil faible).
-- Les panneaux sont fermables et réouverts par le rail (tablette/desktop) ou le dock (téléphone).
-  Sur téléphone, un seul panneau flottant à la fois, au-dessus du dock.
+- L'en-tête est **bord à bord** : il couvre la barre d'état (flou continu) et contient le nom du
+  fichier, l'historique, le zoom et le menu. Les barres système sont transparentes
+  (`SystemUiMode.edgeToEdge`), les marges viennent de `MediaQuery`.
+- Plus de dock : les panneaux se lancent depuis le **rail d'outils** (zone fixe en bas du rail) —
+  Calques, Réglages, Effets, Couleur, Plus. Le rail reste visible quand un panneau est ouvert.
+  Sur téléphone, un seul panneau flottant à la fois, arrêté à gauche du rail.
 - Les pastilles du canevas (zoom, informations) sont décalées des panneaux par `leftInset`,
   `rightInset`, `bottomInset` : le canevas n'est jamais rétréci.
 - Les règles/grid sont désactivées par défaut (masquées par le chrome) mais restent disponibles.

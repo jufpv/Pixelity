@@ -11,6 +11,7 @@
 | 0007 | Tuiles 256² + cache LRU + dirty-rect | à écrire | M3 |
 | 0008 | Interface complète avant le moteur, session locale derrière un contrat | accepté | M1 |
 | 0009 | Panneaux flottants en verre au-dessus d'un canevas plein cadre | accepté | M1 |
+| 0010 | En-tête bord à bord (barre d'état incluse) et suppression du dock | accepté | M1 |
 
 Cycle de vie : `proposé` → `accepté` → (`remplacé par NNNN` | `déprécié`).
 Un ADR accepté n'est jamais réécrit : une nouvelle décision crée un nouvel ADR.

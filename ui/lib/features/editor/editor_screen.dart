@@ -30,16 +30,13 @@ class EditorScreen extends StatefulWidget {
 class _EditorScreenState extends State<EditorScreen> {
   static const double _wideBreakpoint = 1020;
 
-  int _narrowTab = -1;
   String _widePanel = 'Réglages';
   String? _phonePanel;
   bool _layersOpen = true;
   bool _inspectorOpen = true;
 
-  static const double _chromeTop = 8;
-  static const double _topBarHeight = 46;
+  static const double _topBarHeight = 50;
   static const double _contextHeight = 44;
-  static double get _panelTop => _chromeTop + _topBarHeight + Gaps.s + _contextHeight + Gaps.s;
 
   ImaginSession get session => widget.session;
 
@@ -53,66 +50,71 @@ class _EditorScreenState extends State<EditorScreen> {
           return const Scaffold(body: Center(child: Text('Aucun document ouvert')));
         }
 
+        final media = MediaQuery.of(context);
+        final statusTop = media.padding.top;
+        final navBottom = media.viewPadding.bottom;
+        final headerHeight = statusTop + _topBarHeight;
+        final contextTop = headerHeight + Gaps.s;
+        final panelTop = contextTop + _contextHeight + Gaps.s;
+
         return Scaffold(
           backgroundColor: Pal.bg,
-          body: SafeArea(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final wide = constraints.maxWidth >= _wideBreakpoint;
-                return Stack(
-                  children: [
-                    Positioned.fill(
-                      child: CanvasPane(
-                        session: session,
-                        bottomInset: wide ? 0 : 70,
-                        leftInset: wide && _layersOpen ? 296 : 0,
-                        rightInset: wide
-                            ? 54 + (_inspectorOpen ? 346 : 0)
-                            : 54,
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= _wideBreakpoint;
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    child: CanvasPane(
+                      session: session,
+                      bottomInset: navBottom + 4,
+                      leftInset: wide && _layersOpen ? 296 : 0,
+                      rightInset: wide
+                          ? 54 + (_inspectorOpen ? 346 : 0)
+                          : 54,
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: GlassHeader(
+                      child: SizedBox(
+                        height: _topBarHeight,
+                        child: _TopBar(session: session),
                       ),
                     ),
-                    _buildChrome(context),
-                    if (wide) ..._buildWidePanels(context) else ..._buildPhonePanels(context),
-                  ],
-                );
-              },
-            ),
+                  ),
+                  Positioned(
+                    top: contextTop,
+                    left: 8,
+                    right: 8,
+                    child: GlassPanel(
+                      radius: Radii.m,
+                      child: ContextBar(session: session),
+                    ),
+                  ),
+                  if (wide)
+                    ..._buildWidePanels(context, panelTop, navBottom)
+                  else
+                    ..._buildPhonePanels(context, panelTop, navBottom),
+                ],
+              );
+            },
           ),
         );
       },
     );
   }
 
-  // --- chrome flottant -----------------------------------------------------
-  Widget _buildChrome(BuildContext context) {
-    return Positioned(
-      top: _chromeTop,
-      left: 8,
-      right: 8,
-      child: Column(
-        children: [
-          GlassPanel(
-            radius: Radii.m,
-            child: SizedBox(height: _topBarHeight, child: _TopBar(session: session)),
-          ),
-          const SizedBox(height: Gaps.s),
-          GlassPanel(
-            radius: Radii.m,
-            child: ContextBar(session: session),
-          ),
-        ],
-      ),
-    );
-  }
-
   // --- panneaux flottants (tablette / desktop) -----------------------------
-  List<Widget> _buildWidePanels(BuildContext context) {
+  List<Widget> _buildWidePanels(BuildContext context, double top, double navBottom) {
     return [
       if (_layersOpen)
         Positioned(
           left: 8,
-          top: _panelTop,
-          bottom: 8,
+          top: top,
+          bottom: 8 + navBottom,
           width: 288,
           child: GlassPanel(
             child: LayersPanel(
@@ -123,27 +125,26 @@ class _EditorScreenState extends State<EditorScreen> {
         ),
       Positioned(
         right: 8,
-        top: _panelTop,
-        bottom: 8,
+        top: top,
+        bottom: 8 + navBottom,
         width: 46,
         child: GlassPanel(
           radius: 23,
           blur: 22,
           child: ToolRail(
             session: session,
+            panelActions: _panelActions(wide: true),
+            activePanels: _activePanels(wide: true),
+            onPanel: (id) => _onRailPanel(id, wide: true),
             onPickColor: () => _showWideInspector('Couleur'),
-            layersOpen: _layersOpen,
-            inspectorOpen: _inspectorOpen,
-            onToggleLayers: () => setState(() => _layersOpen = !_layersOpen),
-            onToggleInspector: () => setState(() => _inspectorOpen = !_inspectorOpen),
           ),
         ),
       ),
       if (_inspectorOpen)
         Positioned(
           right: 62,
-          top: _panelTop,
-          bottom: 8,
+          top: top,
+          bottom: 8 + navBottom,
           width: 338,
           child: GlassPanel(
             child: _Inspector(
@@ -158,50 +159,69 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   // --- panneaux flottants (téléphone) --------------------------------------
-  List<Widget> _buildPhonePanels(BuildContext context) {
+  List<Widget> _buildPhonePanels(BuildContext context, double top, double navBottom) {
     final size = MediaQuery.sizeOf(context);
     final panel = _phonePanel;
+    final panelCard = panel == null
+        ? null
+        : Positioned(
+            left: 8,
+            right: 62,
+            bottom: 8 + navBottom,
+            height: math.min(size.height * 0.62, 560),
+            child: GlassPanel(child: _phonePanelWidget(panel)),
+          );
 
     return [
-      if (panel != null)
-        Positioned(
-          left: 8,
-          right: 8,
-          bottom: 70,
-          height: math.min(size.height * 0.58, 520),
-          child: GlassPanel(child: _phonePanelWidget(panel)),
-        )
-      else
-        Positioned(
-          right: 8,
-          top: _panelTop,
-          bottom: 70,
-          width: 46,
-          child: GlassPanel(
-            radius: 23,
-            blur: 22,
-            child: ToolRail(
-              session: session,
-              onPickColor: () => _selectPhonePanel('Couleur'),
-              onToggleLayers: () => _selectPhonePanel('Calques'),
-              onToggleInspector: () => _selectPhonePanel('Réglages'),
-            ),
-          ),
-        ),
       Positioned(
-        left: 8,
         right: 8,
-        bottom: 8,
+        top: top,
+        bottom: 8 + navBottom,
+        width: 46,
         child: GlassPanel(
-          radius: Radii.l,
-          blur: 24,
-          child: SizedBox(
-            height: 54,
-            child: _BottomNav(index: _narrowTab, onChanged: _onDockTap),
+          radius: 23,
+          blur: 22,
+          child: ToolRail(
+            session: session,
+            panelActions: _panelActions(wide: false),
+            activePanels: _activePanels(wide: false),
+            onPanel: (id) => _onRailPanel(id, wide: false),
+            onPickColor: () => _selectPhonePanel('Couleur'),
           ),
         ),
       ),
+      ?panelCard,
     ];
+  }
+
+  List<RailPanelAction> _panelActions({required bool wide}) => [
+        const RailPanelAction(id: 'Calques', icon: Icons.layers_outlined, tooltip: 'Calques'),
+        const RailPanelAction(id: 'Réglages', icon: Icons.tune, tooltip: 'Réglages'),
+        const RailPanelAction(id: 'Effets', icon: Icons.auto_awesome, tooltip: 'Effets'),
+        const RailPanelAction(id: 'Couleur', icon: Icons.palette_outlined, tooltip: 'Couleur'),
+        if (!wide) const RailPanelAction(id: 'Plus', icon: Icons.more_horiz, tooltip: 'Plus'),
+      ];
+
+  Set<String> _activePanels({required bool wide}) {
+    if (wide) {
+      return {
+        if (_layersOpen) 'Calques',
+        if (_inspectorOpen) _widePanel,
+      };
+    }
+    return {?_phonePanel};
+  }
+
+  void _onRailPanel(String id, {required bool wide}) {
+    if (wide) {
+      if (id == 'Calques') {
+        setState(() => _layersOpen = !_layersOpen);
+      } else {
+        _showWideInspector(id);
+      }
+    } else {
+      _selectPhonePanel(id);
+    }
   }
 
   Widget _phonePanelWidget(String panel) {
@@ -222,25 +242,11 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _selectPhonePanel(String panel) {
-    setState(() {
-      _phonePanel = _phonePanel == panel ? null : panel;
-      _narrowTab = _phonePanel == null ? -1 : _dockIndexFor(panel);
-    });
+    setState(() => _phonePanel = _phonePanel == panel ? null : panel);
   }
-
-  int _dockIndexFor(String panel) =>
-      const ['Calques', 'Réglages', 'Effets', 'Couleur', 'Plus'].indexOf(panel);
 
   void _closePhonePanel() {
-    setState(() {
-      _phonePanel = null;
-      _narrowTab = -1;
-    });
-  }
-
-  void _onDockTap(int index) {
-    const targets = ['Calques', 'Réglages', 'Effets', 'Couleur', 'Plus'];
-    _selectPhonePanel(targets[index]);
+    setState(() => _phonePanel = null);
   }
 
   void _showWideInspector(String panel) {
@@ -271,10 +277,7 @@ class _EditorScreenState extends State<EditorScreen> {
         session.closeDocument();
         Navigator.of(context).maybePop();
       default:
-        setState(() {
-          _phonePanel = action;
-          _narrowTab = _dockIndexFor(action);
-        });
+        setState(() => _phonePanel = action);
     }
   }
 
@@ -600,59 +603,6 @@ class _Inspector extends StatelessWidget {
   }
 }
 
-class _BottomNav extends StatelessWidget {
-  const _BottomNav({required this.index, required this.onChanged});
-
-  final int index;
-  final ValueChanged<int> onChanged;
-
-  static const _items = [
-    (Icons.layers_outlined, 'Calques'),
-    (Icons.tune, 'Réglages'),
-    (Icons.auto_awesome, 'Effets'),
-    (Icons.palette_outlined, 'Couleur'),
-    (Icons.more_horiz, 'Plus'),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 54,
-      color: Colors.transparent,
-      child: Row(
-        children: [
-          for (var i = 0; i < _items.length; i++)
-            Expanded(
-              child: InkWell(
-                onTap: () => onChanged(i),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      _items[i].$1,
-                      size: 19,
-                      color: i == index ? Pal.accent : Pal.textDim,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _items[i].$2,
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        color: i == index ? Pal.accent : Pal.textDim,
-                        fontWeight: i == index ? FontWeight.w600 : FontWeight.w400,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Menu « Plus » rendu comme panneau flottant (téléphone).
 class _MorePanel extends StatelessWidget {
   const _MorePanel({required this.session, required this.onClose, required this.onSelect});
 

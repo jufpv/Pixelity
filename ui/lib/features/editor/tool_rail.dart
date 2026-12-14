@@ -5,28 +5,35 @@ import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 
+/// Panneau déclenché depuis le rail (remplace le dock).
+class RailPanelAction {
+  const RailPanelAction({required this.id, required this.icon, required this.tooltip});
+
+  final String id;
+  final IconData icon;
+  final String tooltip;
+}
+
 /// Rail d'outils flottant (bord droit).
 ///
-/// Il regroupe les outils, les bascules de panneaux et les couleurs
-/// avant-plan / arrière-plan, comme la barre d'outils de l'application de
-/// référence, mais avec nos propres composants.
+/// Il regroupe les outils, les panneaux (calques, réglages, effets, couleur,
+/// plus), et les couleurs avant-plan / arrière-plan. C'est le seul point
+/// d'accès aux outils et aux panneaux depuis la suppression du dock.
 class ToolRail extends StatelessWidget {
   const ToolRail({
     super.key,
     required this.session,
+    this.panelActions = const [],
+    this.activePanels = const {},
+    this.onPanel,
     this.onPickColor,
-    this.onToggleLayers,
-    this.onToggleInspector,
-    this.layersOpen = false,
-    this.inspectorOpen = false,
   });
 
   final ImaginSession session;
+  final List<RailPanelAction> panelActions;
+  final Set<String> activePanels;
+  final ValueChanged<String>? onPanel;
   final VoidCallback? onPickColor;
-  final VoidCallback? onToggleLayers;
-  final VoidCallback? onToggleInspector;
-  final bool layersOpen;
-  final bool inspectorOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -57,19 +64,24 @@ class ToolRail extends StatelessWidget {
             ],
           ),
         ),
-        const Divider(height: 1),
-        _RailToggle(
-          icon: Icons.layers_outlined,
-          tooltip: 'Panneau des calques',
-          active: layersOpen,
-          onTap: onToggleLayers,
-        ),
-        _RailToggle(
-          icon: Icons.tune,
-          tooltip: 'Panneau des réglages',
-          active: inspectorOpen,
-          onTap: onToggleInspector,
-        ),
+        if (panelActions.isNotEmpty) ...[
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Column(
+              children: [
+                for (final action in panelActions)
+                  _RailToggle(
+                    key: ValueKey('rail-panel-${action.id}'),
+                    icon: action.icon,
+                    tooltip: action.tooltip,
+                    active: activePanels.contains(action.id),
+                    onTap: onPanel == null ? null : () => onPanel!(action.id),
+                  ),
+              ],
+            ),
+          ),
+        ],
         const Divider(height: 1),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
@@ -87,7 +99,13 @@ class ToolRail extends StatelessWidget {
 }
 
 class _RailToggle extends StatelessWidget {
-  const _RailToggle({required this.icon, required this.tooltip, required this.active, required this.onTap});
+  const _RailToggle({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.active,
+    required this.onTap,
+  });
 
   final IconData icon;
   final String tooltip;

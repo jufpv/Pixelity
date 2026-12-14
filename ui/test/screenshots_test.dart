@@ -44,7 +44,7 @@ void main() {
     await _configure(tester, const Size(430, 900));
     final session = MockSession();
     await _pump(tester, MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: EditorScreen(session: session)));
-    await tester.tap(find.text('Réglages').last);
+    await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();
     await _capture(tester, '04-reglages.png');
   }, skip: !enabled);
@@ -53,7 +53,7 @@ void main() {
     await _configure(tester, const Size(430, 900));
     final session = MockSession();
     await _pump(tester, MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: EditorScreen(session: session)));
-    await tester.tap(find.text('Effets').last);
+    await tester.tap(find.byKey(const ValueKey('rail-panel-Effets')));
     await tester.pumpAndSettle();
     await _capture(tester, '05-effets.png');
   }, skip: !enabled);
@@ -62,7 +62,7 @@ void main() {
     await _configure(tester, const Size(430, 900));
     final session = MockSession();
     await _pump(tester, MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: EditorScreen(session: session)));
-    await tester.tap(find.text('Couleur').last);
+    await tester.tap(find.byKey(const ValueKey('rail-panel-Couleur')));
     await tester.pumpAndSettle();
     await _capture(tester, '06-couleur.png');
   }, skip: !enabled);

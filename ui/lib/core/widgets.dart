@@ -110,6 +110,57 @@ class _GlassLayer extends StatelessWidget {
   }
 }
 
+/// En-tête bord à bord : couvre la barre d'état Android, floute le canevas
+/// derrière lui et se termine par des coins inférieurs arrondis.
+///
+/// Remplace la barre flottante détachée : le contenu (nom du fichier, annuler,
+/// zoom, menu) reste identique, seule l'enveloppe change.
+class GlassHeader extends StatelessWidget {
+  const GlassHeader({
+    super.key,
+    required this.child,
+    this.blur = 28,
+    this.opacity = 0.62,
+    this.bottomRadius = Radii.l,
+  });
+
+  final Widget child;
+  final double blur;
+  final double opacity;
+  final double bottomRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    final shape = BorderRadius.vertical(bottom: Radius.circular(bottomRadius));
+
+    return ClipRRect(
+      borderRadius: shape,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: TileMode.clamp),
+        child: Container(
+          padding: EdgeInsets.only(top: top),
+          decoration: BoxDecoration(
+            color: Pal.glass.withValues(alpha: opacity),
+            border: const Border(bottom: BorderSide(color: Pal.glassBorder)),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.white.withValues(alpha: 0.06),
+                Colors.white.withValues(alpha: 0.015),
+                Colors.transparent,
+              ],
+              stops: const [0, 0.5, 1],
+            ),
+          ),
+          child: Material(type: MaterialType.transparency, child: child),
+        ),
+      ),
+    );
+  }
+}
+
 class PanelHeader extends StatelessWidget {
   const PanelHeader({
     super.key,
