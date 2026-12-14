@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod adjustment_descriptors;
 pub mod adjustments;
 pub mod blend;
 pub mod color;
@@ -29,7 +30,10 @@ pub mod tile;
 pub mod tree;
 pub mod undo;
 
-pub use adjustments::AdjustmentOp;
+pub use adjustments::{
+    curve_eval, descriptor, AdjustmentDescriptor, AdjustmentOp, ControlDescriptor, ControlKind,
+    CurveInterpolation, DESCRIPTORS,
+};
 pub use blend::{composite, BlendMode};
 pub use color::{linear_to_srgb_u8, srgb_u8_to_linear, ColorProfile, LinRgba, Rgba8};
 pub use controls::{ControlStore, ControlValue};
