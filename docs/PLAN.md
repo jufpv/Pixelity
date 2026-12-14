@@ -383,8 +383,24 @@ estimé de 20 à 25 %.
 ```
 .
 ├── README.md
-├── Cargo.toml                  # workspace
-├── rust-toolchain.toml
+├── core/                       # workspace Rust (cœur hexagonal)
+│   ├── Cargo.toml
+│   ├── rust-toolchain.toml
+│   ├── imagin-core/            # domaine pur
+│   ├── imagin-app/             # cas d'usage + ports
+│   ├── imagin-render-cpu/
+│   ├── imagin-render-gpu/
+│   ├── imagin-io/
+│   ├── imagin-color/
+│   ├── imagin-ml/
+│   ├── imagin-ffi/
+│   ├── imagin-bench/
+│   └── tests/golden/           # corpus + attendus (assets produits par nous)
+├── ui/                         # application Flutter (Android d'abord)
+│   ├── pubspec.yaml
+│   ├── lib/{core,features,ui}/
+│   ├── android/
+│   └── test/
 ├── docs/
 │   ├── PLAN.md                 # ce document
 │   ├── ARCHITECTURE.md
@@ -394,15 +410,8 @@ estimé de 20 à 25 %.
 │   ├── adr/
 │   ├── clean-room/PROTOCOL.md
 │   └── reference/CAPTURE.md
-├── apps/app/                   # Flutter
-│   ├── lib/{core,features,ui}/
-│   ├── android/
-│   └── test/
-├── crates/                     # voir ARCHITECTURE.md
 ├── tools/
 │   ├── refcap.mjs              # collecte des captures
 │   └── compare/                # diff d'images, rapports
-├── tests/golden/               # corpus + attendus (assets produits par nous)
-├── bench/
 └── reference/                  # gitignored
 ```

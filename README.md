@@ -34,8 +34,7 @@ Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**.
 ## Structure cible
 
 ```
-apps/app/            Application Flutter (Android d'abord)
-crates/              Workspace Rust
+core/                Workspace Rust (cœur hexagonal)
   imagin-core/       Domaine pur : document, calques, couleur, historique
   imagin-app/        Cas d'usage + ports (traits)
   imagin-render-cpu/ Adaptateur de rendu de référence (déterministe)
@@ -43,6 +42,10 @@ crates/              Workspace Rust
   imagin-io/         Décodage/encodage, formats
   imagin-color/      Gestion couleur (ICC)
   imagin-ffi/        Pont Flutter (flutter_rust_bridge)
+  tests/golden/      Corpus et images attendues
+ui/                  Application Flutter (Android d'abord)
+  lib/               core · features · ui
+  android/           Projet Android (NDK)
 docs/                Plan, architecture, spécifications, ADR
 reference/           Captures et matériel de référence — gitignored
 tools/               Outillage (capture, comparaison, benchmarks)

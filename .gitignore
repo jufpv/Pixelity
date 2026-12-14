@@ -2,6 +2,7 @@
 # Rust
 # ---------------------------------------------------------------------------
 /target/
+**/target/
 **/*.rs.bk
 *.pdb
 
@@ -21,9 +22,9 @@ build/
 coverage/
 
 # Android
-apps/app/android/.gradle/
-apps/app/android/local.properties
-apps/app/android/key.properties
+.gradle/
+ui/android/local.properties
+ui/android/key.properties
 *.jks
 *.keystore
 
