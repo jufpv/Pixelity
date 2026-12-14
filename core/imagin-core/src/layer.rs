@@ -71,6 +71,9 @@ pub struct Layer {
     pub expanded: bool,
     /// Transformation appliquée au contenu du calque (identité par défaut).
     pub transform: Affine,
+    /// Instance de réglage liée quand `kind == Adjustment` (`adj:<id>` côté
+    /// contrôles), `None` pour les autres calques.
+    pub adjustment_instance: Option<String>,
 }
 
 impl Layer {
@@ -89,6 +92,7 @@ impl Layer {
             subtitle: None,
             expanded: true,
             transform: Affine::IDENTITY,
+            adjustment_instance: None,
         }
     }
 
@@ -107,6 +111,12 @@ impl Layer {
     /// Renseigne la transformation géométrique du calque.
     pub fn with_transform(mut self, transform: Affine) -> Self {
         self.transform = transform;
+        self
+    }
+
+    /// Lie ce calque de réglage à une instance appliquée (`adj-…`).
+    pub fn with_adjustment_instance(mut self, instance: impl Into<String>) -> Self {
+        self.adjustment_instance = Some(instance.into());
         self
     }
 }

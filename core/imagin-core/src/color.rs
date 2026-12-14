@@ -13,6 +13,90 @@
 
 use std::sync::OnceLock;
 
+/// Profil colorimétrique de document pris en charge par le moteur (M5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ColorProfile {
+    /// sRGB IEC 61966-2-1 (espace par défaut, identité avec le stockage).
+    #[default]
+    Srgb,
+    /// Display P3 (primaires DCI-P3, transfert sRGB, blanc D65).
+    DisplayP3,
+    /// Adobe RGB (1998) (primaires Adobe, gamma 563/256).
+    AdobeRgb,
+    /// ProPhoto RGB (primaires ROMM, blanc D50, gamma 1,8).
+    ProPhotoRgb,
+    /// Niveaux de gris (luminance Rec. 709, blanc D65).
+    Gray,
+}
+
+impl ColorProfile {
+    /// Tous les profils du catalogue, dans l'ordre d'affichage.
+    pub const ALL: [ColorProfile; 5] = [
+        ColorProfile::Srgb,
+        ColorProfile::DisplayP3,
+        ColorProfile::AdobeRgb,
+        ColorProfile::ProPhotoRgb,
+        ColorProfile::Gray,
+    ];
+
+    /// Libellé du catalogue pour ce profil.
+    pub fn label(self) -> &'static str {
+        match self {
+            ColorProfile::Srgb => "sRGB",
+            ColorProfile::DisplayP3 => "Display P3",
+            ColorProfile::AdobeRgb => "Adobe RGB",
+            ColorProfile::ProPhotoRgb => "ProPhoto RGB",
+            ColorProfile::Gray => "Niveaux de gris",
+        }
+    }
+
+    /// Parse un libellé de profil (casse et espaces tolérés).
+    pub fn parse_label(label: &str) -> Option<Self> {
+        let normalized = label.trim().to_ascii_lowercase();
+        match normalized.as_str() {
+            "srgb" => Some(ColorProfile::Srgb),
+            "display p3" | "display-p3" | "p3" => Some(ColorProfile::DisplayP3),
+            "adobe rgb" | "adobe-rgb" | "adobergb" => Some(ColorProfile::AdobeRgb),
+            "prophoto rgb" | "prophoto-rgb" | "prophoto" => Some(ColorProfile::ProPhotoRgb),
+            "niveaux de gris" | "gray" | "grey" => Some(ColorProfile::Gray),
+            _ => None,
+        }
+    }
+
+    /// Décode une couleur encodée dans ce profil vers le linéaire sRGB de
+    /// travail (primaires sRGB, blanc D65).
+    pub fn decode_rgb_to_linear_srgb(self, r: f32, g: f32, b: f32) -> [f32; 3] {
+        let _ = self;
+        [srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b)]
+    }
+
+    /// Encode une couleur linéaire sRGB de travail vers ce profil.
+    pub fn encode_rgb_from_linear_srgb(self, r: f32, g: f32, b: f32) -> [f32; 3] {
+        let _ = self;
+        [linear_to_srgb(r), linear_to_srgb(g), linear_to_srgb(b)]
+    }
+
+    /// Convertit un pixel RGBA8 stocké dans ce profil vers le linéaire
+    /// prémultiplié sRGB de travail.
+    pub fn to_linear_premultiplied(self, pixel: Rgba8) -> LinRgba {
+        let alpha = pixel.a as f32 * (1.0 / 255.0);
+        if alpha == 0.0 {
+            return LinRgba::TRANSPARENT;
+        }
+        let [r, g, b] = self.decode_rgb_to_linear_srgb(
+            pixel.r as f32 / 255.0,
+            pixel.g as f32 / 255.0,
+            pixel.b as f32 / 255.0,
+        );
+        LinRgba {
+            r: r.clamp(0.0, 1.0) * alpha,
+            g: g.clamp(0.0, 1.0) * alpha,
+            b: b.clamp(0.0, 1.0) * alpha,
+            a: alpha,
+        }
+    }
+}
+
 /// Pixel sRGB 8 bits, alpha droit (non prémultiplié).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rgba8 {
@@ -88,6 +172,16 @@ impl Rgba8 {
         }
     }
 
+    /// Convertit en linéaire prémultiplié en interprétant le pixel comme
+    /// encodé dans `profile` (M5).
+    pub fn to_linear_premultiplied_in(&self, profile: ColorProfile) -> LinRgba {
+        if profile == ColorProfile::Srgb {
+            self.to_linear_premultiplied()
+        } else {
+            profile.to_linear_premultiplied(*self)
+        }
+    }
+
     /// Depuis un linéaire prémultiplié (reconverti en sRGB droit).
     pub fn from_linear_premultiplied(value: LinRgba) -> Self {
         if value.a <= 0.0 {
@@ -103,7 +197,29 @@ impl Rgba8 {
         }
     }
 
-    /// Mélange linéaire de deux pixels sRGB (utilisé par les dégradés).
+    /// Depuis un linéaire prémultiplié, encodé dans `profile` (M5).
+    pub fn from_linear_premultiplied_in(value: LinRgba, profile: ColorProfile) -> Self {
+        if profile == ColorProfile::Srgb {
+            return Self::from_linear_premultiplied(value);
+        }
+        if value.a <= 0.0 {
+            return Rgba8::TRANSPARENT;
+        }
+        let inverse = 1.0 / value.a;
+        let [r, g, b] = profile.encode_rgb_from_linear_srgb(
+            value.r * inverse,
+            value.g * inverse,
+            value.b * inverse,
+        );
+        Self {
+            r: (r.clamp(0.0, 1.0) * 255.0).round() as u8,
+            g: (g.clamp(0.0, 1.0) * 255.0).round() as u8,
+            b: (b.clamp(0.0, 1.0) * 255.0).round() as u8,
+            a: (value.a.clamp(0.0, 1.0) * 255.0).round() as u8,
+        }
+    }
+
+    /// Mélange linéaire de deux pixels sRGB (utilisé pour les dégradés).
     ///
     /// Le mélange a lieu en linéaire pour rester perceptuellement correct ;
     /// l'alpha est interpolé linéairement en sRGB.

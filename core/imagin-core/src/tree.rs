@@ -13,7 +13,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::adjustments::AdjustmentOp;
 use crate::blend::BlendMode;
+use crate::color::ColorProfile;
 use crate::geom::{Affine, Rect};
 use crate::layer::{Layer, LayerKind};
 use crate::tile::TileGrid;
@@ -115,6 +117,8 @@ pub struct LayerNode {
     pub children: Vec<LayerNode>,
     /// État déplié (métadonnée d'interface).
     pub expanded: bool,
+    /// Opérateur résolu pour un calque de réglage (`None` sinon ou si désactivé).
+    pub adjustment: Option<AdjustmentOp>,
 }
 
 impl LayerNode {
@@ -134,6 +138,7 @@ impl LayerNode {
             mask: None,
             children: Vec::new(),
             expanded: true,
+            adjustment: None,
         }
     }
 
@@ -325,6 +330,8 @@ pub struct DocModel {
     pub source_height: u32,
     /// Transformation sortie → source (identité par défaut).
     pub view: Affine,
+    /// Profil colorimétrique d'interprétation des tuiles (sRGB par défaut).
+    pub profile: ColorProfile,
     /// Racine (groupe implicite, toujours visible et opaque).
     pub root: LayerNode,
     /// Révision de rendu.
@@ -342,6 +349,7 @@ impl DocModel {
             source_width: width,
             source_height: height,
             view: Affine::IDENTITY,
+            profile: ColorProfile::Srgb,
             root,
             revision,
         }
@@ -388,8 +396,42 @@ impl DocModel {
         content: &ContentMap,
         revision: u64,
     ) -> Self {
+        Self::from_layers_with_render(
+            width,
+            height,
+            source_width,
+            source_height,
+            view,
+            ColorProfile::Srgb,
+            layers,
+            content,
+            &[],
+            revision,
+        )
+    }
+
+    /// Construit l'arbre de rendu avec profil colorimétrique et réglages
+    /// résolus par identifiant de calque.
+    ///
+    /// `adjustments` associe l'identifiant d'un calque `LayerKind::Adjustment`
+    /// à son opérateur résolu ; un calque désactivé ou contourné n'y figure
+    /// pas. Les constructeurs M3/M4 délèguent ici avec un profil sRGB et une
+    /// liste vide, ce qui conserve leur comportement exact.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_layers_with_render(
+        width: u32,
+        height: u32,
+        source_width: u32,
+        source_height: u32,
+        view: Affine,
+        profile: ColorProfile,
+        layers: &[Layer],
+        content: &ContentMap,
+        adjustments: &[(String, AdjustmentOp)],
+        revision: u64,
+    ) -> Self {
         let mut cursor = 0;
-        let children = Self::parse_children(layers, &mut cursor, 0, content);
+        let children = Self::parse_children(layers, &mut cursor, 0, content, adjustments);
         let mut root = LayerNode::new("root", NodeKind::Group, "Document");
         root.blend = BlendMode::PassThrough;
         root.children = children;
@@ -399,6 +441,7 @@ impl DocModel {
             source_width,
             source_height,
             view,
+            profile,
             root,
             revision,
         }
@@ -409,6 +452,7 @@ impl DocModel {
         cursor: &mut usize,
         depth: u32,
         content: &ContentMap,
+        adjustments: &[(String, AdjustmentOp)],
     ) -> Vec<LayerNode> {
         let mut nodes = Vec::new();
         while *cursor < layers.len() {
@@ -418,8 +462,15 @@ impl DocModel {
             }
             *cursor += 1;
             let mut node = Self::node_from_layer(layer, content);
+            if node.kind == NodeKind::Adjustment {
+                node.adjustment = adjustments
+                    .iter()
+                    .find(|(id, _)| id == &layer.id)
+                    .map(|(_, op)| op.clone());
+            }
             if node.kind == NodeKind::Group {
-                node.children = Self::parse_children(layers, cursor, layer.depth + 1, content);
+                node.children =
+                    Self::parse_children(layers, cursor, layer.depth + 1, content, adjustments);
             }
             nodes.push(node);
         }

@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod adjustments;
 pub mod blend;
 pub mod color;
 pub mod controls;
@@ -16,6 +17,7 @@ pub mod document;
 pub mod error;
 pub mod export;
 pub mod geom;
+pub mod histogram;
 pub mod layer;
 pub mod metrics;
 pub mod paint;
@@ -27,14 +29,16 @@ pub mod tile;
 pub mod tree;
 pub mod undo;
 
+pub use adjustments::AdjustmentOp;
 pub use blend::{composite, BlendMode};
-pub use color::{linear_to_srgb_u8, srgb_u8_to_linear, LinRgba, Rgba8};
+pub use color::{linear_to_srgb_u8, srgb_u8_to_linear, ColorProfile, LinRgba, Rgba8};
 pub use controls::{ControlStore, ControlValue};
 pub use crop::CropSpec;
 pub use document::{Document, NewDocumentSpec, RecentDocument};
 pub use error::CoreError;
 pub use export::{ExportResult, ExportSettings};
 pub use geom::{Affine, Rect};
+pub use histogram::Histogram;
 pub use layer::{AdjustmentInfo, AppliedAdjustment, HistoryEntry, Layer, LayerKind};
 pub use metrics::{compare as compare_images, delta_e00, srgb_to_lab, ImageMetrics};
 pub use paint::{BrushSettings, PaintStroke, PointerSample};
