@@ -1,0 +1,102 @@
+# Android — build et signature
+
+Cible actuelle : `com.jufpv.imagin`, `minSdk 24` (Android 7.0), `targetSdk 36`, Flutter 3.50.
+
+## Prérequis (machine de build)
+
+```bash
+brew install openjdk@17
+brew install --cask android-commandlinetools
+
+export JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home"
+export ANDROID_HOME="$(brew --prefix android-commandlinetools)"
+
+flutter config --jdk-dir="$JAVA_HOME" --android-sdk="$ANDROID_HOME"
+
+yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
+yes | sdkmanager --sdk_root="$ANDROID_HOME" \
+  "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+```
+
+Vérification : `flutter doctor` doit afficher `[✓] Android toolchain`.
+
+Le script [`tools/build_apk.sh`](../tools/build_apk.sh) retrouve ces chemins tout seul.
+
+## Signature de release
+
+| Élément | Valeur |
+|---|---|
+| Keystore | `ui/android/app/upload-keystore.jks` (non versionné) |
+| Propriétés | `ui/android/key.properties` (non versionné, `chmod 600`) |
+| Alias | `imagin` |
+| Clé | RSA 4096, SHA384withRSA, validité 10 000 jours (jusqu'en 2054) |
+| DN | `CN=ImagIN, OU=Mobile, O=ImagIN, L=Paris, ST=Ile-de-France, C=FR` |
+| Empreinte cert. SHA-256 | `32:67:8c:42:1a:ee:db:d8:6d:e4:6d:0e:f8:e8:85:e3:3f:97:07:2f:ee:b1:f6:48:b5:30:ae:02:bd:93:00:35` |
+| Schémas | APK Signature Scheme **v2 + v3** (v1 désactivé par AGP car `minSdk 24`) |
+
+`ui/android/app/build.gradle.kts` lit `key.properties` via `rootProject.file(...)` ; si le fichier
+est absent, le build retombe sur la clé de debug (CI sans secrets).
+
+```properties
+# ui/android/key.properties — NE JAMAIS COMMITTER
+storePassword=…
+keyPassword=…
+keyAlias=imagin
+storeFile=app/upload-keystore.jks
+```
+
+> ⚠️ **Sauvegarder le keystore et les mots de passe hors du dépôt** (gestionnaire de secrets + copie
+> hors ligne). Sans eux, plus aucune mise à jour de l'application n'est possible sous le même
+> `applicationId` (obligation de publier un nouveau paquet).
+
+Changer de clé plus tard implique une nouvelle identité d'application ou l'usage de
+`apksigner rotate`/Play App Signing.
+
+## Construire
+
+```bash
+cd ui
+flutter build apk --release                 # universel (toutes ABIs)
+flutter build apk --release --split-per-abi # arm64-v8a, armeabi-v7a, x86_64
+flutter build appbundle --release           # .aab pour le Play Store
+```
+
+Sorties : `ui/build/app/outputs/flutter-apk/` et `ui/build/app/outputs/bundle/release/`.
+
+| Artefact | Taille | Usage |
+|---|---|---|
+| `imagin-0.1.0+1-universal-release.apk` | ≈ 50 Mo | installation simple, toutes ABIs |
+| `imagin-0.1.0+1-arm64-v8a-release.apk` | ≈ 19 Mo | appareils récents (recommandé) |
+| `imagin-0.1.0+1-armeabi-v7a-release.apk` | ≈ 17 Mo | appareils 32 bits |
+| `app-x86_64-release.apk` | ≈ 20 Mo | émulateurs x86_64 |
+
+Les APK et leurs sommes sont déposés dans `dist/` (non versionné, voir `.gitignore`).
+
+## Vérifier la signature
+
+```bash
+APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+"$APKSIGNER" verify --verbose --print-certs dist/imagin-0.1.0+1-arm64-v8a-release.apk
+shasum -a 256 -c dist/SHA256SUMS
+```
+
+Attendu : `Verifies`, `Verified using v2 scheme: true`, `v3 scheme: true`, un seul signataire,
+empreinte SHA-256 égale à celle du tableau.
+
+## Installer
+
+```bash
+adb install -r "dist/imagin-0.1.0+1-arm64-v8a-release.apk"
+```
+
+Ou transfert manuel : autoriser l'installation depuis une source inconnue, ouvrir le fichier.
+
+## Notes
+
+- `flutter build apk` produit un build **release** optimisé (Icônes Material tree-shakées).
+- Pas encore de R8/minification (`isMinifyEnabled = false`) : à activer quand le code Kotlin/Dart
+  sera stabilisé, en testant les réflexions des plugins.
+- L'APK actuel embarque l'interface M1 (session locale). Aucun natif Rust n'est encore lié : la
+  taille augmentera avec `libimagin.so` en M2.
+- En cas d'installation refusée pour signature différente : désinstaller l'ancienne version de
+  debug (`adb uninstall com.jufpv.imagin`) avant d'installer la release.

@@ -33,6 +33,11 @@ ui/android/key.properties
 .DS_Store
 
 # ---------------------------------------------------------------------------
+# Artifacts de build (APK signés, sommes de contrôle)
+# ---------------------------------------------------------------------------
+/dist/
+
+# ---------------------------------------------------------------------------
 # Matériel de référence propriétaire — NE JAMAIS COMMITTER
 # Captures Pixelmator Pro, pages Apple, assets App Store.
 # Voir docs/reference/CAPTURE.md et docs/clean-room/PROTOCOL.md

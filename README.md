@@ -66,6 +66,16 @@ reference/           Captures et matériel de référence — gitignored
 tools/               Outillage (capture, comparaison, benchmarks)
 ```
 
+## Build Android
+
+```bash
+./tools/build_apk.sh --split-per-abi     # APK signés (arm64, armv7, x86_64)
+./tools/build_apk.sh                     # APK universel
+```
+
+Signature, keystore, vérification et installation : [`docs/ANDROID.md`](docs/ANDROID.md).
+Les APK et leurs empreintes sont déposés dans `dist/` (non versionné).
+
 ## Prérequis
 
 - Rust stable récent + `rustup target add aarch64-linux-android x86_64-linux-android`
