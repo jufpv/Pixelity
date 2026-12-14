@@ -11,16 +11,29 @@ Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**.
 
 | Jalon | État |
 |---|---|
-| Phase 0 — Cadrage, protocole clean-room, référentiel | 🟡 en cours |
-| M1 — Squelette Rust + Flutter + CI Android | ⬜ |
-| M2 — Domaine document, tuiles, composition, undo | ⬜ |
-| M3 — Outils de base (sélection, pinceau, recadrage) | ⬜ |
-| M4 — Couleur et réglages | ⬜ |
-| M5 — I/O et persistance | ⬜ |
-| M6 — Vecteur et texte | ⬜ |
-| M7 — Retouche assistée | ⬜ |
-| M8 — Parité, performance, accessibilité | ⬜ |
-| M9 — Portage macOS | ⬜ |
+| Phase 0 — Cadrage, protocole clean-room, référentiel | ✅ |
+| M1 — Interface complète (Flutter, session locale) | ✅ |
+| M2 — Squelette Rust + pont FFI | ⬜ |
+| M3 — Domaine document, tuiles, composition, undo | ⬜ |
+| M4 — Outils de base (sélection, pinceau, recadrage) | ⬜ |
+| M5 — Couleur et réglages | ⬜ |
+| M6 — I/O et persistance | ⬜ |
+| M7 — Vecteur et texte | ⬜ |
+| M8 — Retouche assistée | ⬜ |
+| M9 — Parité, performance, accessibilité | ⬜ |
+| M10 — Portage macOS | ⬜ |
+
+## Aperçu
+
+| Accueil | Éditeur (tablette) |
+|---|---|
+| ![Accueil](docs/screenshots/01-accueil.png) | ![Éditeur large](docs/screenshots/02-editeur-large.png) |
+
+| Éditeur (téléphone) | Réglages | Effets | Couleur |
+|---|---|---|---|
+| ![Éditeur téléphone](docs/screenshots/03-editeur-phone.png) | ![Réglages](docs/screenshots/04-reglages.png) | ![Effets](docs/screenshots/05-effets.png) | ![Couleur](docs/screenshots/06-couleur.png) |
+
+Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter test --update-goldens test/screenshots_test.dart`).
 
 ## Documents
 

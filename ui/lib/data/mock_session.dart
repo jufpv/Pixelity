@@ -1,0 +1,674 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../domain/catalog.dart' as catalog;
+import '../domain/controls.dart';
+import '../domain/models.dart';
+import '../domain/session.dart';
+
+/// Implémentation locale de la session : l'interface complète fonctionne sans
+/// cœur Rust. Remplacée en M2 par le pont FFI, à contrat identique.
+class MockSession extends ImaginSession {
+  MockSession() {
+    _seedDocument();
+  }
+
+  // --- état ---------------------------------------------------------------
+  ImaginDocument? _document;
+  final List<ImaginLayer> _layers = [];
+  final List<RecentDocument> _recents = [...catalog.recentDocuments];
+  final List<HistoryEntry> _history = [];
+  int _historyIndex = -1;
+  final List<AppliedAdjustment> _applied = [];
+  final Map<String, Object> _values = {};
+
+  String _activeToolId = 'brush';
+  double _zoom = 0.32;
+  bool _showRulers = true;
+  bool _showGrid = false;
+  bool _showGuides = true;
+  bool _snap = true;
+  String _workspace = 'Édition photo';
+
+  bool _autosave = true;
+  int _autosaveSeconds = 60;
+  int _undoDepth = 200;
+  String _language = 'Français';
+  String _themeName = 'Sombre';
+  String _interpolation = 'Bicubique';
+  bool _brushCursor = true;
+  String _toolRailSide = 'Gauche';
+  bool _compactPanels = false;
+
+  int _seq = 0;
+
+  void _seedDocument() {
+    _document = ImaginDocument(
+      id: 'doc-1',
+      name: 'Painted Hills',
+      width: 5472,
+      height: 2736,
+      resolution: 300,
+      modified: DateTime.now().subtract(const Duration(minutes: 12)),
+      seed: 3,
+    );
+
+    _layers.addAll([
+      ImaginLayer(
+        id: 'l-title',
+        name: 'Titre',
+        kind: LayerKind.text,
+        subtitle: 'Archivo · 96 px',
+        depth: 0,
+      ),
+      ImaginLayer(
+        id: 'l-bg',
+        name: 'Arrière-plan',
+        kind: LayerKind.raster,
+        subtitle: '5472 × 2736 px',
+        depth: 0,
+      ),
+      ImaginLayer(
+        id: 'l-group',
+        name: 'Sujet',
+        kind: LayerKind.group,
+        depth: 0,
+        opacity: 1,
+      ),
+      ImaginLayer(
+        id: 'l-adjust',
+        name: 'Réglage — Étalonnage',
+        kind: LayerKind.adjustment,
+        subtitle: 'Ombres · Hautes lumières',
+        depth: 1,
+        adjustmentIds: const ['colorBalance'],
+        opacity: 0.85,
+      ),
+      ImaginLayer(
+        id: 'l-cutout',
+        name: 'Détourage',
+        kind: LayerKind.raster,
+        subtitle: '5472 × 2736 px',
+        depth: 1,
+        hasMask: true,
+      ),
+    ]);
+
+    _history.addAll([
+      HistoryEntry('Ouverture du document', icon: Icons.folder_open),
+      HistoryEntry('Recadrage 16:9', icon: Icons.crop),
+      HistoryEntry('Balance des blancs', icon: Icons.thermostat),
+      HistoryEntry('Étalonnage', icon: Icons.gradient),
+      HistoryEntry('Pinceau — 4 traits', icon: Icons.brush),
+    ]);
+    _historyIndex = _history.length - 1;
+
+    final grade = catalog.adjustments.firstWhere((a) => a.id == 'colorBalance');
+    _applied.add(AppliedAdjustment('adj-1', grade));
+  }
+
+  // --- accès --------------------------------------------------------------
+  @override
+  ImaginDocument? get document => _document;
+
+  @override
+  List<ImaginLayer> get layers => List.unmodifiable(_layers);
+
+  @override
+  ImaginLayer? get selectedLayer => _selectedOrNull ?? (_layers.isEmpty ? null : _layers.first);
+
+  String? _selectedLayerId;
+
+  ImaginLayer? get _selectedOrNull {
+    final id = _selectedLayerId;
+    if (id == null) return null;
+    for (final l in _layers) {
+      if (l.id == id) return l;
+    }
+    return null;
+  }
+
+  @override
+  List<RecentDocument> get recents => List.unmodifiable(_recents);
+
+  @override
+  String get activeToolId => _activeToolId;
+
+  @override
+  ToolSpec get activeTool => catalog.tools.firstWhere((t) => t.id == _activeToolId);
+
+  @override
+  double get zoom => _zoom;
+
+  @override
+  bool get showRulers => _showRulers;
+  @override
+  bool get showGrid => _showGrid;
+  @override
+  bool get showGuides => _showGuides;
+  @override
+  bool get snapEnabled => _snap;
+  @override
+  String get workspace => _workspace;
+
+  @override
+  List<HistoryEntry> get history => List.unmodifiable(_history);
+  @override
+  int get historyIndex => _historyIndex;
+  @override
+  bool get canUndo => _historyIndex > 0;
+  @override
+  bool get canRedo => _historyIndex >= 0 && _historyIndex < _history.length - 1;
+
+  @override
+  List<AppliedAdjustment> get appliedAdjustments => List.unmodifiable(_applied);
+
+  @override
+  bool get autosave => _autosave;
+  @override
+  int get autosaveSeconds => _autosaveSeconds;
+  @override
+  int get undoDepth => _undoDepth;
+  @override
+  String get language => _language;
+  @override
+  String get themeName => _themeName;
+  @override
+  String get interpolation => _interpolation;
+  @override
+  bool get brushCursor => _brushCursor;
+  @override
+  String get toolRailSide => _toolRailSide;
+  @override
+  bool get compactPanels => _compactPanels;
+
+  /// Aperçu provisoire du canevas avant le branchement du moteur de rendu.
+  @override
+  CanvasPreview get preview {
+    double exposure = 0, contrast = 0, saturation = 0, temperature = 0;
+    for (final applied in _applied.where((a) => a.enabled)) {
+      final owner = 'adj:${applied.instanceId}';
+      double v(String id) {
+        if (!applied.spec.controls.any((c) => c.id == id)) return 0;
+        return numberValue(owner, applied.spec.controls.firstWhere((c) => c.id == id)).toDouble();
+      }
+
+      exposure += v('exposure');
+      contrast += v('contrast');
+      saturation += v('saturation');
+      final tempK = v('temperature');
+      if (tempK > 0) temperature += (tempK - 6500) / 4500;
+    }
+    return CanvasPreview(
+      exposure: exposure,
+      contrast: contrast,
+      saturation: saturation,
+      temperature: temperature.clamp(-1, 1),
+    );
+  }
+
+  // --- document -----------------------------------------------------------
+  @override
+  void createDocument(NewDocumentSpec spec) {
+    _document = ImaginDocument(
+      id: 'doc-${++_seq}',
+      name: spec.name,
+      width: spec.width,
+      height: spec.height,
+      resolution: spec.resolution,
+      colorSpace: spec.colorSpace,
+      bitDepth: spec.bitDepth,
+      seed: _seq + 2,
+    );
+    _layers
+      ..clear()
+      ..add(ImaginLayer(
+        id: 'l-${++_seq}',
+        name: spec.background == 'Transparent' ? 'Calque 1' : 'Fond',
+        kind: LayerKind.raster,
+        subtitle: '${spec.width} × ${spec.height} px',
+      ));
+    _applied.clear();
+    _values.clear();
+    _selectedLayerId = _layers.first.id;
+    _history
+      ..clear()
+      ..add(HistoryEntry('Nouveau document', icon: Icons.add_box_outlined));
+    _historyIndex = 0;
+    _recents.insert(0, RecentDocument(spec.name, '${spec.width} × ${spec.height} px', 'à l\'instant', 4));
+    notifyListeners();
+  }
+
+  @override
+  void openRecent(RecentDocument recent) {
+    final parts = recent.size.replaceAll(' px', '').split('×');
+    final w = int.tryParse(parts.first.trim()) ?? 3000;
+    final h = int.tryParse(parts.last.trim()) ?? 2000;
+    _document = ImaginDocument(
+      id: 'doc-${++_seq}',
+      name: recent.name,
+      width: w,
+      height: h,
+      seed: recent.seed,
+    );
+    _layers
+      ..clear()
+      ..addAll([
+        ImaginLayer(id: 'l-${++_seq}', name: 'Calque 1', kind: LayerKind.raster, subtitle: '$w × $h px'),
+        ImaginLayer(id: 'l-${++_seq}', name: 'Arrière-plan', kind: LayerKind.raster, subtitle: '$w × $h px'),
+      ]);
+    _selectedLayerId = _layers.first.id;
+    _history
+      ..clear()
+      ..add(HistoryEntry('Ouverture — ${recent.name}', icon: Icons.folder_open));
+    _historyIndex = 0;
+    _zoom = 0.32;
+    notifyListeners();
+  }
+
+  @override
+  void closeDocument() {
+    _document = null;
+    _layers.clear();
+    _applied.clear();
+    _values.clear();
+    _selectedLayerId = null;
+    _history.clear();
+    _historyIndex = -1;
+    notifyListeners();
+  }
+
+  @override
+  void renameDocument(String name) {
+    final doc = _document;
+    if (doc == null) return;
+    doc
+      ..name = name
+      ..dirty = true;
+    pushHistory('Renommer le document', Icons.edit_outlined);
+    notifyListeners();
+  }
+
+  @override
+  void setDocumentDirty(bool dirty) {
+    _document?.dirty = dirty;
+    notifyListeners();
+  }
+
+  @override
+  void selectTool(String id) {
+    _activeToolId = id;
+    notifyListeners();
+  }
+
+  // --- vue ----------------------------------------------------------------
+  @override
+  void setZoom(double zoom) {
+    _zoom = zoom.clamp(0.05, 8);
+    notifyListeners();
+  }
+
+  @override
+  void zoomIn() => setZoom(_zoom * 1.25);
+
+  @override
+  void zoomOut() => setZoom(_zoom / 1.25);
+
+  @override
+  void fitScreen() {
+    _zoom = 0.32;
+    notifyListeners();
+  }
+
+  @override
+  void toggleRulers() {
+    _showRulers = !_showRulers;
+    notifyListeners();
+  }
+
+  @override
+  void toggleGrid() {
+    _showGrid = !_showGrid;
+    notifyListeners();
+  }
+
+  @override
+  void toggleGuides() {
+    _showGuides = !_showGuides;
+    notifyListeners();
+  }
+
+  @override
+  void toggleSnap() {
+    _snap = !_snap;
+    notifyListeners();
+  }
+
+  @override
+  void setWorkspace(String name) {
+    _workspace = name;
+    notifyListeners();
+  }
+
+  // --- calques ------------------------------------------------------------
+  @override
+  void selectLayer(String id) {
+    _selectedLayerId = id;
+    notifyListeners();
+  }
+
+  ImaginLayer? _layer(String id) {
+    for (final l in _layers) {
+      if (l.id == id) return l;
+    }
+    return null;
+  }
+
+  @override
+  void toggleLayerVisibility(String id) {
+    final l = _layer(id);
+    if (l == null) return;
+    l.visible = !l.visible;
+    pushHistory('${l.visible ? 'Afficher' : 'Masquer'} — ${l.name}', Icons.visibility);
+  }
+
+  @override
+  void toggleLayerLock(String id) {
+    final l = _layer(id);
+    if (l == null) return;
+    l.locked = !l.locked;
+    notifyListeners();
+  }
+
+  @override
+  void toggleLayerExpanded(String id) {
+    final l = _layer(id);
+    if (l == null) return;
+    l.expanded = !l.expanded;
+    notifyListeners();
+  }
+
+  @override
+  void setLayerOpacity(String id, double value) {
+    final l = _layer(id);
+    if (l == null) return;
+    l.opacity = value.clamp(0, 1);
+    _document?.dirty = true;
+    notifyListeners();
+  }
+
+  @override
+  void setLayerBlend(String id, String mode) {
+    final l = _layer(id);
+    if (l == null) return;
+    l.blend = mode;
+    pushHistory('Mode de fusion — $mode', Icons.layers_outlined);
+  }
+
+  @override
+  void renameLayer(String id, String name) {
+    final l = _layer(id);
+    if (l == null) return;
+    l.name = name;
+    pushHistory('Renommer — $name', Icons.edit_outlined);
+  }
+
+  @override
+  void addLayer({LayerKind kind = LayerKind.raster, String name = 'Calque'}) {
+    final index = _selectedOrNull == null ? 0 : _layers.indexOf(_selectedOrNull!) + 1;
+    _layers.insert(
+      index.clamp(0, _layers.length),
+      ImaginLayer(
+        id: 'l-${++_seq}',
+        name: '$name ${_layers.length + 1}',
+        kind: kind,
+        depth: _selectedOrNull?.depth ?? 0,
+      ),
+    );
+    _selectedLayerId = _layers[index.clamp(0, _layers.length - 1)].id;
+    pushHistory('Nouveau calque', Icons.add);
+  }
+
+  @override
+  void duplicateLayer(String id) {
+    final l = _layer(id);
+    if (l == null) return;
+    final copy = ImaginLayer(
+      id: 'l-${++_seq}',
+      name: '${l.name} copie',
+      kind: l.kind,
+      opacity: l.opacity,
+      blend: l.blend,
+      visible: l.visible,
+      hasMask: l.hasMask,
+      depth: l.depth,
+      subtitle: l.subtitle,
+      adjustmentIds: List.of(l.adjustmentIds),
+    );
+    _layers.insert(_layers.indexOf(l), copy);
+    _selectedLayerId = copy.id;
+    pushHistory('Dupliquer — ${l.name}', Icons.copy);
+  }
+
+  @override
+  void deleteLayer(String id) {
+    if (_layers.length <= 1) return;
+    final l = _layer(id);
+    if (l == null) return;
+    _layers.remove(l);
+    if (_selectedLayerId == id) _selectedLayerId = _layers.first.id;
+    pushHistory('Supprimer — ${l.name}', Icons.delete_outline);
+  }
+
+  @override
+  void addGroup(String name) {
+    _layers.insert(
+      0,
+      ImaginLayer(id: 'l-${++_seq}', name: name, kind: LayerKind.group),
+    );
+    _selectedLayerId = _layers.first.id;
+    pushHistory('Nouveau groupe', Icons.create_new_folder_outlined);
+  }
+
+  @override
+  void addMask(String id) {
+    final l = _layer(id);
+    if (l == null) return;
+    l.hasMask = true;
+    pushHistory('Ajouter un masque — ${l.name}', Icons.masks_outlined);
+  }
+
+  @override
+  void moveLayer(String id, int delta) {
+    final i = _layers.indexWhere((l) => l.id == id);
+    if (i < 0) return;
+    final j = (i + delta).clamp(0, _layers.length - 1);
+    if (i == j) return;
+    final l = _layers.removeAt(i);
+    _layers.insert(j, l);
+    pushHistory('Réorganiser — ${l.name}', Icons.swap_vert);
+  }
+
+  // --- descripteurs -------------------------------------------------------
+  String _key(String ownerId, String controlId) => '$ownerId/$controlId';
+
+  @override
+  num numberValue(String ownerId, ControlSpec control) {
+    final v = _values[_key(ownerId, control.id)];
+    if (v is num) return v;
+    return control.defaultValue;
+  }
+
+  @override
+  String choiceValue(String ownerId, ControlSpec control) {
+    final v = _values[_key(ownerId, control.id)];
+    if (v is String) return v;
+    return control.defaultChoice;
+  }
+
+  @override
+  bool ownerIsModified(String ownerId) =>
+      _values.keys.any((k) => k.startsWith('$ownerId/'));
+
+  @override
+  void setNumber(String ownerId, String controlId, num value) {
+    _values[_key(ownerId, controlId)] = value;
+    _document?.dirty = true;
+    notifyListeners();
+  }
+
+  @override
+  void setChoice(String ownerId, String controlId, String value) {
+    _values[_key(ownerId, controlId)] = value;
+    _document?.dirty = true;
+    notifyListeners();
+  }
+
+  @override
+  void resetOwner(String ownerId) {
+    _values.removeWhere((k, _) => k.startsWith('$ownerId/'));
+    notifyListeners();
+  }
+
+  // --- réglages appliqués -------------------------------------------------
+  @override
+  void applyAdjustment(AdjustmentSpec spec) {
+    final id = 'adj-${++_seq}';
+    _applied.insert(0, AppliedAdjustment(id, spec));
+    _layers.insert(
+      0,
+      ImaginLayer(
+        id: 'l-${++_seq}',
+        name: 'Réglage — ${spec.name}',
+        kind: LayerKind.adjustment,
+        subtitle: spec.summary,
+        adjustmentIds: [spec.id],
+      ),
+    );
+    _selectedLayerId = _layers.first.id;
+    pushHistory('Réglage — ${spec.name}', Icons.tune);
+  }
+
+  @override
+  void removeAdjustment(String instanceId) {
+    final key = 'adj:$instanceId/';
+    _values.removeWhere((k, _) => k.startsWith(key));
+    String? name;
+    for (final a in _applied) {
+      if (a.instanceId == instanceId) name = a.spec.name;
+    }
+    _applied.removeWhere((a) => a.instanceId == instanceId);
+    if (name != null) {
+      _layers.removeWhere((l) => l.kind == LayerKind.adjustment && l.name == 'Réglage — $name');
+    }
+    notifyListeners();
+  }
+
+  @override
+  void toggleAdjustment(String instanceId) {
+    for (final a in _applied) {
+      if (a.instanceId == instanceId) a.enabled = !a.enabled;
+    }
+    notifyListeners();
+  }
+
+  // --- historique ---------------------------------------------------------
+  @override
+  void undo() {
+    if (!canUndo) return;
+    _historyIndex -= 1;
+    notifyListeners();
+  }
+
+  @override
+  void redo() {
+    if (!canRedo) return;
+    _historyIndex += 1;
+    notifyListeners();
+  }
+
+  @override
+  void jumpHistory(int index) {
+    if (index < 0 || index >= _history.length) return;
+    _historyIndex = index;
+    notifyListeners();
+  }
+
+  @override
+  void pushHistory(String label, IconData icon) {
+    if (_historyIndex < _history.length - 1) {
+      _history.removeRange(_historyIndex + 1, _history.length);
+    }
+    _history.add(HistoryEntry(label, icon: icon));
+    if (_history.length > _undoDepth) _history.removeAt(0);
+    _historyIndex = _history.length - 1;
+    _document?.dirty = true;
+    notifyListeners();
+  }
+
+  // --- export -------------------------------------------------------------
+  @override
+  Future<String> exportDocument(ExportSettings settings) async {
+    final doc = _document;
+    if (doc == null) return 'Aucun document ouvert.';
+    final effective = math.max(1, (doc.width * settings.scale).round());
+    return 'Export simulé — ${doc.name}.${settings.format} '
+        '($effective px de large, ${settings.summary})';
+  }
+
+  // --- préférences --------------------------------------------------------
+  @override
+  void setAutosave(bool value) {
+    _autosave = value;
+    notifyListeners();
+  }
+
+  @override
+  void setAutosaveSeconds(int seconds) {
+    _autosaveSeconds = seconds;
+    notifyListeners();
+  }
+
+  @override
+  void setUndoDepth(int depth) {
+    _undoDepth = depth;
+    notifyListeners();
+  }
+
+  @override
+  void setLanguage(String language) {
+    _language = language;
+    notifyListeners();
+  }
+
+  @override
+  void setThemeName(String themeName) {
+    _themeName = themeName;
+    notifyListeners();
+  }
+
+  @override
+  void setInterpolation(String value) {
+    _interpolation = value;
+    notifyListeners();
+  }
+
+  @override
+  void setBrushCursor(bool value) {
+    _brushCursor = value;
+    notifyListeners();
+  }
+
+  @override
+  void setToolRailSide(String side) {
+    _toolRailSide = side;
+    notifyListeners();
+  }
+
+  @override
+  void setCompactPanels(bool value) {
+    _compactPanels = value;
+    notifyListeners();
+  }
+}

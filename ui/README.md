@@ -1,32 +1,59 @@
 # ui/ — application Flutter
 
-Interface de l'application (Android d'abord, macOS ensuite). Créée en M1.
+Interface de l'application (Android d'abord, macOS ensuite). **M1 : interface complète**,
+alimentée par une session locale (`MockSession`) ; le branchement du cœur Rust se fera
+en M2 sans réécrire les écrans.
+
+## État
+
+- Écran Documents : récents, nouveau document, modèles (V2), accès aux préférences.
+- Éditeur : canevas zoomable, règles, repères, grille, poignées de transformation,
+  barre d'outils complète (30 outils), barre contextuelle générée par descripteurs.
+- Panneaux : calques (modes de fusion, masques, groupes), réglages (18 réglages, 4 catégories),
+  effets (31 effets, 9 catégories), couleur (roue, harmonies, nuancier), historique,
+  bibliothèque (pinceaux, formes).
+- Export : 8 formats, qualité, échelle, profil, métadonnées, transparence.
+- Préférences : général, édition, canevas, espace de travail, stockage, à propos.
+
+## Structure
 
 ```
-ui/
-├── pubspec.yaml
-├── lib/
-│   ├── core/        # thème, tokens, navigation, DI, i18n, plateforme
-│   ├── features/    # canvas, layers, tools, adjustments, color, export, settings
-│   └── ui/          # composants réutilisables (sliders, chips, bottom sheets)
-├── test/            # tests de widgets et goldens
-└── android/         # projet Android (NDK, ABIs, manifeste)
+lib/
+  main.dart                point d'entrée
+  app.dart                 MaterialApp, thème, comportement de défilement
+  core/
+    theme.dart             jetons de design (palette, rayons, thème)
+    widgets.dart           composants partagés (panneaux, sliders, chips…)
+  domain/
+    models.dart            document, calques, outils, presets
+    controls.dart          descripteurs de contrôles
+    catalog.dart           catalogue (outils, réglages, effets, pinceaux, formes)
+    session.dart           contrat ImaginSession (miroir du futur pont FFI)
+  data/
+    mock_session.dart      implémentation locale provisoire
+  features/
+    documents/             écran d'accueil, nouveau document
+    editor/                écran d'édition, canevas, barre contextuelle
+      panels/              calques, réglages, effets, couleur, historique, bibliothèque
+    settings/              préférences
 ```
 
-Règles :
+## Règles
 
-- Aucune logique métier, aucun calcul d'image : tout passe par `core/imagin-ffi`.
-- L'état métier vit dans Rust, jamais dupliqué dans Dart.
-- Les panneaux de réglage sont générés depuis les descripteurs exposés par le cœur.
-- Pas de `CustomPainter` pour la composition raster : le canevas affiche des frames fournies par
-  le moteur.
+- Aucun calcul d'image dans Dart : le canevas affichera des frames fournies par Rust.
+- Pas de logique métier dans les widgets : tout passe par `ImaginSession`.
+- Les panneaux sont générés depuis les descripteurs ; ajouter un réglage = ajouter un descripteur.
+- Thème et iconographie originaux (clean-room), aucun asset de l'application de référence.
 
-Commandes (à partir de M1) :
+## Commandes
 
 ```bash
 cd ui
 flutter pub get
-flutter run -d <device>
 flutter analyze
 flutter test
+flutter run -d macos      # ou -d chrome en attendant l'Android SDK
 ```
+
+Le projet Android est généré (`android/`), mais le SDK Android n'est pas installé sur cette
+machine : la CI Android sera branchée en M1 lors de la mise en place du runner.

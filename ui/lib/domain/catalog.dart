@@ -1,0 +1,844 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'controls.dart';
+import 'models.dart';
+
+/// Catalogue de l'interface : outils, réglages, effets, pinceaux, formes,
+/// exposés sous forme de descripteurs.
+///
+/// En M2, ces listes seront fournies par le cœur Rust via le pont FFI ; l'UI ne
+/// changera pas (voir docs/ARCHITECTURE.md §9).
+
+// ---------------------------------------------------------------------------
+// Outils
+// ---------------------------------------------------------------------------
+
+const List<ToolSpec> tools = [
+  ToolSpec(
+    id: 'arrange',
+    name: 'Disposition',
+    group: 'Sélection',
+    icon: Icons.open_with,
+    shortcut: 'V',
+    options: [
+      ControlSpec(id: 'align', label: 'Aligner', kind: ControlKind.action),
+      ControlSpec(id: 'distribute', label: 'Répartir', kind: ControlKind.action),
+      ControlSpec(id: 'flipH', label: 'Miroir horizontal', kind: ControlKind.action),
+      ControlSpec(id: 'flipV', label: 'Miroir vertical', kind: ControlKind.action),
+      ControlSpec(id: 'smartGuides', label: 'Repères intelligents', kind: ControlKind.toggle, defaultValue: 1),
+      ControlSpec(id: 'scale', label: 'Échelle proportionnelle', kind: ControlKind.toggle, defaultValue: 1),
+    ],
+  ),
+  ToolSpec(
+    id: 'selectRect',
+    name: 'Rectangle de sélection',
+    group: 'Sélection',
+    icon: Icons.crop_square,
+    shortcut: 'M',
+    options: [
+      ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Nouveau', 'Ajouter', 'Soustraire', 'Intersection']),
+      ControlSpec(id: 'feather', label: 'Contour progressif', kind: ControlKind.slider, min: 0, max: 250, defaultValue: 0, step: 1, unit: 'px'),
+      ControlSpec(id: 'antialias', label: 'Lisser les bords', kind: ControlKind.toggle, defaultValue: 1),
+    ],
+  ),
+  ToolSpec(
+    id: 'selectEllipse',
+    name: 'Ellipse de sélection',
+    group: 'Sélection',
+    icon: Icons.circle_outlined,
+    shortcut: 'M',
+    options: [
+      ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Nouveau', 'Ajouter', 'Soustraire']),
+      ControlSpec(id: 'feather', label: 'Contour progressif', kind: ControlKind.slider, min: 0, max: 250, defaultValue: 0, step: 1, unit: 'px'),
+    ],
+  ),
+  ToolSpec(
+    id: 'lasso',
+    name: 'Lasso',
+    group: 'Sélection',
+    icon: Icons.gesture,
+    shortcut: 'L',
+    options: [
+      ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Nouveau', 'Ajouter', 'Soustraire']),
+      ControlSpec(id: 'feather', label: 'Contour progressif', kind: ControlKind.slider, min: 0, max: 250, defaultValue: 0, step: 1, unit: 'px'),
+      ControlSpec(id: 'smooth', label: 'Lissage', kind: ControlKind.slider, min: 0, max: 10, defaultValue: 3, step: 0.1),
+    ],
+  ),
+  ToolSpec(
+    id: 'polygon',
+    name: 'Lasso polygonal',
+    group: 'Sélection',
+    icon: Icons.polyline,
+    shortcut: 'L',
+    options: [
+      ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Nouveau', 'Ajouter', 'Soustraire']),
+      ControlSpec(id: 'feather', label: 'Contour progressif', kind: ControlKind.slider, min: 0, max: 250, defaultValue: 0, step: 1, unit: 'px'),
+    ],
+  ),
+  ToolSpec(
+    id: 'wand',
+    name: 'Baguette magique',
+    group: 'Sélection',
+    icon: Icons.auto_fix_high,
+    shortcut: 'W',
+    options: [
+      ControlSpec(id: 'tolerance', label: 'Tolérance', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 15, step: 1, unit: '%'),
+      ControlSpec(id: 'contiguous', label: 'Contigu', kind: ControlKind.toggle, defaultValue: 1),
+      ControlSpec(id: 'sampleAll', label: 'Échantillonner tous les calques', kind: ControlKind.toggle, defaultValue: 0),
+      ControlSpec(id: 'feather', label: 'Contour progressif', kind: ControlKind.slider, min: 0, max: 250, defaultValue: 0, step: 1, unit: 'px'),
+    ],
+  ),
+  ToolSpec(
+    id: 'colorSelect',
+    name: 'Sélection par couleur',
+    group: 'Sélection',
+    icon: Icons.invert_colors,
+    shortcut: 'W',
+    options: [
+      ControlSpec(id: 'range', label: 'Plage', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 30, step: 1, unit: '%'),
+      ControlSpec(id: 'smoothness', label: 'Adoucissement', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 20, step: 1, unit: '%'),
+    ],
+  ),
+  ToolSpec(
+    id: 'brush',
+    name: 'Pinceau',
+    group: 'Peinture',
+    icon: Icons.brush,
+    shortcut: 'B',
+    options: [
+      ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 500, defaultValue: 40, step: 1, unit: 'px'),
+      ControlSpec(id: 'hardness', label: 'Dureté', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.7, step: 0.01, unit: '%'),
+      ControlSpec(id: 'opacity', label: 'Opacité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 1, step: 0.01, unit: '%'),
+      ControlSpec(id: 'flow', label: 'Flux', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.8, step: 0.01, unit: '%'),
+      ControlSpec(id: 'pressure', label: 'Sensibilité à la pression', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.6, step: 0.01, unit: '%'),
+      ControlSpec(id: 'smoothing', label: 'Stabilisation', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.2, step: 0.01, unit: '%'),
+      ControlSpec(id: 'blend', label: 'Mode de fusion', kind: ControlKind.choice, options: blendModes),
+    ],
+  ),
+  ToolSpec(
+    id: 'erase',
+    name: 'Gomme',
+    group: 'Peinture',
+    icon: Icons.cleaning_services_outlined,
+    shortcut: 'E',
+    options: [
+      ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 500, defaultValue: 60, step: 1, unit: 'px'),
+      ControlSpec(id: 'hardness', label: 'Dureté', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.6, step: 0.01, unit: '%'),
+      ControlSpec(id: 'opacity', label: 'Opacité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 1, step: 0.01, unit: '%'),
+      ControlSpec(id: 'restore', label: 'Restaurer les pixels', kind: ControlKind.toggle, defaultValue: 0),
+    ],
+  ),
+  ToolSpec(
+    id: 'clone',
+    name: 'Tampon de clonage',
+    group: 'Peinture',
+    icon: Icons.content_copy,
+    shortcut: 'S',
+    options: [
+      ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 300, defaultValue: 50, step: 1, unit: 'px'),
+      ControlSpec(id: 'hardness', label: 'Dureté', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+      ControlSpec(id: 'aligned', label: 'Aligné', kind: ControlKind.toggle, defaultValue: 1),
+      ControlSpec(id: 'sampleAll', label: 'Échantillonner tous les calques', kind: ControlKind.toggle, defaultValue: 0),
+    ],
+  ),
+  ToolSpec(
+    id: 'repair',
+    name: 'Réparation',
+    group: 'Retouche',
+    icon: Icons.healing,
+    shortcut: 'J',
+    options: [
+      ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 300, defaultValue: 48, step: 1, unit: 'px'),
+      ControlSpec(id: 'mode', label: 'Type', kind: ControlKind.choice, options: ['Objet', 'Réparation', 'Correcteur']),
+      ControlSpec(id: 'sampleAll', label: 'Échantillonner tous les calques', kind: ControlKind.toggle, defaultValue: 0),
+    ],
+  ),
+  ToolSpec(
+    id: 'smudge',
+    name: 'Estompe',
+    group: 'Retouche',
+    icon: Icons.blur_on,
+    shortcut: 'R',
+    options: [
+      ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 300, defaultValue: 50, step: 1, unit: 'px'),
+      ControlSpec(id: 'strength', label: 'Force', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+      ControlSpec(id: 'finger', label: 'Peindre avec les doigts', kind: ControlKind.toggle, defaultValue: 1),
+    ],
+  ),
+  ToolSpec(
+    id: 'dodge',
+    name: 'Éclaircir',
+    group: 'Retouche',
+    icon: Icons.brightness_high,
+    shortcut: 'O',
+    options: [
+      ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 300, defaultValue: 60, step: 1, unit: 'px'),
+      ControlSpec(id: 'exposure', label: 'Exposition', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.3, step: 0.01, unit: '%'),
+      ControlSpec(id: 'range', label: 'Plage', kind: ControlKind.choice, options: ['Tons moyens', 'Ombres', 'Hautes lumières']),
+    ],
+  ),
+  ToolSpec(
+    id: 'burn',
+    name: 'Assombrir',
+    group: 'Retouche',
+    icon: Icons.brightness_low,
+    shortcut: 'O',
+    options: [
+      ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 300, defaultValue: 60, step: 1, unit: 'px'),
+      ControlSpec(id: 'exposure', label: 'Exposition', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.3, step: 0.01, unit: '%'),
+      ControlSpec(id: 'range', label: 'Plage', kind: ControlKind.choice, options: ['Tons moyens', 'Ombres', 'Hautes lumières']),
+    ],
+  ),
+  ToolSpec(
+    id: 'sharpenBrush',
+    name: 'Netteté',
+    group: 'Retouche',
+    icon: Icons.details,
+    shortcut: 'R',
+    options: [
+      ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 300, defaultValue: 50, step: 1, unit: 'px'),
+      ControlSpec(id: 'strength', label: 'Force', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.4, step: 0.01, unit: '%'),
+    ],
+  ),
+  ToolSpec(
+    id: 'softenBrush',
+    name: 'Adoucir',
+    group: 'Retouche',
+    icon: Icons.blur_circular,
+    shortcut: 'R',
+    options: [
+      ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 300, defaultValue: 50, step: 1, unit: 'px'),
+      ControlSpec(id: 'strength', label: 'Force', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.4, step: 0.01, unit: '%'),
+    ],
+  ),
+  ToolSpec(
+    id: 'saturate',
+    name: 'Saturer',
+    group: 'Retouche',
+    icon: Icons.palette,
+    shortcut: 'R',
+    options: [
+      ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 300, defaultValue: 60, step: 1, unit: 'px'),
+      ControlSpec(id: 'strength', label: 'Force', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.4, step: 0.01, unit: '%'),
+    ],
+  ),
+  ToolSpec(
+    id: 'warp',
+    name: 'Déformation',
+    group: 'Retouche',
+    icon: Icons.waves,
+    shortcut: 'R',
+    options: [
+      ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 10, max: 500, defaultValue: 150, step: 1, unit: 'px'),
+      ControlSpec(id: 'strength', label: 'Force', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+      ControlSpec(id: 'mode', label: 'Sens', kind: ControlKind.choice, options: ['Pousser', 'Tirer', 'Contracter', 'Expanser', 'Tourner']),
+    ],
+  ),
+  ToolSpec(
+    id: 'crop',
+    name: 'Recadrage',
+    group: 'Sélection',
+    icon: Icons.crop,
+    shortcut: 'C',
+    options: [
+      ControlSpec(id: 'ratio', label: 'Proportions', kind: ControlKind.choice, options: ['Libre', 'Original', '1:1', '4:3', '3:2', '16:9', '9:16']),
+      ControlSpec(id: 'straighten', label: 'Redressement', kind: ControlKind.slider, min: -45, max: 45, defaultValue: 0, step: 0.1, unit: '°'),
+      ControlSpec(id: 'cropOverlay', label: 'Grille', kind: ControlKind.choice, options: ['Tiers', 'Diagonale', 'Aucune']),
+      ControlSpec(id: 'deleteOutside', label: 'Supprimer les pixels hors zone', kind: ControlKind.toggle, defaultValue: 1),
+    ],
+  ),
+  ToolSpec(
+    id: 'eyedropper',
+    name: 'Pipette',
+    group: 'Sélection',
+    icon: Icons.colorize,
+    shortcut: 'I',
+    options: [
+      ControlSpec(id: 'sampleSize', label: 'Taille d\'échantillon', kind: ControlKind.choice, options: ['Point', '3 × 3', '5 × 5', '11 × 11']),
+      ControlSpec(id: 'sampleAll', label: 'Tous les calques', kind: ControlKind.toggle, defaultValue: 1),
+    ],
+  ),
+  ToolSpec(
+    id: 'gradient',
+    name: 'Dégradé',
+    group: 'Peinture',
+    icon: Icons.gradient,
+    shortcut: 'G',
+    options: [
+      ControlSpec(id: 'type', label: 'Type', kind: ControlKind.choice, options: ['Linéaire', 'Radial', 'Angulaire', 'Réfléchi']),
+      ControlSpec(id: 'reverse', label: 'Inverser', kind: ControlKind.toggle, defaultValue: 0),
+      ControlSpec(id: 'dither', label: 'Tramage', kind: ControlKind.toggle, defaultValue: 1),
+      ControlSpec(id: 'opacity', label: 'Opacité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 1, step: 0.01, unit: '%'),
+    ],
+  ),
+  ToolSpec(
+    id: 'fill',
+    name: 'Remplissage',
+    group: 'Peinture',
+    icon: Icons.format_color_fill,
+    shortcut: 'N',
+    options: [
+      ControlSpec(id: 'tolerance', label: 'Tolérance', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 12, step: 1, unit: '%'),
+      ControlSpec(id: 'contiguous', label: 'Contigu', kind: ControlKind.toggle, defaultValue: 1),
+      ControlSpec(id: 'sampleAll', label: 'Tous les calques', kind: ControlKind.toggle, defaultValue: 0),
+      ControlSpec(id: 'opacity', label: 'Opacité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 1, step: 0.01, unit: '%'),
+    ],
+  ),
+  ToolSpec(
+    id: 'pen',
+    name: 'Plume',
+    group: 'Vecteur',
+    icon: Icons.edit,
+    shortcut: 'P',
+    options: [
+      ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Forme', 'Tracé', 'Pixels']),
+      ControlSpec(id: 'fill', label: 'Remplissage', kind: ControlKind.color, defaultValue: 0x00000000),
+      ControlSpec(id: 'stroke', label: 'Contour', kind: ControlKind.color),
+      ControlSpec(id: 'strokeWidth', label: 'Épaisseur', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 0, step: 1, unit: 'px'),
+    ],
+  ),
+  ToolSpec(
+    id: 'freePen',
+    name: 'Plume libre',
+    group: 'Vecteur',
+    icon: Icons.draw,
+    shortcut: 'P',
+    options: [
+      ControlSpec(id: 'smoothing', label: 'Lissage', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+      ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Forme', 'Tracé', 'Pixels']),
+    ],
+  ),
+  ToolSpec(
+    id: 'nodes',
+    name: 'Édition de tracés',
+    group: 'Vecteur',
+    icon: Icons.timeline,
+    shortcut: 'A',
+    options: [
+      ControlSpec(id: 'showHandles', label: 'Afficher les poignées', kind: ControlKind.toggle, defaultValue: 1),
+      ControlSpec(id: 'rubberBand', label: 'Sélection élastique', kind: ControlKind.toggle, defaultValue: 0),
+    ],
+  ),
+  ToolSpec(
+    id: 'shape',
+    name: 'Forme',
+    group: 'Vecteur',
+    icon: Icons.category_outlined,
+    shortcut: 'U',
+    options: [
+      ControlSpec(id: 'fill', label: 'Remplissage', kind: ControlKind.color),
+      ControlSpec(id: 'stroke', label: 'Contour', kind: ControlKind.color),
+      ControlSpec(id: 'strokeWidth', label: 'Épaisseur', kind: ControlKind.slider, min: 0, max: 40, defaultValue: 0, step: 1, unit: 'px'),
+      ControlSpec(id: 'cornerRadius', label: 'Arrondi', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 0, step: 1, unit: 'px'),
+    ],
+  ),
+  ToolSpec(
+    id: 'text',
+    name: 'Texte',
+    group: 'Texte',
+    icon: Icons.title,
+    shortcut: 'T',
+    options: [
+      ControlSpec(id: 'font', label: 'Police', kind: ControlKind.choice, options: ['Inter', 'Source Serif', 'JetBrains Mono', 'Playfair Display', 'Archivo']),
+      ControlSpec(id: 'size', label: 'Corps', kind: ControlKind.slider, min: 6, max: 400, defaultValue: 48, step: 1, unit: 'px'),
+      ControlSpec(id: 'weight', label: 'Graisse', kind: ControlKind.choice, options: ['Light', 'Regular', 'Medium', 'Semibold', 'Bold', 'Black']),
+      ControlSpec(id: 'tracking', label: 'Interlettrage', kind: ControlKind.slider, min: -0.1, max: 0.5, defaultValue: 0, step: 0.001, unit: 'em'),
+      ControlSpec(id: 'lineHeight', label: 'Interligne', kind: ControlKind.slider, min: 0.8, max: 2.4, defaultValue: 1.2, step: 0.01, unit: 'em'),
+      ControlSpec(id: 'align', label: 'Alignement', kind: ControlKind.choice, options: ['Gauche', 'Centré', 'Droite', 'Justifié']),
+    ],
+  ),
+  ToolSpec(
+    id: 'pathText',
+    name: 'Texte sur tracé',
+    group: 'Texte',
+    icon: Icons.text_rotation_none,
+    shortcut: 'T',
+    options: [
+      ControlSpec(id: 'startOffset', label: 'Départ', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'flip', label: 'Inverser le sens', kind: ControlKind.toggle, defaultValue: 0),
+      ControlSpec(id: 'spacing', label: 'Espacement', kind: ControlKind.slider, min: -0.2, max: 1, defaultValue: 0, step: 0.01, unit: 'em'),
+    ],
+  ),
+  ToolSpec(
+    id: 'zoom',
+    name: 'Zoom',
+    group: 'Vue',
+    icon: Icons.search,
+    shortcut: 'Z',
+  ),
+  ToolSpec(
+    id: 'hand',
+    name: 'Main',
+    group: 'Vue',
+    icon: Icons.pan_tool_outlined,
+    shortcut: 'H',
+  ),
+];
+
+// ---------------------------------------------------------------------------
+// Modes de fusion
+// ---------------------------------------------------------------------------
+
+const List<String> blendModes = [
+  'Normal',
+  'Obscurcir',
+  'Produit',
+  'Densité couleur -',
+  'Densité linéaire -',
+  'Couleur plus sombre',
+  'Éclaircir',
+  'Superposition',
+  'Densité couleur +',
+  'Densité linéaire +',
+  'Couleur plus claire',
+  'Incrustation',
+  'Lumière douce',
+  'Lumière crue',
+  'Lumière vive',
+  'Lumière linéaire',
+  'Lumière ponctuelle',
+  'Mélange maximal',
+  'Différence',
+  'Exclusion',
+  'Soustraction',
+  'Division',
+  'Teinte',
+  'Saturation',
+  'Couleur',
+  'Luminosité',
+  'Traversant',
+];
+
+// ---------------------------------------------------------------------------
+// Réglages
+// ---------------------------------------------------------------------------
+
+const List<AdjustmentSpec> adjustments = [
+  AdjustmentSpec(
+    id: 'exposure',
+    name: 'Exposition',
+    category: 'Lumière et couleur',
+    summary: 'Luminosité globale, contraste et point noir',
+    controls: [
+      ControlSpec(id: 'exposure', label: 'Exposition', kind: ControlKind.slider, min: -4, max: 4, defaultValue: 0, step: 0.01, unit: 'EV'),
+      ControlSpec(id: 'brightness', label: 'Luminosité', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'contrast', label: 'Contraste', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'blackPoint', label: 'Point noir', kind: ControlKind.slider, min: -0.5, max: 0.5, defaultValue: 0, step: 0.01),
+      ControlSpec(id: 'recovery', label: 'Récupération', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'preserveLuminance', label: 'Préserver la luminance', kind: ControlKind.toggle, defaultValue: 1),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'whiteBalance',
+    name: 'Balance des blancs',
+    category: 'Lumière et couleur',
+    summary: 'Température, teinte et point gris',
+    controls: [
+      ControlSpec(id: 'temperature', label: 'Température', kind: ControlKind.slider, min: 2000, max: 11000, defaultValue: 6500, step: 10, unit: 'K'),
+      ControlSpec(id: 'tint', label: 'Teinte', kind: ControlKind.slider, min: -100, max: 100, defaultValue: 0, step: 1),
+      ControlSpec(id: 'grayPoint', label: 'Définir le point gris', kind: ControlKind.action),
+      ControlSpec(id: 'auto', label: 'Balance automatique', kind: ControlKind.action),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'levels',
+    name: 'Niveaux',
+    category: 'Lumière et couleur',
+    controls: [
+      ControlSpec(id: 'channel', label: 'Canal', kind: ControlKind.choice, options: ['RVBA', 'Rouge', 'Vert', 'Bleu']),
+      ControlSpec(id: 'inBlack', label: 'Entrée noire', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0, step: 0.003),
+      ControlSpec(id: 'gamma', label: 'Gamma', kind: ControlKind.slider, min: 0.1, max: 4, defaultValue: 1, step: 0.01),
+      ControlSpec(id: 'inWhite', label: 'Entrée blanche', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 1, step: 0.003),
+      ControlSpec(id: 'outBlack', label: 'Sortie noire', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0, step: 0.003),
+      ControlSpec(id: 'outWhite', label: 'Sortie blanche', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 1, step: 0.003),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'curves',
+    name: 'Courbes',
+    category: 'Lumière et couleur',
+    summary: 'Courbe tonale par canal',
+    controls: [
+      ControlSpec(id: 'channel', label: 'Canal', kind: ControlKind.choice, options: ['RVB', 'Rouge', 'Vert', 'Bleu']),
+      ControlSpec(id: 'blackPoint', label: 'Point noir', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0, step: 0.003),
+      ControlSpec(id: 'whitePoint', label: 'Point blanc', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 1, step: 0.003),
+      ControlSpec(id: 'interpolation', label: 'Interpolation', kind: ControlKind.choice, options: ['Monotone', 'Catmull-Rom', 'Linéaire']),
+      ControlSpec(id: 'smooth', label: 'Lisser', kind: ControlKind.action),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'clarity',
+    name: 'Clarté et texture',
+    category: 'Lumière et couleur',
+    summary: 'Micro-contraste par plage tonale',
+    controls: [
+      ControlSpec(id: 'clarity', label: 'Clarté', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'texture', label: 'Texture', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'range', label: 'Plage', kind: ControlKind.choice, options: ['Tons moyens', 'Ombres', 'Hautes lumières', 'Tout']),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'hsl',
+    name: 'Teinte, saturation, luminance',
+    category: 'Couleur',
+    summary: 'Huit bandes de couleur',
+    controls: [
+      ControlSpec(id: 'band', label: 'Bande', kind: ControlKind.choice, options: ['Rouge', 'Orange', 'Jaune', 'Vert', 'Cyan', 'Bleu', 'Violet', 'Magenta']),
+      ControlSpec(id: 'hue', label: 'Teinte', kind: ControlKind.slider, min: -180, max: 180, defaultValue: 0, step: 1, unit: '°'),
+      ControlSpec(id: 'saturation', label: 'Saturation', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'luminance', label: 'Luminance', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'overlap', label: 'Chevauchement des bandes', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'vibrance',
+    name: 'Vibrance',
+    category: 'Couleur',
+    controls: [
+      ControlSpec(id: 'vibrance', label: 'Vibrance', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'saturation', label: 'Saturation', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'skinProtect', label: 'Protéger les tons de peau', kind: ControlKind.toggle, defaultValue: 1),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'colorBalance',
+    name: 'Étalonnage',
+    category: 'Couleur',
+    summary: 'Roues lift / gamma / gain',
+    controls: [
+      ControlSpec(id: 'range', label: 'Plage', kind: ControlKind.choice, options: ['Ombres', 'Tons moyens', 'Hautes lumières']),
+      ControlSpec(id: 'hue', label: 'Teinte', kind: ControlKind.slider, min: 0, max: 360, defaultValue: 180, step: 1, unit: '°'),
+      ControlSpec(id: 'amount', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'preserveLuminosity', label: 'Préserver la luminosité', kind: ControlKind.toggle, defaultValue: 1),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'channelMixer',
+    name: 'Mélangeur de canaux',
+    category: 'Couleur',
+    controls: [
+      ControlSpec(id: 'output', label: 'Canal de sortie', kind: ControlKind.choice, options: ['Rouge', 'Vert', 'Bleu']),
+      ControlSpec(id: 'red', label: 'Rouge', kind: ControlKind.slider, min: -2, max: 2, defaultValue: 1, step: 0.01, unit: '%'),
+      ControlSpec(id: 'green', label: 'Vert', kind: ControlKind.slider, min: -2, max: 2, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'blue', label: 'Bleu', kind: ControlKind.slider, min: -2, max: 2, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'monochrome', label: 'Monochrome', kind: ControlKind.toggle, defaultValue: 0),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'monochrome',
+    name: 'Noir et blanc',
+    category: 'Couleur',
+    controls: [
+      ControlSpec(id: 'red', label: 'Rouge', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'green', label: 'Vert', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'blue', label: 'Bleu', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+      ControlSpec(id: 'tone', label: 'Virage', kind: ControlKind.color, defaultValue: 0xFF808080),
+      ControlSpec(id: 'toning', label: 'Intensité du virage', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0, step: 0.01, unit: '%'),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'colorReplace',
+    name: 'Remplacement de couleur',
+    category: 'Couleur',
+    controls: [
+      ControlSpec(id: 'target', label: 'Couleur cible', kind: ControlKind.color),
+      ControlSpec(id: 'replacement', label: 'Remplacement', kind: ControlKind.color),
+      ControlSpec(id: 'tolerance', label: 'Tolérance', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.2, step: 0.01, unit: '%'),
+      ControlSpec(id: 'softness', label: 'Adoucissement', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.3, step: 0.01, unit: '%'),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'invert',
+    name: 'Inversion',
+    category: 'Couleur',
+    controls: [
+      ControlSpec(id: 'channel', label: 'Canal', kind: ControlKind.choice, options: ['RVB', 'Rouge', 'Vert', 'Bleu', 'Alpha']),
+      ControlSpec(id: 'blend', label: 'Mode de fusion', kind: ControlKind.choice, options: blendModes),
+      ControlSpec(id: 'opacity', label: 'Opacité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 1, step: 0.01, unit: '%'),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'lut',
+    name: 'LUT',
+    category: 'Couleur',
+    controls: [
+      ControlSpec(id: 'file', label: 'Fichier .cube / .3dl', kind: ControlKind.action),
+      ControlSpec(id: 'intensity', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 1, step: 0.01, unit: '%'),
+      ControlSpec(id: 'interpolation', label: 'Interpolation', kind: ControlKind.choice, options: ['Trilinéaire', 'Tétraédrique']),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'sharpen',
+    name: 'Netteté',
+    category: 'Détail',
+    controls: [
+      ControlSpec(id: 'amount', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 2, defaultValue: 0.4, step: 0.01, unit: '%'),
+      ControlSpec(id: 'radius', label: 'Rayon', kind: ControlKind.slider, min: 0.2, max: 50, defaultValue: 1.2, step: 0.1, unit: 'px'),
+      ControlSpec(id: 'threshold', label: 'Seuil', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.05, step: 0.01, unit: '%'),
+      ControlSpec(id: 'halo', label: 'Réduire les halos', kind: ControlKind.toggle, defaultValue: 1),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'denoise',
+    name: 'Débruitage',
+    category: 'Détail',
+    controls: [
+      ControlSpec(id: 'luminance', label: 'Bruit de luminance', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.2, step: 0.01, unit: '%'),
+      ControlSpec(id: 'chroma', label: 'Bruit de couleur', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.3, step: 0.01, unit: '%'),
+      ControlSpec(id: 'detail', label: 'Préserver les détails', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.7, step: 0.01, unit: '%'),
+      ControlSpec(id: 'engine', label: 'Moteur', kind: ControlKind.choice, options: ['Rapide', 'Qualité', 'IA locale']),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'deband',
+    name: 'Débanding',
+    category: 'Détail',
+    controls: [
+      ControlSpec(id: 'strength', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+      ControlSpec(id: 'preserveDetail', label: 'Préserver les détails', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.6, step: 0.01, unit: '%'),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'colorMatch',
+    name: 'Correspondance de couleurs',
+    category: 'Automatique',
+    controls: [
+      ControlSpec(id: 'source', label: 'Image source', kind: ControlKind.action),
+      ControlSpec(id: 'strength', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.7, step: 0.01, unit: '%'),
+      ControlSpec(id: 'method', label: 'Méthode', kind: ControlKind.choice, options: ['Statistiques', 'Histogramme', 'Points de contrôle']),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'superResolution',
+    name: 'Super résolution',
+    category: 'Automatique',
+    controls: [
+      ControlSpec(id: 'factor', label: 'Facteur', kind: ControlKind.choice, options: ['×1,5', '×2', '×3', '×4']),
+      ControlSpec(id: 'denoise', label: 'Réduire le bruit', kind: ControlKind.toggle, defaultValue: 1),
+      ControlSpec(id: 'face', label: 'Améliorer les visages', kind: ControlKind.toggle, defaultValue: 1),
+      ControlSpec(id: 'engine', label: 'Moteur', kind: ControlKind.choice, options: ['Local (recommandé)', 'Serveur']),
+    ],
+  ),
+];
+
+// ---------------------------------------------------------------------------
+// Effets
+// ---------------------------------------------------------------------------
+
+const List<EffectSpec> effects = [
+  EffectSpec(id: 'gaussian', name: 'Flou gaussien', category: 'Flou', controls: [
+    ControlSpec(id: 'radius', label: 'Rayon', kind: ControlKind.slider, min: 0, max: 200, defaultValue: 12, step: 1, unit: 'px'),
+    ControlSpec(id: 'quality', label: 'Qualité', kind: ControlKind.choice, options: ['Brouillon', 'Normale', 'Haute']),
+  ]),
+  EffectSpec(id: 'motion', name: 'Flou de mouvement', category: 'Flou', controls: [
+    ControlSpec(id: 'angle', label: 'Angle', kind: ControlKind.slider, min: -180, max: 180, defaultValue: 0, step: 1, unit: '°'),
+    ControlSpec(id: 'distance', label: 'Distance', kind: ControlKind.slider, min: 0, max: 200, defaultValue: 20, step: 1, unit: 'px'),
+  ]),
+  EffectSpec(id: 'radial', name: 'Flou radial', category: 'Flou', controls: [
+    ControlSpec(id: 'centerX', label: 'Centre X', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+    ControlSpec(id: 'centerY', label: 'Centre Y', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+    ControlSpec(id: 'amount', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 18, step: 1),
+  ]),
+  EffectSpec(id: 'zoom', name: 'Flou de zoom', category: 'Flou', controls: [
+    ControlSpec(id: 'centerX', label: 'Centre X', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+    ControlSpec(id: 'centerY', label: 'Centre Y', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+    ControlSpec(id: 'amount', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 22, step: 1),
+  ]),
+  EffectSpec(id: 'bokeh', name: 'Bokeh', category: 'Flou', controls: [
+    ControlSpec(id: 'radius', label: 'Rayon', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 14, step: 1, unit: 'px'),
+    ControlSpec(id: 'blades', label: 'Diaphragme', kind: ControlKind.slider, min: 3, max: 12, defaultValue: 6, step: 1),
+    ControlSpec(id: 'rotation', label: 'Rotation', kind: ControlKind.slider, min: 0, max: 360, defaultValue: 0, step: 1, unit: '°'),
+  ]),
+  EffectSpec(id: 'lens', name: 'Flou d\'objectif', category: 'Flou', controls: [
+    ControlSpec(id: 'radius', label: 'Rayon', kind: ControlKind.slider, min: 0, max: 80, defaultValue: 10, step: 1, unit: 'px'),
+    ControlSpec(id: 'highlights', label: 'Hautes lumières', kind: ControlKind.slider, min: 1, max: 4, defaultValue: 2, step: 0.1),
+  ]),
+  EffectSpec(id: 'bump', name: 'Bosselage', category: 'Distorsion', controls: [
+    ControlSpec(id: 'amount', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 30, step: 1),
+    ControlSpec(id: 'scale', label: 'Échelle', kind: ControlKind.slider, min: 1, max: 100, defaultValue: 24, step: 1),
+  ]),
+  EffectSpec(id: 'pinch', name: 'Contraction', category: 'Distorsion', controls: [
+    ControlSpec(id: 'amount', label: 'Intensité', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0.3, step: 0.01, unit: '%'),
+    ControlSpec(id: 'centerX', label: 'Centre X', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+    ControlSpec(id: 'centerY', label: 'Centre Y', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+  ]),
+  EffectSpec(id: 'twirl', name: 'Tourbillon', category: 'Distorsion', controls: [
+    ControlSpec(id: 'angle', label: 'Angle', kind: ControlKind.slider, min: -720, max: 720, defaultValue: 180, step: 1, unit: '°'),
+    ControlSpec(id: 'radius', label: 'Rayon', kind: ControlKind.slider, min: 10, max: 100, defaultValue: 45, step: 1),
+  ]),
+  EffectSpec(id: 'glass', name: 'Verre', category: 'Distorsion', controls: [
+    ControlSpec(id: 'scale', label: 'Motif', kind: ControlKind.slider, min: 1, max: 100, defaultValue: 18, step: 1),
+    ControlSpec(id: 'refraction', label: 'Réfraction', kind: ControlKind.slider, min: 0, max: 5, defaultValue: 1.4, step: 0.01),
+  ]),
+  EffectSpec(id: 'ripple', name: 'Ondulation', category: 'Distorsion', controls: [
+    ControlSpec(id: 'amplitude', label: 'Amplitude', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 12, step: 1),
+    ControlSpec(id: 'wavelength', label: 'Longueur d\'onde', kind: ControlKind.slider, min: 2, max: 200, defaultValue: 40, step: 1),
+    ControlSpec(id: 'phase', label: 'Phase', kind: ControlKind.slider, min: 0, max: 360, defaultValue: 0, step: 1, unit: '°'),
+  ]),
+  EffectSpec(id: 'displace', name: 'Déplacement', category: 'Distorsion', controls: [
+    ControlSpec(id: 'map', label: 'Carte de déplacement', kind: ControlKind.action),
+    ControlSpec(id: 'scale', label: 'Échelle', kind: ControlKind.slider, min: 0, max: 200, defaultValue: 32, step: 1),
+  ]),
+  EffectSpec(id: 'unsharp', name: 'Masque de netteté', category: 'Netteté', controls: [
+    ControlSpec(id: 'amount', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 3, defaultValue: 0.6, step: 0.01, unit: '%'),
+    ControlSpec(id: 'radius', label: 'Rayon', kind: ControlKind.slider, min: 0.2, max: 40, defaultValue: 2, step: 0.1, unit: 'px'),
+  ]),
+  EffectSpec(id: 'edges', name: 'Accentuation des bords', category: 'Netteté', controls: [
+    ControlSpec(id: 'amount', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 25, step: 1, unit: '%'),
+  ]),
+  EffectSpec(id: 'vintage', name: 'Vintage', category: 'Couleur', controls: [
+    ControlSpec(id: 'fade', label: 'Délavage', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.3, step: 0.01, unit: '%'),
+    ControlSpec(id: 'grain', label: 'Grain', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.2, step: 0.01, unit: '%'),
+    ControlSpec(id: 'tint', label: 'Virage', kind: ControlKind.color, defaultValue: 0xFFB98A5A),
+  ]),
+  EffectSpec(id: 'crossProcess', name: 'Traitement croisé', category: 'Couleur', controls: [
+    ControlSpec(id: 'strength', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.7, step: 0.01, unit: '%'),
+  ]),
+  EffectSpec(id: 'bleach', name: 'Passage au blanc', category: 'Couleur', controls: [
+    ControlSpec(id: 'strength', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+    ControlSpec(id: 'preserveColor', label: 'Préserver la couleur', kind: ControlKind.toggle),
+  ]),
+  EffectSpec(id: 'sepia', name: 'Sépia', category: 'Couleur', controls: [
+    ControlSpec(id: 'intensity', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.8, step: 0.01, unit: '%'),
+  ]),
+  EffectSpec(id: 'tile', name: 'Tuilage', category: 'Tuilage', controls: [
+    ControlSpec(id: 'tileSize', label: 'Taille', kind: ControlKind.slider, min: 8, max: 400, defaultValue: 96, step: 1, unit: 'px'),
+    ControlSpec(id: 'offset', label: 'Décalage', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+    ControlSpec(id: 'mirror', label: 'Miroir', kind: ControlKind.toggle, defaultValue: 1),
+  ]),
+  EffectSpec(id: 'kaleidoscope', name: 'Kaléidoscope', category: 'Tuilage', controls: [
+    ControlSpec(id: 'segments', label: 'Segments', kind: ControlKind.slider, min: 2, max: 24, defaultValue: 6, step: 1),
+    ControlSpec(id: 'rotation', label: 'Rotation', kind: ControlKind.slider, min: 0, max: 360, defaultValue: 0, step: 1, unit: '°'),
+  ]),
+  EffectSpec(id: 'offset', name: 'Décalage', category: 'Tuilage', controls: [
+    ControlSpec(id: 'x', label: 'Horizontal', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+    ControlSpec(id: 'y', label: 'Vertical', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+  ]),
+  EffectSpec(id: 'posterize', name: 'Postérisation', category: 'Stylisation', controls: [
+    ControlSpec(id: 'levels', label: 'Niveaux', kind: ControlKind.slider, min: 2, max: 64, defaultValue: 8, step: 1),
+  ]),
+  EffectSpec(id: 'comic', name: 'Bande dessinée', category: 'Stylisation', controls: [
+    ControlSpec(id: 'edges', label: 'Contours', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+    ControlSpec(id: 'colors', label: 'Aplat', kind: ControlKind.slider, min: 2, max: 16, defaultValue: 6, step: 1),
+  ]),
+  EffectSpec(id: 'oil', name: 'Peinture à l\'huile', category: 'Stylisation', controls: [
+    ControlSpec(id: 'radius', label: 'Rayon', kind: ControlKind.slider, min: 1, max: 20, defaultValue: 5, step: 1),
+    ControlSpec(id: 'sharpness', label: 'Netteté', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.4, step: 0.01, unit: '%'),
+  ]),
+  EffectSpec(id: 'crystallize', name: 'Cristallisation', category: 'Stylisation', controls: [
+    ControlSpec(id: 'size', label: 'Taille des cristaux', kind: ControlKind.slider, min: 2, max: 200, defaultValue: 24, step: 1, unit: 'px'),
+  ]),
+  EffectSpec(id: 'halftoneDots', name: 'Demi-teintes (points)', category: 'Demi-teintes', controls: [
+    ControlSpec(id: 'dotSize', label: 'Taille des points', kind: ControlKind.slider, min: 2, max: 60, defaultValue: 10, step: 1, unit: 'px'),
+    ControlSpec(id: 'angle', label: 'Angle', kind: ControlKind.slider, min: 0, max: 90, defaultValue: 45, step: 1, unit: '°'),
+    ControlSpec(id: 'contrast', label: 'Contraste', kind: ControlKind.slider, min: 0, max: 2, defaultValue: 1, step: 0.01),
+  ]),
+  EffectSpec(id: 'halftoneLines', name: 'Demi-teintes (lignes)', category: 'Demi-teintes', controls: [
+    ControlSpec(id: 'spacing', label: 'Espacement', kind: ControlKind.slider, min: 2, max: 60, defaultValue: 8, step: 1, unit: 'px'),
+    ControlSpec(id: 'angle', label: 'Angle', kind: ControlKind.slider, min: 0, max: 180, defaultValue: 30, step: 1, unit: '°'),
+  ]),
+  EffectSpec(id: 'clouds', name: 'Nuages', category: 'Générateurs', controls: [
+    ControlSpec(id: 'scale', label: 'Échelle', kind: ControlKind.slider, min: 1, max: 16, defaultValue: 4, step: 0.1),
+    ControlSpec(id: 'seed', label: 'Graine', kind: ControlKind.slider, min: 0, max: 999, defaultValue: 42, step: 1),
+    ControlSpec(id: 'colorA', label: 'Couleur A', kind: ControlKind.color, defaultValue: 0xFF2B3040),
+    ControlSpec(id: 'colorB', label: 'Couleur B', kind: ControlKind.color, defaultValue: 0xFF7C5CFF),
+  ]),
+  EffectSpec(id: 'noise', name: 'Bruit', category: 'Générateurs', controls: [
+    ControlSpec(id: 'amount', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.25, step: 0.01, unit: '%'),
+    ControlSpec(id: 'monochrome', label: 'Monochrome', kind: ControlKind.toggle, defaultValue: 1),
+    ControlSpec(id: 'gaussian', label: 'Distribution gaussienne', kind: ControlKind.toggle, defaultValue: 0),
+  ]),
+  EffectSpec(id: 'vignette', name: 'Vignettage', category: 'Autres', controls: [
+    ControlSpec(id: 'amount', label: 'Intensité', kind: ControlKind.slider, min: -1, max: 1, defaultValue: 0.4, step: 0.01, unit: '%'),
+    ControlSpec(id: 'radius', label: 'Rayon', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.6, step: 0.01, unit: '%'),
+    ControlSpec(id: 'softness', label: 'Douceur', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
+  ]),
+  EffectSpec(id: 'glow', name: 'Lueur', category: 'Autres', controls: [
+    ControlSpec(id: 'radius', label: 'Rayon', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 20, step: 1, unit: 'px'),
+    ControlSpec(id: 'intensity', label: 'Intensité', kind: ControlKind.slider, min: 0, max: 3, defaultValue: 0.8, step: 0.01, unit: '%'),
+  ]),
+];
+
+// ---------------------------------------------------------------------------
+// Pinceaux, formes, presets, formats
+// ---------------------------------------------------------------------------
+
+const List<BrushSpec> brushes = [
+  BrushSpec(name: 'Douce ronde', family: 'Général', hardness: 0.1, size: 80, icon: Icons.blur_circular),
+  BrushSpec(name: 'Ronde nette', family: 'Général', hardness: 0.95, size: 24),
+  BrushSpec(name: 'Crayon graphite', family: 'Dessin', hardness: 0.7, flow: 0.4, spacing: 0.04, icon: Icons.edit),
+  BrushSpec(name: 'Encre technique', family: 'Dessin', hardness: 1, flow: 0.95, spacing: 0.02),
+  BrushSpec(name: 'Aquarelle', family: 'Peinture', hardness: 0.05, flow: 0.25, wet: 0.8, size: 110, icon: Icons.water_drop_outlined),
+  BrushSpec(name: 'Huile épaisse', family: 'Peinture', hardness: 0.4, flow: 0.7, wet: 0.5, size: 90, icon: Icons.brush),
+  BrushSpec(name: 'Pastel sec', family: 'Peinture', hardness: 0.3, scatter: 0.6, flow: 0.5, size: 70),
+  BrushSpec(name: 'Aérographe', family: 'Airbrush', hardness: 0, flow: 0.12, size: 200, icon: Icons.grain),
+  BrushSpec(name: 'Éclaboussure', family: 'Effets', scatter: 0.9, spacing: 0.3, size: 160, icon: Icons.scatter_plot),
+  BrushSpec(name: 'Feuillage', family: 'Formes', angle: 0.4, scatter: 0.4, spacing: 0.2, size: 120, icon: Icons.park_outlined),
+  BrushSpec(name: 'Gomme douce', family: 'Gomme', hardness: 0.05, size: 100, icon: Icons.cleaning_services_outlined),
+  BrushSpec(name: 'Gomme nette', family: 'Gomme', hardness: 1, size: 30, icon: Icons.cleaning_services_outlined),
+];
+
+const List<String> brushFamilies = ['Général', 'Dessin', 'Peinture', 'Airbrush', 'Effets', 'Formes', 'Gomme'];
+
+const List<ShapeSpec> shapes = [
+  ShapeSpec('Rectangle', Icons.crop_square),
+  ShapeSpec('Rectangle arrondi', Icons.rounded_corner),
+  ShapeSpec('Ellipse', Icons.circle_outlined),
+  ShapeSpec('Polygone', Icons.hexagon_outlined),
+  ShapeSpec('Étoile', Icons.star_outline),
+  ShapeSpec('Triangle', Icons.change_history),
+  ShapeSpec('Cœur', Icons.favorite_outline),
+  ShapeSpec('Flèche', Icons.arrow_forward),
+  ShapeSpec('Ligne', Icons.horizontal_rule),
+  ShapeSpec('Anneau', Icons.donut_large),
+  ShapeSpec('Arc', Icons.data_usage),
+  ShapeSpec('Vague', Icons.waves),
+  ShapeSpec('Bulle', Icons.chat_bubble_outline),
+  ShapeSpec('Engrenage', Icons.settings_outlined),
+  ShapeSpec('Croix', Icons.add),
+  ShapeSpec('Goutte', Icons.opacity),
+  ShapeSpec('Pétale', Icons.spa_outlined),
+  ShapeSpec('Blob', Icons.blur_on),
+];
+
+const List<DocumentPreset> documentPresets = [
+  DocumentPreset('Photo 12 Mpx', 4032, 3024, 72, 'Photo'),
+  DocumentPreset('Photo 24 Mpx', 6000, 4000, 72, 'Photo'),
+  DocumentPreset('Carré Instagram', 1080, 1080, 72, 'Réseaux'),
+  DocumentPreset('Story 9:16', 1080, 1920, 72, 'Réseaux'),
+  DocumentPreset('Bannière 16:9', 1920, 1080, 72, 'Réseaux'),
+  DocumentPreset('A4 300 dpi', 2480, 3508, 300, 'Impression'),
+  DocumentPreset('A3 300 dpi', 3508, 4961, 300, 'Impression'),
+  DocumentPreset('Écran 2560', 2560, 1440, 72, 'Écran'),
+];
+
+const List<String> colorProfiles = ['sRGB', 'Display P3', 'Adobe RGB', 'ProPhoto RGB', 'Niveaux de gris'];
+const List<String> backgrounds = ['Transparent', 'Blanc', 'Noir', 'Couleur personnalisée'];
+
+const List<ExportFormat> exportFormats = [
+  ExportFormat('png', 'PNG', 'png', mime: 'image/png'),
+  ExportFormat('jpeg', 'JPEG', 'jpg', mime: 'image/jpeg'),
+  ExportFormat('webp', 'WebP', 'webp', mime: 'image/webp'),
+  ExportFormat('tiff', 'TIFF', 'tif', mime: 'image/tiff'),
+  ExportFormat('heic', 'HEIC', 'heic', mime: 'image/heic', experimental: true),
+  ExportFormat('psd', 'PSD', 'psd', experimental: true),
+  ExportFormat('pdf', 'PDF', 'pdf', experimental: true),
+  ExportFormat('svg', 'SVG', 'svg', experimental: true),
+];
+
+const List<ExportPreset> exportPresets = [
+  ExportPreset('Original', 0, 0),
+  ExportPreset('Web 2×', 3840, 2160),
+  ExportPreset('Web 1×', 1920, 1080),
+  ExportPreset('Vignette', 640, 360),
+  ExportPreset('Carré', 1080, 1080),
+];
+
+const List<RecentDocument> recentDocuments = [
+  RecentDocument('Painted Hills', '5472 × 2736 px', 'il y a 12 min', 3),
+  RecentDocument('Affiche Festival', '2480 × 3508 px', 'hier', 7),
+  RecentDocument('Mockup T-shirt', '3000 × 3000 px', 'lundi', 11),
+  RecentDocument('Portrait studio', '4032 × 3024 px', 'la semaine dernière', 5),
+];
+
+const List<String> workspacePresets = ['Édition photo', 'Design graphique', 'Peinture', 'Retouche', 'Vecteur'];

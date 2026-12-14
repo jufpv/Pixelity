@@ -7,11 +7,14 @@
 
 | | |
 |---|---|
-| Jalon | — |
-| Date | — |
-| Fonctions visées | — / — |
-| Validées | — % |
-| Écarts ouverts | — |
+| Jalon | M1 — Interface complète |
+| Date | 2026-12-14 |
+| Fonctions avec point d'entrée UI | 118 / 118 |
+| Fonctions validées fonctionnellement | 0 (branchement cœur à partir de M2) |
+| Écarts ouverts | actions simulées : export, pipette, actions « M2 » |
+
+> M1 valide la **couverture d'interface**, pas le comportement. La colonne « validées » ne passera à 1
+> qu'avec un golden ou un test d'intégration branché sur le cœur Rust.
 
 ## Par domaine
 

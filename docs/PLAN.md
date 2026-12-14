@@ -6,8 +6,20 @@
 | Date | 2026-12-14 |
 | Référence fonctionnelle | Pixelmator Pro pour macOS 26 (guide utilisateur Apple v5.0, `support.apple.com/guide/pixelmator-pro`) |
 | Cibles | Android (prioritaire) puis macOS |
-| Stack | Rust (cœur hexgonal) + Flutter (UI) |
-| Hypothèse d'effort | 1 développeur senior à plein temps, assisté par IA. Les durées sont en **semaines-dev**. |
+| Stack | Rust (cœur hexagonal) + Flutter (UI) |
+| Organisation | développement mené par agents IA, revue humaine aux portes de jalon |
+| Décisions de cadrage | D1 réinterprétation mobile-first à **parité fonctionnelle totale** · D2 **interface complète d'abord** · D4 agents IA |
+
+---
+
+## 0. Décisions de cadrage (2026-12-14)
+
+| # | Décision | Conséquence |
+|---|---|---|
+| D1 | **Réinterprétation mobile-first** : ergonomie tactile propre, mais **toutes** les fonctionnalités visées (sauf dépendances verrouillées à une plateforme Apple) | La matrice `FEATURES.md` devient un plan de couverture : `MVP/V1/V2` expriment un **ordre d'implémentation**, pas un abandon. `HORS` ne contient que l'impossible ou l'illégal. |
+| D2 | **Interface complète en premier** | M1 livre l'UI intégrale alimentée par une session locale ; le cœur Rust se branche ensuite derrière le contrat existant, sans réécriture d'écran. |
+| D3 | Nom, licence, politique de marque | encore ouvert (§11) |
+| D4 | Développement par **agents IA** | Le calendrier n'est plus une contrainte humaine : la priorité est la séquentialité logique et la qualité des portes de sortie. |
 
 ---
 
@@ -15,26 +27,30 @@
 
 ### 1.1 Objectif
 
-Produire un éditeur d'images par calques **crédible pour un usage professionnel léger**, qui atteint la
-**parité de capacités** avec Pixelmator Pro sur un sous-ensemble défini, avec une UX **adaptée au tactile**
-et à Android — pas une copie pixel à pixel de l'interface macOS.
+Produire un éditeur d'images par calques **crédible pour un usage professionnel**, qui atteint la
+**parité fonctionnelle** avec Pixelmator Pro — l'intégralité des capacités listées dans `FEATURES.md`
+hors dépendances verrouillées — avec une UX **réinterprétée pour le tactile** et Android, pas une
+copie pixel à pixel de l'interface macOS.
 
 « Parité de capacités » = pour chaque fonction retenue, même intention, même résultat perceptuel,
 mêmes garde-fous (non destructif, précision, performance).
 
-### 1.2 Non-objectifs (v1 Android)
+### 1.2 Non-objectifs (définitifs)
 
-- Cloner l'apparence macOS/iPadOS (chrome, icônes, animations signature).
-- Lire/écrire le format propriétaire `.pxd`.
-- Synchronisation cloud inter-appareils, extension Photos, Universal Control.
-- IA générative (texte→image) — dépendance externe, hors périmètre initial.
-- Vidéo, templates/mockups commerciaux, catalogue de 750 RAW.
-- Parité Apple Pencil (mais support stylet Android actif : pression, inclinaison, latence).
+- Cloner l'apparence macOS/iPadOS (chrome, icônes, animations signature) : interdit par le protocole clean-room.
+- Lire/écrire le format propriétaire `.pxd`, ou copier un format non documenté.
+- Synchronisation cloud inter-appareils, extension Photos, Universal Control : liés à l'écosystème Apple.
+- IA générative (texte→image) : dépendance externe, décision D5 non tranchée.
+- Calques vidéo, catalogue de 750 RAW : dépendances lourdes, à réévaluer après la v1.
+
+Tout le reste — y compris warp, ML local, vecteur, texte sur tracé, PSD, LUT, impression — est **dans
+le périmètre cible**, réparti en jalons.
 
 ### 1.3 Critère de réussite v1
 
-Douze parcours canoniques (§7.4) réalisables de bout en bout sur une tablette Android de milieu de gamme,
-avec un rendu validé par comparaison automatique (§7.1) et un budget de performance respecté (§6).
+Les douze parcours canoniques (§7.4) réalisables de bout en bout sur une tablette Android de milieu de
+gamme, **toutes les fonctions hors `HORS` validées dans `docs/PARITY.md`**, rendu conforme au protocole
+de comparaison (§7.1) et budget de performance respecté (§6).
 
 ---
 
@@ -156,78 +172,83 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 
 ## 5. Développement — jalons
 
-### M1 — Squelette technique (2–3 sem)
+> **Ordre retenu (D2)** : l'interface complète d'abord, alimentée par une session locale
+> (`MockSession`) au contrat identique à celui du futur pont FFI. Le cœur Rust se branche ensuite
+> derrière cette interface, jalon par jalon, sans réécrire les écrans.
+
+### M1 — Interface complète (2–3 sem) — **livré**
+
+- Application Flutter `ui/` : écran Documents (récents, nouveau document), éditeur, préférences.
+- Canevas : zoom/pan, règles, grille, repères, poignées de transformation, filtre de prévisualisation.
+- 30 outils avec barre contextuelle générée par descripteurs (sélection, peinture, retouche,
+  vecteur, texte, vue).
+- Panneaux : calques (27 modes de fusion, masques, groupes), 18 réglages, 31 effets, couleur
+  (roue, harmonies, nuancier), historique, bibliothèque de pinceaux et formes.
+- Export (8 formats, qualité, échelle, profil, métadonnées), propriétés du document, espaces de travail.
+- Contrat `ImaginSession` figé ; `MockSession` en mémoire ; tests de fumée et captures de référence.
+- **DoD** : `flutter analyze` sans avertissement, tests verts, toutes les fonctions de `FEATURES.md`
+  ont un point d'entrée UI atteignable, captures générées dans `docs/screenshots/`.
+
+### M2 — Squelette Rust et pont FFI (2–3 sem)
 
 - Workspace Cargo, crates vides mais compilantes, `cargo deny`, `clippy -D warnings`, `rustfmt`.
-- Pont `flutter_rust_bridge` v2 : un aller-retour de commande + un flux d'événements.
-- App Flutter Android : navigation, thème, écran vide, injection des dépendances.
-- Canevas : zoom/pan fluide sur une image de test, `RepaintBoundary` + tuiles.
-- CI : build Android arm64 + x86_64, tests Rust, `flutter analyze`, goldens.
-- **DoD** : APK debug installable, 60 fps sur image 12 MP, latence de commande < 16 ms.
+- Pont `flutter_rust_bridge` v2 : commande, flux d'événements, erreurs typées.
+- `ImaginSession` implémenté par l'adaptateur FFI ; `MockSession` conservé comme double de test.
+- CI : build Android arm64 + x86_64, tests Rust, `flutter analyze`, tests Flutter.
+- **DoD** : APK debug installable, latence de commande < 16 ms, aucune régression UI.
 
-### M2 — Cœur document et composition (3–4 sem)
+### M3 — Cœur document et composition (3–4 sem)
 
 - Modèle de document immuable/COW, arbre de calques, groupes, propriétés.
 - Tuiles 256×256, cache LRU, budget mémoire, dirty-rect.
 - Composition CPU déterministe : 27 modes de fusion documentés, alpha prémultiplié linéaire.
-- Historique par commandes réversibles, coalescence des gestes, undo/redo illimité journalisé.
+- Historique par commandes réversibles, coalescence des gestes, undo/redo journalisé.
 - Rendu de référence + premiers goldens (SSIM/ΔE00).
 - **DoD** : 8 calques 12 MP composites en < 120 ms, goldens verts, undo sans fuite mémoire.
 
-### M3 — Outils de base (3–4 sem)
+### M4 — Outils de base (3–4 sem)
 
-- Sélections : rectangle, ellipse, lasso, polygone, baguette magique (tolérance, contigu), inversion,
-  feather, grow/shrink ; masque de sélection affiché en marching ants.
-- Pinceau/gomme : moteur de tracé (espacement, dureté, opacité, flux), pression et inclinaison stylet,
-  lissage, stabilisation, tampon de couleur, pipette.
-- Recadrage/redressement, transformation libre (déplacer, échelle, rotation, flip, déformation).
-- **DoD** : trait continu sans trou à 120 Hz d'échantillonnage, input-to-photon < 50 ms,
-  recadrage non destructif réversible.
+- Sélections : rectangle, ellipse, lasso, polygone, baguette magique, inversion, feather, grow/shrink.
+- Pinceau/gomme : espacement, dureté, opacité, flux, pression et inclinaison stylet, stabilisation.
+- Recadrage/redressement, transformation libre (déplacer, échelle, rotation, flip).
+- **DoD** : trait continu à 120 Hz, input-to-photon < 50 ms, recadrage non destructif réversible.
 
-### M4 — Couleur et réglages (3–4 sem)
+### M5 — Couleur et réglages (3–4 sem)
 
 - Espace de travail linéaire, profils ICC (sRGB, Display P3, Adobe RGB), conversion via `lcms2`.
-- Réglages : balance des blancs, exposition/luminosité/contraste, HSL, vibrance/saturation,
-  niveaux, courbes, mélangeur de canaux, clarté/texture sélective, color grading, N&B,
-  remplacement de couleur, inversion, LUT 3D, presets.
-- Calques de réglage + masques, fusion de réglages, comparaison avant/après.
-- **DoD** : ΔE00 moyen ≤ 1.0 et max ≤ 3.0 vs référence sur le corpus ; sliders à 30 fps en preview.
+- Les 24 réglages de l'interface, calques de réglage, presets, avant/après.
+- **DoD** : ΔE00 moyen ≤ 1.0 et max ≤ 3.0 sur le corpus ; sliders à 30 fps en preview.
 
-### M5 — I/O et persistance (2–3 sem)
+### M6 — I/O et persistance (2–3 sem)
 
-- Décodage JPEG/PNG/WebP/TIFF/HEIC, EXIF, orientation, ICC embarqué ; RAW via adaptateur optionnel.
-- Format natif `.imgn` (conteneur ZIP, manifeste versionné, tuiles + masques + recettes).
-- Export PNG/JPEG/WebP + profils, redimensionnement, métadonnées ; partage Android (SAF, `ShareSheet`).
+- Décodage JPEG/PNG/WebP/TIFF/HEIC, EXIF, orientation, ICC ; RAW optionnel.
+- Format natif `.imgn` (conteneur ZIP versionné), export, partage Android (SAF, `ShareSheet`).
 - Autosave et reprise après crash (journal WAL).
 - **DoD** : aller-retour sans perte, ouverture 12 MP < 1,5 s, export 12 MP < 800 ms.
 
-### M6 — Vecteur et texte (4–5 sem)
+### M7 — Vecteur et texte (4–5 sem)
 
-- Formes intelligentes, plume (Bézier), plume libre, édition de nœuds, opérations booléennes.
-- Texte : rendu (HarfBuzz via `cosmic-text`/`swash`), styles, alignement, espacement, ligatures,
-  texte sur tracé, texte circulaire, conversion en contour.
-- Styles de calque : contour, ombre portée, ombre interne, remplissage, dégradés.
-- **DoD** : rendu texte identique à ±1 px sur 20 polices libres, édition de nœuds à 60 fps.
+- Formes, plume, plume libre, édition de nœuds, opérations booléennes, texte sur tracé.
+- Texte : façonnage (`cosmic-text`/`swash`), styles, alignement, ligatures, conversion en contour.
+- Styles de calque : contour, ombres, remplissage, dégradés.
+- **DoD** : rendu texte à ±1 px sur 20 polices libres, édition de nœuds à 60 fps.
 
-### M7 — Retouche assistée (3–4 sem)
+### M8 — Retouche assistée (3–4 sem)
 
-- Réparation/clone par synthèse de patchs (PatchMatch), brosses lumière/ombre/netteté/saturation.
-- Débruitage, débanding, redressement automatique, recadrage suggéré.
-- Détourage de sujet (modèle ONNX embarqué ou segmentation classique + raffinement).
-- Super-résolution ×2 (modèle ONNX quantifié, optionnel en téléchargement).
-- **DoD** : modèles < 30 Mo, inférence < 2 s sur 12 MP, licence des modèles compatible.
+- Réparation/clone (PatchMatch), brosses lumière/ombre/netteté/saturation, estompe, warp.
+- Débruitage, débanding, redressement et recadrage automatiques, détourage, super-résolution.
+- **DoD** : modèles < 30 Mo, inférence < 2 s sur 12 MP, licences compatibles.
 
-### M8 — Parité, performance, finition (3–4 sem)
+### M9 — Parité, performance, finition (3–4 sem)
 
-- Tableau de bord `docs/PARITY.md` généré depuis les tests ; chasse aux écarts.
-- Optimisations : rendu GPU (wgpu/Vulkan) pour le viewport, zéro-copie via texture, tâches annulables.
-- Accessibilité (TalkBack, cibles, contraste), localisation FR/EN, tablette, mode paysage.
-- **DoD** : ≥ 90 % des fonctions MVP validées, budget §6 tenu, 0 crash sur 8 h de session.
+- `docs/PARITY.md` généré ; chasse aux écarts ; rendu GPU (wgpu/Vulkan) et chemin zéro-copie.
+- Accessibilité, FR/EN, tablette, mode paysage.
+- **DoD** : 100 % des fonctions hors `HORS` validées, budget §6 tenu, 0 crash sur 8 h.
 
-### M9 — macOS (après v1)
+### M10 — macOS (après v1)
 
-- Backend wgpu Metal, fenêtres multi-documents, menus, raccourcis clavier, drag & drop, presse-papiers.
-- Réutilisation intégrale du cœur ; UI Flutter adaptée (volets redimensionnables).
+- Backend wgpu Metal, multi-documents, menus, raccourcis, drag & drop, presse-papiers.
+- Réutilisation intégrale du cœur ; volets redimensionnables.
 
 ---
 
@@ -330,22 +351,23 @@ Les chiffres sont consignés dans `docs/benchmarks/` à chaque jalon.
 
 ## 9. Calendrier récapitulatif
 
-| Jalon | Durée | Cumul |
-|---|---|---|
-| Phase 0 — Cadrage | 1,5–2 sem | 2 |
-| M1 — Squelette | 2–3 sem | 5 |
-| M2 — Document & composition | 3–4 sem | 9 |
-| M3 — Outils de base | 3–4 sem | 13 |
-| M4 — Couleur | 3–4 sem | 17 |
-| M5 — I/O | 2–3 sem | 20 |
-| M6 — Vecteur & texte | 4–5 sem | 25 |
-| M7 — Retouche assistée | 3–4 sem | 29 |
-| M8 — Parité & perf | 3–4 sem | 33 |
-| **v1 Android** | | **~7–8 mois solo** |
-| M9 — macOS | 4–6 sem | ~9 mois |
+Les durées restent des **repères d'effort**, pas des engagements : le développement est mené par agents,
+en séquence, avec revue aux portes de jalon.
 
-Avec deux développeurs (un cœur Rust, un Flutter), M4/M6 et M3/M5 peuvent se chevaucher : gain
-estimé de 20 à 25 %.
+| Jalon | Effort indicatif | Cumul | État |
+|---|---|---|---|
+| Phase 0 — Cadrage | 1,5–2 sem | 2 | ✅ |
+| M1 — Interface complète | 2–3 sem | 5 | ✅ |
+| M2 — Squelette Rust + pont FFI | 2–3 sem | 8 | ⬜ |
+| M3 — Document & composition | 3–4 sem | 12 | ⬜ |
+| M4 — Outils de base | 3–4 sem | 16 | ⬜ |
+| M5 — Couleur | 3–4 sem | 20 | ⬜ |
+| M6 — I/O | 2–3 sem | 23 | ⬜ |
+| M7 — Vecteur & texte | 4–5 sem | 28 | ⬜ |
+| M8 — Retouche assistée | 3–4 sem | 32 | ⬜ |
+| M9 — Parité & perf | 3–4 sem | 36 | ⬜ |
+| **v1 Android** | | **~8–9 mois** | |
+| M10 — macOS | 4–6 sem | ~10 mois | ⬜ |
 
 ---
 
@@ -354,8 +376,8 @@ estimé de 20 à 25 %.
 | Risque | P | I | Mitigation |
 |---|---|---|---|
 | Explosion du périmètre (« tout Pixelmator ») | Forte | Fort | Matrice gelée à G0 ; tout ajout passe par un arbitrage explicite |
-| Qualité de rendu texte/vecteur | Moyenne | Fort | Choix précoce de la pile (`cosmic-text`, `swash`, `lyon`), corpus de 20 polices testé dès M6 |
-| Performance Android (composition 12 MP) | Moyenne | Fort | Tuiles + dirty-rect dès M2, budget mesuré en CI, GPU en secours à M8 |
+| Qualité de rendu texte/vecteur | Moyenne | Fort | Choix précoce de la pile (`cosmic-text`, `swash`, `lyon`), corpus de 20 polices testé dès M7 |
+| Performance Android (composition 12 MP) | Moyenne | Fort | Tuiles + dirty-rect dès M3, budget mesuré en CI, GPU en secours à M9 |
 | Gestion couleur incohérente | Moyenne | Moyen | Un seul moteur (Rust), goldens ΔE00, pas de conversion dans Flutter |
 | Modèles ML (taille, licence, perf) | Forte | Moyen | Modèles optionnels, ONNX quantifié, fallback algorithmique classique |
 | RAW multimodal | Forte | Faible | Adaptateur `rawler`/LibRaw isolé derrière un port, hors chemin critique |
@@ -365,16 +387,23 @@ estimé de 20 à 25 %.
 
 ---
 
-## 11. Décisions ouvertes (à arbitrer avant G0)
+## 11. Décisions
 
-| # | Question | Impact |
-|---|---|---|
-| D1 | **Clone fidèle** (parité UX proche de macOS) ou **réinterprétation mobile-first** ? | Détermine toute la Phase 0.4 et l'effort UI |
-| D2 | Périmètre exact du MVP : je propose les parcours 1–5 + 12, soit ~45 fonctions | Détermine M1–M5 |
-| D3 | Nom définitif, licence (privé / open source) et politique de marque | Juridique, communication |
-| D4 | Équipe et disponibilité réelle (solo, duo, temps partiel) | Calendrier §9 |
-| D5 | Modèles ML : tiers sous licence permissive ou entraînement propre ? | Coût, taille APK, qualité |
-| D6 | Appareil(s) de référence et API minimale (proposition : API 31, tablette 2023+) | Budget de performance §6 |
+### Tranchées
+
+| # | Décision |
+|---|---|
+| D1 | Réinterprétation mobile-first, **parité fonctionnelle totale** (hors `HORS`) |
+| D2 | **Interface complète d'abord** (M1), cœur branché ensuite derrière le contrat |
+| D4 | Développement assuré par **agents IA**, revue humaine aux portes |
+
+### Ouvertes
+
+| # | Question | Impact | Échéance |
+|---|---|---|---|
+| D3 | Nom définitif, licence (privé / open source) et politique de marque | Juridique, communication | avant publication |
+| D5 | Modèles ML : tiers sous licence permissive ou entraînement propre ? | Taille APK, qualité, coût | avant M8 |
+| D6 | Appareil(s) de référence et API minimale (proposition : API 31, tablette 2023+) | Budget de performance §6 | avant M4 (mesures) |
 
 ---
 
@@ -398,15 +427,17 @@ estimé de 20 à 25 %.
 │   └── tests/golden/           # corpus + attendus (assets produits par nous)
 ├── ui/                         # application Flutter (Android d'abord)
 │   ├── pubspec.yaml
-│   ├── lib/{core,features,ui}/
+│   ├── assets/fonts/           # Inter (OFL) — rendu identique Android/macOS
+│   ├── lib/{core,domain,data,features}/
 │   ├── android/
-│   └── test/
+│   └── test/                   # tests de fumée + captures
 ├── docs/
 │   ├── PLAN.md                 # ce document
 │   ├── ARCHITECTURE.md
 │   ├── FEATURES.md
 │   ├── PARITY.md               # généré
 │   ├── analysis/               # sources, fiches de spec, écrans
+│   ├── screenshots/            # rendus de notre UI (versionnés)
 │   ├── adr/
 │   ├── clean-room/PROTOCOL.md
 │   └── reference/CAPTURE.md

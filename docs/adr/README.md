@@ -7,8 +7,9 @@
 | 0003 | Modèle couleur : linéaire f32 prémultiplié, ICC `lcms2` | proposé | M0 |
 | 0004 | Format natif `.imgn` : conteneur ZIP versionné | proposé | M0 |
 | 0005 | ML : ONNX Runtime Mobile, modèles optionnels | proposé | M0 |
-| 0006 | Texte : `cosmic-text` + `swash` | à écrire | M6 |
-| 0007 | Tuiles 256² + cache LRU + dirty-rect | à écrire | M2 |
+| 0006 | Texte : `cosmic-text` + `swash` | à écrire | M7 |
+| 0007 | Tuiles 256² + cache LRU + dirty-rect | à écrire | M3 |
+| 0008 | Interface complète avant le moteur, session locale derrière un contrat | accepté | M1 |
 
 Cycle de vie : `proposé` → `accepté` → (`remplacé par NNNN` | `déprécié`).
 Un ADR accepté n'est jamais réécrit : une nouvelle décision crée un nouvel ADR.

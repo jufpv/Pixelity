@@ -232,15 +232,16 @@ Chaque ligne est une **capacité à parité**, pas une UI à copier.
 
 ## 14. Synthèse par priorité
 
-| Priorité | Nombre | Représentation |
+| Priorité | Nombre | Rôle |
 |---|---|---|
-| MVP | 22 | socle document + composition + outils de base |
-| V1 | 52 | parité « pro léger » crédible |
+| MVP | 22 | première tranche fonctionnelle branchée sur le cœur |
+| V1 | 52 | parité crédible pour la première version publiable |
 | V2 | 38 | effets avancés, ML, vecteur poussé |
-| HORS | 6 | vidéo, sidecar, génératif, dépendances lourdes |
+| HORS | 6 | plateforme Apple, format propriétaire, dépendance générative |
 
-> Ces comptes sont indicatifs : la matrice est gelée à la porte G0 et toute évolution passe par
-> un arbitrage explicite consigné dans `docs/adr/`.
+> **D1** : la cible est la **couverture totale** hors `HORS`. Les priorités expriment un **ordre
+> d'implémentation**, pas un abandon : toute ligne `V1`/`V2` est intégrée à un jalon de `docs/PLAN.md`.
+> La matrice est gelée à la porte G0 ; toute évolution passe par un ADR.
 
 ---
 
