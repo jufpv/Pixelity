@@ -20,6 +20,12 @@
 | 0016 | Acteur de session : propriétaire unique, canal FIFO, instantanés coalescés | accepté | M2 |
 | 0017 | Historique par instantanés COW et gestes coalescés | accepté | M3 |
 | 0018 | Modèle de rendu dérivé de la vue aplatie | accepté | M3 |
+| 0019 | Sélections en tuiles, masques et cycle de vie du contenu | accepté | M4 |
+| 0020 | Moteur de pinceau pur, accumulation par trait et transactions | accepté | M4 |
+| 0021 | Recadrage non destructif par spécification affine et transformation libre des calques | accepté | M4 |
+| 0022 | Espace de travail linéaire sRGB D65, profils ICC purs et lcms2 en validation | accepté | M5 |
+| 0023 | Moteur de réglages pur et calques de réglage non destructifs | accepté | M5 |
+| 0024 | Aperçu temps réel des réglages, avant/après, histogramme et presets | accepté | M5 |
 
 Cycle de vie : `proposé` → `accepté` → (`remplacé par NNNN` | `déprécié`).
 Un ADR accepté n'est jamais réécrit : une nouvelle décision crée un nouvel ADR.
