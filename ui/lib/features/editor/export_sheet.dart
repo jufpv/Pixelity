@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/choice_pill.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../data/platform_io.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
@@ -37,6 +38,7 @@ class _ExportSheetState extends State<ExportSheet> {
   bool _transparent = true;
   int _preset = 0;
   bool _busy = false;
+  String? _error;
 
   ExportFormat get _current => catalog.exportFormats.firstWhere((f) => f.id == _format);
   bool get _lossy => _format == 'jpeg' || _format == 'webp' || _format == 'heic';
@@ -61,6 +63,15 @@ class _ExportSheetState extends State<ExportSheet> {
     if (bytes > 1024 * 1024) return '≈ ${(bytes / (1024 * 1024)).toStringAsFixed(1)} Mo';
     return '≈ ${(bytes / 1024).round()} Ko';
   }
+
+  ExportSettings get _settings => ExportSettings(
+        format: _format,
+        quality: _quality,
+        scale: _scale,
+        profile: _profile,
+        keepMetadata: _metadata,
+        transparent: _transparent,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -92,7 +103,10 @@ class _ExportSheetState extends State<ExportSheet> {
                       ChoicePill(
                         selected: _format == f.id,
                         fontSize: 11.5,
-                        onSelected: () => setState(() => _format = f.id),
+                        onSelected: () => setState(() {
+                          _format = f.id;
+                          _error = null;
+                        }),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -107,6 +121,15 @@ class _ExportSheetState extends State<ExportSheet> {
                   ],
                 ),
               ),
+              if (_current.experimental)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.s, Gaps.m, 0),
+                  child: Text(
+                    '${_current.name} : format expérimental non pris en charge en M6.',
+                    key: const ValueKey('export-experimental-warning'),
+                    style: const TextStyle(fontSize: 11, color: Pal.warn),
+                  ),
+                ),
               const SectionTitle('Préréglage de taille'),
               SizedBox(
                 height: 30,
@@ -171,21 +194,53 @@ class _ExportSheetState extends State<ExportSheet> {
                 ),
               const SectionTitle('Destination'),
               ActionRow(
+                key: const ValueKey('export-save-device'),
                 label: 'Enregistrer sur l\'appareil',
                 icon: Icons.save_alt,
-                hint: 'Stockage via SAF',
-                onTap: () => showToast(context, 'Destination disponible en M6'),
+                hint: 'Fichier exporté via le stockage système',
+                onTap: _saveToDevice,
               ),
               ActionRow(
+                key: const ValueKey('export-share'),
                 label: 'Partager vers une autre application',
                 icon: Icons.share_outlined,
-                onTap: () => showToast(context, 'Partage disponible en M6'),
+                hint: 'Feuille de partage système',
+                onTap: _share,
               ),
               ActionRow(
+                key: const ValueKey('export-copy'),
                 label: 'Copier dans le presse-papiers',
                 icon: Icons.copy_all_outlined,
-                onTap: () => showToast(context, 'Presse-papiers disponible en M6'),
+                hint: 'Non disponible en M6 (V1)',
+                onTap: () => showToast(
+                  context,
+                  'Copie d\'image dans le presse-papiers — V1',
+                ),
               ),
+              if (_error != null)
+                Container(
+                  key: const ValueKey('export-error'),
+                  margin: const EdgeInsets.fromLTRB(Gaps.m, Gaps.s, Gaps.m, 0),
+                  padding: const EdgeInsets.all(Gaps.m),
+                  decoration: BoxDecoration(
+                    color: Pal.danger.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(Radii.m),
+                    border: Border.all(color: Pal.danger.withValues(alpha: 0.35)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.error_outline, size: 17, color: Pal.danger),
+                      const SizedBox(width: Gaps.s),
+                      Expanded(
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(fontSize: 12, color: Pal.danger),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
             ],
           ),
         ),
@@ -193,6 +248,7 @@ class _ExportSheetState extends State<ExportSheet> {
         Padding(
           padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.m, Gaps.m, Gaps.l),
           child: PrimaryButton(
+            key: const ValueKey('export-submit'),
             label: _busy ? 'Export en cours…' : 'Exporter · $_estimate',
             icon: Icons.file_download_outlined,
             expanded: true,
@@ -203,19 +259,90 @@ class _ExportSheetState extends State<ExportSheet> {
     );
   }
 
+  /// Lance l'encodage réel. En cas de format non supporté ou d'artefact nul,
+  /// affiche une erreur dans la feuille et renvoie `null`.
+  Future<ExportArtifact?> _produce() async {
+    if (_busy) return null;
+    if (_current.experimental) {
+      setState(
+        () => _error = 'Format ${_current.name} non pris en charge en M6.',
+      );
+      return null;
+    }
+    if (widget.session.document == null) {
+      setState(() => _error = 'Aucun document ouvert.');
+      return null;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    ExportArtifact? artifact;
+    String? failure;
+    try {
+      artifact = await widget.session.exportDocumentFile(_settings);
+      if (artifact == null) {
+        failure = 'Export ${_current.name} impossible : format non pris en charge ou document indisponible.';
+      }
+    } catch (error) {
+      failure = 'Export impossible : $error';
+    }
+    if (!mounted) return null;
+    setState(() {
+      _busy = false;
+      _error = failure;
+    });
+    return failure == null ? artifact : null;
+  }
+
   Future<void> _export() async {
-    setState(() => _busy = true);
-    final result = await widget.session.exportDocument(
-      ExportSettings(
-        format: _format,
-        quality: _quality,
-        scale: _scale,
-        profile: _profile,
-        keepMetadata: _metadata,
-        transparent: _transparent,
-      ),
-    );
-    if (!mounted) return;
-    Navigator.pop(context, result);
+    final artifact = await _produce();
+    if (artifact == null || !mounted) return;
+    final message = artifact.width > 0 && artifact.height > 0
+        ? '${artifact.message} · ${artifact.width} × ${artifact.height} px'
+        : artifact.message;
+    Navigator.pop(context, message);
+  }
+
+  Future<void> _saveToDevice() async {
+    final artifact = await _produce();
+    if (artifact == null || !mounted) return;
+    try {
+      final saved = await PlatformIo.instance.saveDocument(
+        name: artifact.fileName,
+        bytes: artifact.bytes,
+        mimeType: artifact.mimeType,
+      );
+      if (!mounted) return;
+      if (saved == null) {
+        showToast(context, 'Enregistrement annulé');
+        return;
+      }
+      showToast(context, 'Document enregistré');
+      Navigator.pop(context);
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Enregistrement impossible : $error');
+    }
+  }
+
+  Future<void> _share() async {
+    final artifact = await _produce();
+    if (artifact == null || !mounted) return;
+    try {
+      final shared = await PlatformIo.instance.shareDocument(
+        name: artifact.fileName,
+        bytes: artifact.bytes,
+        mimeType: artifact.mimeType,
+      );
+      if (!mounted) return;
+      if (!shared) {
+        showToast(context, 'Partage annulé');
+        return;
+      }
+      showToast(context, '${artifact.fileName} partagé');
+      Navigator.pop(context);
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Partage impossible : $error');
+    }
   }
 }

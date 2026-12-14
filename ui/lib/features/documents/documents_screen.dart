@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_info.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../data/platform_io.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 import '../editor/editor_screen.dart';
@@ -12,9 +13,16 @@ import '../settings/settings_screen.dart';
 import 'new_document_sheet.dart';
 
 class DocumentsScreen extends StatelessWidget {
-  const DocumentsScreen({super.key, required this.session});
+  const DocumentsScreen({
+    super.key,
+    required this.session,
+    this.recovered = false,
+  });
 
   final ImaginSession session;
+
+  /// Vrai si une session d'autosave a été reprise au démarrage (M6).
+  final bool recovered;
 
   @override
   Widget build(BuildContext context) {
@@ -32,6 +40,11 @@ class DocumentsScreen extends StatelessWidget {
                 child: CustomScrollView(
                   slivers: [
                     SliverToBoxAdapter(child: _Header(session: session)),
+                    if (recovered)
+                      const SliverPadding(
+                        padding: EdgeInsets.fromLTRB(Gaps.l, 0, Gaps.l, Gaps.m),
+                        sliver: SliverToBoxAdapter(child: _RecoveredBanner()),
+                      ),
                     SliverPadding(
                       padding: const EdgeInsets.fromLTRB(
                         Gaps.l,
@@ -56,7 +69,7 @@ class DocumentsScreen extends StatelessWidget {
                             ),
                             const Spacer(),
                             TextButton.icon(
-                              onPressed: () => _createDocument(context),
+                              onPressed: () => _importDocument(context),
                               icon: const Icon(Icons.add, size: 15),
                               label: const Text('Importer'),
                               style: TextButton.styleFrom(
@@ -198,6 +211,67 @@ class DocumentsScreen extends StatelessWidget {
     if (spec == null) return;
     session.createDocument(spec);
     if (context.mounted) _openEditor(context);
+  }
+
+  Future<void> _importDocument(BuildContext context) async {
+    final picked = await PlatformIo.instance.pickDocument();
+    if (picked == null) return;
+    final opened = await session.openDocumentBytes(
+      picked.bytes,
+      name: picked.name,
+    );
+    if (!context.mounted) return;
+    if (!opened) {
+      showToast(context, 'Impossible d\'ouvrir ${picked.name}');
+      return;
+    }
+    showToast(context, '${picked.name} importé');
+    _openEditor(context);
+  }
+}
+
+class _RecoveredBanner extends StatelessWidget {
+  const _RecoveredBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('recovered-banner'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Gaps.m,
+        vertical: Gaps.s,
+      ),
+      decoration: BoxDecoration(
+        color: Pal.good.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(Radii.m),
+        border: Border.all(color: Pal.good.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.restore, size: 18, color: Pal.good),
+          const SizedBox(width: Gaps.s),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Session récupérée',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  'Le document en cours a été restauré depuis l\'autosave locale.',
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(fontSize: 10.5),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

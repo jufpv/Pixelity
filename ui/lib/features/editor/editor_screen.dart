@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../data/platform_io.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/session.dart';
 import '../settings/settings_screen.dart';
@@ -84,6 +85,8 @@ class _EditorScreenState extends State<EditorScreen> {
                       session: session,
                       zoom: _zoom,
                       onExport: () => _export(context),
+                      onSaveNative: () => _saveNative(context),
+                      onShare: () => _sharePng(context),
                     ),
                   ),
                 ),
@@ -166,6 +169,12 @@ class _EditorScreenState extends State<EditorScreen> {
       case 'Exporter':
         _closePanel();
         _export(context);
+      case 'Enregistrer':
+        _closePanel();
+        _saveNative(context);
+      case 'Partager':
+        _closePanel();
+        _sharePng(context);
       case 'Propriétés':
         _closePanel();
         _showProperties(context);
@@ -190,6 +199,54 @@ class _EditorScreenState extends State<EditorScreen> {
     final result = await showExportSheet(context, session);
     if (result != null && context.mounted) {
       showToast(context, result);
+    }
+  }
+
+  /// Sérialise le document au format natif et ouvre l'enregistrement natif.
+  Future<void> _saveNative(BuildContext context) async {
+    try {
+      final bytes = await session.saveNativeDocument();
+      if (!context.mounted) return;
+      if (bytes == null) {
+        showToast(context, 'Impossible d\'enregistrer le document');
+        return;
+      }
+      final name = '${session.document?.name ?? 'document'}.imgn';
+      final saved = await PlatformIo.instance.saveDocument(
+        name: name,
+        bytes: bytes,
+        mimeType: 'application/octet-stream',
+      );
+      if (!context.mounted) return;
+      showToast(context, saved == null ? 'Enregistrement annulé' : 'Document enregistré');
+    } catch (error) {
+      if (context.mounted) showToast(context, 'Enregistrement impossible : $error');
+    }
+  }
+
+  /// Exporte rapidement en PNG puis ouvre la feuille de partage système.
+  Future<void> _sharePng(BuildContext context) async {
+    try {
+      final artifact = await session.exportDocumentFile(
+        ExportSettings(format: 'png'),
+      );
+      if (!context.mounted) return;
+      if (artifact == null) {
+        showToast(context, 'Export PNG impossible');
+        return;
+      }
+      final shared = await PlatformIo.instance.shareDocument(
+        name: artifact.fileName,
+        bytes: artifact.bytes,
+        mimeType: artifact.mimeType,
+      );
+      if (!context.mounted) return;
+      showToast(
+        context,
+        shared ? '${artifact.fileName} partagé' : 'Partage annulé',
+      );
+    } catch (error) {
+      if (context.mounted) showToast(context, 'Partage impossible : $error');
     }
   }
 
@@ -255,11 +312,19 @@ class _EditorScreenState extends State<EditorScreen> {
 // ---------------------------------------------------------------------------
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.session, required this.zoom, required this.onExport});
+  const _TopBar({
+    required this.session,
+    required this.zoom,
+    required this.onExport,
+    required this.onSaveNative,
+    required this.onShare,
+  });
 
   final ImaginSession session;
   final CanvasZoom zoom;
   final VoidCallback onExport;
+  final VoidCallback onSaveNative;
+  final VoidCallback onShare;
 
   @override
   Widget build(BuildContext context) {
@@ -311,7 +376,12 @@ class _TopBar extends StatelessWidget {
           IconAction(icon: Icons.redo, tooltip: 'Rétablir', onPressed: session.canRedo ? session.redo : null),
           _ZoomChip(zoom: zoom),
           const SizedBox(width: 2),
-          _MoreMenu(session: session, onExport: onExport),
+          _MoreMenu(
+            session: session,
+            onExport: onExport,
+            onSaveNative: onSaveNative,
+            onShare: onShare,
+          ),
           const SizedBox(width: 4),
         ],
       ),
@@ -372,9 +442,16 @@ class _ZoomChip extends StatelessWidget {
 }
 
 class _MoreMenu extends StatelessWidget {
-  const _MoreMenu({required this.session, required this.onExport});
+  const _MoreMenu({
+    required this.session,
+    required this.onExport,
+    required this.onSaveNative,
+    required this.onShare,
+  });
   final ImaginSession session;
   final VoidCallback onExport;
+  final VoidCallback onSaveNative;
+  final VoidCallback onShare;
 
   @override
   Widget build(BuildContext context) {
@@ -386,6 +463,10 @@ class _MoreMenu extends StatelessWidget {
         switch (value) {
           case 'export':
             onExport();
+          case 'save-native':
+            onSaveNative();
+          case 'share':
+            onShare();
           case 'settings':
             if (context.mounted) {
               Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(session: session)));
@@ -405,6 +486,8 @@ class _MoreMenu extends StatelessWidget {
       },
       itemBuilder: (_) => [
         const PopupMenuItem(value: 'export', height: 36, child: Text('Exporter…', style: TextStyle(fontSize: 12))),
+        const PopupMenuItem(value: 'save-native', height: 36, child: Text('Enregistrer (.imgn)', style: TextStyle(fontSize: 12))),
+        const PopupMenuItem(value: 'share', height: 36, child: Text('Partager (PNG)', style: TextStyle(fontSize: 12))),
         const PopupMenuDivider(),
         CheckedPopupMenuItem(value: 'rulers', checked: session.showRulers, height: 36, child: const Text('Règles', style: TextStyle(fontSize: 12))),
         CheckedPopupMenuItem(value: 'grid', checked: session.showGrid, height: 36, child: const Text('Grille', style: TextStyle(fontSize: 12))),
@@ -453,9 +536,21 @@ class _MorePanel extends StatelessWidget {
               ),
               ActionRow(
                 label: 'Exporter le document',
-                hint: 'PNG, JPEG, WebP, TIFF, PSD (V2)',
+                hint: 'PNG, JPEG, WebP, TIFF ou destination',
                 icon: Icons.file_download_outlined,
                 onTap: () => onSelect('Exporter'),
+              ),
+              ActionRow(
+                label: 'Enregistrer (.imgn)',
+                hint: 'Conteneur natif',
+                icon: Icons.save_outlined,
+                onTap: () => onSelect('Enregistrer'),
+              ),
+              ActionRow(
+                label: 'Partager (PNG)',
+                hint: 'Feuille de partage système',
+                icon: Icons.share_outlined,
+                onTap: () => onSelect('Partager'),
               ),
               ActionRow(
                 label: 'Propriétés du document',
