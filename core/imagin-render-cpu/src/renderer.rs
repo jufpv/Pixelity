@@ -1,0 +1,907 @@
+//! Implémentation du port [`Renderer`] : composition parallèle par tuile,
+//! cache LRU et rendu de viewport.
+//!
+//! Le rendu est **déterministe** : chaque tuile est composée indépendamment par
+//! le compositeur pur de `imagin_core::render`, le parallélisme ne change que
+//! l'ordre de calcul, jamais les valeurs. Aucune accumulation flottante n'est
+//! partagée entre tuiles : les résultats sont collectés dans l'ordre des
+//! identifiants de tuile avant d'entrer dans le cache.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use imagin_app::ports::{Frame, PortResult, RenderRequest, Renderer};
+use imagin_core::{compose_tile, DirtyRegion, DocModel, Rect, Tile, TileId, TILE_SIZE};
+use rayon::prelude::*;
+
+use crate::cache::{TileCache, DEFAULT_CACHE_BUDGET};
+
+/// Compteurs de diagnostic du renderer.
+///
+/// Les champs historiques (`tiles_composed`, `tiles_cached`, `tiles_empty`,
+/// `cache_bytes`) gardent leur sens ; les champs suivants précisent le coût de
+/// la frame sans changer la sémantique du rendu.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RenderStats {
+    /// Tuiles composées (non vides) lors du dernier rendu.
+    pub tiles_composed: u64,
+    /// Tuiles réutilisées sans recomposition (cache LRU ou tuile vide
+    /// mémorisée).
+    pub tiles_cached: u64,
+    /// Tuiles composées lors du dernier rendu qui se sont révélées
+    /// transparentes.
+    pub tiles_empty: u64,
+    /// Octets occupés par le cache après le rendu.
+    pub cache_bytes: usize,
+    /// Tuiles nécessaires à la frame (composées, en cache ou vides mémorisées).
+    pub tiles_requested: u64,
+    /// Tuiles transparentes mémorisées réutilisées lors de la frame.
+    pub tiles_empty_cached: u64,
+    /// Nombre de tuiles composées actuellement dans le cache.
+    pub cache_tiles: usize,
+}
+
+/// Rendu CPU de référence avec cache de tuiles.
+pub struct CpuRenderer {
+    cache: TileCache,
+    dirty: DirtyRegion,
+    stats: RenderStats,
+}
+
+impl Default for CpuRenderer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CpuRenderer {
+    /// Renderer avec le budget de cache par défaut (256 Mio, ~1 024 tuiles).
+    pub fn new() -> Self {
+        Self::with_budget(DEFAULT_CACHE_BUDGET)
+    }
+
+    /// Renderer avec un budget de cache explicite.
+    pub fn with_budget(budget: usize) -> Self {
+        Self {
+            cache: TileCache::new(budget),
+            dirty: DirtyRegion::new(),
+            stats: RenderStats::default(),
+        }
+    }
+
+    /// Compteurs du dernier rendu.
+    pub fn stats(&self) -> RenderStats {
+        self.stats
+    }
+
+    /// Cache sous-jacent (diagnostic, tests).
+    pub fn cache(&self) -> &TileCache {
+        &self.cache
+    }
+
+    /// Zones sales accumulées.
+    pub fn dirty(&self) -> &[Rect] {
+        self.dirty.rects()
+    }
+
+    /// Marque un rectangle du document comme modifié et invalide les tuiles
+    /// composées qu'il touche.
+    pub fn mark_dirty(&mut self, rect: Rect) {
+        self.dirty.add(rect);
+        self.cache.invalidate_rect(rect);
+    }
+
+    /// Vide le cache (changement de document) et fixe la révision.
+    pub fn reset(&mut self, revision: u64) {
+        self.cache.reset(revision);
+        self.dirty.clear();
+        self.stats = RenderStats::default();
+    }
+
+    /// Classe les tuiles nécessaires en « en cache », « vide mémorisée » et
+    /// « à composer ».
+    fn missing_tiles(&self, doc: &DocModel, rects: &[Rect]) -> MissingTiles {
+        let mut missing = Vec::new();
+        let mut cached = 0u64;
+        let mut empty_cached = 0u64;
+        for id in tile_ids(rects, doc.canvas_rect()) {
+            if self.cache.is_known_empty(doc.revision, id) {
+                empty_cached += 1;
+            } else if self.cache.peek(doc.revision, id).is_some() {
+                cached += 1;
+            } else {
+                missing.push(id);
+            }
+        }
+        MissingTiles {
+            missing,
+            cached,
+            empty_cached,
+        }
+    }
+
+    /// Compose les tuiles manquantes en parallèle puis les range dans le cache
+    /// dans l'ordre déterministe des identifiants.
+    fn compose_missing(&mut self, doc: &DocModel, ids: Vec<TileId>) {
+        self.stats.tiles_composed = 0;
+        self.stats.tiles_empty = 0;
+        if ids.is_empty() {
+            return;
+        }
+        let composed: Vec<(TileId, Option<Tile>)> = ids
+            .into_par_iter()
+            .map(|id| (id, compose_tile(doc, id).filter(|tile| !tile.is_empty())))
+            .collect();
+        let mut created = 0u64;
+        let mut empty = 0u64;
+        for (id, tile) in composed {
+            match tile {
+                Some(tile) => {
+                    self.cache.insert(doc.revision, id, tile);
+                    created += 1;
+                }
+                None => {
+                    // Une tuile transparente n'alloue pas 256 Kio : seul son
+                    // identifiant est mémorisé pour les frames suivantes.
+                    self.cache.mark_empty(doc.revision, id);
+                    empty += 1;
+                }
+            }
+        }
+        self.stats.tiles_composed = created;
+        self.stats.tiles_empty = empty;
+    }
+
+    /// Rééchantillonne les tuiles composées (aucune composition ici).
+    ///
+    /// Le cache n'est lu qu'en lecture (`peek`) pendant l'échantillonnage :
+    /// l'âge LRU est mis à jour une seule fois par tuile visible, pas par
+    /// pixel. Les lignes de sortie sont réparties sur le pool `rayon` ; chaque
+    /// pixel est écrit indépendamment, sans accumulation partagée.
+    fn sample(
+        &mut self,
+        doc: &DocModel,
+        request: &RenderRequest,
+        visible: Rect,
+    ) -> (Vec<u8>, Vec<Rect>) {
+        let (out_width, out_height) = request.viewport.output_size();
+        let row_bytes = out_width as usize * 4;
+        let mut pixels = vec![0u8; row_bytes * out_height as usize];
+
+        // Un seul accès LRU par tuile visible (les tuiles vides mémorisées ne
+        // sont pas dans le cache et ne comptent donc pas ici).
+        for id in tile_ids(&[visible], doc.canvas_rect()) {
+            let _ = self.cache.get(doc.revision, id);
+        }
+
+        let step_x = request.viewport.step_x();
+        let step_y = request.viewport.step_y();
+        let origin_x = request.viewport.x;
+        let origin_y = request.viewport.y;
+        let doc_width = doc.width as f64;
+        let doc_height = doc.height as f64;
+        let revision = doc.revision;
+        let cache = &self.cache;
+
+        pixels
+            .par_chunks_mut(row_bytes)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let doc_y = origin_y + (y as f64 + 0.5) * step_y;
+                if doc_y < 0.0 || doc_y >= doc_height {
+                    return;
+                }
+                let pixel_y = doc_y as u32;
+                let tile_y = pixel_y / TILE_SIZE;
+                let local_y = pixel_y % TILE_SIZE;
+                // Une même tuile couvre plusieurs pixels consécutifs d'une
+                // ligne : on ne refait la lecture du cache qu'au changement.
+                let mut current: Option<(TileId, &Tile)> = None;
+                for (x, slot) in row.chunks_exact_mut(4).enumerate() {
+                    let doc_x = origin_x + (x as f64 + 0.5) * step_x;
+                    if doc_x < 0.0 || doc_x >= doc_width {
+                        continue;
+                    }
+                    let pixel_x = doc_x as u32;
+                    let id = TileId::new(pixel_x / TILE_SIZE, tile_y);
+                    if current.map(|(current_id, _)| current_id) != Some(id) {
+                        current = cache.peek(revision, id).map(|tile| (id, tile));
+                    }
+                    let Some((_, tile)) = current else {
+                        continue;
+                    };
+                    let color = tile.get(pixel_x % TILE_SIZE, local_y);
+                    slot.copy_from_slice(&[color.r, color.g, color.b, color.a]);
+                }
+            });
+
+        self.stats.cache_bytes = self.cache.used();
+        self.stats.cache_tiles = self.cache.len();
+
+        // Rectangles sales en coordonnées écran : ceux fournis par la session
+        // (ou tout l'écran si rien n'est précisé).
+        let mut screen_dirty = DirtyRegion::new();
+        if request.dirty.is_empty() {
+            screen_dirty.add(Rect::from_size(out_width, out_height));
+        } else {
+            for rect in &request.dirty {
+                screen_dirty.add(doc_rect_to_screen(request, *rect));
+            }
+        }
+        (pixels, screen_dirty.take())
+    }
+}
+
+impl Renderer for CpuRenderer {
+    fn render_viewport(&mut self, doc: &DocModel, request: &RenderRequest) -> PortResult<Frame> {
+        let (out_width, out_height) = request.viewport.output_size();
+        self.cache.sync_revision(doc.revision);
+        self.cache.reset_stats();
+        self.stats = RenderStats {
+            cache_bytes: self.cache.used(),
+            cache_tiles: self.cache.len(),
+            ..RenderStats::default()
+        };
+
+        let visible = request.viewport.doc_rect().clip(doc.width, doc.height);
+        if visible.is_empty() {
+            self.dirty.clear();
+            return Ok(Frame {
+                width: out_width,
+                height: out_height,
+                pixels: vec![0; out_width as usize * out_height as usize * 4],
+                revision: doc.revision,
+                dirty: vec![Rect::from_size(out_width, out_height)],
+            });
+        }
+
+        // Invalide les tuiles touchées par les zones sales, puis compose la
+        // zone visible *et* les zones sales qui la recouvrent. Une zone sale
+        // hors champ est invalidée sans être recomposée immédiatement.
+        let mut regions = Vec::with_capacity(1 + request.dirty.len());
+        regions.push(visible);
+        for rect in &request.dirty {
+            self.cache.invalidate_rect(*rect);
+            let clipped = rect.clip(doc.width, doc.height).intersection(&visible);
+            if !clipped.is_empty() {
+                regions.push(clipped);
+            }
+        }
+
+        let missing = self.missing_tiles(doc, &regions);
+        self.stats.tiles_requested =
+            missing.missing.len() as u64 + missing.cached + missing.empty_cached;
+        self.stats.tiles_cached = missing.cached + missing.empty_cached;
+        self.stats.tiles_empty_cached = missing.empty_cached;
+        self.compose_missing(doc, missing.missing);
+
+        let (pixels, dirty) = self.sample(doc, request, visible);
+        self.dirty.clear();
+        Ok(Frame {
+            width: out_width,
+            height: out_height,
+            pixels,
+            revision: doc.revision,
+            dirty,
+        })
+    }
+
+    fn render_document(&mut self, doc: &DocModel) -> PortResult<Frame> {
+        let width = doc.width;
+        let height = doc.height;
+        let mut pixels = vec![0u8; width as usize * height as usize * 4];
+        self.stats = RenderStats {
+            cache_bytes: self.cache.used(),
+            cache_tiles: self.cache.len(),
+            ..RenderStats::default()
+        };
+        if width == 0 || height == 0 {
+            return Ok(Frame {
+                width,
+                height,
+                pixels,
+                revision: doc.revision,
+                dirty: Vec::new(),
+            });
+        }
+
+        let row_bytes = width as usize * 4;
+        let columns = width.div_ceil(TILE_SIZE);
+        let rows = height.div_ceil(TILE_SIZE);
+        let composed = AtomicU64::new(0);
+        let empty = AtomicU64::new(0);
+        // Une bande de tuiles complète par tâche : chaque tuile est composée
+        // exactement une fois et écrite dans une tranche disjointe de la frame.
+        let chunk_rows = TILE_SIZE as usize * row_bytes;
+        pixels
+            .par_chunks_mut(chunk_rows)
+            .enumerate()
+            .for_each(|(row, block)| {
+                let tile_y = row as u32;
+                let y0 = tile_y * TILE_SIZE;
+                if y0 >= height {
+                    return;
+                }
+                let usable_height = (height - y0).min(TILE_SIZE);
+                for column in 0..columns {
+                    let id = TileId::new(column, tile_y);
+                    let Some(tile) = compose_tile(doc, id) else {
+                        empty.fetch_add(1, Ordering::Relaxed);
+                        continue;
+                    };
+                    if tile.is_empty() {
+                        empty.fetch_add(1, Ordering::Relaxed);
+                        continue;
+                    }
+                    composed.fetch_add(1, Ordering::Relaxed);
+                    let x0 = column * TILE_SIZE;
+                    let usable_width = (width - x0).min(TILE_SIZE);
+                    let length = usable_width as usize * 4;
+                    for local_y in 0..usable_height {
+                        let destination = local_y as usize * row_bytes + x0 as usize * 4;
+                        let source = (local_y * TILE_SIZE) as usize * 4;
+                        block[destination..destination + length]
+                            .copy_from_slice(&tile.as_bytes()[source..source + length]);
+                    }
+                }
+            });
+
+        self.stats.tiles_composed = composed.load(Ordering::Relaxed);
+        self.stats.tiles_empty = empty.load(Ordering::Relaxed);
+        self.stats.tiles_requested = u64::from(rows) * u64::from(columns);
+        self.stats.cache_bytes = self.cache.used();
+        self.stats.cache_tiles = self.cache.len();
+
+        Ok(Frame {
+            width,
+            height,
+            pixels,
+            revision: doc.revision,
+            dirty: vec![Rect::from_size(width, height)],
+        })
+    }
+}
+
+/// Bilan d'un [`CpuRenderer::missing_tiles`].
+struct MissingTiles {
+    missing: Vec<TileId>,
+    cached: u64,
+    empty_cached: u64,
+}
+
+/// Identifiants des tuiles touchées par des rectangles, bornés au canevas,
+/// triés et dédupliqués (ordre déterministe).
+fn tile_ids(rects: &[Rect], canvas: Rect) -> Vec<TileId> {
+    let mut ids = Vec::new();
+    for rect in rects {
+        let rect = rect.intersection(&canvas);
+        if rect.is_empty() {
+            continue;
+        }
+        let first_x = rect.x.div_euclid(TILE_SIZE as i32).max(0) as u32;
+        let first_y = rect.y.div_euclid(TILE_SIZE as i32).max(0) as u32;
+        let last_x = (rect.right() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
+        let last_y = (rect.bottom() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
+        for y in first_y..=last_y {
+            for x in first_x..=last_x {
+                ids.push(TileId::new(x, y));
+            }
+        }
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+fn doc_rect_to_screen(request: &RenderRequest, rect: Rect) -> Rect {
+    let step_x = request.viewport.step_x();
+    let step_y = request.viewport.step_y();
+    if step_x <= 0.0 || step_y <= 0.0 {
+        return Rect::from_size(
+            request.viewport.output_size().0,
+            request.viewport.output_size().1,
+        );
+    }
+    let x0 = ((rect.x as f64 - request.viewport.x) / step_x).floor() as i32;
+    let y0 = ((rect.y as f64 - request.viewport.y) / step_y).floor() as i32;
+    let x1 = ((rect.right() as f64 - request.viewport.x) / step_x).ceil() as i32;
+    let y1 = ((rect.bottom() as f64 - request.viewport.y) / step_y).ceil() as i32;
+    Rect::new(x0, y0, x1 - x0, y1 - y0).clip(
+        request.viewport.output_size().0,
+        request.viewport.output_size().1,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use imagin_core::{
+        compose_document, ContentMap, Layer, LayerKind, Rgba8, TileGrid, Viewport, TILE_BYTES,
+    };
+    use std::sync::Arc;
+
+    fn doc_with(layers: Vec<Layer>, content: &ContentMap, revision: u64) -> DocModel {
+        DocModel::from_layers(512, 512, &layers, content, revision)
+    }
+
+    fn solid(color: Rgba8) -> Arc<TileGrid> {
+        Arc::new(TileGrid::from_fn(512, 512, |_, _| color))
+    }
+
+    fn request() -> RenderRequest {
+        RenderRequest {
+            viewport: Viewport::fit(512, 512, 256, 256),
+            dirty: Vec::new(),
+        }
+    }
+
+    fn full_request(doc: &DocModel) -> RenderRequest {
+        RenderRequest {
+            viewport: Viewport::fit(doc.width, doc.height, doc.width, doc.height),
+            dirty: Vec::new(),
+        }
+    }
+
+    fn pixel(frame: &Frame, x: u32, y: u32) -> Rgba8 {
+        let offset = ((y * frame.width + x) as usize) * 4;
+        Rgba8::new(
+            frame.pixels[offset],
+            frame.pixels[offset + 1],
+            frame.pixels[offset + 2],
+            frame.pixels[offset + 3],
+        )
+    }
+
+    /// Document de test varié : plusieurs calques, masque, groupe isolé et
+    /// modes de fusion (le tout dépasse une tuile).
+    fn rich_doc() -> DocModel {
+        let mut content = ContentMap::new();
+        content.set_raster(
+            "bg",
+            Arc::new(TileGrid::from_fn(768, 640, |x, y| {
+                Rgba8::rgb((x % 251) as u8, (y % 241) as u8, 90)
+            })),
+        );
+        content.set_raster(
+            "top",
+            Arc::new(TileGrid::from_fn(768, 640, |x, y| {
+                if (x / 32 + y / 32) % 2 == 0 {
+                    Rgba8::new(230, 40, 60, 200)
+                } else {
+                    Rgba8::TRANSPARENT
+                }
+            })),
+        );
+        content.set_raster(
+            "ga",
+            Arc::new(TileGrid::from_fn(768, 640, |_, _| {
+                Rgba8::new(0, 180, 90, 180)
+            })),
+        );
+        content.set_raster(
+            "gb",
+            Arc::new(TileGrid::from_fn(768, 640, |_, y| {
+                Rgba8::new(30, 60, 220, (y % 200) as u8)
+            })),
+        );
+        content.set_mask(
+            "top",
+            Arc::new(TileGrid::from_fn(768, 640, |x, _| {
+                if x < 400 {
+                    Rgba8::WHITE
+                } else {
+                    Rgba8::BLACK
+                }
+            })),
+        );
+
+        let mut top = Layer::new("top", "Haut", LayerKind::Raster);
+        top.blend = "Produit".to_string();
+        top.opacity = 0.8;
+        let mut group = Layer::new("g", "Groupe", LayerKind::Group);
+        group.opacity = 0.5;
+        let mut screen = Layer::new("gb", "B", LayerKind::Raster).with_depth(1);
+        screen.blend = "Superposition".to_string();
+        let layers = vec![
+            top,
+            group,
+            Layer::new("ga", "A", LayerKind::Raster).with_depth(1),
+            screen,
+            Layer::new("bg", "Fond", LayerKind::Raster),
+        ];
+        DocModel::from_layers(768, 640, &layers, &content, 7)
+    }
+
+    #[test]
+    fn parallele_pixel_identique_au_sequentiel() {
+        let doc = rich_doc();
+        let reference = compose_document(&doc);
+        let mut renderer = CpuRenderer::new();
+
+        // `render_document` est parallèle par bande de tuiles.
+        let frame = renderer.render_document(&doc).expect("rendu complet");
+        assert_eq!((frame.width, frame.height), (doc.width, doc.height));
+        assert_eq!(frame.revision, doc.revision);
+        assert_eq!(frame.pixels, reference.pixels);
+        assert_eq!(frame.dirty, vec![Rect::from_size(doc.width, doc.height)]);
+
+        // Le viewport 1:1 passe par la composition parallèle par tuile, puis
+        // par l'échantillonnage depuis le cache : même résultat.
+        let request = full_request(&doc);
+        let first = renderer
+            .render_viewport(&doc, &request)
+            .expect("rendu viewport");
+        assert_eq!(first.pixels, reference.pixels);
+
+        // Deuxième frame : uniquement des lectures de cache.
+        let second = renderer
+            .render_viewport(&doc, &request)
+            .expect("rendu viewport");
+        assert_eq!(second.pixels, reference.pixels);
+        assert_eq!(renderer.stats().tiles_composed, 0);
+        assert!(renderer.stats().tiles_cached > 0);
+    }
+
+    #[test]
+    fn viewport_compose_et_echantillonne() {
+        let mut content = imagin_core::ContentMap::new();
+        content.set_raster("l", solid(Rgba8::rgb(10, 20, 30)));
+        let doc = doc_with(vec![Layer::new("l", "L", LayerKind::Raster)], &content, 1);
+        let mut renderer = CpuRenderer::new();
+        let frame = renderer.render_viewport(&doc, &request()).expect("rendu");
+        assert_eq!((frame.width, frame.height), (256, 256));
+        assert_eq!(frame.pixels.len(), 256 * 256 * 4);
+        assert_eq!(&frame.pixels[0..4], &[10, 20, 30, 255]);
+        assert!(renderer.stats().tiles_composed > 0);
+    }
+
+    #[test]
+    fn cache_reutilise_les_tuiles() {
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(Rgba8::WHITE));
+        let doc = doc_with(vec![Layer::new("l", "L", LayerKind::Raster)], &content, 1);
+        let mut renderer = CpuRenderer::new();
+        renderer.render_viewport(&doc, &request()).expect("rendu");
+        assert_eq!(renderer.stats().tiles_composed, 4);
+
+        renderer.render_viewport(&doc, &request()).expect("rendu");
+        assert_eq!(renderer.stats().tiles_composed, 0);
+        assert!(renderer.stats().tiles_cached > 0);
+    }
+
+    #[test]
+    fn revision_invalide_le_cache() {
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(Rgba8::WHITE));
+        let layers = vec![Layer::new("l", "L", LayerKind::Raster)];
+        let mut renderer = CpuRenderer::new();
+        renderer
+            .render_viewport(&doc_with(layers.clone(), &content, 1), &request())
+            .expect("rendu");
+        renderer
+            .render_viewport(&doc_with(layers, &content, 2), &request())
+            .expect("rendu");
+        assert_eq!(renderer.stats().tiles_composed, 4);
+    }
+
+    #[test]
+    fn zone_sale_ne_recompose_que_les_tuiles_touchees() {
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(Rgba8::WHITE));
+        let layers = vec![Layer::new("l", "L", LayerKind::Raster)];
+        let doc = doc_with(layers, &content, 1);
+        let mut renderer = CpuRenderer::new();
+        renderer.render_viewport(&doc, &request()).expect("rendu");
+
+        let dirty = RenderRequest {
+            viewport: Viewport::fit(512, 512, 512, 512),
+            dirty: vec![Rect::new(0, 0, 256, 256)],
+        };
+        renderer.render_viewport(&doc, &dirty).expect("rendu");
+        assert_eq!(renderer.stats().tiles_composed, 1);
+        // Les tuiles hors de la zone sale restent en cache.
+        assert!(renderer.cache().peek(1, TileId::new(1, 0)).is_some());
+        assert!(renderer.cache().peek(1, TileId::new(0, 1)).is_some());
+    }
+
+    #[test]
+    fn invalidation_ciblee_par_mark_dirty() {
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(Rgba8::WHITE));
+        let doc = doc_with(vec![Layer::new("l", "L", LayerKind::Raster)], &content, 1);
+        let mut renderer = CpuRenderer::new();
+        renderer.render_viewport(&doc, &request()).expect("rendu");
+        assert_eq!(renderer.cache().len(), 4);
+
+        renderer.mark_dirty(Rect::new(300, 10, 10, 10));
+        assert_eq!(renderer.dirty(), &[Rect::new(300, 10, 10, 10)]);
+        // Seule la tuile (1, 0) est invalidée.
+        assert!(renderer.cache().peek(1, TileId::new(1, 0)).is_none());
+        assert!(renderer.cache().peek(1, TileId::new(0, 0)).is_some());
+
+        renderer.render_viewport(&doc, &request()).expect("rendu");
+        assert_eq!(renderer.stats().tiles_composed, 1);
+        assert_eq!(renderer.stats().tiles_cached, 3);
+    }
+
+    #[test]
+    fn dirty_partiel_sur_cache_froid_reste_complet() {
+        let doc = rich_doc();
+        let reference = compose_document(&doc);
+        let mut renderer = CpuRenderer::new();
+        // Une zone sale partielle ne doit pas laisser de trous : la zone
+        // visible entière est composée.
+        let request = RenderRequest {
+            viewport: Viewport::fit(doc.width, doc.height, doc.width, doc.height),
+            dirty: vec![Rect::new(0, 0, 64, 64)],
+        };
+        let frame = renderer.render_viewport(&doc, &request).expect("rendu");
+        assert_eq!(frame.pixels, reference.pixels);
+    }
+
+    #[test]
+    fn budget_de_cache_evince_des_tuiles() {
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(Rgba8::WHITE));
+        let doc = doc_with(vec![Layer::new("l", "L", LayerKind::Raster)], &content, 1);
+        let mut renderer = CpuRenderer::with_budget(TILE_BYTES * 2);
+        renderer.render_viewport(&doc, &request()).expect("rendu");
+        assert_eq!(renderer.stats().tiles_composed, 4);
+        assert_eq!(renderer.cache().len(), 2);
+        assert!(renderer.cache().used() <= TILE_BYTES * 2);
+        assert!(renderer.stats().cache_bytes <= TILE_BYTES * 2);
+
+        // Les deux tuiles évincées sont recomposées à la frame suivante.
+        renderer.render_viewport(&doc, &request()).expect("rendu");
+        assert_eq!(renderer.stats().tiles_composed, 2);
+        assert_eq!(renderer.stats().tiles_cached, 2);
+    }
+
+    #[test]
+    fn tuile_transparente_memoisee_sans_pixels() {
+        let doc = DocModel::empty(512, 512, 1);
+        let mut renderer = CpuRenderer::new();
+        renderer.render_viewport(&doc, &request()).expect("rendu");
+        assert_eq!(renderer.stats().tiles_composed, 0);
+        assert_eq!(renderer.stats().tiles_empty, 4);
+        assert_eq!(renderer.cache().used(), 0);
+        assert_eq!(renderer.cache().empty_len(), 4);
+
+        let frame = renderer.render_viewport(&doc, &request()).expect("rendu");
+        assert!(frame.pixels.iter().all(|value| *value == 0));
+        assert_eq!(renderer.stats().tiles_composed, 0);
+        assert_eq!(renderer.stats().tiles_empty, 0);
+        assert_eq!(renderer.stats().tiles_empty_cached, 4);
+        assert_eq!(renderer.stats().tiles_cached, 4);
+        assert_eq!(renderer.cache().used(), 0);
+    }
+
+    #[test]
+    fn tuile_composee_transparente_memoisee_sans_pixels() {
+        let mut content = ContentMap::new();
+        content.set_raster(
+            "l",
+            Arc::new(TileGrid::from_fn(300, 200, |x, y| {
+                if x < 32 && y < 32 {
+                    Rgba8::rgb(20, 40, 200)
+                } else {
+                    Rgba8::TRANSPARENT
+                }
+            })),
+        );
+        let doc = DocModel::from_layers(
+            300,
+            200,
+            &[Layer::new("l", "L", LayerKind::Raster)],
+            &content,
+            1,
+        );
+        let request = RenderRequest {
+            viewport: Viewport::fit(300, 200, 300, 200),
+            dirty: Vec::new(),
+        };
+        let mut renderer = CpuRenderer::new();
+        let frame = renderer.render_viewport(&doc, &request).expect("rendu");
+        assert_eq!(pixel(&frame, 0, 0), Rgba8::rgb(20, 40, 200));
+        assert_eq!(pixel(&frame, 299, 0).a, 0);
+        assert_eq!(renderer.stats().tiles_requested, 2);
+        assert_eq!(renderer.stats().tiles_composed, 1);
+        assert_eq!(renderer.stats().tiles_empty, 1);
+        // La tuile transparente n'occupe aucun octet de cache.
+        assert_eq!(renderer.cache().empty_len(), 1);
+        assert_eq!(renderer.cache().used(), TILE_BYTES);
+
+        renderer.render_viewport(&doc, &request).expect("rendu");
+        assert_eq!(renderer.stats().tiles_composed, 0);
+        assert_eq!(renderer.stats().tiles_empty, 0);
+        assert_eq!(renderer.stats().tiles_empty_cached, 1);
+        assert_eq!(renderer.stats().tiles_cached, 2);
+    }
+
+    #[test]
+    fn viewport_a_cheval_sur_le_bord_du_canevas() {
+        let mut content = ContentMap::new();
+        content.set_raster(
+            "l",
+            Arc::new(TileGrid::from_fn(300, 200, |_, _| Rgba8::WHITE)),
+        );
+        let doc = DocModel::from_layers(
+            300,
+            200,
+            &[Layer::new("l", "L", LayerKind::Raster)],
+            &content,
+            1,
+        );
+        let mut renderer = CpuRenderer::new();
+
+        // Coin haut-gauche hors canevas : la partie négative reste transparente.
+        let top_left = RenderRequest {
+            viewport: Viewport {
+                x: -64.0,
+                y: -32.0,
+                width: 200.0,
+                height: 200.0,
+                out_width: 200,
+                out_height: 200,
+            },
+            dirty: Vec::new(),
+        };
+        let frame = renderer.render_viewport(&doc, &top_left).expect("rendu");
+        assert_eq!(pixel(&frame, 0, 0), Rgba8::TRANSPARENT);
+        assert_eq!(pixel(&frame, 63, 31), Rgba8::TRANSPARENT);
+        assert_eq!(pixel(&frame, 64, 32), Rgba8::WHITE);
+        assert_eq!(pixel(&frame, 199, 199), Rgba8::WHITE);
+
+        // Coin bas-droit : au-delà du canevas, transparent.
+        let bottom_right = RenderRequest {
+            viewport: Viewport {
+                x: 200.0,
+                y: 100.0,
+                width: 200.0,
+                height: 200.0,
+                out_width: 200,
+                out_height: 200,
+            },
+            dirty: Vec::new(),
+        };
+        let frame = renderer
+            .render_viewport(&doc, &bottom_right)
+            .expect("rendu");
+        assert_eq!(pixel(&frame, 0, 0), Rgba8::WHITE);
+        assert_eq!(pixel(&frame, 99, 99), Rgba8::WHITE);
+        assert_eq!(pixel(&frame, 100, 0), Rgba8::TRANSPARENT);
+        assert_eq!(pixel(&frame, 0, 100), Rgba8::TRANSPARENT);
+        assert_eq!(pixel(&frame, 199, 199), Rgba8::TRANSPARENT);
+    }
+
+    fn striped_doc() -> DocModel {
+        let mut content = ContentMap::new();
+        content.set_raster(
+            "l",
+            Arc::new(TileGrid::from_fn(512, 512, |x, _| {
+                if (x / 16) % 2 == 0 {
+                    Rgba8::rgb(255, 0, 0)
+                } else {
+                    Rgba8::rgb(0, 0, 255)
+                }
+            })),
+        );
+        DocModel::from_layers(
+            512,
+            512,
+            &[Layer::new("l", "L", LayerKind::Raster)],
+            &content,
+            1,
+        )
+    }
+
+    #[test]
+    fn zoom_arriere_et_avant() {
+        let doc = striped_doc();
+        let mut renderer = CpuRenderer::new();
+
+        // Zoom arrière : step = 4, un pixel de sortie tous les quatre pixels.
+        let zoom_out = RenderRequest {
+            viewport: Viewport {
+                x: 0.0,
+                y: 0.0,
+                width: 1024.0,
+                height: 1024.0,
+                out_width: 256,
+                out_height: 256,
+            },
+            dirty: Vec::new(),
+        };
+        let frame = renderer.render_viewport(&doc, &zoom_out).expect("rendu");
+        assert_eq!((frame.width, frame.height), (256, 256));
+        // Pixel 59 → x = 238 (rayure 14, rouge) ; pixel 60 → x = 242
+        // (rayure 15, bleue).
+        assert_eq!(pixel(&frame, 0, 0), Rgba8::rgb(255, 0, 0));
+        assert_eq!(pixel(&frame, 59, 0), Rgba8::rgb(255, 0, 0));
+        assert_eq!(pixel(&frame, 60, 0), Rgba8::rgb(0, 0, 255));
+        assert_eq!(pixel(&frame, 63, 0), Rgba8::rgb(0, 0, 255));
+
+        // Zoom avant : step = 0.5, deux pixels de sortie par pixel document.
+        let zoom_in = RenderRequest {
+            viewport: Viewport {
+                x: 0.0,
+                y: 0.0,
+                width: 128.0,
+                height: 128.0,
+                out_width: 256,
+                out_height: 256,
+            },
+            dirty: Vec::new(),
+        };
+        let frame = renderer.render_viewport(&doc, &zoom_in).expect("rendu");
+        assert_eq!((frame.width, frame.height), (256, 256));
+        assert_eq!(pixel(&frame, 0, 0), Rgba8::rgb(255, 0, 0));
+        assert_eq!(pixel(&frame, 31, 0), Rgba8::rgb(255, 0, 0));
+        assert_eq!(pixel(&frame, 32, 0), Rgba8::rgb(0, 0, 255));
+        // Dernier pixel : x document 127 (rayure bleue), y document 63.
+        assert_eq!(pixel(&frame, 255, 255), Rgba8::rgb(0, 0, 255));
+    }
+
+    #[test]
+    fn render_document_complet_multituiles() {
+        let mut content = ContentMap::new();
+        content.set_raster(
+            "l",
+            Arc::new(TileGrid::from_fn(300, 200, |x, y| {
+                if x < 40 && y < 40 {
+                    Rgba8::rgb(10, 200, 30)
+                } else {
+                    Rgba8::TRANSPARENT
+                }
+            })),
+        );
+        let doc = DocModel::from_layers(
+            300,
+            200,
+            &[Layer::new("l", "L", LayerKind::Raster)],
+            &content,
+            3,
+        );
+        let mut renderer = CpuRenderer::new();
+        let frame = renderer.render_document(&doc).expect("rendu complet");
+        let reference = compose_document(&doc);
+        assert_eq!(frame.pixels, reference.pixels);
+        assert_eq!((frame.width, frame.height), (300, 200));
+        assert_eq!(frame.revision, 3);
+        assert_eq!(frame.dirty, vec![Rect::from_size(300, 200)]);
+        assert!(renderer.stats().tiles_composed > 0);
+        assert!(renderer.stats().tiles_empty > 0);
+    }
+
+    #[test]
+    fn document_vide_et_viewport_degenere() {
+        let doc = DocModel::empty(512, 512, 3);
+        let mut renderer = CpuRenderer::new();
+        let frame = renderer.render_viewport(&doc, &request()).expect("rendu");
+        assert!(frame.pixels.iter().all(|value| *value == 0));
+
+        // Viewport 0×0 : la taille de sortie est bornée à 1×1.
+        let degenerate = RenderRequest {
+            viewport: Viewport {
+                x: 0.0,
+                y: 0.0,
+                width: 0.0,
+                height: 0.0,
+                out_width: 0,
+                out_height: 0,
+            },
+            dirty: Vec::new(),
+        };
+        let frame = renderer
+            .render_viewport(&doc, &degenerate)
+            .expect("rendu dégénéré");
+        assert_eq!((frame.width, frame.height), (1, 1));
+        assert_eq!(frame.pixels, vec![0, 0, 0, 0]);
+
+        // Document 0×0 : frame vide, sans panique.
+        let empty = DocModel::empty(0, 0, 4);
+        let frame = renderer.render_document(&empty).expect("document vide");
+        assert_eq!((frame.width, frame.height), (0, 0));
+        assert!(frame.pixels.is_empty());
+        assert!(frame.dirty.is_empty());
+    }
+}
