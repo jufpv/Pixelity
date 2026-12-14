@@ -852,6 +852,29 @@ impl AdjustmentOp {
             } => {
                 apply_deband_spatial(buffer, width, height, *strength, *preserve_detail);
             }
+            Op::Curves {
+                channel,
+                black_point,
+                white_point,
+                interpolation,
+                strength,
+            } => {
+                // L'échantillonneur de courbe est indépendant du pixel : on le
+                // construit une fois par tampon au lieu de l'allouer pour
+                // chaque pixel.
+                let sampler = curves_sampler(*interpolation, *strength);
+                for pixel in buffer.iter_mut() {
+                    *pixel = map_straight(*pixel, |rgb| {
+                        apply_curves_prepared(
+                            rgb,
+                            *channel,
+                            *black_point,
+                            *white_point,
+                            sampler.as_ref(),
+                        )
+                    });
+                }
+            }
             _ => {
                 for pixel in buffer.iter_mut() {
                     *pixel = self.apply_pixel(*pixel);
@@ -1325,40 +1348,45 @@ fn apply_levels(
     out
 }
 
-/// Courbes : black/white point puis courbe en S optionnelle, en sRGB encodé.
+/// Construit l'échantillonneur de la courbe en S pour une force et une
+/// interpolation données (`None` si la force est nulle).
+fn curves_sampler(interpolation: CurveInterpolation, strength: f32) -> Option<CurveSampler> {
+    if strength == 0.0 {
+        return None;
+    }
+    let amplitude = 0.10 * strength.abs();
+    let points: Vec<(f32, f32)> = if strength > 0.0 {
+        vec![
+            (0.0, 0.0),
+            (0.25, 0.25 - amplitude),
+            (0.5, 0.5),
+            (0.75, 0.75 + amplitude),
+            (1.0, 1.0),
+        ]
+    } else {
+        vec![
+            (0.0, 0.0),
+            (0.25, 0.25 + amplitude),
+            (0.5, 0.5),
+            (0.75, 0.75 - amplitude),
+            (1.0, 1.0),
+        ]
+    };
+    Some(CurveSampler::new(&points, interpolation))
+}
+
+/// Courbes : black/white point puis courbe en S optionnelle, en sRGB encodé,
+/// avec un échantillonneur préconstruit.
+///
 /// `strength` positif renforce le contraste (S classique), négatif l'inverse.
 /// L'interpolation choisie pilote l'évaluation des points de la courbe en S.
-fn apply_curves(
+fn apply_curves_prepared(
     rgb: [f32; 3],
     channel: RgbChannel,
     black_point: f32,
     white_point: f32,
-    interpolation: CurveInterpolation,
-    strength: f32,
+    sampler: Option<&CurveSampler>,
 ) -> [f32; 3] {
-    let sampler = if strength != 0.0 {
-        let amplitude = 0.10 * strength.abs();
-        let points: Vec<(f32, f32)> = if strength > 0.0 {
-            vec![
-                (0.0, 0.0),
-                (0.25, 0.25 - amplitude),
-                (0.5, 0.5),
-                (0.75, 0.75 + amplitude),
-                (1.0, 1.0),
-            ]
-        } else {
-            vec![
-                (0.0, 0.0),
-                (0.25, 0.25 + amplitude),
-                (0.5, 0.5),
-                (0.75, 0.75 - amplitude),
-                (1.0, 1.0),
-            ]
-        };
-        Some(CurveSampler::new(&points, interpolation))
-    } else {
-        None
-    };
     let map = |value: f32| -> f32 {
         let mut encoded = linear_to_srgb(value.clamp(0.0, 1.0));
         if black_point != 0.0 || white_point != 1.0 {
@@ -1373,7 +1401,7 @@ fn apply_curves(
                 ((encoded - black_point) / span).clamp(0.0, 1.0)
             };
         }
-        if let Some(sampler) = &sampler {
+        if let Some(sampler) = sampler {
             encoded = sampler.eval(encoded);
         }
         srgb_to_linear(encoded.clamp(0.0, 1.0))
@@ -1385,6 +1413,20 @@ fn apply_curves(
         }
     }
     out
+}
+
+/// Application ponctuelle d'une courbe (reconstruit l'échantillonneur ; le
+/// chemin tampon de `apply_buffer` le préconstruit une seule fois).
+fn apply_curves(
+    rgb: [f32; 3],
+    channel: RgbChannel,
+    black_point: f32,
+    white_point: f32,
+    interpolation: CurveInterpolation,
+    strength: f32,
+) -> [f32; 3] {
+    let sampler = curves_sampler(interpolation, strength);
+    apply_curves_prepared(rgb, channel, black_point, white_point, sampler.as_ref())
 }
 
 /// Teinte/saturation/luminance : espace HSL calculé sur le sRGB encodé.
