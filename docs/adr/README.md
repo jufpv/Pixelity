@@ -13,6 +13,7 @@
 | 0009 | Panneaux flottants en verre au-dessus d'un canevas plein cadre | accepté | M1 |
 | 0010 | En-tête bord à bord (barre d'état incluse) et suppression du dock | accepté | M1 |
 | 0011 | Barre contextuelle intégrée à l'en-tête, bords francs | accepté | M1 |
+| 0012 | Réglages d'outil en volet flottant, en-tête à une rangée | accepté | M1 |
 
 Cycle de vie : `proposé` → `accepté` → (`remplacé par NNNN` | `déprécié`).
 Un ADR accepté n'est jamais réécrit : une nouvelle décision crée un nouvel ADR.

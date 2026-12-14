@@ -373,7 +373,7 @@ class _Footer extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 10.5),
                 ),
               ),
-              Text('v0.1.2', style: const TextStyle(fontSize: 10.5, color: Pal.textFaint)),
+              Text('v0.1.3', style: const TextStyle(fontSize: 10.5, color: Pal.textFaint)),
             ],
           ),
         ],

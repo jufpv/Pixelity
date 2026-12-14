@@ -36,7 +36,8 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _inspectorOpen = true;
 
   static const double _topBarHeight = 50;
-  static const double _contextHeight = 44;
+  static const double _toolPanelHeight = 44;
+  static const double _toolPanelWidth = 320;
 
   ImaginSession get session => widget.session;
 
@@ -53,8 +54,9 @@ class _EditorScreenState extends State<EditorScreen> {
         final media = MediaQuery.of(context);
         final statusTop = media.padding.top;
         final navBottom = media.viewPadding.bottom;
-        final headerHeight = statusTop + _topBarHeight + 1 + _contextHeight;
+        final headerHeight = statusTop + _topBarHeight;
         final panelTop = headerHeight + Gaps.s;
+        final toolPanelWidth = math.min(_toolPanelWidth, media.size.width - 70);
 
         return Scaffold(
           backgroundColor: Pal.bg,
@@ -78,17 +80,20 @@ class _EditorScreenState extends State<EditorScreen> {
                     left: 0,
                     right: 0,
                     child: GlassHeader(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            height: _topBarHeight,
-                            child: _TopBar(session: session),
-                          ),
-                          Container(height: 1, color: Pal.glassBorder),
-                          ContextBar(session: session),
-                        ],
+                      child: SizedBox(
+                        height: _topBarHeight,
+                        child: _TopBar(session: session),
                       ),
+                    ),
+                  ),
+                  Positioned(
+                    top: panelTop,
+                    right: 62,
+                    width: toolPanelWidth,
+                    child: GlassPanel(
+                      radius: Radii.m,
+                      blur: 22,
+                      child: ContextBar(session: session),
                     ),
                   ),
                   if (wide)
@@ -140,7 +145,7 @@ class _EditorScreenState extends State<EditorScreen> {
       if (_inspectorOpen)
         Positioned(
           right: 62,
-          top: top,
+          top: top + _toolPanelHeight + Gaps.s,
           bottom: 8 + navBottom,
           width: 338,
           child: GlassPanel(

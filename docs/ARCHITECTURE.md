@@ -279,8 +279,10 @@ lib/
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│  en-tête bord à bord (barre d'état + document + contexte)    │
-│  une seule surface de verre, bord inférieur franc            │
+│  en-tête bord à bord (barre d'état + document), bord franc   │
+│                                   ┌────────────────────────┐ │
+│                                   │ réglages de l'outil    │ │
+│                                   └────────────────────────┘ │
 │ ┌──────────────┐                              ┌───────────┐  │
 │ │ calques      │        canevas plein cadre   │ réglages  │  │
 │ │ (verre,      │        (rendu Rust,          │ (verre)   │  │
@@ -293,10 +295,11 @@ lib/
 - Le canevas est **plein cadre** ; le chrome (barres, panneaux, rail, dock) flotte au-dessus.
 - `GlassPanel` = `ClipRRect` + `BackdropFilter` + teinte + liseré + ombre. Un filtre par panneau
   visible ; `GlassPanel.blurOverride = 0` désactive le flou (accessibilité, appareil faible).
-- L'en-tête est **bord à bord** et **à deux rangées dans une seule surface de verre** : barre
-  d'état Android, nom du fichier / historique / zoom / menu, puis réglages de l'outil actif.
-  Bord inférieur franc (pas de rayon). Les barres système sont transparentes
+- L'en-tête est **bord à bord et à une rangée** : barre d'état Android, nom du fichier,
+  historique, zoom, menu. Bord inférieur franc. Les barres système sont transparentes
   (`SystemUiMode.edgeToEdge`), les marges viennent de `MediaQuery`.
+- Les **réglages de l'outil** vivent dans un volet flottant compact (320 px) en haut, à gauche du
+  rail d'outils ; l'inspecteur commence dessous sur tablette/desktop.
 - Plus de dock : les panneaux se lancent depuis le **rail d'outils** (zone fixe en bas du rail) —
   Calques, Réglages, Effets, Couleur, Plus. Le rail reste visible quand un panneau est ouvert.
   Sur téléphone, un seul panneau flottant à la fois, arrêté à gauche du rail.
