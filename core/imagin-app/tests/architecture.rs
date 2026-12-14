@@ -64,7 +64,22 @@ const ADAPTERS: [&str; 5] = [
 /// Bibliothèques tierces autorisées dans les adaptateurs (licences permissives
 /// validées par `cargo deny`, aucune dépendance au pont Flutter ni au domaine
 /// d'un adaptateur voisin).
-const ADAPTER_LIBRARIES: [&str; 3] = ["lcms2", "rayon", "png"];
+const ADAPTER_LIBRARIES: [&str; 14] = [
+    "crc32fast",
+    "flate2",
+    "heif-oxide",
+    "image",
+    "kamadak-exif",
+    "lcms2",
+    "png",
+    "rayon",
+    "serde",
+    "serde_json",
+    "sha2",
+    "tempfile",
+    "zip",
+    "zune-image",
+];
 
 #[test]
 fn le_parseur_lit_les_manifestes_reels() {
@@ -148,7 +163,9 @@ fn le_pont_ne_depend_que_du_domaine_des_cas_d_usage_des_adaptateurs_et_de_frb() 
             [
                 "flutter_rust_bridge",
                 "imagin-app",
+                "imagin-color",
                 "imagin-core",
+                "imagin-io",
                 "imagin-render-cpu"
             ]
             .contains(&dependency.as_str()),
@@ -157,6 +174,7 @@ fn le_pont_ne_depend_que_du_domaine_des_cas_d_usage_des_adaptateurs_et_de_frb() 
     }
     assert!(dependencies.iter().any(|item| item == "imagin-app"));
     assert!(dependencies.iter().any(|item| item == "imagin-core"));
+    assert!(dependencies.iter().any(|item| item == "imagin-io"));
     assert!(dependencies.iter().any(|item| item == "imagin-render-cpu"));
 }
 

@@ -6,6 +6,7 @@
 
 use imagin_core::{DocModel, Document, Rect, Viewport};
 
+use crate::archive::SessionArchive;
 use crate::session::SessionError;
 
 /// Résultat d'un port.
@@ -145,6 +146,17 @@ pub trait Clipboard {
 pub trait ThumbnailStore {
     /// Enregistre la vignette PNG d'un document.
     fn put(&self, document_id: &str, png: &[u8]) -> PortResult<()>;
+}
+
+/// Journal d'autosave / reprise après crash (M6).
+///
+/// Implémenté par l'adaptateur `imagin-io` (WAL à trames vérifiées par CRC) et
+/// branché sur l'acteur de session. `record` est appelé après chaque lot de
+/// commandes appliqué avec succès ; l'archive fournie est un instantané
+/// complet et l'adaptateur décide de son encodage/persistance.
+pub trait DocumentJournal: Send {
+    /// Enregistre l'archive au numéro de génération donné.
+    fn record(&mut self, generation: u64, archive: &SessionArchive) -> PortResult<()>;
 }
 
 /// Horloge injectable (tests déterministes).

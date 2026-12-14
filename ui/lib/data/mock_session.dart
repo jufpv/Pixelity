@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -658,6 +659,80 @@ class MockSession extends ImaginSession {
     return 'Export simulé — ${doc.name}.${settings.format} '
         '($effective px de large, ${settings.summary})';
   }
+
+  String? _storageDir;
+
+  @override
+  Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) async {
+    final doc = _document;
+    if (doc == null) return null;
+    final width = math.max(1, (doc.width * settings.scale).round());
+    final height = math.max(1, (doc.height * settings.scale).round());
+    final ext = settings.format == 'jpeg' ? 'jpg' : settings.format;
+    final mime = switch (settings.format) {
+      'jpeg' => 'image/jpeg',
+      'webp' => 'image/webp',
+      'tiff' => 'image/tiff',
+      _ => 'image/png',
+    };
+    return ExportArtifact(
+      bytes: Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]),
+      fileName: '${doc.name}.$ext',
+      mimeType: mime,
+      message: 'Export — ${doc.name}.$ext ($width px de large, ${settings.summary})',
+      width: width,
+      height: height,
+    );
+  }
+
+  @override
+  Future<Uint8List?> saveNativeDocument() async {
+    final doc = _document;
+    if (doc == null) return null;
+    return Uint8List.fromList('IMGN1:${doc.name}'.codeUnits);
+  }
+
+  @override
+  Future<bool> openDocumentBytes(
+    Uint8List bytes, {
+    String name = 'document',
+  }) async {
+    if (bytes.isEmpty) return false;
+    final base = name.replaceAll(RegExp(r'\.[^.]+$'), '');
+    _document = ImaginDocument(
+      name: base.isEmpty ? 'Document' : base,
+      width: 512,
+      height: 512,
+      seed: _seq + 2,
+    );
+    _layers
+      ..clear()
+      ..add(ImaginLayer(
+        id: 'l-${++_seq}',
+        name: 'Calque 1',
+        kind: LayerKind.raster,
+        subtitle: '512 × 512 px',
+      ));
+    _selectedLayerId = _layers.first.id;
+    _applied.clear();
+    _values.clear();
+    _history
+      ..clear()
+      ..add(HistoryEntry('Ouverture — ${_document!.name}', icon: Icons.folder_open));
+    _historyIndex = 0;
+    notifyListeners();
+    return true;
+  }
+
+  @override
+  Future<void> configureStorage(String directory) async {
+    _storageDir = directory;
+  }
+
+  String? get storageDirectory => _storageDir;
+
+  @override
+  Future<bool> recoverAutosave() async => false;
 
   // --- préférences --------------------------------------------------------
   @override

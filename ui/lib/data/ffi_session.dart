@@ -549,6 +549,25 @@ class FfiSession extends ImaginSession {
     return completer.future;
   }
 
+  @override
+  Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) async =>
+      null;
+
+  @override
+  Future<Uint8List?> saveNativeDocument() async => null;
+
+  @override
+  Future<bool> openDocumentBytes(
+    Uint8List bytes, {
+    String name = 'document',
+  }) async => false;
+
+  @override
+  Future<void> configureStorage(String directory) async {}
+
+  @override
+  Future<bool> recoverAutosave() async => false;
+
   // --- préférences --------------------------------------------------------
 
   ffi.PreferencesDto get _preferences => _snapshot.preferences;

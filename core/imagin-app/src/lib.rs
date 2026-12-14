@@ -8,12 +8,14 @@
 #![warn(missing_docs)]
 
 pub mod actor;
+pub mod archive;
 pub mod command;
 pub mod demo;
 pub mod ports;
 pub mod session;
 
 pub use actor::SessionActor;
+pub use archive::SessionArchive;
 pub use command::{ControlChoice, ControlNumber, EventKind, PointF, SessionCommand};
 pub use session::{
     ControlEntry, CropInfo, Preferences, SelectionInfo, SessionError, SessionEvent,

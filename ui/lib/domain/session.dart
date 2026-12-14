@@ -103,6 +103,25 @@ abstract class ImaginSession extends ChangeNotifier {
   // --- export / réglages --------------------------------------------------
   Future<String> exportDocument(ExportSettings settings);
 
+  /// Encode réellement le document dans le format demandé (M6).
+  Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) async =>
+      null;
+
+  /// Sérialise le document courant au format natif `.imgn` (M6).
+  Future<Uint8List?> saveNativeDocument() async => null;
+
+  /// Ouvre des octets bruts : conteneur `.imgn` ou image (JPEG/PNG/WebP/TIFF/HEIC).
+  Future<bool> openDocumentBytes(
+    Uint8List bytes, {
+    String name = 'document',
+  }) async => false;
+
+  /// Configure le répertoire de stockage et d'autosave (M6).
+  Future<void> configureStorage(String directory) async {}
+
+  /// Reprend l'autosave WAL s'il existe (M6).
+  Future<bool> recoverAutosave() async => false;
+
   bool get autosave;
   int get autosaveSeconds;
   int get undoDepth;
@@ -318,6 +337,25 @@ class AppliedAdjustment {
   final String instanceId;
   final AdjustmentSpec spec;
   bool enabled;
+}
+
+/// Résultat binaire d'un export réel (M6).
+class ExportArtifact {
+  const ExportArtifact({
+    required this.bytes,
+    required this.fileName,
+    required this.mimeType,
+    required this.message,
+    required this.width,
+    required this.height,
+  });
+
+  final Uint8List bytes;
+  final String fileName;
+  final String mimeType;
+  final String message;
+  final int width;
+  final int height;
 }
 
 class ExportSettings {
