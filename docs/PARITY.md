@@ -11,7 +11,7 @@
 | Date | 2026-12-14 |
 | Fonctions avec point d'entrée UI | 141 / 141 (toutes les lignes hors HORS ; inventaire `FEATURES.md` : 146 lignes dont 5 HORS) |
 | Fonctions validées fonctionnellement | 36 / 141 (M4 : 10 ; M5 : 19 ; M6 : 7 — DOC-01, DOC-02, DOC-03, DOC-04, DOC-15, DOC-18, PLT-01) |
-| Écarts ouverts | validation SAF/`ShareSheet` sur appareil réel (hôte/APK debug compilé seulement), DOC-19 presse-papiers système (V1 placeholder), DOC-20 glisser-déposer non livré, WAL complet coûteux sans delta/compaction et préférences `autosave`/`autosaveSeconds` non pilotes, EXIF/ICC non réinjectés à l'export (`keep_metadata` sans effet), WebP exporté sans perte uniquement, HEIC/PSD/PDF/SVG/RAW non exportés/importés (RAW V2), `.imgn` sans historique undo, mesures appareil Android et corpus photos réelles, actions M5 pipette/auto/lissage/LUT fichier/colorMatch source non câblées, finitions ADJ-16 (V2), texte/vecteur (M7), retouche avancée/ML (M8), grand gamut/16 bits, LUT 3D et profils personnalisés (V2/M9) |
+| Écarts ouverts | validation SAF/`ShareSheet` sur appareil réel (hôte/APK debug compilé seulement), DOC-19 presse-papiers système (V1 placeholder), DOC-20 glisser-déposer non livré, WAL complet coûteux sans delta/compaction et préférences `autosave`/`autosaveSeconds` non pilotes, EXIF/ICC non réinjectés à l'export (`keep_metadata` sans effet), WebP exporté sans perte uniquement, HEIC/PSD/PDF/SVG/RAW non exportés/importés (RAW V2), `.imgn` sans historique undo, mesures appareil Android et corpus photos réelles, actions M5 pipette/auto/lissage/LUT fichier/colorMatch source non câblées, finitions ADJ-16 (V2), texte/vecteur (M7), retouche avancée (M8), IA locale facultative (M11), grand gamut/16 bits, LUT 3D et profils personnalisés (V2/M9) |
 
 > **M6 valide** l'import réel JPEG/PNG/WebP/TIFF/HEIC (EXIF, orientation, ICC),
 > l'export réel PNG/JPEG/WebP lossless/TIFF, le format natif `.imgn` 1.0 sans
@@ -42,7 +42,7 @@
 | Peinture | 8 | 2 | 6 | 0 | PNT-01/02 validés ; remplissage/dégradés en V1 |
 | Vecteur et texte | 12 | 0 | 12 | 0 | M7 |
 | Recadrage / taille | 7 | 2 | 5 | 0 | CRV-01 non destructif, CRV-07 bilinéaire validés (LYR-16 compté dans Calques) ; CRV-06 redimensionnement document non livré (l'export M6 applique seulement une échelle de sortie) |
-| Intelligence | 8 | 0 | 8 | 0 | M8/V2 (3 lignes HORS : génératif) |
+| Intelligence | 8 | 0 | 8 | 0 | M11 facultative/V2 (3 lignes HORS : génératif) |
 | Interface | 14 | 0 | 14 | 0 | Points d'entrée M1 ; aucune nouvelle validation fonctionnelle comptée en M6 |
 | Plateforme | 7 | 1 | 6 | 0 | PLT-01 SAF/partage livré (canal `com.jufpv.imagin/io`, `FileProvider`, APK debug compilé, tests Flutter avec canal mocké) — **à tester sur appareil réel** ; PLT-05 presse-papiers V1 placeholder ; autres V2/V1 |
 

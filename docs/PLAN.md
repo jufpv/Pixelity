@@ -40,11 +40,13 @@ mêmes garde-fous (non destructif, précision, performance).
 - Cloner l'apparence macOS/iPadOS (chrome, icônes, animations signature) : interdit par le protocole clean-room.
 - Lire/écrire le format propriétaire `.pxd`, ou copier un format non documenté.
 - Synchronisation cloud inter-appareils, extension Photos, Universal Control : liés à l'écosystème Apple.
-- IA générative (texte→image) : dépendance externe, décision D5 non tranchée.
+- IA générative (texte→image) : dépendance externe, hors périmètre.
 - Calques vidéo, catalogue de 750 RAW : dépendances lourdes, à réévaluer après la v1.
+- Intégration de modèles IA locaux (ONNX) : reportée à une étape facultative ultérieure (M11), sans
+  dépendance obligatoire du cœur de l'application.
 
-Tout le reste — y compris warp, ML local, vecteur, texte sur tracé, PSD, LUT, impression — est **dans
-le périmètre cible**, réparti en jalons.
+Tout le reste — y compris warp, ML local (M11 facultative), vecteur, texte sur tracé, PSD, LUT,
+impression — est **dans le périmètre cible**, réparti en jalons.
 
 ### 1.3 Critère de réussite v1
 
@@ -242,8 +244,9 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 ### M8 — Retouche assistée (3–4 sem)
 
 - Réparation/clone (PatchMatch), brosses lumière/ombre/netteté/saturation, estompe, warp.
-- Débruitage, débanding, redressement et recadrage automatiques, détourage, super-résolution.
-- **DoD** : modèles < 30 Mo, inférence < 2 s sur 12 MP, licences compatibles.
+- Débruitage, débandage, redressement et recadrage automatiques, détourage et super-résolution par
+  algorithmes classiques déterministes (sans modèle IA).
+- **DoD** : opérations < 2 s sur 12 MP, qualité validée par goldens, aucune dépendance ML obligatoire.
 
 ### M9 — Parité, performance, finition (3–4 sem)
 
@@ -255,6 +258,13 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 
 - Backend wgpu Metal, multi-documents, menus, raccourcis, drag & drop, presse-papiers.
 - Réutilisation intégrale du cœur ; volets redimensionnables.
+
+### M11 — Intégration IA locale (facultative, après v1)
+
+- Modèles locaux optionnels pour le débruitage, le détourage/segmentation, la super-résolution et
+  l'amélioration automatique ; ONNX Runtime Mobile derrière le port `imagin-ml`.
+- **DoD** : modèles < 30 Mo, inférence < 2 s sur 12 MP, licences compatibles, téléchargement
+  optionnel et repli intégral sur les algorithmes classiques de M8 quand aucun modèle n'est installé.
 
 ---
 
@@ -351,7 +361,7 @@ Les chiffres sont consignés dans `docs/benchmarks/` à chaque jalon.
 | 0002 | Stratégie de rendu | CPU déterministe = vérité ; GPU (wgpu) = viewport, à partir de M8 |
 | 0003 | Modèle couleur | linéaire f32 prémultiplié, ICC via `lcms2`, P3 sur Android récent |
 | 0004 | Format natif | conteneur ZIP + manifeste JSON versionné (`.imgn`), jamais `.pxd` |
-| 0005 | ML | ONNX Runtime Mobile, modèles < 30 Mo, licence permissive, téléchargement optionnel |
+| 0005 | ML (M11 facultative) | ONNX Runtime Mobile, modèles < 30 Mo, licence permissive, téléchargement optionnel |
 
 ---
 
@@ -374,6 +384,7 @@ en séquence, avec revue aux portes de jalon.
 | M9 — Parité & perf | 3–4 sem | 36 | ⬜ |
 | **v1 Android** | | **~8–9 mois** | |
 | M10 — macOS | 4–6 sem | ~10 mois | ⬜ |
+| M11 — Intégration IA locale | facultatif, hors chemin critique | — | 🔵 ultérieur |
 
 ---
 
@@ -385,7 +396,7 @@ en séquence, avec revue aux portes de jalon.
 | Qualité de rendu texte/vecteur | Moyenne | Fort | Choix précoce de la pile (`cosmic-text`, `swash`, `lyon`), corpus de 20 polices testé dès M7 |
 | Performance Android (composition 12 MP) | Moyenne | Fort | Tuiles + dirty-rect dès M3, budget mesuré en CI, GPU en secours à M9 |
 | Gestion couleur incohérente | Moyenne | Moyen | Un seul moteur (Rust), goldens ΔE00, pas de conversion dans Flutter |
-| Modèles ML (taille, licence, perf) | Forte | Moyen | Modèles optionnels, ONNX quantifié, fallback algorithmique classique |
+| Modèles ML (taille, licence, perf) | Forte | Moyen | Reportés à M11 facultative ; modèles optionnels, ONNX quantifié, fallback algorithmique classique M8 |
 | RAW multimodal | Forte | Faible | Adaptateur `rawler`/LibRaw isolé derrière un port, hors chemin critique |
 | Latence du pont FFI | Moyenne | Moyen | API par commandes + event coalescing 60 Hz, pas d'appel par pixel |
 | Clean-room / marque | Moyenne | Fort | Protocole strict, nommage propre, revue juridique avant publication |
@@ -408,7 +419,7 @@ en séquence, avec revue aux portes de jalon.
 | # | Question | Impact | Échéance |
 |---|---|---|---|
 | D3 | Nom définitif, licence (privé / open source) et politique de marque | Juridique, communication | avant publication |
-| D5 | Modèles ML : tiers sous licence permissive ou entraînement propre ? | Taille APK, qualité, coût | avant M8 |
+| D5 | Modèles ML (M11 facultative) : tiers sous licence permissive ou entraînement propre ? | Taille APK, qualité, coût | avant M11 |
 | D6 | Appareil(s) de référence et API minimale (proposition : API 31, tablette 2023+) | Budget de performance §6 | avant M4 (mesures) |
 
 ---

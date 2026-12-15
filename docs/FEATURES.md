@@ -138,7 +138,7 @@ Chaque ligne est une **capacité à parité**, pas une UI à copier.
 | RTC-05 | Estompe (smudge) | G:smudge | Android | V2 | |
 | RTC-06 | Saturation / désaturation au pinceau | G:saturation-brush | Android | V1 | |
 | RTC-07 | Déformation locale (warp / reshape) | G:reshape, G:warp | Android | V2 | |
-| RTC-08 | Débruitage | G:denoise | Android | V1 | classique puis ML |
+| RTC-08 | Débruitage | G:denoise | Android | V1 | classique en M8, IA locale optionnelle en M11 |
 | RTC-09 | Débanding | G:deband | Android | V2 | |
 | RTC-10 | Décontamination des couleurs | G:decontaminate | Android | V2 | |
 

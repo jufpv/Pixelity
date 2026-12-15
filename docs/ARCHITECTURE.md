@@ -51,7 +51,7 @@ Règles de dépendance (vérifiées en CI par `cargo-deny` + un test d'architect
 | `imagin-render-gpu` | Viewport temps réel, composition par passes | `wgpu`, `bytemuck` |
 | `imagin-io` | **Codecs réels** PNG/JPEG/WebP/TIFF (`image = 0.25.8`), HEIC en lecture (`heif-oxide`), EXIF/orientation/DPI/ICC, conteneur `.imgn` 1.0 (ZIP/DEFLATE déterministe, `.imgnr`), WAL `WalJournal` (M6) | `image`, `heif-oxide`, `kamadak-exif`, `zip = 9.9`, `crc32fast`, `serde`, `serde_json` |
 | `imagin-color` | **Profils ICC, conversions RGBA8 via `lcms2`, validation ΔE00** (M5) ; LUT 3D différée (non livrée en M6) | `lcms2` |
-| `imagin-ml` | Super-résolution, débruitage, segmentation | `ort` (ONNX Runtime Mobile), *feature-gated* |
+| `imagin-ml` | Super-résolution, débruitage, segmentation (M11 facultative) | `ort` (ONNX Runtime Mobile), *feature-gated* |
 | `imagin-ffi` | API Dart (contrat **0.6.0**), DTO, mapping d'erreurs, frames, histogramme, **export réel, `.imgn`, ouverture d'octets, stockage/reprise WAL** (M6) | `flutter_rust_bridge`, `imagin-io`, `imagin-color` |
 | `imagin-bench` | Mesures de latence reproductibles (std) ; criterion et goldens en M3/M9 | aucune (std) |
 
@@ -738,7 +738,7 @@ lib/
 | 0002 | Rendu : CPU déterministe = vérité, GPU = viewport (M8) |
 | 0003 | Couleur : linéaire f32 prémultiplié, ICC `lcms2`, P3 si l'écran le permet |
 | 0004 | Persistance : conteneur ZIP `.imgn`, manifeste versionné |
-| 0005 | ML : ONNX Runtime Mobile, modèles optionnels, licence permissive |
+| 0005 | ML (M11 facultative) : ONNX Runtime Mobile, modèles optionnels, licence permissive |
 | 0006 | Texte : `cosmic-text` + `swash` |
 | 0007 | Tuiles 256×256 + cache LRU, dirty-rect (M3) |
 | 0017 | Historique par instantanés COW, gestes coalescés (M3) |

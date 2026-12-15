@@ -22,6 +22,7 @@ Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**.
 | M8 — Retouche assistée | ⬜ |
 | M9 — Parité, performance, accessibilité | ⬜ |
 | M10 — Portage macOS | ⬜ |
+| M11 — Intégration IA locale (facultative) | 🔵 ultérieur |
 
 ## Aperçu
 
