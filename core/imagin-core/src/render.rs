@@ -466,8 +466,8 @@ fn composite_raster_fast<const SRGB: bool>(
         let source_local_y = y as u32 % TILE_SIZE;
         let row = local_y as usize * TILE_SIZE as usize;
         let mut cached: Option<(TileId, &Tile)> = None;
-        let mut mask_cached: Option<(TileId, &Tile)> = None;
-        let mut parent_cached: Option<(TileId, &Tile)> = None;
+        let mut mask_cached: Option<(TileId, Option<&Tile>)> = None;
+        let mut parent_cached: Option<(TileId, Option<&Tile>)> = None;
         for x in rect.x..rect.right() {
             let local_x = (x - tile_rect.x) as u32;
             let doc_tile = TileId::of_pixel(x as u32, y as u32);
@@ -476,21 +476,24 @@ fn composite_raster_fast<const SRGB: bool>(
             let mut factor = opacity;
             if let Some(mask_tiles) = mask {
                 if mask_cached.map(|(id, _)| id) != Some(doc_tile) {
-                    mask_cached = mask_tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
+                    mask_cached = Some((doc_tile, mask_tiles.tile(doc_tile).map(|tile| &**tile)));
                 }
-                if let Some((_, mask_value)) = mask_cached {
-                    factor *=
-                        mask_value.get(source_local_x, source_local_y).r as f32 * (1.0 / 255.0);
-                }
+                let Some(Some(mask_value)) = mask_cached.map(|(_, tile)| tile) else {
+                    // Une tuile absente du masque vaut noir (alpha 0) : c'est
+                    // le cas des zones hors du rectangle recadré.
+                    continue;
+                };
+                factor *= mask_value.get(source_local_x, source_local_y).r as f32 * (1.0 / 255.0);
             }
             if let Some(parent_tiles) = parent {
                 if parent_cached.map(|(id, _)| id) != Some(doc_tile) {
-                    parent_cached = parent_tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
+                    parent_cached =
+                        Some((doc_tile, parent_tiles.tile(doc_tile).map(|tile| &**tile)));
                 }
-                if let Some((_, mask_value)) = parent_cached {
-                    factor *=
-                        mask_value.get(source_local_x, source_local_y).r as f32 * (1.0 / 255.0);
-                }
+                let Some(Some(mask_value)) = parent_cached.map(|(_, tile)| tile) else {
+                    continue;
+                };
+                factor *= mask_value.get(source_local_x, source_local_y).r as f32 * (1.0 / 255.0);
             }
             if factor <= 0.0 {
                 continue;
@@ -635,8 +638,8 @@ fn composite_node(
                 // Une tuile (source ou masque) est réutilisée pour tout un
                 // segment horizontal : un seul accès à la carte par tuile.
                 let mut cached: Option<(TileId, &Tile)> = None;
-                let mut mask_cached: Option<(TileId, &Tile)> = None;
-                let mut parent_cached: Option<(TileId, &Tile)> = None;
+                let mut mask_cached: Option<(TileId, Option<&Tile>)> = None;
+                let mut parent_cached: Option<(TileId, Option<&Tile>)> = None;
                 for x in rect.x..rect.right() {
                     let local_x = (x - tile_rect.x) as u32;
                     let index = row + local_x as usize;
@@ -652,20 +655,23 @@ fn composite_node(
                                 local_point(parent_inverse, source_x, source_y);
                             let mask_x = local_x.floor() as i32;
                             let mask_y = local_y.floor() as i32;
-                            if mask_x >= 0 && mask_y >= 0 {
-                                let mask_tile = TileId::of_pixel(mask_x as u32, mask_y as u32);
-                                if parent_cached.map(|(id, _)| id) != Some(mask_tile) {
-                                    parent_cached = parent_tiles
-                                        .tile(mask_tile)
-                                        .map(|tile| (mask_tile, &**tile));
-                                }
-                                if let Some((_, mask_value)) = parent_cached {
-                                    factor *= mask_value
-                                        .get(mask_x as u32 % TILE_SIZE, mask_y as u32 % TILE_SIZE)
-                                        .r as f32
-                                        * (1.0 / 255.0);
-                                }
+                            if mask_x < 0 || mask_y < 0 {
+                                continue;
                             }
+                            let mask_tile = TileId::of_pixel(mask_x as u32, mask_y as u32);
+                            if parent_cached.map(|(id, _)| id) != Some(mask_tile) {
+                                parent_cached = Some((
+                                    mask_tile,
+                                    parent_tiles.tile(mask_tile).map(|tile| &**tile),
+                                ));
+                            }
+                            let Some(Some(mask_value)) = parent_cached.map(|(_, tile)| tile) else {
+                                continue;
+                            };
+                            factor *= mask_value
+                                .get(mask_x as u32 % TILE_SIZE, mask_y as u32 % TILE_SIZE)
+                                .r as f32
+                                * (1.0 / 255.0);
                         } else {
                             let (local_x, local_y) =
                                 local_point(parent_inverse, source_x, source_y);
@@ -693,15 +699,18 @@ fn composite_node(
                         if let Some(mask_tiles) = mask {
                             let mask_tile = TileId::of_pixel(content_x as u32, content_y as u32);
                             if mask_cached.map(|(id, _)| id) != Some(mask_tile) {
-                                mask_cached =
-                                    mask_tiles.tile(mask_tile).map(|tile| (mask_tile, &**tile));
+                                mask_cached = Some((
+                                    mask_tile,
+                                    mask_tiles.tile(mask_tile).map(|tile| &**tile),
+                                ));
                             }
-                            if let Some((_, mask_value)) = mask_cached {
-                                factor *= mask_value
-                                    .get(content_x as u32 % TILE_SIZE, content_y as u32 % TILE_SIZE)
-                                    .r as f32
-                                    * (1.0 / 255.0);
-                            }
+                            let Some(Some(mask_value)) = mask_cached.map(|(_, tile)| tile) else {
+                                continue;
+                            };
+                            factor *= mask_value
+                                .get(content_x as u32 % TILE_SIZE, content_y as u32 % TILE_SIZE)
+                                .r as f32
+                                * (1.0 / 255.0);
                             if factor <= 0.0 {
                                 continue;
                             }
@@ -1100,6 +1109,37 @@ mod tests {
         let frame = compose_document(&model_with(layers, content));
         assert_eq!(pixel(&frame, 10, 10).a, 255);
         assert_eq!(pixel(&frame, 200, 10).a, 0);
+    }
+
+    #[test]
+    fn masque_sparse_tuile_absente_est_transparente() {
+        // Un masque de recadrage ne matérialise que les tuiles contenant du
+        // blanc : les tuiles absentes doivent être traitées comme noires
+        // (alpha 0), dans le chemin rapide identitaire comme dans le chemin
+        // transformé.
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(768, 256, Rgba8::WHITE));
+        let mut mask = crate::tile::TileGrid::new(768, 256);
+        mask.set_tile(
+            TileId::new(0, 0),
+            Arc::new(crate::tile::Tile::filled(Rgba8::WHITE)),
+        );
+        content.set_mask("l", Arc::new(mask));
+
+        let layer = Layer::new("l", "L", crate::layer::LayerKind::Raster);
+        let doc = DocModel::from_layers(768, 256, &[layer], &content, 1);
+        let frame = compose_document(&doc);
+        assert_eq!(pixel(&frame, 100, 10).a, 255);
+        assert_eq!(pixel(&frame, 300, 10).a, 0);
+        assert_eq!(pixel(&frame, 600, 10).a, 0);
+
+        let moved = Layer::new("l", "L", crate::layer::LayerKind::Raster)
+            .with_transform(Affine::translation(1.0, 0.0));
+        let doc = DocModel::from_layers(768, 256, &[moved], &content, 1);
+        let frame = compose_document(&doc);
+        assert_eq!(pixel(&frame, 100, 10).a, 255);
+        assert_eq!(pixel(&frame, 300, 10).a, 0);
+        assert_eq!(pixel(&frame, 600, 10).a, 0);
     }
 
     #[test]

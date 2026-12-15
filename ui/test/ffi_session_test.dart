@@ -1499,8 +1499,16 @@ void main() {
       expect(beforePixel(50, 30, 0), 255);
       expect(beforePixel(50, 30, 3), 255);
 
+      final revisionBefore = session.contentRevision;
+      final event = Completer<void>();
+      void onChanged() {
+        if (!event.isCompleted) event.complete();
+      }
+      session.addListener(onChanged);
       session.cropLayers(x: 0, y: 0, width: 32, height: 64);
-      await session.flush();
+      await event.future.timeout(const Duration(seconds: 5));
+      session.removeListener(onChanged);
+      expect(session.contentRevision, greaterThan(revisionBefore));
       expect(session.document?.width, 64);
       expect(session.document?.height, 64);
       final croppedLayer = session.layers.first;
