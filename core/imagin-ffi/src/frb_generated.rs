@@ -5635,6 +5635,8 @@ impl SseDecode for crate::api::dto::LayerDto {
         let mut var_vector = <Option<crate::api::dto::VectorDataDto>>::sse_decode(deserializer);
         let mut var_text = <Option<crate::api::dto::TextDataDto>>::sse_decode(deserializer);
         let mut var_styles = <Option<crate::api::dto::LayerStyleDto>>::sse_decode(deserializer);
+        let mut var_width = <u32>::sse_decode(deserializer);
+        let mut var_height = <u32>::sse_decode(deserializer);
         return crate::api::dto::LayerDto {
             id: var_id,
             name: var_name,
@@ -5651,6 +5653,8 @@ impl SseDecode for crate::api::dto::LayerDto {
             vector: var_vector,
             text: var_text,
             styles: var_styles,
+            width: var_width,
+            height: var_height,
         };
     }
 }
@@ -7499,6 +7503,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::dto::LayerDto {
             self.vector.into_into_dart().into_dart(),
             self.text.into_into_dart().into_dart(),
             self.styles.into_into_dart().into_dart(),
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -8333,6 +8339,8 @@ impl SseEncode for crate::api::dto::LayerDto {
         <Option<crate::api::dto::VectorDataDto>>::sse_encode(self.vector, serializer);
         <Option<crate::api::dto::TextDataDto>>::sse_encode(self.text, serializer);
         <Option<crate::api::dto::LayerStyleDto>>::sse_encode(self.styles, serializer);
+        <u32>::sse_encode(self.width, serializer);
+        <u32>::sse_encode(self.height, serializer);
     }
 }
 

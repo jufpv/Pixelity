@@ -477,6 +477,7 @@ impl TryFrom<LayerManifest> for Layer {
             vector: layer.vector.map(TryInto::try_into).transpose()?,
             text: layer.text.map(TryInto::try_into).transpose()?,
             styles: layer.styles.map(TryInto::try_into).transpose()?,
+            bounds: Rect::empty(),
         })
     }
 }

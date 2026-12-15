@@ -609,12 +609,84 @@ impl SessionState {
         self.generation
     }
 
+    /// Boîtes englobantes de tous les calques, dérivées de leur contenu.
+    ///
+    /// Un calque sans contenu reste de taille nulle. Les tuiles raster sont
+    /// bornées par leur grille de contenu (bornée au document) ; les tracés
+    /// vectoriels par leur chemin ; le texte par une boîte dérivée de sa
+    /// position, de sa taille de police et de ses lignes ; un groupe par
+    /// l'union des bornes de ses enfants. La transformation propre du calque
+    /// est appliquée en dernier.
+    fn layer_bounds_for_all(&self, layers: &[Layer]) -> Vec<Rect> {
+        (0..layers.len())
+            .map(|index| self.layer_bounds_at(layers, index))
+            .collect()
+    }
+
+    fn layer_bounds_at(&self, layers: &[Layer], index: usize) -> Rect {
+        let Some(layer) = layers.get(index) else {
+            return Rect::empty();
+        };
+        let local = match layer.kind {
+            LayerKind::Raster => self
+                .content
+                .tiles(&layer.id)
+                .map(|grid| grid.content_rect())
+                .unwrap_or_else(Rect::empty),
+            LayerKind::Vector => layer
+                .vector
+                .as_ref()
+                .map(|data| {
+                    if data.path.subpaths.is_empty() {
+                        data.shape
+                            .map(|shape| shape.to_path().bounds())
+                            .unwrap_or_else(Rect::empty)
+                    } else {
+                        data.path.bounds()
+                    }
+                })
+                .unwrap_or_else(Rect::empty),
+            LayerKind::Text => layer
+                .text
+                .as_ref()
+                .map(text_approx_bounds)
+                .unwrap_or_else(Rect::empty),
+            LayerKind::Group => {
+                let group_depth = layer.depth;
+                let mut bounds = Rect::empty();
+                let mut child = index + 1;
+                while let Some(next) = layers.get(child) {
+                    if next.depth <= group_depth {
+                        break;
+                    }
+                    bounds = bounds.union(&self.layer_bounds_at(layers, child));
+                    child += 1;
+                }
+                bounds
+            }
+            LayerKind::Adjustment => Rect::empty(),
+        };
+        if local.is_empty() || layer.transform.is_identity() {
+            local
+        } else {
+            layer.transform.transform_rect(local)
+        }
+    }
+
     /// Instantané de l'état courant.
+    ///
+    /// Les calques exposés portent leur boîte englobante dérivée du contenu
+    /// courant ; un calque vide a une taille nulle.
     pub fn snapshot(&self) -> SessionSnapshot {
+        let mut layers = self.layers.clone();
+        let bounds = self.layer_bounds_for_all(&self.layers);
+        for (layer, rect) in layers.iter_mut().zip(bounds) {
+            layer.bounds = rect;
+        }
         SessionSnapshot {
             generation: self.generation,
             document: self.document.clone(),
-            layers: self.layers.clone(),
+            layers,
             selected_layer: self.selected_layer.clone(),
             recents: self.recents.clone(),
             active_tool: self.active_tool.clone(),
@@ -2929,6 +3001,62 @@ impl SessionState {
         removed |= had_controls;
         removed
     }
+}
+
+/// Estimation déterministe de la boîte d'un bloc texte, sans dépendre du
+/// moteur de rendu (les métriques exactes restent fournies par
+/// `imagin-render-cpu`). Un texte vide a une taille nulle.
+fn text_approx_bounds(text: &TextData) -> Rect {
+    if text.content.is_empty() {
+        return Rect::empty();
+    }
+    let lines: Vec<&str> = text.content.lines().collect();
+    let line_count = lines.len().max(1) as f32;
+    let max_chars = lines
+        .iter()
+        .map(|line| line.chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(1) as f32;
+    let font_size = if text.font_size.is_finite() {
+        text.font_size.max(0.0)
+    } else {
+        0.0
+    };
+    if font_size <= 0.0 {
+        return Rect::empty();
+    }
+    let tracking = if text.tracking.is_finite() {
+        text.tracking
+    } else {
+        0.0
+    };
+    let line_height = if text.line_height.is_finite() {
+        text.line_height.max(0.1)
+    } else {
+        1.2
+    };
+    let estimated_width = text
+        .max_width
+        .filter(|width| width.is_finite() && *width > 0.0)
+        .unwrap_or(max_chars * font_size * 0.55 + (max_chars - 1.0) * tracking * font_size);
+    let estimated_height = line_count * font_size * line_height;
+    let x = if text.position.x.is_finite() {
+        text.position.x.floor() as i32
+    } else {
+        0
+    };
+    let y = if text.position.y.is_finite() {
+        text.position.y.floor() as i32
+    } else {
+        0
+    };
+    Rect::new(
+        x,
+        y,
+        estimated_width.ceil().max(0.0) as i32,
+        estimated_height.ceil().max(0.0) as i32,
+    )
 }
 
 #[cfg(test)]

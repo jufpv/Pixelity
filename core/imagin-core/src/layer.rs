@@ -1,6 +1,6 @@
 //! Calques, réglages appliqués et entrées d'historique.
 
-use crate::geom::Affine;
+use crate::geom::{Affine, Rect};
 use crate::styles::LayerStyle;
 use crate::text::TextData;
 use crate::vector::VectorData;
@@ -87,6 +87,13 @@ pub struct Layer {
     pub text: Option<TextData>,
     /// Style de calque non destructif (contour, ombres, remplissage) (M7).
     pub styles: Option<LayerStyle>,
+    /// Boîte englobante du contenu du calque, en coordonnées document.
+    ///
+    /// Un calque vide a par défaut une taille nulle (`Rect::empty()`). La
+    /// dimension est dérivée du contenu (tuiles raster, tracé vectoriel,
+    /// texte ou union des enfants d'un groupe) et recalculée dans les
+    /// instantanés de session.
+    pub bounds: Rect,
 }
 
 impl Layer {
@@ -109,7 +116,25 @@ impl Layer {
             vector: None,
             text: None,
             styles: None,
+            bounds: Rect::empty(),
         }
+    }
+
+    /// Largeur de la boîte englobante du contenu (0 si le calque est vide).
+    pub fn width(&self) -> u32 {
+        self.bounds.width.max(0) as u32
+    }
+
+    /// Hauteur de la boîte englobante du contenu (0 si le calque est vide).
+    pub fn height(&self) -> u32 {
+        self.bounds.height.max(0) as u32
+    }
+
+    /// Renseigne explicitement la boîte englobante (utilisé par les tests et
+    /// les instantanés dérivés du contenu).
+    pub fn with_bounds(mut self, bounds: Rect) -> Self {
+        self.bounds = bounds;
+        self
     }
 
     /// Renseigne le sous-titre.
@@ -261,6 +286,9 @@ mod tests {
         assert_eq!(layer.depth, 0);
         assert!(layer.subtitle.is_none());
         assert!(layer.transform.is_identity());
+        assert_eq!(layer.width(), 0);
+        assert_eq!(layer.height(), 0);
+        assert!(layer.bounds.is_empty());
     }
 
     #[test]

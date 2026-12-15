@@ -196,6 +196,8 @@ class FfiSession extends ImaginSession {
     vector: layer.vector == null ? null : _fromVectorData(layer.vector!),
     text: layer.text == null ? null : _fromTextData(layer.text!),
     styles: layer.styles == null ? null : _fromLayerStyle(layer.styles!),
+    width: layer.width,
+    height: layer.height,
   );
 
   static LayerKind _toLayerKind(ffi.LayerKindDto kind) => switch (kind) {

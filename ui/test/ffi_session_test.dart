@@ -1316,6 +1316,49 @@ void main() {
       expect(session.history.last.icon, Icons.gesture);
     });
 
+    test('M8 : un calque vide a une taille nulle, le pinceau la définit', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Bornes',
+          width: 512,
+          height: 512,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      expect(session.layers.single.width, 0);
+      expect(session.layers.single.height, 0);
+
+      session.selectTool('brush');
+      session.setForegroundColor(0xFFFF0000);
+      for (final entry in {
+        'size': 12.0,
+        'hardness': 1.0,
+        'opacity': 1.0,
+        'flow': 1.0,
+        'smoothing': 0.0,
+      }.entries) {
+        session.setNumber('tool:brush', entry.key, entry.value);
+      }
+      await session.flush();
+      await session.commitStroke(const [
+        StrokeSample(x: 300, y: 300, pressure: 1, tiltX: 0, tiltY: 0),
+        StrokeSample(x: 330, y: 310, pressure: 1, tiltX: 0, tiltY: 0),
+      ]);
+      await session.flush();
+      final painted = session.layers.single;
+      expect(painted.width, greaterThan(0));
+      expect(painted.height, greaterThan(0));
+      expect(painted.width, lessThan(512));
+      expect(painted.height, lessThan(512));
+
+      session.addLayer();
+      await session.flush();
+      final blank = session.selectedLayer!;
+      expect(blank.width, 0);
+      expect(blank.height, 0);
+    });
+
     test('M7 : conversion erreurs typées et booléen erreurs typées', () async {
       session.createDocument(
         NewDocumentSpec(

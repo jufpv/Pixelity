@@ -164,6 +164,10 @@ pub struct LayerDto {
     pub text: Option<TextDataDto>,
     /// Style de calque non destructif (M7).
     pub styles: Option<LayerStyleDto>,
+    /// Largeur de la boîte englobante du contenu (0 si calque vide).
+    pub width: u32,
+    /// Hauteur de la boîte englobante du contenu (0 si calque vide).
+    pub height: u32,
 }
 
 /// Point flottant en coordonnées document (M7).

@@ -738,6 +738,12 @@ class LayerDto {
   /// Style de calque non destructif (M7).
   final LayerStyleDto? styles;
 
+  /// Largeur de la boîte englobante du contenu (0 si calque vide).
+  final int width;
+
+  /// Hauteur de la boîte englobante du contenu (0 si calque vide).
+  final int height;
+
   const LayerDto({
     required this.id,
     required this.name,
@@ -754,6 +760,8 @@ class LayerDto {
     this.vector,
     this.text,
     this.styles,
+    required this.width,
+    required this.height,
   });
 
   @override
@@ -772,7 +780,9 @@ class LayerDto {
       transform.hashCode ^
       vector.hashCode ^
       text.hashCode ^
-      styles.hashCode;
+      styles.hashCode ^
+      width.hashCode ^
+      height.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -793,7 +803,9 @@ class LayerDto {
           transform == other.transform &&
           vector == other.vector &&
           text == other.text &&
-          styles == other.styles;
+          styles == other.styles &&
+          width == other.width &&
+          height == other.height;
 }
 
 /// Nature d'un calque.

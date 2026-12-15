@@ -142,6 +142,8 @@ impl From<Document> for DocumentDto {
 
 impl From<Layer> for LayerDto {
     fn from(layer: Layer) -> Self {
+        let width = layer.width();
+        let height = layer.height();
         Self {
             id: layer.id,
             name: layer.name,
@@ -158,6 +160,8 @@ impl From<Layer> for LayerDto {
             vector: layer.vector.map(Into::into),
             text: layer.text.map(Into::into),
             styles: layer.styles.map(Into::into),
+            width,
+            height,
         }
     }
 }

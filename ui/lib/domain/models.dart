@@ -338,6 +338,8 @@ class ImaginLayer {
     this.vector,
     this.text,
     this.styles,
+    this.width = 0,
+    this.height = 0,
   });
 
   final String id;
@@ -355,6 +357,12 @@ class ImaginLayer {
   VectorData? vector;
   TextData? text;
   LayerStyleData? styles;
+
+  /// Largeur de la boîte englobante du contenu (0 pour un calque vide).
+  int width;
+
+  /// Hauteur de la boîte englobante du contenu (0 pour un calque vide).
+  int height;
 
   bool get isGroup => kind == LayerKind.group;
 }
