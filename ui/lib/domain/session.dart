@@ -276,12 +276,17 @@ class CanvasFrame {
     required this.height,
     required this.pixels,
     required this.revision,
+    this.viewport,
   });
 
   final int width;
   final int height;
   final Uint8List pixels;
   final int revision;
+
+  /// Fenêtre document réellement demandée pour cette frame (M6.2), afin de
+  /// l'afficher à sa place exacte même si la vue a bougé entre-temps.
+  final CanvasViewportRequest? viewport;
 
   /// Vrai si la frame contient des pixels exploitables.
   bool get isValid => width > 0 && height > 0 && pixels.length == width * height * 4;

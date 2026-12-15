@@ -772,6 +772,7 @@ class FfiSession extends ImaginSession {
             height: frame.height,
             pixels: frame.pixels,
             revision: revision,
+            viewport: request,
           );
           notifyListeners();
         } catch (error) {

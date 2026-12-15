@@ -222,15 +222,26 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (geometry != null) _scheduleFrameRequest(geometry);
 
       // La frame couvre uniquement la portion visible du document (pas les
-      // marges hors canevas) ; destination dans le repère de la surface.
-      final frameRect = geometry == null
-          ? Rect.zero
-          : Rect.fromLTWH(
-              geometry.x * display,
-              geometry.y * display,
-              geometry.width * display,
-              geometry.height * display,
-            );
+      // marges hors canevas). Sa destination est calculée depuis la fenêtre
+      // réellement demandée pour CETTE frame : si la vue a bougé depuis, la
+      // frame reste collée au document au lieu d'être étirée dans la nouvelle
+      // zone visible (déformation au débordement).
+      final frameViewport = _displayedFrame?.viewport;
+      final frameRect = frameViewport != null
+          ? Rect.fromLTWH(
+              frameViewport.x * display,
+              frameViewport.y * display,
+              frameViewport.width * display,
+              frameViewport.height * display,
+            )
+          : (geometry == null
+              ? Rect.zero
+              : Rect.fromLTWH(
+                  geometry.x * display,
+                  geometry.y * display,
+                  geometry.width * display,
+                  geometry.height * display,
+                ));
 
       return Stack(
         children: [
