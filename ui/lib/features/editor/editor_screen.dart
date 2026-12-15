@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/pill.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/platform_io.dart';
@@ -119,13 +120,101 @@ class _EditorScreenState extends State<EditorScreen> {
                 left: 8,
                 top: panelTop,
                 width: 46,
-                child: LeftRail(
-                  session: session,
-                  panelActions: _panelActions(),
-                  lowerPanelActions: _lowerPanelActions(),
-                  activePanels: _activePanels(),
-                  onPanel: _onRailPanel,
-                  onTool: _onToolSelected,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Pill(
+                      key: const ValueKey('editor-back-pill'),
+                      child: PillButton(
+                        key: const ValueKey('editor-back-button'),
+                        icon: Icons.arrow_back,
+                        tooltip: 'Retour aux documents',
+                        active: false,
+                        onTap: () => Navigator.of(context).maybePop(),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    LeftRail(
+                      session: session,
+                      panelActions: _panelActions(),
+                      lowerPanelActions: _lowerPanelActions(),
+                      activePanels: _activePanels(),
+                      onPanel: _onRailPanel,
+                      onTool: _onToolSelected,
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                key: const ValueKey('editor-document-pill'),
+                top: panelTop,
+                left: 62,
+                right: 62,
+                child: Center(
+                  child: Pill(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.insert_drive_file_outlined,
+                          size: 16,
+                          color: Pal.textDim,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      doc.name,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  if (doc.dirty) ...[
+                                    const SizedBox(width: 5),
+                                    Container(
+                                      width: 5,
+                                      height: 5,
+                                      decoration: const BoxDecoration(
+                                        color: Pal.warn,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              Text(
+                                '${doc.sizeLabel} · ${doc.resolution.round()} dpi · ${doc.colorSpace}',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: Pal.textFaint,
+                                  fontFeatures: [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
               Positioned(
@@ -400,50 +489,12 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final doc = session.document!;
-
     return Container(
       height: 46,
       color: Colors.transparent,
       child: Row(
         children: [
-          const SizedBox(width: 2),
-          IconButton(
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(Icons.arrow_back, size: 18),
-            tooltip: 'Retour aux documents',
-            visualDensity: VisualDensity.compact,
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        doc.name,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (doc.dirty) ...[
-                      const SizedBox(width: 5),
-                      Container(width: 5, height: 5, decoration: const BoxDecoration(color: Pal.warn, shape: BoxShape.circle)),
-                    ],
-                  ],
-                ),
-                Text(
-                  '${doc.sizeLabel} · ${doc.colorSpace}',
-                  style: const TextStyle(fontSize: 10, color: Pal.textFaint, fontFeatures: [FontFeature.tabularFigures()]),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
+          const Spacer(),
           IconAction(icon: Icons.undo, tooltip: 'Annuler', onPressed: session.canUndo ? session.undo : null),
           IconAction(icon: Icons.redo, tooltip: 'Rétablir', onPressed: session.canRedo ? session.redo : null),
           _ZoomChip(zoom: zoom),

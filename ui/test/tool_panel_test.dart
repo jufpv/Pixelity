@@ -707,4 +707,54 @@ void main() {
     expect(tester.getCenter(find.byType(EffectsPanel)).dx, greaterThan(600));
     expect(find.byType(ToolSettingsPanel), findsNothing);
   });
+
+  testWidgets(
+    'retour en pastille au-dessus du rail gauche et document centré sous le header',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(430, 900);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final backPill = find.byKey(const ValueKey('editor-back-pill'));
+      final panelsPill = find.byKey(const ValueKey('rail-pill-panels'));
+      expect(backPill, findsOneWidget);
+      expect(find.byTooltip('Retour aux documents'), findsOneWidget);
+      final backRect = tester.getRect(backPill);
+      final panelsRect = tester.getRect(panelsPill);
+      expect(backRect.left, lessThan(100));
+      expect(backRect.width, 46);
+      expect(backRect.bottom, lessThanOrEqualTo(panelsRect.top));
+      expect(backRect.left, panelsRect.left);
+
+      final docPill = find.byKey(const ValueKey('editor-document-pill'));
+      expect(docPill, findsOneWidget);
+      final docRect = tester.getRect(docPill);
+      expect(docRect.center.dx, closeTo(215, 1.5));
+      expect(docRect.top, greaterThanOrEqualTo(50));
+      expect(
+        find.descendant(
+          of: docPill,
+          matching: find.text('Painted Hills'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: docPill,
+          matching: find.textContaining('5472 × 2736 px'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }
