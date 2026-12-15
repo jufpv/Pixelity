@@ -768,8 +768,12 @@ class _CanvasPaneState extends State<CanvasPane> {
       _retouchToolIds.contains(session.activeToolId);
 
   /// Vrai si le pinceau ou la gomme peut modifier un calque cible visible,
-  /// raster, déverrouillé et non transformé : l'aperçu local ne doit pas
-  /// mentir.
+  /// raster et déverrouillé avec un aperçu local fidèle.
+  ///
+  /// Une translation pure est acceptée : les touches restent alignées sur le
+  /// doigt dans le repère document, et le commit Rust les reconvertit dans le
+  /// repère local du calque. Les rotations/échelles gardent le flux direct
+  /// tant que l'aperçu local ne sait pas les transformer.
   bool _canPreviewBrushStroke(ImaginSession session) {
     final tool = session.activeToolId;
     final erase = tool == 'erase';
@@ -786,9 +790,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if ((t.a - 1).abs() > 1e-6 ||
         t.b.abs() > 1e-6 ||
         t.c.abs() > 1e-6 ||
-        (t.d - 1).abs() > 1e-6 ||
-        t.e.abs() > 1e-6 ||
-        t.f.abs() > 1e-6) {
+        (t.d - 1).abs() > 1e-6) {
       return false;
     }
     return true;
