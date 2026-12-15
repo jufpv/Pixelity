@@ -549,8 +549,8 @@ fn rename_layer_ecrit_l_historique_du_calque_existant() {
 }
 
 #[test]
-fn add_layer_insere_apres_la_selection_ou_en_tete() {
-    // Sans sélection explicite, M1 insère en tête (profondeur 0).
+fn add_layer_insere_toujours_au_premier_plan() {
+    // Un nouveau calque arrive en tête de pile (premier plan, profondeur 0).
     let mut state = seeded();
     let kind = apply(&mut state, add_layer_command("Calque"));
     assert_eq!(kind, EventKind::Layers);
@@ -561,16 +561,16 @@ fn add_layer_insere_apres_la_selection_ou_en_tete() {
     assert_eq!(snapshot.selected_layer.as_deref(), Some("l-1"));
     assert_eq!(labels(&snapshot).last().expect("libellé"), "Nouveau calque");
 
-    // Après un calque en profondeur 1, l'insertion reprend sa profondeur.
+    // Même après sélection d'un calque profond, l'ajout reste au premier plan.
     apply(
         &mut state,
         SessionCommand::SelectLayer("l-cutout".to_string()),
     );
     apply(&mut state, add_layer_command("Calque"));
     let snapshot = state.snapshot();
-    assert_eq!(ids(&snapshot)[6], "l-2");
-    assert_eq!(snapshot.layers[6].name, "Calque 7");
-    assert_eq!(snapshot.layers[6].depth, 1);
+    assert_eq!(ids(&snapshot)[0], "l-2");
+    assert_eq!(snapshot.layers[0].name, "Calque 7");
+    assert_eq!(snapshot.layers[0].depth, 0);
     assert_eq!(snapshot.selected_layer.as_deref(), Some("l-2"));
 
     // Un type non raster est conservé (groupe, texte).
@@ -582,8 +582,8 @@ fn add_layer_insere_apres_la_selection_ou_en_tete() {
         },
     );
     let snapshot = state.snapshot();
-    assert_eq!(snapshot.layers[7].kind, LayerKind::Text);
-    assert_eq!(snapshot.layers[7].name, "Texte 8");
+    assert_eq!(snapshot.layers[0].kind, LayerKind::Text);
+    assert_eq!(snapshot.layers[0].name, "Texte 8");
 }
 
 #[test]

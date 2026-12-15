@@ -2636,23 +2636,6 @@ impl SessionState {
         self.dirty.clear();
     }
 
-    fn insert_index_after_selected(&self) -> usize {
-        self.selected_layer
-            .as_deref()
-            .and_then(|id| self.layer_index(id))
-            .map(|index| index + 1)
-            .unwrap_or(0)
-            .min(self.layers.len())
-    }
-
-    fn selected_layer_depth(&self) -> u32 {
-        self.selected_layer
-            .as_deref()
-            .and_then(|id| self.layers.iter().find(|layer| layer.id == id))
-            .map(|layer| layer.depth)
-            .unwrap_or(0)
-    }
-
     fn add_vector_layer(&mut self, mut data: VectorData, name: Option<String>) {
         if data.shape.is_some() && data.path.subpaths.is_empty() {
             if let Some(shape) = data.shape {
@@ -2673,14 +2656,12 @@ impl SessionState {
             None => "Tracé",
         };
         let layer_name = name.unwrap_or_else(|| default_name.to_string());
-        let insert_at = self.insert_index_after_selected();
-        let depth = self.selected_layer_depth();
         let id = self.next_layer_id();
         let layer = Layer::new(id.clone(), layer_name.clone(), LayerKind::Vector)
             .with_subtitle("Vecteur")
-            .with_depth(depth)
             .with_vector(data);
-        self.layers.insert(insert_at, layer);
+        // Les nouveaux calques arrivent toujours au premier plan (haut de pile).
+        self.layers.insert(0, layer);
         self.selected_layer = Some(id);
         self.push_history(format!("Forme — {layer_name}"), "category_outlined");
     }
@@ -2770,14 +2751,11 @@ impl SessionState {
         let name = Self::text_snippet_name(&data.content).unwrap_or_else(|| "Texte".to_string());
         let subtitle = Self::text_subtitle(&data);
         let history_label = format!("Texte — {}", data.font_family);
-        let insert_at = self.insert_index_after_selected();
-        let depth = self.selected_layer_depth();
         let id = self.next_layer_id();
         let layer = Layer::new(id.clone(), name, LayerKind::Text)
             .with_subtitle(subtitle)
-            .with_depth(depth)
             .with_text(data);
-        self.layers.insert(insert_at, layer);
+        self.layers.insert(0, layer);
         self.selected_layer = Some(id);
         self.push_history(history_label, "title");
     }
@@ -2849,25 +2827,9 @@ impl SessionState {
     }
 
     fn add_layer(&mut self, kind: LayerKind, name: &str) {
-        let insert_at = self
-            .selected_layer
-            .as_deref()
-            .and_then(|id| self.layer_index(id))
-            .map(|index| index + 1)
-            .unwrap_or(0)
-            .min(self.layers.len());
-        let depth = self
-            .selected_layer
-            .as_deref()
-            .and_then(|id| self.layers.iter().find(|layer| layer.id == id))
-            .map(|layer| layer.depth)
-            .unwrap_or(0);
         let id = self.next_layer_id();
         let label = format!("{name} {}", self.layers.len() + 1);
-        self.layers.insert(
-            insert_at,
-            Layer::new(id.clone(), label, kind).with_depth(depth),
-        );
+        self.layers.insert(0, Layer::new(id.clone(), label, kind));
         self.selected_layer = Some(id);
         self.push_history("Nouveau calque", "add");
     }
@@ -3119,7 +3081,7 @@ mod tests {
     }
 
     #[test]
-    fn ajout_de_calque_apres_selection() {
+    fn ajout_de_calque_au_premier_plan() {
         let mut state = state();
         state
             .apply(SessionCommand::SelectLayer("l-bg".into()))
@@ -3132,10 +3094,11 @@ mod tests {
             .unwrap();
         let snapshot = state.snapshot();
         assert_eq!(snapshot.layers.len(), 6);
-        assert_eq!(snapshot.layers[2].name, "Calque 6");
+        assert_eq!(snapshot.layers[0].name, "Calque 6");
+        assert_eq!(snapshot.layers[0].depth, 0);
         assert_eq!(
             snapshot.selected_layer.as_deref(),
-            Some(snapshot.layers[2].id.as_str())
+            Some(snapshot.layers[0].id.as_str())
         );
         assert_eq!(snapshot.history.last().unwrap().label, "Nouveau calque");
     }

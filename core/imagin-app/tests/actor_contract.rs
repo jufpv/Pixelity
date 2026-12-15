@@ -67,11 +67,11 @@ fn ordre_des_commandes_est_conserve() {
             "Étape 8", "Étape 9",
         ]
     );
-    // Les identifiants suivent eux aussi l'ordre d'arrivée.
-    assert_eq!(snapshot.layers[0].id, "l-1");
-    assert_eq!(snapshot.layers[0].name, "Calque 6");
-    assert_eq!(snapshot.layers[1].id, "l-2");
-    assert_eq!(snapshot.layers[1].name, "Calque 7");
+    // Les nouveaux calques s'empilent au premier plan, du plus récent au plus ancien.
+    assert_eq!(snapshot.layers[0].id, "l-2");
+    assert_eq!(snapshot.layers[0].name, "Calque 7");
+    assert_eq!(snapshot.layers[1].id, "l-1");
+    assert_eq!(snapshot.layers[1].name, "Calque 6");
     assert_eq!(snapshot.history_index, 16);
     actor.shutdown();
 }

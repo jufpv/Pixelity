@@ -499,19 +499,13 @@ class MockSession extends ImaginSession {
 
   @override
   void addLayer({LayerKind kind = LayerKind.raster, String name = 'Calque'}) {
-    final index = _selectedOrNull == null
-        ? 0
-        : _layers.indexOf(_selectedOrNull!) + 1;
-    _layers.insert(
-      index.clamp(0, _layers.length),
-      ImaginLayer(
-        id: 'l-${++_seq}',
-        name: '$name ${_layers.length + 1}',
-        kind: kind,
-        depth: _selectedOrNull?.depth ?? 0,
-      ),
+    final layer = ImaginLayer(
+      id: 'l-${++_seq}',
+      name: '$name ${_layers.length + 1}',
+      kind: kind,
     );
-    _selectedLayerId = _layers[index.clamp(0, _layers.length - 1)].id;
+    _layers.insert(0, layer);
+    _selectedLayerId = layer.id;
     pushHistory('Nouveau calque', Icons.add);
   }
 
@@ -827,13 +821,6 @@ class MockSession extends ImaginSession {
     layer.height = math.max(0, height.ceil());
   }
 
-  int _insertIndexAfterSelected() {
-    final selected = _selectedLayerId;
-    if (selected == null) return 0;
-    final index = _layers.indexWhere((l) => l.id == selected);
-    return index < 0 ? 0 : (index + 1).clamp(0, _layers.length);
-  }
-
   @override
   void addVectorLayer(VectorData data, {String? name}) {
     final layerName =
@@ -856,12 +843,10 @@ class MockSession extends ImaginSession {
       name: layerName,
       kind: LayerKind.vector,
       subtitle: 'Vecteur',
-      depth: _selectedOrNull?.depth ?? 0,
       vector: data,
     );
     _applyVectorBounds(layer);
-    final index = _insertIndexAfterSelected();
-    _layers.insert(index, layer);
+    _layers.insert(0, layer);
     _selectedLayerId = layer.id;
     pushHistory('Forme — $layerName', Icons.category_outlined);
     notifyListeners();
@@ -930,12 +915,10 @@ class MockSession extends ImaginSession {
       name: name,
       kind: LayerKind.text,
       subtitle: '${data.fontFamily} · ${data.fontSize.round()} px',
-      depth: _selectedOrNull?.depth ?? 0,
       text: data,
     );
     _applyTextBounds(layer);
-    final index = _insertIndexAfterSelected();
-    _layers.insert(index, layer);
+    _layers.insert(0, layer);
     _selectedLayerId = layer.id;
     pushHistory('Texte — ${data.fontFamily}', Icons.title);
     notifyListeners();

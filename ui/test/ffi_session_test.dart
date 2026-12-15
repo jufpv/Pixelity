@@ -353,9 +353,12 @@ void main() {
       expect(session.document?.dirty, isTrue);
     });
 
-    test('addLayer sans sélection insère en tête comme MockSession', () async {
+    test('addLayer insère toujours au premier plan comme MockSession', () async {
       final mock = MockSession();
       addTearDown(mock.dispose);
+      session.selectLayer('l-bg');
+      mock.selectLayer('l-bg');
+      await session.flush();
 
       session.addLayer(name: 'Calque');
       mock.addLayer(name: 'Calque');

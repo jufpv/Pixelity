@@ -593,8 +593,8 @@ void main() {
       ]),
     );
     final baseId = session.selectedLayer!.id;
-    expect(session.layers.indexWhere((l) => l.id == baseId), 1);
-    expect(session.layers.indexWhere((l) => l.id == belowId), 2);
+    expect(session.layers.indexWhere((l) => l.id == baseId), 0);
+    expect(session.layers.indexWhere((l) => l.id == belowId), 1);
     session.selectTool('nodes');
     await tester.pump();
 

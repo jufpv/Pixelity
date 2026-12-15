@@ -142,7 +142,7 @@ fn ajout_vectoriel_nom_sous_titre_selection_et_arbre() {
     assert!(node.text.is_none());
     assert!(node.styles.is_none());
 
-    // Insertion après le calque sélectionné, avec sa profondeur.
+    // Même après sélection d'un calque du fond, l'ajout arrive au premier plan.
     apply(
         &mut state,
         SessionCommand::SelectLayer("l-adjust".to_string()),
@@ -173,13 +173,8 @@ fn ajout_vectoriel_nom_sous_titre_selection_et_arbre() {
         .find(|layer| layer.id == "l-2")
         .expect("étoile");
     assert_eq!(star.name, "Étoile");
-    assert_eq!(star.depth, 1);
-    let adjust_index = snapshot
-        .layers
-        .iter()
-        .position(|layer| layer.id == "l-adjust")
-        .unwrap();
-    assert_eq!(snapshot.layers[adjust_index + 1].id, "l-2");
+    assert_eq!(star.depth, 0);
+    assert_eq!(snapshot.layers[0].id, "l-2");
     // Un chemin déjà fourni n'est pas écrasé par la forme.
     assert_eq!(
         star.vector.as_ref().unwrap().path,
@@ -519,7 +514,7 @@ fn ajout_texte_nom_extrait_sous_titre_et_selection() {
     assert_eq!(empty.name, "Texte");
     assert_eq!(empty.subtitle.as_deref(), Some("Inter · 48 px"));
 
-    // Texte court sans ellipse et insertion après le sélectionné (l-2).
+    // Texte court sans ellipse et insertion au premier plan.
     apply(&mut state, SessionCommand::SelectLayer("l-bg".to_string()));
     apply(
         &mut state,
@@ -531,8 +526,7 @@ fn ajout_texte_nom_extrait_sous_titre_et_selection() {
     let snapshot = state.snapshot();
     let short = snapshot.layers.iter().find(|l| l.id == "l-3").unwrap();
     assert_eq!(short.name, "Texte — Court ligne");
-    let bg_index = snapshot.layers.iter().position(|l| l.id == "l-bg").unwrap();
-    assert_eq!(snapshot.layers[bg_index + 1].id, "l-3");
+    assert_eq!(snapshot.layers[0].id, "l-3");
     assert_eq!(short.depth, 0);
 }
 
