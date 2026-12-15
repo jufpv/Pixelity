@@ -885,6 +885,16 @@ impl SessionHandle {
         self.dispatch(SessionCommand::ClearCrop)
     }
 
+    /// Recadre les calques (masque rectangulaire) sans redimensionner le document.
+    pub fn crop_layers(&self, x: f32, y: f32, width: u32, height: u32) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::CropLayers {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+
     /// Démarre un geste de déplacement interactif coalescé.
     pub fn begin_layer_transform(&self, id: String) -> Result<(), ImaginError> {
         self.dispatch(SessionCommand::BeginLayerTransform { id })

@@ -1083,6 +1083,24 @@ class MockSession extends ImaginSession {
     notifyListeners();
   }
 
+  @override
+  void cropLayers({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+  }) {
+    if (_document == null || width <= 0 || height <= 0) return;
+    for (final layer in _layers) {
+      if (layer.kind == LayerKind.raster ||
+          layer.kind == LayerKind.vector ||
+          layer.kind == LayerKind.text) {
+        layer.hasMask = true;
+      }
+    }
+    pushHistory('Recadrer les calques', Icons.crop);
+  }
+
   static const _selectionTools = {
     'select',
     'selectRect',

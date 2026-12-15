@@ -229,6 +229,14 @@ pub enum SessionCommand {
     },
     /// Rétablit le canevas source entier (annule le recadrage actif).
     ClearCrop,
+    /// Applique un recadrage aux calques (masque rectangulaire) sans modifier
+    /// les dimensions du document.
+    CropLayers {
+        x: f32,
+        y: f32,
+        width: u32,
+        height: u32,
+    },
     /// Définit la transformation affine d'un calque.
     SetLayerTransform { id: String, transform: Affine },
     /// Démarre un geste de déplacement interactif coalescé (un seul historique).

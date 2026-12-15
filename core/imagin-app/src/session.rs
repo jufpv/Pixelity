@@ -1046,6 +1046,15 @@ impl SessionState {
                 self.clear_crop();
                 Ok(EventKind::Content)
             }
+            C::CropLayers {
+                x,
+                y,
+                width,
+                height,
+            } => {
+                self.crop_layers(x, y, width, height);
+                Ok(EventKind::Layers)
+            }
             C::SetLayerTransform { id, transform } => {
                 self.set_layer_transform(&id, transform);
                 Ok(EventKind::Content)
@@ -2273,6 +2282,61 @@ impl SessionState {
         self.push_history("Rétablir le canevas", "crop");
     }
 
+    /// Applique le recadrage aux calques de contenu via un masque rectangulaire.
+    ///
+    /// Le document garde ses dimensions ; chaque calque raster, vectoriel ou
+    /// texte voit son masque existant intersecté avec la fenêtre de recadrage.
+    fn crop_layers(&mut self, x: f32, y: f32, width: u32, height: u32) {
+        if self.document.is_none() || width == 0 || height == 0 {
+            return;
+        }
+        let output_rect = Rect::new(
+            x.round() as i32,
+            y.round() as i32,
+            width as i32,
+            height as i32,
+        );
+        let source_rect = self
+            .output_rect_to_source_rect(output_rect)
+            .clip(self.source_width, self.source_height);
+        if source_rect.is_empty() {
+            return;
+        }
+        let source_width = self.source_width;
+        let source_height = self.source_height;
+        let content_layers: Vec<String> = self
+            .layers
+            .iter()
+            .filter(|layer| {
+                matches!(
+                    layer.kind,
+                    LayerKind::Raster | LayerKind::Vector | LayerKind::Text
+                )
+            })
+            .map(|layer| layer.id.clone())
+            .collect();
+        for layer_id in content_layers {
+            let existing = self.content.mask(&layer_id).cloned();
+            let mut mask = TileGrid::new(source_width, source_height);
+            for py in source_rect.y..source_rect.bottom() {
+                for px in source_rect.x..source_rect.right() {
+                    let value = match &existing {
+                        Some(old) => old.get(px, py).r,
+                        None => 255,
+                    };
+                    if value > 0 {
+                        mask.set(px, py, Rgba8::new(value, value, value, 255));
+                    }
+                }
+            }
+            self.content.set_mask(layer_id.clone(), Arc::new(mask));
+            if let Some(layer) = self.layer_mut(&layer_id) {
+                layer.has_mask = true;
+            }
+        }
+        self.push_history("Recadrer les calques", "crop");
+    }
+
     fn layer_center(&self, id: &str) -> Option<(f32, f32)> {
         let layer = self.layers.iter().find(|layer| layer.id == id)?;
         let local = match self.content.tiles(id) {
@@ -3290,5 +3354,36 @@ mod tests {
         let before = state.generation();
         state.apply(SessionCommand::ToggleRulers).unwrap();
         assert_eq!(state.generation(), before + 1);
+    }
+
+    #[test]
+    fn recadrage_calques_masque_sans_redimensionner() {
+        let mut state = state();
+        state
+            .apply(SessionCommand::CropLayers {
+                x: 0.0,
+                y: 0.0,
+                width: 100,
+                height: 80,
+            })
+            .unwrap();
+        let snapshot = state.snapshot();
+        let document = snapshot.document.expect("document");
+        assert_eq!((document.width, document.height), (5472, 2736));
+        assert_eq!(
+            snapshot.history.last().unwrap().label,
+            "Recadrer les calques"
+        );
+        let background = snapshot
+            .layers
+            .iter()
+            .find(|layer| layer.id == "l-bg")
+            .expect("arrière-plan");
+        assert!(background.has_mask);
+        let mask = state.content.mask("l-bg").expect("masque de recadrage");
+        assert_eq!(mask.get(50, 50).r, 255);
+        assert_eq!(mask.get(120, 50).r, 0);
+        state.apply(SessionCommand::Undo).unwrap();
+        assert!(state.content.mask("l-bg").is_none());
     }
 }

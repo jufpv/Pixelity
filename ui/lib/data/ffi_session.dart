@@ -1414,6 +1414,23 @@ class FfiSession extends ImaginSession {
   void clearCrop() => unawaited(_enqueue(_handle.clearCrop));
 
   @override
+  void cropLayers({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+  }) => unawaited(
+    _enqueue(
+      () => _handle.cropLayers(
+        x: x,
+        y: y,
+        width: width.round().clamp(1, 1 << 31),
+        height: height.round().clamp(1, 1 << 31),
+      ),
+    ),
+  );
+
+  @override
   void setLayerTransform(String id, LayerTransform transform) => unawaited(
     _enqueue(
       () => _handle.setLayerTransform(

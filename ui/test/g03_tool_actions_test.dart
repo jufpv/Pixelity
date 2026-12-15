@@ -167,17 +167,17 @@ void main() {
       final session = _RecordingSelectionSession();
       addTearDown(session.dispose);
       session.selectLayer('l-bg');
-      session.setNumber('tool:select', 'growRadius', 24);
-      session.setNumber('tool:select', 'feather', 3.5);
+      session.setNumber('tool:wand', 'growRadius', 24);
+      session.setNumber('tool:wand', 'feather', 3.5);
       var notifications = 0;
       session.addListener(() => notifications++);
 
-      session.runToolAction('tool:select', 'invert');
-      session.runToolAction('tool:select', 'grow');
-      session.runToolAction('tool:select', 'shrink');
-      session.runToolAction('tool:select', 'featherSelection');
-      session.runToolAction('tool:select', 'clearSelection');
-      session.runToolAction('tool:select', 'mask');
+      session.runToolAction('tool:wand', 'invert');
+      session.runToolAction('tool:wand', 'grow');
+      session.runToolAction('tool:wand', 'shrink');
+      session.runToolAction('tool:wand', 'featherSelection');
+      session.runToolAction('tool:wand', 'clearSelection');
+      session.runToolAction('tool:wand', 'mask');
 
       expect(session.calls, [
         'invert',

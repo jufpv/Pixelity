@@ -197,6 +197,10 @@ abstract class ImaginSession extends ChangeNotifier {
   void applyCrop({required double x, required double y, required double width, required double height, double angleDegrees = 0}) {}
   void clearCrop() {}
 
+  /// Recadre les calques de contenu via un masque rectangulaire, sans
+  /// modifier les dimensions du document.
+  void cropLayers({required double x, required double y, required double width, required double height}) {}
+
   void setLayerTransform(String id, LayerTransform transform) {}
 
   /// Démarre un déplacement interactif (un seul geste d'historique).

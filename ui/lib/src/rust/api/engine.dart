@@ -116,6 +116,14 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Crée un document et réinitialise la session.
   Future<void> createDocument({required NewDocumentSpecDto spec});
 
+  /// Recadre les calques (masque rectangulaire) sans redimensionner le document.
+  Future<void> cropLayers({
+    required double x,
+    required double y,
+    required int width,
+    required int height,
+  });
+
   /// Supprime un calque.
   Future<void> deleteLayer({required String id});
 

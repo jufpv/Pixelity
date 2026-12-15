@@ -13,20 +13,19 @@ class _RecordingSession extends MockSession {
   bool get usesRustCore => true;
 
   @override
-  void applyCrop({
+  void cropLayers({
     required double x,
     required double y,
     required double width,
     required double height,
-    double angleDegrees = 0,
   }) => calls.add(
-    'crop:${x.toStringAsFixed(1)},${y.toStringAsFixed(1)},'
+    'layers:${x.toStringAsFixed(1)},${y.toStringAsFixed(1)},'
     '${width.toStringAsFixed(1)},${height.toStringAsFixed(1)}',
   );
 }
 
 ({double x, double y, double width, double height}) _parseCrop(String call) {
-  final parts = call.substring(5).split(',').map(double.parse).toList();
+  final parts = call.substring(7).split(',').map(double.parse).toList();
   return (x: parts[0], y: parts[1], width: parts[2], height: parts[3]);
 }
 

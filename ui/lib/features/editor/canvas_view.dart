@@ -1700,7 +1700,7 @@ class _CanvasPaneState extends State<CanvasPane> {
           (frame.right - full.right).abs() >= 0.01 ||
           (frame.bottom - full.bottom).abs() >= 0.01;
       if (differs) {
-        session.applyCrop(
+        session.cropLayers(
           x: frame.left,
           y: frame.top,
           width: frame.width,
