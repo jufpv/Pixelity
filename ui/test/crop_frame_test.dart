@@ -140,9 +140,11 @@ void main() {
     session.setChoice('tool:crop', 'ratio', '16:9');
     await tester.pump();
 
+    // Le cadre 16:9 occupe déjà toute la largeur (hauteur 56.25) : on
+    // redimensionne depuis son coin inférieur droit.
     await tester.dragFrom(
-      screenOf(tester, const Offset(100, 100)),
-      const Offset(-70, -250),
+      screenOf(tester, const Offset(100, 78.125)),
+      const Offset(-70, -62),
     );
     await tester.pump(const Duration(milliseconds: 500));
     expect(session.calls, isEmpty);
@@ -153,5 +155,47 @@ void main() {
     final rect = _parseCrop(session.calls.single);
     expect(rect.width / rect.height, closeTo(16 / 9, 0.03));
     expect(rect.width, closeTo(80, 3));
+  });
+
+  testWidgets(
+    'à l\'ouverture, le cadre reprend immédiatement le ratio mémorisé',
+    (tester) async {
+      final session = await pump(tester);
+      session.setChoice('tool:crop', 'ratio', '16:9');
+      session.selectTool('crop');
+      await tester.pump();
+      expect(session.calls, isEmpty);
+
+      session.selectTool('hand');
+      await tester.pump();
+      expect(session.calls, hasLength(1));
+      final rect = _parseCrop(session.calls.single);
+      expect(rect.width / rect.height, closeTo(16 / 9, 0.02));
+      expect(rect.x, closeTo(0, 0.2));
+      expect(rect.y, closeTo(21.9, 0.3));
+      expect(rect.width, closeTo(100, 0.2));
+      expect(rect.height, closeTo(56.25, 0.3));
+    },
+  );
+
+  testWidgets('changer de ratio actualise le cadre sans toucher de poignée', (
+    tester,
+  ) async {
+    final session = await pump(tester);
+    session.selectTool('crop');
+    await tester.pump();
+    expect(session.calls, isEmpty);
+
+    session.setChoice('tool:crop', 'ratio', '16:9');
+    await tester.pump();
+    session.selectTool('hand');
+    await tester.pump();
+    expect(session.calls, hasLength(1));
+    final rect = _parseCrop(session.calls.single);
+    expect(rect.width / rect.height, closeTo(16 / 9, 0.02));
+    expect(rect.x, closeTo(0, 0.2));
+    expect(rect.y, closeTo(21.9, 0.3));
+    expect(rect.width, closeTo(100, 0.2));
+    expect(rect.height, closeTo(56.25, 0.3));
   });
 }

@@ -146,6 +146,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   Offset? _draftStart;
   Offset? _draftCurrent;
   Rect? _cropFrame;
+  String? _lastCropRatio;
   _CropHandle? _cropDragHandle;
   Rect? _cropDragStartRect;
   Offset? _cropDragStartDoc;
@@ -194,9 +195,10 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastToolId = widget.session.activeToolId;
     _lastSelectedLayerId = widget.session.selectedLayer?.id;
     _lastSelectedVector = widget.session.selectedLayer?.vector;
-    _cropFrame = widget.session.activeToolId == 'crop'
-        ? _fullCropRect(widget.session.document)
+    _lastCropRatio = widget.session.activeToolId == 'crop'
+        ? _optionChoice(widget.session, 'ratio', 'Libre')
         : null;
+    _cropFrame = _initialCropFrame(widget.session);
     _consumeFrame();
   }
 
@@ -213,9 +215,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       _lastToolId = widget.session.activeToolId;
       _lastSelectedLayerId = widget.session.selectedLayer?.id;
       _lastSelectedVector = widget.session.selectedLayer?.vector;
-      _cropFrame = widget.session.activeToolId == 'crop'
-          ? _fullCropRect(widget.session.document)
+      _lastCropRatio = widget.session.activeToolId == 'crop'
+          ? _optionChoice(widget.session, 'ratio', 'Libre')
           : null;
+      _cropFrame = _initialCropFrame(widget.session);
       _cropDragHandle = null;
       _cropDragStartRect = null;
       _cropDragStartDoc = null;
@@ -467,12 +470,32 @@ class _CanvasPaneState extends State<CanvasPane> {
       _lastToolId = toolId;
       toolChanged = true;
       _clearToolDrafts();
-      _cropFrame = toolId == 'crop'
-          ? _fullCropRect(session.document)
+      _lastCropRatio = toolId == 'crop'
+          ? _optionChoice(session, 'ratio', 'Libre')
           : null;
+      _cropFrame = _initialCropFrame(session);
       if (_strokeActive) {
         session.cancelStroke();
         _strokeActive = false;
+      }
+    }
+    if (toolId == 'crop') {
+      final ratioLabel = _optionChoice(session, 'ratio', 'Libre');
+      if (ratioLabel != _lastCropRatio) {
+        _lastCropRatio = ratioLabel;
+        final doc = session.document;
+        final full = _fullCropRect(doc);
+        if (doc != null && full != null) {
+          final current = _cropFrame;
+          final base = current == null ? full : current.intersect(full);
+          final safeBase = base.width >= 1 && base.height >= 1 ? base : full;
+          _cropFrame = _fitCropFrameToRatio(
+            safeBase,
+            full,
+            _cropRatio(session, doc),
+          );
+          if (mounted) setState(() {});
+        }
       }
     }
     final selectedLayer = session.selectedLayer;
@@ -505,9 +528,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       _lastContentRevision = session.contentRevision;
       _discardFrame();
       _consumeFrame();
-      _cropFrame = toolId == 'crop'
-          ? _fullCropRect(session.document)
+      _lastCropRatio = toolId == 'crop'
+          ? _optionChoice(session, 'ratio', 'Libre')
           : null;
+      _cropFrame = _initialCropFrame(session);
       _cropDragHandle = null;
       _cropDragStartRect = null;
       _cropDragStartDoc = null;
@@ -1209,6 +1233,33 @@ class _CanvasPaneState extends State<CanvasPane> {
   Rect? _fullCropRect(ImaginDocument? doc) {
     if (doc == null) return null;
     return Rect.fromLTWH(0, 0, doc.width.toDouble(), doc.height.toDouble());
+  }
+
+  Rect? _initialCropFrame(ImaginSession session) {
+    if (session.activeToolId != 'crop') return null;
+    final doc = session.document;
+    final full = _fullCropRect(doc);
+    if (doc == null || full == null) return null;
+    return _fitCropFrameToRatio(full, full, _cropRatio(session, doc));
+  }
+
+  /// Ajuste [base] au ratio demandé sans sortir de [full], centre préservé.
+  Rect _fitCropFrameToRatio(Rect base, Rect full, double? ratio) {
+    final clamped = base.intersect(full);
+    final source = clamped.width >= 1 && clamped.height >= 1 ? clamped : full;
+    if (ratio == null || ratio <= 0) return source;
+    var width = source.width;
+    var height = width / ratio;
+    if (height > source.height) {
+      height = source.height;
+      width = height * ratio;
+    }
+    final center = source.center;
+    final left =
+        (center.dx - width / 2).clamp(full.left, full.right - width).toDouble();
+    final top =
+        (center.dy - height / 2).clamp(full.top, full.bottom - height).toDouble();
+    return Rect.fromLTWH(left, top, width, height);
   }
 
   double? _cropRatio(ImaginSession session, ImaginDocument doc) {
