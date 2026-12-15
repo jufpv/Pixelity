@@ -25,14 +25,6 @@ class _FrameSession extends MockSession {
   }
 }
 
-/// Session adossée au cœur (gestes M4, pan à la Main).
-class _LiveFrameSession extends _FrameSession {
-  _LiveFrameSession(super.frame);
-
-  @override
-  bool get usesRustCore => true;
-}
-
 CanvasFrame _solidFrame(int r, int g, int b, {int revision = 1}) {
   final pixels = Uint8List(2 * 2 * 4);
   for (var i = 0; i < 4; i++) {
@@ -44,11 +36,15 @@ CanvasFrame _solidFrame(int r, int g, int b, {int revision = 1}) {
   return CanvasFrame(width: 2, height: 2, pixels: pixels, revision: revision);
 }
 
-Future<void> _pumpCanvas(WidgetTester tester, ImaginSession session) async {
+Future<void> _pumpCanvas(
+  WidgetTester tester,
+  ImaginSession session, {
+  CanvasZoom? zoom,
+}) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: CanvasPane(session: session, zoom: CanvasZoom()),
+        body: CanvasPane(session: session, zoom: zoom ?? CanvasZoom()),
       ),
     ),
   );
@@ -139,35 +135,48 @@ void main() {
     expect(request.outWidth * request.outHeight, lessThan(800 * 1600));
   });
 
-  testWidgets('demande des frames en direct pendant un pan', (tester) async {
-    final session = _LiveFrameSession(null);
+  testWidgets('précharge une marge hors écran autour de la zone visible', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 600);
+    addTearDown(tester.view.reset);
+
+    final session = _FrameSession(null);
     addTearDown(session.dispose);
+    final zoom = CanvasZoom()..setFactor(2);
 
-    await _pumpCanvas(tester, session);
-    await tester.pump();
-    expect(session.requests, hasLength(1));
-
-    session.selectTool('hand');
+    await _pumpCanvas(tester, session, zoom: zoom);
     await tester.pump();
 
-    final gesture = await tester.startGesture(const Offset(200, 200));
-    await gesture.moveBy(const Offset(40, 0));
-    await tester.pump();
-    expect(session.requests, hasLength(1), reason: 'throttle en cours');
-    await tester.pump(const Duration(milliseconds: 16));
-    expect(
-      session.requests,
-      hasLength(2),
-      reason: 'une frame est demandée pendant le déplacement',
-    );
+    final request = session.requests.last;
+    // Zone visible en coordonnées document (document 5472×2736 à 2× le fit).
+    const docW = 5472.0;
+    const docH = 2736.0;
+    final fit = math.min((800 - 56) / docW, (600 - 56) / docH);
+    final display = fit * 2;
+    final canvasW = docW * display;
+    final canvasH = docH * display;
+    final originX = (800 - canvasW) / 2;
+    final originY = (600 - canvasH) / 2;
+    final visibleLeft = -originX / display;
+    final visibleRight = (800 - originX) / display;
+    final visibleTop = -originY / display;
+    final visibleBottom = (600 - originY) / display;
 
-    await gesture.moveBy(const Offset(40, 0));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
-    expect(session.requests, hasLength(3));
+    // La requête déborde de la zone visible dans le document...
+    expect(request.x, lessThan(visibleLeft));
+    expect(request.x + request.width, greaterThan(visibleRight));
+    expect(request.x, greaterThanOrEqualTo(0));
+    expect(request.y, lessThanOrEqualTo(visibleTop + 1e-6));
+    expect(request.y + request.height, greaterThanOrEqualTo(visibleBottom - 1e-6));
 
-    await gesture.up();
-    await tester.pump(const Duration(milliseconds: 16));
+    // ... et la sortie couvre cette marge (donc plus large que l'écran).
+    expect(request.outWidth, greaterThan(800));
+    expect(request.outHeight, greaterThan(600));
+    expect(request.outWidth, lessThanOrEqualTo(1250));
+    expect(request.outHeight, lessThanOrEqualTo(800));
+
   });
 
   testWidgets('regroupe les demandes après un pan (anti-rebond)', (
@@ -180,7 +189,8 @@ void main() {
     await tester.pump();
     expect(session.requests, hasLength(1));
 
-    await tester.drag(find.byType(CanvasPane), const Offset(80, 0));
+    // Un pan au-delà de la marge pré-rendue change la requête attendue.
+    await tester.drag(find.byType(CanvasPane), const Offset(240, 0));
     await tester.pump(const Duration(milliseconds: 40));
     expect(session.requests, hasLength(1), reason: 'anti-rebond en cours');
 
