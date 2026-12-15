@@ -14,7 +14,6 @@ import 'panels/color_panel.dart';
 import 'panels/effects_panel.dart';
 import 'panels/history_panel.dart';
 import 'panels/layers_panel.dart';
-import 'panels/library_panel.dart';
 import 'tool_rail.dart';
 import 'tool_settings_panel.dart';
 
@@ -219,7 +218,6 @@ class _EditorScreenState extends State<EditorScreen> {
       'Effets' => EffectsPanel(session: session, onClose: close),
       'Couleur' => ColorPanel(session: session, onClose: close),
       'Historique' => HistoryPanel(session: session, onClose: close),
-      'Bibliothèque' => LibraryPanel(session: session, onClose: close),
       'Plus' => _MorePanel(
           session: session,
           onClose: close,
@@ -593,12 +591,6 @@ class _MorePanel extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.only(bottom: Gaps.l),
             children: [
-              ActionRow(
-                label: 'Bibliothèque de formes',
-                hint: '${catalog.shapes.length} formes',
-                icon: Icons.brush,
-                onTap: () => onSelect('Bibliothèque'),
-              ),
               ActionRow(
                 label: 'Historique',
                 hint: '${session.history.length} états',

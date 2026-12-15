@@ -4,7 +4,6 @@ import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/features/editor/panels/adjustments_panel.dart';
-import 'package:imagin/features/editor/panels/library_panel.dart';
 import 'package:imagin/features/editor/panels/color_panel.dart';
 import 'package:imagin/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
@@ -495,16 +494,22 @@ void main() {
       findsOneWidget,
     );
 
-    // Le panneau Bibliothèque ne porte plus l'onglet Pinceaux.
+    // La bibliothèque de formes n'est plus un panneau séparé : elle vit dans
+    // l'outil Forme de la barre d'outils de droite.
     await tester.tap(find.byKey(const ValueKey('rail-panel-Plus')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Bibliothèque de formes'));
+    expect(find.text('Bibliothèque de formes'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('rail-tool-shape')));
     await tester.pumpAndSettle();
-    expect(find.byType(LibraryPanel), findsOneWidget);
-    expect(find.text('Pinceaux'), findsNothing);
-    expect(find.byKey(const ValueKey('library-shapes')), findsOneWidget);
+    expect(find.byType(ToolSettingsPanel), findsOneWidget);
+    expect(find.byKey(const ValueKey('shape-presets')), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('library-shape-Rectangle')),
+      find.byKey(const ValueKey('shape-preset-Rectangle')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('control-slider-tool:shape-strokeWidth')),
       findsOneWidget,
     );
   });
