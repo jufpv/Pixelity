@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/pill.dart';
 import '../../core/theme.dart';
-import '../../core/widgets.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
@@ -69,9 +69,12 @@ class _ToolRailState extends State<ToolRail> {
       groups.putIfAbsent(tool.group, () => []).add(tool);
     }
 
-    Widget toolButton(ToolSpec tool) => _ToolButton(
+    Widget toolButton(ToolSpec tool) => PillButton(
       key: ValueKey('rail-tool-${tool.id}'),
-      tool: tool,
+      icon: tool.icon,
+      tooltip: tool.shortcut == null
+          ? tool.name
+          : '${tool.name}  ·  ${tool.shortcut}',
       active: session.activeToolId == tool.id,
       onTap: () {
         final handler = onTool;
@@ -89,41 +92,31 @@ class _ToolRailState extends State<ToolRail> {
       // Ordre : outils principaux, couleurs, autres outils, panneaux.
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        GlassPanel(
+        Pill(
           key: const ValueKey('rail-pill-primary-tools'),
-          radius: 23,
-          blur: 22,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [for (final tool in primaryTools) toolButton(tool)],
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [for (final tool in primaryTools) toolButton(tool)],
           ),
         ),
         const SizedBox(height: 6),
-        GlassPanel(
+        Pill(
           key: const ValueKey('rail-pill-colors'),
-          radius: 23,
-          blur: 22,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Center(
-              child: _ColorPair(
-                foreground: Color(session.foregroundColor),
-                background: const Color(0xFF1A1C24),
-                onTap: onPickColor,
-              ),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Center(
+            child: _ColorPair(
+              foreground: Color(session.foregroundColor),
+              background: const Color(0xFF1A1C24),
+              onTap: onPickColor,
             ),
           ),
         ),
         const SizedBox(height: 6),
         Flexible(
           fit: FlexFit.loose,
-          child: GlassPanel(
+          child: Pill(
             key: const ValueKey('rail-pill-tools'),
-            radius: 23,
-            blur: 22,
+            padding: EdgeInsets.zero,
             child: ListView(
               controller: _toolsController,
               shrinkWrap: true,
@@ -163,101 +156,20 @@ class PanelRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final handler = onPanel;
-    return GlassPanel(
+    return Pill(
       key: const ValueKey('rail-pill-panels'),
-      radius: 23,
-      blur: 22,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final action in panelActions)
-              _RailToggle(
-                key: ValueKey('rail-panel-${action.id}'),
-                icon: action.icon,
-                tooltip: action.tooltip,
-                active: activePanels.contains(action.id),
-                onTap: handler == null ? null : () => handler(action.id),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RailToggle extends StatelessWidget {
-  const _RailToggle({
-    super.key,
-    required this.icon,
-    required this.tooltip,
-    required this.active,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final bool active;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      child: Tooltip(
-        message: tooltip,
-        child: Material(
-          color: active ? Pal.accentSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(Radii.s),
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(Radii.s),
-            child: SizedBox(
-              height: 34,
-              child: Icon(icon, size: 17, color: active ? Pal.accent : Pal.textDim),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final action in panelActions)
+            PillButton(
+              key: ValueKey('rail-panel-${action.id}'),
+              icon: action.icon,
+              tooltip: action.tooltip,
+              active: activePanels.contains(action.id),
+              onTap: handler == null ? null : () => handler(action.id),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ToolButton extends StatelessWidget {
-  const _ToolButton({
-    super.key,
-    required this.tool,
-    required this.active,
-    required this.onTap,
-  });
-
-  final ToolSpec tool;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tool.shortcut == null ? tool.name : '${tool.name}  ·  ${tool.shortcut}',
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 1, horizontal: 5),
-        child: Material(
-          color: active ? Pal.accentSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(Radii.s),
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(Radii.s),
-            child: SizedBox(
-              height: 36,
-              child: Icon(
-                tool.icon,
-                size: 18,
-                color: active ? Pal.accent : Pal.textDim,
-              ),
-            ),
-          ),
-        ),
+        ],
       ),
     );
   }

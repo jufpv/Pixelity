@@ -59,6 +59,18 @@ void main() {
     ).dx;
     expect(panelsLeft, lessThan(primaryLeft));
     expect(panelsLeft, lessThan(100));
+    // Tous les boutons de pilule (outils et panneaux) partagent la même taille
+    // et donc la même zone de clic.
+    final handSize = tester.getSize(find.byKey(const ValueKey('rail-tool-hand')));
+    for (final key in const [
+      'rail-tool-arrange',
+      'rail-tool-brush',
+      'rail-panel-Calques',
+      'rail-panel-Réglages',
+    ]) {
+      final size = tester.getSize(find.byKey(ValueKey(key)));
+      expect(size, handSize, reason: 'taille de bouton différente pour $key');
+    }
     // La pilule sous les couleurs contient Main, Disposition, Sélection et
     // Recadrage, dans cet ordre, et ces outils n'apparaissent pas en double
     // dans l'autre pilule.
