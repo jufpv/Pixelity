@@ -160,10 +160,6 @@ void main() {
     await gesture.moveBy(const Offset(30, 20));
     await tester.pump();
     expect(
-      find.byKey(const ValueKey('canvas-stroke-preview')),
-      findsNothing,
-    );
-    expect(
       session.contentRevision,
       greaterThan(initialRevision),
       reason: 'les échantillons sont envoyés directement au cœur',
@@ -198,10 +194,6 @@ void main() {
       final gesture = await tester.startGesture(const Offset(150, 150));
       await gesture.moveBy(const Offset(30, 20));
       await tester.pump();
-      expect(
-        find.byKey(const ValueKey('canvas-stroke-preview')),
-        findsNothing,
-      );
       expect(session.contentRevision, greaterThan(before));
       await gesture.up();
       await tester.pump(const Duration(milliseconds: 100));
@@ -228,10 +220,6 @@ void main() {
     final gesture = await tester.startGesture(const Offset(150, 150));
     await gesture.moveBy(const Offset(30, 20));
     await tester.pump();
-    expect(
-      find.byKey(const ValueKey('canvas-stroke-preview')),
-      findsNothing,
-    );
     expect(session.contentRevision, greaterThan(initialRevision));
 
     await gesture.up();
@@ -261,14 +249,12 @@ void main() {
     final gesture = await tester.startGesture(const Offset(150, 150));
     await gesture.moveBy(const Offset(30, 20));
     await tester.pump();
-    expect(find.byKey(const ValueKey('canvas-stroke-preview')), findsNothing);
     await gesture.up();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
     await tester.pump();
-    expect(find.byKey(const ValueKey('canvas-stroke-preview')), findsNothing);
     await tester.pump(const Duration(milliseconds: 500));
   });
 
@@ -433,7 +419,7 @@ void main() {
       find.byKey(const ValueKey('canvas-checkerboard')),
     );
     final dynamic painter = paint.painter;
-    final Rect clip = painter.clip as Rect;
+    final Rect clip = painter.clip;
     expect(clip.width, greaterThan(0));
     expect(clip.height, greaterThan(0));
     expect(clip.width, lessThanOrEqualTo(800));

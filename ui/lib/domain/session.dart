@@ -162,13 +162,6 @@ abstract class ImaginSession extends ChangeNotifier {
   /// l'illustration procédurale.
   Future<void> requestViewport(CanvasViewportRequest request) async {}
 
-  /// Attend que les commandes déjà émises soient appliquées par la session.
-  ///
-  /// Utilisé pour consolider un aperçu local (trait de pinceau) avec une frame
-  /// du cœur qui contient bien la fin du geste. Sans effet sur les doubles
-  /// locaux synchrones.
-  Future<void> whenCommandsApplied() async {}
-
   // --- outils M4 (sélection, peinture, recadrage, transformation) ---------
   /// Révision de contenu du cœur (change à chaque rendu invalidé, y compris
   /// pendant un geste sans nouvelle entrée d'historique).
@@ -206,33 +199,6 @@ abstract class ImaginSession extends ChangeNotifier {
   void updateStroke({required double x, required double y, double pressure = 1, double tiltX = 0, double tiltY = 0}) {}
   void endStroke() {}
   void cancelStroke() {}
-
-  /// Applique un trait complet en lot (début, échantillons, fin).
-  ///
-  /// Permet un aperçu local fluide pendant le geste puis une seule transaction
-  /// vers le cœur à la fin. L'implémentation par défaut rejoue le geste via
-  /// les commandes unitaires (doubles locaux et tests).
-  Future<void> commitStroke(List<StrokeSample> samples) async {
-    if (samples.isEmpty) return;
-    final first = samples.first;
-    beginStroke(
-      x: first.x,
-      y: first.y,
-      pressure: first.pressure,
-      tiltX: first.tiltX,
-      tiltY: first.tiltY,
-    );
-    for (final sample in samples.skip(1)) {
-      updateStroke(
-        x: sample.x,
-        y: sample.y,
-        pressure: sample.pressure,
-        tiltX: sample.tiltX,
-        tiltY: sample.tiltY,
-      );
-    }
-    endStroke();
-  }
 
   void applyCrop({required double x, required double y, required double width, required double height, double angleDegrees = 0}) {}
   void clearCrop() {}
@@ -290,23 +256,6 @@ class CanvasPoint {
   const CanvasPoint(this.x, this.y);
   final double x;
   final double y;
-}
-
-/// Échantillon de pointeur d'un trait (coordonnées document).
-class StrokeSample {
-  const StrokeSample({
-    required this.x,
-    required this.y,
-    required this.pressure,
-    required this.tiltX,
-    required this.tiltY,
-  });
-
-  final double x;
-  final double y;
-  final double pressure;
-  final double tiltX;
-  final double tiltY;
 }
 
 /// Résumé de la sélection active exposé par le cœur.
@@ -390,6 +339,20 @@ class CanvasViewportRequest {
   final double height;
   final int outWidth;
   final int outHeight;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CanvasViewportRequest &&
+          x == other.x &&
+          y == other.y &&
+          width == other.width &&
+          height == other.height &&
+          outWidth == other.outWidth &&
+          outHeight == other.outHeight;
+
+  @override
+  int get hashCode => Object.hash(x, y, width, height, outWidth, outHeight);
 }
 
 /// Histogramme 256 classes par canal (M5).

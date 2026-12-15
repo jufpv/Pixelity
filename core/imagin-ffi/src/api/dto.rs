@@ -92,21 +92,6 @@ pub struct PointDto {
     pub y: f32,
 }
 
-/// Échantillon de pointeur d'un trait rejoué en lot.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct StrokeSampleDto {
-    /// Abscisse en coordonnées document.
-    pub x: f32,
-    /// Ordonnée en coordonnées document.
-    pub y: f32,
-    /// Pression `[0, 1]`.
-    pub pressure: f32,
-    /// Inclinaison normalisée sur l'axe x.
-    pub tilt_x: f32,
-    /// Inclinaison normalisée sur l'axe y.
-    pub tilt_y: f32,
-}
-
 /// Résumé de la sélection active.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SelectionInfoDto {

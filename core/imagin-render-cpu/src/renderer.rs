@@ -286,82 +286,16 @@ impl CpuRenderer {
             .collect()
     }
 
-    /// Rééchantillonne toutes les tuiles composées (aucune composition ici).
+    /// Rééchantillonne les tuiles composées dans [pixels] (aucune composition).
+    ///
+    /// Seuls les segments de [dirty_screen] (coordonnées écran) sont écrits ;
+    /// le reste de [pixels] est conservé. Un segment plein cadre sert au rendu
+    /// complet, ce qui évite deux chemins d'échantillonnage divergents.
     ///
     /// Le cache n'est lu qu'en lecture (`peek`) pendant l'échantillonnage :
     /// l'âge LRU est mis à jour une seule fois par tuile visible, pas par
-    /// pixel. Les lignes de sortie sont réparties sur le pool `rayon` ; chaque
-    /// pixel est écrit indépendamment, sans accumulation partagée.
-    fn sample(
-        &mut self,
-        doc: &DocModel,
-        request: &RenderRequest,
-        visible: Rect,
-    ) -> (Vec<u8>, Vec<Rect>) {
-        let (out_width, out_height) = request.viewport.output_size();
-        let row_bytes = out_width as usize * 4;
-        let mut pixels = vec![0u8; row_bytes * out_height as usize];
-
-        // Un seul accès LRU par tuile visible (les tuiles vides mémorisées ne
-        // sont pas dans le cache et ne comptent donc pas ici).
-        for id in tile_ids(&[visible], doc.canvas_rect()) {
-            let _ = self.cache.get(doc.revision, id);
-        }
-
-        let step_x = request.viewport.step_x();
-        let step_y = request.viewport.step_y();
-        let origin_x = request.viewport.x;
-        let origin_y = request.viewport.y;
-        let doc_width = doc.width as f64;
-        let doc_height = doc.height as f64;
-        let revision = doc.revision;
-        let cache = &self.cache;
-
-        pixels
-            .par_chunks_mut(row_bytes)
-            .enumerate()
-            .for_each(|(y, row)| {
-                let doc_y = origin_y + (y as f64 + 0.5) * step_y;
-                if doc_y < 0.0 || doc_y >= doc_height {
-                    return;
-                }
-                let pixel_y = doc_y as u32;
-                let tile_y = pixel_y / TILE_SIZE;
-                let local_y = pixel_y % TILE_SIZE;
-                // Une même tuile couvre plusieurs pixels consécutifs d'une
-                // ligne : on ne refait la lecture du cache qu'au changement.
-                let mut current: Option<(TileId, &Tile)> = None;
-                for (x, slot) in row.chunks_exact_mut(4).enumerate() {
-                    let doc_x = origin_x + (x as f64 + 0.5) * step_x;
-                    if doc_x < 0.0 || doc_x >= doc_width {
-                        continue;
-                    }
-                    let pixel_x = doc_x as u32;
-                    let id = TileId::new(pixel_x / TILE_SIZE, tile_y);
-                    if current.map(|(current_id, _)| current_id) != Some(id) {
-                        current = cache.peek(revision, id).map(|tile| (id, tile));
-                    }
-                    let Some((_, tile)) = current else {
-                        continue;
-                    };
-                    let color = tile.get(pixel_x % TILE_SIZE, local_y);
-                    slot.copy_from_slice(&[color.r, color.g, color.b, color.a]);
-                }
-            });
-
-        self.stats.cache_bytes = self.cache.used();
-        self.stats.cache_tiles = self.cache.len();
-        let screen_dirty = self.screen_dirty_rects(request, out_width, out_height);
-        (pixels, screen_dirty)
-    }
-
-    /// Rééchantillonne uniquement les rectangles sales écran dans [pixels],
-    /// en conservant le reste de la frame précédente.
-    ///
-    /// Les lignes sont réparties sur le pool `rayon`, comme pour le rendu
-    /// complet : un trait dont la zone sale couvre une grande partie de la
-    /// frame reste au moins aussi rapide qu'un échantillonnage plein cadre.
-    fn sample_incremental(
+    /// pixel. Les lignes de sortie sont réparties sur le pool `rayon`.
+    fn sample_pixels(
         &mut self,
         doc: &DocModel,
         request: &RenderRequest,
@@ -371,17 +305,12 @@ impl CpuRenderer {
     ) {
         let (out_width, out_height) = request.viewport.output_size();
         let row_bytes = out_width as usize * 4;
+        if pixels.len() != row_bytes * out_height as usize {
+            return;
+        }
         for id in tile_ids(&[visible], doc.canvas_rect()) {
             let _ = self.cache.get(doc.revision, id);
         }
-        let step_x = request.viewport.step_x();
-        let step_y = request.viewport.step_y();
-        let origin_x = request.viewport.x;
-        let origin_y = request.viewport.y;
-        let doc_width = doc.width as f64;
-        let doc_height = doc.height as f64;
-        let revision = doc.revision;
-        let cache = &self.cache;
         let output = Rect::from_size(out_width, out_height);
         let segments: Vec<Rect> = dirty_screen
             .iter()
@@ -390,58 +319,99 @@ impl CpuRenderer {
                 (!clipped.is_empty()).then_some(clipped)
             })
             .collect();
-
+        if segments.is_empty() {
+            return;
+        }
+        let sampler = RowSampler {
+            cache: &self.cache,
+            revision: doc.revision,
+            origin_x: request.viewport.x,
+            origin_y: request.viewport.y,
+            step_x: request.viewport.step_x(),
+            step_y: request.viewport.step_y(),
+            doc_width: doc.width as f64,
+            doc_height: doc.height as f64,
+            out_width: out_width as usize,
+        };
         pixels
             .par_chunks_mut(row_bytes)
             .enumerate()
-            .for_each(|(y, row)| {
-                let y_i32 = y as i32;
-                let ranges: Vec<(usize, usize)> = segments
-                    .iter()
-                    .filter(|rect| y_i32 >= rect.y && y_i32 < rect.bottom())
-                    .map(|rect| {
-                        (
-                            rect.x.max(0) as usize,
-                            (rect.right() as usize).min(out_width as usize),
-                        )
-                    })
-                    .collect();
-                if ranges.is_empty() {
-                    return;
+            .for_each(|(y, row)| sampler.sample_row(y, row, &segments));
+    }
+
+    /// Échantillonne toute la frame (rendu complet sans frame précédente
+    /// réutilisable) et renvoie le tampon avec sa zone sale plein cadre.
+    fn sample(
+        &mut self,
+        doc: &DocModel,
+        request: &RenderRequest,
+        visible: Rect,
+    ) -> (Vec<u8>, Vec<Rect>) {
+        let (out_width, out_height) = request.viewport.output_size();
+        let mut pixels = vec![0u8; out_width as usize * out_height as usize * 4];
+        let dirty_screen = vec![Rect::from_size(out_width, out_height)];
+        self.sample_pixels(doc, request, visible, &mut pixels, &dirty_screen);
+        (pixels, dirty_screen)
+    }
+}
+
+/// Échantillonne des lignes de sortie depuis les tuiles composées.
+struct RowSampler<'a> {
+    cache: &'a TileCache,
+    revision: u64,
+    origin_x: f64,
+    origin_y: f64,
+    step_x: f64,
+    step_y: f64,
+    doc_width: f64,
+    doc_height: f64,
+    out_width: usize,
+}
+
+impl RowSampler<'_> {
+    fn sample_row(&self, y: usize, row: &mut [u8], segments: &[Rect]) {
+        let y_i32 = y as i32;
+        let doc_y = self.origin_y + (y as f64 + 0.5) * self.step_y;
+        let inside_y = doc_y >= 0.0 && doc_y < self.doc_height;
+        let pixel_y = if inside_y { doc_y as u32 } else { 0 };
+        let tile_y = pixel_y / TILE_SIZE;
+        let local_y = pixel_y % TILE_SIZE;
+        for rect in segments {
+            if y_i32 < rect.y || y_i32 >= rect.bottom() {
+                continue;
+            }
+            let x0 = rect.x.max(0) as usize;
+            let x1 = (rect.right().max(0) as usize).min(self.out_width);
+            if x0 >= x1 {
+                continue;
+            }
+            if !inside_y {
+                row[x0 * 4..x1 * 4].fill(0);
+                continue;
+            }
+            // Une même tuile couvre plusieurs pixels consécutifs d'une ligne :
+            // on ne refait la lecture du cache qu'au changement de tuile.
+            let mut current: Option<(TileId, &Tile)> = None;
+            for x in x0..x1 {
+                let slot = &mut row[x * 4..x * 4 + 4];
+                let doc_x = self.origin_x + (x as f64 + 0.5) * self.step_x;
+                if doc_x < 0.0 || doc_x >= self.doc_width {
+                    slot.fill(0);
+                    continue;
                 }
-                let doc_y = origin_y + (y as f64 + 0.5) * step_y;
-                if doc_y < 0.0 || doc_y >= doc_height {
-                    return;
+                let pixel_x = doc_x as u32;
+                let id = TileId::new(pixel_x / TILE_SIZE, tile_y);
+                if current.map(|(current_id, _)| current_id) != Some(id) {
+                    current = self.cache.peek(self.revision, id).map(|tile| (id, tile));
                 }
-                let pixel_y = doc_y as u32;
-                let tile_y = pixel_y / TILE_SIZE;
-                let local_y = pixel_y % TILE_SIZE;
-                for (x0, x1) in ranges {
-                    if x0 >= x1 {
-                        continue;
-                    }
-                    let mut current: Option<(TileId, &Tile)> = None;
-                    for x in x0..x1 {
-                        let slot = &mut row[x * 4..x * 4 + 4];
-                        let doc_x = origin_x + (x as f64 + 0.5) * step_x;
-                        if doc_x < 0.0 || doc_x >= doc_width {
-                            slot.fill(0);
-                            continue;
-                        }
-                        let pixel_x = doc_x as u32;
-                        let id = TileId::new(pixel_x / TILE_SIZE, tile_y);
-                        if current.map(|(current_id, _)| current_id) != Some(id) {
-                            current = cache.peek(revision, id).map(|tile| (id, tile));
-                        }
-                        let Some((_, tile)) = current else {
-                            slot.fill(0);
-                            continue;
-                        };
-                        let color = tile.get(pixel_x % TILE_SIZE, local_y);
-                        slot.copy_from_slice(&[color.r, color.g, color.b, color.a]);
-                    }
-                }
-            });
+                let Some((_, tile)) = current else {
+                    slot.fill(0);
+                    continue;
+                };
+                let color = tile.get(pixel_x % TILE_SIZE, local_y);
+                slot.copy_from_slice(&[color.r, color.g, color.b, color.a]);
+            }
+        }
     }
 }
 
@@ -515,11 +485,13 @@ impl Renderer for CpuRenderer {
                 .take()
                 .map(|frame| frame.pixels)
                 .unwrap_or_else(|| vec![0; out_width as usize * out_height as usize * 4]);
-            self.sample_incremental(doc, request, visible, &mut pixels, &dirty_screen);
+            self.sample_pixels(doc, request, visible, &mut pixels, &dirty_screen);
             (pixels, dirty_screen)
         } else {
             self.sample(doc, request, visible)
         };
+        self.stats.cache_bytes = self.cache.used();
+        self.stats.cache_tiles = self.cache.len();
         self.last_frame = Some(LastFrame {
             viewport: request.viewport,
             width: out_width,

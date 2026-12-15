@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/models.dart';
-import 'package:imagin/domain/session.dart';
 import 'package:imagin/features/editor/canvas_view.dart';
 import 'package:imagin/features/editor/canvas_zoom.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 /// les commandes de trait envoyées par le canevas.
 class _RecordingSession extends MockSession {
   final List<String> calls = [];
-  final List<int> commits = [];
 
   @override
   bool get usesRustCore => true;
@@ -38,12 +36,6 @@ class _RecordingSession extends MockSession {
 
   @override
   void cancelStroke() => calls.add('cancel');
-
-  @override
-  Future<void> commitStroke(List<StrokeSample> samples) async {
-    commits.add(samples.length);
-    await super.commitStroke(samples);
-  }
 }
 
 const Size _canvasSize = Size(400, 400);
@@ -94,7 +86,6 @@ void main() {
       final session = await _pumpCanvas(tester);
       for (final tool in _retouchTools) {
         session.calls.clear();
-        session.commits.clear();
         session.selectTool(tool);
         await tester.pump();
 
@@ -104,11 +95,6 @@ void main() {
         await gesture.moveBy(const Offset(60, 60));
         await tester.pump();
 
-        expect(
-          find.byKey(const ValueKey('canvas-stroke-preview')),
-          findsNothing,
-          reason: '$tool ne doit pas utiliser l\'aperçu local',
-        );
         expect(
           session.calls.any((call) => call.startsWith('begin:')),
           isTrue,
@@ -121,11 +107,6 @@ void main() {
         );
         expect(session.calls.contains('end'), isFalse);
         expect(session.calls.contains('cancel'), isFalse);
-        expect(
-          session.commits,
-          isEmpty,
-          reason: '$tool ne doit pas commitStroke',
-        );
 
         await gesture.up();
         await tester.pump();
@@ -153,7 +134,6 @@ void main() {
     await tester.pump();
     expect(session.calls.first, startsWith('begin:'));
     expect(session.calls.last, startsWith('update:'));
-    expect(find.byKey(const ValueKey('canvas-stroke-preview')), findsNothing);
 
     final second = await tester.startGesture(
       _screenOf(tester, const Offset(70, 70)),
@@ -225,7 +205,6 @@ void main() {
     session.selectTool('brush');
     await tester.pump();
     session.calls.clear();
-    session.commits.clear();
 
     final gesture = await tester.startGesture(
       _screenOf(tester, const Offset(20, 20)),
@@ -233,15 +212,11 @@ void main() {
     await gesture.moveBy(const Offset(60, 60));
     await tester.pump();
 
-    expect(find.byKey(const ValueKey('canvas-stroke-preview')), findsNothing);
     expect(session.calls.any((call) => call.startsWith('begin:')), isTrue);
     expect(session.calls.any((call) => call.startsWith('update:')), isTrue);
-    expect(session.commits, isEmpty);
 
     await gesture.up();
     await tester.pump(const Duration(milliseconds: 500));
     expect(session.calls.last, 'end');
-    expect(session.commits, isEmpty);
-    expect(find.byKey(const ValueKey('canvas-stroke-preview')), findsNothing);
   });
 }

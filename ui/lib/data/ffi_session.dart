@@ -68,18 +68,11 @@ class FfiSession extends ImaginSession {
     _adoptLatestSnapshot();
   }
 
-  @override
-  Future<void> whenCommandsApplied() async {
-    await _queue;
-    if (_disposed) return;
-    _adoptLatestSnapshot(notify: false);
-  }
-
-  bool _adoptLatestSnapshot({bool notify = true}) {
+  bool _adoptLatestSnapshot() {
     final latest = _handle.snapshot();
     if (latest.generation.toInt() < _snapshot.generation.toInt()) return false;
     _snapshot = latest;
-    if (notify) notifyListeners();
+    notifyListeners();
     return true;
   }
 
@@ -1139,7 +1132,7 @@ class FfiSession extends ImaginSession {
       if (current != null &&
           current.width == frame.width &&
           current.height == frame.height &&
-          _sameViewport(current.viewport, request) &&
+          current.viewport == request &&
           _regionFits(frame, region)) {
         return frame;
       }
@@ -1147,16 +1140,6 @@ class FfiSession extends ImaginSession {
       // une frame complète.
     }
     throw StateError('Frame partielle sans base compatible');
-  }
-
-  static bool _sameViewport(CanvasViewportRequest? a, CanvasViewportRequest b) {
-    if (a == null) return false;
-    return a.x == b.x &&
-        a.y == b.y &&
-        a.width == b.width &&
-        a.height == b.height &&
-        a.outWidth == b.outWidth &&
-        a.outHeight == b.outHeight;
   }
 
   static bool _regionFits(ffi.FrameDto frame, ffi.RectDto region) {
@@ -1433,22 +1416,6 @@ class FfiSession extends ImaginSession {
 
   @override
   void cancelStroke() => unawaited(_enqueue(_handle.cancelStroke));
-
-  @override
-  Future<void> commitStroke(List<StrokeSample> samples) {
-    if (samples.isEmpty) return Future<void>.value();
-    final payload = [
-      for (final sample in samples)
-        ffi.StrokeSampleDto(
-          x: sample.x,
-          y: sample.y,
-          pressure: sample.pressure,
-          tiltX: sample.tiltX,
-          tiltY: sample.tiltY,
-        ),
-    ];
-    return _enqueue(() => _handle.commitStroke(samples: payload));
-  }
 
   @override
   void applyCrop({

@@ -808,7 +808,7 @@ void main() {
       },
     );
 
-    test('commitStroke applique un trait complet en un seul lot', () async {
+    test('un trait de pinceau streame et s\'applique au cœur', () async {
       session.createDocument(
         NewDocumentSpec(
           name: 'Trait',
@@ -829,11 +829,10 @@ void main() {
         session.setNumber('tool:brush', entry.key, entry.value);
       }
       await session.flush();
-      await session.commitStroke(const [
-        StrokeSample(x: 5, y: 30, pressure: 1, tiltX: 0, tiltY: 0),
-        StrokeSample(x: 15, y: 30, pressure: 1, tiltX: 0, tiltY: 0),
-        StrokeSample(x: 25, y: 30, pressure: 1, tiltX: 0, tiltY: 0),
-      ]);
+      session.beginStroke(x: 5, y: 30);
+      session.updateStroke(x: 15, y: 30);
+      session.updateStroke(x: 25, y: 30);
+      session.endStroke();
       await session.flush();
       expect(session.history.last.label, 'Pinceau');
       await session.requestViewport(
@@ -851,7 +850,7 @@ void main() {
       expect(frame.pixels[(30 * 64 + 10) * 4 + 3], 255);
     });
 
-    test('commitStroke applique aussi un trait de gomme en un seul lot', () async {
+    test('un trait de gomme streame et efface au cœur', () async {
       session.createDocument(
         NewDocumentSpec(
           name: 'Gomme',
@@ -873,11 +872,10 @@ void main() {
         session.setNumber('tool:brush', entry.key, entry.value);
       }
       await session.flush();
-      await session.commitStroke(const [
-        StrokeSample(x: 8, y: 32, pressure: 1, tiltX: 0, tiltY: 0),
-        StrokeSample(x: 32, y: 32, pressure: 1, tiltX: 0, tiltY: 0),
-        StrokeSample(x: 56, y: 32, pressure: 1, tiltX: 0, tiltY: 0),
-      ]);
+      session.beginStroke(x: 8, y: 32);
+      session.updateStroke(x: 32, y: 32);
+      session.updateStroke(x: 56, y: 32);
+      session.endStroke();
       await session.flush();
 
       session.selectTool('erase');
@@ -891,11 +889,10 @@ void main() {
         session.setNumber('tool:erase', entry.key, entry.value);
       }
       await session.flush();
-      await session.commitStroke(const [
-        StrokeSample(x: 20, y: 32, pressure: 1, tiltX: 0, tiltY: 0),
-        StrokeSample(x: 32, y: 32, pressure: 1, tiltX: 0, tiltY: 0),
-        StrokeSample(x: 44, y: 32, pressure: 1, tiltX: 0, tiltY: 0),
-      ]);
+      session.beginStroke(x: 20, y: 32);
+      session.updateStroke(x: 32, y: 32);
+      session.updateStroke(x: 44, y: 32);
+      session.endStroke();
       await session.flush();
       expect(session.history.last.label, 'Gomme');
       await session.requestViewport(
@@ -1393,10 +1390,9 @@ void main() {
         session.setNumber('tool:brush', entry.key, entry.value);
       }
       await session.flush();
-      await session.commitStroke(const [
-        StrokeSample(x: 300, y: 300, pressure: 1, tiltX: 0, tiltY: 0),
-        StrokeSample(x: 330, y: 310, pressure: 1, tiltX: 0, tiltY: 0),
-      ]);
+      session.beginStroke(x: 300, y: 300);
+      session.updateStroke(x: 330, y: 310);
+      session.endStroke();
       await session.flush();
       final painted = session.layers.single;
       expect(painted.width, greaterThan(0));

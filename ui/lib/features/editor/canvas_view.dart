@@ -89,12 +89,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// avant qu'il ne devienne la nouvelle image de base).
   bool _fullDecodePending = false;
 
-  /// Dimensions et viewport de l'image de base, pour valider qu'une frame
-  /// partielle s'applique bien sur elle.
-  int? _frameBaseWidth;
-  int? _frameBaseHeight;
-  CanvasViewportRequest? _frameBaseViewport;
-
   /// Révision de la frame affichée ; 0 tant qu'aucune frame n'est appliquée.
   int _frameRevision = 0;
 
@@ -146,14 +140,6 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   String _pointerTool = '';
   bool _strokeActive = false;
-
-  /// Aperçu local des traits de pinceau en cours ou en attente de la frame de
-  /// consolidation Rust (le tracé reste fluide quel que soit le zoom).
-  final List<_PreviewStroke> _previewStrokes = [];
-  _PreviewStroke? _activePreview;
-  final ValueNotifier<int> _previewRepaint = ValueNotifier<int>(0);
-  int _previewRevision = 0;
-  bool _previewFrameRequested = false;
 
   // Aperçus locaux des gestes en cours (coordonnées document).
   Offset? _draftStart;
@@ -237,9 +223,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       widget.session.cancelStroke();
     }
     _pointers.clear();
-    _previewStrokes.clear();
-    _activePreview = null;
-    _previewRepaint.dispose();
     _frameImage?.dispose();
     _frameImage = null;
     _framePatchImage?.dispose();
@@ -471,7 +454,6 @@ class _CanvasPaneState extends State<CanvasPane> {
         session.cancelStroke();
         _strokeActive = false;
       }
-      _removeActivePreview();
     }
     final selectedLayer = session.selectedLayer;
     final selectedVector = selectedLayer?.vector;
@@ -618,24 +600,11 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   bool _canPatchFrame(CanvasFrame frame) {
     if (_frameImage == null || _fullDecodePending) return false;
-    if (_frameBaseWidth != frame.width || _frameBaseHeight != frame.height) {
-      return false;
-    }
-    return _sameFrameViewport(_frameBaseViewport, frame.viewport);
-  }
-
-  static bool _sameFrameViewport(
-    CanvasViewportRequest? a,
-    CanvasViewportRequest? b,
-  ) {
-    if (identical(a, b)) return true;
-    if (a == null || b == null) return false;
-    return a.x == b.x &&
-        a.y == b.y &&
-        a.width == b.width &&
-        a.height == b.height &&
-        a.outWidth == b.outWidth &&
-        a.outHeight == b.outHeight;
+    final base = _displayedFrame;
+    if (base == null) return false;
+    return base.width == frame.width &&
+        base.height == frame.height &&
+        base.viewport == frame.viewport;
   }
 
   /// Extrait une sous-région RGBA d'un tampon de frame complet.
@@ -658,25 +627,12 @@ class _CanvasPaneState extends State<CanvasPane> {
     return out;
   }
 
-  void _adoptFrameMetadata(CanvasFrame frame) {
+  void _adoptFrame(CanvasFrame frame) {
     _frameRevision = frame.revision;
     _displayedFrame = frame;
-    // Les traits confirmés sont désormais dans la frame composée : on retire
-    // leur aperçu local (les traits encore en cours restent dessinés).
-    final before = _previewStrokes.length;
-    _previewStrokes.removeWhere(
-      (stroke) =>
-          stroke.endRevision != null && stroke.endRevision! <= frame.revision,
-    );
-    if (_previewStrokes.length != before) _previewRevision++;
   }
 
-  void _afterFrameAdopted(CanvasFrame frame, _ViewportGeometry? requested) {
-    if (_previewRevision != 0) _previewRepaint.value++;
-    _previewFrameRequested = _previewStrokes.any(
-      (stroke) =>
-          stroke.endRevision != null && stroke.endRevision! > frame.revision,
-    );
+  void _syncRequestedKey(CanvasFrame frame, _ViewportGeometry? requested) {
     // La frame reçue satisfait la dernière demande : même sans changement de
     // géométrie, la clé de déduplication suit la nouvelle révision. Si une
     // autre demande a été envoyée entre-temps, elle reste à satisfaire.
@@ -697,16 +653,13 @@ class _CanvasPaneState extends State<CanvasPane> {
     final previousPatch = _framePatchImage;
     _fullDecodePending = false;
     _accumulatedPatchRect = null;
-    _frameBaseWidth = frame.width;
-    _frameBaseHeight = frame.height;
-    _frameBaseViewport = frame.viewport;
     setState(() {
       _frameImage = image;
       _framePatchImage = null;
       _framePatchPixelRect = null;
-      _adoptFrameMetadata(frame);
+      _adoptFrame(frame);
     });
-    _afterFrameAdopted(frame, requested);
+    _syncRequestedKey(frame, requested);
     if (previous != null) {
       // Laisse passer la frame en cours d'affichage avant de libérer l'image.
       WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
@@ -726,9 +679,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     setState(() {
       _framePatchImage = image;
       _framePatchPixelRect = pixelRect;
-      _adoptFrameMetadata(frame);
+      _adoptFrame(frame);
     });
-    _afterFrameAdopted(frame, requested);
+    _syncRequestedKey(frame, requested);
     if (previousPatch != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => previousPatch.dispose());
     }
@@ -745,17 +698,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     _frameRevision = 0;
     _displayedFrame = null;
     _contentChanged = false;
-    _previewStrokes.clear();
-    _activePreview = null;
-    _previewFrameRequested = false;
-    _previewRevision++;
-    _previewRepaint.value++;
     _decodeSerial++;
     _accumulatedPatchRect = null;
     _fullDecodePending = false;
-    _frameBaseWidth = null;
-    _frameBaseHeight = null;
-    _frameBaseViewport = null;
     _framePatchPixelRect = null;
     final image = _frameImage;
     final patch = _framePatchImage;
@@ -859,13 +804,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// La première demande part après la frame courante ; les suivantes sont
   /// regroupées par anti-rebond pour ne pas saturer le pont FFI.
   void _scheduleFrameRequest(_ViewportGeometry geometry, {Duration? delay}) {
-    // Pendant un tracé avec aperçu local, aucune frame plein écran n'est
-    // demandée : le retour visuel est immédiat côté Dart et la consolidation
-    // Rust se fait à la fin du geste.
-    if (_strokeActive && _activePreview != null) return;
-    if (_previewStrokes.any((stroke) => stroke.endRevision == null)) return;
-    if (_previewFrameRequested) return;
-
     final key = geometry.keyWith(_frameRevision);
     // Même demande déjà programmée : on la garde (l'indicateur de contenu
     // décidera de l'envoyer), sans repousser l'anti-rebond.
@@ -925,7 +863,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       session.activeToolId == 'brush' || session.activeToolId == 'erase';
 
   /// Outils de retouche M8 : leurs gestes sont streamés directement au cœur
-  /// (begin/update/end), sans aperçu local `_PreviewStroke`.
+  /// (begin/update/end), comme le pinceau et la gomme.
   static const Set<String> _retouchToolIds = {
     'clone',
     'repair',
@@ -940,132 +878,6 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   bool _isRetouchTool(ImaginSession session) =>
       _retouchToolIds.contains(session.activeToolId);
-
-  /// Mise en tampon locale du tracé dans la vue.
-  ///
-  /// Désactivée : pinceau, gomme et retouche streament directement les
-  /// échantillons vers le cœur pour rester alignés à tout niveau de zoom.
-  /// Le code d'aperçu reste présent pour une réactivation ultérieure.
-  static const bool _useLocalStrokePreview = false;
-
-  /// Vrai si le pinceau ou la gomme peut modifier un calque cible visible,
-  /// raster et déverrouillé avec un aperçu local fidèle.
-  ///
-  /// Une translation pure est acceptée quand l'aperçu est réactivé : les
-  /// touches restent alignées sur le doigt dans le repère document, et le
-  /// commit Rust les reconvertit dans le repère local du calque.
-  bool _canPreviewBrushStroke(ImaginSession session) {
-    if (!_useLocalStrokePreview) return false;
-    final tool = session.activeToolId;
-    final erase = tool == 'erase';
-    if (tool != 'brush' && !erase) return false;
-    if (!erase && ((session.foregroundColor >> 24) & 0xFF) == 0) return false;
-    final layer = session.selectedLayer;
-    if (layer == null ||
-        layer.kind != LayerKind.raster ||
-        !layer.visible ||
-        layer.locked) {
-      return false;
-    }
-    final t = layer.transform;
-    if ((t.a - 1).abs() > 1e-6 ||
-        t.b.abs() > 1e-6 ||
-        t.c.abs() > 1e-6 ||
-        (t.d - 1).abs() > 1e-6) {
-      return false;
-    }
-    return true;
-  }
-
-  void _startPreviewStroke(
-    Offset point,
-    double pressure,
-    double tiltX,
-    double tiltY,
-  ) {
-    final session = widget.session;
-    if (!_canPreviewBrushStroke(session)) return;
-    final erase = session.activeToolId == 'erase';
-    final blend = erase ? 'Normal' : _optionChoice(session, 'blend', 'Normal');
-    final stroke = _PreviewStroke(
-      color: session.foregroundColor,
-      size: _optionNumber(session, 'size', erase ? 60 : 40).clamp(1.0, 500.0),
-      hardness: _optionNumber(session, 'hardness', erase ? 0.6 : 0.7).clamp(0.0, 1.0),
-      opacity: _optionNumber(session, 'opacity', 1).clamp(0.0, 1.0),
-      pressureSensitivity: _optionNumber(session, 'pressure', 0.6).clamp(0.0, 1.0),
-      smoothing: _optionNumber(session, 'smoothing', erase ? 0.1 : 0.2).clamp(0.0, 1.0),
-      flow: _optionNumber(session, 'flow', erase ? 1.0 : 0.8).clamp(0.0, 1.0),
-      spacing: _optionNumber(session, 'spacing', 0.08).clamp(0.01, 2.0),
-      tiltSensitivity: erase
-          ? 0
-          : _optionNumber(session, 'tilt', 0.5).clamp(0.0, 1.0),
-      blend: blend.isEmpty ? 'Normal' : blend,
-      erase: erase,
-    );
-    stroke.addSample(point, pressure, tiltX, tiltY);
-    _previewStrokes.add(stroke);
-    _activePreview = stroke;
-    _previewRevision++;
-    _previewRepaint.value++;
-    _previewFrameRequested = false;
-    // Annule une éventuelle frame déjà programmée pour ne pas la demander
-    // pendant le tracé.
-    _viewportTimer?.cancel();
-    _viewportTimer = null;
-    _pendingGeometry = null;
-    _pendingKey = null;
-    _lastRequestedKey = null;
-    _contentChanged = true;
-  }
-
-  void _removeActivePreview() {
-    final preview = _activePreview;
-    if (preview == null) return;
-    _previewStrokes.remove(preview);
-    _activePreview = null;
-    _previewRevision++;
-    _previewRepaint.value++;
-  }
-
-  Future<void> _commitPreviewStroke(_PreviewStroke stroke) async {
-    await widget.session.commitStroke(stroke.samples);
-    await widget.session.whenCommandsApplied();
-    if (!mounted || !_previewStrokes.contains(stroke)) return;
-    stroke.endRevision = widget.session.contentRevision;
-    if (_strokeActive && _activePreview != null) return;
-    _requestPreviewConsolidationFrame();
-  }
-
-  void _requestPreviewConsolidationFrame() {
-    if (!mounted || (_strokeActive && _activePreview != null)) return;
-    // Un trait sans effet (hors document, calque masqué…) peut avoir une
-    // révision déjà couverte par la frame affichée : on retire son aperçu
-    // sans demander de frame inutile.
-    final before = _previewStrokes.length;
-    _previewStrokes.removeWhere(
-      (stroke) =>
-          stroke.endRevision != null && stroke.endRevision! <= _frameRevision,
-    );
-    if (_previewStrokes.length != before) {
-      _previewRevision++;
-      _previewRepaint.value++;
-      if (mounted) setState(() {});
-    }
-    if (_previewStrokes.isEmpty) {
-      _previewFrameRequested = false;
-      return;
-    }
-    final geometry = _currentGeometry;
-    if (geometry == null) return;
-    _previewFrameRequested = true;
-    _contentChanged = true;
-    _lastRequestedKey = null;
-    _viewportTimer?.cancel();
-    _viewportTimer = null;
-    _pendingGeometry = geometry;
-    _pendingKey = geometry.keyWith(_frameRevision);
-    _dispatchFrameRequest();
-  }
 
   bool _isSelectionTool(ImaginSession session) =>
       _selectionShapeOf(session) != null;
@@ -1502,9 +1314,6 @@ class _CanvasPaneState extends State<CanvasPane> {
               nodeTransform: selectedLayer?.transform ?? LayerTransform.identity,
               showNodeHandles: _optionBool(session, 'showHandles', true),
               selectedNode: selectedNodeRef.value,
-              previewStrokes: _previewStrokes,
-              previewRevision: _previewRevision,
-              previewRepaint: _previewRepaint,
             ),
           ),
         ],
@@ -1620,7 +1429,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       session.cancelStroke();
       _strokeActive = false;
     }
-    _removeActivePreview();
     if (_pointerTool == 'arrange' && _arrangeLayerId != null) {
       session.cancelLayerTransform();
     }
@@ -1675,18 +1483,13 @@ class _CanvasPaneState extends State<CanvasPane> {
       final tiltX = _tiltXOf(event);
       final tiltY = _tiltYOf(event);
       _hoverTilt = Offset(tiltX, tiltY);
-      _startPreviewStroke(point, pressure, tiltX, tiltY);
-      // Avec aperçu local, le cœur ne reçoit le trait qu'à la fin du geste
-      // (commitStroke en un seul lot) ; sinon on garde le flux direct.
-      if (_activePreview == null) {
-        session.beginStroke(
-          x: point.dx,
-          y: point.dy,
-          pressure: pressure,
-          tiltX: tiltX,
-          tiltY: tiltY,
-        );
-      }
+      session.beginStroke(
+        x: point.dx,
+        y: point.dy,
+        pressure: pressure,
+        tiltX: tiltX,
+        tiltY: tiltY,
+      );
       if (mounted) setState(() {});
       return;
     }
@@ -1698,8 +1501,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       final tiltX = _tiltXOf(event);
       final tiltY = _tiltYOf(event);
       _hoverTilt = Offset(tiltX, tiltY);
-      // Pas d'aperçu local pour la retouche : chaque échantillon part au cœur
-      // qui maintient l'état du geste jusqu'à endStroke (ou cancelStroke).
+      // Chaque échantillon part au cœur, qui maintient l'état du geste
+      // jusqu'à endStroke (ou cancelStroke).
       session.beginStroke(
         x: point.dx,
         y: point.dy,
@@ -2092,23 +1895,14 @@ class _CanvasPaneState extends State<CanvasPane> {
         final pressure = _pressureOf(event);
         final tiltX = _tiltXOf(event);
         final tiltY = _tiltYOf(event);
-        final preview = _activePreview;
-        if (preview != null) {
-          preview.addSample(point, pressure, tiltX, tiltY);
-          _hoverDoc = point;
-          _previewRevision++;
-          // Repaint uniquement l'aperçu (pas de rebuild de tout le canevas).
-          _previewRepaint.value++;
-        } else {
-          _hoverDoc = point;
-          session.updateStroke(
-            x: point.dx,
-            y: point.dy,
-            pressure: pressure,
-            tiltX: tiltX,
-            tiltY: tiltY,
-          );
-        }
+        _hoverDoc = point;
+        session.updateStroke(
+          x: point.dx,
+          y: point.dy,
+          pressure: pressure,
+          tiltX: tiltX,
+          tiltY: tiltY,
+        );
       }
       return;
     }
@@ -2196,28 +1990,17 @@ class _CanvasPaneState extends State<CanvasPane> {
         final pressure = _pressureOf(event);
         final tiltX = _tiltXOf(event);
         final tiltY = _tiltYOf(event);
-        final preview = _activePreview;
-        if (preview != null) {
-          preview.addSample(point, pressure, tiltX, tiltY);
-          preview.finish();
-          _previewRevision++;
-          _previewRepaint.value++;
-          _strokeActive = false;
-          _activePreview = null;
-          unawaited(_commitPreviewStroke(preview));
-        } else {
-          session.updateStroke(
-            x: point.dx,
-            y: point.dy,
-            pressure: pressure,
-            tiltX: tiltX,
-            tiltY: tiltY,
-          );
-          session.endStroke();
-          _strokeActive = false;
-          // Revenir à la géométrie pleine résolution + marge de pré-rendu.
-          if (mounted) setState(() {});
-        }
+        session.updateStroke(
+          x: point.dx,
+          y: point.dy,
+          pressure: pressure,
+          tiltX: tiltX,
+          tiltY: tiltY,
+        );
+        session.endStroke();
+        _strokeActive = false;
+        // Revenir à la géométrie pleine résolution + marge de pré-rendu.
+        if (mounted) setState(() {});
       }
     } else if (tool == 'selectRect' ||
         tool == 'selectEllipse' ||
@@ -2577,10 +2360,7 @@ class _CanvasSurface extends StatelessWidget {
     this.patchImage,
     this.patchPixelRect,
     this.showDecoration = true,
-    this.visibleRect,
-    this.previewStrokes = const [],
-    this.previewRevision = 0,
-    this.previewRepaint,
+    required this.visibleRect,
   });
 
   final ImaginDocument doc;
@@ -2628,12 +2408,7 @@ class _CanvasSurface extends StatelessWidget {
 
   /// Portion visible de la surface en coordonnées locales, pour borner le
   /// damier sans dépendre du clip d'un RepaintBoundary.
-  final Rect? visibleRect;
-
-  /// Traits en cours ou en attente de consolidation (aperçu local Dart).
-  final List<_PreviewStroke> previewStrokes;
-  final int previewRevision;
-  final Listenable? previewRepaint;
+  final Rect visibleRect;
 
   @override
   Widget build(BuildContext context) {
@@ -2685,21 +2460,6 @@ class _CanvasSurface extends StatelessWidget {
                   ? art
                   : ColorFiltered(colorFilter: _filter(preview), child: art),
             ),
-            if (previewStrokes.isNotEmpty)
-              RepaintBoundary(
-                child: CustomPaint(
-                  key: const ValueKey('canvas-stroke-preview'),
-                  painter: _StrokePreviewPainter(
-                    strokes: previewStrokes,
-                    docWidth: doc.width.toDouble(),
-                    docHeight: doc.height.toDouble(),
-                    revision: previewRevision,
-                    repaint: previewRepaint,
-                  ),
-                  isComplex: false,
-                  willChange: true,
-                ),
-              ),
             CustomPaint(
               painter: _OverlayPainter(
                 showGrid: showGrid,
@@ -2760,24 +2520,21 @@ class _CanvasSurface extends StatelessWidget {
 
 /// Damier de transparence du canevas (cases de 8 px logiques).
 class _CheckerboardPainter extends CustomPainter {
-  const _CheckerboardPainter({this.clip});
+  const _CheckerboardPainter({required this.clip});
 
-  final Rect? clip;
+  final Rect clip;
 
   static const double _cell = 8;
   static const Color _light = Color(0xFF4A4F5D);
   static const Color _dark = Color(0xFF343845);
 
-  /// Peint le damier de transparence, éventuellement limité à [clip].
+  /// Peint le damier de transparence, limité à [clip].
   ///
-  /// Sans [clip], seul l'intersection avec le clip courant du canevas est
-  /// parcourue : à fort zoom la surface du document dépasse largement l'écran
-  /// et parcourir toutes ses cases coûtait quadratiquement en zoom.
-  static void paintCheckerboard(Canvas canvas, Size size, {Rect? clip}) {
+  /// À fort zoom la surface du document dépasse largement l'écran : ne
+  /// parcourir que la portion visible évite un coût quadratique en zoom.
+  static void paintCheckerboard(Canvas canvas, Size size, Rect clip) {
     if (size.isEmpty) return;
-    final bounds = (clip ?? canvas.getLocalClipBounds()).intersect(
-      Offset.zero & size,
-    );
+    final bounds = clip.intersect(Offset.zero & size);
     if (bounds.isEmpty) return;
     canvas.save();
     canvas.clipRect(bounds);
@@ -2804,8 +2561,7 @@ class _CheckerboardPainter extends CustomPainter {
   }
 
   @override
-  void paint(Canvas canvas, Size size) =>
-      paintCheckerboard(canvas, size, clip: clip);
+  void paint(Canvas canvas, Size size) => paintCheckerboard(canvas, size, clip);
 
   @override
   bool shouldRepaint(_CheckerboardPainter oldDelegate) =>
@@ -3009,372 +2765,6 @@ class _ArtworkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ArtworkPainter old) => old.seed != seed;
-}
-
-/// Touche élémentaire d'un trait (un dab du moteur de pinceau).
-class _PreviewDab {
-  const _PreviewDab({
-    required this.center,
-    required this.radius,
-    required this.stretch,
-    required this.angle,
-    required this.alphaFactor,
-  });
-
-  final Offset center;
-  final double radius;
-  final double stretch;
-  final double angle;
-  final double alphaFactor;
-}
-
-/// Trait de pinceau en aperçu local, exprimé en coordonnées document.
-///
-/// Reproduit la mécanique du moteur Rust : lissage exponentiel, touches
-/// espacées le long du chemin, accumulation alpha par touche (flux × pression
-/// × couverture radiale selon la dureté), étirement par inclinaison, puis
-/// opacité globale du trait.
-class _PreviewStroke {
-  _PreviewStroke({
-    required this.color,
-    required this.size,
-    required this.hardness,
-    required this.opacity,
-    required this.pressureSensitivity,
-    required this.smoothing,
-    required this.flow,
-    required this.spacing,
-    required this.tiltSensitivity,
-    required this.blend,
-    this.erase = false,
-  });
-
-  final int color;
-  final double size;
-  final double hardness;
-  final double opacity;
-  final double pressureSensitivity;
-  final double smoothing;
-  final double flow;
-  final double spacing;
-  final double tiltSensitivity;
-  final String blend;
-  final bool erase;
-
-  final List<StrokeSample> samples = [];
-  final List<_PreviewDab> dabs = [];
-  final Map<int, Paint> shaderCache = {};
-
-  bool _started = false;
-  Offset _smoothed = Offset.zero;
-  Offset _lastDab = Offset.zero;
-  double _lastPressure = 1;
-  double _lastTiltX = 0;
-  double _lastTiltY = 0;
-
-  /// Renseigné quand le lot Rust du trait a été appliqué : la frame dont la
-  /// révision l'atteint remplace cet aperçu.
-  int? endRevision;
-
-  static double _normalizePressure(double raw) {
-    if (!raw.isFinite || raw <= 0) return 1;
-    return raw.clamp(0.05, 1.0);
-  }
-
-  static Offset _finitePosition(Offset point) => Offset(
-    point.dx.isFinite ? point.dx.clamp(-1e7, 1e7) : 0.0,
-    point.dy.isFinite ? point.dy.clamp(-1e7, 1e7) : 0.0,
-  );
-
-  void addSample(
-    Offset point,
-    double pressure,
-    double tiltX,
-    double tiltY,
-  ) {
-    samples.add(
-      StrokeSample(
-        x: point.dx,
-        y: point.dy,
-        pressure: pressure,
-        tiltX: tiltX,
-        tiltY: tiltY,
-      ),
-    );
-    if (!point.dx.isFinite || !point.dy.isFinite) return;
-    final position = _finitePosition(point);
-    final p = _normalizePressure(pressure);
-    if (!_started) {
-      _started = true;
-      _smoothed = position;
-      _lastDab = position;
-      _lastPressure = p;
-      _lastTiltX = tiltX;
-      _lastTiltY = tiltY;
-      _stampDab(position, p, tiltX, tiltY);
-      return;
-    }
-    _lastPressure = p;
-    _lastTiltX = tiltX;
-    _lastTiltY = tiltY;
-    final factor = smoothing <= 0
-        ? 1.0
-        : (1.0 - smoothing * 0.95).clamp(0.05, 1.0);
-    _smoothed = Offset(
-      _smoothed.dx + (position.dx - _smoothed.dx) * factor,
-      _smoothed.dy + (position.dy - _smoothed.dy) * factor,
-    );
-    final step = math.max(spacing * size, 0.5);
-    while (true) {
-      final dx = _smoothed.dx - _lastDab.dx;
-      final dy = _smoothed.dy - _lastDab.dy;
-      final distance = math.sqrt(dx * dx + dy * dy);
-      if (!distance.isFinite || distance < step || distance <= 0) break;
-      final advance = math.min(step, distance);
-      _lastDab = Offset(
-        _lastDab.dx + dx / distance * advance,
-        _lastDab.dy + dy / distance * advance,
-      );
-      _stampDab(_lastDab, p, tiltX, tiltY);
-    }
-  }
-
-  /// Tamponne la dernière touche si le chemin lissé dépasse encore la dernière
-  /// touche (équivalent de `PaintStroke::finish`).
-  void finish() {
-    if (!_started) return;
-    final dx = _smoothed.dx - _lastDab.dx;
-    final dy = _smoothed.dy - _lastDab.dy;
-    final distance = math.sqrt(dx * dx + dy * dy);
-    if (distance.isFinite && distance > 0.01) {
-      _lastDab = _smoothed;
-      _stampDab(_smoothed, _lastPressure, _lastTiltX, _lastTiltY);
-    }
-  }
-
-  void _stampDab(Offset position, double pressure, double tiltX, double tiltY) {
-    if (opacity <= 0 || flow <= 0) return;
-    final colorAlpha = (color >> 24) & 0xFF;
-    if (!erase && colorAlpha == 0) return;
-    final pressureScale =
-        1.0 - pressureSensitivity + pressureSensitivity * pressure;
-    final radius = size * 0.5 * pressureScale;
-    if (!radius.isFinite || radius <= 0) return;
-
-    var magnitude = 0.0;
-    var axisX = 1.0;
-    var axisY = 0.0;
-    final tx = tiltX.isFinite ? tiltX : 0.0;
-    final ty = tiltY.isFinite ? tiltY : 0.0;
-    final scale = math.max(tx.abs(), ty.abs());
-    if (scale > 0) {
-      final nx = tx / scale;
-      final ny = ty / scale;
-      final length = math.sqrt(nx * nx + ny * ny);
-      if (length.isFinite && length > 0) {
-        magnitude = math.min(scale * length, 1.0);
-        axisX = nx / length;
-        axisY = ny / length;
-      }
-    }
-    final stretch = tiltSensitivity > 0 && magnitude > 0
-        ? 1.0 + magnitude * tiltSensitivity * 1.5
-        : 1.0;
-    dabs.add(
-      _PreviewDab(
-        center: position,
-        radius: radius,
-        stretch: stretch,
-        angle: magnitude > 0 ? math.atan2(axisY, axisX) : 0.0,
-        alphaFactor: (flow * pressureScale).clamp(0.0, 1.0),
-      ),
-    );
-  }
-}
-
-/// Peint l'aperçu immédiat du pinceau ou de la gomme par-dessus la dernière
-/// frame.
-///
-/// Chaque touche est dessinée comme un disque à dégradé radial reproduisant la
-/// couverture `falloff(d, dureté)` du moteur Rust, avec accumulation alpha
-/// (`srcOver`) dans un calque multiplié par l'opacité du trait. L'inclinaison
-/// étire le disque selon son axe, comme côté cœur. Pour la gomme, le même
-/// masque de touches révèle le damier de transparence sous la frame.
-class _StrokePreviewPainter extends CustomPainter {
-  _StrokePreviewPainter({
-    required this.strokes,
-    required this.docWidth,
-    required this.docHeight,
-    required this.revision,
-    super.repaint,
-  });
-
-  final List<_PreviewStroke> strokes;
-  final double docWidth;
-  final double docHeight;
-  final int revision;
-
-  static double _falloff(double distance, double hardness) {
-    if (!distance.isFinite) return 0;
-    if (distance <= hardness) return 1;
-    if (distance >= 1) return 0;
-    final span = 1.0 - hardness;
-    if (span <= 1e-6) return 0;
-    final t = ((distance - hardness) / span).clamp(0.0, 1.0);
-    final smooth = t * t * (3 - 2 * t);
-    return 1 - smooth;
-  }
-
-  static Paint _radialPaint(
-    Color color,
-    double hardness,
-    double alphaFactor,
-  ) {
-    const steps = 10;
-    final stops = <double>[];
-    final colors = <Color>[];
-    void addStop(double distance, double coverage) {
-      final alpha = (alphaFactor * coverage).clamp(0.0, 1.0);
-      if (stops.isNotEmpty && distance <= stops.last + 1e-6) return;
-      stops.add(distance);
-      colors.add(color.withValues(alpha: alpha));
-    }
-
-    addStop(0, 1);
-    if (hardness > 1e-4 && hardness < 0.999) addStop(hardness, 1);
-    for (var i = 1; i <= steps; i++) {
-      final d = hardness + (1 - hardness) * i / steps;
-      addStop(d, _falloff(d, hardness));
-    }
-    addStop(1, 0);
-    if (stops.length < 2) {
-      stops
-        ..add(0)
-        ..add(1);
-      colors
-        ..add(color.withValues(alpha: alphaFactor))
-        ..add(color.withValues(alpha: 0));
-    }
-    return Paint()
-      ..shader = RadialGradient(
-        colors: colors,
-        stops: stops,
-      ).createShader(Rect.fromCircle(center: Offset.zero, radius: 1));
-  }
-
-  void _drawDab(
-    Canvas canvas,
-    _PreviewStroke stroke,
-    _PreviewDab dab,
-    double sx,
-    Color color,
-  ) {
-    final screenRadius = dab.radius * sx;
-    if (screenRadius <= 0.01) return;
-    final hard = stroke.hardness >= 0.999;
-    canvas.save();
-    canvas.translate(dab.center.dx * sx, dab.center.dy * sx);
-    if (dab.angle != 0) canvas.rotate(dab.angle);
-    canvas.scale(
-      screenRadius * dab.stretch,
-      screenRadius,
-    );
-    if (hard) {
-      canvas.drawCircle(
-        Offset.zero,
-        1,
-        Paint()..color = color.withValues(alpha: dab.alphaFactor),
-      );
-    } else {
-      final key = (dab.alphaFactor * 128).round();
-      final paint = stroke.shaderCache.putIfAbsent(
-        key,
-        () => _radialPaint(color, stroke.hardness, key / 128),
-      );
-      canvas.drawCircle(Offset.zero, 1, paint);
-    }
-    canvas.restore();
-  }
-
-  Rect? _eraseBounds(_PreviewStroke stroke, double sx, Size size) {
-    Rect? bounds;
-    for (final dab in stroke.dabs) {
-      final screenRadius = dab.radius * sx * dab.stretch;
-      if (screenRadius <= 0.01) continue;
-      final rect = Rect.fromCircle(
-        center: Offset(dab.center.dx * sx, dab.center.dy * sx),
-        radius: screenRadius + 1,
-      );
-      bounds = bounds == null ? rect : bounds.expandToInclude(rect);
-    }
-    return bounds?.intersect(Offset.zero & size);
-  }
-
-  void _paintEraseStroke(Canvas canvas, Size size, _PreviewStroke stroke, double sx) {
-    final layerAlpha = stroke.opacity.clamp(0.0, 1.0);
-    if (layerAlpha <= 0) return;
-    final bounds = _eraseBounds(stroke, sx, size);
-    if (bounds == null || bounds.isEmpty) return;
-
-    // L'aperçu de gomme révèle le damier de transparence sous la frame, avec
-    // la même accumulation de touches que le pinceau puis l'opacité du trait.
-    canvas.save();
-    canvas.clipRect(bounds);
-    canvas.saveLayer(bounds, Paint());
-    _CheckerboardPainter.paintCheckerboard(canvas, size, clip: bounds);
-    canvas.saveLayer(
-      bounds,
-      Paint()
-        ..blendMode = BlendMode.dstIn
-        ..color = Colors.white.withValues(alpha: layerAlpha),
-    );
-    const white = Color(0xFFFFFFFF);
-    for (final dab in stroke.dabs) {
-      _drawDab(canvas, stroke, dab, sx, white);
-    }
-    canvas.restore();
-    canvas.restore();
-    canvas.restore();
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (strokes.isEmpty || docWidth <= 0 || docHeight <= 0) return;
-    final sx = size.width / docWidth;
-
-    for (final stroke in strokes) {
-      if (stroke.dabs.isEmpty) continue;
-      if (stroke.erase) {
-        _paintEraseStroke(canvas, size, stroke, sx);
-        continue;
-      }
-      final color = Color(stroke.color);
-      final layerAlpha =
-          (color.a * stroke.opacity).clamp(0.0, 1.0);
-      if (layerAlpha <= 0 || color.a <= 0) continue;
-      final rgb = Color.fromARGB(
-        255,
-        (stroke.color >> 16) & 0xFF,
-        (stroke.color >> 8) & 0xFF,
-        stroke.color & 0xFF,
-      );
-
-      canvas.saveLayer(
-        null,
-        Paint()..color = Colors.white.withValues(alpha: layerAlpha),
-      );
-      for (final dab in stroke.dabs) {
-        _drawDab(canvas, stroke, dab, sx, rgb);
-      }
-      canvas.restore();
-    }
-  }
-
-  @override
-  bool shouldRepaint(_StrokePreviewPainter oldDelegate) =>
-      oldDelegate.revision != revision ||
-      oldDelegate.docWidth != docWidth ||
-      oldDelegate.docHeight != docHeight;
 }
 
 class _OverlayPainter extends CustomPainter {
