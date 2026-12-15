@@ -283,6 +283,9 @@ pub struct SessionState {
     content_version: u64,
     demo_generated: BTreeSet<TileId>,
     demo_enabled: bool,
+    /// Calque unique recevant l'illustration d'un récent de démonstration ;
+    /// `None` pour la graine M1 à deux calques (`l-bg` + `l-cutout`).
+    demo_recent_layer: Option<String>,
     history: DocHistory<HistoryState>,
     render_revision: u64,
     dirty: DirtyRegion,
@@ -377,6 +380,7 @@ impl SessionState {
             content_version: 0,
             demo_generated: BTreeSet::new(),
             demo_enabled: true,
+            demo_recent_layer: None,
             history: DocHistory::default(),
             render_revision: 1,
             dirty: DirtyRegion::new(),
@@ -514,13 +518,30 @@ impl SessionState {
             return 0;
         }
         let mut content = self.content.clone();
-        let generated = crate::demo::ensure_region(
-            &mut content,
-            &mut self.demo_generated,
-            width,
-            height,
-            region,
-        );
+        let document_seed = self
+            .document
+            .as_ref()
+            .map(|document| document.seed as u64)
+            .unwrap_or(3);
+        let recent_layer = self.demo_recent_layer.clone();
+        let generated = match recent_layer {
+            Some(layer_id) => crate::demo::ensure_recent_region(
+                &mut content,
+                &mut self.demo_generated,
+                width,
+                height,
+                region,
+                &layer_id,
+                document_seed,
+            ),
+            None => crate::demo::ensure_region(
+                &mut content,
+                &mut self.demo_generated,
+                width,
+                height,
+                region,
+            ),
+        };
         if generated == 0 {
             return 0;
         }
@@ -544,6 +565,7 @@ impl SessionState {
         self.demo_enabled = enabled;
         if !enabled {
             self.demo_generated.clear();
+            self.demo_recent_layer = None;
             self.content = ContentMap::new();
             self.render_revision += 1;
             self.dirty.clear();
@@ -1131,6 +1153,7 @@ impl SessionState {
         self.active_transform = None;
         self.demo_enabled = false;
         self.demo_generated.clear();
+        self.demo_recent_layer = None;
         self.content_version += 1;
         self.render_revision += 1;
         if let Some(document) = self.document.as_ref() {
@@ -2223,6 +2246,7 @@ impl SessionState {
         self.content_version += 1;
         self.demo_generated.clear();
         self.demo_enabled = false;
+        self.demo_recent_layer = None;
         self.selected_layer = Some(first_id);
         self.history.clear();
         self.source_width = spec.width;
@@ -2265,13 +2289,16 @@ impl SessionState {
         self.layers = vec![
             Layer::new(first.clone(), "Calque 1", LayerKind::Raster)
                 .with_subtitle(subtitle.clone()),
-            Layer::new(second, "Arrière-plan", LayerKind::Raster).with_subtitle(subtitle),
+            Layer::new(second.clone(), "Arrière-plan", LayerKind::Raster).with_subtitle(subtitle),
         ];
         self.selected_layer = Some(first);
         self.content = ContentMap::new();
         self.content_version += 1;
         self.demo_generated.clear();
-        self.demo_enabled = false;
+        // Un récent de démonstration recharge son illustration : générée à la
+        // demande sur le calque d'arrière-plan, avec la graine du document.
+        self.demo_enabled = true;
+        self.demo_recent_layer = Some(second);
         self.history.clear();
         self.source_width = width;
         self.source_height = height;
@@ -2297,6 +2324,7 @@ impl SessionState {
         self.content_version += 1;
         self.demo_generated.clear();
         self.demo_enabled = false;
+        self.demo_recent_layer = None;
         self.selected_layer = None;
         self.history.clear();
         self.source_width = 0;

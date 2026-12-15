@@ -123,6 +123,35 @@ void main() {
       expect(session.preview.isNeutral, mock.preview.isNeutral);
     });
 
+    test('openRecent recharge l\'illustration de démonstration', () async {
+      session.openRecent(session.recents[1]);
+      await session.flush();
+      expect(session.document?.name, 'Affiche Festival');
+      expect(session.layers.map((layer) => layer.name), ['Calque 1', 'Arrière-plan']);
+
+      await session.requestViewport(
+        const CanvasViewportRequest(
+          x: 0,
+          y: 0,
+          width: 2480,
+          height: 3508,
+          outWidth: 32,
+          outHeight: 45,
+        ),
+      );
+      await session.flush();
+      final frame = session.canvasFrame;
+      expect(frame, isNotNull);
+      var opaque = false;
+      for (var i = 3; i < frame!.pixels.length; i += 4) {
+        if (frame.pixels[i] > 0) {
+          opaque = true;
+          break;
+        }
+      }
+      expect(opaque, isTrue, reason: 'la frame du récent ne doit pas être vide');
+    });
+
     test('une commande produit un événement et met à jour le cache', () async {
       final received = Completer<void>();
       void listener() {

@@ -63,6 +63,25 @@ void main() {
     expect(find.byKey(const ValueKey('canvas-frame-image')), findsOneWidget);
   });
 
+  testWidgets('un document transparent affiche un damier derrière la frame', (
+    tester,
+  ) async {
+    final pixels = Uint8List(2 * 2 * 4); // RGBA entièrement transparent.
+    final session = _FrameSession(
+      CanvasFrame(width: 2, height: 2, pixels: pixels, revision: 1),
+    );
+    addTearDown(session.dispose);
+
+    await _pumpCanvas(tester, session);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('canvas-checkerboard')), findsOneWidget);
+    expect(find.byKey(const ValueKey('canvas-frame-image')), findsOneWidget);
+  });
+
   testWidgets('demande une frame bornée à 2048 px sur le plus grand côté', (
     tester,
   ) async {

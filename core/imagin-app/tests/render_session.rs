@@ -285,5 +285,24 @@ fn creation_de_document_desactive_la_demonstration() {
             imagin_core::RecentDocument::new("Photo", "800 × 600 px", "hier", 9),
         ))
         .unwrap();
-    assert_eq!(state.ensure_demo_region(Rect::from_size(800, 600)), 0);
+    assert!(
+        state.ensure_demo_region(Rect::from_size(800, 600)) > 0,
+        "un récent de démonstration recharge son illustration"
+    );
+    let snapshot = state.snapshot();
+    let background_id = snapshot.layers[1].id.clone();
+    assert_eq!(snapshot.layers[1].name, "Arrière-plan");
+    assert!(
+        state
+            .to_archive()
+            .content
+            .tiles(&background_id)
+            .is_some_and(|tiles| !tiles.is_empty()),
+        "les tuiles de l'illustration sont générées sur le calque d'arrière-plan"
+    );
+    let frame = imagin_core::compose_document(&state.document_model());
+    assert!(
+        frame.pixels.chunks_exact(4).any(|pixel| pixel[3] > 0),
+        "le document récent rend une image non transparente"
+    );
 }

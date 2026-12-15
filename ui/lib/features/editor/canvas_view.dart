@@ -1390,6 +1390,14 @@ class _CanvasSurface extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
+            // Damier de transparence : visible sous les pixels alpha 0 de la
+            // frame (nouveau document transparent, calques vides, gomme).
+            const RepaintBoundary(
+              child: CustomPaint(
+                key: ValueKey('canvas-checkerboard'),
+                painter: _CheckerboardPainter(),
+              ),
+            ),
             if (!applyPreviewFilter) art else ColorFiltered(colorFilter: _filter(preview), child: art),
             CustomPaint(
               painter: _OverlayPainter(
@@ -1438,6 +1446,38 @@ class _CanvasSurface extends StatelessWidget {
       0, 0, 0, 1, 0,
     ]);
   }
+}
+
+/// Damier de transparence du canevas (cases de 8 px logiques).
+class _CheckerboardPainter extends CustomPainter {
+  const _CheckerboardPainter();
+
+  static const double _cell = 8;
+  static const Color _light = Color(0xFF4A4F5D);
+  static const Color _dark = Color(0xFF343845);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    canvas.drawRect(Offset.zero & size, Paint()..color = _dark);
+    final light = Paint()..color = _light;
+    final columns = (size.width / _cell).ceil();
+    final rows = (size.height / _cell).ceil();
+    final path = Path();
+    for (var y = 0; y < rows; y++) {
+      for (var x = 0; x < columns; x++) {
+        if ((x + y).isEven) {
+          path.addRect(
+            Rect.fromLTWH(x * _cell, y * _cell, _cell, _cell),
+          );
+        }
+      }
+    }
+    canvas.drawPath(path, light);
+  }
+
+  @override
+  bool shouldRepaint(_CheckerboardPainter oldDelegate) => false;
 }
 
 // ---------------------------------------------------------------------------
