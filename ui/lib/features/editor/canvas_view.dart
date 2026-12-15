@@ -691,8 +691,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         t.f.abs() > 1e-6) {
       return false;
     }
-    final blend = _optionChoice(session, 'blend', 'Normal');
-    return blend.isEmpty || blend == 'Normal';
+    return true;
   }
 
   void _startPreviewStroke(
@@ -703,6 +702,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   ) {
     final session = widget.session;
     if (!_canPreviewBrushStroke(session)) return;
+    final blend = _optionChoice(session, 'blend', 'Normal');
     final stroke = _PreviewStroke(
       color: session.foregroundColor,
       size: _optionNumber(session, 'size', 40).clamp(1.0, 500.0),
@@ -710,6 +710,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       opacity: _optionNumber(session, 'opacity', 1).clamp(0.0, 1.0),
       pressureSensitivity: _optionNumber(session, 'pressure', 0.6).clamp(0.0, 1.0),
       smoothing: _optionNumber(session, 'smoothing', 0.2).clamp(0.0, 1.0),
+      flow: _optionNumber(session, 'flow', 0.8).clamp(0.0, 1.0),
+      blend: blend.isEmpty ? 'Normal' : blend,
     );
     stroke.addSample(point, pressure, tiltX, tiltY);
     _previewStrokes.add(stroke);
@@ -1877,6 +1879,8 @@ class _PreviewStroke {
     required this.opacity,
     required this.pressureSensitivity,
     required this.smoothing,
+    required this.flow,
+    required this.blend,
   });
 
   final int color;
@@ -1885,6 +1889,8 @@ class _PreviewStroke {
   final double opacity;
   final double pressureSensitivity;
   final double smoothing;
+  final double flow;
+  final String blend;
   final List<StrokeSample> samples = [];
   final List<Offset> points = [];
   final List<double> pressures = [];
@@ -1928,9 +1934,10 @@ class _PreviewStroke {
 
 /// Peint l'aperçu immédiat du pinceau par-dessus la dernière frame.
 ///
-/// Rendu volontairement léger (pas de flou GPU ni de calque hors écran) : seul
-/// l'aperçu est repeint à chaque échantillon via [repaint], sans reconstruire
-/// le canevas ni redessiner la frame.
+/// Reproduit les effets principaux du pinceau pendant le geste : taille et
+/// pression (largeur variable), dureté (bord flou), opacité, mode de fusion.
+/// Le rendu reste léger : un nombre borné de chemins (largeurs quantifiées),
+/// repaints uniquement via [repaint], sans reconstruire le canevas.
 class _StrokePreviewPainter extends CustomPainter {
   _StrokePreviewPainter({
     required this.strokes,
@@ -1945,6 +1952,26 @@ class _StrokePreviewPainter extends CustomPainter {
   final double docHeight;
   final int revision;
 
+  static BlendMode _blendMode(String label) => switch (label) {
+    'Obscurcir' => BlendMode.darken,
+    'Produit' => BlendMode.multiply,
+    'Couleur plus sombre' => BlendMode.darken,
+    'Éclaircir' => BlendMode.lighten,
+    'Superposition' => BlendMode.overlay,
+    'Couleur plus claire' => BlendMode.lighten,
+    'Incrustation' => BlendMode.hardLight,
+    'Lumière douce' => BlendMode.softLight,
+    'Lumière crue' => BlendMode.hardLight,
+    'Lumière vive' => BlendMode.hardLight,
+    'Différence' => BlendMode.difference,
+    'Exclusion' => BlendMode.exclusion,
+    'Teinte' => BlendMode.hue,
+    'Saturation' => BlendMode.saturation,
+    'Couleur' => BlendMode.color,
+    'Luminosité' => BlendMode.luminosity,
+    _ => BlendMode.srcOver,
+  };
+
   @override
   void paint(Canvas canvas, Size size) {
     if (strokes.isEmpty || docWidth <= 0 || docHeight <= 0) return;
@@ -1957,25 +1984,35 @@ class _StrokePreviewPainter extends CustomPainter {
       final color = Color(stroke.color);
       final alpha = (color.a * stroke.opacity).clamp(0.0, 1.0);
       if (alpha <= 0 || color.a <= 0) continue;
-      final radius = math.max(0.5, stroke.size * sx * 0.5);
+      final baseRadius = math.max(0.5, stroke.size * sx * 0.5);
       double pressureRadius(double pressure) {
         final p = pressure.isFinite && pressure > 0
             ? pressure.clamp(0.05, 1.0)
             : 1.0;
         final factor =
             1.0 - stroke.pressureSensitivity + stroke.pressureSensitivity * p;
-        return math.max(0.5, radius * factor);
+        return math.max(0.5, baseRadius * factor);
       }
 
-      final strokeColor = color.withValues(alpha: alpha);
+      final blend = _blendMode(stroke.blend);
+      final sigma = stroke.hardness >= 0.995
+          ? 0.0
+          : math.max(0.3, baseRadius * (1.0 - stroke.hardness) * 0.5);
+      MaskFilter? blur(double radiusPx) {
+        if (sigma <= 0) return null;
+        // Le flou est proportionnel au rayon de la touche, donc à la pression.
+        return MaskFilter.blur(BlurStyle.normal, sigma * (radiusPx / baseRadius));
+      }
+
       if (stroke.points.length == 1) {
-        canvas.drawCircle(
-          mapPoint(stroke.points.first),
-          pressureRadius(stroke.pressures.first),
-          Paint()
-            ..color = strokeColor
-            ..style = PaintingStyle.fill,
-        );
+        final radius = pressureRadius(stroke.pressures.first);
+        final dotAlpha = (alpha * stroke.flow).clamp(0.0, 1.0);
+        final paint = Paint()
+          ..color = color.withValues(alpha: dotAlpha)
+          ..style = PaintingStyle.fill
+          ..blendMode = blend
+          ..maskFilter = blur(radius);
+        canvas.drawCircle(mapPoint(stroke.points.first), radius, paint);
         continue;
       }
 
@@ -1995,32 +2032,58 @@ class _StrokePreviewPainter extends CustomPainter {
           final mapped = mapPoint(point);
           path.lineTo(mapped.dx, mapped.dy);
         }
-        canvas.drawPath(
-          path,
-          Paint()
-            ..color = strokeColor
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round
-            ..strokeWidth = pressureRadius(stroke.pressures.first) * 2,
-        );
+        final radius = pressureRadius(stroke.pressures.first);
+        final paint = Paint()
+          ..color = color.withValues(alpha: alpha)
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = radius * 2
+          ..blendMode = blend
+          ..maskFilter = blur(radius);
+        canvas.drawPath(path, paint);
         continue;
       }
 
+      // Largeur variable (pression / stylet) : on regroupe les segments par
+      // paliers de largeur pour borner le nombre de dessins (et de flous).
+      final needsLayer = alpha < 0.999 || blend != BlendMode.srcOver;
+      if (needsLayer) {
+        canvas.saveLayer(
+          null,
+          Paint()
+            ..color = Colors.white.withValues(alpha: alpha)
+            ..blendMode = blend,
+        );
+      }
+      final buckets = <int, Path>{};
+      final radii = <int, double>{};
       for (var i = 1; i < stroke.points.length; i++) {
         final a = mapPoint(stroke.points[i - 1]);
         final b = mapPoint(stroke.points[i]);
         final pressure = (stroke.pressures[i - 1] + stroke.pressures[i]) / 2;
-        canvas.drawLine(
-          a,
-          b,
-          Paint()
-            ..color = strokeColor
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round
-            ..strokeWidth = pressureRadius(pressure) * 2,
-        );
+        final radius = pressureRadius(pressure);
+        final ratio = (radius / baseRadius).clamp(0.0, 1.0);
+        final bin = (ratio * 8).round().clamp(1, 8);
+        radii[bin] = baseRadius * bin / 8;
+        final path = buckets.putIfAbsent(bin, Path.new);
+        path
+          ..moveTo(a.dx, a.dy)
+          ..lineTo(b.dx, b.dy);
       }
+      for (final entry in buckets.entries) {
+        final radius = radii[entry.key]!;
+        final paint = Paint()
+          ..color = needsLayer ? color.withValues(alpha: 1) : color.withValues(alpha: alpha)
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = radius * 2
+          ..blendMode = needsLayer ? BlendMode.srcOver : blend
+          ..maskFilter = blur(radius);
+        canvas.drawPath(entry.value, paint);
+      }
+      if (needsLayer) canvas.restore();
     }
   }
 
