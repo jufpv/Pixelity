@@ -33,7 +33,7 @@ void main() {
     expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-primary-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-lower-tools')), findsOneWidget);
-    expect(find.byKey(const ValueKey('rail-pill-panels')), findsOneWidget);
+    expect(find.byKey(const ValueKey('editor-layers-pill')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-colors')), findsNothing);
     // Toutes les pilules ont la même largeur (celle du rail).
     final imageSize = tester.getSize(
@@ -51,7 +51,7 @@ void main() {
     final lowerSize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-lower-tools')),
     );
-    final panelsSize = tester.getSize(find.byKey(const ValueKey('rail-pill-panels')));
+    final panelsSize = tester.getSize(find.byKey(const ValueKey('editor-layers-pill')));
     expect(imageSize.width, 46);
     expect(vectorSize.width, imageSize.width);
     expect(textSize.width, imageSize.width);
@@ -70,10 +70,13 @@ void main() {
     ).dy;
     expect(imageTop, lessThan(vectorTop));
     expect(vectorTop, lessThan(textTop));
-    // À gauche, la pilule des outils principaux est placée sous celle des
-    // panneaux, et les deux sont séparées du rail droit.
-    final panelsTopLeft = tester.getTopLeft(
-      find.byKey(const ValueKey('rail-pill-panels')),
+    // Dans l'en-tête, la pilule Calques est juste à droite de Quitter ;
+    // les outils principaux et la pilule secondaire restent dans le rail gauche.
+    final backTopLeft = tester.getTopLeft(
+      find.byKey(const ValueKey('editor-back-pill')),
+    );
+    final layersTopLeft = tester.getTopLeft(
+      find.byKey(const ValueKey('editor-layers-pill')),
     );
     final primaryTopLeft = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-primary-tools')),
@@ -84,11 +87,12 @@ void main() {
     final railLeft = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-image-tools')),
     ).dx;
-    expect(panelsTopLeft.dx, lessThan(railLeft));
-    expect(panelsTopLeft.dx, lessThan(100));
-    expect(primaryTopLeft.dx, panelsTopLeft.dx);
-    expect(lowerTopLeft.dx, panelsTopLeft.dx);
-    expect(primaryTopLeft.dy, greaterThan(panelsTopLeft.dy));
+    expect(layersTopLeft.dx, greaterThan(backTopLeft.dx));
+    expect(layersTopLeft.dy, backTopLeft.dy);
+    expect(backTopLeft.dx, lessThan(railLeft));
+    expect(primaryTopLeft.dx, backTopLeft.dx);
+    expect(lowerTopLeft.dx, backTopLeft.dx);
+    expect(primaryTopLeft.dy, greaterThan(layersTopLeft.dy));
     expect(lowerTopLeft.dy, greaterThan(primaryTopLeft.dy));
     // La pilule inférieure gauche porte Réglages puis Recadrage.
     final lowerPill = find.byKey(const ValueKey('rail-pill-lower-tools'));
@@ -108,7 +112,7 @@ void main() {
     );
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-panels')),
+        of: find.byKey(const ValueKey('editor-layers-pill')),
         matching: find.byKey(const ValueKey('rail-panel-Réglages')),
       ),
       findsNothing,
@@ -131,7 +135,7 @@ void main() {
     );
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-panels')),
+        of: find.byKey(const ValueKey('editor-layers-pill')),
         matching: find.byKey(const ValueKey('rail-panel-Effets')),
       ),
       findsNothing,
@@ -727,21 +731,30 @@ void main() {
       await tester.pumpAndSettle();
 
       final backPill = find.byKey(const ValueKey('editor-back-pill'));
-      final panelsPill = find.byKey(const ValueKey('rail-pill-panels'));
+      final layersPill = find.byKey(const ValueKey('editor-layers-pill'));
       expect(backPill, findsOneWidget);
+      expect(layersPill, findsOneWidget);
       expect(find.byTooltip('Retour aux documents'), findsOneWidget);
       final backRect = tester.getRect(backPill);
-      final panelsRect = tester.getRect(panelsPill);
+      final layersRect = tester.getRect(layersPill);
       expect(backRect.left, lessThan(100));
       expect(backRect.width, 46);
-      expect(backRect.bottom, lessThanOrEqualTo(panelsRect.top));
-      expect(backRect.left, panelsRect.left);
+      expect(backRect.top, lessThan(50), reason: 'pastilles accrochées en haut');
+      expect(layersRect.left, closeTo(backRect.right + 6, 0.5));
+      expect(layersRect.top, closeTo(backRect.top, 0.5));
+      expect(
+        find.descendant(
+          of: layersPill,
+          matching: find.byKey(const ValueKey('rail-panel-Calques')),
+        ),
+        findsOneWidget,
+      );
 
       final docPill = find.byKey(const ValueKey('editor-document-pill'));
       expect(docPill, findsOneWidget);
       final docRect = tester.getRect(docPill);
       expect(docRect.center.dx, closeTo(215, 1.5));
-      expect(docRect.top, greaterThanOrEqualTo(50));
+      expect(docRect.top, lessThan(50));
       expect(
         find.descendant(
           of: docPill,
@@ -789,7 +802,7 @@ void main() {
         findsOneWidget,
       );
       final rect = tester.getRect(undoPill);
-      expect(rect.top, greaterThanOrEqualTo(50));
+      expect(rect.top, lessThan(50));
       expect(rect.width, greaterThan(46));
       expect(rect.right, lessThanOrEqualTo(430));
       expect(

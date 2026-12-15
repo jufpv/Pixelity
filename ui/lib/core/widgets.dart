@@ -91,43 +91,20 @@ class _GlassLayer extends StatelessWidget {
   }
 }
 
-/// En-tête bord à bord : couvre la barre d'état Android, floute le canevas
-/// derrière lui et se termine par un bord franc (pas de rayon inférieur).
+/// Zone d'en-tête de l'éditeur : réserve la barre d'état et laisse passer
+/// toutes les interactions qui ne touchent pas une pastille enfant.
 ///
-/// Remplace la barre flottante détachée : le contenu (nom du fichier, annuler,
-/// zoom, menu) reste identique, seule l'enveloppe change.
-class GlassHeader extends StatelessWidget {
-  const GlassHeader({super.key, required this.child});
+/// Aucun fond, flou, bordure ni matériau : c'est un simple conteneur de
+/// disposition transparent.
+class HeaderZone extends StatelessWidget {
+  const HeaderZone({super.key, required this.child});
 
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
-
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28, tileMode: TileMode.clamp),
-        child: Container(
-          padding: EdgeInsets.only(top: top),
-          decoration: BoxDecoration(
-            color: Pal.glass.withValues(alpha: 0.58),
-            border: const Border(bottom: BorderSide(color: Pal.glassBorder)),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Colors.white.withValues(alpha: 0.06),
-                Colors.white.withValues(alpha: 0.015),
-                Colors.transparent,
-              ],
-              stops: const [0, 0.5, 1],
-            ),
-          ),
-          child: Material(type: MaterialType.transparency, child: child),
-        ),
-      ),
-    );
+    return Padding(padding: EdgeInsets.only(top: top), child: child);
   }
 }
 

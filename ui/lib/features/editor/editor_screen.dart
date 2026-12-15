@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
@@ -40,7 +42,8 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _panelOnLeft = false;
   final CanvasZoom _zoom = CanvasZoom();
 
-  static const double _topBarHeight = 50;
+  static const double _headerRowHeight = 48;
+  static const double _rightHeaderPillWidth = 110;
 
   @override
   void dispose() {
@@ -63,15 +66,22 @@ class _EditorScreenState extends State<EditorScreen> {
         final media = MediaQuery.of(context);
         final statusTop = media.padding.top;
         final navBottom = media.viewPadding.bottom;
-        final headerHeight = statusTop + _topBarHeight;
-        // Rangée de pastilles flottantes sous le header (retour, document,
-        // annuler) ; les rails et panneaux commencent en dessous.
-        final controlsTop = headerHeight + Gaps.s;
-        final panelTop = controlsTop + 54;
-        // La pastille de droite (Annuler | Zoom | Plus) mesure ~118 px :
-        // on borne la pastille document centrée pour éviter tout chevauchement.
-        final docPillMaxWidth =
-            media.size.width > 400 ? media.size.width - 264.0 : 136.0;
+        // La première rangée de pastilles vit dans la zone d'en-tête, collée
+        // sous la barre d'état ; les rails et panneaux commencent en dessous.
+        final controlsTop = statusTop + Gaps.s;
+        final panelTop = controlsTop + _headerRowHeight + 6;
+        // Quitter + Calques occupent la gauche, Annuler|Zoom|Plus la droite :
+        // on borne la pastille document centrée pour éviter les chevauchements.
+        const leftHeaderEdge = 8.0 + 46.0 + 6.0 + 46.0;
+        final halfWidth = media.size.width / 2;
+        final docPillMaxWidth = math.max(
+          90.0,
+          math.min(
+                halfWidth - leftHeaderEdge - 6.0,
+                media.size.width - 8.0 - _rightHeaderPillWidth - 6.0 - halfWidth,
+              ) *
+              2,
+        );
         // Un seul type de panneau : même largeur, même position, même mécanique.
         final panelWidth = (media.size.width * 0.34).clamp(240.0, 340.0);
         final panel = _panel;
@@ -94,8 +104,179 @@ class _EditorScreenState extends State<EditorScreen> {
                 top: 0,
                 left: 0,
                 right: 0,
-                child: GlassHeader(
-                  child: SizedBox(height: _topBarHeight),
+                child: HeaderZone(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: Gaps.s),
+                    child: SizedBox(
+                      height: _headerRowHeight,
+                      child: Stack(
+                        children: [
+                          Positioned(
+                            left: 8,
+                            top: 0,
+                            width: 46,
+                            child: Pill(
+                              key: const ValueKey('editor-back-pill'),
+                              child: PillButton(
+                                key: const ValueKey('editor-back-button'),
+                                icon: Icons.arrow_back,
+                                tooltip: 'Retour aux documents',
+                                active: false,
+                                onTap: () => Navigator.of(context).maybePop(),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            left: 60,
+                            top: 0,
+                            width: 46,
+                            child: Pill(
+                              key: const ValueKey('editor-layers-pill'),
+                              child: PillButton(
+                                key: const ValueKey('rail-panel-Calques'),
+                                icon: Icons.layers_outlined,
+                                tooltip: 'Calques',
+                                active: _panel == 'Calques' && _panelOnLeft,
+                                onTap: () => _onRailPanel('Calques'),
+                              ),
+                            ),
+                          ),
+                          Positioned.fill(
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: docPillMaxWidth,
+                                ),
+                                child: Pill(
+                                  key: const ValueKey('editor-document-pill'),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 6,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.insert_drive_file_outlined,
+                                        size: 16,
+                                        color: Pal.textDim,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    doc.name,
+                                                    style: const TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                                if (doc.dirty) ...[
+                                                  const SizedBox(width: 5),
+                                                  Container(
+                                                    width: 5,
+                                                    height: 5,
+                                                    decoration:
+                                                        const BoxDecoration(
+                                                          color: Pal.warn,
+                                                          shape:
+                                                              BoxShape.circle,
+                                                        ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                            Text(
+                                              '${doc.sizeLabel} · ${doc.resolution.round()} dpi · ${doc.colorSpace}',
+                                              style: const TextStyle(
+                                                fontSize: 10,
+                                                color: Pal.textFaint,
+                                                fontFeatures: [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            right: 8,
+                            top: 0,
+                            child: Pill(
+                              key: const ValueKey('editor-undo-pill'),
+                              axis: Axis.horizontal,
+                              children: [
+                                SizedBox(
+                                  width: 30,
+                                  child: PillButton(
+                                    key: const ValueKey('editor-undo-button'),
+                                    icon: Icons.undo,
+                                    tooltip:
+                                        'Annuler · appui long : historique',
+                                    active: false,
+                                    onTap: session.canUndo
+                                        ? session.undo
+                                        : null,
+                                    onLongPress: () => setState(() {
+                                      _panel = 'Historique';
+                                      _panelOnLeft = false;
+                                    }),
+                                  ),
+                                ),
+                                Container(
+                                  width: 1,
+                                  height: 22,
+                                  color: Pal.glassBorder,
+                                ),
+                                SizedBox(
+                                  key: const ValueKey('editor-zoom-chip'),
+                                  width: 40,
+                                  child: _ZoomChip(zoom: _zoom, compact: true),
+                                ),
+                                Container(
+                                  width: 1,
+                                  height: 22,
+                                  color: Pal.glassBorder,
+                                ),
+                                SizedBox(
+                                  width: 30,
+                                  child: PillButton(
+                                    key: const ValueKey('editor-more-button'),
+                                    icon: Icons.more_horiz,
+                                    tooltip: 'Plus',
+                                    active: _panel == 'Plus' && !_panelOnLeft,
+                                    onTap: () =>
+                                        _selectPanel('Plus', left: false),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
               if (panel != null)
@@ -115,156 +296,16 @@ class _EditorScreenState extends State<EditorScreen> {
                   ),
                 ),
               Positioned(
-                key: const ValueKey('editor-back-pill'),
-                left: 8,
-                top: controlsTop,
-                width: 46,
-                child: Pill(
-                  child: PillButton(
-                    key: const ValueKey('editor-back-button'),
-                    icon: Icons.arrow_back,
-                    tooltip: 'Retour aux documents',
-                    active: false,
-                    onTap: () => Navigator.of(context).maybePop(),
-                  ),
-                ),
-              ),
-              Positioned(
                 key: const ValueKey('editor-left-rail'),
                 left: 8,
                 top: panelTop,
                 width: 46,
                 child: LeftRail(
                   session: session,
-                  panelActions: _panelActions(),
                   lowerPanelActions: _lowerPanelActions(),
                   activePanels: _activePanels(),
                   onPanel: _onRailPanel,
                   onTool: _onToolSelected,
-                ),
-              ),
-              Positioned(
-                key: const ValueKey('editor-document-pill'),
-                top: controlsTop,
-                left: 62,
-                right: 62,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: docPillMaxWidth),
-                    child: Pill(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.insert_drive_file_outlined,
-                          size: 16,
-                          color: Pal.textDim,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      doc.name,
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  if (doc.dirty) ...[
-                                    const SizedBox(width: 5),
-                                    Container(
-                                      width: 5,
-                                      height: 5,
-                                      decoration: const BoxDecoration(
-                                        color: Pal.warn,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              Text(
-                                '${doc.sizeLabel} · ${doc.resolution.round()} dpi · ${doc.colorSpace}',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  color: Pal.textFaint,
-                                  fontFeatures: [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  ),
-                ),
-              ),
-              Positioned(
-                key: const ValueKey('editor-undo-pill'),
-                right: 8,
-                top: controlsTop,
-                child: Pill(
-                  axis: Axis.horizontal,
-                  children: [
-                    SizedBox(
-                      width: 32,
-                      child: PillButton(
-                        key: const ValueKey('editor-undo-button'),
-                        icon: Icons.undo,
-                        tooltip: 'Annuler · appui long : historique',
-                        active: false,
-                        onTap: session.canUndo ? session.undo : null,
-                        onLongPress: () => setState(() {
-                          _panel = 'Historique';
-                          _panelOnLeft = false;
-                        }),
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 22,
-                      color: Pal.glassBorder,
-                    ),
-                    SizedBox(
-                      key: const ValueKey('editor-zoom-chip'),
-                      width: 44,
-                      child: _ZoomChip(zoom: _zoom, compact: true),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 22,
-                      color: Pal.glassBorder,
-                    ),
-                    SizedBox(
-                      width: 32,
-                      child: PillButton(
-                        key: const ValueKey('editor-more-button'),
-                        icon: Icons.more_horiz,
-                        tooltip: 'Plus',
-                        active: _panel == 'Plus' && !_panelOnLeft,
-                        onTap: () => _selectPanel('Plus', left: false),
-                      ),
-                    ),
-                  ],
                 ),
               ),
               Positioned(
@@ -286,10 +327,6 @@ class _EditorScreenState extends State<EditorScreen> {
       },
     );
   }
-
-  List<RailPanelAction> _panelActions() => const [
-        RailPanelAction(id: 'Calques', icon: Icons.layers_outlined, tooltip: 'Calques'),
-      ];
 
   List<RailPanelAction> _lowerPanelActions() => const [
         RailPanelAction(id: 'Réglages', icon: Icons.tune, tooltip: 'Réglages'),

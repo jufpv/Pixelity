@@ -177,15 +177,13 @@ class _ToolRailState extends State<ToolRail> {
   }
 }
 
-/// Rail flottant du bord gauche : pilule des panneaux (calques), pilule des
-/// outils principaux (Main, Disposition, Édition de tracés, Sélection) puis
-/// pilule secondaire (Réglages, Recadrage). Les panneaux ouverts depuis la
-/// pilule des panneaux s'affichent eux aussi à gauche.
+/// Rail flottant du bord gauche : pilule des outils principaux (Main,
+/// Disposition, Édition de tracés, Sélection) puis pilule secondaire
+/// (Réglages, Recadrage). Le panneau Calques est désormais dans l'en-tête.
 class LeftRail extends StatelessWidget {
   const LeftRail({
     super.key,
     required this.session,
-    required this.panelActions,
     this.lowerPanelActions = const [],
     this.activePanels = const {},
     this.onPanel,
@@ -193,7 +191,6 @@ class LeftRail extends StatelessWidget {
   });
 
   final ImaginSession session;
-  final List<RailPanelAction> panelActions;
   final List<RailPanelAction> lowerPanelActions;
   final Set<String> activePanels;
   final ValueChanged<String>? onPanel;
@@ -215,23 +212,6 @@ class LeftRail extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Pill(
-          key: const ValueKey('rail-pill-panels'),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final action in panelActions)
-                PillButton(
-                  key: ValueKey('rail-panel-${action.id}'),
-                  icon: action.icon,
-                  tooltip: action.tooltip,
-                  active: activePanels.contains(action.id),
-                  onTap: handler == null ? null : () => handler(action.id),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
         Pill(
           key: const ValueKey('rail-pill-primary-tools'),
           child: Column(
