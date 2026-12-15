@@ -1033,10 +1033,95 @@ class MockSession extends ImaginSession {
     notifyListeners();
   }
 
+  // --- recadrage ----------------------------------------------------------
+  CropState? _crop;
+
+  @override
+  CropState? get crop => _crop;
+
+  @override
+  void applyCrop({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    double angleDegrees = 0,
+  }) {
+    if (_document == null) return;
+    _crop = CropState(
+      x: x,
+      y: y,
+      width: width.round().clamp(1, 1 << 31),
+      height: height.round().clamp(1, 1 << 31),
+      angleDegrees: angleDegrees,
+    );
+    notifyListeners();
+  }
+
+  @override
+  void clearCrop() {
+    if (_crop == null) return;
+    _crop = null;
+    notifyListeners();
+  }
+
+  static const _selectionTools = {
+    'select',
+    'selectRect',
+    'selectEllipse',
+    'lasso',
+    'polygon',
+    'wand',
+    'colorSelect',
+  };
+
+  ControlSpec? _toolOption(String ownerId, String controlId) {
+    if (!ownerId.startsWith('tool:')) return null;
+    final toolId = ownerId.substring('tool:'.length);
+    for (final tool in catalog.tools) {
+      if (tool.id != toolId) continue;
+      for (final option in tool.options) {
+        if (option.id == controlId) return option;
+      }
+    }
+    return null;
+  }
+
+  double _toolNumber(String ownerId, String controlId) {
+    final control = _toolOption(ownerId, controlId);
+    if (control == null) return 0;
+    return numberValue(ownerId, control).toDouble();
+  }
+
   @override
   void runToolAction(String ownerId, String controlId) {
-    if (ownerId == 'tool:arrange' && _selectedOrNull != null) {
-      final layer = _selectedOrNull!;
+    final toolId = ownerId.startsWith('tool:') ? ownerId.substring(5) : '';
+    if (_selectionTools.contains(toolId)) {
+      switch (controlId) {
+        case 'invert':
+          invertSelection();
+        case 'grow':
+          growSelection(
+            _toolNumber(ownerId, 'growRadius').round().clamp(1, 100),
+          );
+        case 'shrink':
+          shrinkSelection(
+            _toolNumber(ownerId, 'growRadius').round().clamp(1, 100),
+          );
+        case 'featherSelection':
+          featherSelection(_toolNumber(ownerId, 'feather'));
+        case 'clearSelection':
+          clearSelection();
+        case 'mask':
+          final selected = selectedLayer;
+          if (selected != null) maskFromSelection(selected.id);
+      }
+      notifyListeners();
+      return;
+    }
+    if (toolId == 'arrange') {
+      final layer = selectedLayer;
+      if (layer == null) return;
       switch (controlId) {
         case 'flipH':
           final t = layer.transform;
@@ -1070,6 +1155,11 @@ class MockSession extends ImaginSession {
             Icons.restart_alt,
           );
       }
+      return;
+    }
+    if (toolId == 'crop' && controlId == 'resetCrop') {
+      clearCrop();
+      notifyListeners();
     }
   }
 

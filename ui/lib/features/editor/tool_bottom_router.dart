@@ -1,15 +1,24 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/session.dart';
+import 'bottom_nodes_controls.dart';
+import 'bottom_select_controls.dart';
 import 'bottom_tool_controls.dart';
 import 'bottom_tool_pill.dart';
 
 /// Outils basculés vers la nouvelle pastille d'outils en bas de l'écran.
 ///
-/// La migration est progressive : cet ensemble reste vide tant qu'un outil
-/// n'a pas été validé sur la pastille. Les outils non migrés conservent leur
-/// panneau latéral `ToolSettingsPanel`.
-const Set<String> kMigratedBottomPillTools = <String>{};
+/// La migration est progressive : les outils de la barre latérale gauche
+/// (`hand`, `crop`, `arrange`, `nodes`, `select`) sont désormais validés sur
+/// la pastille. Les outils non migrés conservent leur panneau latéral
+/// `ToolSettingsPanel`.
+const Set<String> kMigratedBottomPillTools = <String>{
+  'hand',
+  'crop',
+  'arrange',
+  'nodes',
+  'select',
+};
 
 /// Indique si l'outil [toolId] utilise déjà la pastille d'outils en bas.
 ///
@@ -33,6 +42,16 @@ Widget? buildBottomToolPill(
   final tool = session.activeTool;
   if (!usesBottomToolPill(tool.id, migrated: migrated)) return null;
   if (tool.options.isEmpty) return null;
+  if (tool.id == 'nodes') {
+    return BottomToolPill(
+      children: <Widget>[BottomNodesControls(session: session)],
+    );
+  }
+  if (tool.id == 'select') {
+    return BottomToolPill(
+      children: <Widget>[BottomSelectControls(session: session)],
+    );
+  }
   return BottomToolPill(
     children: <Widget>[
       BottomControlList(

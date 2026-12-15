@@ -24,6 +24,7 @@ const _mode4 = ControlSpec(
   label: 'Mode',
   kind: ControlKind.choice,
   options: ['Nouveau', 'Ajouter', 'Soustraire', 'Intersection'],
+  defaultChoice: 'Nouveau',
 );
 const _feather = ControlSpec(
   id: 'feather',

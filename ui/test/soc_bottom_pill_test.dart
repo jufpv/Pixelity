@@ -310,9 +310,11 @@ void main() {
         final session = MockSession();
         addTearDown(session.dispose);
 
-        // Par défaut, aucun outil n'est migré.
-        expect(usesBottomToolPill('crop'), isFalse);
+        // Par défaut, les outils de la barre latérale gauche sont migrés.
+        expect(usesBottomToolPill('crop'), isTrue);
+        expect(usesBottomToolPill('crop', migrated: const {}), isFalse);
         expect(usesBottomToolPill('crop', migrated: {'crop'}), isTrue);
+        expect(usesBottomToolPill('brush'), isFalse);
         expect(usesBottomToolPill('brush', migrated: {'crop'}), isFalse);
 
         Widget? built;
@@ -377,15 +379,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
+      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
       await tester.pumpAndSettle();
-      expect(session.activeToolId, 'crop');
+      expect(session.activeToolId, 'pen');
       expect(find.byType(ToolSettingsPanel), findsOneWidget);
       expect(find.byType(BottomToolPill), findsNothing);
-      expect(
-        find.byKey(const ValueKey('control-slider-tool:crop-straighten')),
-        findsOneWidget,
-      );
     });
 
     testWidgets(

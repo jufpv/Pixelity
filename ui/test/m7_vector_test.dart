@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/models.dart';
+import 'package:imagin/features/editor/bottom_nodes_controls.dart';
 import 'package:imagin/features/editor/canvas_view.dart';
 import 'package:imagin/features/editor/canvas_zoom.dart';
 import 'package:imagin/features/editor/tool_settings_panel.dart';
@@ -129,6 +131,27 @@ Future<void> _pumpPanel(
           width: 320,
           height: 1000,
           child: ToolSettingsPanel(session: session),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+}
+
+Future<void> _pumpNodesPill(
+  WidgetTester tester,
+  _RecordingSession session,
+) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(1000, 600);
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildTheme(),
+      home: Scaffold(
+        body: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: BottomNodesControls(session: session),
         ),
       ),
     ),
@@ -524,7 +547,7 @@ void main() {
     await tester.pump();
     expect(selectedNodeRef.value, const NodeRef(0, 1));
 
-    await _pumpPanel(tester, session);
+    await _pumpNodesPill(tester, session);
     final deleteButton = find.byKey(const ValueKey('vector-node-delete'));
     expect(deleteButton, findsOneWidget);
     await tester.ensureVisible(deleteButton);
@@ -557,7 +580,7 @@ void main() {
     await tester.pump();
     expect(selectedNodeRef.value, const NodeRef(0, 0));
 
-    await _pumpPanel(tester, session);
+    await _pumpNodesPill(tester, session);
     final addButton = find.byKey(const ValueKey('vector-node-add'));
     expect(addButton, findsOneWidget);
     await tester.ensureVisible(addButton);
@@ -598,7 +621,7 @@ void main() {
     session.selectTool('nodes');
     await tester.pump();
 
-    await _pumpPanel(tester, session);
+    await _pumpNodesPill(tester, session);
     final unionButton = find.byKey(const ValueKey('vector-boolean-union'));
     expect(unionButton, findsOneWidget);
     await tester.ensureVisible(unionButton);

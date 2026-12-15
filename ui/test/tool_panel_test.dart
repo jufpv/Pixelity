@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
+import 'package:imagin/features/editor/bottom_tool_pill.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/features/editor/panels/adjustments_panel.dart';
 import 'package:imagin/features/editor/panels/effects_panel.dart';
@@ -377,22 +378,19 @@ void main() {
     );
 
     // L'outil de sélection unifié remplace les quatre formes : un seul bouton
-    // dans le rail, et le choix de la forme dans le panneau.
+    // dans le rail, et le choix de la forme dans la pilule du bas.
     expect(find.byKey(const ValueKey('rail-tool-select')), findsOneWidget);
     for (final legacy in ['selectRect', 'selectEllipse', 'lasso', 'polygon']) {
       expect(find.byKey(ValueKey('rail-tool-$legacy')), findsNothing);
     }
-    await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
+    final selectRailButton = find.byKey(const ValueKey('rail-tool-select'));
+    await tester.ensureVisible(selectRailButton);
+    await tester.pumpAndSettle();
+    await tester.tap(selectRailButton);
     await tester.pumpAndSettle();
     expect(session.activeToolId, 'select');
-    expect(find.byType(ToolSettingsPanel), findsOneWidget);
-    // La Sélection appartient à la pilule de gauche : son panneau s'ouvre à
-    // gauche.
-    expect(
-      tester.getCenter(find.byType(ToolSettingsPanel)).dx,
-      lessThan(600),
-    );
-    expect(find.text('Sélection'), findsWidgets);
+    expect(find.byType(BottomToolPill), findsOneWidget);
+    expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(
       find.byKey(const ValueKey('control-choice-tool:select-shape')),
       findsOneWidget,
@@ -401,7 +399,7 @@ void main() {
     expect(find.text('Ellipse'), findsOneWidget);
     expect(find.text('Lasso'), findsOneWidget);
     expect(find.text('Lasso polygonal'), findsOneWidget);
-    // Chaque forme est illustrée par sa petite icône dans le panneau.
+    // Chaque forme est illustrée par sa petite icône dans la pilule.
     final shapeChoice = find.byKey(
       const ValueKey('control-choice-tool:select-shape'),
     );
@@ -416,46 +414,52 @@ void main() {
         findsOneWidget,
       );
     }
-    await tester.tap(find.text('Ellipse'));
+    final ellipseOption = find.descendant(
+      of: shapeChoice,
+      matching: find.text('Ellipse'),
+    );
+    await tester.ensureVisible(ellipseOption);
+    await tester.pumpAndSettle();
+    await tester.tap(ellipseOption);
     await tester.pumpAndSettle();
     final shapeOption = session.activeTool.options.firstWhere(
       (option) => option.id == 'shape',
     );
     expect(session.choiceValue('tool:select', shapeOption), 'Ellipse');
 
-    // Un panneau ouvert est remplacé par les réglages de l'outil cliqué, même
+    // Un panneau ouvert est remplacé par la pilule de l'outil cliqué, même
     // s'il s'agit de l'outil déjà actif.
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsNothing);
-    expect(find.byType(ToolSettingsPanel), findsOneWidget);
+    expect(find.byType(BottomToolPill), findsOneWidget);
+    expect(find.byType(ToolSettingsPanel), findsNothing);
 
-    // Changer d'outil garde le volet ouvert ; un second clic le ferme sans
-    // perdre la configuration de l'outil.
+    // Changer d'outil garde la configuration ; un second clic sur l'outil
+    // migré conserve la pilule du bas sans ouvrir de panneau latéral.
     session.setNumber('tool:select', 'feather', 42);
     await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
     await tester.pumpAndSettle();
     expect(session.activeToolId, 'crop');
-    expect(find.text('Recadrage'), findsOneWidget);
+    expect(find.byType(BottomToolPill), findsOneWidget);
+    expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(
-      tester.getCenter(find.byType(ToolSettingsPanel)).dx,
-      lessThan(600),
+      find.byKey(const ValueKey('control-slider-tool:crop-straighten')),
+      findsOneWidget,
     );
     await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
     await tester.pumpAndSettle();
-    expect(find.byType(ToolSettingsPanel), findsOneWidget);
+    expect(find.byType(BottomToolPill), findsOneWidget);
+    expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.text('42 px'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
     await tester.pumpAndSettle();
+    expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(session.activeToolId, 'select');
-
-    await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
-    await tester.pumpAndSettle();
-    expect(find.byType(ToolSettingsPanel), findsOneWidget);
     expect(find.text('42 px'), findsOneWidget);
   });
 
@@ -509,15 +513,19 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('rail-tool-nodes')));
     await tester.pumpAndSettle();
     expect(session.activeToolId, 'nodes');
-    expect(find.byType(ToolSettingsPanel), findsOneWidget);
+    expect(find.byType(BottomToolPill), findsOneWidget);
+    expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(
-      tester.getCenter(find.byType(ToolSettingsPanel)).dx,
-      lessThan(600),
-    );
-    expect(
-      find.byKey(const ValueKey('nodes-settings-list')),
+      find.byKey(const ValueKey('control-toggle-tool:nodes-showHandles')),
       findsOneWidget,
     );
+    expect(
+      find.byKey(const ValueKey('control-toggle-tool:nodes-rubberBand')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('vector-node-delete')), findsOneWidget);
+    expect(find.byKey(const ValueKey('vector-node-add')), findsOneWidget);
+    expect(find.byKey(const ValueKey('vector-boolean-union')), findsOneWidget);
   });
 
   testWidgets('la Main est en tête, sans panneau, et l\'outil Zoom a disparu', (
@@ -553,6 +561,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(session.activeToolId, 'hand');
     expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(find.byType(BottomToolPill), findsNothing);
 
     // La Main referme aussi un panneau non lié à un outil.
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
@@ -561,6 +570,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('rail-tool-hand')));
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsNothing);
+    expect(find.byType(BottomToolPill), findsNothing);
     expect(session.activeToolId, 'hand');
   });
 

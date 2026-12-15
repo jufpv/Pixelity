@@ -56,18 +56,6 @@ class ToolSettingsPanel extends StatelessWidget {
           session: session,
           footer: _BooleanActions(session: session),
         );
-      case 'nodes':
-        return ListView(
-          key: const ValueKey('nodes-settings-list'),
-          padding: const EdgeInsets.only(top: Gaps.xs, bottom: Gaps.l),
-          children: [
-            _NodeActions(session: session),
-            const SizedBox(height: Gaps.s),
-            _BooleanActions(session: session),
-            if (tool.options.isNotEmpty)
-              ControlList(session: session, ownerId: owner, controls: tool.options),
-          ],
-        );
     }
     final options = tool.options;
     if (options.isEmpty) {
@@ -82,68 +70,6 @@ class ToolSettingsPanel extends StatelessWidget {
       children: [
         ControlList(session: session, ownerId: owner, controls: options),
       ],
-    );
-  }
-}
-
-class _NodeActions extends StatelessWidget {
-  const _NodeActions({required this.session});
-  final ImaginSession session;
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<NodeRef?>(
-      valueListenable: selectedNodeRef,
-      builder: (context, ref, _) {
-        final layer = session.selectedLayer;
-        final data =
-            layer != null && layer.kind == LayerKind.vector ? layer.vector : null;
-        NodeRef? validRef;
-        if (data != null && ref != null) {
-          if (ref.subpathIndex >= 0 &&
-              ref.subpathIndex < data.path.subpaths.length) {
-            final subpath = data.path.subpaths[ref.subpathIndex];
-            if (ref.nodeIndex >= 0 && ref.nodeIndex < subpath.nodes.length) {
-              validRef = ref;
-            }
-          }
-        }
-        final canDelete = validRef != null &&
-            data!.path.subpaths[validRef.subpathIndex].nodes.length - 1 >= 2;
-        var canAdd = false;
-        if (validRef != null) {
-          final subpath = data!.path.subpaths[validRef.subpathIndex];
-          canAdd = subpath.closed ||
-              validRef.nodeIndex < subpath.nodes.length - 1;
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SectionTitle('Nœud sélectionné'),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _PanelActionButton(
-                    key: const ValueKey('vector-node-delete'),
-                    icon: Icons.remove_circle_outline,
-                    label: 'Supprimer le nœud',
-                    onTap: canDelete ? () => deleteSelectedNode(session) : null,
-                  ),
-                  const SizedBox(height: 6),
-                  _PanelActionButton(
-                    key: const ValueKey('vector-node-add'),
-                    icon: Icons.add_circle_outline,
-                    label: 'Ajouter un nœud',
-                    onTap: canAdd ? () => addNodeOnSelectedSegment(session) : null,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
     );
   }
 }
