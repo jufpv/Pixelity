@@ -19,13 +19,19 @@ import 'panels/layers_panel.dart';
 import 'panels/style_panel.dart';
 import 'panels/text_panel.dart';
 import 'sidebar_groups.dart';
+import 'tool_bottom_router.dart';
 import 'tool_rail.dart';
 import 'tool_settings_panel.dart';
 
 class EditorScreen extends StatefulWidget {
-  const EditorScreen({super.key, required this.session});
+  const EditorScreen({
+    super.key,
+    required this.session,
+    this.migratedBottomPillTools = kMigratedBottomPillTools,
+  });
 
   final ImaginSession session;
+  final Set<String> migratedBottomPillTools;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -83,9 +89,19 @@ class _EditorScreenState extends State<EditorScreen> {
               ) *
               2,
         );
+        final activeUsesBottomPill = usesBottomToolPill(
+          session.activeToolId,
+          migrated: widget.migratedBottomPillTools,
+        );
+        final bottomPill = buildBottomToolPill(
+          context,
+          session,
+          migrated: widget.migratedBottomPillTools,
+        );
         // Un seul type de panneau : même largeur, même position, même mécanique.
         final panelWidth = (media.size.width * 0.34).clamp(240.0, 340.0);
-        final panel = _panel;
+        final panel =
+            activeUsesBottomPill && _panel == _toolPanel ? null : _panel;
         final panelOnLeft = _panelOnLeft;
 
         return Scaffold(
@@ -101,6 +117,13 @@ class _EditorScreenState extends State<EditorScreen> {
                   ),
                 ),
               ),
+              if (bottomPill != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: bottomPill,
+                ),
               Positioned(
                 top: 0,
                 left: 0,
@@ -344,6 +367,11 @@ class _EditorScreenState extends State<EditorScreen> {
   /// actif alors que son volet est déjà ouvert ferme le volet sans changer
   /// d'outil : il reste prêt à l'emploi avec ses réglages conservés.
   void _onToolSelected(String id) {
+    if (usesBottomToolPill(id, migrated: widget.migratedBottomPillTools)) {
+      session.selectTool(id);
+      setState(() => _panel = null);
+      return;
+    }
     final opensPanel = catalog.toolById(id)?.opensPanel ?? true;
     // Outil sans panneau (la Main) : il devient actif et referme tout volet
     // éventuellement ouvert, sans rien afficher à la place.
