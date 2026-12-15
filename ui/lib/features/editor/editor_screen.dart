@@ -368,7 +368,13 @@ class _EditorScreenState extends State<EditorScreen> {
   /// d'outil : il reste prêt à l'emploi avec ses réglages conservés.
   void _onToolSelected(String id) {
     if (usesBottomToolPill(id, migrated: widget.migratedBottomPillTools)) {
-      session.selectTool(id);
+      // Un second appui sur le Recadrage quitte l'outil et revient à la Main,
+      // ce qui valide aussi le cadre de recadrage en cours.
+      if (id == 'crop' && session.activeToolId == id) {
+        session.selectTool('hand');
+      } else {
+        session.selectTool(id);
+      }
       setState(() => _panel = null);
       return;
     }

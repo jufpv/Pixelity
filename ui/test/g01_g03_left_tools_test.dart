@@ -204,6 +204,33 @@ void main() {
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'un second appui sur le Recadrage sélectionné quitte l\'outil',
+      (tester) async {
+        _useSurface(tester, const Size(1200, 900));
+        final session = MockSession();
+        addTearDown(session.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildTheme(),
+            home: EditorScreen(session: session),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await _tapKey(tester, const ValueKey('rail-tool-crop'));
+        expect(session.activeToolId, 'crop');
+        expect(find.byType(BottomToolPill), findsOneWidget);
+
+        await _tapKey(tester, const ValueKey('rail-tool-crop'));
+        expect(session.activeToolId, 'hand');
+        expect(find.byType(BottomToolPill), findsNothing);
+        expect(find.byType(ToolSettingsPanel), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('G-03 Disposition dans la pilule du bas', () {

@@ -74,7 +74,9 @@ void main() {
 
       for (var i = 0; i < leftTools.length; i++) {
         final id = leftTools[i];
-        await _tapKey(tester, 'rail-tool-$id');
+        if (session.activeToolId != id) {
+          await _tapKey(tester, 'rail-tool-$id');
+        }
         _expectLeftToolState(tester, session, id);
 
         // Un panneau non lié à un outil s'ouvre correctement...
