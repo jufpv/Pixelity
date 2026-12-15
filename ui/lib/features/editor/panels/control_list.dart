@@ -62,6 +62,7 @@ class ControlList extends StatelessWidget {
           key: ValueKey('control-choice-$ownerId-${control.id}'),
           label: control.label,
           options: control.options,
+          icons: control.optionIcons,
           value: session.choiceValue(ownerId, control),
           onChanged: (v) => session.setChoice(ownerId, control.id, v),
         );

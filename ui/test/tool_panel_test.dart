@@ -120,6 +120,21 @@ void main() {
     expect(find.text('Ellipse'), findsOneWidget);
     expect(find.text('Lasso'), findsOneWidget);
     expect(find.text('Lasso polygonal'), findsOneWidget);
+    // Chaque forme est illustrée par sa petite icône dans le panneau.
+    final shapeChoice = find.byKey(
+      const ValueKey('control-choice-tool:select-shape'),
+    );
+    for (final icon in const [
+      Icons.crop_square,
+      Icons.circle_outlined,
+      Icons.gesture,
+      Icons.polyline,
+    ]) {
+      expect(
+        find.descendant(of: shapeChoice, matching: find.byIcon(icon)),
+        findsOneWidget,
+      );
+    }
     await tester.tap(find.text('Ellipse'));
     await tester.pumpAndSettle();
     final shapeOption = session.activeTool.options.firstWhere(

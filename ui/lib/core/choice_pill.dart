@@ -55,6 +55,7 @@ class ChoicePillWrap extends StatelessWidget {
     required this.options,
     required this.value,
     required this.onChanged,
+    this.icons = const {},
     this.fontSize = 11,
     this.spacing = Gaps.xs,
   });
@@ -62,6 +63,9 @@ class ChoicePillWrap extends StatelessWidget {
   final List<String> options;
   final String value;
   final ValueChanged<String> onChanged;
+
+  /// Icône facultative affichée avant le libellé de chaque option.
+  final Map<String, IconData> icons;
   final double fontSize;
   final double spacing;
 
@@ -72,11 +76,26 @@ class ChoicePillWrap extends StatelessWidget {
       runSpacing: spacing,
       children: [
         for (final option in options)
-          ChoicePill(
-            label: option,
-            selected: option == value,
-            fontSize: fontSize,
-            onSelected: () => onChanged(option),
+          Builder(
+            builder: (context) {
+              final icon = icons[option];
+              return ChoicePill(
+                label: icon == null ? option : null,
+                selected: option == value,
+                fontSize: fontSize,
+                onSelected: () => onChanged(option),
+                child: icon == null
+                    ? null
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(icon, size: 14),
+                          const SizedBox(width: 4),
+                          Text(option),
+                        ],
+                      ),
+              );
+            },
           ),
       ],
     );

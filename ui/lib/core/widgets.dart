@@ -449,12 +449,14 @@ class ChoiceRow extends StatelessWidget {
     required this.options,
     required this.value,
     required this.onChanged,
+    this.icons = const {},
   });
 
   final String label;
   final List<String> options;
   final String value;
   final ValueChanged<String> onChanged;
+  final Map<String, IconData> icons;
 
   @override
   Widget build(BuildContext context) {
@@ -468,6 +470,7 @@ class ChoiceRow extends StatelessWidget {
           ChoicePillWrap(
             options: options,
             value: value,
+            icons: icons,
             fontSize: 11.5,
             onChanged: onChanged,
           ),

@@ -2,6 +2,8 @@
 /// la persistance et, plus tard, la génération des panneaux depuis Rust.
 library;
 
+import 'package:material_ui/material_ui.dart';
+
 enum ControlKind { slider, toggle, choice, color, action }
 
 class ControlSpec {
@@ -15,6 +17,7 @@ class ControlSpec {
     this.defaultValue = 0,
     this.unit,
     this.options = const [],
+    this.optionIcons = const {},
     this.defaultChoice = '',
     this.hint,
   });
@@ -28,6 +31,9 @@ class ControlSpec {
   final double defaultValue;
   final String? unit;
   final List<String> options;
+
+  /// Icônes illustrant les choix d'un contrôle `choice` (option → icône).
+  final Map<String, IconData> optionIcons;
   final String defaultChoice;
   final String? hint;
 

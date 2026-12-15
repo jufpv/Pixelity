@@ -104,6 +104,12 @@ const List<ToolSpec> tools = [
         label: 'Forme',
         kind: ControlKind.choice,
         options: selectShapes,
+        optionIcons: {
+          'Rectangle': Icons.crop_square,
+          'Ellipse': Icons.circle_outlined,
+          'Lasso': Icons.gesture,
+          'Lasso polygonal': Icons.polyline,
+        },
         defaultChoice: 'Rectangle',
       ),
       _mode4,
