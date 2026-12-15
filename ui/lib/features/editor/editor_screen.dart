@@ -594,8 +594,8 @@ class _MorePanel extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: Gaps.l),
             children: [
               ActionRow(
-                label: 'Bibliothèque de pinceaux et formes',
-                hint: '${catalog.brushes.length} pinceaux · ${catalog.shapes.length} formes',
+                label: 'Bibliothèque de formes',
+                hint: '${catalog.shapes.length} formes',
                 icon: Icons.brush,
                 onTap: () => onSelect('Bibliothèque'),
               ),

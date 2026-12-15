@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/session.dart';
+import 'panels/brush_preset_panel.dart';
 import 'panels/control_list.dart';
 
 /// Réglages de l'outil actif, en volet vertical défilant.
@@ -47,18 +48,20 @@ class ToolSettingsPanel extends StatelessWidget {
         ),
         const Divider(height: 1),
         Expanded(
-          child: options.isEmpty
-              ? const EmptyState(
-                  icon: Icons.tune,
-                  title: 'Aucun réglage',
-                  message: 'Cet outil n\'a pas d\'options.',
-                )
-              : ListView(
-                  padding: const EdgeInsets.only(top: Gaps.xs, bottom: Gaps.l),
-                  children: [
-                    ControlList(session: session, ownerId: owner, controls: options),
-                  ],
-                ),
+          child: tool.id == 'brush'
+              ? BrushPresetPanel(session: session)
+              : options.isEmpty
+                  ? const EmptyState(
+                      icon: Icons.tune,
+                      title: 'Aucun réglage',
+                      message: 'Cet outil n\'a pas d\'options.',
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.only(top: Gaps.xs, bottom: Gaps.l),
+                      children: [
+                        ControlList(session: session, ownerId: owner, controls: options),
+                      ],
+                    ),
         ),
       ],
     );

@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
+import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/features/editor/panels/adjustments_panel.dart';
+import 'package:imagin/features/editor/panels/library_panel.dart';
 import 'package:imagin/features/editor/panels/color_panel.dart';
 import 'package:imagin/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
@@ -431,6 +433,79 @@ void main() {
     expect(
       tester.state<ScrollableState>(scrollable).position.pixels,
       closeTo(before, 0.5),
+    );
+  });
+
+
+  testWidgets('le panneau Pinceau expose préréglages et personnalisation', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 900);
+    addTearDown(tester.view.reset);
+
+    final session = MockSession();
+    addTearDown(session.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Le panneau Pinceau contient les pinceaux préconfigurés.
+    expect(find.byKey(const ValueKey('brush-preset-Douce ronde')), findsOneWidget);
+    expect(find.byKey(const ValueKey('brush-preset-Ronde nette')), findsOneWidget);
+    expect(find.byKey(const ValueKey('brush-preset-Aquarelle')), findsOneWidget);
+
+    // Choisir un préréglage configure réellement l'outil Pinceau.
+    await tester.tap(find.byKey(const ValueKey('brush-preset-Douce ronde')));
+    await tester.pumpAndSettle();
+    final brushTool = catalog.tools.firstWhere((tool) => tool.id == 'brush');
+    double value(String id) => session
+        .numberValue(
+          'tool:brush',
+          brushTool.options.firstWhere((option) => option.id == id),
+        )
+        .toDouble();
+    expect(value('size'), 80);
+    expect(value('hardness'), closeTo(0.1, 0.001));
+    expect(value('opacity'), 1);
+    expect(value('flow'), closeTo(0.8, 0.001));
+    expect(value('spacing'), closeTo(0.08, 0.001));
+
+    // La personnalisation est proposée en bas du panneau.
+    final panelScrollable = find.descendant(
+      of: find.byType(ToolSettingsPanel),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('brush-customize')),
+      200,
+      scrollable: panelScrollable,
+    );
+    expect(find.byKey(const ValueKey('brush-customize')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('control-slider-tool:brush-size')),
+      findsOneWidget,
+    );
+
+    // Le panneau Bibliothèque ne porte plus l'onglet Pinceaux.
+    await tester.tap(find.byKey(const ValueKey('rail-panel-Plus')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bibliothèque de formes'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LibraryPanel), findsOneWidget);
+    expect(find.text('Pinceaux'), findsNothing);
+    expect(find.byKey(const ValueKey('library-shapes')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('library-shape-Rectangle')),
+      findsOneWidget,
     );
   });
 }
