@@ -1317,14 +1317,17 @@ class _CanvasPaneState extends State<CanvasPane> {
       final cos = math.cos(delta);
       final sin = math.sin(delta);
       final linear = LayerTransform(a: cos, b: sin, c: -sin, d: cos);
-      final aroundCenter = _composeTransform(
-        LayerTransform(e: centerLocal.dx, f: centerLocal.dy),
+      // Rotation rigide dans le repère du document, appliquée APRÈS la
+      // transformation existante : une déformation (échelle non uniforme)
+      // conserve ainsi ses angles et ses proportions.
+      final aroundCenterDoc = _composeTransform(
+        LayerTransform(e: centerDoc.dx, f: centerDoc.dy),
         _composeTransform(
           linear,
-          LayerTransform(e: -centerLocal.dx, f: -centerLocal.dy),
+          LayerTransform(e: -centerDoc.dx, f: -centerDoc.dy),
         ),
       );
-      return _composeTransform(startTransform, aroundCenter);
+      return _composeTransform(aroundCenterDoc, startTransform);
     }
 
     late final Offset handleLocal;

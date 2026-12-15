@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
@@ -229,6 +231,48 @@ void main() {
     expect(transform.c, closeTo(-1, 0.05));
     expect(transform.d, closeTo(0, 0.05));
   });
+  testWidgets(
+    'la rotation après une déformation conserve les angles et les proportions',
+    (tester) async {
+      final session = await pumpWithRect(tester);
+
+      // Déformation horizontale ×2 par la poignée droite.
+      final right = screenOf(tester, const Offset(80, 40));
+      final stretched = screenOf(tester, const Offset(140, 40));
+      await tester.dragFrom(right, stretched - right);
+      await tester.pumpAndSettle();
+
+      final deformed = session.selectedLayer!.transform;
+      expect(deformed.a, closeTo(2, 0.05));
+      expect(deformed.d, closeTo(1, 0.01));
+
+      final bounds = Rect.fromLTWH(20, 20, 60, 40);
+      final center = deformed.applyPoint(bounds.center);
+      final topMid = deformed.applyPoint(bounds.topCenter);
+      final rotationHandle = screenOf(tester, topMid) + const Offset(0, -18);
+      final targetDoc =
+          center + Offset(math.cos(-math.pi / 4), math.sin(-math.pi / 4)) * 30;
+      final target = screenOf(tester, targetDoc);
+      await tester.dragFrom(rotationHandle, target - rotationHandle);
+      await tester.pumpAndSettle();
+
+      final rotated = session.selectedLayer!.transform;
+      final tl = rotated.applyPoint(bounds.topLeft);
+      final tr = rotated.applyPoint(bounds.topRight);
+      final bl = rotated.applyPoint(bounds.bottomLeft);
+      final br = rotated.applyPoint(bounds.bottomRight);
+      final top = tr - tl;
+      final left = bl - tl;
+      // Angles droits conservés (produit scalaire nul).
+      expect(top.dx * left.dx + top.dy * left.dy, closeTo(0, 1));
+      // Dimensions de la forme déformée conservées par la rotation.
+      expect(top.distance, closeTo(120, 1));
+      expect(left.distance, closeTo(40, 1));
+      // Le centre reste fixe.
+      expect(((tl + br) / 2 - center).distance, closeTo(0, 1));
+    },
+  );
+
   testWidgets(
     'un double appui Disposition sur un tracé vectoriel passe en édition de tracé',
     (tester) async {
