@@ -18,7 +18,8 @@ class RailPanelAction {
 /// Rail d'outils flottant (bord droit), découpé en **trois pilules** en verre :
 /// 1. les couleurs : pastilles avant-plan / arrière-plan (toucher une pastille
 ///    ouvre le panneau Couleur, qui porte l'icône palette dans son en-tête) ;
-/// 2. les outils plutôt images (sélection automatique, peinture, retouche) ;
+/// 2. les outils plutôt images : Gomme puis Pinceau en tête, le bouton du
+///    panneau Effets, puis sélection automatique, peinture et retouche ;
 /// 3. les outils plutôt vectoriels (plumes, tracés, formes, texte).
 ///
 /// La pilule des panneaux et celle des outils principaux (Main, Disposition,
@@ -29,6 +30,8 @@ class ToolRail extends StatefulWidget {
     required this.session,
     this.onTool,
     this.onPickColor,
+    this.onEffects,
+    this.effectsActive = false,
   });
 
   final ImaginSession session;
@@ -37,6 +40,10 @@ class ToolRail extends StatefulWidget {
   /// détails de l'outil, ou le ferme si c'est déjà l'outil actif affiché.
   final ValueChanged<String>? onTool;
   final VoidCallback? onPickColor;
+
+  /// Ouvre/ferme le panneau Effets depuis la pilule des outils images.
+  final VoidCallback? onEffects;
+  final bool effectsActive;
 
   @override
   State<ToolRail> createState() => _ToolRailState();
@@ -63,10 +70,19 @@ class _ToolRailState extends State<ToolRail> {
     final session = widget.session;
     final onTool = widget.onTool;
     final onPickColor = widget.onPickColor;
+    // La Gomme et le Pinceau sont épinglés en tête de la pilule des outils
+    // images, dans cet ordre : Gomme nº1, Pinceau nº2.
+    const pinnedImageToolIds = ['erase', 'brush'];
+    final toolsById = {for (final tool in catalog.tools) tool.id: tool};
+    final pinnedImageTools = [
+      for (final id in pinnedImageToolIds)
+        if (toolsById[id] != null) toolsById[id]!,
+    ];
     final imageGroups = <String, List<ToolSpec>>{};
     final vectorGroups = <String, List<ToolSpec>>{};
     for (final tool in catalog.tools) {
       if (catalog.primaryToolIds.contains(tool.id)) continue;
+      if (pinnedImageToolIds.contains(tool.id)) continue;
       final groups = _isVectorTool(tool) ? vectorGroups : imageGroups;
       groups.putIfAbsent(tool.group, () => []).add(tool);
     }
@@ -88,10 +104,16 @@ class _ToolRailState extends State<ToolRail> {
       },
     );
 
+    Widget groupDivider() => const Padding(
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      child: Divider(height: 1),
+    );
+
     Widget toolList({
       required Key key,
       required ScrollController controller,
       required Map<String, List<ToolSpec>> groups,
+      List<Widget> leading = const [],
     }) {
       return Flexible(
         fit: FlexFit.loose,
@@ -103,13 +125,11 @@ class _ToolRailState extends State<ToolRail> {
             shrinkWrap: true,
             padding: const EdgeInsets.symmetric(vertical: 6),
             children: [
+              ...leading,
+              if (leading.isNotEmpty && groups.isNotEmpty) groupDivider(),
               for (final entry in groups.entries) ...[
                 for (final tool in entry.value) toolButton(tool),
-                if (entry.key != groups.keys.last)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-                    child: Divider(height: 1),
-                  ),
+                if (entry.key != groups.keys.last) groupDivider(),
               ],
             ],
           ),
@@ -138,6 +158,16 @@ class _ToolRailState extends State<ToolRail> {
           key: const ValueKey('rail-pill-image-tools'),
           controller: _imageToolsController,
           groups: imageGroups,
+          leading: [
+            for (final tool in pinnedImageTools) toolButton(tool),
+            PillButton(
+              key: const ValueKey('rail-panel-Effets'),
+              icon: Icons.auto_awesome,
+              tooltip: 'Effets',
+              active: widget.effectsActive,
+              onTap: widget.onEffects,
+            ),
+          ],
         ),
         const SizedBox(height: 6),
         toolList(
@@ -150,10 +180,10 @@ class _ToolRailState extends State<ToolRail> {
   }
 }
 
-/// Rail flottant du bord gauche : pilule des panneaux (calques, réglages,
-/// effets, plus) puis pilule des outils principaux (Main, Disposition,
-/// Sélection, Recadrage). Les panneaux ouverts depuis la pilule des panneaux
-/// s'affichent eux aussi à gauche.
+/// Rail flottant du bord gauche : pilule des panneaux (calques, réglages)
+/// puis pilule des outils principaux (Main, Disposition, Sélection,
+/// Recadrage). Les panneaux ouverts depuis la pilule des panneaux s'affichent
+/// eux aussi à gauche.
 class LeftRail extends StatelessWidget {
   const LeftRail({
     super.key,

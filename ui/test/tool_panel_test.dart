@@ -5,6 +5,7 @@ import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/features/editor/panels/adjustments_panel.dart';
 import 'package:imagin/features/editor/panels/color_panel.dart';
+import 'package:imagin/features/editor/panels/effects_panel.dart';
 import 'package:imagin/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -81,6 +82,47 @@ void main() {
         matching: find.byKey(const ValueKey('rail-tool-brush')),
       ),
       findsOneWidget,
+    );
+    // Le panneau Effets est dans la pilule des outils images, plus à gauche.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-image-tools')),
+        matching: find.byKey(const ValueKey('rail-panel-Effets')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-panels')),
+        matching: find.byKey(const ValueKey('rail-panel-Effets')),
+      ),
+      findsNothing,
+    );
+    // En tête des outils images : Gomme nº1, Pinceau nº2.
+    final imagePill = find.byKey(const ValueKey('rail-pill-image-tools'));
+    final imageToolButtons = find
+        .descendant(
+          of: imagePill,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget.key is ValueKey<String> &&
+                (widget.key! as ValueKey<String>).value.startsWith('rail-tool-'),
+          ),
+        )
+        .evaluate()
+        .toList()
+      ..sort(
+        (a, b) => tester
+            .getTopLeft(find.byKey(a.widget.key!))
+            .dy
+            .compareTo(tester.getTopLeft(find.byKey(b.widget.key!)).dy),
+      );
+    expect(
+      imageToolButtons.take(2).map((element) => element.widget.key),
+      [
+        const ValueKey('rail-tool-erase'),
+        const ValueKey('rail-tool-brush'),
+      ],
     );
     expect(
       find.descendant(
@@ -514,5 +556,31 @@ void main() {
       find.byKey(const ValueKey('control-slider-tool:shape-strokeWidth')),
       findsOneWidget,
     );
+  });
+
+
+  testWidgets('le panneau Effets s\'ouvre à droite depuis la pilule images', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 900);
+    addTearDown(tester.view.reset);
+
+    final session = MockSession();
+    addTearDown(session.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('rail-panel-Effets')));
+    await tester.pumpAndSettle();
+    expect(find.byType(EffectsPanel), findsOneWidget);
+    expect(tester.getCenter(find.byType(EffectsPanel)).dx, greaterThan(600));
+    expect(find.byType(ToolSettingsPanel), findsNothing);
   });
 }

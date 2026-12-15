@@ -46,7 +46,13 @@ void main() {
 
     expect(find.text('Painted Hills'), findsWidgets);
     expect(find.byKey(const ValueKey('rail-panel-Réglages')), findsOneWidget);
-    expect(find.byKey(const ValueKey('rail-panel-Effets')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-image-tools')),
+        matching: find.byKey(const ValueKey('rail-panel-Effets')),
+      ),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('rail-color-foreground')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-panel-Plus')), findsNothing);
     expect(find.byKey(const ValueKey('header-more')), findsOneWidget);

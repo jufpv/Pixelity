@@ -137,6 +137,8 @@ class _EditorScreenState extends State<EditorScreen> {
                   session: session,
                   onTool: _onToolSelected,
                   onPickColor: () => _selectPanel('Couleur', left: false),
+                  onEffects: () => _selectPanel('Effets', left: false),
+                  effectsActive: _panel == 'Effets' && !_panelOnLeft,
                 ),
               ),
             ],
@@ -149,7 +151,6 @@ class _EditorScreenState extends State<EditorScreen> {
   List<RailPanelAction> _panelActions() => const [
         RailPanelAction(id: 'Calques', icon: Icons.layers_outlined, tooltip: 'Calques'),
         RailPanelAction(id: 'Réglages', icon: Icons.tune, tooltip: 'Réglages et couleur'),
-        RailPanelAction(id: 'Effets', icon: Icons.auto_awesome, tooltip: 'Effets'),
       ];
 
   Set<String> _activePanels() => _panelOnLeft ? {?_panel} : const {};
