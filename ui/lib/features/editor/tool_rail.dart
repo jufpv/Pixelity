@@ -143,6 +143,7 @@ class _ToolRailState extends State<ToolRail> {
     return Column(
       // Toutes les pilules occupent exactement la même largeur que le rail.
       // Ordre : outils images, outils vectoriels, outils texte.
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         toolList(

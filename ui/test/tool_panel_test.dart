@@ -844,4 +844,43 @@ void main() {
       expect(find.text('Exporter le document'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'les groupes de pilules gauche et droite sont centrés verticalement sous le header',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 1400);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Zone de contenu sous la rangée de pastilles d'en-tête : de y=62 à
+      // y=1392 sur cet écran sans barre système.
+      const contentCenter = (62.0 + 1392.0) / 2;
+
+      final leftTop = tester
+          .getTopLeft(find.byKey(const ValueKey('rail-pill-primary-tools')))
+          .dy;
+      final leftBottom = tester
+          .getBottomLeft(find.byKey(const ValueKey('rail-pill-lower-tools')))
+          .dy;
+      expect((leftTop + leftBottom) / 2, closeTo(contentCenter, 1.5));
+
+      final rightTop = tester
+          .getTopLeft(find.byKey(const ValueKey('rail-pill-image-tools')))
+          .dy;
+      final rightBottom = tester
+          .getBottomLeft(find.byKey(const ValueKey('rail-pill-text-tools')))
+          .dy;
+      expect((rightTop + rightBottom) / 2, closeTo(contentCenter, 1.5));
+    },
+  );
 }

@@ -18,6 +18,7 @@ import 'panels/history_panel.dart';
 import 'panels/layers_panel.dart';
 import 'panels/style_panel.dart';
 import 'panels/text_panel.dart';
+import 'sidebar_groups.dart';
 import 'tool_rail.dart';
 import 'tool_settings_panel.dart';
 
@@ -299,8 +300,9 @@ class _EditorScreenState extends State<EditorScreen> {
                 key: const ValueKey('editor-left-rail'),
                 left: 8,
                 top: panelTop,
+                bottom: 8 + navBottom,
                 width: 46,
-                child: LeftRail(
+                child: LeftSidebar(
                   session: session,
                   lowerPanelActions: _lowerPanelActions(),
                   activePanels: _activePanels(),
@@ -314,7 +316,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 top: panelTop,
                 bottom: 8 + navBottom,
                 width: 46,
-                child: ToolRail(
+                child: RightSidebar(
                   session: session,
                   onTool: _onToolSelected,
                   onEffects: () => _selectPanel('Effets', left: false),
