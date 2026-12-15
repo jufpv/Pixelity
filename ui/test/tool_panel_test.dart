@@ -174,10 +174,10 @@ void main() {
       final size = tester.getSize(find.byKey(ValueKey(key)));
       expect(size, handSize, reason: 'taille de bouton différente pour $key');
     }
-    // La pilule gauche sous les panneaux contient Main, Disposition, Sélection
-    // et Recadrage, dans cet ordre, sans doublon ailleurs.
+    // La pilule gauche sous les panneaux contient Main, Disposition, Édition
+    // de tracés, Sélection et Recadrage, dans cet ordre, sans doublon ailleurs.
     final primaryPill = find.byKey(const ValueKey('rail-pill-primary-tools'));
-    final primaryIds = ['hand', 'arrange', 'select', 'crop'];
+    final primaryIds = ['hand', 'arrange', 'nodes', 'select', 'crop'];
     for (final id in primaryIds) {
       expect(
         find.descendant(of: primaryPill, matching: find.byKey(ValueKey('rail-tool-$id'))),
@@ -396,6 +396,66 @@ void main() {
     expect(find.text('42 px'), findsOneWidget);
   });
 
+
+  testWidgets('l\'édition de tracés est à gauche sous Disposition', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 900);
+    addTearDown(tester.view.reset);
+
+    final session = MockSession();
+    addTearDown(session.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // L'outil n'est plus dans la pilule vectorielle de droite.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-vector-tools')),
+        matching: find.byKey(const ValueKey('rail-tool-nodes')),
+      ),
+      findsNothing,
+    );
+    // Il est dans la pilule gauche, juste sous Disposition.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-primary-tools')),
+        matching: find.byKey(const ValueKey('rail-tool-nodes')),
+      ),
+      findsOneWidget,
+    );
+    final arrangeTop = tester
+        .getTopLeft(find.byKey(const ValueKey('rail-tool-arrange')))
+        .dy;
+    final nodesTop = tester
+        .getTopLeft(find.byKey(const ValueKey('rail-tool-nodes')))
+        .dy;
+    final selectTop = tester
+        .getTopLeft(find.byKey(const ValueKey('rail-tool-select')))
+        .dy;
+    expect(nodesTop, greaterThan(arrangeTop));
+    expect(nodesTop, lessThan(selectTop));
+
+    await tester.tap(find.byKey(const ValueKey('rail-tool-nodes')));
+    await tester.pumpAndSettle();
+    expect(session.activeToolId, 'nodes');
+    expect(find.byType(ToolSettingsPanel), findsOneWidget);
+    expect(
+      tester.getCenter(find.byType(ToolSettingsPanel)).dx,
+      lessThan(600),
+    );
+    expect(
+      find.byKey(const ValueKey('nodes-settings-list')),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('la Main est en tête, sans panneau, et l\'outil Zoom a disparu', (
     tester,

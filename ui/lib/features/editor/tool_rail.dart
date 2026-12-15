@@ -23,7 +23,7 @@ class RailPanelAction {
 /// 3. les outils plutôt vectoriels (plumes, tracés, formes, texte).
 ///
 /// La pilule des panneaux et celle des outils principaux (Main, Disposition,
-/// Sélection, Recadrage) vivent à gauche, [`LeftRail`].
+/// Édition de tracés, Sélection, Recadrage) vivent à gauche, [`LeftRail`].
 class ToolRail extends StatefulWidget {
   const ToolRail({
     super.key,
@@ -181,9 +181,9 @@ class _ToolRailState extends State<ToolRail> {
 }
 
 /// Rail flottant du bord gauche : pilule des panneaux (calques, réglages)
-/// puis pilule des outils principaux (Main, Disposition, Sélection,
-/// Recadrage). Les panneaux ouverts depuis la pilule des panneaux s'affichent
-/// eux aussi à gauche.
+/// puis pilule des outils principaux (Main, Disposition, Édition de tracés,
+/// Sélection, Recadrage). Les panneaux ouverts depuis la pilule des panneaux
+/// s'affichent eux aussi à gauche.
 class LeftRail extends StatelessWidget {
   const LeftRail({
     super.key,

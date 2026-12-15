@@ -78,6 +78,7 @@ const Map<String, String> legacySelectionTools = {
 const List<String> primaryToolIds = [
   'hand',
   'arrange',
+  'nodes',
   selectToolId,
   'crop',
 ];
