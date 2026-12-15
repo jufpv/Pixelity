@@ -306,17 +306,6 @@ const List<ToolSpec> tools = [
     ],
   ),
   ToolSpec(
-    id: 'eyedropper',
-    name: 'Pipette',
-    group: 'Sélection',
-    icon: Icons.colorize,
-    shortcut: 'I',
-    options: [
-      ControlSpec(id: 'sampleSize', label: 'Taille d\'échantillon', kind: ControlKind.choice, options: ['Point', '3 × 3', '5 × 5', '11 × 11']),
-      ControlSpec(id: 'sampleAll', label: 'Tous les calques', kind: ControlKind.toggle, defaultValue: 1),
-    ],
-  ),
-  ToolSpec(
     id: 'gradient',
     name: 'Dégradé',
     group: 'Peinture',

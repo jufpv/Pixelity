@@ -75,11 +75,16 @@ void main() {
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
     expect(find.text('Pinceau'), findsOneWidget);
 
+    // L'outil Pipette a été retiré du rail : seule la pipette du panneau
+    // Couleur subsiste.
+    expect(find.byKey(const ValueKey('rail-tool-eyedropper')), findsNothing);
+
     // La palette de la pilule couleurs ouvre le panneau Couleur.
     await tester.tap(find.byKey(const ValueKey('rail-panel-Couleur')));
     await tester.pumpAndSettle();
     expect(find.text('Couleur'), findsWidgets);
     expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(find.byTooltip('Pipette'), findsOneWidget);
 
     // Ouvrir un autre panneau puis cliquer sur le pinceau : l'autre panneau
     // ferme, les réglages du pinceau s'ouvrent.
