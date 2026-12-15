@@ -174,4 +174,35 @@ void main() {
       }
     },
   );
+  testWidgets(
+    'la Sélection utilise la nouvelle icône dans le rail et garde les icônes de forme dans la pilule',
+    (tester) async {
+      final session = await _pumpEditor(tester, const Size(1200, 900));
+      final railButton = find.byKey(const ValueKey('rail-tool-select'));
+      expect(
+        find.descendant(
+          of: railButton,
+          matching: find.byKey(const ValueKey('select-tool-icon')),
+        ),
+        findsOneWidget,
+      );
+
+      await _tapKey(tester, 'rail-tool-select');
+      final shapeChoice = find.byKey(
+        const ValueKey('control-choice-tool:select-shape'),
+      );
+      for (final icon in const [
+        Icons.crop_square,
+        Icons.circle_outlined,
+        Icons.gesture,
+        Icons.polyline,
+      ]) {
+        expect(
+          find.descendant(of: shapeChoice, matching: find.byIcon(icon)),
+          findsOneWidget,
+        );
+      }
+      expect(session.activeToolId, 'select');
+    },
+  );
 }

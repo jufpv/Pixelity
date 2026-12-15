@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
 import '../../core/pointer_cursor_icon.dart';
+import '../../core/selection_frame_icon.dart';
 import '../../core/theme.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
@@ -9,12 +10,21 @@ import '../../domain/session.dart';
 
 
 Widget Function(Color)? _toolIconBuilder(String toolId) {
-  if (toolId != 'arrange') return null;
-  return (Color color) => PointerCursorIcon(
-    key: const ValueKey('arrange-pointer-icon'),
-    size: 18,
-    color: color,
-  );
+  if (toolId == 'arrange') {
+    return (Color color) => PointerCursorIcon(
+      key: const ValueKey('arrange-pointer-icon'),
+      size: 18,
+      color: color,
+    );
+  }
+  if (toolId == catalog.selectToolId) {
+    return (Color color) => SelectionFrameIcon(
+      key: const ValueKey('select-tool-icon'),
+      size: 18,
+      color: color,
+    );
+  }
+  return null;
 }
 
 /// Panneau déclenché depuis le rail (remplace le dock).
