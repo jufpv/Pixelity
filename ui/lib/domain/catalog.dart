@@ -76,10 +76,10 @@ const Map<String, String> legacySelectionTools = {
 
 /// Outils épinglés dans leur propre pilule sous les couleurs, dans cet ordre.
 const List<String> primaryToolIds = [
+  selectToolId,
   'hand',
   'arrange',
   'nodes',
-  selectToolId,
   'crop',
 ];
 

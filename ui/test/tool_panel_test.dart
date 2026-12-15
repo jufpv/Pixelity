@@ -174,10 +174,10 @@ void main() {
       final size = tester.getSize(find.byKey(ValueKey(key)));
       expect(size, handSize, reason: 'taille de bouton différente pour $key');
     }
-    // La pilule gauche sous les panneaux contient Main, Disposition, Édition
-    // de tracés, Sélection et Recadrage, dans cet ordre, sans doublon ailleurs.
+    // La pilule gauche sous les panneaux contient Sélection, Main, Disposition,
+    // Édition de tracés et Recadrage, dans cet ordre, sans doublon ailleurs.
     final primaryPill = find.byKey(const ValueKey('rail-pill-primary-tools'));
-    final primaryIds = ['hand', 'arrange', 'nodes', 'select', 'crop'];
+    final primaryIds = ['select', 'hand', 'arrange', 'nodes', 'crop'];
     for (final id in primaryIds) {
       expect(
         find.descendant(of: primaryPill, matching: find.byKey(ValueKey('rail-tool-$id'))),
@@ -437,11 +437,11 @@ void main() {
     final nodesTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-tool-nodes')))
         .dy;
-    final selectTop = tester
-        .getTopLeft(find.byKey(const ValueKey('rail-tool-select')))
+    final cropTop = tester
+        .getTopLeft(find.byKey(const ValueKey('rail-tool-crop')))
         .dy;
     expect(nodesTop, greaterThan(arrangeTop));
-    expect(nodesTop, lessThan(selectTop));
+    expect(nodesTop, lessThan(cropTop));
 
     await tester.tap(find.byKey(const ValueKey('rail-tool-nodes')));
     await tester.pumpAndSettle();
@@ -457,7 +457,7 @@ void main() {
     );
   });
 
-  testWidgets('la Main est en tête, sans panneau, et l\'outil Zoom a disparu', (
+  testWidgets('la Sélection est en tête, la Main sans panneau, Zoom disparu', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -477,11 +477,21 @@ void main() {
 
     expect(find.byKey(const ValueKey('rail-tool-zoom')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-hand')), findsOneWidget);
+    final selectTop =
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-select'))).dy;
     final handTop =
         tester.getTopLeft(find.byKey(const ValueKey('rail-tool-hand'))).dy;
     final nextTop =
         tester.getTopLeft(find.byKey(const ValueKey('rail-tool-arrange'))).dy;
+    expect(selectTop, lessThan(handTop));
     expect(handTop, lessThan(nextTop));
+
+    // La Sélection est le premier outil, juste sous les panneaux à gauche.
+    final panelsBottom = tester
+        .getBottomLeft(find.byKey(const ValueKey('rail-pill-panels')))
+        .dy;
+    expect(selectTop, greaterThan(panelsBottom));
+    expect(selectTop, lessThan(handTop));
 
     // L'outil par défaut (pinceau) expose son panneau ; cliquer la Main la
     // sélectionne et ferme le panneau sans en ouvrir un autre.
