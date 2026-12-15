@@ -11,6 +11,7 @@ import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'canvas_zoom.dart';
+import 'frame_pixels.dart';
 import 'vector_tools.dart';
 
 /// Surface de canevas.
@@ -553,7 +554,9 @@ class _CanvasPaneState extends State<CanvasPane> {
         final patchHeight = pixelRect.height.round();
         if (patchWidth > 0 && patchHeight > 0) {
           _accumulatedPatchRect = pixelRect;
-          final bytes = _cropFramePixels(frame.pixels, frame.width, pixelRect);
+          final bytes = premultiplyRgba(
+            _cropFramePixels(frame.pixels, frame.width, pixelRect),
+          );
           ui.decodeImageFromPixels(
             bytes,
             patchWidth,
@@ -578,7 +581,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _fullDecodePending = true;
     _accumulatedPatchRect = null;
     ui.decodeImageFromPixels(
-      frame.pixels,
+      premultiplyRgba(frame.pixels),
       frame.width,
       frame.height,
       ui.PixelFormat.rgba8888,
@@ -2525,8 +2528,8 @@ class _CheckerboardPainter extends CustomPainter {
   final Rect clip;
 
   static const double _cell = 8;
-  static const Color _light = Color(0xFF4A4F5D);
-  static const Color _dark = Color(0xFF343845);
+  static const Color _light = Color(0xFFE2E6EC);
+  static const Color _dark = Color(0xFFC8CFDA);
 
   /// Peint le damier de transparence, limité à [clip].
   ///
