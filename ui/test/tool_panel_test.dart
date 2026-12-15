@@ -23,11 +23,50 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Le rail est découpé en trois pilules distinctes ; l'icône palette est
+    // dans la pilule des couleurs avec les deux pastilles.
+    expect(find.byKey(const ValueKey('rail-pill-tools')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-pill-panels')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-pill-colors')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-colors')),
+        matching: find.byKey(const ValueKey('rail-panel-Couleur')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-colors')),
+        matching: find.byKey(const ValueKey('rail-color-foreground')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-colors')),
+        matching: find.byKey(const ValueKey('rail-color-background')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-panels')),
+        matching: find.byKey(const ValueKey('rail-panel-Couleur')),
+      ),
+      findsNothing,
+    );
     // Le bouton « Réglages de l'outil » du rail a disparu.
     expect(find.byKey(const ValueKey('rail-panel-Outils')), findsNothing);
     // L'outil actif (pinceau) expose son volet par défaut.
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
     expect(find.text('Pinceau'), findsOneWidget);
+
+    // La palette de la pilule couleurs ouvre le panneau Couleur.
+    await tester.tap(find.byKey(const ValueKey('rail-panel-Couleur')));
+    await tester.pumpAndSettle();
+    expect(find.text('Couleur'), findsWidgets);
+    expect(find.byType(ToolSettingsPanel), findsNothing);
 
     // Ouvrir un autre panneau puis cliquer sur le pinceau : l'autre panneau
     // ferme, les réglages du pinceau s'ouvrent.

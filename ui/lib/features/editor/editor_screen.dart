@@ -112,17 +112,13 @@ class _EditorScreenState extends State<EditorScreen> {
                 top: panelTop,
                 bottom: 8 + navBottom,
                 width: 46,
-                child: GlassPanel(
-                  radius: 23,
-                  blur: 22,
-                  child: ToolRail(
-                    session: session,
-                    panelActions: _panelActions(),
-                    activePanels: _activePanels(),
-                    onPanel: _onRailPanel,
-                    onTool: _onToolSelected,
-                    onPickColor: () => _selectPanel('Couleur'),
-                  ),
+                child: ToolRail(
+                  session: session,
+                  panelActions: _panelActions(),
+                  activePanels: _activePanels(),
+                  onPanel: _onRailPanel,
+                  onTool: _onToolSelected,
+                  onPickColor: () => _selectPanel('Couleur'),
                 ),
               ),
             ],
@@ -136,7 +132,6 @@ class _EditorScreenState extends State<EditorScreen> {
         RailPanelAction(id: 'Calques', icon: Icons.layers_outlined, tooltip: 'Calques'),
         RailPanelAction(id: 'Réglages', icon: Icons.tune, tooltip: 'Réglages et couleur'),
         RailPanelAction(id: 'Effets', icon: Icons.auto_awesome, tooltip: 'Effets'),
-        RailPanelAction(id: 'Couleur', icon: Icons.palette_outlined, tooltip: 'Couleur'),
         RailPanelAction(id: 'Plus', icon: Icons.more_horiz, tooltip: 'Plus'),
       ];
 
