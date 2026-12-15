@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
+import '../../core/theme.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
@@ -107,9 +108,9 @@ class _ToolRailState extends State<ToolRail> {
       },
     );
 
-    Widget groupDivider() => const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-      child: Divider(height: 1),
+    Widget groupDivider() => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      child: Container(height: 1, color: Pal.glassBorder),
     );
 
     Widget toolList({
