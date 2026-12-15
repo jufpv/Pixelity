@@ -214,20 +214,23 @@ class _CanvasPaneState extends State<CanvasPane> {
         doc: doc,
         origin: origin,
         display: display,
+        canvasSize: canvasSize,
         viewport: viewport,
         devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       );
       _currentGeometry = geometry;
       if (geometry != null) _scheduleFrameRequest(geometry);
 
-      // La frame couvre la fenêtre visible, exprimée dans le repère de la
-      // surface (dont l'origine est décalée de `origin`).
-      final frameRect = Rect.fromLTWH(
-        -origin.dx,
-        -origin.dy,
-        viewport.width,
-        viewport.height,
-      );
+      // La frame couvre uniquement la portion visible du document (pas les
+      // marges hors canevas) ; destination dans le repère de la surface.
+      final frameRect = geometry == null
+          ? Rect.zero
+          : Rect.fromLTWH(
+              geometry.x * display,
+              geometry.y * display,
+              geometry.width * display,
+              geometry.height * display,
+            );
 
       return Stack(
         children: [
@@ -484,6 +487,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     required ImaginDocument doc,
     required Offset origin,
     required double display,
+    required Size canvasSize,
     required Size viewport,
     required double devicePixelRatio,
   }) {
@@ -493,21 +497,32 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (!viewport.width.isFinite || viewport.width <= 0) return null;
     if (!viewport.height.isFinite || viewport.height <= 0) return null;
 
-    final x = -origin.dx / display;
-    final y = -origin.dy / display;
-    final width = viewport.width / display;
-    final height = viewport.height / display;
+    // Intersection entre la surface du document et la fenêtre visible, en
+    // coordonnées logiques de la surface. Demander toute la fenêtre (marges
+    // incluses) transférait et décodait inutilement plusieurs mégapixels par
+    // frame sur téléphone (4 à 5× trop de pixels autour d'un canevas 2:1).
+    final left = math.max(0.0, -origin.dx);
+    final top = math.max(0.0, -origin.dy);
+    final right = math.min(canvasSize.width, viewport.width - origin.dx);
+    final bottom = math.min(canvasSize.height, viewport.height - origin.dy);
+    if (right <= left || bottom <= top) return null;
+
+    final x = left / display;
+    final y = top / display;
+    final width = (right - left) / display;
+    final height = (bottom - top) / display;
     if (!x.isFinite || !y.isFinite || !width.isFinite || !height.isFinite) {
       return null;
     }
     if (width <= 0 || height <= 0) return null;
 
-    // Taille de sortie : taille logique × densité, bornée à [_maxFrameSide].
+    // Taille de sortie : pixels physiques réellement affichés pour cette
+    // portion visible, bornée à [_maxFrameSide].
     final ratio = devicePixelRatio.isFinite && devicePixelRatio > 0
         ? devicePixelRatio
         : 1.0;
-    var outWidth = viewport.width * ratio;
-    var outHeight = viewport.height * ratio;
+    var outWidth = (right - left) * ratio;
+    var outHeight = (bottom - top) * ratio;
     final largest = math.max(outWidth, outHeight);
     if (largest > _maxFrameSide) {
       final scale = _maxFrameSide / largest;

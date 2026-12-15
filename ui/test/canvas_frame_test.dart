@@ -85,6 +85,33 @@ void main() {
     expect(request.height, greaterThan(0));
   });
 
+
+  testWidgets('ne demande que la portion visible du document (pas les marges)', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(800, 1600);
+    addTearDown(tester.view.reset);
+
+    final session = _FrameSession(null);
+    addTearDown(session.dispose);
+
+    await _pumpCanvas(tester, session);
+    await tester.pump();
+
+    final request = session.requests.last;
+    // Document 5472×2736 (2:1) ajusté dans un écran téléphone : la zone
+    // demandée est le document entier (pas les marges verticales), et la
+    // résolution de sortie suit la taille affichée du canevas.
+    expect(request.x, closeTo(0, 1e-3));
+    expect(request.y, closeTo(0, 1e-3));
+    expect(request.width, closeTo(5472, 1e-2));
+    expect(request.height, closeTo(2736, 1e-2));
+    expect(request.outHeight, lessThan(600));
+    expect(request.outWidth, lessThanOrEqualTo(900));
+    expect(request.outWidth * request.outHeight, lessThan(800 * 1600));
+  });
+
   testWidgets('regroupe les demandes après un pan (anti-rebond)', (
     tester,
   ) async {

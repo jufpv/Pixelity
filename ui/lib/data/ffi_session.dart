@@ -43,6 +43,8 @@ class FfiSession extends ImaginSession {
   CanvasFrame? _frame;
 
   Future<void> _queue = Future<void>.value();
+  CanvasViewportRequest? _pendingViewportRequest;
+  bool _viewportInFlight = false;
   Object? _lastError;
   bool _disposed = false;
 
@@ -728,38 +730,62 @@ class FfiSession extends ImaginSession {
   /// avalée : l'édition continue avec la frame précédente.
   @override
   Future<void> requestViewport(CanvasViewportRequest request) {
-    return _enqueue(() async {
-      final frame = await _handle.requestViewport(
-        request: ffi.ViewportRequestDto(
-          x: request.x,
-          y: request.y,
-          width: request.width,
-          height: request.height,
-          outWidth: request.outWidth,
-          outHeight: request.outHeight,
-        ),
-      );
-      if (_disposed) return;
-      final revision = frame.revision.toInt();
-      final current = _frame;
-      if (current != null && revision < current.revision) return;
-      if (current != null &&
-          current.width == frame.width &&
-          current.height == frame.height &&
-          current.revision == revision &&
-          _samePixels(current.pixels, frame.pixels)) {
-        return;
+    // Les frames ne passent pas par la file des commandes : une frame lente ne
+    // doit jamais retarder les échantillons de pinceau suivants. Une seule
+    // requête est en vol ; les suivantes sont coalescées sur la plus récente.
+    _pendingViewportRequest = request;
+    if (_viewportInFlight) return Future<void>.value();
+    _viewportInFlight = true;
+    return _drainViewportRequests();
+  }
+
+  Future<void> _drainViewportRequests() async {
+    try {
+      while (!_disposed && _pendingViewportRequest != null) {
+        final request = _pendingViewportRequest!;
+        _pendingViewportRequest = null;
+        try {
+          final frame = await _handle.requestViewport(
+            request: ffi.ViewportRequestDto(
+              x: request.x,
+              y: request.y,
+              width: request.width,
+              height: request.height,
+              outWidth: request.outWidth,
+              outHeight: request.outHeight,
+            ),
+          );
+          if (_disposed) return;
+          final revision = frame.revision.toInt();
+          final current = _frame;
+          if (current != null && revision < current.revision) continue;
+          if (current != null &&
+              current.width == frame.width &&
+              current.height == frame.height &&
+              current.revision == revision &&
+              _samePixels(current.pixels, frame.pixels)) {
+            continue;
+          }
+          // Le buffer FRB est déjà un Uint8List : aucune copie supplémentaire.
+          _frame = CanvasFrame(
+            width: frame.width,
+            height: frame.height,
+            pixels: frame.pixels,
+            revision: revision,
+          );
+          notifyListeners();
+        } catch (error) {
+          _lastError = error;
+        }
       }
-      // L'ancienne frame est simplement remplacée : sa mémoire est libérée par
-      // le ramasse-miettes une fois plus aucune vue ne la référence.
-      _frame = CanvasFrame(
-        width: frame.width,
-        height: frame.height,
-        pixels: Uint8List.fromList(frame.pixels),
-        revision: revision,
-      );
-      notifyListeners();
-    });
+    } finally {
+      _viewportInFlight = false;
+      // Une requête a pu être déposée entre la condition et la remise à zéro.
+      if (!_disposed && _pendingViewportRequest != null) {
+        _viewportInFlight = true;
+        unawaited(_drainViewportRequests());
+      }
+    }
   }
 
   /// Compare deux tampons RGBA sans copie ni allocation.
