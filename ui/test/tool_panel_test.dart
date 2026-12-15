@@ -245,6 +245,15 @@ void main() {
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(session.activeToolId, 'brush');
 
+    // Rouvrir un panneau de droite (pinceau) puis cliquer un outil de la
+    // pilule gauche : le panneau de droite se ferme et celui de gauche s'ouvre.
+    await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.byType(ToolSettingsPanel)).dx,
+      greaterThan(600),
+    );
+
     // L'outil de sélection unifié remplace les quatre formes : un seul bouton
     // dans le rail, et le choix de la forme dans le panneau.
     expect(find.byKey(const ValueKey('rail-tool-select')), findsOneWidget);
@@ -255,6 +264,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(session.activeToolId, 'select');
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
+    // La Sélection appartient à la pilule de gauche : son panneau s'ouvre à
+    // gauche.
+    expect(
+      tester.getCenter(find.byType(ToolSettingsPanel)).dx,
+      lessThan(600),
+    );
     expect(find.text('Sélection'), findsWidgets);
     expect(
       find.byKey(const ValueKey('control-choice-tool:select-shape')),
@@ -302,6 +317,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(session.activeToolId, 'crop');
     expect(find.text('Recadrage'), findsOneWidget);
+    expect(
+      tester.getCenter(find.byType(ToolSettingsPanel)).dx,
+      lessThan(600),
+    );
     await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
     await tester.pumpAndSettle();
     expect(find.byType(ToolSettingsPanel), findsOneWidget);

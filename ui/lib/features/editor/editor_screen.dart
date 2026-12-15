@@ -178,8 +178,13 @@ class _EditorScreenState extends State<EditorScreen> {
       setState(() => _panel = null);
       return;
     }
+    // Les outils de la pilule de gauche (Main, Disposition, Sélection,
+    // Recadrage) ouvrent leur panneau à gauche ; ceux des pilules de droite
+    // l'ouvrent à droite. Un seul panneau à la fois : l'autre côté se ferme.
+    final panelOnLeft = catalog.primaryToolIds.contains(id);
     final sameTool = session.activeToolId == id;
-    final showingToolPanel = !_panelOnLeft && _panel == _toolPanel;
+    final showingToolPanel =
+        _panel == _toolPanel && _panelOnLeft == panelOnLeft;
     if (sameTool && showingToolPanel) {
       setState(() => _panel = null);
       return;
@@ -187,7 +192,7 @@ class _EditorScreenState extends State<EditorScreen> {
     session.selectTool(id);
     setState(() {
       _panel = _toolPanel;
-      _panelOnLeft = false;
+      _panelOnLeft = panelOnLeft;
     });
   }
 
