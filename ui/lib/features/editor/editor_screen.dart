@@ -68,6 +68,10 @@ class _EditorScreenState extends State<EditorScreen> {
         // annuler) ; les rails et panneaux commencent en dessous.
         final controlsTop = headerHeight + Gaps.s;
         final panelTop = controlsTop + 54;
+        // La pastille de droite (Annuler | Zoom | Plus) mesure ~118 px :
+        // on borne la pastille document centrée pour éviter tout chevauchement.
+        final docPillMaxWidth =
+            media.size.width > 400 ? media.size.width - 264.0 : 136.0;
         // Un seul type de panneau : même largeur, même position, même mécanique.
         final panelWidth = (media.size.width * 0.34).clamp(240.0, 340.0);
         final panel = _panel;
@@ -91,10 +95,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 left: 0,
                 right: 0,
                 child: GlassHeader(
-                  child: SizedBox(
-                    height: _topBarHeight,
-                    child: _TopBar(zoom: _zoom),
-                  ),
+                  child: SizedBox(height: _topBarHeight),
                 ),
               ),
               if (panel != null)
@@ -148,12 +149,14 @@ class _EditorScreenState extends State<EditorScreen> {
                 left: 62,
                 right: 62,
                 child: Center(
-                  child: Pill(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 6,
-                    ),
-                    child: Row(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: docPillMaxWidth),
+                    child: Pill(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const Icon(
@@ -212,6 +215,7 @@ class _EditorScreenState extends State<EditorScreen> {
                       ],
                     ),
                   ),
+                  ),
                 ),
               ),
               Positioned(
@@ -222,7 +226,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   axis: Axis.horizontal,
                   children: [
                     SizedBox(
-                      width: 38,
+                      width: 32,
                       child: PillButton(
                         key: const ValueKey('editor-undo-button'),
                         icon: Icons.undo,
@@ -241,7 +245,17 @@ class _EditorScreenState extends State<EditorScreen> {
                       color: Pal.glassBorder,
                     ),
                     SizedBox(
-                      width: 38,
+                      key: const ValueKey('editor-zoom-chip'),
+                      width: 44,
+                      child: _ZoomChip(zoom: _zoom, compact: true),
+                    ),
+                    Container(
+                      width: 1,
+                      height: 22,
+                      color: Pal.glassBorder,
+                    ),
+                    SizedBox(
+                      width: 32,
                       child: PillButton(
                         key: const ValueKey('editor-more-button'),
                         icon: Icons.more_horiz,
@@ -510,31 +524,11 @@ class _EditorScreenState extends State<EditorScreen> {
 // Barre supérieure
 // ---------------------------------------------------------------------------
 
-class _TopBar extends StatelessWidget {
-  const _TopBar({required this.zoom});
-
-  final CanvasZoom zoom;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 46,
-      color: Colors.transparent,
-      child: Row(
-        children: [
-          const Spacer(),
-          _ZoomChip(zoom: zoom),
-          const SizedBox(width: 4),
-        ],
-      ),
-    );
-  }
-}
-
 class _ZoomChip extends StatelessWidget {
-  const _ZoomChip({required this.zoom});
+  const _ZoomChip({required this.zoom, this.compact = false});
 
   final CanvasZoom zoom;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -563,18 +557,26 @@ class _ZoomChip extends StatelessWidget {
             PopupMenuItem(value: p, height: 34, child: Text('${p.round()} %', style: const TextStyle(fontSize: 12))),
         ],
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          height: 30,
+          alignment: Alignment.center,
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 2 : 9,
+            vertical: compact ? 4 : 6,
+          ),
           decoration: BoxDecoration(
             color: Pal.surfaceAlt,
             borderRadius: BorderRadius.circular(Radii.s),
             border: Border.all(color: Pal.border),
           ),
-          child: Text(
-            '${zoom.percent} %',
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              fontFeatures: [FontFeature.tabularFigures()],
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '${zoom.percent} %',
+              style: TextStyle(
+                fontSize: compact ? 10 : 11,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ),

@@ -780,8 +780,14 @@ void main() {
       final undoPill = find.byKey(const ValueKey('editor-undo-pill'));
       final undoButton = find.byKey(const ValueKey('editor-undo-button'));
       final moreButton = find.byKey(const ValueKey('editor-more-button'));
+      final zoomChip = find.byKey(const ValueKey('editor-zoom-chip'));
       expect(undoPill, findsOneWidget);
       expect(moreButton, findsOneWidget);
+      expect(zoomChip, findsOneWidget);
+      expect(
+        find.descendant(of: undoPill, matching: zoomChip),
+        findsOneWidget,
+      );
       final rect = tester.getRect(undoPill);
       expect(rect.top, greaterThanOrEqualTo(50));
       expect(rect.width, greaterThan(46));
@@ -798,9 +804,12 @@ void main() {
         findsOneWidget,
       );
       final undoCenter = tester.getCenter(undoButton);
+      final zoomCenter = tester.getCenter(zoomChip);
       final moreCenter = tester.getCenter(moreButton);
       expect((undoCenter.dy - moreCenter.dy).abs(), lessThan(1));
-      expect(undoCenter.dx, lessThan(moreCenter.dx));
+      expect((zoomCenter.dy - moreCenter.dy).abs(), lessThan(1));
+      expect(undoCenter.dx, lessThan(zoomCenter.dx));
+      expect(zoomCenter.dx, lessThan(moreCenter.dx));
 
       final before = session.historyIndex;
       await tester.longPress(undoButton);
