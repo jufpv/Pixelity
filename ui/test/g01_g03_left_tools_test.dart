@@ -139,6 +139,15 @@ void main() {
             findsOneWidget,
           );
         }
+        for (final icon in const [Icons.crop_free, Icons.crop_original]) {
+          expect(
+            find.descendant(
+              of: find.byKey(ratioKey),
+              matching: find.byIcon(icon),
+            ),
+            findsOneWidget,
+          );
+        }
         // Plus aucun autre réglage de recadrage dans la pilule.
         for (final key in const [
           'control-slider-tool:crop-straighten',
