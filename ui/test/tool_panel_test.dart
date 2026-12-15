@@ -816,6 +816,16 @@ void main() {
         find.descendant(of: undoPill, matching: moreButton),
         findsOneWidget,
       );
+      // Le bouton zoom a la taille standard des boutons de la pastille et
+      // n'a pas de fond décoré.
+      expect(tester.getSize(zoomChip).height, tester.getSize(undoButton).height);
+      expect(
+        find.descendant(
+          of: zoomChip,
+          matching: find.byType(DecoratedBox),
+        ),
+        findsNothing,
+      );
       final undoCenter = tester.getCenter(undoButton);
       final zoomCenter = tester.getCenter(zoomChip);
       final moreCenter = tester.getCenter(moreButton);

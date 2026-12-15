@@ -253,7 +253,8 @@ class _EditorScreenState extends State<EditorScreen> {
                                 SizedBox(
                                   key: const ValueKey('editor-zoom-chip'),
                                   width: 40,
-                                  child: _ZoomChip(zoom: _zoom, compact: true),
+                                  height: 40,
+                                  child: _ZoomChip(zoom: _zoom),
                                 ),
                                 Container(
                                   width: 1,
@@ -564,10 +565,9 @@ class _EditorScreenState extends State<EditorScreen> {
 // ---------------------------------------------------------------------------
 
 class _ZoomChip extends StatelessWidget {
-  const _ZoomChip({required this.zoom, this.compact = false});
+  const _ZoomChip({required this.zoom});
 
   final CanvasZoom zoom;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -595,26 +595,17 @@ class _ZoomChip extends StatelessWidget {
           for (final p in [25.0, 50.0, 100.0, 200.0, 400.0])
             PopupMenuItem(value: p, height: 34, child: Text('${p.round()} %', style: const TextStyle(fontSize: 12))),
         ],
-        child: Container(
-          height: 30,
-          alignment: Alignment.center,
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? 2 : 9,
-            vertical: compact ? 4 : 6,
-          ),
-          decoration: BoxDecoration(
-            color: Pal.surfaceAlt,
-            borderRadius: BorderRadius.circular(Radii.s),
-            border: Border.all(color: Pal.border),
-          ),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              '${zoom.percent} %',
-              style: TextStyle(
-                fontSize: compact ? 10 : 11,
-                fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
+        child: SizedBox.expand(
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                '${zoom.percent} %',
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
               ),
             ),
           ),
