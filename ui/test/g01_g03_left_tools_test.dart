@@ -15,21 +15,6 @@ void _useSurface(WidgetTester tester, Size size) {
   addTearDown(tester.view.reset);
 }
 
-Future<void> _tapControlLabel(
-  WidgetTester tester,
-  Key key,
-  String label,
-) async {
-  final control = find.byKey(key);
-  expect(control, findsOneWidget);
-  await tester.ensureVisible(control);
-  await tester.pumpAndSettle();
-  final text = find.descendant(of: control, matching: find.text(label));
-  final target = text.evaluate().isNotEmpty ? text : control;
-  await tester.tap(target);
-  await tester.pumpAndSettle();
-}
-
 Future<void> _tapChoiceOption(
   WidgetTester tester,
   Key key,
@@ -274,73 +259,80 @@ void main() {
   });
 
   group('G-03 Disposition dans la pilule du bas', () {
-    testWidgets(
-      'expose les actions et bascules de la Disposition dans la pilule',
-      (tester) async {
-        _useSurface(tester, const Size(1200, 900));
-        final session = MockSession();
-        addTearDown(session.dispose);
-        final arrange = catalog.toolById('arrange')!;
-        ControlSpec option(String id) =>
-            arrange.options.firstWhere((o) => o.id == id);
+    testWidgets('expose uniquement les actions de la Disposition en icônes', (
+      tester,
+    ) async {
+      _useSurface(tester, const Size(1200, 900));
+      final session = MockSession();
+      addTearDown(session.dispose);
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: buildTheme(),
-            home: EditorScreen(session: session),
-          ),
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _tapKey(tester, const ValueKey('rail-tool-arrange'));
+      expect(session.activeToolId, 'arrange');
+      expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(find.byType(ToolSettingsPanel), findsNothing);
+
+      const actions = <String, (IconData, String)>{
+        'align': (Icons.format_align_center, 'Aligner'),
+        'distribute': (Icons.horizontal_distribute, 'Répartir'),
+        'flipH': (Icons.flip, 'Miroir horizontal'),
+        'flipV': (Icons.swap_vert, 'Miroir vertical'),
+        'rotate90': (Icons.rotate_90_degrees_cw, 'Rotation 90°'),
+        'resetTransform': (
+          Icons.restart_alt,
+          'Réinitialiser la transformation',
+        ),
+      };
+      for (final entry in actions.entries) {
+        final button = find.byKey(
+          ValueKey('control-action-tool:arrange-${entry.key}'),
         );
-        await tester.pumpAndSettle();
-
-        await _tapKey(tester, const ValueKey('rail-tool-arrange'));
-        expect(session.activeToolId, 'arrange');
-        expect(find.byType(BottomToolPill), findsOneWidget);
-        expect(find.byType(ToolSettingsPanel), findsNothing);
-
-        for (final id in const [
-          'align',
-          'distribute',
-          'flipH',
-          'flipV',
-          'rotate90',
-          'resetTransform',
-        ]) {
-          expect(
-            find.byKey(ValueKey('control-action-tool:arrange-$id')),
-            findsOneWidget,
-          );
-        }
-        for (final id in const ['smartGuides', 'scale']) {
-          expect(
-            find.byKey(ValueKey('control-toggle-tool:arrange-$id')),
-            findsOneWidget,
-          );
-        }
-
-        // Bascule Repères intelligents.
-        final smartGuides = option('smartGuides');
-        expect(session.numberValue('tool:arrange', smartGuides), 1);
-        await _tapControlLabel(
-          tester,
-          const ValueKey('control-toggle-tool:arrange-smartGuides'),
-          'Repères intelligents',
+        expect(button, findsOneWidget);
+        expect(
+          find.descendant(of: button, matching: find.byIcon(entry.value.$1)),
+          findsOneWidget,
         );
-        expect(session.numberValue('tool:arrange', smartGuides), 0);
-
-        // Une action sur un calque sélectionné s'exécute sans exception.
-        session.selectLayer(session.layers.first.id);
-        await tester.pumpAndSettle();
-        await _tapKey(
-          tester,
-          const ValueKey('control-action-tool:arrange-flipH'),
+        expect(
+          find.descendant(of: button, matching: find.text(entry.value.$2)),
+          findsNothing,
         );
-        expect(tester.takeException(), isNull);
+        expect(find.byTooltip(entry.value.$2), findsOneWidget);
+      }
+      for (final removed in const ['smartGuides', 'scale']) {
+        expect(
+          find.byKey(ValueKey('control-toggle-tool:arrange-$removed')),
+          findsNothing,
+        );
+      }
+      expect(catalog.toolById('arrange')!.options.map((o) => o.id), [
+        'align',
+        'distribute',
+        'flipH',
+        'flipV',
+        'rotate90',
+        'resetTransform',
+      ]);
 
-        // Laisse le toast éventuel expirer avant la fin du test.
-        await tester.pump(const Duration(seconds: 4));
-        await tester.pumpAndSettle();
-      },
-    );
+      // Une action sur un calque sélectionné s'exécute sans exception.
+      session.selectLayer(session.layers.first.id);
+      await tester.pumpAndSettle();
+      await _tapKey(
+        tester,
+        const ValueKey('control-action-tool:arrange-flipH'),
+      );
+      expect(tester.takeException(), isNull);
+
+      // Laisse le toast éventuel expirer avant la fin du test.
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+    });
   });
 
   group('Migration progressive', () {

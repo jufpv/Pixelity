@@ -105,7 +105,7 @@ void main() {
 
       const cases = <(String, String)>[
         ('crop', 'control-choice-tool:crop-ratio'),
-        ('arrange', 'control-toggle-tool:arrange-smartGuides'),
+        ('arrange', 'control-action-tool:arrange-align'),
         ('select', 'control-choice-tool:select-shape'),
         ('nodes', 'control-toggle-tool:nodes-showHandles'),
         ('crop', 'control-choice-tool:crop-ratio'),

@@ -82,7 +82,8 @@ class BottomControlList extends StatelessWidget {
         return BottomActionControl(
           key: ValueKey('control-action-$ownerId-${control.id}'),
           label: control.label,
-          icon: Icons.play_circle_outline,
+          icon: control.icon ?? Icons.play_circle_outline,
+          iconOnly: control.iconOnly,
           onTap: () {
             session.runToolAction(ownerId, control.id);
             showToast(context, control.label);
@@ -303,18 +304,21 @@ class BottomActionControl extends StatelessWidget {
     required this.onTap,
     this.icon = Icons.play_circle_outline,
     this.enabled = true,
+    this.iconOnly = false,
   });
 
   final String label;
   final VoidCallback onTap;
   final IconData icon;
   final bool enabled;
+  final bool iconOnly;
 
   @override
   Widget build(BuildContext context) {
     return _BottomChip(
       label: label,
       icon: icon,
+      iconOnly: iconOnly,
       active: false,
       onTap: enabled ? onTap : null,
     );

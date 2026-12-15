@@ -20,6 +20,8 @@ class ControlSpec {
     this.optionIcons = const {},
     this.iconOnlyOptions = const {},
     this.defaultChoice = '',
+    this.icon,
+    this.iconOnly = false,
     this.hint,
   });
 
@@ -39,6 +41,10 @@ class ControlSpec {
   /// Options affichées avec leur seule icône (sans texte visible).
   final Set<String> iconOnlyOptions;
   final String defaultChoice;
+
+  /// Icône d'un contrôle d'action, et affichage icône seule si demandé.
+  final IconData? icon;
+  final bool iconOnly;
   final String? hint;
 
   String format(num v) => _fmt(v);
