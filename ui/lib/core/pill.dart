@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'theme.dart';
 import 'widgets.dart';
 
 /// Pilule flottante en verre : enveloppe commune des groupes de boutons des
@@ -80,12 +79,13 @@ class PillButton extends StatelessWidget {
       child: Tooltip(
         message: tooltip,
         child: Material(
-          color: active ? Pal.accentSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(Radii.s),
+          color: active ? Colors.white : Colors.transparent,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
             onLongPress: onLongPress,
-            borderRadius: BorderRadius.circular(Radii.s),
+            customBorder: const CircleBorder(),
             child: SizedBox(
               width: double.infinity,
               height: height,
@@ -93,7 +93,7 @@ class PillButton extends StatelessWidget {
                 child: Icon(
                   icon,
                   size: 18,
-                  color: Colors.white,
+                  color: active ? Colors.black : Colors.white,
                 ),
               ),
             ),

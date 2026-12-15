@@ -209,10 +209,10 @@ void main() {
       ),
       findsNothing,
     );
-    // Les icônes des boutons de pilule sont blanc pur, actives ou non.
+    // Les boutons inactifs ont une icône blanche ; l'outil actif (pinceau)
+    // a un fond rond blanc et une icône noire.
     for (final key in const [
       'rail-tool-hand',
-      'rail-tool-brush',
       'rail-tool-erase',
       'rail-panel-Calques',
       'rail-panel-Effets',
@@ -225,6 +225,16 @@ void main() {
       );
       expect(icon.color, Colors.white, reason: 'icône non blanche pour $key');
     }
+    final activeBrush = find.byKey(const ValueKey('rail-tool-brush'));
+    final activeIcon = tester.widget<Icon>(
+      find.descendant(of: activeBrush, matching: find.byType(Icon)),
+    );
+    expect(activeIcon.color, Colors.black);
+    final activeMaterial = tester.widget<Material>(
+      find.descendant(of: activeBrush, matching: find.byType(Material)),
+    );
+    expect(activeMaterial.color, Colors.white);
+    expect(activeMaterial.shape, const CircleBorder());
     // Tous les boutons de pilule (outils et panneaux) partagent la même taille
     // et donc la même zone de clic.
     final handSize = tester.getSize(find.byKey(const ValueKey('rail-tool-hand')));
