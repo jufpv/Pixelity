@@ -203,4 +203,38 @@ void main() {
     expect(transform.c, closeTo(-1, 0.05));
     expect(transform.d, closeTo(0, 0.05));
   });
+  testWidgets(
+    'un double appui Disposition sur un tracé vectoriel passe en édition de tracé',
+    (tester) async {
+      final session = await pumpWithRect(tester);
+      final target = screenOf(tester, const Offset(50, 40));
+      await tester.tapAt(target);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tapAt(target);
+      await tester.pumpAndSettle();
+
+      expect(session.activeToolId, 'nodes');
+      final vector = session.layers.firstWhere(
+        (l) => l.kind == LayerKind.vector,
+      );
+      expect(session.selectedLayer?.id, vector.id);
+    },
+  );
+
+  testWidgets(
+    'un double appui Disposition sur un calque raster ne change pas d\'outil',
+    (tester) async {
+      final session = await pump(tester);
+      session.selectTool('arrange');
+      await tester.pump();
+      final target = tester.getCenter(find.byType(CanvasPane));
+      await tester.tapAt(target);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tapAt(target);
+      await tester.pumpAndSettle();
+
+      expect(session.activeToolId, 'arrange');
+      expect(session.selectedLayer?.id, 'l-bg');
+    },
+  );
 }

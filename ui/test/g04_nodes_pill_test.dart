@@ -272,7 +272,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey('rail-tool-nodes')));
+        // L'outil Édition de tracés n'est plus dans les pilules : il s'active
+        // par le double appui Disposition sur un tracé compatible.
+        expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
+        session.selectTool('nodes');
         await tester.pumpAndSettle();
 
         expect(session.activeToolId, 'nodes');

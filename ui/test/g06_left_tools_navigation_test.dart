@@ -65,7 +65,7 @@ void _expectLeftToolState(WidgetTester tester, MockSession session, String id) {
 }
 
 void main() {
-  const leftTools = <String>['hand', 'arrange', 'nodes', 'select', 'crop'];
+  const leftTools = <String>['hand', 'arrange', 'select', 'crop'];
 
   testWidgets(
     'les outils de gauche n\'ouvrent plus de panneau latéral et Réglages se referme au suivant',
@@ -107,7 +107,6 @@ void main() {
         ('crop', 'control-choice-tool:crop-ratio'),
         ('arrange', 'control-action-tool:arrange-align'),
         ('select', 'control-choice-tool:select-shape'),
-        ('nodes', 'control-toggle-tool:nodes-showHandles'),
         ('crop', 'control-choice-tool:crop-ratio'),
       ];
 

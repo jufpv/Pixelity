@@ -23,8 +23,8 @@ class RailPanelAction {
 ///
 /// Les couleurs appartiennent aux outils (réglage `tool:<id>/color`) et non
 /// plus à une pastille globale du rail. La pilule des panneaux et celle des
-/// outils principaux (Main, Disposition, Édition de tracés, Sélection,
-/// Recadrage) vivent à gauche, [`LeftRail`].
+/// outils principaux (Main, Disposition, Sélection, Recadrage) vivent à
+/// gauche, [`LeftRail`].
 class ToolRail extends StatefulWidget {
   const ToolRail({
     super.key,
@@ -84,6 +84,7 @@ class _ToolRailState extends State<ToolRail> {
     final textGroups = <String, List<ToolSpec>>{};
     for (final tool in catalog.tools) {
       if (catalog.isPrimaryTool(tool.id)) continue;
+      if (catalog.hiddenRailToolIds.contains(tool.id)) continue;
       if (pinnedImageToolIds.contains(tool.id)) continue;
       final groups = _isTextTool(tool)
           ? textGroups
@@ -180,8 +181,8 @@ class _ToolRailState extends State<ToolRail> {
 }
 
 /// Rail flottant du bord gauche : pilule des outils principaux (Main,
-/// Disposition, Édition de tracés, Sélection) puis pilule secondaire
-/// (Réglages, Recadrage). Le panneau Calques est désormais dans l'en-tête.
+/// Disposition, Sélection) puis pilule secondaire (Réglages, Recadrage). Le
+/// panneau Calques est désormais dans l'en-tête.
 class LeftRail extends StatelessWidget {
   const LeftRail({
     super.key,

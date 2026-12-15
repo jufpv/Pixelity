@@ -157,6 +157,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   Duration _lastPolygonTapAt = Duration.zero;
   Offset? _lastPolygonTapPos;
   Offset? _arrangeStart;
+  Offset? _doubleTapLocal;
   String? _arrangeLayerId;
   Offset _arrangeDelta = Offset.zero;
   _ArrangeHandle? _arrangeHandle;
@@ -1843,6 +1844,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
 
     return GestureDetector(
+      onDoubleTapDown: (details) {
+        _doubleTapLocal = details.localPosition;
+      },
       onDoubleTap: _handleDoubleTap,
       child: Listener(
         behavior: HitTestBehavior.opaque,
@@ -1871,21 +1875,46 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   void _handleDoubleTap() {
-    final tool = widget.session.activeToolId;
-    if (_isBrushTool(widget.session)) return;
-    if (_isRetouchTool(widget.session)) return;
+    final session = widget.session;
+    final tool = session.activeToolId;
+    if (tool == 'arrange') {
+      final local = _doubleTapLocal;
+      _doubleTapLocal = null;
+      final doc = session.document;
+      if (local == null || doc == null) return;
+      final point = _toDoc(local);
+      if (!_insideDoc(point, doc)) return;
+      final target = _hitTestArrangeLayer(session, point);
+      if (target == null || !_isNodeEditableLayer(target)) return;
+      if (session.selectedLayer?.id != target.id) {
+        session.selectLayer(target.id);
+      }
+      session.selectTool('nodes');
+      if (mounted) setState(() {});
+      return;
+    }
+    _doubleTapLocal = null;
+    if (_isBrushTool(session)) return;
+    if (_isRetouchTool(session)) return;
     if (_isM7Tool(tool)) return;
-    if (_isSelectionTool(widget.session)) return;
-    if (const {
-      'wand',
-      'colorSelect',
-      'crop',
-      'arrange',
-    }.contains(tool)) {
+    if (_isSelectionTool(session)) return;
+    if (const {'wand', 'colorSelect', 'crop'}.contains(tool)) {
       return;
     }
     setState(() => _pan = Offset.zero);
     widget.zoom.fitToScreen();
+  }
+
+  bool _isNodeEditableLayer(ImaginLayer layer) {
+    if (layer.kind != LayerKind.vector ||
+        layer.locked ||
+        !layer.visible ||
+        layer.vector == null) {
+      return false;
+    }
+    return layer.vector!.path.subpaths.any(
+      (subpath) => subpath.nodes.isNotEmpty,
+    );
   }
 
   void _clearToolDrafts() {

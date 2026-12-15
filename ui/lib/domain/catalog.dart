@@ -81,15 +81,14 @@ const Map<String, String> legacySelectionTools = {
 };
 
 /// Outils épinglés dans la pilule principale à gauche, dans cet ordre.
-const List<String> primaryToolIds = [
-  'hand',
-  'arrange',
-  'nodes',
-  selectToolId,
-];
+const List<String> primaryToolIds = ['hand', 'arrange', selectToolId];
 
 /// Outils épinglés dans la pilule secondaire à gauche, sous la principale.
 const List<String> secondaryToolIds = ['crop'];
+
+/// Outils retirés des rails : accessibles uniquement par interaction canevas
+/// (par exemple Édition de tracés via un double appui avec Disposition).
+const Set<String> hiddenRailToolIds = {'nodes'};
 
 const List<ToolSpec> tools = [
   ToolSpec(
@@ -405,7 +404,7 @@ const List<ToolSpec> tools = [
     id: 'pen',
     name: 'Plume',
     group: 'Vecteur',
-    icon: Icons.edit,
+    icon: Icons.timeline,
     shortcut: 'P',
     options: [
       ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Forme', 'Tracé', 'Pixels']),
