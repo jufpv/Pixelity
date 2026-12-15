@@ -306,6 +306,7 @@ class MockSession extends ImaginSession {
     _applied.clear();
     _values.clear();
     _selectedLayerId = _layers.first.id;
+    _activeToolId = 'hand';
     _history
       ..clear()
       ..add(HistoryEntry('Nouveau document', icon: Icons.add_box_outlined));
@@ -352,6 +353,7 @@ class MockSession extends ImaginSession {
         ),
       ]);
     _selectedLayerId = _layers.first.id;
+    _activeToolId = 'hand';
     _history
       ..clear()
       ..add(
@@ -1276,6 +1278,7 @@ class MockSession extends ImaginSession {
     _selectedLayerId = _layers.first.id;
     _applied.clear();
     _values.clear();
+    _activeToolId = 'hand';
     _history
       ..clear()
       ..add(

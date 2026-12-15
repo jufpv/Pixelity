@@ -1316,6 +1316,7 @@ impl SessionState {
         self.source_height = archive.source_height;
         self.crop = archive.crop;
         self.selection = archive.selection;
+        self.active_tool = "hand".to_string();
         self.mask_clips.clear();
         self.preview_bypass = archive.preview_bypass;
         self.active_stroke = None;
@@ -2648,6 +2649,7 @@ impl SessionState {
         self.source_height = spec.height;
         self.selection = None;
         self.crop = None;
+        self.active_tool = "hand".to_string();
         self.mask_clips.clear();
         self.active_stroke = None;
         self.active_transform = None;
@@ -2700,6 +2702,7 @@ impl SessionState {
         self.source_height = height;
         self.selection = None;
         self.crop = None;
+        self.active_tool = "hand".to_string();
         self.mask_clips.clear();
         self.active_stroke = None;
         self.active_transform = None;
@@ -3178,6 +3181,46 @@ mod tests {
         assert_eq!(snapshot.active_tool, "brush");
         assert_eq!(snapshot.workspace, "Édition photo");
         assert_eq!(snapshot.recents.len(), 4);
+    }
+
+    #[test]
+    fn ouverture_document_selectionne_l_outil_main() {
+        let mut state = state();
+        state
+            .apply(SessionCommand::SelectTool("brush".into()))
+            .unwrap();
+        state
+            .apply(SessionCommand::OpenRecent(RecentDocument::new(
+                "Projet",
+                "320 × 240 px",
+                "à l'instant",
+                7,
+            )))
+            .unwrap();
+        assert_eq!(state.snapshot().active_tool, "hand");
+
+        state
+            .apply(SessionCommand::SelectTool("crop".into()))
+            .unwrap();
+        let archive = state.to_archive();
+        state.apply(SessionCommand::OpenArchive(archive)).unwrap();
+        assert_eq!(state.snapshot().active_tool, "hand");
+
+        state
+            .apply(SessionCommand::SelectTool("brush".into()))
+            .unwrap();
+        state
+            .apply(SessionCommand::CreateDocument(NewDocumentSpec {
+                name: "Nouveau".into(),
+                width: 64,
+                height: 64,
+                resolution: 72.0,
+                color_space: "sRGB".into(),
+                bit_depth: 8,
+                background: "Transparent".into(),
+            }))
+            .unwrap();
+        assert_eq!(state.snapshot().active_tool, "hand");
     }
 
     #[test]

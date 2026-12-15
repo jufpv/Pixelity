@@ -304,6 +304,7 @@ void main() {
       session.openRecent(session.recents[1]);
       await session.flush();
       expect(session.document?.name, 'Affiche Festival');
+      expect(session.activeToolId, 'hand');
       expect(session.layers.map((layer) => layer.name), ['Calque 1', 'Arrière-plan']);
 
       await session.requestViewport(
@@ -589,6 +590,7 @@ void main() {
         ),
       );
       await session.flush();
+      expect(session.activeToolId, 'hand');
       session.addLayer(name: 'Calque');
       await session.flush();
       final bytes = await session.saveNativeDocument();
@@ -606,6 +608,7 @@ void main() {
       expect(other.lastError, isNull);
       expect(other.document?.name, 'Sauvegarde');
       expect(other.layers.length, 2);
+      expect(other.activeToolId, 'hand');
     });
 
     test('M6 : import PNG construit le document et son calque', () async {
@@ -624,6 +627,7 @@ void main() {
       expect(session.document?.height, 1);
       expect(session.layers.length, 1);
       expect(session.layers.first.name, 'Image');
+      expect(session.activeToolId, 'hand');
       expect(session.layers.first.subtitle, '1 × 1 px');
     });
 
