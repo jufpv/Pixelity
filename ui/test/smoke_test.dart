@@ -47,7 +47,7 @@ void main() {
     expect(find.text('Painted Hills'), findsWidgets);
     expect(find.byKey(const ValueKey('rail-panel-Réglages')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-panel-Effets')), findsOneWidget);
-    expect(find.byKey(const ValueKey('rail-panel-Couleur')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-color-foreground')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-panel-Plus')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));

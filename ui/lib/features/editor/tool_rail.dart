@@ -18,8 +18,8 @@ class RailPanelAction {
 /// Rail d'outils flottant (bord droit), découpé en **trois pilules** en verre :
 /// 1. les outils (liste défilante) ;
 /// 2. les panneaux (calques, réglages, effets, plus) ;
-/// 3. les couleurs : icône palette (panneau Couleur) et pastilles avant-plan /
-///    arrière-plan.
+/// 3. les couleurs : pastilles avant-plan / arrière-plan (toucher une pastille
+///    ouvre le panneau Couleur, qui porte l'icône palette dans son en-tête).
 ///
 /// C'est le seul point d'accès aux outils et aux panneaux depuis la suppression
 /// du dock.
@@ -83,35 +83,21 @@ class _ToolRailState extends State<ToolRail> {
           radius: 23,
           blur: 22,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _RailToggle(
-                  key: const ValueKey('rail-panel-Couleur'),
-                  icon: Icons.palette_outlined,
-                  tooltip: 'Couleur',
-                  active: activePanels.contains('Couleur'),
-                  onTap: onPanel == null ? null : () => onPanel('Couleur'),
+                _ColorChip(
+                  key: const ValueKey('rail-color-foreground'),
+                  color: Color(session.foregroundColor),
+                  onTap: onPickColor,
                 ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Column(
-                    children: [
-                      _ColorChip(
-                        key: const ValueKey('rail-color-foreground'),
-                        color: Color(session.foregroundColor),
-                        onTap: onPickColor,
-                      ),
-                      const SizedBox(height: 4),
-                      _ColorChip(
-                        key: const ValueKey('rail-color-background'),
-                        color: const Color(0xFF1A1C24),
-                        onTap: onPickColor,
-                        outlined: true,
-                      ),
-                    ],
-                  ),
+                const SizedBox(height: 4),
+                _ColorChip(
+                  key: const ValueKey('rail-color-background'),
+                  color: const Color(0xFF1A1C24),
+                  onTap: onPickColor,
+                  outlined: true,
                 ),
               ],
             ),

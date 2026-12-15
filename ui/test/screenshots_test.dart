@@ -64,7 +64,7 @@ void main() {
     await _configure(tester, const Size(430, 900));
     final session = MockSession();
     await _pump(tester, MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: EditorScreen(session: session)));
-    await tester.tap(find.byKey(const ValueKey('rail-panel-Couleur')));
+    await tester.tap(find.byKey(const ValueKey('rail-color-foreground')));
     await tester.pumpAndSettle();
     await _capture(tester, '06-couleur.png');
   }, skip: !enabled);

@@ -3,6 +3,7 @@ import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:imagin/features/editor/panels/adjustments_panel.dart';
+import 'package:imagin/features/editor/panels/color_panel.dart';
 import 'package:imagin/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -41,12 +42,15 @@ void main() {
     final panelsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-panels'))).dy;
     expect(colorsTop, lessThan(toolsTop));
     expect(toolsTop, lessThan(panelsTop));
+    // L'icône palette a quitté la pilule couleurs : il ne reste que les deux
+    // pastilles.
+    expect(find.byKey(const ValueKey('rail-panel-Couleur')), findsNothing);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('rail-pill-colors')),
-        matching: find.byKey(const ValueKey('rail-panel-Couleur')),
+        matching: find.byType(Icon),
       ),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.descendant(
@@ -62,13 +66,6 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-panels')),
-        matching: find.byKey(const ValueKey('rail-panel-Couleur')),
-      ),
-      findsNothing,
-    );
     // Le bouton « Réglages de l'outil » du rail a disparu.
     expect(find.byKey(const ValueKey('rail-panel-Outils')), findsNothing);
     // L'outil actif (pinceau) expose son volet par défaut.
@@ -79,11 +76,20 @@ void main() {
     // Couleur subsiste.
     expect(find.byKey(const ValueKey('rail-tool-eyedropper')), findsNothing);
 
-    // La palette de la pilule couleurs ouvre le panneau Couleur.
-    await tester.tap(find.byKey(const ValueKey('rail-panel-Couleur')));
+    // Toucher une pastille de la pilule couleurs ouvre le panneau Couleur, dont
+    // l'en-tête porte l'icône palette à gauche du titre.
+    await tester.tap(find.byKey(const ValueKey('rail-color-foreground')));
     await tester.pumpAndSettle();
     expect(find.text('Couleur'), findsWidgets);
     expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(find.byType(ColorPanel), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(ColorPanel),
+        matching: find.byIcon(Icons.palette_outlined),
+      ),
+      findsOneWidget,
+    );
     expect(find.byTooltip('Pipette'), findsOneWidget);
 
     // Ouvrir un autre panneau puis cliquer sur le pinceau : l'autre panneau
