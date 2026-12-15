@@ -1,14 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/pill.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
-import 'bottom_tool_controls.dart';
 
-/// Contrôles compacts de l'outil de sélection unifié (`select`) dans la
-/// pastille horizontale du bas : forme et mode, réglages, puis actions sur la
-/// sélection active.
+/// Contrôles de l'outil Sélection dans la pilule du bas : modes (=, +, -) et
+/// actions contextuelles en boutons standard de pilule, icônes seules.
 class BottomSelectControls extends StatelessWidget {
   const BottomSelectControls({super.key, required this.session});
 
@@ -16,7 +15,6 @@ class BottomSelectControls extends StatelessWidget {
 
   static const String _ownerId = 'tool:$selectToolId';
 
-  static const Set<String> _modeIds = {'mode'};
   static const List<String> _actionIds = ['invert', 'clearSelection'];
 
   static const Map<String, IconData> _actionIcons = {
@@ -31,47 +29,58 @@ class BottomSelectControls extends StatelessWidget {
       builder: (context, _) {
         final controls =
             toolById(selectToolId)?.options ?? session.activeTool.options;
-        final modeControls = controls
-            .where((c) => _modeIds.contains(c.id))
-            .toList(growable: false);
         final byId = <String, ControlSpec>{for (final c in controls) c.id: c};
+        final mode = byId['mode'];
         final actions = <ControlSpec>[
           for (final id in _actionIds)
             if (byId[id] != null) byId[id]!,
         ];
-
-        final children = <Widget>[];
-        if (modeControls.isNotEmpty) {
-          children.add(
-            BottomControlList(
-              session: session,
-              ownerId: _ownerId,
-              controls: modeControls,
-            ),
-          );
-        }
-        if (actions.isNotEmpty) {
-          if (children.isNotEmpty) children.add(const BottomControlDivider());
-          for (final spec in actions) {
-            children.add(
-              BottomActionControl(
-                key: ValueKey('control-action-$_ownerId-${spec.id}'),
-                label: spec.label,
-                icon: _actionIcons[spec.id] ?? Icons.play_circle_outline,
-                enabled: session.hasSelection,
-                onTap: () {
-                  session.runToolAction(_ownerId, spec.id);
-                  showToast(context, spec.label);
-                },
-              ),
-            );
-          }
-        }
+        final modeValue = mode == null
+            ? ''
+            : session.choiceValue(_ownerId, mode);
 
         return Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
-          children: children,
+          children: [
+            if (mode != null)
+              Row(
+                key: const ValueKey('control-choice-tool:select-mode'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final option in mode.options)
+                    SizedBox(
+                      width: 46,
+                      child: PillButton(
+                        key: ValueKey(
+                          'control-option-$_ownerId-${mode.id}-$option',
+                        ),
+                        icon: mode.optionIcons[option] ?? Icons.circle_outlined,
+                        tooltip: option,
+                        active: option == modeValue,
+                        onTap: () =>
+                            session.setChoice(_ownerId, mode.id, option),
+                      ),
+                    ),
+                ],
+              ),
+            for (final spec in actions)
+              SizedBox(
+                width: 46,
+                child: PillButton(
+                  key: ValueKey('control-action-$_ownerId-${spec.id}'),
+                  icon: _actionIcons[spec.id] ?? Icons.play_circle_outline,
+                  tooltip: spec.label,
+                  active: false,
+                  onTap: session.hasSelection
+                      ? () {
+                          session.runToolAction(_ownerId, spec.id);
+                          showToast(context, spec.label);
+                        }
+                      : null,
+                ),
+              ),
+          ],
         );
       },
     );

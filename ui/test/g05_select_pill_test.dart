@@ -5,6 +5,7 @@ import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/domain/controls.dart';
 import 'package:imagin/domain/session.dart';
 import 'package:imagin/features/editor/bottom_select_controls.dart';
+import 'package:imagin/features/editor/bottom_tool_controls.dart';
 import 'package:imagin/features/editor/bottom_tool_pill.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:imagin/features/editor/tool_settings_panel.dart';
@@ -146,13 +147,28 @@ void main() {
           findsNothing,
         );
 
+        final standardSize = const Size(46, 40);
+        expect(tester.getSize(modeControl), const Size(138, 40));
         for (final id in actionIds) {
+          final button = find.byKey(ValueKey('control-action-tool:select-$id'));
+          expect(button, findsOneWidget, reason: 'Action $id');
+          expect(tester.getSize(button), standardSize);
           expect(
-            find.byKey(ValueKey('control-action-tool:select-$id')),
-            findsOneWidget,
-            reason: 'Action $id',
+            find.descendant(
+              of: button,
+              matching: find.text('Inverser la sélection'),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: button,
+              matching: find.text('Effacer la sélection'),
+            ),
+            findsNothing,
           );
         }
+        expect(find.byType(BottomControlDivider), findsNothing);
       },
     );
 
