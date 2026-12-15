@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/session.dart';
+import 'bottom_crop_controls.dart';
 import 'bottom_nodes_controls.dart';
 import 'bottom_select_controls.dart';
 import 'bottom_tool_controls.dart';
@@ -38,10 +39,21 @@ Widget? buildBottomToolPill(
   BuildContext context,
   ImaginSession session, {
   Set<String> migrated = kMigratedBottomPillTools,
+  VoidCallback? onValidateCrop,
 }) {
   final tool = session.activeTool;
   if (!usesBottomToolPill(tool.id, migrated: migrated)) return null;
   if (tool.options.isEmpty) return null;
+  if (tool.id == 'crop') {
+    return BottomToolPill(
+      children: <Widget>[
+        BottomCropControls(
+          session: session,
+          onValidate: onValidateCrop ?? () {},
+        ),
+      ],
+    );
+  }
   if (tool.id == 'nodes') {
     return BottomToolPill(
       children: <Widget>[BottomNodesControls(session: session)],

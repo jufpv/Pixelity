@@ -48,17 +48,23 @@ class _EditorScreenState extends State<EditorScreen> {
   String? _panel = _toolPanel;
   bool _panelOnLeft = false;
   final CanvasZoom _zoom = CanvasZoom();
+  final ValueNotifier<int> _cropValidation = ValueNotifier<int>(0);
 
   static const double _headerRowHeight = 48;
   static const double _rightHeaderPillWidth = 148;
 
   @override
   void dispose() {
+    _cropValidation.dispose();
     _zoom.dispose();
     super.dispose();
   }
 
   ImaginSession get session => widget.session;
+
+  void _requestCropValidation() {
+    _cropValidation.value++;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -97,6 +103,7 @@ class _EditorScreenState extends State<EditorScreen> {
           context,
           session,
           migrated: widget.migratedBottomPillTools,
+          onValidateCrop: _requestCropValidation,
         );
         // Un seul type de panneau : même largeur, même position, même mécanique.
         final panelWidth = (media.size.width * 0.34).clamp(240.0, 340.0);
@@ -114,6 +121,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   builder: (context, _) => CanvasPane(
                     session: session,
                     zoom: _zoom,
+                    cropValidation: _cropValidation,
                   ),
                 ),
               ),

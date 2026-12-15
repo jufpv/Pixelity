@@ -27,10 +27,12 @@ class CanvasPane extends StatefulWidget {
     super.key,
     required this.session,
     required this.zoom,
+    this.cropValidation,
   });
 
   final ImaginSession session;
   final CanvasZoom zoom;
+  final ValueNotifier<int>? cropValidation;
 
   @override
   State<CanvasPane> createState() => _CanvasPaneState();
@@ -188,6 +190,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   void initState() {
     super.initState();
     widget.session.addListener(_onSessionChanged);
+    widget.cropValidation?.addListener(_onCropValidationRequested);
     _docId = _docIdOf(widget.session.document);
     _contentSignature = _contentSignatureOf(widget.session);
     _adjustmentState = _adjustmentStateOf(widget.session);
@@ -205,6 +208,10 @@ class _CanvasPaneState extends State<CanvasPane> {
   @override
   void didUpdateWidget(CanvasPane oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.cropValidation != widget.cropValidation) {
+      oldWidget.cropValidation?.removeListener(_onCropValidationRequested);
+      widget.cropValidation?.addListener(_onCropValidationRequested);
+    }
     if (oldWidget.session != widget.session) {
       oldWidget.session.removeListener(_onSessionChanged);
       widget.session.addListener(_onSessionChanged);
@@ -230,6 +237,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   @override
   void dispose() {
     widget.session.removeListener(_onSessionChanged);
+    widget.cropValidation?.removeListener(_onCropValidationRequested);
     _viewportTimer?.cancel();
     _viewportTimer = null;
     // Invalide les décodages en vol et libère l'image affichée.
@@ -463,10 +471,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final toolId = session.activeToolId;
     var toolChanged = false;
     if (toolId != _lastToolId) {
-      final previousToolId = _lastToolId;
-      if (previousToolId == 'crop' && toolId != 'crop') {
-        _commitPendingCrop(session);
-      }
+      // Quitter le recadrage sans validation annule le cadre en cours.
       _lastToolId = toolId;
       toolChanged = true;
       _clearToolDrafts();
@@ -1486,31 +1491,38 @@ class _CanvasPaneState extends State<CanvasPane> {
     _pointerTool = '';
   }
 
-  /// Valide le cadre courant en quittant l'outil de recadrage.
-  ///
-  /// Le cadre reste manipulable (redimensionnement puis déplacement) tant que
-  /// l'outil est actif ; le recadrage n'est appliqué qu'une fois.
-  void _commitPendingCrop(ImaginSession session) {
+  void _onCropValidationRequested() {
+    final session = widget.session;
+    if (session.activeToolId != 'crop') return;
+    _validateCropFrame(session);
+  }
+
+  /// Applique le cadre de recadrage courant puis quitte l'outil.
+  void _validateCropFrame(ImaginSession session) {
     final frame = _cropFrame;
     final doc = session.document;
     final full = _fullCropRect(doc);
-    if (frame == null || full == null || frame.width < 1 || frame.height < 1) {
-      return;
+    _cropDragHandle = null;
+    _cropDragStartRect = null;
+    _cropDragStartDoc = null;
+    _pointerTool = '';
+    if (frame != null && full != null && frame.width >= 1 && frame.height >= 1) {
+      final differs = (frame.left - full.left).abs() >= 0.01 ||
+          (frame.top - full.top).abs() >= 0.01 ||
+          (frame.right - full.right).abs() >= 0.01 ||
+          (frame.bottom - full.bottom).abs() >= 0.01;
+      if (differs) {
+        session.applyCrop(
+          x: frame.left,
+          y: frame.top,
+          width: frame.width,
+          height: frame.height,
+        );
+      }
     }
-    if ((frame.left - full.left).abs() < 0.01 &&
-        (frame.top - full.top).abs() < 0.01 &&
-        (frame.right - full.right).abs() < 0.01 &&
-        (frame.bottom - full.bottom).abs() < 0.01) {
-      return;
-    }
-    final x = frame.left;
-    final y = frame.top;
-    final width = frame.width;
-    final height = frame.height;
-    scheduleMicrotask(() {
-      if (!mounted) return;
-      session.applyCrop(x: x, y: y, width: width, height: height);
-    });
+    _cropFrame = null;
+    session.selectTool('hand');
+    if (mounted) setState(() {});
   }
 
   Widget _buildGestureLayer({

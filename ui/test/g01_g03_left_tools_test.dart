@@ -122,6 +122,17 @@ void main() {
 
         final ratioKey = const ValueKey('control-choice-tool:crop-ratio');
         expect(find.byKey(ratioKey), findsOneWidget);
+        final validateButton = find.byKey(
+          const ValueKey('crop-validate-button'),
+        );
+        expect(validateButton, findsOneWidget);
+        expect(
+          find.descendant(
+            of: validateButton,
+            matching: find.byIcon(Icons.check),
+          ),
+          findsOneWidget,
+        );
         final ratioControl = find.byKey(ratioKey);
         for (final option in const ['1:1', '4:3', '3:2', '16:9', '9:16']) {
           expect(
@@ -231,6 +242,35 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets('le bouton vert de validation applique et quitte l\'outil', (
+      tester,
+    ) async {
+      _useSurface(tester, const Size(1200, 900));
+      final session = MockSession();
+      addTearDown(session.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _tapKey(tester, const ValueKey('rail-tool-crop'));
+      expect(session.activeToolId, 'crop');
+      expect(
+        find.byKey(const ValueKey('crop-validate-button')),
+        findsOneWidget,
+      );
+
+      await _tapKey(tester, const ValueKey('crop-validate-button'));
+      await tester.pumpAndSettle();
+      expect(session.activeToolId, 'hand');
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('G-03 Disposition dans la pilule du bas', () {

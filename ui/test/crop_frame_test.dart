@@ -33,24 +33,32 @@ class _RecordingSession extends MockSession {
 void main() {
   const size = Size(400, 400);
 
-  Future<_RecordingSession> pump(WidgetTester tester) async {
+  Future<({_RecordingSession session, ValueNotifier<int> validate})> pump(
+    WidgetTester tester,
+  ) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
     final session = _RecordingSession();
     addTearDown(session.dispose);
+    final validate = ValueNotifier<int>(0);
+    addTearDown(validate.dispose);
     session.createDocument(
       const NewDocumentSpec(name: 'Test', width: 100, height: 100),
     );
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: CanvasPane(session: session, zoom: CanvasZoom()),
+          body: CanvasPane(
+            session: session,
+            zoom: CanvasZoom(),
+            cropValidation: validate,
+          ),
         ),
       ),
     );
     await tester.pump();
-    return session;
+    return (session: session, validate: validate);
   }
 
   // Le document 100×100 est affiché à 3,44 px par pixel document, centré
@@ -63,7 +71,8 @@ void main() {
   testWidgets(
     'le recadrage affiche un cadre par défaut redimensionnable par sa poignée',
     (tester) async {
-      final session = await pump(tester);
+      final ctx = await pump(tester);
+      final session = ctx.session;
       session.selectTool('crop');
       await tester.pump();
 
@@ -74,13 +83,13 @@ void main() {
         const Offset(-100, -100),
       );
       await tester.pump(const Duration(milliseconds: 500));
-      // Le cadre reste manipulable : le recadrage est validé en quittant
-      // l'outil.
+      // Le cadre reste manipulable tant que le bouton vert n'est pas validé.
       expect(session.calls, isEmpty);
 
-      session.selectTool('hand');
+      ctx.validate.value++;
       await tester.pump();
       expect(session.calls, hasLength(1));
+      expect(session.activeToolId, 'hand');
       final rect = _parseCrop(session.calls.single);
       expect(rect.x, closeTo(0, 0.5));
       expect(rect.y, closeTo(0, 0.5));
@@ -92,7 +101,8 @@ void main() {
   testWidgets(
     'le cadre redimensionné peut être déplacé et un glissement extérieur ne crée plus de zone',
     (tester) async {
-      final session = await pump(tester);
+      final ctx = await pump(tester);
+      final session = ctx.session;
       session.selectTool('crop');
       await tester.pump();
 
@@ -121,7 +131,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(session.calls, isEmpty);
 
-      session.selectTool('hand');
+      ctx.validate.value++;
       await tester.pump();
       expect(session.calls, hasLength(1));
       final moved = _parseCrop(session.calls.single);
@@ -132,10 +142,32 @@ void main() {
     },
   );
 
+  testWidgets('quitter l\'outil sans valider n\'applique pas la modification', (
+    tester,
+  ) async {
+    final ctx = await pump(tester);
+    final session = ctx.session;
+    session.selectTool('crop');
+    await tester.pump();
+
+    await tester.dragFrom(
+      screenOf(tester, const Offset(100, 100)),
+      const Offset(-100, -100),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(session.calls, isEmpty);
+
+    session.selectTool('hand');
+    await tester.pump();
+    expect(session.calls, isEmpty);
+    expect(session.activeToolId, 'hand');
+  });
+
   testWidgets('le redimensionnement respecte le ratio sélectionné', (
     tester,
   ) async {
-    final session = await pump(tester);
+    final ctx = await pump(tester);
+    final session = ctx.session;
     session.selectTool('crop');
     session.setChoice('tool:crop', 'ratio', '16:9');
     await tester.pump();
@@ -149,7 +181,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(session.calls, isEmpty);
 
-    session.selectTool('hand');
+    ctx.validate.value++;
     await tester.pump();
     expect(session.calls, hasLength(1));
     final rect = _parseCrop(session.calls.single);
@@ -160,13 +192,14 @@ void main() {
   testWidgets(
     'à l\'ouverture, le cadre reprend immédiatement le ratio mémorisé',
     (tester) async {
-      final session = await pump(tester);
+      final ctx = await pump(tester);
+      final session = ctx.session;
       session.setChoice('tool:crop', 'ratio', '16:9');
       session.selectTool('crop');
       await tester.pump();
       expect(session.calls, isEmpty);
 
-      session.selectTool('hand');
+      ctx.validate.value++;
       await tester.pump();
       expect(session.calls, hasLength(1));
       final rect = _parseCrop(session.calls.single);
@@ -181,14 +214,15 @@ void main() {
   testWidgets('changer de ratio actualise le cadre sans toucher de poignée', (
     tester,
   ) async {
-    final session = await pump(tester);
+    final ctx = await pump(tester);
+    final session = ctx.session;
     session.selectTool('crop');
     await tester.pump();
     expect(session.calls, isEmpty);
 
     session.setChoice('tool:crop', 'ratio', '16:9');
     await tester.pump();
-    session.selectTool('hand');
+    ctx.validate.value++;
     await tester.pump();
     expect(session.calls, hasLength(1));
     final rect = _parseCrop(session.calls.single);
