@@ -119,6 +119,13 @@ class _CanvasPaneState extends State<CanvasPane> {
   String _pointerTool = '';
   bool _strokeActive = false;
 
+  /// Aperçu local des traits de pinceau en cours ou en attente de la frame de
+  /// consolidation Rust (le tracé reste fluide quel que soit le zoom).
+  final List<_PreviewStroke> _previewStrokes = [];
+  _PreviewStroke? _activePreview;
+  int _previewRevision = 0;
+  bool _previewFrameRequested = false;
+
   // Aperçus locaux des gestes en cours (coordonnées document).
   Offset? _draftStart;
   Offset? _draftCurrent;
@@ -174,6 +181,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       widget.session.cancelStroke();
     }
     _pointers.clear();
+    _previewStrokes.clear();
+    _activePreview = null;
     _frameImage?.dispose();
     _frameImage = null;
     super.dispose();
@@ -369,6 +378,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         session.cancelStroke();
         _strokeActive = false;
       }
+      _removeActivePreview();
     }
     final docId = _docIdOf(session.document);
 
@@ -462,7 +472,19 @@ class _CanvasPaneState extends State<CanvasPane> {
       _frameImage = image;
       _frameRevision = frame.revision;
       _displayedFrame = frame;
+      // Les traits confirmés sont désormais dans la frame composée : on
+      // retire leur aperçu local (les traits encore en cours restent dessinés).
+      final before = _previewStrokes.length;
+      _previewStrokes.removeWhere(
+        (stroke) =>
+            stroke.endRevision != null && stroke.endRevision! <= frame.revision,
+      );
+      if (_previewStrokes.length != before) _previewRevision++;
     });
+    _previewFrameRequested = _previewStrokes.any(
+      (stroke) =>
+          stroke.endRevision != null && stroke.endRevision! > frame.revision,
+    );
     // La frame reçue satisfait la dernière demande : même sans changement de
     // géométrie, la clé de déduplication suit la nouvelle révision. Si une
     // autre demande a été envoyée entre-temps, elle reste à satisfaire.
@@ -489,6 +511,10 @@ class _CanvasPaneState extends State<CanvasPane> {
     _frameRevision = 0;
     _displayedFrame = null;
     _contentChanged = false;
+    _previewStrokes.clear();
+    _activePreview = null;
+    _previewFrameRequested = false;
+    _previewRevision++;
     _decodeSerial++;
     final image = _frameImage;
     _frameImage = null;
@@ -575,6 +601,13 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// La première demande part après la frame courante ; les suivantes sont
   /// regroupées par anti-rebond pour ne pas saturer le pont FFI.
   void _scheduleFrameRequest(_ViewportGeometry geometry, {Duration? delay}) {
+    // Pendant un tracé avec aperçu local, aucune frame plein écran n'est
+    // demandée : le retour visuel est immédiat côté Dart et la consolidation
+    // Rust se fait à la fin du geste.
+    if (_strokeActive && _activePreview != null) return;
+    if (_previewStrokes.any((stroke) => stroke.endRevision == null)) return;
+    if (_previewFrameRequested) return;
+
     final key = geometry.keyWith(_frameRevision);
     // Même demande déjà programmée : on la garde (l'indicateur de contenu
     // décidera de l'envoyer), sans repousser l'anti-rebond.
@@ -632,6 +665,103 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   bool _isBrushTool(ImaginSession session) =>
       session.activeToolId == 'brush' || session.activeToolId == 'erase';
+
+  /// Vrai si le pinceau peut dessiner sur un calque cible visible, raster,
+  /// déverrouillé et non transformé : l'aperçu local ne doit pas mentir.
+  bool _canPreviewBrushStroke(ImaginSession session) {
+    if (session.activeToolId != 'brush') return false;
+    if (((session.foregroundColor >> 24) & 0xFF) == 0) return false;
+    final layer = session.selectedLayer;
+    if (layer == null ||
+        layer.kind != LayerKind.raster ||
+        !layer.visible ||
+        layer.locked) {
+      return false;
+    }
+    final t = layer.transform;
+    if ((t.a - 1).abs() > 1e-6 ||
+        t.b.abs() > 1e-6 ||
+        t.c.abs() > 1e-6 ||
+        (t.d - 1).abs() > 1e-6 ||
+        t.e.abs() > 1e-6 ||
+        t.f.abs() > 1e-6) {
+      return false;
+    }
+    final blend = _optionChoice(session, 'blend', 'Normal');
+    return blend.isEmpty || blend == 'Normal';
+  }
+
+  void _startPreviewStroke(Offset point, double pressure) {
+    final session = widget.session;
+    if (!_canPreviewBrushStroke(session)) return;
+    final stroke = _PreviewStroke(
+      color: session.foregroundColor,
+      size: _optionNumber(session, 'size', 40).clamp(1.0, 500.0),
+      hardness: _optionNumber(session, 'hardness', 0.7).clamp(0.0, 1.0),
+      opacity: _optionNumber(session, 'opacity', 1).clamp(0.0, 1.0),
+      pressureSensitivity: _optionNumber(session, 'pressure', 0.6).clamp(0.0, 1.0),
+      smoothing: _optionNumber(session, 'smoothing', 0.2).clamp(0.0, 1.0),
+    );
+    stroke.addPoint(point, pressure);
+    _previewStrokes.add(stroke);
+    _activePreview = stroke;
+    _previewRevision++;
+    _previewFrameRequested = false;
+    // Annule une éventuelle frame déjà programmée pour ne pas la demander
+    // pendant le tracé.
+    _viewportTimer?.cancel();
+    _viewportTimer = null;
+    _pendingGeometry = null;
+    _pendingKey = null;
+    _lastRequestedKey = null;
+    _contentChanged = true;
+  }
+
+  void _removeActivePreview() {
+    final preview = _activePreview;
+    if (preview == null) return;
+    _previewStrokes.remove(preview);
+    _activePreview = null;
+    _previewRevision++;
+  }
+
+  Future<void> _confirmPreviewStroke(_PreviewStroke stroke) async {
+    await widget.session.whenCommandsApplied();
+    if (!mounted || !_previewStrokes.contains(stroke)) return;
+    stroke.endRevision = widget.session.contentRevision;
+    if (_strokeActive && _activePreview != null) return;
+    _requestPreviewConsolidationFrame();
+  }
+
+  void _requestPreviewConsolidationFrame() {
+    if (!mounted || (_strokeActive && _activePreview != null)) return;
+    // Un trait sans effet (hors document, calque masqué…) peut avoir une
+    // révision déjà couverte par la frame affichée : on retire son aperçu
+    // sans demander de frame inutile.
+    final before = _previewStrokes.length;
+    _previewStrokes.removeWhere(
+      (stroke) =>
+          stroke.endRevision != null && stroke.endRevision! <= _frameRevision,
+    );
+    if (_previewStrokes.length != before) {
+      _previewRevision++;
+      if (mounted) setState(() {});
+    }
+    if (_previewStrokes.isEmpty) {
+      _previewFrameRequested = false;
+      return;
+    }
+    final geometry = _currentGeometry;
+    if (geometry == null) return;
+    _previewFrameRequested = true;
+    _contentChanged = true;
+    _lastRequestedKey = null;
+    _viewportTimer?.cancel();
+    _viewportTimer = null;
+    _pendingGeometry = geometry;
+    _pendingKey = geometry.keyWith(_frameRevision);
+    _dispatchFrameRequest();
+  }
 
   bool _isSelectionTool(ImaginSession session) =>
       _selectionShapeOf(session) != null;
@@ -800,6 +930,8 @@ class _CanvasPaneState extends State<CanvasPane> {
                   !session.selectedLayer!.locked,
               handleTransform: session.selectedLayer?.transform ??
                   LayerTransform.identity,
+              previewStrokes: _previewStrokes,
+              previewRevision: _previewRevision,
             ),
           ),
         ],
@@ -898,6 +1030,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       session.cancelStroke();
       _strokeActive = false;
     }
+    _removeActivePreview();
     if (_pointerTool == 'arrange' && _arrangeLayerId != null) {
       session.cancelLayerTransform();
     }
@@ -949,6 +1082,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       _strokeActive = true;
       _hoverDoc = point;
       _hoverTilt = Offset(_tiltXOf(event), _tiltYOf(event));
+      _startPreviewStroke(point, _pressureOf(event));
       session.beginStroke(
         x: point.dx,
         y: point.dy,
@@ -1045,13 +1179,24 @@ class _CanvasPaneState extends State<CanvasPane> {
     final point = _toDoc(event.localPosition);
     if (_pointerTool == 'stroke') {
       if (_strokeActive) {
-        _hoverDoc = point;
+        final pressure = _pressureOf(event);
+        final tiltX = _tiltXOf(event);
+        final tiltY = _tiltYOf(event);
+        final preview = _activePreview;
+        if (preview != null) {
+          preview.addPoint(point, pressure);
+          _hoverDoc = point;
+          _previewRevision++;
+          if (mounted) setState(() {});
+        } else {
+          _hoverDoc = point;
+        }
         session.updateStroke(
           x: point.dx,
           y: point.dy,
-          pressure: _pressureOf(event),
-          tiltX: _tiltXOf(event),
-          tiltY: _tiltYOf(event),
+          pressure: pressure,
+          tiltX: tiltX,
+          tiltY: tiltY,
         );
       }
       return;
@@ -1116,15 +1261,25 @@ class _CanvasPaneState extends State<CanvasPane> {
     final point = _toDoc(event.localPosition);
     if (tool == 'stroke') {
       if (_strokeActive) {
+        final pressure = _pressureOf(event);
+        final tiltX = _tiltXOf(event);
+        final tiltY = _tiltYOf(event);
+        final preview = _activePreview;
+        if (preview != null) {
+          preview.addPoint(point, pressure);
+          _previewRevision++;
+        }
         session.updateStroke(
           x: point.dx,
           y: point.dy,
-          pressure: _pressureOf(event),
-          tiltX: _tiltXOf(event),
-          tiltY: _tiltYOf(event),
+          pressure: pressure,
+          tiltX: tiltX,
+          tiltY: tiltY,
         );
         session.endStroke();
         _strokeActive = false;
+        _activePreview = null;
+        if (preview != null) unawaited(_confirmPreviewStroke(preview));
       }
     } else if (tool == 'selectRect' ||
         tool == 'selectEllipse' ||
@@ -1349,6 +1504,8 @@ class _CanvasSurface extends StatelessWidget {
     this.handleTransform = LayerTransform.identity,
     this.image,
     this.frameRect,
+    this.previewStrokes = const [],
+    this.previewRevision = 0,
   });
 
   final ImaginDocument doc;
@@ -1374,6 +1531,10 @@ class _CanvasSurface extends StatelessWidget {
 
   /// Rectangle de destination de la frame, dans le repère de la surface.
   final Rect? frameRect;
+
+  /// Traits en cours ou en attente de consolidation (aperçu local Dart).
+  final List<_PreviewStroke> previewStrokes;
+  final int previewRevision;
 
   @override
   Widget build(BuildContext context) {
@@ -1414,6 +1575,18 @@ class _CanvasSurface extends StatelessWidget {
               ),
             ),
             if (!applyPreviewFilter) art else ColorFiltered(colorFilter: _filter(preview), child: art),
+            if (previewStrokes.isNotEmpty)
+              CustomPaint(
+                key: const ValueKey('canvas-stroke-preview'),
+                painter: _StrokePreviewPainter(
+                  strokes: previewStrokes,
+                  docWidth: doc.width.toDouble(),
+                  docHeight: doc.height.toDouble(),
+                  revision: previewRevision,
+                ),
+                isComplex: true,
+                willChange: true,
+              ),
             CustomPaint(
               painter: _OverlayPainter(
                 showGrid: showGrid,
@@ -1659,6 +1832,173 @@ class _ArtworkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ArtworkPainter old) => old.seed != seed;
+}
+
+/// Trait de pinceau en aperçu local, exprimé en coordonnées document.
+class _PreviewStroke {
+  _PreviewStroke({
+    required this.color,
+    required this.size,
+    required this.hardness,
+    required this.opacity,
+    required this.pressureSensitivity,
+    required this.smoothing,
+  });
+
+  final int color;
+  final double size;
+  final double hardness;
+  final double opacity;
+  final double pressureSensitivity;
+  final double smoothing;
+  final List<Offset> points = [];
+  final List<double> pressures = [];
+  Offset _smoothed = Offset.zero;
+
+  /// Renseigné quand la commande Rust de fin de trait a été appliquée : la
+  /// frame dont la révision l'atteint remplace cet aperçu.
+  int? endRevision;
+
+  void addPoint(Offset point, double pressure) {
+    if (points.isEmpty) {
+      _smoothed = point;
+    } else {
+      final factor = smoothing <= 0
+          ? 1.0
+          : (1.0 - smoothing * 0.95).clamp(0.05, 1.0);
+      _smoothed = _smoothed + (point - _smoothed) * factor;
+      if ((point - _smoothed).distanceSquared < 1e-8 &&
+          (_smoothed - points.last).distanceSquared < 1e-8) {
+        return;
+      }
+    }
+    points.add(_smoothed);
+    pressures.add(pressure.clamp(0.05, 1.0));
+  }
+}
+
+/// Peint l'aperçu immédiat du pinceau par-dessus la dernière frame.
+class _StrokePreviewPainter extends CustomPainter {
+  _StrokePreviewPainter({
+    required this.strokes,
+    required this.docWidth,
+    required this.docHeight,
+    required this.revision,
+  });
+
+  final List<_PreviewStroke> strokes;
+  final double docWidth;
+  final double docHeight;
+  final int revision;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (strokes.isEmpty || docWidth <= 0 || docHeight <= 0) return;
+    final sx = size.width / docWidth;
+    final sy = size.height / docHeight;
+    Offset mapPoint(Offset point) => Offset(point.dx * sx, point.dy * sy);
+
+    for (final stroke in strokes) {
+      if (stroke.points.isEmpty) continue;
+      final color = Color(stroke.color);
+      final alpha = color.a * stroke.opacity;
+      if (alpha <= 0 || color.a <= 0) continue;
+      final radius = math.max(0.5, stroke.size * sx * 0.5);
+      double pressureRadius(double pressure) {
+        final p = pressure.isFinite && pressure > 0
+            ? pressure.clamp(0.05, 1.0)
+            : 1.0;
+        final factor =
+            1.0 - stroke.pressureSensitivity + stroke.pressureSensitivity * p;
+        return math.max(0.5, radius * factor);
+      }
+
+      MaskFilter? blurFor(double radiusPx) {
+        if (stroke.hardness >= 0.98) return null;
+        final sigma = radiusPx * (1.0 - stroke.hardness) * 0.35;
+        return sigma > 0.1 ? MaskFilter.blur(BlurStyle.normal, sigma) : null;
+      }
+
+      final strokeColor = color.withValues(alpha: alpha.clamp(0.0, 1.0));
+      if (stroke.points.length == 1) {
+        final paint = Paint()
+          ..color = strokeColor
+          ..style = PaintingStyle.fill
+          ..maskFilter = blurFor(radius);
+        canvas.drawCircle(
+          mapPoint(stroke.points.first),
+          pressureRadius(stroke.pressures.first),
+          paint,
+        );
+        continue;
+      }
+
+      var variablePressure = stroke.pressureSensitivity > 0.001;
+      if (variablePressure) {
+        final first = pressureRadius(stroke.pressures.first);
+        variablePressure = stroke.pressures.any(
+          (p) => (pressureRadius(p) - first).abs() > 0.05,
+        );
+      }
+
+      Paint strokePaint(double radiusPx, {required bool opaqueLayer}) {
+        final paint = Paint()
+          ..color = opaqueLayer ? Colors.white : strokeColor
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = radiusPx * 2
+          ..maskFilter = opaqueLayer ? null : blurFor(radiusPx);
+        return paint;
+      }
+
+      if (!variablePressure) {
+        final path = Path();
+        final first = mapPoint(stroke.points.first);
+        path.moveTo(first.dx, first.dy);
+        for (final point in stroke.points.skip(1)) {
+          final mapped = mapPoint(point);
+          path.lineTo(mapped.dx, mapped.dy);
+        }
+        canvas.drawPath(
+          path,
+          strokePaint(
+            pressureRadius(stroke.pressures.first),
+            opaqueLayer: false,
+          ),
+        );
+        continue;
+      }
+
+      final needsLayer = alpha < 0.999;
+      if (needsLayer) {
+        canvas.saveLayer(
+          Offset.zero & size,
+          Paint()..color = Colors.white.withValues(alpha: alpha),
+        );
+      }
+      for (var i = 1; i < stroke.points.length; i++) {
+        final a = mapPoint(stroke.points[i - 1]);
+        final b = mapPoint(stroke.points[i]);
+        final pressure = (stroke.pressures[i - 1] + stroke.pressures[i]) / 2;
+        canvas.drawLine(
+          a,
+          b,
+          strokePaint(
+            pressureRadius(pressure),
+            opaqueLayer: needsLayer,
+          ),
+        );
+      }
+      if (needsLayer) canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StrokePreviewPainter oldDelegate) =>
+      oldDelegate.revision != revision ||
+      oldDelegate.docWidth != docWidth ||
+      oldDelegate.docHeight != docHeight;
 }
 
 class _OverlayPainter extends CustomPainter {

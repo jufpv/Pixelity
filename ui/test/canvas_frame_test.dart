@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/data/mock_session.dart';
+import 'package:imagin/domain/models.dart';
 import 'package:imagin/domain/session.dart';
 import 'package:imagin/features/editor/canvas_view.dart';
 import 'package:imagin/features/editor/canvas_zoom.dart';
@@ -13,7 +14,7 @@ import 'package:material_ui/material_ui.dart';
 class _FrameSession extends MockSession {
   _FrameSession(this._frame);
 
-  final CanvasFrame? _frame;
+  CanvasFrame? _frame;
   final List<CanvasViewportRequest> requests = [];
 
   @override
@@ -22,6 +23,58 @@ class _FrameSession extends MockSession {
   @override
   Future<void> requestViewport(CanvasViewportRequest request) async {
     requests.add(request);
+  }
+}
+
+/// Session adossée au cœur (gestes M4 et aperçu de tracé).
+class _RustFrameSession extends _FrameSession {
+  _RustFrameSession(super.frame);
+
+  int _revision = 0;
+
+  @override
+  bool get usesRustCore => true;
+
+  @override
+  int get contentRevision => _revision;
+
+  @override
+  void beginStroke({
+    required double x,
+    required double y,
+    double pressure = 1,
+    double tiltX = 0,
+    double tiltY = 0,
+  }) => _revision++;
+
+  @override
+  void updateStroke({
+    required double x,
+    required double y,
+    double pressure = 1,
+    double tiltX = 0,
+    double tiltY = 0,
+  }) => _revision++;
+
+  @override
+  void endStroke() => _revision++;
+}
+
+/// Session simulée qui répond aux demandes de viewport par une frame
+/// transparente portant la révision courante.
+class _RespondingFrameSession extends _RustFrameSession {
+  _RespondingFrameSession() : super(null);
+
+  @override
+  Future<void> requestViewport(CanvasViewportRequest request) async {
+    requests.add(request);
+    _frame = CanvasFrame(
+      width: request.outWidth,
+      height: request.outHeight,
+      pixels: Uint8List(request.outWidth * request.outHeight * 4),
+      revision: contentRevision,
+      viewport: request,
+    );
   }
 }
 
@@ -84,6 +137,78 @@ void main() {
 
     expect(find.byKey(const ValueKey('canvas-checkerboard')), findsOneWidget);
     expect(find.byKey(const ValueKey('canvas-frame-image')), findsOneWidget);
+  });
+
+  testWidgets('le pinceau affiche un aperçu local sans frame pendant le tracé', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 400);
+    addTearDown(tester.view.reset);
+
+    final session = _RustFrameSession(null);
+    addTearDown(session.dispose);
+    session.createDocument(
+      const NewDocumentSpec(name: 'Test', width: 100, height: 100),
+    );
+    session.selectTool('brush');
+    await _pumpCanvas(tester, session);
+    await tester.pump();
+    final initialRequests = session.requests.length;
+    expect(initialRequests, 1);
+
+    final gesture = await tester.startGesture(const Offset(150, 150));
+    await gesture.moveBy(const Offset(30, 20));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('canvas-stroke-preview')),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(
+      session.requests.length,
+      initialRequests,
+      reason: 'aucune frame plein écran pendant le tracé',
+    );
+
+    await gesture.up();
+    await tester.pump();
+    expect(session.requests.length, greaterThan(initialRequests));
+  });
+
+  testWidgets('la frame de consolidation remplace l\'aperçu du pinceau', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 400);
+    addTearDown(tester.view.reset);
+
+    final session = _RespondingFrameSession();
+    addTearDown(session.dispose);
+    session.createDocument(
+      const NewDocumentSpec(name: 'Test', width: 100, height: 100),
+    );
+    session.selectTool('brush');
+    await _pumpCanvas(tester, session);
+    await tester.pump();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+
+    final gesture = await tester.startGesture(const Offset(150, 150));
+    await gesture.moveBy(const Offset(30, 20));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('canvas-stroke-preview')), findsOneWidget);
+    await gesture.up();
+    await tester.pump();
+
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    expect(find.byKey(const ValueKey('canvas-stroke-preview')), findsNothing);
+    await tester.pump(const Duration(milliseconds: 500));
   });
 
   testWidgets('demande une frame bornée à 2048 px sur le plus grand côté', (

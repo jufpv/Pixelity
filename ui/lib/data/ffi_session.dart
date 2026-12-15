@@ -72,6 +72,16 @@ class FfiSession extends ImaginSession {
     }
   }
 
+  @override
+  Future<void> whenCommandsApplied() async {
+    await _queue;
+    if (_disposed) return;
+    final latest = _handle.snapshot();
+    if (latest.generation.toInt() >= _snapshot.generation.toInt()) {
+      _snapshot = latest;
+    }
+  }
+
   void _onEvent(ffi.SessionEventDto event) {
     if (_disposed) return;
     // Les instantanés sont ordonnés par génération : ne jamais régresser si un

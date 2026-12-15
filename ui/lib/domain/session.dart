@@ -162,6 +162,13 @@ abstract class ImaginSession extends ChangeNotifier {
   /// l'illustration procédurale.
   Future<void> requestViewport(CanvasViewportRequest request) async {}
 
+  /// Attend que les commandes déjà émises soient appliquées par la session.
+  ///
+  /// Utilisé pour consolider un aperçu local (trait de pinceau) avec une frame
+  /// du cœur qui contient bien la fin du geste. Sans effet sur les doubles
+  /// locaux synchrones.
+  Future<void> whenCommandsApplied() async {}
+
   // --- outils M4 (sélection, peinture, recadrage, transformation) ---------
   /// Révision de contenu du cœur (change à chaque rendu invalidé, y compris
   /// pendant un geste sans nouvelle entrée d'historique).
