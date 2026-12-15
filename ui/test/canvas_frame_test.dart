@@ -171,11 +171,22 @@ void main() {
     expect(request.y, lessThanOrEqualTo(visibleTop + 1e-6));
     expect(request.y + request.height, greaterThanOrEqualTo(visibleBottom - 1e-6));
 
-    // ... et la sortie couvre cette marge (donc plus large que l'écran).
+    // ... avec 100 % de marge de chaque côté (bornée au document), et la
+    // sortie couvre cette marge (donc plus large que l'écran).
+    final marginX = visibleRight - visibleLeft;
+    final marginY = visibleBottom - visibleTop;
+    final expectedLeft = math.max(0.0, visibleLeft - marginX);
+    final expectedRight = math.min(docW, visibleRight + marginX);
+    final expectedTop = math.max(0.0, visibleTop - marginY);
+    final expectedBottom = math.min(docH, visibleBottom + marginY);
+    expect(request.x, closeTo(expectedLeft, 0.01));
+    expect(request.x + request.width, closeTo(expectedRight, 0.01));
+    expect(request.y, closeTo(expectedTop, 0.01));
+    expect(request.y + request.height, closeTo(expectedBottom, 0.01));
     expect(request.outWidth, greaterThan(800));
     expect(request.outHeight, greaterThan(600));
-    expect(request.outWidth, lessThanOrEqualTo(1250));
-    expect(request.outHeight, lessThanOrEqualTo(800));
+    expect(request.outWidth, closeTo((expectedRight - expectedLeft) * display, 1.5));
+    expect(request.outHeight, closeTo((expectedBottom - expectedTop) * display, 1.5));
 
   });
 
@@ -184,8 +195,9 @@ void main() {
   ) async {
     final session = _FrameSession(null);
     addTearDown(session.dispose);
+    final zoom = CanvasZoom()..setFactor(4);
 
-    await _pumpCanvas(tester, session);
+    await _pumpCanvas(tester, session, zoom: zoom);
     await tester.pump();
     expect(session.requests, hasLength(1));
 

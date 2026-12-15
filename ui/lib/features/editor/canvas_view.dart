@@ -45,8 +45,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   static const Duration _viewportDebounce = Duration(milliseconds: 90);
 
   /// Marge pré-rendue autour de la zone visible, en fraction de la dimension
-  /// visible écran de chaque côté (0,25 = 25 % à gauche/droite et haut/bas).
-  static const double _overscanFraction = 0.25;
+  /// visible écran de chaque côté (1 = 100 % de marge de chaque côté).
+  static const double _overscanFraction = 1.0;
 
   /// Anti-rebond court pour les réglages, le profil et avant/après (M5) :
   /// les curseurs doivent rafraîchir la frame quasiment en direct.
@@ -525,8 +525,8 @@ class _CanvasPaneState extends State<CanvasPane> {
 
     // Pré-rendu d'une marge autour de la zone visible (limitée au document) :
     // pendant un pan/zoom, la portion qui entre à l'écran est déjà affichée
-    // sans attendre la frame suivante. Le coût reste borné (1,5× par côté au
-    // maximum, et plafond de sortie [_maxFrameSide]).
+    // sans attendre la frame suivante. La marge vaut 100 % de la zone visible
+    // de chaque côté (jusqu'à 3× la zone visible, plafonné à [_maxFrameSide]).
     final marginX = (right - left) * _overscanFraction;
     final marginY = (bottom - top) * _overscanFraction;
     final requestLeft = math.max(0.0, left - marginX);
