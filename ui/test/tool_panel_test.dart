@@ -496,9 +496,11 @@ void main() {
 
     // La bibliothèque de formes n'est plus un panneau séparé : elle vit dans
     // l'outil Forme de la barre d'outils de droite.
-    await tester.tap(find.byKey(const ValueKey('rail-panel-Plus')));
+    await tester.tap(find.byKey(const ValueKey('header-more')));
     await tester.pumpAndSettle();
     expect(find.text('Bibliothèque de formes'), findsNothing);
+    expect(find.text('Règles'), findsOneWidget);
+    expect(find.text('Grille'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('rail-tool-shape')));
     await tester.pumpAndSettle();

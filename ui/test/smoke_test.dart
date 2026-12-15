@@ -48,7 +48,16 @@ void main() {
     expect(find.byKey(const ValueKey('rail-panel-Réglages')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-panel-Effets')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-color-foreground')), findsOneWidget);
-    expect(find.byKey(const ValueKey('rail-panel-Plus')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-panel-Plus')), findsNothing);
+    expect(find.byKey(const ValueKey('header-more')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('header-more')));
+    await tester.pumpAndSettle();
+    expect(find.text('Plus'), findsWidgets);
+    expect(find.text('Exporter le document'), findsOneWidget);
+    expect(find.text('Règles'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('header-more')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();

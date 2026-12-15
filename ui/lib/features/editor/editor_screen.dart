@@ -92,9 +92,8 @@ class _EditorScreenState extends State<EditorScreen> {
                     child: _TopBar(
                       session: session,
                       zoom: _zoom,
-                      onExport: () => _export(context),
-                      onSaveNative: () => _saveNative(context),
-                      onShare: () => _sharePng(context),
+                      moreActive: _panel == 'Plus' && !_panelOnLeft,
+                      onMore: () => _selectPanel('Plus', left: false),
                     ),
                   ),
                 ),
@@ -151,7 +150,6 @@ class _EditorScreenState extends State<EditorScreen> {
         RailPanelAction(id: 'Calques', icon: Icons.layers_outlined, tooltip: 'Calques'),
         RailPanelAction(id: 'Réglages', icon: Icons.tune, tooltip: 'Réglages et couleur'),
         RailPanelAction(id: 'Effets', icon: Icons.auto_awesome, tooltip: 'Effets'),
-        RailPanelAction(id: 'Plus', icon: Icons.more_horiz, tooltip: 'Plus'),
       ];
 
   Set<String> _activePanels() => _panelOnLeft ? {?_panel} : const {};
@@ -250,16 +248,24 @@ class _EditorScreenState extends State<EditorScreen> {
         Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => SettingsScreen(session: session)),
         );
+      case 'Règles':
+        session.toggleRulers();
+      case 'Grille':
+        session.toggleGrid();
+      case 'Repères':
+        session.toggleGuides();
+      case 'Magnétisme':
+        session.toggleSnap();
       case 'Fermer le document':
         _closePanel();
         session.closeDocument();
         Navigator.of(context).maybePop();
       default:
-        // Le panneau Plus appartient à la pilule de gauche : ses sous-panneaux
-        // (Historique, Bibliothèque) s'ouvrent également à gauche.
+        // Le panneau Plus est ouvert depuis l'en-tête à droite : ses
+        // sous-panneaux (Historique) s'ouvrent du même côté.
         setState(() {
           _panel = action;
-          _panelOnLeft = true;
+          _panelOnLeft = false;
         });
     }
   }
@@ -384,16 +390,14 @@ class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.session,
     required this.zoom,
-    required this.onExport,
-    required this.onSaveNative,
-    required this.onShare,
+    required this.moreActive,
+    required this.onMore,
   });
 
   final ImaginSession session;
   final CanvasZoom zoom;
-  final VoidCallback onExport;
-  final VoidCallback onSaveNative;
-  final VoidCallback onShare;
+  final bool moreActive;
+  final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -445,11 +449,12 @@ class _TopBar extends StatelessWidget {
           IconAction(icon: Icons.redo, tooltip: 'Rétablir', onPressed: session.canRedo ? session.redo : null),
           _ZoomChip(zoom: zoom),
           const SizedBox(width: 2),
-          _MoreMenu(
-            session: session,
-            onExport: onExport,
-            onSaveNative: onSaveNative,
-            onShare: onShare,
+          IconAction(
+            key: const ValueKey('header-more'),
+            icon: Icons.more_horiz,
+            tooltip: 'Plus',
+            onPressed: onMore,
+            active: moreActive,
           ),
           const SizedBox(width: 4),
         ],
@@ -510,66 +515,6 @@ class _ZoomChip extends StatelessWidget {
   }
 }
 
-class _MoreMenu extends StatelessWidget {
-  const _MoreMenu({
-    required this.session,
-    required this.onExport,
-    required this.onSaveNative,
-    required this.onShare,
-  });
-  final ImaginSession session;
-  final VoidCallback onExport;
-  final VoidCallback onSaveNative;
-  final VoidCallback onShare;
-
-  @override
-  Widget build(BuildContext context) {
-    return PopupMenuButton<String>(
-      tooltip: 'Plus',
-      icon: const Icon(Icons.more_horiz, size: 19, color: Pal.textDim),
-      color: Pal.surfaceHigh,
-      onSelected: (value) {
-        switch (value) {
-          case 'export':
-            onExport();
-          case 'save-native':
-            onSaveNative();
-          case 'share':
-            onShare();
-          case 'settings':
-            if (context.mounted) {
-              Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(session: session)));
-            }
-          case 'close':
-            session.closeDocument();
-            if (context.mounted) Navigator.of(context).maybePop();
-          case 'rulers':
-            session.toggleRulers();
-          case 'grid':
-            session.toggleGrid();
-          case 'guides':
-            session.toggleGuides();
-          case 'snap':
-            session.toggleSnap();
-        }
-      },
-      itemBuilder: (_) => [
-        const PopupMenuItem(value: 'export', height: 36, child: Text('Exporter…', style: TextStyle(fontSize: 12))),
-        const PopupMenuItem(value: 'save-native', height: 36, child: Text('Enregistrer (.imgn)', style: TextStyle(fontSize: 12))),
-        const PopupMenuItem(value: 'share', height: 36, child: Text('Partager (PNG)', style: TextStyle(fontSize: 12))),
-        const PopupMenuDivider(),
-        CheckedPopupMenuItem(value: 'rulers', checked: session.showRulers, height: 36, child: const Text('Règles', style: TextStyle(fontSize: 12))),
-        CheckedPopupMenuItem(value: 'grid', checked: session.showGrid, height: 36, child: const Text('Grille', style: TextStyle(fontSize: 12))),
-        CheckedPopupMenuItem(value: 'guides', checked: session.showGuides, height: 36, child: const Text('Repères', style: TextStyle(fontSize: 12))),
-        CheckedPopupMenuItem(value: 'snap', checked: session.snapEnabled, height: 36, child: const Text('Magnétisme', style: TextStyle(fontSize: 12))),
-        const PopupMenuDivider(),
-        const PopupMenuItem(value: 'settings', height: 36, child: Text('Préférences', style: TextStyle(fontSize: 12))),
-        const PopupMenuItem(value: 'close', height: 36, child: Text('Fermer le document', style: TextStyle(fontSize: 12))),
-      ],
-    );
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Inspecteur (large) et barre inférieure (téléphone)
 // ---------------------------------------------------------------------------
@@ -585,18 +530,12 @@ class _MorePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        PanelHeader(title: 'Plus', subtitle: 'Outils, document et préférences', onClose: onClose),
+        PanelHeader(title: 'Plus', subtitle: 'Document, affichage et préférences', onClose: onClose),
         const Divider(height: 1),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.only(bottom: Gaps.l),
             children: [
-              ActionRow(
-                label: 'Historique',
-                hint: '${session.history.length} états',
-                icon: Icons.history,
-                onTap: () => onSelect('Historique'),
-              ),
               ActionRow(
                 label: 'Exporter le document',
                 hint: 'PNG, JPEG, WebP, TIFF ou destination',
@@ -615,6 +554,13 @@ class _MorePanel extends StatelessWidget {
                 icon: Icons.share_outlined,
                 onTap: () => onSelect('Partager'),
               ),
+              const Divider(height: 1),
+              ActionRow(
+                label: 'Historique',
+                hint: '${session.history.length} états',
+                icon: Icons.history,
+                onTap: () => onSelect('Historique'),
+              ),
               ActionRow(
                 label: 'Propriétés du document',
                 hint: '${session.document?.sizeLabel} · ${session.document?.colorSpace}',
@@ -627,6 +573,32 @@ class _MorePanel extends StatelessWidget {
                 icon: Icons.dashboard_customize_outlined,
                 onTap: () => onSelect('Espace de travail'),
               ),
+              const Divider(height: 1),
+              ActionRow(
+                label: 'Règles',
+                hint: session.showRulers ? 'Affichées' : 'Masquées',
+                icon: session.showRulers ? Icons.check_box : Icons.check_box_outline_blank,
+                onTap: () => onSelect('Règles'),
+              ),
+              ActionRow(
+                label: 'Grille',
+                hint: session.showGrid ? 'Affichée' : 'Masquée',
+                icon: session.showGrid ? Icons.check_box : Icons.check_box_outline_blank,
+                onTap: () => onSelect('Grille'),
+              ),
+              ActionRow(
+                label: 'Repères',
+                hint: session.showGuides ? 'Affichés' : 'Masqués',
+                icon: session.showGuides ? Icons.check_box : Icons.check_box_outline_blank,
+                onTap: () => onSelect('Repères'),
+              ),
+              ActionRow(
+                label: 'Magnétisme',
+                hint: session.snapEnabled ? 'Activé' : 'Désactivé',
+                icon: session.snapEnabled ? Icons.check_box : Icons.check_box_outline_blank,
+                onTap: () => onSelect('Magnétisme'),
+              ),
+              const Divider(height: 1),
               ActionRow(
                 label: 'Préférences',
                 icon: Icons.settings_outlined,

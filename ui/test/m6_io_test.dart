@@ -128,9 +128,9 @@ Future<void> _pumpEditor(WidgetTester tester, ImaginSession session) async {
 }
 
 Future<void> _openExportSheet(WidgetTester tester) async {
-  await tester.tap(find.byType(PopupMenuButton<String>));
+  await tester.tap(find.byKey(const ValueKey('header-more')));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('Exporter…'));
+  await tester.tap(find.text('Exporter le document'));
   await tester.pumpAndSettle();
   expect(find.byType(ExportSheet), findsOneWidget);
 }
@@ -214,7 +214,7 @@ void main() {
       final session = _TrackingSession();
       await _pumpEditor(tester, session);
 
-      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.tap(find.byKey(const ValueKey('header-more')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Enregistrer (.imgn)'));
       await tester.pumpAndSettle();
@@ -233,7 +233,7 @@ void main() {
       fake.saveResult = null;
       await _pumpEditor(tester, session);
 
-      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.tap(find.byKey(const ValueKey('header-more')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Enregistrer (.imgn)'));
       await tester.pumpAndSettle();
@@ -248,7 +248,7 @@ void main() {
       final session = _TrackingSession();
       await _pumpEditor(tester, session);
 
-      await tester.tap(find.byKey(const ValueKey('rail-panel-Plus')));
+      await tester.tap(find.byKey(const ValueKey('header-more')));
       await tester.pumpAndSettle();
       expect(find.text('Enregistrer (.imgn)'), findsOneWidget);
       expect(find.text('Partager (PNG)'), findsOneWidget);
@@ -265,7 +265,7 @@ void main() {
       final session = _ExportSession();
       await _pumpEditor(tester, session);
 
-      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.tap(find.byKey(const ValueKey('header-more')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Partager (PNG)'));
       await tester.pumpAndSettle();
