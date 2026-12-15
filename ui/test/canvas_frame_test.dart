@@ -176,6 +176,49 @@ void main() {
     expect(session.requests.length, greaterThan(initialRequests));
   });
 
+  testWidgets('la gomme affiche un aperçu local sans frame pendant le tracé', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 400);
+    addTearDown(tester.view.reset);
+
+    final session = _RustFrameSession(null);
+    addTearDown(session.dispose);
+    session.createDocument(
+      const NewDocumentSpec(name: 'Test', width: 100, height: 100),
+    );
+    session.selectTool('erase');
+    await _pumpCanvas(tester, session);
+    await tester.pump();
+    final initialRequests = session.requests.length;
+    final initialRevision = session.contentRevision;
+    expect(initialRequests, 1);
+
+    final gesture = await tester.startGesture(const Offset(150, 150));
+    await gesture.moveBy(const Offset(30, 20));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('canvas-stroke-preview')),
+      findsOneWidget,
+    );
+    expect(
+      session.contentRevision,
+      initialRevision,
+      reason: 'le cœur ne reçoit rien pendant le geste de gomme',
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(
+      session.requests.length,
+      initialRequests,
+      reason: 'aucune frame plein écran pendant le tracé de gomme',
+    );
+
+    await gesture.up();
+    await tester.pump();
+    expect(session.requests.length, greaterThan(initialRequests));
+  });
+
   testWidgets('la frame de consolidation remplace l\'aperçu du pinceau', (
     tester,
   ) async {

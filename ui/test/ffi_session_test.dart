@@ -713,6 +713,68 @@ void main() {
       expect(frame.pixels[(30 * 64 + 10) * 4 + 3], 255);
     });
 
+    test('commitStroke applique aussi un trait de gomme en un seul lot', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Gomme',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.setForegroundColor(0xFFFF0000);
+      session.selectTool('brush');
+      for (final entry in {
+        'size': 20.0,
+        'opacity': 1.0,
+        'flow': 1.0,
+        'hardness': 1.0,
+        'smoothing': 0.0,
+      }.entries) {
+        session.setNumber('tool:brush', entry.key, entry.value);
+      }
+      await session.flush();
+      await session.commitStroke(const [
+        StrokeSample(x: 8, y: 32, pressure: 1, tiltX: 0, tiltY: 0),
+        StrokeSample(x: 32, y: 32, pressure: 1, tiltX: 0, tiltY: 0),
+        StrokeSample(x: 56, y: 32, pressure: 1, tiltX: 0, tiltY: 0),
+      ]);
+      await session.flush();
+
+      session.selectTool('erase');
+      for (final entry in {
+        'size': 10.0,
+        'opacity': 1.0,
+        'flow': 1.0,
+        'hardness': 1.0,
+        'smoothing': 0.0,
+      }.entries) {
+        session.setNumber('tool:erase', entry.key, entry.value);
+      }
+      await session.flush();
+      await session.commitStroke(const [
+        StrokeSample(x: 20, y: 32, pressure: 1, tiltX: 0, tiltY: 0),
+        StrokeSample(x: 32, y: 32, pressure: 1, tiltX: 0, tiltY: 0),
+        StrokeSample(x: 44, y: 32, pressure: 1, tiltX: 0, tiltY: 0),
+      ]);
+      await session.flush();
+      expect(session.history.last.label, 'Gomme');
+      await session.requestViewport(
+        const CanvasViewportRequest(
+          x: 0,
+          y: 0,
+          width: 64,
+          height: 64,
+          outWidth: 64,
+          outHeight: 64,
+        ),
+      );
+      final frame = session.canvasFrame!;
+      expect(frame.pixels[(32 * 64 + 32) * 4 + 3], 0);
+      expect(frame.pixels[(32 * 64 + 8) * 4 + 3], 255);
+    });
+
     test('outils M4 : un trait annulé ne laisse aucune trace', () async {
       session.createDocument(
         NewDocumentSpec(

@@ -670,11 +670,14 @@ class _CanvasPaneState extends State<CanvasPane> {
   bool _isBrushTool(ImaginSession session) =>
       session.activeToolId == 'brush' || session.activeToolId == 'erase';
 
-  /// Vrai si le pinceau peut dessiner sur un calque cible visible, raster,
-  /// déverrouillé et non transformé : l'aperçu local ne doit pas mentir.
+  /// Vrai si le pinceau ou la gomme peut modifier un calque cible visible,
+  /// raster, déverrouillé et non transformé : l'aperçu local ne doit pas
+  /// mentir.
   bool _canPreviewBrushStroke(ImaginSession session) {
-    if (session.activeToolId != 'brush') return false;
-    if (((session.foregroundColor >> 24) & 0xFF) == 0) return false;
+    final tool = session.activeToolId;
+    final erase = tool == 'erase';
+    if (tool != 'brush' && !erase) return false;
+    if (!erase && ((session.foregroundColor >> 24) & 0xFF) == 0) return false;
     final layer = session.selectedLayer;
     if (layer == null ||
         layer.kind != LayerKind.raster ||
@@ -702,18 +705,22 @@ class _CanvasPaneState extends State<CanvasPane> {
   ) {
     final session = widget.session;
     if (!_canPreviewBrushStroke(session)) return;
-    final blend = _optionChoice(session, 'blend', 'Normal');
+    final erase = session.activeToolId == 'erase';
+    final blend = erase ? 'Normal' : _optionChoice(session, 'blend', 'Normal');
     final stroke = _PreviewStroke(
       color: session.foregroundColor,
-      size: _optionNumber(session, 'size', 40).clamp(1.0, 500.0),
-      hardness: _optionNumber(session, 'hardness', 0.7).clamp(0.0, 1.0),
+      size: _optionNumber(session, 'size', erase ? 60 : 40).clamp(1.0, 500.0),
+      hardness: _optionNumber(session, 'hardness', erase ? 0.6 : 0.7).clamp(0.0, 1.0),
       opacity: _optionNumber(session, 'opacity', 1).clamp(0.0, 1.0),
       pressureSensitivity: _optionNumber(session, 'pressure', 0.6).clamp(0.0, 1.0),
-      smoothing: _optionNumber(session, 'smoothing', 0.2).clamp(0.0, 1.0),
-      flow: _optionNumber(session, 'flow', 0.8).clamp(0.0, 1.0),
+      smoothing: _optionNumber(session, 'smoothing', erase ? 0.1 : 0.2).clamp(0.0, 1.0),
+      flow: _optionNumber(session, 'flow', erase ? 1.0 : 0.8).clamp(0.0, 1.0),
       spacing: _optionNumber(session, 'spacing', 0.08).clamp(0.01, 2.0),
-      tiltSensitivity: _optionNumber(session, 'tilt', 0.5).clamp(0.0, 1.0),
+      tiltSensitivity: erase
+          ? 0
+          : _optionNumber(session, 'tilt', 0.5).clamp(0.0, 1.0),
       blend: blend.isEmpty ? 'Normal' : blend,
+      erase: erase,
     );
     stroke.addSample(point, pressure, tiltX, tiltY);
     _previewStrokes.add(stroke);
@@ -1683,16 +1690,24 @@ class _CheckerboardPainter extends CustomPainter {
   static const Color _light = Color(0xFF4A4F5D);
   static const Color _dark = Color(0xFF343845);
 
-  @override
-  void paint(Canvas canvas, Size size) {
+  /// Peint le damier de transparence, éventuellement limité à [clip].
+  static void paintCheckerboard(Canvas canvas, Size size, {Rect? clip}) {
     if (size.isEmpty) return;
+    final bounds = clip?.intersect(Offset.zero & size) ?? (Offset.zero & size);
+    if (bounds.isEmpty) return;
+    canvas.save();
+    canvas.clipRect(bounds);
     canvas.drawRect(Offset.zero & size, Paint()..color = _dark);
     final light = Paint()..color = _light;
     final columns = (size.width / _cell).ceil();
     final rows = (size.height / _cell).ceil();
+    final firstColumn = (bounds.left / _cell).floor().clamp(0, columns);
+    final lastColumn = (bounds.right / _cell).ceil().clamp(0, columns);
+    final firstRow = (bounds.top / _cell).floor().clamp(0, rows);
+    final lastRow = (bounds.bottom / _cell).ceil().clamp(0, rows);
     final path = Path();
-    for (var y = 0; y < rows; y++) {
-      for (var x = 0; x < columns; x++) {
+    for (var y = firstRow; y < lastRow; y++) {
+      for (var x = firstColumn; x < lastColumn; x++) {
         if ((x + y).isEven) {
           path.addRect(
             Rect.fromLTWH(x * _cell, y * _cell, _cell, _cell),
@@ -1701,7 +1716,11 @@ class _CheckerboardPainter extends CustomPainter {
       }
     }
     canvas.drawPath(path, light);
+    canvas.restore();
   }
+
+  @override
+  void paint(Canvas canvas, Size size) => paintCheckerboard(canvas, size);
 
   @override
   bool shouldRepaint(_CheckerboardPainter oldDelegate) => false;
@@ -1908,6 +1927,7 @@ class _PreviewStroke {
     required this.spacing,
     required this.tiltSensitivity,
     required this.blend,
+    this.erase = false,
   });
 
   final int color;
@@ -1920,6 +1940,7 @@ class _PreviewStroke {
   final double spacing;
   final double tiltSensitivity;
   final String blend;
+  final bool erase;
 
   final List<StrokeSample> samples = [];
   final List<_PreviewDab> dabs = [];
@@ -2015,7 +2036,7 @@ class _PreviewStroke {
   void _stampDab(Offset position, double pressure, double tiltX, double tiltY) {
     if (opacity <= 0 || flow <= 0) return;
     final colorAlpha = (color >> 24) & 0xFF;
-    if (colorAlpha == 0) return;
+    if (!erase && colorAlpha == 0) return;
     final pressureScale =
         1.0 - pressureSensitivity + pressureSensitivity * pressure;
     final radius = size * 0.5 * pressureScale;
@@ -2052,12 +2073,14 @@ class _PreviewStroke {
   }
 }
 
-/// Peint l'aperçu immédiat du pinceau par-dessus la dernière frame.
+/// Peint l'aperçu immédiat du pinceau ou de la gomme par-dessus la dernière
+/// frame.
 ///
 /// Chaque touche est dessinée comme un disque à dégradé radial reproduisant la
 /// couverture `falloff(d, dureté)` du moteur Rust, avec accumulation alpha
 /// (`srcOver`) dans un calque multiplié par l'opacité du trait. L'inclinaison
-/// étire le disque selon son axe, comme côté cœur.
+/// étire le disque selon son axe, comme côté cœur. Pour la gomme, le même
+/// masque de touches révèle le damier de transparence sous la frame.
 class _StrokePreviewPainter extends CustomPainter {
   _StrokePreviewPainter({
     required this.strokes,
@@ -2120,6 +2143,81 @@ class _StrokePreviewPainter extends CustomPainter {
       ).createShader(Rect.fromCircle(center: Offset.zero, radius: 1));
   }
 
+  void _drawDab(
+    Canvas canvas,
+    _PreviewStroke stroke,
+    _PreviewDab dab,
+    double sx,
+    Color color,
+  ) {
+    final screenRadius = dab.radius * sx;
+    if (screenRadius <= 0.01) return;
+    final hard = stroke.hardness >= 0.999;
+    canvas.save();
+    canvas.translate(dab.center.dx * sx, dab.center.dy * sx);
+    if (dab.angle != 0) canvas.rotate(dab.angle);
+    canvas.scale(
+      screenRadius * dab.stretch,
+      screenRadius,
+    );
+    if (hard) {
+      canvas.drawCircle(
+        Offset.zero,
+        1,
+        Paint()..color = color.withValues(alpha: dab.alphaFactor),
+      );
+    } else {
+      final key = (dab.alphaFactor * 128).round();
+      final paint = stroke.shaderCache.putIfAbsent(
+        key,
+        () => _radialPaint(color, stroke.hardness, key / 128),
+      );
+      canvas.drawCircle(Offset.zero, 1, paint);
+    }
+    canvas.restore();
+  }
+
+  Rect? _eraseBounds(_PreviewStroke stroke, double sx, Size size) {
+    Rect? bounds;
+    for (final dab in stroke.dabs) {
+      final screenRadius = dab.radius * sx * dab.stretch;
+      if (screenRadius <= 0.01) continue;
+      final rect = Rect.fromCircle(
+        center: Offset(dab.center.dx * sx, dab.center.dy * sx),
+        radius: screenRadius + 1,
+      );
+      bounds = bounds == null ? rect : bounds.expandToInclude(rect);
+    }
+    return bounds?.intersect(Offset.zero & size);
+  }
+
+  void _paintEraseStroke(Canvas canvas, Size size, _PreviewStroke stroke, double sx) {
+    final layerAlpha = stroke.opacity.clamp(0.0, 1.0);
+    if (layerAlpha <= 0) return;
+    final bounds = _eraseBounds(stroke, sx, size);
+    if (bounds == null || bounds.isEmpty) return;
+
+    // L'aperçu de gomme révèle le damier de transparence sous la frame, avec
+    // la même accumulation de touches que le pinceau puis l'opacité du trait.
+    canvas.save();
+    canvas.clipRect(bounds);
+    canvas.saveLayer(bounds, Paint());
+    _CheckerboardPainter.paintCheckerboard(canvas, size, clip: bounds);
+    canvas.saveLayer(
+      bounds,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..color = Colors.white.withValues(alpha: layerAlpha),
+    );
+    const white = Color(0xFFFFFFFF);
+    for (final dab in stroke.dabs) {
+      _drawDab(canvas, stroke, dab, sx, white);
+    }
+    canvas.restore();
+    canvas.restore();
+    canvas.restore();
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     if (strokes.isEmpty || docWidth <= 0 || docHeight <= 0) return;
@@ -2127,6 +2225,10 @@ class _StrokePreviewPainter extends CustomPainter {
 
     for (final stroke in strokes) {
       if (stroke.dabs.isEmpty) continue;
+      if (stroke.erase) {
+        _paintEraseStroke(canvas, size, stroke, sx);
+        continue;
+      }
       final color = Color(stroke.color);
       final layerAlpha =
           (color.a * stroke.opacity).clamp(0.0, 1.0);
@@ -2137,37 +2239,13 @@ class _StrokePreviewPainter extends CustomPainter {
         (stroke.color >> 8) & 0xFF,
         stroke.color & 0xFF,
       );
-      final hard = stroke.hardness >= 0.999;
 
       canvas.saveLayer(
         null,
         Paint()..color = Colors.white.withValues(alpha: layerAlpha),
       );
       for (final dab in stroke.dabs) {
-        final screenRadius = dab.radius * sx;
-        if (screenRadius <= 0.01) continue;
-        canvas.save();
-        canvas.translate(dab.center.dx * sx, dab.center.dy * sx);
-        if (dab.angle != 0) canvas.rotate(dab.angle);
-        canvas.scale(
-          screenRadius * dab.stretch,
-          screenRadius,
-        );
-        if (hard) {
-          canvas.drawCircle(
-            Offset.zero,
-            1,
-            Paint()..color = rgb.withValues(alpha: dab.alphaFactor),
-          );
-        } else {
-          final key = (dab.alphaFactor * 128).round();
-          final paint = stroke.shaderCache.putIfAbsent(
-            key,
-            () => _radialPaint(rgb, stroke.hardness, key / 128),
-          );
-          canvas.drawCircle(Offset.zero, 1, paint);
-        }
-        canvas.restore();
+        _drawDab(canvas, stroke, dab, sx, rgb);
       }
       canvas.restore();
     }
