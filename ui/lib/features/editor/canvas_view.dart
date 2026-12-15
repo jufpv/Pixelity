@@ -41,8 +41,12 @@ class CanvasPane extends StatefulWidget {
 class _CanvasPaneState extends State<CanvasPane> {
   static const double _ruler = 22;
 
-  /// Anti-rebond des demandes de viewport pendant un pan ou un zoom.
+  /// Anti-rebond des demandes de viewport hors geste de vue (stabilisation).
   static const Duration _viewportDebounce = Duration(milliseconds: 90);
+
+  /// Cadence des demandes de viewport pendant un pan ou un zoom : les frames
+  /// sont calculées en direct pendant le geste, coalescées côté session.
+  static const Duration _liveViewInterval = Duration(milliseconds: 16);
 
   /// Anti-rebond court pour les réglages, le profil et avant/après (M5) :
   /// les curseurs doivent rafraîchir la frame quasiment en direct.
@@ -96,6 +100,10 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// Vrai quand le contenu a changé sans que la géométrie bouge : la prochaine
   /// demande doit alors partir même si la clé existe déjà.
   bool _contentChanged = false;
+
+  /// Vrai pendant (et juste après) un pan/zoom : la frame est demandée en
+  /// direct à cadence courte au lieu d'attendre la fin du geste.
+  bool _liveView = false;
 
   // --- outils M4 : géométrie et gestes ------------------------------------
   Offset _displayOrigin = Offset.zero;
@@ -571,6 +579,19 @@ class _CanvasPaneState extends State<CanvasPane> {
 
     _pendingGeometry = geometry;
     _pendingKey = key;
+
+    // Pan/zoom en cours : throttle à cadence courte sans repousser le timer,
+    // pour que chaque portion qui entre à l'écran soit calculée pendant le
+    // geste (et non plus seulement quand on arrête de bouger).
+    if (_liveView || _panning || _pinching) {
+      _viewportTimer ??= Timer(_liveViewInterval, () {
+        _viewportTimer = null;
+        if (!mounted) return;
+        _dispatchFrameRequest();
+      });
+      return;
+    }
+
     _viewportTimer?.cancel();
     _viewportTimer = null;
 
@@ -592,12 +613,19 @@ class _CanvasPaneState extends State<CanvasPane> {
     _viewportTimer = null;
     final geometry = _pendingGeometry;
     final key = _pendingKey;
-    if (!mounted || geometry == null) return;
+    if (!mounted || geometry == null) {
+      _liveView = false;
+      return;
+    }
     _pendingGeometry = null;
     _pendingKey = null;
     // Une frame reçue entre-temps a déjà satisfait cette géométrie.
-    if (!_contentChanged && key != null && key == _lastRequestedKey) return;
+    if (!_contentChanged && key != null && key == _lastRequestedKey) {
+      _liveView = false;
+      return;
+    }
     _contentChanged = false;
+    _liveView = false;
     _lastRequestedGeometry = geometry;
     _lastRequestedKey = geometry.keyWith(_frameRevision);
     unawaited(_requestFrame(geometry));
@@ -1002,6 +1030,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       widget.zoom.zoomBy(ratio);
       final applied = before == 0 ? 1.0 : widget.zoom.factor / before;
       final center = Offset(_viewportSize.width / 2, _viewportSize.height / 2);
+      _liveView = true;
       setState(() {
         _pan = panAfterZoom(
           pan: _pan,
@@ -1024,6 +1053,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final doc = session.document;
     if (doc == null) return;
     if (_panning) {
+      _liveView = true;
       setState(() => _pan += delta);
       return;
     }

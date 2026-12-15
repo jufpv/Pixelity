@@ -25,6 +25,14 @@ class _FrameSession extends MockSession {
   }
 }
 
+/// Session adossée au cœur (gestes M4, pan à la Main).
+class _LiveFrameSession extends _FrameSession {
+  _LiveFrameSession(super.frame);
+
+  @override
+  bool get usesRustCore => true;
+}
+
 CanvasFrame _solidFrame(int r, int g, int b, {int revision = 1}) {
   final pixels = Uint8List(2 * 2 * 4);
   for (var i = 0; i < 4; i++) {
@@ -129,6 +137,37 @@ void main() {
     expect(request.outHeight, lessThan(600));
     expect(request.outWidth, lessThanOrEqualTo(900));
     expect(request.outWidth * request.outHeight, lessThan(800 * 1600));
+  });
+
+  testWidgets('demande des frames en direct pendant un pan', (tester) async {
+    final session = _LiveFrameSession(null);
+    addTearDown(session.dispose);
+
+    await _pumpCanvas(tester, session);
+    await tester.pump();
+    expect(session.requests, hasLength(1));
+
+    session.selectTool('hand');
+    await tester.pump();
+
+    final gesture = await tester.startGesture(const Offset(200, 200));
+    await gesture.moveBy(const Offset(40, 0));
+    await tester.pump();
+    expect(session.requests, hasLength(1), reason: 'throttle en cours');
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(
+      session.requests,
+      hasLength(2),
+      reason: 'une frame est demandée pendant le déplacement',
+    );
+
+    await gesture.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(session.requests, hasLength(3));
+
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 16));
   });
 
   testWidgets('regroupe les demandes après un pan (anti-rebond)', (
