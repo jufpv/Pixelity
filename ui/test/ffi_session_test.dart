@@ -123,6 +123,45 @@ void main() {
       expect(session.preview.isNeutral, mock.preview.isNeutral);
     });
 
+    test('masquer le fond sélectionné laisse un calque peignable', () async {
+      session.openRecent(session.recents[2]);
+      await session.flush();
+      final background = session.layers[1].id;
+      session.selectLayer(background);
+      await session.flush();
+      session.toggleLayerVisibility(background);
+      await session.flush();
+      expect(session.selectedLayer?.id, session.layers[0].id);
+      expect(session.selectedLayer?.visible, isTrue);
+
+      session.setForegroundColor(0xFFFFFF00);
+      for (final entry in {
+        'size': 40.0,
+        'opacity': 1.0,
+        'flow': 1.0,
+        'hardness': 1.0,
+        'smoothing': 0.0,
+      }.entries) {
+        session.setNumber('tool:brush', entry.key, entry.value);
+      }
+      session.beginStroke(x: 100, y: 100);
+      session.updateStroke(x: 200, y: 200);
+      session.endStroke();
+      await session.flush();
+      await session.requestViewport(
+        const CanvasViewportRequest(
+          x: 0,
+          y: 0,
+          width: 3000,
+          height: 3000,
+          outWidth: 64,
+          outHeight: 64,
+        ),
+      );
+      final frame = session.canvasFrame!;
+      expect(frame.pixels[(3 * 64 + 3) * 4 + 3], greaterThan(0));
+    });
+
     test('openRecent recharge l\'illustration de démonstration', () async {
       session.openRecent(session.recents[1]);
       await session.flush();

@@ -373,6 +373,27 @@ class MockSession extends ImaginSession {
     final l = _layer(id);
     if (l == null) return;
     l.visible = !l.visible;
+    if (!l.visible && _selectedLayerId == id) {
+      ImaginLayer? fallback;
+      for (final layer in _layers) {
+        if (layer.id != id &&
+            layer.visible &&
+            !layer.locked &&
+            layer.kind == LayerKind.raster) {
+          fallback = layer;
+          break;
+        }
+      }
+      if (fallback == null) {
+        for (final layer in _layers) {
+          if (layer.id != id && layer.visible) {
+            fallback = layer;
+            break;
+          }
+        }
+      }
+      if (fallback != null) _selectedLayerId = fallback.id;
+    }
     pushHistory(
       '${l.visible ? 'Afficher' : 'Masquer'} — ${l.name}',
       Icons.visibility,

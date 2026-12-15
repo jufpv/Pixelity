@@ -684,12 +684,37 @@ impl SessionState {
                     return Ok(EventKind::Layers);
                 };
                 layer.visible = !layer.visible;
+                let visible = layer.visible;
                 let label = format!(
                     "{} — {}",
-                    if layer.visible { "Afficher" } else { "Masquer" },
+                    if visible { "Afficher" } else { "Masquer" },
                     layer.name
                 );
+                let was_selected = self.selected_layer.as_deref() == Some(id.as_str());
                 self.push_history(label, "visibility");
+                // Masquer le calque sélectionné ne doit pas laisser la
+                // peinture sans cible : bascule sur un calque visible et
+                // peignable s'il en existe un.
+                if !visible && was_selected {
+                    let fallback = self
+                        .layers
+                        .iter()
+                        .find(|layer| {
+                            layer.id != id
+                                && layer.visible
+                                && !layer.locked
+                                && layer.kind == LayerKind::Raster
+                        })
+                        .or_else(|| {
+                            self.layers
+                                .iter()
+                                .find(|layer| layer.id != id && layer.visible)
+                        })
+                        .map(|layer| layer.id.clone());
+                    if let Some(fallback) = fallback {
+                        self.selected_layer = Some(fallback);
+                    }
+                }
                 Ok(EventKind::Layers)
             }
             C::ToggleLayerLock(id) => {
@@ -2395,6 +2420,11 @@ impl SessionState {
         };
         let removed = self.layers.remove(index);
         self.content.clear_layer(id);
+        if self.demo_recent_layer.as_deref() == Some(id) {
+            self.demo_recent_layer = None;
+            self.demo_generated.clear();
+            self.demo_enabled = false;
+        }
         if self.selected_layer.as_deref() == Some(id) {
             self.selected_layer = self.layers.first().map(|layer| layer.id.clone());
         }

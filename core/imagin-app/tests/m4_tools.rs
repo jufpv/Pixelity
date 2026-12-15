@@ -357,6 +357,37 @@ fn peinture_ignore_calque_non_raster_verrouille_ou_invisible() {
 }
 
 #[test]
+fn masquer_le_fond_selectionne_bascule_sur_le_calque_peignable() {
+    use imagin_core::{compose_document, RecentDocument};
+
+    let mut state = SessionState::seeded();
+    apply(
+        &mut state,
+        SessionCommand::OpenRecent(RecentDocument::new("Mockup", "667 × 737 px", "lundi", 11)),
+    );
+    let background = state.snapshot().layers[1].id.clone();
+    apply(&mut state, SessionCommand::SelectLayer(background.clone()));
+    apply(
+        &mut state,
+        SessionCommand::ToggleLayerVisibility(background.clone()),
+    );
+    assert_eq!(
+        state.snapshot().selected_layer.as_deref(),
+        Some(state.snapshot().layers[0].id.as_str()),
+        "le calque caché ne doit pas rester la cible de peinture"
+    );
+    apply(&mut state, SessionCommand::SetForegroundColor(0xFFFFFF00));
+    set_number(&mut state, "tool:brush", "size", 10.0);
+    set_number(&mut state, "tool:brush", "opacity", 1.0);
+    set_number(&mut state, "tool:brush", "flow", 1.0);
+    set_number(&mut state, "tool:brush", "hardness", 1.0);
+    set_number(&mut state, "tool:brush", "smoothing", 0.0);
+    paint_dab(&mut state, 20.0, 20.0);
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 20, 20), Rgba8::rgb(255, 255, 0));
+}
+
+#[test]
 fn magie_sur_calque_vide_donne_selection_vide() {
     let mut state = new_state(64, 64);
     apply(
