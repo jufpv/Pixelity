@@ -357,6 +357,10 @@ impl CpuRenderer {
 
     /// Rééchantillonne uniquement les rectangles sales écran dans [pixels],
     /// en conservant le reste de la frame précédente.
+    ///
+    /// Les lignes sont réparties sur le pool `rayon`, comme pour le rendu
+    /// complet : un trait dont la zone sale couvre une grande partie de la
+    /// frame reste au moins aussi rapide qu'un échantillonnage plein cadre.
     fn sample_incremental(
         &mut self,
         doc: &DocModel,
@@ -377,47 +381,67 @@ impl CpuRenderer {
         let doc_width = doc.width as f64;
         let doc_height = doc.height as f64;
         let revision = doc.revision;
-        for rect in dirty_screen {
-            let x0 = rect.x.max(0) as usize;
-            let y0 = rect.y.max(0) as usize;
-            let x1 = (rect.right() as usize).min(out_width as usize);
-            let y1 = (rect.bottom() as usize).min(out_height as usize);
-            if x0 >= x1 || y0 >= y1 {
-                continue;
-            }
-            for y in y0..y1 {
+        let cache = &self.cache;
+        let output = Rect::from_size(out_width, out_height);
+        let segments: Vec<Rect> = dirty_screen
+            .iter()
+            .filter_map(|rect| {
+                let clipped = rect.intersection(&output);
+                (!clipped.is_empty()).then_some(clipped)
+            })
+            .collect();
+
+        pixels
+            .par_chunks_mut(row_bytes)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let y_i32 = y as i32;
+                let ranges: Vec<(usize, usize)> = segments
+                    .iter()
+                    .filter(|rect| y_i32 >= rect.y && y_i32 < rect.bottom())
+                    .map(|rect| {
+                        (
+                            rect.x.max(0) as usize,
+                            (rect.right() as usize).min(out_width as usize),
+                        )
+                    })
+                    .collect();
+                if ranges.is_empty() {
+                    return;
+                }
                 let doc_y = origin_y + (y as f64 + 0.5) * step_y;
                 if doc_y < 0.0 || doc_y >= doc_height {
-                    continue;
+                    return;
                 }
                 let pixel_y = doc_y as u32;
                 let tile_y = pixel_y / TILE_SIZE;
                 let local_y = pixel_y % TILE_SIZE;
-                let mut current: Option<(TileId, &Tile)> = None;
-                let row = &mut pixels[y * row_bytes..(y + 1) * row_bytes];
-                for x in x0..x1 {
-                    let doc_x = origin_x + (x as f64 + 0.5) * step_x;
-                    let slot = &mut row[x * 4..x * 4 + 4];
-                    if doc_x < 0.0 || doc_x >= doc_width {
-                        slot.fill(0);
+                for (x0, x1) in ranges {
+                    if x0 >= x1 {
                         continue;
                     }
-                    let pixel_x = doc_x as u32;
-                    let id = TileId::new(pixel_x / TILE_SIZE, tile_y);
-                    if current.map(|(current_id, _)| current_id) != Some(id) {
-                        current = self.cache.peek(revision, id).map(|tile| (id, tile));
+                    let mut current: Option<(TileId, &Tile)> = None;
+                    for x in x0..x1 {
+                        let slot = &mut row[x * 4..x * 4 + 4];
+                        let doc_x = origin_x + (x as f64 + 0.5) * step_x;
+                        if doc_x < 0.0 || doc_x >= doc_width {
+                            slot.fill(0);
+                            continue;
+                        }
+                        let pixel_x = doc_x as u32;
+                        let id = TileId::new(pixel_x / TILE_SIZE, tile_y);
+                        if current.map(|(current_id, _)| current_id) != Some(id) {
+                            current = cache.peek(revision, id).map(|tile| (id, tile));
+                        }
+                        let Some((_, tile)) = current else {
+                            slot.fill(0);
+                            continue;
+                        };
+                        let color = tile.get(pixel_x % TILE_SIZE, local_y);
+                        slot.copy_from_slice(&[color.r, color.g, color.b, color.a]);
                     }
-                    let Some((_, tile)) = current else {
-                        slot.fill(0);
-                        continue;
-                    };
-                    let color = tile.get(pixel_x % TILE_SIZE, local_y);
-                    slot.copy_from_slice(&[color.r, color.g, color.b, color.a]);
                 }
-            }
-        }
-        self.stats.cache_bytes = self.cache.used();
-        self.stats.cache_tiles = self.cache.len();
+            });
     }
 }
 
@@ -478,9 +502,7 @@ impl Renderer for CpuRenderer {
         self.compose_missing(doc, missing.missing);
 
         let dirty_screen = self.screen_dirty_rects(request, out_width, out_height);
-        let dirty_area: i64 = dirty_screen.iter().map(Rect::area).sum();
         let can_incremental = !request.dirty.is_empty()
-            && dirty_area * 2 < out_width as i64 * out_height as i64
             && self.last_frame.as_ref().is_some_and(|frame| {
                 frame.viewport == request.viewport
                     && frame.width == out_width
@@ -1418,5 +1440,45 @@ mod tests {
             .unwrap();
         assert_eq!(partial.pixels, full.pixels);
         assert_eq!(partial.revision, 2);
+
+        // Une zone sale couvrant plus de la moitié de la frame reste
+        // incrémentale et doit produire exactement le même résultat.
+        let mut content_v3 = ContentMap::new();
+        content_v3.set_raster(
+            "l",
+            Arc::new(TileGrid::from_fn(512, 512, |x, y| {
+                if (20..420).contains(&x) && (20..420).contains(&y) {
+                    Rgba8::rgb(15, 220, 80)
+                } else {
+                    Rgba8::rgb((x % 251) as u8, (y % 241) as u8, 90)
+                }
+            })),
+        );
+        let doc_v3 = doc_with(
+            vec![Layer::new("l", "L", LayerKind::Raster)],
+            &content_v3,
+            3,
+        );
+        let large_partial = renderer
+            .render_viewport(
+                &doc_v3,
+                &RenderRequest {
+                    viewport,
+                    dirty: vec![Rect::new(20, 20, 400, 400)],
+                },
+            )
+            .unwrap();
+        let mut reference_v3 = CpuRenderer::new();
+        let full_v3 = reference_v3
+            .render_viewport(
+                &doc_v3,
+                &RenderRequest {
+                    viewport,
+                    dirty: Vec::new(),
+                },
+            )
+            .unwrap();
+        assert_eq!(large_partial.pixels, full_v3.pixels);
+        assert_eq!(large_partial.revision, 3);
     }
 }

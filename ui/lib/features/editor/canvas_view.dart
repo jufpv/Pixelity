@@ -59,6 +59,10 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// plus vite, puis une frame pleine résolution est demandée au relâchement.
   static const int _maxStrokeFrameSide = 1024;
 
+  /// Budget de pixels de la frame de travail pendant un trait : le coût reste
+  /// borné même sur écran très défini ou à fort zoom.
+  static const double _maxStrokeFramePixels = 320000;
+
   Offset _pan = Offset.zero;
   double _lastGestureScale = 1;
 
@@ -555,8 +559,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       final accumulated = _accumulatedPatchRect == null
           ? region
           : _accumulatedPatchRect!.expandToInclude(region);
-      final maxArea = frame.width * frame.height * 0.35;
-      if (accumulated.width * accumulated.height <= maxArea) {
+      final fullArea = frame.width * frame.height;
+      if (accumulated.width * accumulated.height < fullArea) {
         final pixelRect = Rect.fromLTRB(
           accumulated.left.floor().clamp(0, frame.width).toDouble(),
           accumulated.top.floor().clamp(0, frame.height).toDouble(),
@@ -822,6 +826,14 @@ class _CanvasPaneState extends State<CanvasPane> {
         : 1.0;
     var outWidth = (requestRight - requestLeft) * ratio;
     var outHeight = (requestBottom - requestTop) * ratio;
+    if (_strokeActive) {
+      final pixels = outWidth * outHeight;
+      if (pixels > _maxStrokeFramePixels) {
+        final scale = math.sqrt(_maxStrokeFramePixels / pixels);
+        outWidth *= scale;
+        outHeight *= scale;
+      }
+    }
     final largest = math.max(outWidth, outHeight);
     if (largest > maxSide) {
       final scale = maxSide / largest;
@@ -1419,6 +1431,12 @@ class _CanvasPaneState extends State<CanvasPane> {
   }) {
     final selectedLayer = session.selectedLayer;
     final selectedBounds = _layerContentBounds(selectedLayer);
+    const shadowMargin = 64.0;
+    final surfaceEdgesOffscreen =
+        origin.dx <= -shadowMargin &&
+        origin.dy <= -shadowMargin &&
+        origin.dx + canvasSize.width >= viewport.width + shadowMargin &&
+        origin.dy + canvasSize.height >= viewport.height + shadowMargin;
     final surface = ClipRect(
       child: Stack(
         children: [
@@ -1435,6 +1453,7 @@ class _CanvasPaneState extends State<CanvasPane> {
               frameRect: frameRect,
               patchImage: _framePatchImage,
               patchPixelRect: _framePatchPixelRect,
+              showDecoration: !surfaceEdgesOffscreen,
               showGrid: session.showGrid,
               showGuides: session.showGuides,
               legacySelection: !session.usesRustCore,
@@ -2548,6 +2567,7 @@ class _CanvasSurface extends StatelessWidget {
     this.frameRect,
     this.patchImage,
     this.patchPixelRect,
+    this.showDecoration = true,
     this.previewStrokes = const [],
     this.previewRevision = 0,
     this.previewRepaint,
@@ -2592,6 +2612,10 @@ class _CanvasSurface extends StatelessWidget {
   /// Région de la frame (en pixels) couverte par [patchImage].
   final Rect? patchPixelRect;
 
+  /// Vrai si l'ombre et la bordure du document peuvent être visibles ; à fort
+  /// zoom, les bords hors écran ne sont pas peints.
+  final bool showDecoration;
+
   /// Traits en cours ou en attente de consolidation (aperçu local Dart).
   final List<_PreviewStroke> previewStrokes;
   final int previewRevision;
@@ -2622,12 +2646,14 @@ class _CanvasSurface extends StatelessWidget {
     final applyPreviewFilter = image == null && !preview.isNeutral;
 
     return DecoratedBox(
-      decoration: BoxDecoration(
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.55), blurRadius: 38, spreadRadius: 2, offset: const Offset(0, 18)),
-        ],
-        border: Border.all(color: Colors.black.withValues(alpha: 0.6)),
-      ),
+      decoration: showDecoration
+          ? BoxDecoration(
+              boxShadow: [
+                BoxShadow(color: Colors.black.withValues(alpha: 0.55), blurRadius: 38, spreadRadius: 2, offset: const Offset(0, 18)),
+              ],
+              border: Border.all(color: Colors.black.withValues(alpha: 0.6)),
+            )
+          : const BoxDecoration(),
       child: ClipRect(
         child: Stack(
           fit: StackFit.expand,
@@ -2727,13 +2753,19 @@ class _CheckerboardPainter extends CustomPainter {
   static const Color _dark = Color(0xFF343845);
 
   /// Peint le damier de transparence, éventuellement limité à [clip].
+  ///
+  /// Sans [clip], seul l'intersection avec le clip courant du canevas est
+  /// parcourue : à fort zoom la surface du document dépasse largement l'écran
+  /// et parcourir toutes ses cases coûtait quadratiquement en zoom.
   static void paintCheckerboard(Canvas canvas, Size size, {Rect? clip}) {
     if (size.isEmpty) return;
-    final bounds = clip?.intersect(Offset.zero & size) ?? (Offset.zero & size);
+    final bounds = (clip ?? canvas.getLocalClipBounds()).intersect(
+      Offset.zero & size,
+    );
     if (bounds.isEmpty) return;
     canvas.save();
     canvas.clipRect(bounds);
-    canvas.drawRect(Offset.zero & size, Paint()..color = _dark);
+    canvas.drawRect(bounds, Paint()..color = _dark);
     final light = Paint()..color = _light;
     final columns = (size.width / _cell).ceil();
     final rows = (size.height / _cell).ceil();

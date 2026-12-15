@@ -1209,7 +1209,7 @@ fn crop_partial_frame(dto: &mut FrameDto) {
     let Some(region) = bounds else {
         return;
     };
-    if region.is_empty() || region.area() * 2 >= full.area() {
+    if region.is_empty() || region.area() >= full.area() {
         return;
     }
     let frame_width = dto.width as usize;
