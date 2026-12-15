@@ -32,7 +32,11 @@ class _EditorScreenState extends State<EditorScreen> {
   /// dédié dans le rail : il s'ouvre en cliquant sur l'outil lui-même).
   static const String _toolPanel = 'Outil';
 
-  String? _rightPanel = _toolPanel;
+  /// Panneau actif et son côté : les panneaux de la pilule gauche s'ouvrent à
+  /// gauche, ceux des outils et de la couleur à droite. Un seul panneau à la
+  /// fois, donc ouvrir d'un côté referme toujours un panneau ouvert de l'autre.
+  String? _panel = _toolPanel;
+  bool _panelOnLeft = false;
   final CanvasZoom _zoom = CanvasZoom();
 
   static const double _topBarHeight = 50;
@@ -62,7 +66,8 @@ class _EditorScreenState extends State<EditorScreen> {
         final panelTop = headerHeight + Gaps.s;
         // Un seul type de panneau : même largeur, même position, même mécanique.
         final panelWidth = (media.size.width * 0.34).clamp(240.0, 340.0);
-        final panel = _rightPanel;
+        final panel = _panel;
+        final panelOnLeft = _panelOnLeft;
 
         return Scaffold(
           backgroundColor: Pal.bg,
@@ -97,8 +102,11 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
               if (panel != null)
                 Positioned(
-                  key: const ValueKey('editor-panel'),
-                  right: 62,
+                  key: ValueKey(
+                    panelOnLeft ? 'editor-panel-left' : 'editor-panel-right',
+                  ),
+                  left: panelOnLeft ? 62 : null,
+                  right: panelOnLeft ? null : 62,
                   top: panelTop,
                   bottom: 8 + navBottom,
                   width: panelWidth,
@@ -109,6 +117,17 @@ class _EditorScreenState extends State<EditorScreen> {
                   ),
                 ),
               Positioned(
+                key: const ValueKey('editor-left-rail'),
+                left: 8,
+                top: panelTop,
+                width: 46,
+                child: PanelRail(
+                  panelActions: _panelActions(),
+                  activePanels: _activePanels(),
+                  onPanel: _onRailPanel,
+                ),
+              ),
+              Positioned(
                 key: const ValueKey('editor-rail'),
                 right: 8,
                 top: panelTop,
@@ -116,11 +135,8 @@ class _EditorScreenState extends State<EditorScreen> {
                 width: 46,
                 child: ToolRail(
                   session: session,
-                  panelActions: _panelActions(),
-                  activePanels: _activePanels(),
-                  onPanel: _onRailPanel,
                   onTool: _onToolSelected,
-                  onPickColor: () => _selectPanel('Couleur'),
+                  onPickColor: () => _selectPanel('Couleur', left: false),
                 ),
               ),
             ],
@@ -137,9 +153,9 @@ class _EditorScreenState extends State<EditorScreen> {
         RailPanelAction(id: 'Plus', icon: Icons.more_horiz, tooltip: 'Plus'),
       ];
 
-  Set<String> _activePanels() => {?_rightPanel};
+  Set<String> _activePanels() => _panelOnLeft ? {?_panel} : const {};
 
-  void _onRailPanel(String id) => _selectPanel(id);
+  void _onRailPanel(String id) => _selectPanel(id, left: true);
 
   /// Cliquer un outil ouvre systématiquement son volet de détails (en
   /// remplaçant tout autre panneau ouvert). Cliquer à nouveau sur l'outil
@@ -157,24 +173,36 @@ class _EditorScreenState extends State<EditorScreen> {
     // éventuellement ouvert, sans rien afficher à la place.
     if (!opensPanel) {
       session.selectTool(id);
-      setState(() => _rightPanel = null);
+      setState(() => _panel = null);
       return;
     }
     final sameTool = session.activeToolId == id;
-    final showingToolPanel = _rightPanel == _toolPanel;
+    final showingToolPanel = !_panelOnLeft && _panel == _toolPanel;
     if (sameTool && showingToolPanel) {
-      setState(() => _rightPanel = null);
+      setState(() => _panel = null);
       return;
     }
     session.selectTool(id);
-    setState(() => _rightPanel = _toolPanel);
+    setState(() {
+      _panel = _toolPanel;
+      _panelOnLeft = false;
+    });
   }
 
-  void _selectPanel(String id) {
-    setState(() => _rightPanel = _rightPanel == id ? null : id);
+  /// Bascule un panneau sur le côté demandé ; ouvrir un panneau d'un côté
+  /// referme automatiquement celui qui était ouvert de l'autre.
+  void _selectPanel(String id, {required bool left}) {
+    setState(() {
+      if (_panel == id && _panelOnLeft == left) {
+        _panel = null;
+      } else {
+        _panel = id;
+        _panelOnLeft = left;
+      }
+    });
   }
 
-  void _closePanel() => setState(() => _rightPanel = null);
+  void _closePanel() => setState(() => _panel = null);
 
   Widget _panelWidget(BuildContext context, String id) {
     final close = _closePanel;
@@ -222,7 +250,12 @@ class _EditorScreenState extends State<EditorScreen> {
         session.closeDocument();
         Navigator.of(context).maybePop();
       default:
-        setState(() => _rightPanel = action);
+        // Le panneau Plus appartient à la pilule de gauche : ses sous-panneaux
+        // (Historique, Bibliothèque) s'ouvrent également à gauche.
+        setState(() {
+          _panel = action;
+          _panelOnLeft = true;
+        });
     }
   }
 

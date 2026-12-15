@@ -19,26 +19,19 @@ class RailPanelAction {
 /// 1. les outils principaux (Main, Disposition, Sélection, Recadrage) ;
 /// 2. les couleurs : pastilles avant-plan / arrière-plan (toucher une pastille
 ///    ouvre le panneau Couleur, qui porte l'icône palette dans son en-tête) ;
-/// 3. les autres outils (liste défilante) ;
-/// 4. les panneaux (calques, réglages, effets, plus).
+/// 3. les autres outils (liste défilante).
 ///
-/// C'est le seul point d'accès aux outils et aux panneaux depuis la suppression
-/// du dock.
+/// Les panneaux (calques, réglages, effets, plus) vivent dans la pilule de
+/// gauche, [`PanelRail`].
 class ToolRail extends StatefulWidget {
   const ToolRail({
     super.key,
     required this.session,
-    this.panelActions = const [],
-    this.activePanels = const {},
-    this.onPanel,
     this.onTool,
     this.onPickColor,
   });
 
   final ImaginSession session;
-  final List<RailPanelAction> panelActions;
-  final Set<String> activePanels;
-  final ValueChanged<String>? onPanel;
 
   /// Sélection d'un outil depuis le rail : l'écran éditeur ouvre le volet de
   /// détails de l'outil, ou le ferme si c'est déjà l'outil actif affiché.
@@ -63,9 +56,6 @@ class _ToolRailState extends State<ToolRail> {
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
-    final panelActions = widget.panelActions;
-    final activePanels = widget.activePanels;
-    final onPanel = widget.onPanel;
     final onTool = widget.onTool;
     final onPickColor = widget.onPickColor;
     final toolsById = {for (final tool in catalog.tools) tool.id: tool};
@@ -151,31 +141,48 @@ class _ToolRailState extends State<ToolRail> {
             ),
           ),
         ),
-        if (panelActions.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          GlassPanel(
-            key: const ValueKey('rail-pill-panels'),
-            radius: 23,
-            blur: 22,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final action in panelActions)
-                    _RailToggle(
-                      key: ValueKey('rail-panel-${action.id}'),
-                      icon: action.icon,
-                      tooltip: action.tooltip,
-                      active: activePanels.contains(action.id),
-                      onTap: onPanel == null ? null : () => onPanel(action.id),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
       ],
+    );
+  }
+}
+
+/// Pilule flottante du bord gauche : panneaux (calques, réglages, effets, plus).
+/// Les panneaux qu'elle ouvre s'affichent eux aussi à gauche.
+class PanelRail extends StatelessWidget {
+  const PanelRail({
+    super.key,
+    required this.panelActions,
+    this.activePanels = const {},
+    this.onPanel,
+  });
+
+  final List<RailPanelAction> panelActions;
+  final Set<String> activePanels;
+  final ValueChanged<String>? onPanel;
+
+  @override
+  Widget build(BuildContext context) {
+    final handler = onPanel;
+    return GlassPanel(
+      key: const ValueKey('rail-pill-panels'),
+      radius: 23,
+      blur: 22,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final action in panelActions)
+              _RailToggle(
+                key: ValueKey('rail-panel-${action.id}'),
+                icon: action.icon,
+                tooltip: action.tooltip,
+                active: activePanels.contains(action.id),
+                onTap: handler == null ? null : () => handler(action.id),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -24,8 +24,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Le rail est découpé en quatre pilules distinctes : couleurs, outils
-    // principaux, autres outils, panneaux.
+    // Le rail droit porte trois pilules distinctes : outils principaux,
+    // couleurs, autres outils ; la pilule des panneaux est à gauche.
     expect(find.byKey(const ValueKey('rail-pill-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-primary-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-panels')), findsOneWidget);
@@ -41,16 +41,24 @@ void main() {
     expect(primarySize.width, toolsSize.width);
     expect(panelsSize.width, toolsSize.width);
     expect(colorsSize.width, toolsSize.width);
-    // Ordre vertical : outils principaux, couleurs, autres outils, panneaux.
+    // Ordre vertical à droite : outils principaux, couleurs, autres outils.
     final primaryTop = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-primary-tools')),
     ).dy;
     final colorsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-colors'))).dy;
     final toolsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-tools'))).dy;
-    final panelsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-panels'))).dy;
     expect(primaryTop, lessThan(colorsTop));
     expect(colorsTop, lessThan(toolsTop));
-    expect(toolsTop, lessThan(panelsTop));
+    // La pilule des panneaux est placée à gauche de l'écran, séparée du rail
+    // droit des outils.
+    final panelsLeft = tester.getTopLeft(
+      find.byKey(const ValueKey('rail-pill-panels')),
+    ).dx;
+    final primaryLeft = tester.getTopLeft(
+      find.byKey(const ValueKey('rail-pill-primary-tools')),
+    ).dx;
+    expect(panelsLeft, lessThan(primaryLeft));
+    expect(panelsLeft, lessThan(100));
     // La pilule sous les couleurs contient Main, Disposition, Sélection et
     // Recadrage, dans cet ordre, et ces outils n'apparaissent pas en double
     // dans l'autre pilule.
@@ -130,6 +138,11 @@ void main() {
     expect(find.text('Couleur'), findsWidgets);
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byType(ColorPanel), findsOneWidget);
+    // Le panneau Couleur, issu du rail droit, s'ouvre à droite.
+    expect(
+      tester.getCenter(find.byType(ColorPanel)).dx,
+      greaterThan(600),
+    );
     expect(
       find.descendant(
         of: find.byType(ColorPanel),
@@ -144,12 +157,23 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsOneWidget);
+    expect(find.byType(ColorPanel), findsNothing);
     expect(find.byType(ToolSettingsPanel), findsNothing);
+    // Un panneau de la pilule gauche s'ouvre à gauche.
+    expect(
+      tester.getCenter(find.byType(AdjustmentsPanel)).dx,
+      lessThan(600),
+    );
 
     await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsNothing);
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
+    // Le panneau d'outil s'ouvre à droite.
+    expect(
+      tester.getCenter(find.byType(ToolSettingsPanel)).dx,
+      greaterThan(600),
+    );
     expect(find.text('Pinceau'), findsOneWidget);
     expect(session.activeToolId, 'brush');
 
