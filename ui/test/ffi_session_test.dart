@@ -1451,5 +1451,73 @@ void main() {
       expect(error, isA<ffi.ImaginError>());
       expect((error! as ffi.ImaginError).code, 'not_vector_layer');
     });
+    test('cropLayers masque les calques sans redimensionner le document', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'CropLayers',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.selectTool('brush');
+      final brush = catalog.toolById('brush')!;
+      for (final entry in {
+        'size': 10.0,
+        'opacity': 1.0,
+        'flow': 1.0,
+        'hardness': 1.0,
+        'smoothing': 0.0,
+        'color': 0xFFFF0000,
+      }.entries) {
+        if (entry.key == 'color') {
+          final color = brush.options.firstWhere((o) => o.id == 'color');
+          session.setNumber('tool:brush', color.id, entry.value);
+        } else {
+          final opt = brush.options.firstWhere((o) => o.id == entry.key);
+          session.setNumber('tool:brush', opt.id, entry.value);
+        }
+      }
+      session.beginStroke(x: 10, y: 30);
+      session.updateStroke(x: 50, y: 30);
+      session.endStroke();
+      await session.flush();
+
+      const viewport = CanvasViewportRequest(
+        x: 0,
+        y: 0,
+        width: 64,
+        height: 64,
+        outWidth: 64,
+        outHeight: 64,
+      );
+      await session.requestViewport(viewport);
+      final before = session.canvasFrame!;
+      int beforePixel(int x, int y, int c) =>
+          before.pixels[(y * 64 + x) * 4 + c];
+      expect(beforePixel(50, 30, 0), 255);
+      expect(beforePixel(50, 30, 3), 255);
+
+      session.cropLayers(x: 0, y: 0, width: 32, height: 64);
+      await session.flush();
+      expect(session.document?.width, 64);
+      expect(session.document?.height, 64);
+      final croppedLayer = session.layers.first;
+      expect(croppedLayer.hasMask, isTrue);
+      // Les bornes du calque s'adaptent au contenu masqué (32×64).
+      expect(croppedLayer.width, 32);
+      expect(croppedLayer.height, 64);
+      expect(session.history.last.label, 'Recadrer les calques');
+
+      // Sans bouger de calque, la frame suivante reflète immédiatement le masque.
+      await session.requestViewport(viewport);
+      final after = session.canvasFrame!;
+      int afterPixel(int x, int y, int c) =>
+          after.pixels[(y * 64 + x) * 4 + c];
+      expect(afterPixel(10, 30, 0), 255);
+      expect(afterPixel(10, 30, 3), 255);
+      expect(afterPixel(50, 30, 3), 0);
+    });
   }, skip: skipReason);
 }

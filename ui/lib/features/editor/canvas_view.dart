@@ -466,7 +466,14 @@ class _CanvasPaneState extends State<CanvasPane> {
   String _contentSignatureOf(ImaginSession session) {
     final doc = session.document;
     if (doc == null) return '';
-    return '${doc.width}x${doc.height}:${session.contentRevision}:'
+    final layers = session.layers
+        .map(
+          (layer) =>
+              '${layer.id}:${layer.visible ? 1 : 0}:${layer.hasMask ? 1 : 0}:'
+              '${layer.boundsX},${layer.boundsY},${layer.width}x${layer.height}',
+        )
+        .join('|');
+    return '${doc.width}x${doc.height}:${session.contentRevision}:$layers:'
         '${_adjustmentStateOf(session)}';
   }
 

@@ -4,7 +4,7 @@
 //! règles observables de la session locale de M1. L'acteur l'enferme dans un
 //! thread dédié et diffuse un instantané après chaque lot de commandes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -237,6 +237,7 @@ struct HistoryState {
     content_version: u64,
     selection: Option<Arc<TileGrid>>,
     crop: Option<CropSpec>,
+    mask_clips: BTreeMap<String, Rect>,
     document_color_space: String,
 }
 
@@ -326,6 +327,8 @@ pub struct SessionState {
     source_height: u32,
     selection: Option<Arc<TileGrid>>,
     crop: Option<CropSpec>,
+    /// Bornes locales visibles des calques recadrés par masque.
+    mask_clips: BTreeMap<String, Rect>,
     active_stroke: Option<ActiveStroke>,
     active_transform: Option<ActiveTransform>,
     gesture_seq: u64,
@@ -420,6 +423,7 @@ impl SessionState {
             source_height: 2736,
             selection: None,
             crop: None,
+            mask_clips: BTreeMap::new(),
             active_stroke: None,
             active_transform: None,
             gesture_seq: 0,
@@ -662,6 +666,14 @@ impl SessionState {
             }
             LayerKind::Adjustment => Rect::empty(),
         };
+        if matches!(
+            layer.kind,
+            LayerKind::Raster | LayerKind::Vector | LayerKind::Text
+        ) {
+            if let Some(clip) = self.mask_clips.get(&layer.id) {
+                return local.intersection(clip);
+            }
+        }
         local
     }
 
@@ -1053,7 +1065,7 @@ impl SessionState {
                 height,
             } => {
                 self.crop_layers(x, y, width, height);
-                Ok(EventKind::Layers)
+                Ok(EventKind::Content)
             }
             C::SetLayerTransform { id, transform } => {
                 self.set_layer_transform(&id, transform);
@@ -1304,6 +1316,7 @@ impl SessionState {
         self.source_height = archive.source_height;
         self.crop = archive.crop;
         self.selection = archive.selection;
+        self.mask_clips.clear();
         self.preview_bypass = archive.preview_bypass;
         self.active_stroke = None;
         self.active_transform = None;
@@ -1535,6 +1548,7 @@ impl SessionState {
             content_version: self.content_version,
             selection: self.selection.clone(),
             crop: self.crop,
+            mask_clips: self.mask_clips.clone(),
             document_color_space: self
                 .document
                 .as_ref()
@@ -1551,6 +1565,7 @@ impl SessionState {
         self.content_version = state.content_version;
         self.selection = state.selection;
         self.crop = state.crop;
+        self.mask_clips = state.mask_clips;
         self.active_stroke = None;
         self.active_transform = None;
         if let Some(document) = self.document.as_mut() {
@@ -2304,7 +2319,7 @@ impl SessionState {
         }
         let source_width = self.source_width;
         let source_height = self.source_height;
-        let content_layers: Vec<String> = self
+        let targets: Vec<(String, Affine)> = self
             .layers
             .iter()
             .filter(|layer| {
@@ -2313,13 +2328,24 @@ impl SessionState {
                     LayerKind::Raster | LayerKind::Vector | LayerKind::Text
                 )
             })
-            .map(|layer| layer.id.clone())
+            .map(|layer| (layer.id.clone(), layer.transform))
             .collect();
-        for layer_id in content_layers {
+        for (layer_id, transform) in targets {
+            let inverse = transform.inverse().unwrap_or(Affine::IDENTITY);
+            let local_box = inverse.transform_rect(source_rect);
+            let local_rect = local_box.clip(source_width, source_height);
             let existing = self.content.mask(&layer_id).cloned();
             let mut mask = TileGrid::new(source_width, source_height);
-            for py in source_rect.y..source_rect.bottom() {
-                for px in source_rect.x..source_rect.right() {
+            for py in local_rect.y..local_rect.bottom() {
+                for px in local_rect.x..local_rect.right() {
+                    let (sx, sy) = transform.apply(px as f32 + 0.5, py as f32 + 0.5);
+                    if sx < source_rect.x as f32
+                        || sy < source_rect.y as f32
+                        || sx >= source_rect.right() as f32
+                        || sy >= source_rect.bottom() as f32
+                    {
+                        continue;
+                    }
                     let value = match &existing {
                         Some(old) => old.get(px, py).r,
                         None => 255,
@@ -2333,7 +2359,14 @@ impl SessionState {
             if let Some(layer) = self.layer_mut(&layer_id) {
                 layer.has_mask = true;
             }
+            let clip = self
+                .mask_clips
+                .get(&layer_id)
+                .map(|old| old.intersection(&local_rect))
+                .unwrap_or(local_rect);
+            self.mask_clips.insert(layer_id, clip);
         }
+        self.content_version += 1;
         self.push_history("Recadrer les calques", "crop");
     }
 
@@ -2615,6 +2648,7 @@ impl SessionState {
         self.source_height = spec.height;
         self.selection = None;
         self.crop = None;
+        self.mask_clips.clear();
         self.active_stroke = None;
         self.active_transform = None;
         self.preview_bypass = false;
@@ -2666,6 +2700,7 @@ impl SessionState {
         self.source_height = height;
         self.selection = None;
         self.crop = None;
+        self.mask_clips.clear();
         self.active_stroke = None;
         self.active_transform = None;
         self.preview_bypass = false;
@@ -2693,6 +2728,7 @@ impl SessionState {
         self.source_height = 0;
         self.selection = None;
         self.crop = None;
+        self.mask_clips.clear();
         self.active_stroke = None;
         self.active_transform = None;
         self.preview_bypass = false;
@@ -3359,6 +3395,7 @@ mod tests {
     #[test]
     fn recadrage_calques_masque_sans_redimensionner() {
         let mut state = state();
+        state.ensure_demo_region(Rect::new(0, 0, 200, 200));
         state
             .apply(SessionCommand::CropLayers {
                 x: 0.0,
@@ -3380,6 +3417,7 @@ mod tests {
             .find(|layer| layer.id == "l-bg")
             .expect("arrière-plan");
         assert!(background.has_mask);
+        assert_eq!(background.bounds, Rect::new(0, 0, 100, 80));
         let mask = state.content.mask("l-bg").expect("masque de recadrage");
         assert_eq!(mask.get(50, 50).r, 255);
         assert_eq!(mask.get(120, 50).r, 0);
