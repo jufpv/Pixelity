@@ -5,6 +5,7 @@ import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/features/editor/panels/adjustments_panel.dart';
 import 'package:imagin/features/editor/panels/effects_panel.dart';
+import 'package:imagin/features/editor/panels/history_panel.dart';
 import 'package:imagin/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -755,6 +756,53 @@ void main() {
         ),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'annuler est une pastille sous le header ; appui long ouvre l\'historique',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(430, 900);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Rétablir'), findsNothing);
+      final undoPill = find.byKey(const ValueKey('editor-undo-pill'));
+      final undoButton = find.byKey(const ValueKey('editor-undo-button'));
+      expect(undoPill, findsOneWidget);
+      final rect = tester.getRect(undoPill);
+      expect(rect.top, greaterThanOrEqualTo(50));
+      expect(rect.width, 46);
+      expect(rect.right, lessThanOrEqualTo(430));
+
+      final before = session.historyIndex;
+      await tester.longPress(undoButton);
+      await tester.pumpAndSettle();
+      expect(find.byType(HistoryPanel), findsOneWidget);
+      expect(session.historyIndex, before);
+      await tester.tap(find.byTooltip('Fermer'));
+      await tester.pumpAndSettle();
+      expect(find.byType(HistoryPanel), findsNothing);
+
+      await tester.tap(undoButton);
+      await tester.pumpAndSettle();
+      expect(session.historyIndex, before - 1);
+
+      // L'entrée Historique a quitté le menu Plus.
+      await tester.tap(find.byKey(const ValueKey('header-more')));
+      await tester.pumpAndSettle();
+      expect(find.text('Historique'), findsNothing);
+      expect(find.text('Exporter le document'), findsOneWidget);
     },
   );
 }

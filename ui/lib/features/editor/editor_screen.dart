@@ -64,7 +64,10 @@ class _EditorScreenState extends State<EditorScreen> {
         final statusTop = media.padding.top;
         final navBottom = media.viewPadding.bottom;
         final headerHeight = statusTop + _topBarHeight;
-        final panelTop = headerHeight + Gaps.s;
+        // Rangée de pastilles flottantes sous le header (retour, document,
+        // annuler) ; les rails et panneaux commencent en dessous.
+        final controlsTop = headerHeight + Gaps.s;
+        final panelTop = controlsTop + 54;
         // Un seul type de panneau : même largeur, même position, même mécanique.
         final panelWidth = (media.size.width * 0.34).clamp(240.0, 340.0);
         final panel = _panel;
@@ -91,7 +94,6 @@ class _EditorScreenState extends State<EditorScreen> {
                   child: SizedBox(
                     height: _topBarHeight,
                     child: _TopBar(
-                      session: session,
                       zoom: _zoom,
                       moreActive: _panel == 'Plus' && !_panelOnLeft,
                       onMore: () => _selectPanel('Plus', left: false),
@@ -118,7 +120,7 @@ class _EditorScreenState extends State<EditorScreen> {
               Positioned(
                 key: const ValueKey('editor-left-rail'),
                 left: 8,
-                top: panelTop,
+                top: controlsTop,
                 width: 46,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -147,7 +149,7 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
               Positioned(
                 key: const ValueKey('editor-document-pill'),
-                top: panelTop,
+                top: controlsTop,
                 left: 62,
                 right: 62,
                 child: Center(
@@ -220,14 +222,36 @@ class _EditorScreenState extends State<EditorScreen> {
               Positioned(
                 key: const ValueKey('editor-rail'),
                 right: 8,
-                top: panelTop,
+                top: controlsTop,
                 bottom: 8 + navBottom,
                 width: 46,
-                child: ToolRail(
-                  session: session,
-                  onTool: _onToolSelected,
-                  onEffects: () => _selectPanel('Effets', left: false),
-                  effectsActive: _panel == 'Effets' && !_panelOnLeft,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Pill(
+                      key: const ValueKey('editor-undo-pill'),
+                      child: PillButton(
+                        key: const ValueKey('editor-undo-button'),
+                        icon: Icons.undo,
+                        tooltip: 'Annuler · appui long : historique',
+                        active: false,
+                        onTap: session.canUndo ? session.undo : null,
+                        onLongPress: () => setState(() {
+                          _panel = 'Historique';
+                          _panelOnLeft = false;
+                        }),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Expanded(
+                      child: ToolRail(
+                        session: session,
+                        onTool: _onToolSelected,
+                        onEffects: () => _selectPanel('Effets', left: false),
+                        effectsActive: _panel == 'Effets' && !_panelOnLeft,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -350,7 +374,7 @@ class _EditorScreenState extends State<EditorScreen> {
         Navigator.of(context).maybePop();
       default:
         // Le panneau Plus est ouvert depuis l'en-tête à droite : ses
-        // sous-panneaux (Historique) s'ouvrent du même côté.
+        // sous-panneaux s'ouvrent du même côté.
         setState(() {
           _panel = action;
           _panelOnLeft = false;
@@ -476,13 +500,11 @@ class _EditorScreenState extends State<EditorScreen> {
 
 class _TopBar extends StatelessWidget {
   const _TopBar({
-    required this.session,
     required this.zoom,
     required this.moreActive,
     required this.onMore,
   });
 
-  final ImaginSession session;
   final CanvasZoom zoom;
   final bool moreActive;
   final VoidCallback onMore;
@@ -495,8 +517,6 @@ class _TopBar extends StatelessWidget {
       child: Row(
         children: [
           const Spacer(),
-          IconAction(icon: Icons.undo, tooltip: 'Annuler', onPressed: session.canUndo ? session.undo : null),
-          IconAction(icon: Icons.redo, tooltip: 'Rétablir', onPressed: session.canRedo ? session.redo : null),
           _ZoomChip(zoom: zoom),
           const SizedBox(width: 2),
           IconAction(
@@ -605,12 +625,6 @@ class _MorePanel extends StatelessWidget {
                 onTap: () => onSelect('Partager'),
               ),
               const Divider(height: 1),
-              ActionRow(
-                label: 'Historique',
-                hint: '${session.history.length} états',
-                icon: Icons.history,
-                onTap: () => onSelect('Historique'),
-              ),
               ActionRow(
                 label: 'Propriétés du document',
                 hint: '${session.document?.sizeLabel} · ${session.document?.colorSpace}',

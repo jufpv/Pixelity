@@ -37,12 +37,14 @@ class PillButton extends StatelessWidget {
     required this.tooltip,
     required this.active,
     required this.onTap,
+    this.onLongPress,
   });
 
   final IconData icon;
   final String tooltip;
   final bool active;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   static const double height = 38;
   static const double horizontalPadding = 3;
@@ -61,6 +63,7 @@ class PillButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(Radii.s),
           child: InkWell(
             onTap: onTap,
+            onLongPress: onLongPress,
             borderRadius: BorderRadius.circular(Radii.s),
             child: SizedBox(
               width: double.infinity,
