@@ -27,11 +27,12 @@ void main() {
     await tester.pumpAndSettle();
 
     // Rail droit : couleurs, outils images, outils vectoriels, outils texte.
-    // Rail gauche : panneaux puis outils principaux.
+    // Rail gauche : panneaux, outils principaux puis pilule secondaire.
     expect(find.byKey(const ValueKey('rail-pill-image-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-vector-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-primary-tools')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-pill-lower-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-panels')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-colors')), findsOneWidget);
     // Toutes les pilules ont la même largeur (celle du rail).
@@ -47,12 +48,16 @@ void main() {
     final primarySize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-primary-tools')),
     );
+    final lowerSize = tester.getSize(
+      find.byKey(const ValueKey('rail-pill-lower-tools')),
+    );
     final panelsSize = tester.getSize(find.byKey(const ValueKey('rail-pill-panels')));
     final colorsSize = tester.getSize(find.byKey(const ValueKey('rail-pill-colors')));
     expect(imageSize.width, 46);
     expect(vectorSize.width, imageSize.width);
     expect(textSize.width, imageSize.width);
     expect(primarySize.width, imageSize.width);
+    expect(lowerSize.width, imageSize.width);
     expect(panelsSize.width, imageSize.width);
     expect(colorsSize.width, imageSize.width);
     // Ordre vertical à droite : couleurs, images, vectoriel, texte.
@@ -77,13 +82,41 @@ void main() {
     final primaryTopLeft = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-primary-tools')),
     );
+    final lowerTopLeft = tester.getTopLeft(
+      find.byKey(const ValueKey('rail-pill-lower-tools')),
+    );
     final colorsLeft = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-colors')),
     ).dx;
     expect(panelsTopLeft.dx, lessThan(colorsLeft));
     expect(panelsTopLeft.dx, lessThan(100));
     expect(primaryTopLeft.dx, panelsTopLeft.dx);
+    expect(lowerTopLeft.dx, panelsTopLeft.dx);
     expect(primaryTopLeft.dy, greaterThan(panelsTopLeft.dy));
+    expect(lowerTopLeft.dy, greaterThan(primaryTopLeft.dy));
+    // La pilule inférieure gauche porte Réglages puis Recadrage.
+    final lowerPill = find.byKey(const ValueKey('rail-pill-lower-tools'));
+    expect(
+      find.descendant(
+        of: lowerPill,
+        matching: find.byKey(const ValueKey('rail-panel-Réglages')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: lowerPill,
+        matching: find.byKey(const ValueKey('rail-tool-crop')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-panels')),
+        matching: find.byKey(const ValueKey('rail-panel-Réglages')),
+      ),
+      findsNothing,
+    );
     // Les outils bruts et vectoriels sont répartis dans les deux pilules.
     expect(
       find.descendant(
@@ -206,10 +239,10 @@ void main() {
       final size = tester.getSize(find.byKey(ValueKey(key)));
       expect(size, handSize, reason: 'taille de bouton différente pour $key');
     }
-    // La pilule gauche sous les panneaux contient Main, Disposition, Édition
-    // de tracés, Sélection et Recadrage, dans cet ordre, sans doublon ailleurs.
+    // La pilule principale gauche contient Main, Disposition, Édition de
+    // tracés et Sélection, dans cet ordre, sans doublon ailleurs.
     final primaryPill = find.byKey(const ValueKey('rail-pill-primary-tools'));
-    final primaryIds = ['hand', 'arrange', 'nodes', 'select', 'crop'];
+    final primaryIds = ['hand', 'arrange', 'nodes', 'select'];
     for (final id in primaryIds) {
       expect(
         find.descendant(of: primaryPill, matching: find.byKey(ValueKey('rail-tool-$id'))),
@@ -239,6 +272,13 @@ void main() {
           .dy;
       expect(prev, lessThan(curr));
     }
+    expect(
+      find.descendant(
+        of: primaryPill,
+        matching: find.byKey(const ValueKey('rail-tool-crop')),
+      ),
+      findsNothing,
+    );
     // L'icône palette a quitté la pilule couleurs : il ne reste que les deux
     // pastilles.
     expect(find.byKey(const ValueKey('rail-panel-Couleur')), findsNothing);

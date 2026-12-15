@@ -124,6 +124,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 child: LeftRail(
                   session: session,
                   panelActions: _panelActions(),
+                  lowerPanelActions: _lowerPanelActions(),
                   activePanels: _activePanels(),
                   onPanel: _onRailPanel,
                   onTool: _onToolSelected,
@@ -152,6 +153,9 @@ class _EditorScreenState extends State<EditorScreen> {
 
   List<RailPanelAction> _panelActions() => const [
         RailPanelAction(id: 'Calques', icon: Icons.layers_outlined, tooltip: 'Calques'),
+      ];
+
+  List<RailPanelAction> _lowerPanelActions() => const [
         RailPanelAction(id: 'Réglages', icon: Icons.tune, tooltip: 'Réglages et couleur'),
       ];
 

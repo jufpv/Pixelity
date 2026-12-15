@@ -193,15 +193,16 @@ class _ToolRailState extends State<ToolRail> {
   }
 }
 
-/// Rail flottant du bord gauche : pilule des panneaux (calques, réglages)
-/// puis pilule des outils principaux (Main, Disposition, Édition de tracés,
-/// Sélection, Recadrage). Les panneaux ouverts depuis la pilule des panneaux
-/// s'affichent eux aussi à gauche.
+/// Rail flottant du bord gauche : pilule des panneaux (calques), pilule des
+/// outils principaux (Main, Disposition, Édition de tracés, Sélection) puis
+/// pilule secondaire (Réglages, Recadrage). Les panneaux ouverts depuis la
+/// pilule des panneaux s'affichent eux aussi à gauche.
 class LeftRail extends StatelessWidget {
   const LeftRail({
     super.key,
     required this.session,
     required this.panelActions,
+    this.lowerPanelActions = const [],
     this.activePanels = const {},
     this.onPanel,
     this.onTool,
@@ -209,6 +210,7 @@ class LeftRail extends StatelessWidget {
 
   final ImaginSession session;
   final List<RailPanelAction> panelActions;
+  final List<RailPanelAction> lowerPanelActions;
   final Set<String> activePanels;
   final ValueChanged<String>? onPanel;
   final ValueChanged<String>? onTool;
@@ -219,6 +221,10 @@ class LeftRail extends StatelessWidget {
     final toolsById = {for (final tool in catalog.tools) tool.id: tool};
     final primaryTools = [
       for (final id in catalog.primaryToolIds)
+        if (toolsById[id] != null) toolsById[id]!,
+    ];
+    final secondaryTools = [
+      for (final id in catalog.secondaryToolIds)
         if (toolsById[id] != null) toolsById[id]!,
     ];
     return Column(
@@ -267,6 +273,42 @@ class LeftRail extends StatelessWidget {
             ],
           ),
         ),
+        if (lowerPanelActions.isNotEmpty || secondaryTools.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Pill(
+            key: const ValueKey('rail-pill-lower-tools'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final action in lowerPanelActions)
+                  PillButton(
+                    key: ValueKey('rail-panel-${action.id}'),
+                    icon: action.icon,
+                    tooltip: action.tooltip,
+                    active: activePanels.contains(action.id),
+                    onTap: handler == null ? null : () => handler(action.id),
+                  ),
+                for (final tool in secondaryTools)
+                  PillButton(
+                    key: ValueKey('rail-tool-${tool.id}'),
+                    icon: tool.icon,
+                    tooltip: tool.shortcut == null
+                        ? tool.name
+                        : '${tool.name}  ·  ${tool.shortcut}',
+                    active: session.activeToolId == tool.id,
+                    onTap: () {
+                      final onToolHandler = onTool;
+                      if (onToolHandler != null) {
+                        onToolHandler(tool.id);
+                      } else {
+                        session.selectTool(tool.id);
+                      }
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

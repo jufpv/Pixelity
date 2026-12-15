@@ -74,14 +74,16 @@ const Map<String, String> legacySelectionTools = {
   'polygon': 'Lasso polygonal',
 };
 
-/// Outils épinglés dans leur propre pilule sous les couleurs, dans cet ordre.
+/// Outils épinglés dans la pilule principale à gauche, dans cet ordre.
 const List<String> primaryToolIds = [
   'hand',
   'arrange',
   'nodes',
   selectToolId,
-  'crop',
 ];
+
+/// Outils épinglés dans la pilule secondaire à gauche, sous la principale.
+const List<String> secondaryToolIds = ['crop'];
 
 const List<ToolSpec> tools = [
   ToolSpec(
@@ -436,8 +438,9 @@ ToolSpec? toolById(String id) {
 /// Identifiant de propriétaire des réglages d'un outil.
 String toolOwnerId(String id) => 'tool:$id';
 
-/// Vrai si [id] fait partie des outils épinglés dans leur propre pilule.
-bool isPrimaryTool(String id) => primaryToolIds.contains(id);
+/// Vrai si [id] fait partie des outils épinglés dans une pilule de gauche.
+bool isPrimaryTool(String id) =>
+    primaryToolIds.contains(id) || secondaryToolIds.contains(id);
 
 // ---------------------------------------------------------------------------
 // Modes de fusion
