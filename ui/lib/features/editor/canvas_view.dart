@@ -515,7 +515,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastSelectedVector = selectedVector;
     if (mounted &&
         ((toolChanged && (_isM7Tool(toolId) || toolId == 'crop')) ||
-            (toolId == 'nodes' && selectionChanged))) {
+            (toolId == 'nodes' && selectionChanged) ||
+            (toolId == 'arrange' && selectionChanged))) {
       setState(() {});
     }
     final docId = _docIdOf(session.document);
@@ -1183,6 +1184,20 @@ class _CanvasPaneState extends State<CanvasPane> {
     );
   }
 
+  /// Calque visible non verrouillé le plus haut sous [point] (document).
+  ImaginLayer? _hitTestArrangeLayer(ImaginSession session, Offset point) {
+    final tolerance = 6 / math.max(_displayScale, 1e-6);
+    for (final layer in session.layers) {
+      if (!layer.visible || layer.locked) continue;
+      final bounds = _layerContentBounds(layer);
+      if (bounds == null) continue;
+      final local = layer.transform.inversePoint(point);
+      if (local == null) continue;
+      if (bounds.inflate(tolerance).contains(local)) return layer;
+    }
+    return null;
+  }
+
   Offset _toDoc(Offset local) => Offset(
     (local.dx - _displayOrigin.dx) / _displayScale,
     (local.dy - _displayOrigin.dy) / _displayScale,
@@ -1840,13 +1855,20 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     if (tool == 'arrange') {
+      final target = _hitTestArrangeLayer(session, point);
+      if (target == null) {
+        _pointerTool = '';
+        return;
+      }
+      if (session.selectedLayer?.id != target.id) {
+        session.selectLayer(target.id);
+      }
       _pointerTool = 'arrange';
       _arrangeStart = point;
       _arrangeDelta = Offset.zero;
-      _arrangeLayerId = session.selectedLayer?.id;
-      if (_arrangeLayerId != null) {
-        session.beginLayerTransform(_arrangeLayerId!);
-      }
+      _arrangeLayerId = target.id;
+      session.beginLayerTransform(target.id);
+      if (mounted) setState(() {});
       return;
     }
     if (tool == 'wand' || tool == 'colorSelect') {

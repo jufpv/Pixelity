@@ -69,6 +69,8 @@ class MockSession extends ImaginSession {
         name: 'Arrière-plan',
         kind: LayerKind.raster,
         subtitle: '5472 × 2736 px',
+        width: 5472,
+        height: 2736,
         depth: 0,
       ),
       ImaginLayer(
@@ -91,6 +93,8 @@ class MockSession extends ImaginSession {
         name: 'Détourage',
         kind: LayerKind.raster,
         subtitle: '5472 × 2736 px',
+        width: 5472,
+        height: 2736,
         depth: 1,
         hasMask: true,
       ),
@@ -343,6 +347,8 @@ class MockSession extends ImaginSession {
           name: 'Arrière-plan',
           kind: LayerKind.raster,
           subtitle: '$w × $h px',
+          width: w,
+          height: h,
         ),
       ]);
     _selectedLayerId = _layers.first.id;
