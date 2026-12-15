@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -53,11 +54,15 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// les curseurs doivent rafraîchir la frame quasiment en direct.
   static const Duration _adjustmentDebounce = Duration(milliseconds: 16);
 
-  /// Anti-rebond court pendant un trait de pinceau (input-to-photon < 50 ms).
-  static const Duration _strokeDebounce = Duration(milliseconds: 8);
+  /// Anti-rebond court pendant un trait (60 Hz max).
+  static const Duration _strokeDebounce = Duration(milliseconds: 16);
 
   /// Plus grand côté d'une frame demandée au cœur, en pixels écran.
   static const int _maxFrameSide = 2048;
+
+  /// Plafond réduit pendant un geste de dessin : la frame est rééchantillonnée
+  /// plus vite, puis une frame pleine résolution est demandée au relâchement.
+  static const int _maxStrokeFrameSide = 1024;
 
   Offset _pan = Offset.zero;
   double _lastGestureScale = 1;
@@ -67,6 +72,29 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// Nulle tant qu'aucune frame n'est arrivée : l'illustration procédurale
   /// reste alors affichée (double local, tests, premier rendu).
   ui.Image? _frameImage;
+
+  /// Image décodée de la zone accumulée mise à jour depuis [_frameImage].
+  ///
+  /// Pendant un trait, les frames partielles sont décodées en petites images
+  /// patchées dessinées par-dessus l'image de base : aucun décodage plein
+  /// cadre n'est nécessaire à chaque échantillon.
+  ui.Image? _framePatchImage;
+
+  /// Région (en pixels de la frame) couverte par [_framePatchImage].
+  Rect? _framePatchPixelRect;
+
+  /// Union des régions partielles accumulées depuis [_frameImage].
+  Rect? _accumulatedPatchRect;
+
+  /// Vrai tant qu'un décodage plein cadre est en vol (aucun patch possible
+  /// avant qu'il ne devienne la nouvelle image de base).
+  bool _fullDecodePending = false;
+
+  /// Dimensions et viewport de l'image de base, pour valider qu'une frame
+  /// partielle s'applique bien sur elle.
+  int? _frameBaseWidth;
+  int? _frameBaseHeight;
+  CanvasViewportRequest? _frameBaseViewport;
 
   /// Révision de la frame affichée ; 0 tant qu'aucune frame n'est appliquée.
   int _frameRevision = 0;
@@ -215,6 +243,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     _previewRepaint.dispose();
     _frameImage?.dispose();
     _frameImage = null;
+    _framePatchImage?.dispose();
+    _framePatchImage = null;
     super.dispose();
   }
 
@@ -523,6 +553,47 @@ class _CanvasPaneState extends State<CanvasPane> {
     _ViewportGeometry? requested,
   ) {
     final serial = ++_decodeSerial;
+    final region = frame.updatedRegion;
+    if (region != null && _canPatchFrame(frame)) {
+      final accumulated = _accumulatedPatchRect == null
+          ? region
+          : _accumulatedPatchRect!.expandToInclude(region);
+      final maxArea = frame.width * frame.height * 0.35;
+      if (accumulated.width * accumulated.height <= maxArea) {
+        final pixelRect = Rect.fromLTRB(
+          accumulated.left.floor().clamp(0, frame.width).toDouble(),
+          accumulated.top.floor().clamp(0, frame.height).toDouble(),
+          accumulated.right.ceil().clamp(0, frame.width).toDouble(),
+          accumulated.bottom.ceil().clamp(0, frame.height).toDouble(),
+        );
+        final patchWidth = pixelRect.width.round();
+        final patchHeight = pixelRect.height.round();
+        if (patchWidth > 0 && patchHeight > 0) {
+          _accumulatedPatchRect = pixelRect;
+          final bytes = _cropFramePixels(frame.pixels, frame.width, pixelRect);
+          ui.decodeImageFromPixels(
+            bytes,
+            patchWidth,
+            patchHeight,
+            ui.PixelFormat.rgba8888,
+            (image) {
+              if (!mounted || serial != _decodeSerial || docId != _docId) {
+                image.dispose();
+                return;
+              }
+              if (frame.revision < _frameRevision) {
+                image.dispose();
+                return;
+              }
+              _applyPatch(image, frame, requested, pixelRect);
+            },
+          );
+          return;
+        }
+      }
+    }
+    _fullDecodePending = true;
+    _accumulatedPatchRect = null;
     ui.decodeImageFromPixels(
       frame.pixels,
       frame.width,
@@ -544,25 +615,62 @@ class _CanvasPaneState extends State<CanvasPane> {
     );
   }
 
-  void _applyFrame(
-    ui.Image image,
-    CanvasFrame frame,
-    _ViewportGeometry? requested,
+  bool _canPatchFrame(CanvasFrame frame) {
+    if (_frameImage == null || _fullDecodePending) return false;
+    if (_frameBaseWidth != frame.width || _frameBaseHeight != frame.height) {
+      return false;
+    }
+    return _sameFrameViewport(_frameBaseViewport, frame.viewport);
+  }
+
+  static bool _sameFrameViewport(
+    CanvasViewportRequest? a,
+    CanvasViewportRequest? b,
   ) {
-    final previous = _frameImage;
-    setState(() {
-      _frameImage = image;
-      _frameRevision = frame.revision;
-      _displayedFrame = frame;
-      // Les traits confirmés sont désormais dans la frame composée : on
-      // retire leur aperçu local (les traits encore en cours restent dessinés).
-      final before = _previewStrokes.length;
-      _previewStrokes.removeWhere(
-        (stroke) =>
-            stroke.endRevision != null && stroke.endRevision! <= frame.revision,
-      );
-      if (_previewStrokes.length != before) _previewRevision++;
-    });
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    return a.x == b.x &&
+        a.y == b.y &&
+        a.width == b.width &&
+        a.height == b.height &&
+        a.outWidth == b.outWidth &&
+        a.outHeight == b.outHeight;
+  }
+
+  /// Extrait une sous-région RGBA d'un tampon de frame complet.
+  static Uint8List _cropFramePixels(
+    Uint8List pixels,
+    int frameWidth,
+    Rect region,
+  ) {
+    final x = region.left.round();
+    final y = region.top.round();
+    final width = region.width.round();
+    final height = region.height.round();
+    final rowBytes = width * 4;
+    final out = Uint8List(rowBytes * height);
+    final stride = frameWidth * 4;
+    for (var row = 0; row < height; row++) {
+      final src = (y + row) * stride + x * 4;
+      out.setRange(row * rowBytes, (row + 1) * rowBytes, pixels, src);
+    }
+    return out;
+  }
+
+  void _adoptFrameMetadata(CanvasFrame frame) {
+    _frameRevision = frame.revision;
+    _displayedFrame = frame;
+    // Les traits confirmés sont désormais dans la frame composée : on retire
+    // leur aperçu local (les traits encore en cours restent dessinés).
+    final before = _previewStrokes.length;
+    _previewStrokes.removeWhere(
+      (stroke) =>
+          stroke.endRevision != null && stroke.endRevision! <= frame.revision,
+    );
+    if (_previewStrokes.length != before) _previewRevision++;
+  }
+
+  void _afterFrameAdopted(CanvasFrame frame, _ViewportGeometry? requested) {
     if (_previewRevision != 0) _previewRepaint.value++;
     _previewFrameRequested = _previewStrokes.any(
       (stroke) =>
@@ -577,9 +685,51 @@ class _CanvasPaneState extends State<CanvasPane> {
         requested.docId == docId) {
       _lastRequestedKey = requested.keyWith(frame.revision);
     }
+  }
+
+  void _applyFrame(
+    ui.Image image,
+    CanvasFrame frame,
+    _ViewportGeometry? requested,
+  ) {
+    final previous = _frameImage;
+    final previousPatch = _framePatchImage;
+    _fullDecodePending = false;
+    _accumulatedPatchRect = null;
+    _frameBaseWidth = frame.width;
+    _frameBaseHeight = frame.height;
+    _frameBaseViewport = frame.viewport;
+    setState(() {
+      _frameImage = image;
+      _framePatchImage = null;
+      _framePatchPixelRect = null;
+      _adoptFrameMetadata(frame);
+    });
+    _afterFrameAdopted(frame, requested);
     if (previous != null) {
       // Laisse passer la frame en cours d'affichage avant de libérer l'image.
       WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    }
+    if (previousPatch != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => previousPatch.dispose());
+    }
+  }
+
+  void _applyPatch(
+    ui.Image image,
+    CanvasFrame frame,
+    _ViewportGeometry? requested,
+    Rect pixelRect,
+  ) {
+    final previousPatch = _framePatchImage;
+    setState(() {
+      _framePatchImage = image;
+      _framePatchPixelRect = pixelRect;
+      _adoptFrameMetadata(frame);
+    });
+    _afterFrameAdopted(frame, requested);
+    if (previousPatch != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => previousPatch.dispose());
     }
   }
 
@@ -600,10 +750,21 @@ class _CanvasPaneState extends State<CanvasPane> {
     _previewRevision++;
     _previewRepaint.value++;
     _decodeSerial++;
+    _accumulatedPatchRect = null;
+    _fullDecodePending = false;
+    _frameBaseWidth = null;
+    _frameBaseHeight = null;
+    _frameBaseViewport = null;
+    _framePatchPixelRect = null;
     final image = _frameImage;
+    final patch = _framePatchImage;
     _frameImage = null;
+    _framePatchImage = null;
     if (image != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => image.dispose());
+    }
+    if (patch != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => patch.dispose());
     }
   }
 
@@ -637,8 +798,12 @@ class _CanvasPaneState extends State<CanvasPane> {
     // pendant un pan/zoom, la portion qui entre à l'écran est déjà affichée
     // sans attendre la frame suivante. La marge vaut 100 % de la zone visible
     // de chaque côté (jusqu'à 3× la zone visible, plafonné à [_maxFrameSide]).
-    final marginX = (right - left) * _overscanFraction;
-    final marginY = (bottom - top) * _overscanFraction;
+    // Pendant un trait, on ne pan/zoom pas : on ne demande que la zone visible
+    // et on plafonne la résolution de travail à [_maxStrokeFrameSide].
+    final overscan = _strokeActive ? 0.0 : _overscanFraction;
+    final maxSide = _strokeActive ? _maxStrokeFrameSide : _maxFrameSide;
+    final marginX = (right - left) * overscan;
+    final marginY = (bottom - top) * overscan;
     final requestLeft = math.max(0.0, left - marginX);
     final requestTop = math.max(0.0, top - marginY);
     final requestRight = math.min(canvasSize.width, right + marginX);
@@ -661,13 +826,13 @@ class _CanvasPaneState extends State<CanvasPane> {
     var outWidth = (requestRight - requestLeft) * ratio;
     var outHeight = (requestBottom - requestTop) * ratio;
     final largest = math.max(outWidth, outHeight);
-    if (largest > _maxFrameSide) {
-      final scale = _maxFrameSide / largest;
+    if (largest > maxSide) {
+      final scale = maxSide / largest;
       outWidth *= scale;
       outHeight *= scale;
     }
-    final outPixelsW = math.max(1, math.min(_maxFrameSide, outWidth.round()));
-    final outPixelsH = math.max(1, math.min(_maxFrameSide, outHeight.round()));
+    final outPixelsW = math.max(1, math.min(maxSide, outWidth.round()));
+    final outPixelsH = math.max(1, math.min(maxSide, outHeight.round()));
 
     return _ViewportGeometry(
       docId: docId,
@@ -1271,6 +1436,8 @@ class _CanvasPaneState extends State<CanvasPane> {
               preview: preview,
               image: _frameImage,
               frameRect: frameRect,
+              patchImage: _framePatchImage,
+              patchPixelRect: _framePatchPixelRect,
               showGrid: session.showGrid,
               showGuides: session.showGuides,
               legacySelection: !session.usesRustCore,
@@ -2023,6 +2190,8 @@ class _CanvasPaneState extends State<CanvasPane> {
           );
           session.endStroke();
           _strokeActive = false;
+          // Revenir à la géométrie pleine résolution + marge de pré-rendu.
+          if (mounted) setState(() {});
         }
       }
     } else if (tool == 'selectRect' ||
@@ -2380,6 +2549,8 @@ class _CanvasSurface extends StatelessWidget {
     this.selectedNode,
     this.image,
     this.frameRect,
+    this.patchImage,
+    this.patchPixelRect,
     this.previewStrokes = const [],
     this.previewRevision = 0,
     this.previewRepaint,
@@ -2418,6 +2589,12 @@ class _CanvasSurface extends StatelessWidget {
   /// Rectangle de destination de la frame, dans le repère de la surface.
   final Rect? frameRect;
 
+  /// Petite image décodée de la zone modifiée, dessinée par-dessus [image].
+  final ui.Image? patchImage;
+
+  /// Région de la frame (en pixels) couverte par [patchImage].
+  final Rect? patchPixelRect;
+
   /// Traits en cours ou en attente de consolidation (aperçu local Dart).
   final List<_PreviewStroke> previewStrokes;
   final int previewRevision;
@@ -2428,7 +2605,12 @@ class _CanvasSurface extends StatelessWidget {
     final art = image != null
         ? CustomPaint(
             key: const ValueKey('canvas-frame-image'),
-            painter: _FramePainter(image!, frameRect),
+            painter: _FramePainter(
+              image!,
+              frameRect,
+              patchImage,
+              patchPixelRect,
+            ),
             isComplex: true,
             willChange: false,
           )
@@ -2589,27 +2771,60 @@ class _CheckerboardPainter extends CustomPainter {
 
 /// Peint une frame RGBA composée par le cœur (coordonnées écran).
 class _FramePainter extends CustomPainter {
-  _FramePainter(this.image, this.destination);
+  _FramePainter(this.image, this.destination, this.patchImage, this.patchRect);
 
   final ui.Image image;
 
   /// Rectangle occupé par la fenêtre demandée dans le repère de la surface.
   final Rect? destination;
 
+  /// Mise à jour partielle décodée à superposer sur [image].
+  final ui.Image? patchImage;
+
+  /// Région de [patchImage] en pixels de la frame complète.
+  final Rect? patchRect;
+
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
+    final full = destination ?? (Offset.zero & size);
     canvas.drawImageRect(
       image,
       Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
-      destination ?? (Offset.zero & size),
+      full,
       Paint()..filterQuality = FilterQuality.medium,
     );
+    final patch = patchImage;
+    final region = patchRect;
+    if (patch != null && region != null && region.width > 0 && region.height > 0) {
+      final sx = full.width / image.width;
+      final sy = full.height / image.height;
+      final target = Rect.fromLTWH(
+        full.left + region.left * sx,
+        full.top + region.top * sy,
+        region.width * sx,
+        region.height * sy,
+      );
+      // `BlendMode.src` remplace les anciens pixels (y compris leur alpha)
+      // au lieu de les recomposer sous une mise à jour semi-transparente.
+      canvas.drawImageRect(
+        patch,
+        Offset.zero & Size(patch.width.toDouble(), patch.height.toDouble()),
+        target,
+        Paint()
+          ..blendMode = BlendMode.src
+          ..filterQuality = FilterQuality.medium
+          ..isAntiAlias = false,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(_FramePainter old) =>
-      old.image != image || old.destination != destination;
+      old.image != image ||
+      old.destination != destination ||
+      old.patchImage != patchImage ||
+      old.patchRect != patchRect;
 }
 
 // ---------------------------------------------------------------------------

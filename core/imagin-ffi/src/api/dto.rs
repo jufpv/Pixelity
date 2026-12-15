@@ -668,6 +668,9 @@ pub struct FrameDto {
     pub generation: u64,
     /// Régions modifiées depuis la frame précédente (coordonnées écran).
     pub dirty: Vec<RectDto>,
+    /// Région couverte par `pixels` quand la frame ne transporte qu'une mise
+    /// à jour partielle ; `None` quand `pixels` couvre toute la frame.
+    pub region: Option<RectDto>,
 }
 
 /// Erreur typée traversant le pont FFI.

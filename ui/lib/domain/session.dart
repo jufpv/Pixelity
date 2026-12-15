@@ -352,12 +352,18 @@ class CanvasFrame {
     required this.pixels,
     required this.revision,
     this.viewport,
+    this.updatedRegion,
   });
 
   final int width;
   final int height;
   final Uint8List pixels;
   final int revision;
+
+  /// Région (en pixels de cette frame) réellement modifiée depuis la frame
+  /// précédente quand le cœur a envoyé une mise à jour partielle ; `null`
+  /// pour une frame complète. `pixels` contient toujours la frame entière.
+  final Rect? updatedRegion;
 
   /// Fenêtre document réellement demandée pour cette frame (M6.2), afin de
   /// l'afficher à sa place exacte même si la vue a bougé entre-temps.

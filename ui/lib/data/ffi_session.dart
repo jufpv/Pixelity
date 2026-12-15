@@ -1068,34 +1068,42 @@ class FfiSession extends ImaginSession {
         final request = _pendingViewportRequest!;
         _pendingViewportRequest = null;
         try {
-          final frame = await _handle.requestViewport(
-            request: ffi.ViewportRequestDto(
-              x: request.x,
-              y: request.y,
-              width: request.width,
-              height: request.height,
-              outWidth: request.outWidth,
-              outHeight: request.outHeight,
-            ),
-          );
+          final frame = await _fetchViewportFrame(request);
           if (_disposed) return;
           final revision = frame.revision.toInt();
           final current = _frame;
           if (current != null && revision < current.revision) continue;
-          if (current != null &&
-              current.width == frame.width &&
-              current.height == frame.height &&
-              current.revision == revision &&
-              _samePixels(current.pixels, frame.pixels)) {
-            continue;
+          final region = frame.region;
+          final Uint8List pixels;
+          Rect? updatedRegion;
+          if (region != null) {
+            // Mise à jour partielle : le cœur n'a transféré que la zone
+            // modifiée, on la patche sur la frame précédente.
+            pixels = _patchRegion(current!, frame, region);
+            updatedRegion = Rect.fromLTWH(
+              region.x.toDouble(),
+              region.y.toDouble(),
+              region.width.toDouble(),
+              region.height.toDouble(),
+            );
+          } else {
+            if (current != null &&
+                current.width == frame.width &&
+                current.height == frame.height &&
+                current.revision == revision &&
+                _samePixels(current.pixels, frame.pixels)) {
+              continue;
+            }
+            // Le buffer FRB est déjà un Uint8List : aucune copie supplémentaire.
+            pixels = frame.pixels;
           }
-          // Le buffer FRB est déjà un Uint8List : aucune copie supplémentaire.
           _frame = CanvasFrame(
             width: frame.width,
             height: frame.height,
-            pixels: frame.pixels,
+            pixels: pixels,
             revision: revision,
             viewport: request,
+            updatedRegion: updatedRegion,
           );
           notifyListeners();
         } catch (error) {
@@ -1110,6 +1118,76 @@ class FfiSession extends ImaginSession {
         unawaited(_drainViewportRequests());
       }
     }
+  }
+
+  /// Demande une frame, en redemandant une frame complète si le cœur renvoie
+  /// une mise à jour partielle sans base compatible côté Dart.
+  Future<ffi.FrameDto> _fetchViewportFrame(CanvasViewportRequest request) async {
+    final dto = ffi.ViewportRequestDto(
+      x: request.x,
+      y: request.y,
+      width: request.width,
+      height: request.height,
+      outWidth: request.outWidth,
+      outHeight: request.outHeight,
+    );
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final frame = await _handle.requestViewport(request: dto);
+      final region = frame.region;
+      if (region == null) return frame;
+      final current = _frame;
+      if (current != null &&
+          current.width == frame.width &&
+          current.height == frame.height &&
+          _sameViewport(current.viewport, request) &&
+          _regionFits(frame, region)) {
+        return frame;
+      }
+      // La zone sale du cœur a été consommée : la requête suivante produit
+      // une frame complète.
+    }
+    throw StateError('Frame partielle sans base compatible');
+  }
+
+  static bool _sameViewport(CanvasViewportRequest? a, CanvasViewportRequest b) {
+    if (a == null) return false;
+    return a.x == b.x &&
+        a.y == b.y &&
+        a.width == b.width &&
+        a.height == b.height &&
+        a.outWidth == b.outWidth &&
+        a.outHeight == b.outHeight;
+  }
+
+  static bool _regionFits(ffi.FrameDto frame, ffi.RectDto region) {
+    if (region.x < 0 ||
+        region.y < 0 ||
+        region.width <= 0 ||
+        region.height <= 0 ||
+        region.x + region.width > frame.width ||
+        region.y + region.height > frame.height) {
+      return false;
+    }
+    return frame.pixels.length == region.width * region.height * 4;
+  }
+
+  /// Copie la frame précédente puis applique la région RGBA reçue.
+  static Uint8List _patchRegion(
+    CanvasFrame current,
+    ffi.FrameDto frame,
+    ffi.RectDto region,
+  ) {
+    final fullBytes = frame.width * frame.height * 4;
+    final pixels = Uint8List(fullBytes);
+    pixels.setAll(0, current.pixels);
+    final rowBytes = region.width * 4;
+    final frameRowBytes = frame.width * 4;
+    for (var row = 0; row < region.height; row++) {
+      final dst = (region.y + row) * frameRowBytes + region.x * 4;
+      final src = row * rowBytes;
+      pixels.setRange(dst, dst + rowBytes, frame.pixels, src);
+    }
+    return pixels;
   }
 
   /// Compare deux tampons RGBA sans copie ni allocation.

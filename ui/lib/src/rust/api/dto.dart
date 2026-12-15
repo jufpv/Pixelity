@@ -554,6 +554,10 @@ class FrameDto {
   /// Régions modifiées depuis la frame précédente (coordonnées écran).
   final List<RectDto> dirty;
 
+  /// Région couverte par `pixels` quand la frame ne transporte qu'une mise
+  /// à jour partielle ; `None` quand `pixels` couvre toute la frame.
+  final RectDto? region;
+
   const FrameDto({
     required this.width,
     required this.height,
@@ -561,6 +565,7 @@ class FrameDto {
     required this.revision,
     required this.generation,
     required this.dirty,
+    this.region,
   });
 
   @override
@@ -570,7 +575,8 @@ class FrameDto {
       pixels.hashCode ^
       revision.hashCode ^
       generation.hashCode ^
-      dirty.hashCode;
+      dirty.hashCode ^
+      region.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -582,7 +588,8 @@ class FrameDto {
           pixels == other.pixels &&
           revision == other.revision &&
           generation == other.generation &&
-          dirty == other.dirty;
+          dirty == other.dirty &&
+          region == other.region;
 }
 
 /// Arrêt de dégradé (M7).

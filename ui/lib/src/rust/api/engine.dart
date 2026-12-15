@@ -8,7 +8,7 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive`, `dispatch`, `find_vector_data`, `no_document`, `session_closed`
+// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive`, `crop_partial_frame`, `dispatch`, `find_vector_data`, `no_document`, `session_closed`
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///

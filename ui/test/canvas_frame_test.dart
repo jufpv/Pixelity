@@ -376,6 +376,93 @@ void main() {
 
   });
 
+  testWidgets('un geste de dessin plafonne la frame de travail puis restaure la pleine résolution', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 600);
+    addTearDown(tester.view.reset);
+
+    final session = _RustFrameSession(null);
+    addTearDown(session.dispose);
+    final zoom = CanvasZoom()..setFactor(4);
+    await _pumpCanvas(tester, session, zoom: zoom);
+    await tester.pump();
+    expect(session.requests, isNotEmpty);
+    final initial = session.requests.last;
+    expect(math.max(initial.outWidth, initial.outHeight), greaterThan(1024));
+    session.selectTool('brush');
+    await tester.pump();
+
+    final gesture = await tester.startGesture(const Offset(400, 300));
+    await tester.pump();
+    await gesture.moveBy(const Offset(20, 10));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    final working = session.requests.last;
+    expect(math.max(working.outWidth, working.outHeight), lessThanOrEqualTo(1024));
+
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    final restored = session.requests.last;
+    expect(math.max(restored.outWidth, restored.outHeight), greaterThan(1024));
+  });
+
+  testWidgets('une frame partielle est décodée en patch superposé à la base', (
+    tester,
+  ) async {
+    final session = _FrameSession(null);
+    addTearDown(session.dispose);
+    await _pumpCanvas(tester, session);
+    await tester.pump();
+
+    final fullPixels = Uint8List(64 * 64 * 4);
+    for (var i = 0; i < 64 * 64; i++) {
+      fullPixels[i * 4] = 20;
+      fullPixels[i * 4 + 3] = 255;
+    }
+    session._frame = CanvasFrame(
+      width: 64,
+      height: 64,
+      pixels: fullPixels,
+      revision: 1,
+    );
+    session.notifyListeners();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    expect(find.byKey(const ValueKey('canvas-frame-image')), findsOneWidget);
+
+    final patched = Uint8List.fromList(fullPixels);
+    for (var y = 10; y < 14; y++) {
+      for (var x = 10; x < 14; x++) {
+        final offset = (y * 64 + x) * 4;
+        patched[offset] = 240;
+      }
+    }
+    session._frame = CanvasFrame(
+      width: 64,
+      height: 64,
+      pixels: patched,
+      revision: 2,
+      updatedRegion: const Rect.fromLTWH(10, 10, 4, 4),
+    );
+    session.notifyListeners();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+
+    final paint = tester.widget<CustomPaint>(
+      find.byKey(const ValueKey('canvas-frame-image')),
+    );
+    final dynamic painter = paint.painter;
+    expect(painter.patchImage, isNotNull);
+    expect(painter.patchRect, const Rect.fromLTWH(10, 10, 4, 4));
+  });
+
   testWidgets('regroupe les demandes après un pan (anti-rebond)', (
     tester,
   ) async {

@@ -248,6 +248,58 @@ void main() {
       expect(frame.pixels[(3 * 64 + 3) * 4 + 3], greaterThan(0));
     });
 
+    test('une frame partielle patche la frame précédente sans perdre l\'ancien contenu', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Partiel',
+          width: 128,
+          height: 128,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.setForegroundColor(0xFFFF0000);
+      session.selectTool('brush');
+      for (final entry in {
+        'size': 6.0,
+        'opacity': 1.0,
+        'flow': 1.0,
+        'hardness': 1.0,
+        'smoothing': 0.0,
+      }.entries) {
+        session.setNumber('tool:brush', entry.key, entry.value);
+      }
+      const viewport = CanvasViewportRequest(
+        x: 0,
+        y: 0,
+        width: 128,
+        height: 128,
+        outWidth: 128,
+        outHeight: 128,
+      );
+      session.beginStroke(x: 20, y: 40);
+      session.updateStroke(x: 30, y: 40);
+      session.endStroke();
+      await session.flush();
+      await session.requestViewport(viewport);
+      final first = session.canvasFrame!;
+      expect(first.pixels[((40 * 128) + 25) * 4], 255);
+
+      session.beginStroke(x: 90, y: 90);
+      session.updateStroke(x: 100, y: 90);
+      session.endStroke();
+      await session.flush();
+      await session.requestViewport(viewport);
+      final second = session.canvasFrame!;
+      expect(identical(first, second), isFalse);
+      // Le trait précédent reste présent (zone non retransmise).
+      expect(second.pixels[((40 * 128) + 25) * 4], 255);
+      expect(second.pixels[((40 * 128) + 25) * 4 + 3], 255);
+      // Le nouveau trait est appliqué.
+      expect(second.pixels[((90 * 128) + 95) * 4], 255);
+      expect(second.pixels[((90 * 128) + 95) * 4 + 3], 255);
+    });
+
     test('openRecent recharge l\'illustration de démonstration', () async {
       session.openRecent(session.recents[1]);
       await session.flush();

@@ -862,6 +862,7 @@ impl From<Frame> for FrameDto {
             revision: frame.revision,
             generation: 0,
             dirty: frame.dirty.into_iter().map(Into::into).collect(),
+            region: None,
         }
     }
 }
@@ -1047,6 +1048,7 @@ mod tests {
         assert_eq!(dto.pixels, vec![1, 2, 3, 4, 5, 6, 7, 8]);
         assert_eq!(dto.revision, 42);
         assert_eq!(dto.generation, 0);
+        assert_eq!(dto.region, None);
         assert_eq!(
             dto.dirty,
             vec![RectDto {

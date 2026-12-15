@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use imagin_app::ports::{Frame, PortResult, RenderRequest, Renderer};
 use imagin_core::{
-    compose_tile_with_assets, DirtyRegion, DocModel, LayerNode, NodeId, NodeKind, Rect, Tile,
-    TileGrid, TileId, VectorData, TILE_SIZE,
+    compose_tile_with_assets, DirtyRegion, DocModel, LayerNode, LayerStyle, NodeId, NodeKind, Rect,
+    TextData, Tile, TileGrid, TileId, VectorData, Viewport, TILE_SIZE,
 };
 use rayon::prelude::*;
 
@@ -48,15 +48,75 @@ pub struct RenderStats {
     pub cache_tiles: usize,
 }
 
+/// Signature des données source d'un asset M7 (pour ne pas le reconstruire
+/// quand un autre calque change).
+#[derive(Clone, Debug)]
+enum AssetKey {
+    Vector {
+        data: VectorData,
+        styles: Option<LayerStyle>,
+    },
+    Text {
+        text: TextData,
+        styles: Option<LayerStyle>,
+        path: Option<VectorData>,
+    },
+    Raster {
+        base: Arc<TileGrid>,
+        styles: LayerStyle,
+    },
+}
+
+impl PartialEq for AssetKey {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                AssetKey::Vector { data, styles },
+                AssetKey::Vector {
+                    data: other_data,
+                    styles: other_styles,
+                },
+            ) => data == other_data && styles == other_styles,
+            (
+                AssetKey::Text { text, styles, path },
+                AssetKey::Text {
+                    text: other_text,
+                    styles: other_styles,
+                    path: other_path,
+                },
+            ) => text == other_text && styles == other_styles && path == other_path,
+            (
+                AssetKey::Raster { base, styles },
+                AssetKey::Raster {
+                    base: other_base,
+                    styles: other_styles,
+                },
+            ) => Arc::ptr_eq(base, other_base) && styles == other_styles,
+            _ => false,
+        }
+    }
+}
+
+/// Dernière frame échantillonnée, conservée pour les mises à jour partielles
+/// pendant un geste (même viewport, seules les zones sales sont rééchantillonnées).
+#[derive(Clone, Debug)]
+struct LastFrame {
+    viewport: Viewport,
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+}
+
 /// Rendu CPU de référence avec cache de tuiles.
 pub struct CpuRenderer {
     cache: TileCache,
     dirty: DirtyRegion,
     stats: RenderStats,
-    /// Contenus préparés (vecteurs, texte, calques stylés) pour la révision
-    /// courante.
+    /// Contenus préparés (vecteurs, texte, calques stylés) pour les calques
+    /// dont les données source n'ont pas changé.
     assets: BTreeMap<NodeId, Arc<TileGrid>>,
-    assets_revision: Option<u64>,
+    asset_keys: BTreeMap<NodeId, AssetKey>,
+    last_frame: Option<LastFrame>,
 }
 
 impl Default for CpuRenderer {
@@ -78,7 +138,8 @@ impl CpuRenderer {
             dirty: DirtyRegion::new(),
             stats: RenderStats::default(),
             assets: BTreeMap::new(),
-            assets_revision: None,
+            asset_keys: BTreeMap::new(),
+            last_frame: None,
         }
     }
 
@@ -110,23 +171,33 @@ impl CpuRenderer {
         self.dirty.clear();
         self.stats = RenderStats::default();
         self.assets.clear();
-        self.assets_revision = None;
+        self.asset_keys.clear();
+        self.last_frame = None;
     }
 
-    /// Prépare les contenus M7 (vecteurs, texte, calques stylés) pour la
-    /// révision du document. Vide et reconstruit le cache d'assets quand la
-    /// révision change ; ne fait rien sinon. Sans calque M7, la carte reste
-    /// vide et le chemin M3-M6 est inchangé.
+    /// Prépare les contenus M7 (vecteurs, texte, calques stylés) en ne
+    /// reconstruisant que les calques dont la source a changé.
+    ///
+    /// Auparavant le cache était indexé sur `doc.revision`, qui change à chaque
+    /// dab de pinceau : tous les calques vectoriels/texte/stylés étaient
+    /// re-rasterisés à chaque frame. Ici la clé est propre au calque (données
+    /// vectorielles/texte/styles ou pointeur de grille raster stylée).
     fn prepare_assets(&mut self, doc: &DocModel) {
-        if self.assets_revision == Some(doc.revision) {
-            return;
-        }
-        self.assets.clear();
-        self.assets_revision = Some(doc.revision);
         if doc.source_width == 0 || doc.source_height == 0 {
+            self.assets.clear();
+            self.asset_keys.clear();
             return;
         }
-        collect_assets(&doc.root, doc, &mut self.assets);
+        let old_assets = std::mem::take(&mut self.assets);
+        let old_keys = std::mem::take(&mut self.asset_keys);
+        collect_assets(
+            &doc.root,
+            doc,
+            &old_assets,
+            &old_keys,
+            &mut self.assets,
+            &mut self.asset_keys,
+        );
     }
 
     /// Classe les tuiles nécessaires en « en cache », « vide mémorisée » et
@@ -190,7 +261,32 @@ impl CpuRenderer {
         self.stats.tiles_empty = empty;
     }
 
-    /// Rééchantillonne les tuiles composées (aucune composition ici).
+    /// Calcule les rectangles sales en coordonnées écran, bornés à la sortie.
+    fn screen_dirty_rects(
+        &self,
+        request: &RenderRequest,
+        out_width: u32,
+        out_height: u32,
+    ) -> Vec<Rect> {
+        let output = Rect::from_size(out_width, out_height);
+        if request.dirty.is_empty() {
+            return vec![output];
+        }
+        let mut region = DirtyRegion::new();
+        for rect in &request.dirty {
+            region.add(doc_rect_to_screen(request, *rect));
+        }
+        region
+            .take()
+            .into_iter()
+            .filter_map(|rect| {
+                let clipped = rect.intersection(&output);
+                (!clipped.is_empty()).then_some(clipped)
+            })
+            .collect()
+    }
+
+    /// Rééchantillonne toutes les tuiles composées (aucune composition ici).
     ///
     /// Le cache n'est lu qu'en lecture (`peek`) pendant l'échantillonnage :
     /// l'âge LRU est mis à jour une seule fois par tuile visible, pas par
@@ -255,18 +351,73 @@ impl CpuRenderer {
 
         self.stats.cache_bytes = self.cache.used();
         self.stats.cache_tiles = self.cache.len();
+        let screen_dirty = self.screen_dirty_rects(request, out_width, out_height);
+        (pixels, screen_dirty)
+    }
 
-        // Rectangles sales en coordonnées écran : ceux fournis par la session
-        // (ou tout l'écran si rien n'est précisé).
-        let mut screen_dirty = DirtyRegion::new();
-        if request.dirty.is_empty() {
-            screen_dirty.add(Rect::from_size(out_width, out_height));
-        } else {
-            for rect in &request.dirty {
-                screen_dirty.add(doc_rect_to_screen(request, *rect));
+    /// Rééchantillonne uniquement les rectangles sales écran dans [pixels],
+    /// en conservant le reste de la frame précédente.
+    fn sample_incremental(
+        &mut self,
+        doc: &DocModel,
+        request: &RenderRequest,
+        visible: Rect,
+        pixels: &mut [u8],
+        dirty_screen: &[Rect],
+    ) {
+        let (out_width, out_height) = request.viewport.output_size();
+        let row_bytes = out_width as usize * 4;
+        for id in tile_ids(&[visible], doc.canvas_rect()) {
+            let _ = self.cache.get(doc.revision, id);
+        }
+        let step_x = request.viewport.step_x();
+        let step_y = request.viewport.step_y();
+        let origin_x = request.viewport.x;
+        let origin_y = request.viewport.y;
+        let doc_width = doc.width as f64;
+        let doc_height = doc.height as f64;
+        let revision = doc.revision;
+        for rect in dirty_screen {
+            let x0 = rect.x.max(0) as usize;
+            let y0 = rect.y.max(0) as usize;
+            let x1 = (rect.right() as usize).min(out_width as usize);
+            let y1 = (rect.bottom() as usize).min(out_height as usize);
+            if x0 >= x1 || y0 >= y1 {
+                continue;
+            }
+            for y in y0..y1 {
+                let doc_y = origin_y + (y as f64 + 0.5) * step_y;
+                if doc_y < 0.0 || doc_y >= doc_height {
+                    continue;
+                }
+                let pixel_y = doc_y as u32;
+                let tile_y = pixel_y / TILE_SIZE;
+                let local_y = pixel_y % TILE_SIZE;
+                let mut current: Option<(TileId, &Tile)> = None;
+                let row = &mut pixels[y * row_bytes..(y + 1) * row_bytes];
+                for x in x0..x1 {
+                    let doc_x = origin_x + (x as f64 + 0.5) * step_x;
+                    let slot = &mut row[x * 4..x * 4 + 4];
+                    if doc_x < 0.0 || doc_x >= doc_width {
+                        slot.fill(0);
+                        continue;
+                    }
+                    let pixel_x = doc_x as u32;
+                    let id = TileId::new(pixel_x / TILE_SIZE, tile_y);
+                    if current.map(|(current_id, _)| current_id) != Some(id) {
+                        current = self.cache.peek(revision, id).map(|tile| (id, tile));
+                    }
+                    let Some((_, tile)) = current else {
+                        slot.fill(0);
+                        continue;
+                    };
+                    let color = tile.get(pixel_x % TILE_SIZE, local_y);
+                    slot.copy_from_slice(&[color.r, color.g, color.b, color.a]);
+                }
             }
         }
-        (pixels, screen_dirty.take())
+        self.stats.cache_bytes = self.cache.used();
+        self.stats.cache_tiles = self.cache.len();
     }
 }
 
@@ -326,7 +477,33 @@ impl Renderer for CpuRenderer {
         self.prepare_assets(doc);
         self.compose_missing(doc, missing.missing);
 
-        let (pixels, dirty) = self.sample(doc, request, visible);
+        let dirty_screen = self.screen_dirty_rects(request, out_width, out_height);
+        let dirty_area: i64 = dirty_screen.iter().map(Rect::area).sum();
+        let can_incremental = !request.dirty.is_empty()
+            && dirty_area * 2 < out_width as i64 * out_height as i64
+            && self.last_frame.as_ref().is_some_and(|frame| {
+                frame.viewport == request.viewport
+                    && frame.width == out_width
+                    && frame.height == out_height
+                    && frame.pixels.len() == out_width as usize * out_height as usize * 4
+            });
+        let (pixels, dirty) = if can_incremental {
+            let mut pixels = self
+                .last_frame
+                .take()
+                .map(|frame| frame.pixels)
+                .unwrap_or_else(|| vec![0; out_width as usize * out_height as usize * 4]);
+            self.sample_incremental(doc, request, visible, &mut pixels, &dirty_screen);
+            (pixels, dirty_screen)
+        } else {
+            self.sample(doc, request, visible)
+        };
+        self.last_frame = Some(LastFrame {
+            viewport: request.viewport,
+            width: out_width,
+            height: out_height,
+            pixels: pixels.clone(),
+        });
         self.dirty.clear();
         Ok(Frame {
             width: out_width,
@@ -417,72 +594,30 @@ impl Renderer for CpuRenderer {
     }
 }
 
-/// Parcourt l'arbre et prépare les assets des calques M7.
-///
-/// - `Vector` : rastérisation en tuiles puis application du style ;
-/// - `Text` : tuiles texte limitées aux bornes élargies puis style ;
-/// - `Raster` portant un style : grille stylée des tuiles de contenu.
-///
-/// Les styles de groupe sont ignorés (limite documentée).
-fn collect_assets(node: &LayerNode, doc: &DocModel, assets: &mut BTreeMap<NodeId, Arc<TileGrid>>) {
+/// Parcourt l'arbre et prépare les assets des calques M7 en réutilisant
+/// ceux dont la source n'a pas changé.
+fn collect_assets(
+    node: &LayerNode,
+    doc: &DocModel,
+    old_assets: &BTreeMap<NodeId, Arc<TileGrid>>,
+    old_keys: &BTreeMap<NodeId, AssetKey>,
+    assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
+    keys: &mut BTreeMap<NodeId, AssetKey>,
+) {
     match node.kind {
         NodeKind::Vector => {
             if let Some(data) = &node.vector {
-                let grid = rasterize_vector_grid(data, doc.source_width, doc.source_height);
-                let styled = match &node.styles {
-                    Some(style) => {
-                        apply_styles_to_grid(&grid, style, doc.source_width, doc.source_height)
-                    }
-                    None => Arc::new(grid),
+                let key = AssetKey::Vector {
+                    data: data.clone(),
+                    styles: node.styles.clone(),
                 };
-                if !styled.is_empty() {
-                    assets.insert(node.id.clone(), styled);
-                }
-            }
-        }
-        NodeKind::Text => {
-            if let Some(text) = &node.text {
-                let path_ref = text
-                    .path_layer_id
-                    .as_deref()
-                    .and_then(|id| doc.find(id))
-                    .and_then(|source| source.vector.as_ref())
-                    .map(|vector| &vector.path);
-                let fonts = FontRegistry::bundled();
-                let bounds = text_bounds(text, path_ref, fonts);
-                if !bounds.is_empty() {
-                    let halo = node.styles.as_ref().map_or(0, style_halo);
-                    let expanded = Rect::new(
-                        bounds.x - halo,
-                        bounds.y - halo,
-                        bounds.width + halo * 2,
-                        bounds.height + halo * 2,
-                    )
-                    .clip(doc.source_width, doc.source_height);
-                    let mut grid = TileGrid::new(doc.source_width, doc.source_height);
-                    if !expanded.is_empty() {
-                        let first_x = expanded.x.div_euclid(TILE_SIZE as i32).max(0) as u32;
-                        let first_y = expanded.y.div_euclid(TILE_SIZE as i32).max(0) as u32;
-                        let last_x =
-                            (expanded.right() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
-                        let last_y =
-                            (expanded.bottom() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
-                        for tile_y in first_y..=last_y {
-                            for tile_x in first_x..=last_x {
-                                let id = TileId::new(tile_x, tile_y);
-                                if let Some(tile) = rasterize_text_tile(
-                                    text,
-                                    path_ref,
-                                    id,
-                                    doc.source_width,
-                                    doc.source_height,
-                                    fonts,
-                                ) {
-                                    grid.set_tile(id, Arc::new(tile));
-                                }
-                            }
-                        }
+                if old_keys.get(&node.id) == Some(&key) {
+                    if let Some(existing) = old_assets.get(&node.id) {
+                        assets.insert(node.id.clone(), Arc::clone(existing));
+                        keys.insert(node.id.clone(), key);
                     }
+                } else {
+                    let grid = rasterize_vector_grid(data, doc.source_width, doc.source_height);
                     let styled = match &node.styles {
                         Some(style) => {
                             apply_styles_to_grid(&grid, style, doc.source_width, doc.source_height)
@@ -492,19 +627,104 @@ fn collect_assets(node: &LayerNode, doc: &DocModel, assets: &mut BTreeMap<NodeId
                     if !styled.is_empty() {
                         assets.insert(node.id.clone(), styled);
                     }
+                    keys.insert(node.id.clone(), key);
+                }
+            }
+        }
+        NodeKind::Text => {
+            if let Some(text) = &node.text {
+                let path_vector = text
+                    .path_layer_id
+                    .as_deref()
+                    .and_then(|id| doc.find(id))
+                    .and_then(|source| source.vector.clone());
+                let path_ref = path_vector.as_ref().map(|vector| &vector.path);
+                let key = AssetKey::Text {
+                    text: text.clone(),
+                    styles: node.styles.clone(),
+                    path: path_vector.clone(),
+                };
+                if old_keys.get(&node.id) == Some(&key) {
+                    if let Some(existing) = old_assets.get(&node.id) {
+                        assets.insert(node.id.clone(), Arc::clone(existing));
+                        keys.insert(node.id.clone(), key);
+                    }
+                } else {
+                    let fonts = FontRegistry::bundled();
+                    let bounds = text_bounds(text, path_ref, fonts);
+                    if !bounds.is_empty() {
+                        let halo = node.styles.as_ref().map_or(0, style_halo);
+                        let expanded = Rect::new(
+                            bounds.x - halo,
+                            bounds.y - halo,
+                            bounds.width + halo * 2,
+                            bounds.height + halo * 2,
+                        )
+                        .clip(doc.source_width, doc.source_height);
+                        let mut grid = TileGrid::new(doc.source_width, doc.source_height);
+                        if !expanded.is_empty() {
+                            let first_x = expanded.x.div_euclid(TILE_SIZE as i32).max(0) as u32;
+                            let first_y = expanded.y.div_euclid(TILE_SIZE as i32).max(0) as u32;
+                            let last_x =
+                                (expanded.right() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
+                            let last_y =
+                                (expanded.bottom() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
+                            for tile_y in first_y..=last_y {
+                                for tile_x in first_x..=last_x {
+                                    let id = TileId::new(tile_x, tile_y);
+                                    if let Some(tile) = rasterize_text_tile(
+                                        text,
+                                        path_ref,
+                                        id,
+                                        doc.source_width,
+                                        doc.source_height,
+                                        fonts,
+                                    ) {
+                                        grid.set_tile(id, Arc::new(tile));
+                                    }
+                                }
+                            }
+                        }
+                        let styled = match &node.styles {
+                            Some(style) => apply_styles_to_grid(
+                                &grid,
+                                style,
+                                doc.source_width,
+                                doc.source_height,
+                            ),
+                            None => Arc::new(grid),
+                        };
+                        if !styled.is_empty() {
+                            assets.insert(node.id.clone(), styled);
+                        }
+                    }
+                    keys.insert(node.id.clone(), key);
                 }
             }
         }
         NodeKind::Raster => {
             if let (Some(style), Some(base)) = (&node.styles, node.content.tiles()) {
-                let styled = apply_styles_to_grid(base, style, doc.source_width, doc.source_height);
-                assets.insert(node.id.clone(), styled);
+                let key = AssetKey::Raster {
+                    base: Arc::clone(base),
+                    styles: style.clone(),
+                };
+                if old_keys.get(&node.id) == Some(&key) {
+                    if let Some(existing) = old_assets.get(&node.id) {
+                        assets.insert(node.id.clone(), Arc::clone(existing));
+                        keys.insert(node.id.clone(), key);
+                    }
+                } else {
+                    let styled =
+                        apply_styles_to_grid(base, style, doc.source_width, doc.source_height);
+                    assets.insert(node.id.clone(), styled);
+                    keys.insert(node.id.clone(), key);
+                }
             }
         }
         NodeKind::Group | NodeKind::Adjustment => {}
     }
     for child in &node.children {
-        collect_assets(child, doc, assets);
+        collect_assets(child, doc, old_assets, old_keys, assets, keys);
     }
 }
 
@@ -1139,5 +1359,64 @@ mod tests {
         assert_eq!((frame.width, frame.height), (0, 0));
         assert!(frame.pixels.is_empty());
         assert!(frame.dirty.is_empty());
+    }
+
+    #[test]
+    fn echantillonnage_incremental_identique_au_rendu_complet() {
+        let layers = vec![Layer::new("l", "L", LayerKind::Raster)];
+        let content_v1 = ContentMap::new();
+        let mut content_v1 = content_v1;
+        content_v1.set_raster(
+            "l",
+            Arc::new(TileGrid::from_fn(512, 512, |x, y| {
+                Rgba8::rgb((x % 251) as u8, (y % 241) as u8, 90)
+            })),
+        );
+        let mut renderer = CpuRenderer::new();
+        let viewport = Viewport::fit(512, 512, 512, 512);
+        let first = renderer
+            .render_viewport(
+                &doc_with(layers.clone(), &content_v1, 1),
+                &RenderRequest {
+                    viewport,
+                    dirty: Vec::new(),
+                },
+            )
+            .unwrap();
+        assert_eq!(first.width, 512);
+        let mut content_v2 = ContentMap::new();
+        content_v2.set_raster(
+            "l",
+            Arc::new(TileGrid::from_fn(512, 512, |x, y| {
+                if (20..60).contains(&x) && (20..60).contains(&y) {
+                    Rgba8::rgb(250, 10, 20)
+                } else {
+                    Rgba8::rgb((x % 251) as u8, (y % 241) as u8, 90)
+                }
+            })),
+        );
+        let doc_v2 = doc_with(layers, &content_v2, 2);
+        let dirty_rect = Rect::new(20, 20, 40, 40);
+        let partial = renderer
+            .render_viewport(
+                &doc_v2,
+                &RenderRequest {
+                    viewport,
+                    dirty: vec![dirty_rect],
+                },
+            )
+            .unwrap();
+        let mut reference = CpuRenderer::new();
+        let full = reference
+            .render_viewport(
+                &doc_v2,
+                &RenderRequest {
+                    viewport,
+                    dirty: Vec::new(),
+                },
+            )
+            .unwrap();
+        assert_eq!(partial.pixels, full.pixels);
+        assert_eq!(partial.revision, 2);
     }
 }

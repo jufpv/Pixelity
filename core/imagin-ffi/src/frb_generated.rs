@@ -5538,6 +5538,7 @@ impl SseDecode for crate::api::dto::FrameDto {
         let mut var_revision = <u64>::sse_decode(deserializer);
         let mut var_generation = <u64>::sse_decode(deserializer);
         let mut var_dirty = <Vec<crate::api::dto::RectDto>>::sse_decode(deserializer);
+        let mut var_region = <Option<crate::api::dto::RectDto>>::sse_decode(deserializer);
         return crate::api::dto::FrameDto {
             width: var_width,
             height: var_height,
@@ -5545,6 +5546,7 @@ impl SseDecode for crate::api::dto::FrameDto {
             revision: var_revision,
             generation: var_generation,
             dirty: var_dirty,
+            region: var_region,
         };
     }
 }
@@ -6008,6 +6010,17 @@ impl SseDecode for Option<crate::api::dto::PathStrokeDto> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::dto::PathStrokeDto>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::dto::RectDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::dto::RectDto>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -7397,6 +7410,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::dto::FrameDto {
             self.revision.into_into_dart().into_dart(),
             self.generation.into_into_dart().into_dart(),
             self.dirty.into_into_dart().into_dart(),
+            self.region.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -8275,6 +8289,7 @@ impl SseEncode for crate::api::dto::FrameDto {
         <u64>::sse_encode(self.revision, serializer);
         <u64>::sse_encode(self.generation, serializer);
         <Vec<crate::api::dto::RectDto>>::sse_encode(self.dirty, serializer);
+        <Option<crate::api::dto::RectDto>>::sse_encode(self.region, serializer);
     }
 }
 
@@ -8639,6 +8654,16 @@ impl SseEncode for Option<crate::api::dto::PathStrokeDto> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::dto::PathStrokeDto>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::dto::RectDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::dto::RectDto>::sse_encode(value, serializer);
         }
     }
 }

@@ -99,6 +99,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecentDocumentDto dco_decode_box_autoadd_recent_document_dto(dynamic raw);
 
   @protected
+  RectDto dco_decode_box_autoadd_rect_dto(dynamic raw);
+
+  @protected
   SelectionInfoDto dco_decode_box_autoadd_selection_info_dto(dynamic raw);
 
   @protected
@@ -276,6 +279,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PathStrokeDto? dco_decode_opt_box_autoadd_path_stroke_dto(dynamic raw);
+
+  @protected
+  RectDto? dco_decode_opt_box_autoadd_rect_dto(dynamic raw);
 
   @protected
   SelectionInfoDto? dco_decode_opt_box_autoadd_selection_info_dto(dynamic raw);
@@ -461,6 +467,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecentDocumentDto sse_decode_box_autoadd_recent_document_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  RectDto sse_decode_box_autoadd_rect_dto(SseDeserializer deserializer);
 
   @protected
   SelectionInfoDto sse_decode_box_autoadd_selection_info_dto(
@@ -684,6 +693,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RectDto? sse_decode_opt_box_autoadd_rect_dto(SseDeserializer deserializer);
+
+  @protected
   SelectionInfoDto? sse_decode_opt_box_autoadd_selection_info_dto(
     SseDeserializer deserializer,
   );
@@ -902,6 +914,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     RecentDocumentDto self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_box_autoadd_rect_dto(RectDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_selection_info_dto(
@@ -1179,6 +1194,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_path_stroke_dto(
     PathStrokeDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_rect_dto(
+    RectDto? self,
     SseSerializer serializer,
   );
 

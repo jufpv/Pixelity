@@ -11,7 +11,7 @@ use imagin_app::ports::{DocumentJournal, RenderRequest};
 use imagin_app::{SessionActor, SessionArchive, SessionCommand, SessionSnapshot, SessionState};
 use imagin_core::{
     BooleanOp, ColorProfile, ContentMap, ControlStore, Document, ExportSettings, Layer, LayerKind,
-    Rgba8, TileGrid, VectorData,
+    Rect, Rgba8, TileGrid, VectorData,
 };
 use imagin_io::{DecodedImage, EncodeOptions, ImageFormat, WalJournal};
 use imagin_render_cpu::CpuRenderer;
@@ -23,7 +23,7 @@ use super::dto::EventKindDto;
 use super::dto::{
     AdjustmentInfoDto, ControlChoiceDto, ControlNumberDto, ExportFileDto, ExportResultDto,
     ExportSettingsDto, FrameDto, HistogramDto, ImaginError, LayerKindDto, LayerStyleDto,
-    NewDocumentSpecDto, PointDto, RecentDocumentDto, SessionEventDto, SessionSnapshotDto,
+    NewDocumentSpecDto, PointDto, RecentDocumentDto, RectDto, SessionEventDto, SessionSnapshotDto,
     StrokeSampleDto, TextDataDto, TransformDto, VectorDataDto, ViewportRequestDto,
 };
 
@@ -393,6 +393,7 @@ impl SessionHandle {
         let generation = actor.snapshot().generation;
         let mut dto = FrameDto::from(frame);
         dto.generation = generation;
+        crop_partial_frame(&mut dto);
         Ok(dto)
     }
 
@@ -1180,6 +1181,63 @@ fn find_vector_data<'a>(
     })
 }
 
+/// Réduit le transfert FFI aux zones réellement modifiées quand elles
+/// occupent moins de la moitié de la frame. Le client recompose le reste à
+/// partir de la frame précédente ; sinon `pixels` reste complet.
+fn crop_partial_frame(dto: &mut FrameDto) {
+    if dto.width == 0 || dto.height == 0 || dto.pixels.is_empty() {
+        return;
+    }
+    let full = Rect::from_size(dto.width, dto.height);
+    let mut bounds: Option<Rect> = None;
+    for rect in &dto.dirty {
+        let clipped = Rect::new(rect.x, rect.y, rect.width, rect.height).intersection(&full);
+        if clipped.is_empty() {
+            continue;
+        }
+        bounds = Some(match bounds {
+            Some(current) => {
+                let x = current.x.min(clipped.x);
+                let y = current.y.min(clipped.y);
+                let right = current.right().max(clipped.right());
+                let bottom = current.bottom().max(clipped.bottom());
+                Rect::new(x, y, right - x, bottom - y)
+            }
+            None => clipped,
+        });
+    }
+    let Some(region) = bounds else {
+        return;
+    };
+    if region.is_empty() || region.area() * 2 >= full.area() {
+        return;
+    }
+    let frame_width = dto.width as usize;
+    let region_x = region.x as usize;
+    let region_y = region.y as usize;
+    let region_w = region.width as usize;
+    let region_h = region.height as usize;
+    if region_x + region_w > frame_width || region_y + region_h > dto.height as usize {
+        return;
+    }
+    let mut cropped = Vec::with_capacity(region_w * region_h * 4);
+    for row in 0..region_h {
+        let start = ((region_y + row) * frame_width + region_x) * 4;
+        let end = start + region_w * 4;
+        let Some(src) = dto.pixels.get(start..end) else {
+            return;
+        };
+        cropped.extend_from_slice(src);
+    }
+    dto.pixels = cropped;
+    dto.region = Some(RectDto {
+        x: region.x,
+        y: region.y,
+        width: region.width,
+        height: region.height,
+    });
+}
+
 fn session_closed() -> ImaginError {
     ImaginError {
         code: "session_closed".to_string(),
@@ -1518,6 +1576,60 @@ mod tests {
             out_width: 32,
             out_height: 32,
         }
+    }
+
+    #[test]
+    fn frame_partielle_ne_transfere_que_la_zone_modifiee() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Partiel", 256, 256);
+        let viewport = ViewportRequestDto {
+            x: 0.0,
+            y: 0.0,
+            width: 256.0,
+            height: 256.0,
+            out_width: 256,
+            out_height: 256,
+        };
+        let full = handle.request_viewport(viewport).expect("frame");
+        assert_eq!(full.region, None);
+        assert_eq!(full.pixels.len(), 256 * 256 * 4);
+
+        handle.select_tool("brush".to_string()).expect("outil");
+        handle.set_foreground_color(0xFFFF0000).expect("couleur");
+        for (key, value) in [
+            ("size", 6.0),
+            ("hardness", 1.0),
+            ("opacity", 1.0),
+            ("flow", 1.0),
+            ("smoothing", 0.0),
+        ] {
+            handle
+                .set_number("tool:brush".to_string(), key.to_string(), value)
+                .expect("option");
+        }
+        handle
+            .begin_stroke(128.0, 128.0, 1.0, 0.0, 0.0)
+            .expect("début");
+        handle
+            .update_stroke(140.0, 128.0, 1.0, 0.0, 0.0)
+            .expect("suite");
+        handle.end_stroke().expect("fin");
+
+        let partial = handle.request_viewport(viewport).expect("frame partielle");
+        let region = partial.region.expect("région partielle");
+        assert!(region.width > 0 && region.height > 0);
+        assert!(region.width * region.height < 256 * 256 / 2);
+        assert_eq!(
+            partial.pixels.len(),
+            (region.width as usize) * (region.height as usize) * 4
+        );
+        // Le pixel peint est bien dans la région transférée.
+        let painted = partial
+            .pixels
+            .chunks_exact(4)
+            .any(|pixel| pixel[0] == 255 && pixel[3] == 255);
+        assert!(painted, "la zone partielle doit contenir le trait");
+        handle.shutdown();
     }
 
     #[test]

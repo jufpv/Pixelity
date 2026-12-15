@@ -4580,6 +4580,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RectDto dco_decode_box_autoadd_rect_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_rect_dto(raw);
+  }
+
+  @protected
   SelectionInfoDto dco_decode_box_autoadd_selection_info_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_selection_info_dto(raw);
@@ -4803,8 +4809,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FrameDto dco_decode_frame_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return FrameDto(
       width: dco_decode_u_32(arr[0]),
       height: dco_decode_u_32(arr[1]),
@@ -4812,6 +4818,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       revision: dco_decode_u_64(arr[3]),
       generation: dco_decode_u_64(arr[4]),
       dirty: dco_decode_list_rect_dto(arr[5]),
+      region: dco_decode_opt_box_autoadd_rect_dto(arr[6]),
     );
   }
 
@@ -5101,6 +5108,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PathStrokeDto? dco_decode_opt_box_autoadd_path_stroke_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_path_stroke_dto(raw);
+  }
+
+  @protected
+  RectDto? dco_decode_opt_box_autoadd_rect_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_rect_dto(raw);
   }
 
   @protected
@@ -5661,6 +5674,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RectDto sse_decode_box_autoadd_rect_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_rect_dto(deserializer));
+  }
+
+  @protected
   SelectionInfoDto sse_decode_box_autoadd_selection_info_dto(
     SseDeserializer deserializer,
   ) {
@@ -5918,6 +5937,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_revision = sse_decode_u_64(deserializer);
     var var_generation = sse_decode_u_64(deserializer);
     var var_dirty = sse_decode_list_rect_dto(deserializer);
+    var var_region = sse_decode_opt_box_autoadd_rect_dto(deserializer);
     return FrameDto(
       width: var_width,
       height: var_height,
@@ -5925,6 +5945,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       revision: var_revision,
       generation: var_generation,
       dirty: var_dirty,
+      region: var_region,
     );
   }
 
@@ -6379,6 +6400,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_path_stroke_dto(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  RectDto? sse_decode_opt_box_autoadd_rect_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_rect_dto(deserializer));
     } else {
       return null;
     }
@@ -7052,6 +7084,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_rect_dto(RectDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_rect_dto(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_selection_info_dto(
     SelectionInfoDto self,
     SseSerializer serializer,
@@ -7275,6 +7313,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_64(self.revision, serializer);
     sse_encode_u_64(self.generation, serializer);
     sse_encode_list_rect_dto(self.dirty, serializer);
+    sse_encode_opt_box_autoadd_rect_dto(self.region, serializer);
   }
 
   @protected
@@ -7681,6 +7720,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_path_stroke_dto(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_rect_dto(
+    RectDto? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_rect_dto(self, serializer);
     }
   }
 
