@@ -1431,6 +1431,14 @@ class _CanvasPaneState extends State<CanvasPane> {
   }) {
     final selectedLayer = session.selectedLayer;
     final selectedBounds = _layerContentBounds(selectedLayer);
+    // Le damier est dans un RepaintBoundary : son canvas n'hérite pas du clip
+    // écran, il faut lui passer explicitement la portion visible de la surface.
+    final surfaceVisibleRect = Rect.fromLTWH(
+      -origin.dx,
+      -origin.dy,
+      _viewportSize.width,
+      _viewportSize.height,
+    ).intersect(Offset.zero & canvasSize);
     const shadowMargin = 64.0;
     final surfaceEdgesOffscreen =
         origin.dx <= -shadowMargin &&
@@ -1454,6 +1462,7 @@ class _CanvasPaneState extends State<CanvasPane> {
               patchImage: _framePatchImage,
               patchPixelRect: _framePatchPixelRect,
               showDecoration: !surfaceEdgesOffscreen,
+              visibleRect: surfaceVisibleRect,
               showGrid: session.showGrid,
               showGuides: session.showGuides,
               legacySelection: !session.usesRustCore,
@@ -2568,6 +2577,7 @@ class _CanvasSurface extends StatelessWidget {
     this.patchImage,
     this.patchPixelRect,
     this.showDecoration = true,
+    this.visibleRect,
     this.previewStrokes = const [],
     this.previewRevision = 0,
     this.previewRepaint,
@@ -2616,6 +2626,10 @@ class _CanvasSurface extends StatelessWidget {
   /// zoom, les bords hors écran ne sont pas peints.
   final bool showDecoration;
 
+  /// Portion visible de la surface en coordonnées locales, pour borner le
+  /// damier sans dépendre du clip d'un RepaintBoundary.
+  final Rect? visibleRect;
+
   /// Traits en cours ou en attente de consolidation (aperçu local Dart).
   final List<_PreviewStroke> previewStrokes;
   final int previewRevision;
@@ -2660,10 +2674,10 @@ class _CanvasSurface extends StatelessWidget {
           children: [
             // Damier de transparence : visible sous les pixels alpha 0 de la
             // frame (nouveau document transparent, calques vides, gomme).
-            const RepaintBoundary(
+            RepaintBoundary(
               child: CustomPaint(
-                key: ValueKey('canvas-checkerboard'),
-                painter: _CheckerboardPainter(),
+                key: const ValueKey('canvas-checkerboard'),
+                painter: _CheckerboardPainter(clip: visibleRect),
               ),
             ),
             RepaintBoundary(
@@ -2746,7 +2760,9 @@ class _CanvasSurface extends StatelessWidget {
 
 /// Damier de transparence du canevas (cases de 8 px logiques).
 class _CheckerboardPainter extends CustomPainter {
-  const _CheckerboardPainter();
+  const _CheckerboardPainter({this.clip});
+
+  final Rect? clip;
 
   static const double _cell = 8;
   static const Color _light = Color(0xFF4A4F5D);
@@ -2788,10 +2804,12 @@ class _CheckerboardPainter extends CustomPainter {
   }
 
   @override
-  void paint(Canvas canvas, Size size) => paintCheckerboard(canvas, size);
+  void paint(Canvas canvas, Size size) =>
+      paintCheckerboard(canvas, size, clip: clip);
 
   @override
-  bool shouldRepaint(_CheckerboardPainter oldDelegate) => false;
+  bool shouldRepaint(_CheckerboardPainter oldDelegate) =>
+      oldDelegate.clip != clip;
 }
 
 // ---------------------------------------------------------------------------

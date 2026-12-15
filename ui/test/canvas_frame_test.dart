@@ -416,6 +416,30 @@ void main() {
     expect(request.y + request.height, closeTo(expectedBottom, 0.01));
   });
 
+  testWidgets('le damier est borné à la zone visible à fort zoom', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 600);
+    addTearDown(tester.view.reset);
+
+    final session = _FrameSession(null);
+    addTearDown(session.dispose);
+    final zoom = CanvasZoom()..setFactor(16);
+    await _pumpCanvas(tester, session, zoom: zoom);
+    await tester.pump();
+
+    final paint = tester.widget<CustomPaint>(
+      find.byKey(const ValueKey('canvas-checkerboard')),
+    );
+    final dynamic painter = paint.painter;
+    final Rect clip = painter.clip as Rect;
+    expect(clip.width, greaterThan(0));
+    expect(clip.height, greaterThan(0));
+    expect(clip.width, lessThanOrEqualTo(800));
+    expect(clip.height, lessThanOrEqualTo(600));
+  });
+
   testWidgets('un geste de dessin plafonne la frame de travail puis restaure la pleine résolution', (
     tester,
   ) async {
