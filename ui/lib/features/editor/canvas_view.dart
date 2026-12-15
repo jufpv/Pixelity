@@ -711,6 +711,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       pressureSensitivity: _optionNumber(session, 'pressure', 0.6).clamp(0.0, 1.0),
       smoothing: _optionNumber(session, 'smoothing', 0.2).clamp(0.0, 1.0),
       flow: _optionNumber(session, 'flow', 0.8).clamp(0.0, 1.0),
+      spacing: _optionNumber(session, 'spacing', 0.08).clamp(0.01, 2.0),
+      tiltSensitivity: _optionNumber(session, 'tilt', 0.5).clamp(0.0, 1.0),
       blend: blend.isEmpty ? 'Normal' : blend,
     );
     stroke.addSample(point, pressure, tiltX, tiltY);
@@ -1291,6 +1293,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         final preview = _activePreview;
         if (preview != null) {
           preview.addSample(point, pressure, tiltX, tiltY);
+          preview.finish();
           _previewRevision++;
           _previewRepaint.value++;
           _strokeActive = false;
@@ -1870,7 +1873,29 @@ class _ArtworkPainter extends CustomPainter {
   bool shouldRepaint(_ArtworkPainter old) => old.seed != seed;
 }
 
+/// Touche élémentaire d'un trait (un dab du moteur de pinceau).
+class _PreviewDab {
+  const _PreviewDab({
+    required this.center,
+    required this.radius,
+    required this.stretch,
+    required this.angle,
+    required this.alphaFactor,
+  });
+
+  final Offset center;
+  final double radius;
+  final double stretch;
+  final double angle;
+  final double alphaFactor;
+}
+
 /// Trait de pinceau en aperçu local, exprimé en coordonnées document.
+///
+/// Reproduit la mécanique du moteur Rust : lissage exponentiel, touches
+/// espacées le long du chemin, accumulation alpha par touche (flux × pression
+/// × couverture radiale selon la dureté), étirement par inclinaison, puis
+/// opacité globale du trait.
 class _PreviewStroke {
   _PreviewStroke({
     required this.color,
@@ -1880,6 +1905,8 @@ class _PreviewStroke {
     required this.pressureSensitivity,
     required this.smoothing,
     required this.flow,
+    required this.spacing,
+    required this.tiltSensitivity,
     required this.blend,
   });
 
@@ -1890,15 +1917,34 @@ class _PreviewStroke {
   final double pressureSensitivity;
   final double smoothing;
   final double flow;
+  final double spacing;
+  final double tiltSensitivity;
   final String blend;
+
   final List<StrokeSample> samples = [];
-  final List<Offset> points = [];
-  final List<double> pressures = [];
+  final List<_PreviewDab> dabs = [];
+  final Map<int, Paint> shaderCache = {};
+
+  bool _started = false;
   Offset _smoothed = Offset.zero;
+  Offset _lastDab = Offset.zero;
+  double _lastPressure = 1;
+  double _lastTiltX = 0;
+  double _lastTiltY = 0;
 
   /// Renseigné quand le lot Rust du trait a été appliqué : la frame dont la
   /// révision l'atteint remplace cet aperçu.
   int? endRevision;
+
+  static double _normalizePressure(double raw) {
+    if (!raw.isFinite || raw <= 0) return 1;
+    return raw.clamp(0.05, 1.0);
+  }
+
+  static Offset _finitePosition(Offset point) => Offset(
+    point.dx.isFinite ? point.dx.clamp(-1e7, 1e7) : 0.0,
+    point.dy.isFinite ? point.dy.clamp(-1e7, 1e7) : 0.0,
+  );
 
   void addSample(
     Offset point,
@@ -1915,29 +1961,103 @@ class _PreviewStroke {
         tiltY: tiltY,
       ),
     );
-    if (points.isEmpty) {
-      _smoothed = point;
-    } else {
-      final factor = smoothing <= 0
-          ? 1.0
-          : (1.0 - smoothing * 0.95).clamp(0.05, 1.0);
-      _smoothed = _smoothed + (point - _smoothed) * factor;
-      if ((point - _smoothed).distanceSquared < 1e-8 &&
-          (_smoothed - points.last).distanceSquared < 1e-8) {
-        return;
+    if (!point.dx.isFinite || !point.dy.isFinite) return;
+    final position = _finitePosition(point);
+    final p = _normalizePressure(pressure);
+    if (!_started) {
+      _started = true;
+      _smoothed = position;
+      _lastDab = position;
+      _lastPressure = p;
+      _lastTiltX = tiltX;
+      _lastTiltY = tiltY;
+      _stampDab(position, p, tiltX, tiltY);
+      return;
+    }
+    _lastPressure = p;
+    _lastTiltX = tiltX;
+    _lastTiltY = tiltY;
+    final factor = smoothing <= 0
+        ? 1.0
+        : (1.0 - smoothing * 0.95).clamp(0.05, 1.0);
+    _smoothed = Offset(
+      _smoothed.dx + (position.dx - _smoothed.dx) * factor,
+      _smoothed.dy + (position.dy - _smoothed.dy) * factor,
+    );
+    final step = math.max(spacing * size, 0.5);
+    while (true) {
+      final dx = _smoothed.dx - _lastDab.dx;
+      final dy = _smoothed.dy - _lastDab.dy;
+      final distance = math.sqrt(dx * dx + dy * dy);
+      if (!distance.isFinite || distance < step || distance <= 0) break;
+      final advance = math.min(step, distance);
+      _lastDab = Offset(
+        _lastDab.dx + dx / distance * advance,
+        _lastDab.dy + dy / distance * advance,
+      );
+      _stampDab(_lastDab, p, tiltX, tiltY);
+    }
+  }
+
+  /// Tamponne la dernière touche si le chemin lissé dépasse encore la dernière
+  /// touche (équivalent de `PaintStroke::finish`).
+  void finish() {
+    if (!_started) return;
+    final dx = _smoothed.dx - _lastDab.dx;
+    final dy = _smoothed.dy - _lastDab.dy;
+    final distance = math.sqrt(dx * dx + dy * dy);
+    if (distance.isFinite && distance > 0.01) {
+      _lastDab = _smoothed;
+      _stampDab(_smoothed, _lastPressure, _lastTiltX, _lastTiltY);
+    }
+  }
+
+  void _stampDab(Offset position, double pressure, double tiltX, double tiltY) {
+    if (opacity <= 0 || flow <= 0) return;
+    final colorAlpha = (color >> 24) & 0xFF;
+    if (colorAlpha == 0) return;
+    final pressureScale =
+        1.0 - pressureSensitivity + pressureSensitivity * pressure;
+    final radius = size * 0.5 * pressureScale;
+    if (!radius.isFinite || radius <= 0) return;
+
+    var magnitude = 0.0;
+    var axisX = 1.0;
+    var axisY = 0.0;
+    final tx = tiltX.isFinite ? tiltX : 0.0;
+    final ty = tiltY.isFinite ? tiltY : 0.0;
+    final scale = math.max(tx.abs(), ty.abs());
+    if (scale > 0) {
+      final nx = tx / scale;
+      final ny = ty / scale;
+      final length = math.sqrt(nx * nx + ny * ny);
+      if (length.isFinite && length > 0) {
+        magnitude = math.min(scale * length, 1.0);
+        axisX = nx / length;
+        axisY = ny / length;
       }
     }
-    points.add(_smoothed);
-    pressures.add(pressure.clamp(0.05, 1.0));
+    final stretch = tiltSensitivity > 0 && magnitude > 0
+        ? 1.0 + magnitude * tiltSensitivity * 1.5
+        : 1.0;
+    dabs.add(
+      _PreviewDab(
+        center: position,
+        radius: radius,
+        stretch: stretch,
+        angle: magnitude > 0 ? math.atan2(axisY, axisX) : 0.0,
+        alphaFactor: (flow * pressureScale).clamp(0.0, 1.0),
+      ),
+    );
   }
 }
 
 /// Peint l'aperçu immédiat du pinceau par-dessus la dernière frame.
 ///
-/// Reproduit les effets principaux du pinceau pendant le geste : taille et
-/// pression (largeur variable), dureté (bord flou), opacité, mode de fusion.
-/// Le rendu reste léger : un nombre borné de chemins (largeurs quantifiées),
-/// repaints uniquement via [repaint], sans reconstruire le canevas.
+/// Chaque touche est dessinée comme un disque à dégradé radial reproduisant la
+/// couverture `falloff(d, dureté)` du moteur Rust, avec accumulation alpha
+/// (`srcOver`) dans un calque multiplié par l'opacité du trait. L'inclinaison
+/// étire le disque selon son axe, comme côté cœur.
 class _StrokePreviewPainter extends CustomPainter {
   _StrokePreviewPainter({
     required this.strokes,
@@ -1952,138 +2072,104 @@ class _StrokePreviewPainter extends CustomPainter {
   final double docHeight;
   final int revision;
 
-  static BlendMode _blendMode(String label) => switch (label) {
-    'Obscurcir' => BlendMode.darken,
-    'Produit' => BlendMode.multiply,
-    'Couleur plus sombre' => BlendMode.darken,
-    'Éclaircir' => BlendMode.lighten,
-    'Superposition' => BlendMode.overlay,
-    'Couleur plus claire' => BlendMode.lighten,
-    'Incrustation' => BlendMode.hardLight,
-    'Lumière douce' => BlendMode.softLight,
-    'Lumière crue' => BlendMode.hardLight,
-    'Lumière vive' => BlendMode.hardLight,
-    'Différence' => BlendMode.difference,
-    'Exclusion' => BlendMode.exclusion,
-    'Teinte' => BlendMode.hue,
-    'Saturation' => BlendMode.saturation,
-    'Couleur' => BlendMode.color,
-    'Luminosité' => BlendMode.luminosity,
-    _ => BlendMode.srcOver,
-  };
+  static double _falloff(double distance, double hardness) {
+    if (!distance.isFinite) return 0;
+    if (distance <= hardness) return 1;
+    if (distance >= 1) return 0;
+    final span = 1.0 - hardness;
+    if (span <= 1e-6) return 0;
+    final t = ((distance - hardness) / span).clamp(0.0, 1.0);
+    final smooth = t * t * (3 - 2 * t);
+    return 1 - smooth;
+  }
+
+  static Paint _radialPaint(
+    Color color,
+    double hardness,
+    double alphaFactor,
+  ) {
+    const steps = 10;
+    final stops = <double>[];
+    final colors = <Color>[];
+    void addStop(double distance, double coverage) {
+      final alpha = (alphaFactor * coverage).clamp(0.0, 1.0);
+      if (stops.isNotEmpty && distance <= stops.last + 1e-6) return;
+      stops.add(distance);
+      colors.add(color.withValues(alpha: alpha));
+    }
+
+    addStop(0, 1);
+    if (hardness > 1e-4 && hardness < 0.999) addStop(hardness, 1);
+    for (var i = 1; i <= steps; i++) {
+      final d = hardness + (1 - hardness) * i / steps;
+      addStop(d, _falloff(d, hardness));
+    }
+    addStop(1, 0);
+    if (stops.length < 2) {
+      stops
+        ..add(0)
+        ..add(1);
+      colors
+        ..add(color.withValues(alpha: alphaFactor))
+        ..add(color.withValues(alpha: 0));
+    }
+    return Paint()
+      ..shader = RadialGradient(
+        colors: colors,
+        stops: stops,
+      ).createShader(Rect.fromCircle(center: Offset.zero, radius: 1));
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     if (strokes.isEmpty || docWidth <= 0 || docHeight <= 0) return;
     final sx = size.width / docWidth;
-    final sy = size.height / docHeight;
-    Offset mapPoint(Offset point) => Offset(point.dx * sx, point.dy * sy);
 
     for (final stroke in strokes) {
-      if (stroke.points.isEmpty) continue;
+      if (stroke.dabs.isEmpty) continue;
       final color = Color(stroke.color);
-      final alpha = (color.a * stroke.opacity).clamp(0.0, 1.0);
-      if (alpha <= 0 || color.a <= 0) continue;
-      final baseRadius = math.max(0.5, stroke.size * sx * 0.5);
-      double pressureRadius(double pressure) {
-        final p = pressure.isFinite && pressure > 0
-            ? pressure.clamp(0.05, 1.0)
-            : 1.0;
-        final factor =
-            1.0 - stroke.pressureSensitivity + stroke.pressureSensitivity * p;
-        return math.max(0.5, baseRadius * factor);
-      }
+      final layerAlpha =
+          (color.a * stroke.opacity).clamp(0.0, 1.0);
+      if (layerAlpha <= 0 || color.a <= 0) continue;
+      final rgb = Color.fromARGB(
+        255,
+        (stroke.color >> 16) & 0xFF,
+        (stroke.color >> 8) & 0xFF,
+        stroke.color & 0xFF,
+      );
+      final hard = stroke.hardness >= 0.999;
 
-      final blend = _blendMode(stroke.blend);
-      final sigma = stroke.hardness >= 0.995
-          ? 0.0
-          : math.max(0.3, baseRadius * (1.0 - stroke.hardness) * 0.5);
-      MaskFilter? blur(double radiusPx) {
-        if (sigma <= 0) return null;
-        // Le flou est proportionnel au rayon de la touche, donc à la pression.
-        return MaskFilter.blur(BlurStyle.normal, sigma * (radiusPx / baseRadius));
-      }
-
-      if (stroke.points.length == 1) {
-        final radius = pressureRadius(stroke.pressures.first);
-        final dotAlpha = (alpha * stroke.flow).clamp(0.0, 1.0);
-        final paint = Paint()
-          ..color = color.withValues(alpha: dotAlpha)
-          ..style = PaintingStyle.fill
-          ..blendMode = blend
-          ..maskFilter = blur(radius);
-        canvas.drawCircle(mapPoint(stroke.points.first), radius, paint);
-        continue;
-      }
-
-      var variablePressure = stroke.pressureSensitivity > 0.001;
-      if (variablePressure) {
-        final first = pressureRadius(stroke.pressures.first);
-        variablePressure = stroke.pressures.any(
-          (p) => (pressureRadius(p) - first).abs() > 0.05,
+      canvas.saveLayer(
+        null,
+        Paint()..color = Colors.white.withValues(alpha: layerAlpha),
+      );
+      for (final dab in stroke.dabs) {
+        final screenRadius = dab.radius * sx;
+        if (screenRadius <= 0.01) continue;
+        canvas.save();
+        canvas.translate(dab.center.dx * sx, dab.center.dy * sx);
+        if (dab.angle != 0) canvas.rotate(dab.angle);
+        canvas.scale(
+          screenRadius * dab.stretch,
+          screenRadius,
         );
-      }
-
-      if (!variablePressure) {
-        final path = Path();
-        final first = mapPoint(stroke.points.first);
-        path.moveTo(first.dx, first.dy);
-        for (final point in stroke.points.skip(1)) {
-          final mapped = mapPoint(point);
-          path.lineTo(mapped.dx, mapped.dy);
+        if (hard) {
+          canvas.drawCircle(
+            Offset.zero,
+            1,
+            Paint()..color = rgb.withValues(alpha: dab.alphaFactor),
+          );
+        } else {
+          final key = (dab.alphaFactor * 128).round();
+          final paint = stroke.shaderCache.putIfAbsent(
+            key,
+            () => _radialPaint(rgb, stroke.hardness, key / 128),
+          );
+          canvas.drawCircle(Offset.zero, 1, paint);
         }
-        final radius = pressureRadius(stroke.pressures.first);
-        final paint = Paint()
-          ..color = color.withValues(alpha: alpha)
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
-          ..strokeWidth = radius * 2
-          ..blendMode = blend
-          ..maskFilter = blur(radius);
-        canvas.drawPath(path, paint);
-        continue;
+        canvas.restore();
       }
-
-      // Largeur variable (pression / stylet) : on regroupe les segments par
-      // paliers de largeur pour borner le nombre de dessins (et de flous).
-      final needsLayer = alpha < 0.999 || blend != BlendMode.srcOver;
-      if (needsLayer) {
-        canvas.saveLayer(
-          null,
-          Paint()
-            ..color = Colors.white.withValues(alpha: alpha)
-            ..blendMode = blend,
-        );
-      }
-      final buckets = <int, Path>{};
-      final radii = <int, double>{};
-      for (var i = 1; i < stroke.points.length; i++) {
-        final a = mapPoint(stroke.points[i - 1]);
-        final b = mapPoint(stroke.points[i]);
-        final pressure = (stroke.pressures[i - 1] + stroke.pressures[i]) / 2;
-        final radius = pressureRadius(pressure);
-        final ratio = (radius / baseRadius).clamp(0.0, 1.0);
-        final bin = (ratio * 8).round().clamp(1, 8);
-        radii[bin] = baseRadius * bin / 8;
-        final path = buckets.putIfAbsent(bin, Path.new);
-        path
-          ..moveTo(a.dx, a.dy)
-          ..lineTo(b.dx, b.dy);
-      }
-      for (final entry in buckets.entries) {
-        final radius = radii[entry.key]!;
-        final paint = Paint()
-          ..color = needsLayer ? color.withValues(alpha: 1) : color.withValues(alpha: alpha)
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
-          ..strokeWidth = radius * 2
-          ..blendMode = needsLayer ? BlendMode.srcOver : blend
-          ..maskFilter = blur(radius);
-        canvas.drawPath(entry.value, paint);
-      }
-      if (needsLayer) canvas.restore();
+      canvas.restore();
     }
   }
 
