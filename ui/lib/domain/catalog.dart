@@ -76,6 +76,14 @@ const Map<String, String> legacySelectionTools = {
 
 const List<ToolSpec> tools = [
   ToolSpec(
+    id: 'hand',
+    name: 'Main',
+    group: 'Vue',
+    icon: Icons.pan_tool_outlined,
+    shortcut: 'H',
+    opensPanel: false,
+  ),
+  ToolSpec(
     id: 'arrange',
     name: 'Disposition',
     group: 'Sélection',
@@ -405,20 +413,6 @@ const List<ToolSpec> tools = [
       ControlSpec(id: 'flip', label: 'Inverser le sens', kind: ControlKind.toggle, defaultValue: 0),
       ControlSpec(id: 'spacing', label: 'Espacement', kind: ControlKind.slider, min: -0.2, max: 1, defaultValue: 0, step: 0.01, unit: 'em'),
     ],
-  ),
-  ToolSpec(
-    id: 'zoom',
-    name: 'Zoom',
-    group: 'Vue',
-    icon: Icons.search,
-    shortcut: 'Z',
-  ),
-  ToolSpec(
-    id: 'hand',
-    name: 'Main',
-    group: 'Vue',
-    icon: Icons.pan_tool_outlined,
-    shortcut: 'H',
   ),
 ];
 

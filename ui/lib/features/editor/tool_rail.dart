@@ -23,7 +23,7 @@ class RailPanelAction {
 ///
 /// C'est le seul point d'accès aux outils et aux panneaux depuis la suppression
 /// du dock.
-class ToolRail extends StatelessWidget {
+class ToolRail extends StatefulWidget {
   const ToolRail({
     super.key,
     required this.session,
@@ -45,7 +45,28 @@ class ToolRail extends StatelessWidget {
   final VoidCallback? onPickColor;
 
   @override
+  State<ToolRail> createState() => _ToolRailState();
+}
+
+class _ToolRailState extends State<ToolRail> {
+  /// Conservé par l'État du rail : la sélection d'un outil ou l'ouverture d'un
+  /// panneau ne doit jamais ramener la liste des outils en haut.
+  final ScrollController _toolsController = ScrollController();
+
+  @override
+  void dispose() {
+    _toolsController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final session = widget.session;
+    final panelActions = widget.panelActions;
+    final activePanels = widget.activePanels;
+    final onPanel = widget.onPanel;
+    final onTool = widget.onTool;
+    final onPickColor = widget.onPickColor;
     final groups = <String, List<ToolSpec>>{};
     for (final tool in catalog.tools) {
       groups.putIfAbsent(tool.group, () => []).add(tool);
@@ -71,7 +92,7 @@ class ToolRail extends StatelessWidget {
                   icon: Icons.palette_outlined,
                   tooltip: 'Couleur',
                   active: activePanels.contains('Couleur'),
-                  onTap: onPanel == null ? null : () => onPanel!('Couleur'),
+                  onTap: onPanel == null ? null : () => onPanel('Couleur'),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
@@ -104,6 +125,7 @@ class ToolRail extends StatelessWidget {
             radius: 23,
             blur: 22,
             child: ListView(
+              controller: _toolsController,
               shrinkWrap: true,
               padding: const EdgeInsets.symmetric(vertical: 6),
               children: [
@@ -149,7 +171,7 @@ class ToolRail extends StatelessWidget {
                       icon: action.icon,
                       tooltip: action.tooltip,
                       active: activePanels.contains(action.id),
-                      onTap: onPanel == null ? null : () => onPanel!(action.id),
+                      onTap: onPanel == null ? null : () => onPanel(action.id),
                     ),
                 ],
               ),

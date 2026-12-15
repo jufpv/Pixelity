@@ -178,4 +178,101 @@ void main() {
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
     expect(find.text('42 px'), findsOneWidget);
   });
+
+
+  testWidgets('la Main est en tête, sans panneau, et l\'outil Zoom a disparu', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 900);
+    addTearDown(tester.view.reset);
+
+    final session = MockSession();
+    addTearDown(session.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('rail-tool-zoom')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-tool-hand')), findsOneWidget);
+    final handTop =
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-hand'))).dy;
+    final nextTop =
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-arrange'))).dy;
+    expect(handTop, lessThan(nextTop));
+
+    // L'outil par défaut (pinceau) expose son panneau ; cliquer la Main la
+    // sélectionne et ferme le panneau sans en ouvrir un autre.
+    expect(find.byType(ToolSettingsPanel), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('rail-tool-hand')));
+    await tester.pumpAndSettle();
+    expect(session.activeToolId, 'hand');
+    expect(find.byType(ToolSettingsPanel), findsNothing);
+
+    // La Main referme aussi un panneau non lié à un outil.
+    await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AdjustmentsPanel), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('rail-tool-hand')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AdjustmentsPanel), findsNothing);
+    expect(session.activeToolId, 'hand');
+  });
+
+  testWidgets('le défilement de la liste des outils survit aux clics', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 560);
+    addTearDown(tester.view.reset);
+
+    final session = MockSession();
+    addTearDown(session.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final toolsPill = find.byKey(const ValueKey('rail-pill-tools'));
+    final scrollable = find.descendant(
+      of: toolsPill,
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('rail-tool-pen')),
+      120,
+      scrollable: scrollable,
+    );
+    await tester.pumpAndSettle();
+    final before = tester.state<ScrollableState>(scrollable).position.pixels;
+    expect(before, greaterThan(0));
+
+    // Sélectionner l'outil (ouverture du panneau) ne remonte pas la liste.
+    await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+    await tester.pumpAndSettle();
+    expect(session.activeToolId, 'pen');
+    expect(find.byType(ToolSettingsPanel), findsOneWidget);
+    expect(
+      tester.state<ScrollableState>(scrollable).position.pixels,
+      closeTo(before, 0.5),
+    );
+
+    // Second clic (fermeture du panneau) : la position reste inchangée.
+    await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(
+      tester.state<ScrollableState>(scrollable).position.pixels,
+      closeTo(before, 0.5),
+    );
+  });
 }

@@ -97,6 +97,7 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
               if (panel != null)
                 Positioned(
+                  key: const ValueKey('editor-panel'),
                   right: 62,
                   top: panelTop,
                   bottom: 8 + navBottom,
@@ -108,6 +109,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   ),
                 ),
               Positioned(
+                key: const ValueKey('editor-rail'),
                 right: 8,
                 top: panelTop,
                 bottom: 8 + navBottom,
@@ -144,6 +146,20 @@ class _EditorScreenState extends State<EditorScreen> {
   /// actif alors que son volet est déjà ouvert ferme le volet sans changer
   /// d'outil : il reste prêt à l'emploi avec ses réglages conservés.
   void _onToolSelected(String id) {
+    var opensPanel = true;
+    for (final tool in catalog.tools) {
+      if (tool.id == id) {
+        opensPanel = tool.opensPanel;
+        break;
+      }
+    }
+    // Outil sans panneau (la Main) : il devient actif et referme tout volet
+    // éventuellement ouvert, sans rien afficher à la place.
+    if (!opensPanel) {
+      session.selectTool(id);
+      setState(() => _rightPanel = null);
+      return;
+    }
     final sameTool = session.activeToolId == id;
     final showingToolPanel = _rightPanel == _toolPanel;
     if (sameTool && showingToolPanel) {
