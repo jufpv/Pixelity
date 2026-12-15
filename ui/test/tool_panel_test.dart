@@ -28,6 +28,13 @@ void main() {
     expect(find.byKey(const ValueKey('rail-pill-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-panels')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-colors')), findsOneWidget);
+    // Les trois pilules ont la même largeur (celle du rail).
+    final toolsSize = tester.getSize(find.byKey(const ValueKey('rail-pill-tools')));
+    final panelsSize = tester.getSize(find.byKey(const ValueKey('rail-pill-panels')));
+    final colorsSize = tester.getSize(find.byKey(const ValueKey('rail-pill-colors')));
+    expect(toolsSize.width, 46);
+    expect(panelsSize.width, toolsSize.width);
+    expect(colorsSize.width, toolsSize.width);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('rail-pill-colors')),

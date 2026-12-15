@@ -52,6 +52,9 @@ class ToolRail extends StatelessWidget {
     }
 
     return Column(
+      // Toutes les pilules occupent exactement la même largeur que le rail,
+      // pour conserver le même style (largeur et rayon) que celle des outils.
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Flexible(
           fit: FlexFit.loose,
