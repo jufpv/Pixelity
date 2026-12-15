@@ -41,15 +41,15 @@ void main() {
     expect(primarySize.width, toolsSize.width);
     expect(panelsSize.width, toolsSize.width);
     expect(colorsSize.width, toolsSize.width);
-    // Ordre vertical : couleurs, outils principaux, outils, panneaux.
-    final colorsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-colors'))).dy;
+    // Ordre vertical : outils principaux, couleurs, autres outils, panneaux.
     final primaryTop = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-primary-tools')),
     ).dy;
+    final colorsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-colors'))).dy;
     final toolsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-tools'))).dy;
     final panelsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-panels'))).dy;
-    expect(colorsTop, lessThan(primaryTop));
-    expect(primaryTop, lessThan(toolsTop));
+    expect(primaryTop, lessThan(colorsTop));
+    expect(colorsTop, lessThan(toolsTop));
     expect(toolsTop, lessThan(panelsTop));
     // La pilule sous les couleurs contient Main, Disposition, Sélection et
     // Recadrage, dans cet ordre, et ces outils n'apparaissent pas en double

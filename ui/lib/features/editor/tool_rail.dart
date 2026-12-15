@@ -16,9 +16,9 @@ class RailPanelAction {
 }
 
 /// Rail d'outils flottant (bord droit), découpé en **trois pilules** en verre :
-/// 1. les couleurs : pastilles avant-plan / arrière-plan (toucher une pastille
+/// 1. les outils principaux (Main, Disposition, Sélection, Recadrage) ;
+/// 2. les couleurs : pastilles avant-plan / arrière-plan (toucher une pastille
 ///    ouvre le panneau Couleur, qui porte l'icône palette dans son en-tête) ;
-/// 2. les outils principaux (Main, Disposition, Sélection, Recadrage) ;
 /// 3. les autres outils (liste défilante) ;
 /// 4. les panneaux (calques, réglages, effets, plus).
 ///
@@ -96,9 +96,22 @@ class _ToolRailState extends State<ToolRail> {
     return Column(
       // Toutes les pilules occupent exactement la même largeur que le rail,
       // pour conserver le même style (largeur et rayon) que celle des outils.
-      // Ordre : couleurs en haut, puis outils, puis panneaux.
+      // Ordre : outils principaux, couleurs, autres outils, panneaux.
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        GlassPanel(
+          key: const ValueKey('rail-pill-primary-tools'),
+          radius: 23,
+          blur: 22,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [for (final tool in primaryTools) toolButton(tool)],
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
         GlassPanel(
           key: const ValueKey('rail-pill-colors'),
           radius: 23,
@@ -111,19 +124,6 @@ class _ToolRailState extends State<ToolRail> {
                 background: const Color(0xFF1A1C24),
                 onTap: onPickColor,
               ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
-        GlassPanel(
-          key: const ValueKey('rail-pill-primary-tools'),
-          radius: 23,
-          blur: 22,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [for (final tool in primaryTools) toolButton(tool)],
             ),
           ),
         ),
