@@ -10,7 +10,6 @@ import 'canvas_view.dart';
 import 'canvas_zoom.dart';
 import 'export_sheet.dart';
 import 'panels/adjustments_panel.dart';
-import 'panels/color_panel.dart';
 import 'panels/effects_panel.dart';
 import 'panels/history_panel.dart';
 import 'panels/layers_panel.dart';
@@ -138,7 +137,6 @@ class _EditorScreenState extends State<EditorScreen> {
                 child: ToolRail(
                   session: session,
                   onTool: _onToolSelected,
-                  onPickColor: () => _selectPanel('Couleur', left: false),
                   onEffects: () => _selectPanel('Effets', left: false),
                   effectsActive: _panel == 'Effets' && !_panelOnLeft,
                 ),
@@ -155,7 +153,7 @@ class _EditorScreenState extends State<EditorScreen> {
       ];
 
   List<RailPanelAction> _lowerPanelActions() => const [
-        RailPanelAction(id: 'Réglages', icon: Icons.tune, tooltip: 'Réglages et couleur'),
+        RailPanelAction(id: 'Réglages', icon: Icons.tune, tooltip: 'Réglages'),
       ];
 
   Set<String> _activePanels() => _panelOnLeft ? {?_panel} : const {};
@@ -214,7 +212,6 @@ class _EditorScreenState extends State<EditorScreen> {
       'Calques' => LayersPanel(session: session, onClose: close),
       'Réglages' => AdjustmentsPanel(session: session, onClose: close),
       'Effets' => EffectsPanel(session: session, onClose: close),
-      'Couleur' => ColorPanel(session: session, onClose: close),
       'Historique' => HistoryPanel(session: session, onClose: close),
       'Texte' => TextPanel(session: session, onClose: close),
       'Styles' => StylePanel(session: session, onClose: close),

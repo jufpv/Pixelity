@@ -7,7 +7,6 @@ import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/domain/controls.dart';
 import 'package:imagin/domain/session.dart';
 import 'package:imagin/features/editor/panels/adjustments_panel.dart';
-import 'package:imagin/features/editor/panels/color_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _CountingHistogramSession extends MockSession {
@@ -289,11 +288,11 @@ void main() {
     expect(find.byKey(const ValueKey('histogram-chart')), findsNothing);
   });
 
-  testWidgets('le panneau Couleur change le profil du document', (tester) async {
+  testWidgets('le panneau Réglages change le profil du document', (tester) async {
     final session = MockSession();
     addTearDown(session.dispose);
 
-    await _pumpPanel(tester, ColorPanel(session: session), size: const Size(420, 1900));
+    await _pumpPanel(tester, AdjustmentsPanel(session: session), size: const Size(420, 1900));
 
     expect(find.byKey(const ValueKey('document-profile-section')), findsOneWidget);
     expect(find.text('Profil du document'), findsOneWidget);

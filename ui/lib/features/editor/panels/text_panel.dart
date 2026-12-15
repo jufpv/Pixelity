@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/choice_pill.dart';
-import '../../../core/format.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
+import 'color_picker.dart';
 
 /// Polices OFL disponibles pour les calques texte (M7).
 const List<String> kTextFontFamilies = <String>[
@@ -334,10 +334,11 @@ class _TextPanelState extends State<TextPanel> {
             onChanged: (v) => _updateWith((d) => d.copyWith(ligatures: v)),
           ),
           const SectionTitle('Couleur'),
-          _ColorSwatchRow(
+          ColorField(
             prefix: 'text-color',
             colorArgb: data.colorArgb,
-            onPick: (argb) => _updateWith((d) => d.copyWith(colorArgb: argb)),
+            onChanged: (argb) =>
+                _updateWith((d) => d.copyWith(colorArgb: argb)),
           ),
           const SectionTitle('Position'),
           SliderRow(
@@ -487,83 +488,6 @@ class _NoTextLayer extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Rangée de pastilles de couleur (nuancier commun + noir et blanc).
-class _ColorSwatchRow extends StatelessWidget {
-  const _ColorSwatchRow({
-    required this.prefix,
-    required this.colorArgb,
-    required this.onPick,
-  });
-
-  final String prefix;
-  final int colorArgb;
-  final ValueChanged<int> onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = <Color>[
-      ...Pal.swatches,
-      Colors.black,
-      Colors.white,
-    ];
-    final current = 0xFF000000 | colorArgb;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  color: Color(colorArgb),
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(color: Pal.border),
-                ),
-              ),
-              const SizedBox(width: Gaps.s),
-              Text(
-                hexOf(Color(colorArgb)),
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: Pal.textDim,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: Gaps.s),
-          Wrap(
-            spacing: Gaps.s,
-            runSpacing: Gaps.s,
-            children: [
-              for (final c in colors)
-                GestureDetector(
-                  key: ValueKey('$prefix-${c.toARGB32()}'),
-                  onTap: () => onPick(0xFF000000 | c.toARGB32()),
-                  child: Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: c,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: c.toARGB32() == current ? Pal.accent : Pal.border,
-                        width: c.toARGB32() == current ? 2.2 : 1,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
       ),
     );
   }

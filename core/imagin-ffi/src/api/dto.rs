@@ -523,8 +523,6 @@ pub struct SessionSnapshotDto {
     pub controls: Vec<ControlEntryDto>,
     /// Révision de contenu (rendu) de la session.
     pub render_revision: u64,
-    /// Couleur d'avant-plan ARGB (0xAARRGGBB).
-    pub foreground_color: u32,
     /// Sélection active, si elle n'est pas vide.
     pub selection: Option<SelectionInfoDto>,
     /// Recadrage non destructif actif.

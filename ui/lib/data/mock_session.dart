@@ -43,7 +43,6 @@ class MockSession extends ImaginSession {
   bool _brushCursor = true;
   String _toolRailSide = 'Gauche';
   bool _compactPanels = false;
-  int _foregroundColor = 0xFFF2E6D8;
 
   int _seq = 0;
   bool _previewBypass = false;
@@ -152,15 +151,6 @@ class MockSession extends ImaginSession {
   bool get snapEnabled => _snap;
   @override
   String get workspace => _workspace;
-
-  @override
-  int get foregroundColor => _foregroundColor;
-
-  @override
-  void setForegroundColor(int color) {
-    _foregroundColor = color;
-    notifyListeners();
-  }
 
   // --- traits de retouche (M8) --------------------------------------------
   String? _strokeTool;

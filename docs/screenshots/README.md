@@ -17,7 +17,7 @@ IMAGIN_SCREENSHOTS=1 flutter test --update-goldens test/screenshots_test.dart
 | `03-editeur-phone.png` | éditeur seul (430 × 900) |
 | `04-reglages.png` | panneau Réglages |
 | `05-effets.png` | navigateur d'effets |
-| `06-couleur.png` | panneau Couleur |
+| `06-couleur.png` | sélecteur de couleur |
 
 Les tests sont désactivés par défaut (`IMAGIN_SCREENSHOTS=1` pour les activer) afin de ne pas
 réécrire le dépôt pendant une exécution de CI.

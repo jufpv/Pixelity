@@ -304,9 +304,6 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Change le profil colorimétrique du document.
   Future<void> setDocumentProfile({required String profile});
 
-  /// Change la couleur d'avant-plan (ARGB 0xAARRGGBB).
-  Future<void> setForegroundColor({required int color});
-
   /// Change l'interpolation d'affichage.
   Future<void> setInterpolation({required String value});
 

@@ -7,6 +7,7 @@ import 'package:imagin/app.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
+import 'package:imagin/features/editor/panels/color_picker.dart';
 
 /// Génère les captures d'écran de documentation.
 ///
@@ -60,12 +61,22 @@ void main() {
     await _capture(tester, '05-effets.png');
   }, skip: !enabled);
 
-  testWidgets('panneau couleur', (tester) async {
+  testWidgets('sélecteur de couleur', (tester) async {
     await _configure(tester, const Size(430, 900));
-    final session = MockSession();
-    await _pump(tester, MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: EditorScreen(session: session)));
-    await tester.tap(find.byKey(const ValueKey('rail-color-foreground')));
-    await tester.pumpAndSettle();
+    await _pump(
+      tester,
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(),
+        home: Scaffold(
+          body: ColorPicker(
+            title: 'Couleur',
+            initialColor: 0xFFF2E6D8,
+            onChanged: (_) {},
+          ),
+        ),
+      ),
+    );
     await _capture(tester, '06-couleur.png');
   }, skip: !enabled);
 }

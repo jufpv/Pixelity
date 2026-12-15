@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
-import '../../core/theme.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
@@ -15,22 +14,21 @@ class RailPanelAction {
   final String tooltip;
 }
 
-/// Rail d'outils flottant (bord droit), découpé en **quatre pilules** en verre :
-/// 1. les couleurs : pastilles avant-plan / arrière-plan (toucher une pastille
-///    ouvre le panneau Couleur, qui porte l'icône palette dans son en-tête) ;
-/// 2. les outils plutôt images : Gomme puis Pinceau en tête, le bouton du
+/// Rail d'outils flottant (bord droit), découpé en **trois pilules** en verre :
+/// 1. les outils plutôt images : Gomme puis Pinceau en tête, le bouton du
 ///    panneau Effets, puis sélection automatique, peinture et retouche ;
-/// 3. les outils plutôt vectoriels (plumes et formes) ;
-/// 4. les outils texte (texte et texte sur tracé), dans leur propre pilule.
+/// 2. les outils plutôt vectoriels (plumes et formes) ;
+/// 3. les outils texte (texte et texte sur tracé), dans leur propre pilule.
 ///
-/// La pilule des panneaux et celle des outils principaux (Main, Disposition,
-/// Édition de tracés, Sélection, Recadrage) vivent à gauche, [`LeftRail`].
+/// Les couleurs appartiennent aux outils (réglage `tool:<id>/color`) et non
+/// plus à une pastille globale du rail. La pilule des panneaux et celle des
+/// outils principaux (Main, Disposition, Édition de tracés, Sélection,
+/// Recadrage) vivent à gauche, [`LeftRail`].
 class ToolRail extends StatefulWidget {
   const ToolRail({
     super.key,
     required this.session,
     this.onTool,
-    this.onPickColor,
     this.onEffects,
     this.effectsActive = false,
   });
@@ -40,7 +38,6 @@ class ToolRail extends StatefulWidget {
   /// Sélection d'un outil depuis le rail : l'écran éditeur ouvre le volet de
   /// détails de l'outil, ou le ferme si c'est déjà l'outil actif affiché.
   final ValueChanged<String>? onTool;
-  final VoidCallback? onPickColor;
 
   /// Ouvre/ferme le panneau Effets depuis la pilule des outils images.
   final VoidCallback? onEffects;
@@ -73,7 +70,6 @@ class _ToolRailState extends State<ToolRail> {
   Widget build(BuildContext context) {
     final session = widget.session;
     final onTool = widget.onTool;
-    final onPickColor = widget.onPickColor;
     // La Gomme et le Pinceau sont épinglés en tête de la pilule des outils
     // images, dans cet ordre : Gomme nº1, Pinceau nº2.
     const pinnedImageToolIds = ['erase', 'brush'];
@@ -146,21 +142,9 @@ class _ToolRailState extends State<ToolRail> {
 
     return Column(
       // Toutes les pilules occupent exactement la même largeur que le rail.
-      // Ordre : couleurs, outils images, outils vectoriels, outils texte.
+      // Ordre : outils images, outils vectoriels, outils texte.
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Pill(
-          key: const ValueKey('rail-pill-colors'),
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Center(
-            child: _ColorPair(
-              foreground: Color(session.foregroundColor),
-              background: const Color(0xFF1A1C24),
-              onTap: onPickColor,
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
         toolList(
           key: const ValueKey('rail-pill-image-tools'),
           controller: _imageToolsController,
@@ -310,84 +294,6 @@ class LeftRail extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-/// Pastilles avant-plan / arrière-plan superposées, comme dans le panneau
-/// Couleur : l'arrière-plan en haut à droite, l'avant-plan par-dessus en bas
-/// à gauche.
-class _ColorPair extends StatelessWidget {
-  const _ColorPair({
-    required this.foreground,
-    required this.background,
-    this.onTap,
-  });
-
-  final Color foreground;
-  final Color background;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 30,
-      height: 30,
-      child: Stack(
-        children: [
-          Positioned(
-            right: 0,
-            top: 0,
-            child: _ColorChip(
-              key: const ValueKey('rail-color-background'),
-              color: background,
-              onTap: onTap,
-              outlined: true,
-            ),
-          ),
-          Positioned(
-            left: 0,
-            bottom: 0,
-            child: _ColorChip(
-              key: const ValueKey('rail-color-foreground'),
-              color: foreground,
-              onTap: onTap,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ColorChip extends StatelessWidget {
-  const _ColorChip({
-    super.key,
-    required this.color,
-    this.onTap,
-    this.outlined = false,
-  });
-
-  final Color color;
-  final VoidCallback? onTap;
-  final bool outlined;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 22,
-        height: 22,
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: outlined ? Pal.glassBorder : Colors.white24,
-            width: 1.5,
-          ),
-        ),
-      ),
     );
   }
 }

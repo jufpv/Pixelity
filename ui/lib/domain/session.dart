@@ -167,12 +167,6 @@ abstract class ImaginSession extends ChangeNotifier {
   /// pendant un geste sans nouvelle entrée d'historique).
   int get contentRevision => 0;
 
-  /// Couleur d'avant-plan ARGB utilisée par le pinceau.
-  int get foregroundColor => 0xFFF2E6D8;
-
-  /// Change la couleur d'avant-plan.
-  void setForegroundColor(int color) {}
-
   /// Sélection active (bornes et couverture), nulle s'il n'y en a pas.
   SelectionSummary? get selection => null;
 

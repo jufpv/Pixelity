@@ -26,7 +26,11 @@ fn build_modified_state() -> SessionState {
         })
         .expect("calque");
     for command in [
-        SessionCommand::SetForegroundColor(0xFFFF0000),
+        SessionCommand::SetNumber {
+            owner_id: "tool:brush".to_string(),
+            control_id: "color".to_string(),
+            value: 0xFFFF0000u32 as f64,
+        },
         SessionCommand::SetNumber {
             owner_id: "tool:brush".to_string(),
             control_id: "size".to_string(),
@@ -100,7 +104,11 @@ fn build_modified_state() -> SessionState {
             height: 24,
             angle_degrees: 0.0,
         },
-        SessionCommand::SetForegroundColor(0xFF112233),
+        SessionCommand::SetNumber {
+            owner_id: "tool:brush".to_string(),
+            control_id: "color".to_string(),
+            value: 0xFF112233u32 as f64,
+        },
         SessionCommand::SetDocumentProfile("Adobe RGB".to_string()),
         SessionCommand::SetPreviewBypass(true),
     ] {
@@ -122,8 +130,6 @@ fn aller_retour_archive_document_modifie() {
     assert_eq!(archive.source_height, 48);
     assert!(archive.crop.is_some());
     assert!(archive.selection.is_some());
-    assert_eq!(archive.foreground_color.r, 0x11);
-    assert_eq!(archive.foreground_color.a, 0xFF);
     assert!(archive.preview_bypass);
     assert!(archive.content.raster_count() >= 1);
     assert!(archive.content.masks().count() >= 1);

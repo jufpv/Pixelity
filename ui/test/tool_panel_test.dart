@@ -4,7 +4,6 @@ import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/features/editor/panels/adjustments_panel.dart';
-import 'package:imagin/features/editor/panels/color_panel.dart';
 import 'package:imagin/features/editor/panels/effects_panel.dart';
 import 'package:imagin/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
@@ -26,7 +25,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Rail droit : couleurs, outils images, outils vectoriels, outils texte.
+    // Rail droit : outils images, outils vectoriels, outils texte.
     // Rail gauche : panneaux, outils principaux puis pilule secondaire.
     expect(find.byKey(const ValueKey('rail-pill-image-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-vector-tools')), findsOneWidget);
@@ -34,7 +33,7 @@ void main() {
     expect(find.byKey(const ValueKey('rail-pill-primary-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-lower-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-panels')), findsOneWidget);
-    expect(find.byKey(const ValueKey('rail-pill-colors')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-pill-colors')), findsNothing);
     // Toutes les pilules ont la même largeur (celle du rail).
     final imageSize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-image-tools')),
@@ -52,16 +51,13 @@ void main() {
       find.byKey(const ValueKey('rail-pill-lower-tools')),
     );
     final panelsSize = tester.getSize(find.byKey(const ValueKey('rail-pill-panels')));
-    final colorsSize = tester.getSize(find.byKey(const ValueKey('rail-pill-colors')));
     expect(imageSize.width, 46);
     expect(vectorSize.width, imageSize.width);
     expect(textSize.width, imageSize.width);
     expect(primarySize.width, imageSize.width);
     expect(lowerSize.width, imageSize.width);
     expect(panelsSize.width, imageSize.width);
-    expect(colorsSize.width, imageSize.width);
-    // Ordre vertical à droite : couleurs, images, vectoriel, texte.
-    final colorsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-colors'))).dy;
+    // Ordre vertical à droite : images, vectoriel, texte.
     final imageTop = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-image-tools')),
     ).dy;
@@ -71,7 +67,6 @@ void main() {
     final textTop = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-text-tools')),
     ).dy;
-    expect(colorsTop, lessThan(imageTop));
     expect(imageTop, lessThan(vectorTop));
     expect(vectorTop, lessThan(textTop));
     // À gauche, la pilule des outils principaux est placée sous celle des
@@ -85,10 +80,10 @@ void main() {
     final lowerTopLeft = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-lower-tools')),
     );
-    final colorsLeft = tester.getTopLeft(
-      find.byKey(const ValueKey('rail-pill-colors')),
+    final railLeft = tester.getTopLeft(
+      find.byKey(const ValueKey('rail-pill-image-tools')),
     ).dx;
-    expect(panelsTopLeft.dx, lessThan(colorsLeft));
+    expect(panelsTopLeft.dx, lessThan(railLeft));
     expect(panelsTopLeft.dx, lessThan(100));
     expect(primaryTopLeft.dx, panelsTopLeft.dx);
     expect(lowerTopLeft.dx, panelsTopLeft.dx);
@@ -279,78 +274,59 @@ void main() {
       ),
       findsNothing,
     );
-    // L'icône palette a quitté la pilule couleurs : il ne reste que les deux
-    // pastilles.
+    // Plus de panneau couleur global ni de pastilles globales.
     expect(find.byKey(const ValueKey('rail-panel-Couleur')), findsNothing);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-colors')),
-        matching: find.byType(Icon),
-      ),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-colors')),
-        matching: find.byKey(const ValueKey('rail-color-foreground')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-colors')),
-        matching: find.byKey(const ValueKey('rail-color-background')),
-      ),
-      findsOneWidget,
-    );
-    // Les deux pastilles sont superposées (l'avant-plan par-dessus, décalé en
-    // bas à gauche par rapport à l'arrière-plan en haut à droite).
-    final fgRect = tester.getRect(
-      find.byKey(const ValueKey('rail-color-foreground')),
-    );
-    final bgRect = tester.getRect(
-      find.byKey(const ValueKey('rail-color-background')),
-    );
-    expect(fgRect.left, lessThan(bgRect.left));
-    expect(fgRect.top, greaterThan(bgRect.top));
-    expect(fgRect.overlaps(bgRect), isTrue);
+    expect(find.byKey(const ValueKey('rail-pill-colors')), findsNothing);
     // Le bouton « Réglages de l'outil » du rail a disparu.
     expect(find.byKey(const ValueKey('rail-panel-Outils')), findsNothing);
     // L'outil actif (pinceau) expose son volet par défaut.
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
     expect(find.text('Pinceau'), findsOneWidget);
 
-    // L'outil Pipette a été retiré du rail : seule la pipette du panneau
-    // Couleur subsiste.
+    // L'outil Pipette a été retiré du rail.
     expect(find.byKey(const ValueKey('rail-tool-eyedropper')), findsNothing);
 
-    // Toucher une pastille de la pilule couleurs ouvre le panneau Couleur, dont
-    // l'en-tête porte l'icône palette à gauche du titre.
-    await tester.tap(find.byKey(const ValueKey('rail-color-foreground')));
+    // Chaque outil porte sa propre couleur : le sélecteur est ouvert depuis
+    // le contrôle de l'outil, pas depuis un panneau global.
+    await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
     await tester.pumpAndSettle();
-    expect(find.text('Couleur'), findsWidgets);
-    expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(find.byType(ColorPanel), findsOneWidget);
-    // Le panneau Couleur, issu du rail droit, s'ouvre à droite.
-    expect(
-      tester.getCenter(find.byType(ColorPanel)).dx,
-      greaterThan(600),
+    expect(find.byType(ToolSettingsPanel), findsOneWidget);
+    final textColorRow = find.byKey(
+      const ValueKey('control-color-tool:text-color'),
     );
-    expect(
-      find.descendant(
-        of: find.byType(ColorPanel),
-        matching: find.byIcon(Icons.palette_outlined),
-      ),
-      findsOneWidget,
-    );
+    await tester.ensureVisible(textColorRow);
+    await tester.pumpAndSettle();
+    await tester.tap(textColorRow);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('color-picker-sheet')), findsOneWidget);
     expect(find.byTooltip('Pipette'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('color-picker-swatch-${0xFFE4572E}')),
+    );
+    await tester.pumpAndSettle();
+    final textColor = catalog
+        .toolById('text')!
+        .options
+        .firstWhere((option) => option.id == 'color');
+    final brushColor = catalog
+        .toolById('brush')!
+        .options
+        .firstWhere((option) => option.id == 'color');
+    expect(session.numberValue('tool:text', textColor).toInt(), 0xFFE4572E);
+    expect(
+      session.numberValue('tool:brush', brushColor).toInt(),
+      catalog.defaultToolColor,
+      reason: 'la couleur du pinceau reste indépendante',
+    );
+    await tester.tap(find.byTooltip('Fermer').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('color-picker-sheet')), findsNothing);
 
     // Ouvrir un autre panneau puis cliquer sur le pinceau : l'autre panneau
     // ferme, les réglages du pinceau s'ouvrent.
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsOneWidget);
-    expect(find.byType(ColorPanel), findsNothing);
     expect(find.byType(ToolSettingsPanel), findsNothing);
     // Un panneau de la pilule gauche s'ouvre à gauche.
     expect(

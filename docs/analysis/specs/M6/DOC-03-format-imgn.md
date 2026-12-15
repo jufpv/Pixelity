@@ -136,7 +136,6 @@ Exemple minimal lisible (un calque raster, un réglage, un contrôle) :
     { "owner_id": "adj:adj-1", "control_id": "exposure", "value": { "type": "number", "value": 0.5 } }
   ],
   "crop": null,
-  "foreground_color": { "r": 255, "g": 255, "b": 255, "a": 255 },
   "preview_bypass": false,
   "has_selection": false
 }
@@ -152,7 +151,6 @@ Exemple minimal lisible (un calque raster, un réglage, un contrôle) :
 | `applied_adjustments` | liste | ordre conservé | `{ instance_id, info: { id, name, category, summary }, enabled }`. |
 | `controls` | liste | clés `owner_id/control_id` | Chaque entrée `{ owner_id, control_id, value: { type: "number" | "choice", value } }`. |
 | `crop` | objet ou `null` | `CropSpec { x, y, width, height, angle_degrees }` | Recadrage non destructif actif. |
-| `foreground_color` | objet | `r/g/b/a` dans `0..255` | Couleur d'avant-plan. |
 | `preview_bypass` | booléen | — | État avant/après conservé. |
 | `has_selection` | booléen | cohérent avec `selection/tiles.json` | La grille de sélection est stockée sous `selection/`. |
 

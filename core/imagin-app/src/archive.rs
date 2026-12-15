@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use imagin_core::{
-    AppliedAdjustment, ContentMap, ControlStore, CropSpec, Document, Layer, Rgba8, TileGrid,
+    AppliedAdjustment, ContentMap, ControlStore, CropSpec, Document, Layer, TileGrid,
 };
 
 /// État documentaire complet sérialisable d'une session.
@@ -38,8 +38,6 @@ pub struct SessionArchive {
     pub crop: Option<CropSpec>,
     /// Sélection active (masque de couverture), si présente.
     pub selection: Option<Arc<TileGrid>>,
-    /// Couleur d'avant-plan de la session.
-    pub foreground_color: Rgba8,
     /// Contournement d'aperçu (avant/après).
     pub preview_bypass: bool,
 }
@@ -58,7 +56,6 @@ impl Default for SessionArchive {
             source_height: 0,
             crop: None,
             selection: None,
-            foreground_color: Rgba8::new(0, 0, 0, 0),
             preview_bypass: false,
         }
     }

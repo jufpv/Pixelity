@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/controls.dart';
 import '../../../domain/session.dart';
+import 'color_picker.dart';
 
 /// Rend une liste de descripteurs. Ajouter un réglage côté cœur revient à
 /// ajouter un descripteur : aucun widget à écrire.
@@ -72,13 +72,13 @@ class ControlList extends StatelessWidget {
           label: control.label,
           color: Color(argb),
           subtitle: 'Toucher pour choisir',
-          onTap: () async {
-            final picked = await showDialog<int>(
-              context: context,
-              builder: (context) => _PaletteDialog(initial: argb),
-            );
-            if (picked != null) session.setNumber(ownerId, control.id, picked);
-          },
+          onTap: () => showColorPicker(
+            context,
+            title: control.label,
+            initialColor: argb,
+            onChanged: (picked) =>
+                session.setNumber(ownerId, control.id, picked),
+          ),
         );
 
       case ControlKind.action:
@@ -94,76 +94,5 @@ class ControlList extends StatelessWidget {
         );
 
     }
-  }
-}
-
-class _PaletteDialog extends StatefulWidget {
-  const _PaletteDialog({required this.initial});
-  final int initial;
-
-  @override
-  State<_PaletteDialog> createState() => _PaletteDialogState();
-}
-
-class _PaletteDialogState extends State<_PaletteDialog> {
-  Color _current = Colors.white;
-
-  @override
-  void initState() {
-    super.initState();
-    _current = Color(widget.initial);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Choisir une couleur'),
-      content: SizedBox(
-        width: 320,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              height: 54,
-              decoration: BoxDecoration(
-                color: _current,
-                borderRadius: BorderRadius.circular(Radii.s),
-                border: Border.all(color: Pal.border),
-              ),
-            ),
-            const SizedBox(height: Gaps.m),
-            Wrap(
-              spacing: Gaps.s,
-              runSpacing: Gaps.s,
-              children: [
-                for (final c in Pal.swatches)
-                  GestureDetector(
-                    onTap: () => setState(() => _current = c),
-                    child: Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: c,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: c.toARGB32() == _current.toARGB32() ? Pal.accent : Pal.border,
-                          width: c.toARGB32() == _current.toARGB32() ? 2.5 : 1,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _current.toARGB32()),
-          child: const Text('Choisir'),
-        ),
-      ],
-    );
   }
 }

@@ -210,6 +210,26 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
       padding: const EdgeInsets.only(bottom: Gaps.xl),
       children: [
         const SizedBox(height: Gaps.s),
+        Padding(
+          key: const ValueKey('document-profile-section'),
+          padding: const EdgeInsets.fromLTRB(Gaps.m, 0, Gaps.m, Gaps.s),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Profil du document',
+                style: TextStyle(fontSize: 11, color: Pal.textDim),
+              ),
+              const SizedBox(height: 6),
+              ChoicePillWrap(
+                options: catalog.colorProfiles,
+                value: session.document?.colorSpace ?? 'sRGB',
+                fontSize: 10.5,
+                onChanged: session.setDocumentProfile,
+              ),
+            ],
+          ),
+        ),
         HistogramView(session: session),
         Padding(
           padding: const EdgeInsets.fromLTRB(Gaps.m, 0, Gaps.m, Gaps.s),

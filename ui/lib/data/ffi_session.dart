@@ -1188,13 +1188,6 @@ class FfiSession extends ImaginSession {
   int get contentRevision => _snapshot.renderRevision.toInt();
 
   @override
-  int get foregroundColor => _snapshot.foregroundColor;
-
-  @override
-  void setForegroundColor(int color) =>
-      unawaited(_enqueue(() => _handle.setForegroundColor(color: color)));
-
-  @override
   SelectionSummary? get selection {
     final selection = _snapshot.selection;
     if (selection == null) return null;

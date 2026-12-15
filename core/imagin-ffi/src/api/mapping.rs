@@ -718,7 +718,6 @@ impl From<SessionSnapshot> for SessionSnapshotDto {
             undo_depth: snapshot.undo_depth,
             controls: snapshot.controls.into_iter().map(Into::into).collect(),
             render_revision: snapshot.render_revision,
-            foreground_color: snapshot.foreground_color,
             selection: snapshot.selection.map(Into::into),
             crop: snapshot.crop.map(Into::into),
             preview_bypass: snapshot.preview_bypass,

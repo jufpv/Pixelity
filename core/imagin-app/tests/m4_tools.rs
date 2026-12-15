@@ -228,9 +228,9 @@ fn selection_ellipse_lasso_polygone_et_modifications() {
 fn baguette_magique_et_plage_de_couleurs() {
     let mut state = new_state(64, 64);
     // Peinture d'un aplat rouge opaque sur tout le calque.
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFFFF0000));
+    set_number(&mut state, "tool:brush", "color", 0xFFFF0000u32 as f64);
     paint_full(&mut state, 64, 64);
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFF00FF00));
+    set_number(&mut state, "tool:brush", "color", 0xFF00FF00u32 as f64);
     set_number(&mut state, "tool:brush", "size", 12.0);
     paint_dab(&mut state, 32.0, 32.0);
 
@@ -268,7 +268,7 @@ fn baguette_magique_et_plage_de_couleurs() {
 #[test]
 fn trait_annule_restaure_contenu_et_branche_future() {
     let mut state = new_state(64, 64);
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFFFF0000));
+    set_number(&mut state, "tool:brush", "color", 0xFFFF0000u32 as f64);
     paint_full(&mut state, 64, 64);
     // Annule le premier trait : une branche future (rouge) existe.
     apply(&mut state, SessionCommand::Undo);
@@ -282,7 +282,7 @@ fn trait_annule_restaure_contenu_et_branche_future() {
     set_number(&mut state, "tool:brush", "opacity", 1.0);
     set_number(&mut state, "tool:brush", "flow", 1.0);
     set_number(&mut state, "tool:brush", "smoothing", 0.0);
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFF00FF00));
+    set_number(&mut state, "tool:brush", "color", 0xFF00FF00u32 as f64);
     apply(
         &mut state,
         SessionCommand::BeginStroke {
@@ -376,7 +376,7 @@ fn masquer_le_fond_selectionne_bascule_sur_le_calque_peignable() {
         Some(state.snapshot().layers[0].id.as_str()),
         "le calque caché ne doit pas rester la cible de peinture"
     );
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFFFFFF00));
+    set_number(&mut state, "tool:brush", "color", 0xFFFFFF00u32 as f64);
     set_number(&mut state, "tool:brush", "size", 10.0);
     set_number(&mut state, "tool:brush", "opacity", 1.0);
     set_number(&mut state, "tool:brush", "flow", 1.0);
@@ -466,7 +466,7 @@ fn modifications_de_selection_sans_effet_ignorees() {
 #[test]
 fn pinceau_geste_unique_et_annulation() {
     let mut state = new_state(64, 64);
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFF204080));
+    set_number(&mut state, "tool:brush", "color", 0xFF204080u32 as f64);
     set_number(&mut state, "tool:brush", "size", 10.0);
     set_number(&mut state, "tool:brush", "hardness", 1.0);
     set_number(&mut state, "tool:brush", "opacity", 1.0);
@@ -525,7 +525,7 @@ fn pinceau_geste_unique_et_annulation() {
 #[test]
 fn gomme_reduit_alpha_et_la_selection_clippe() {
     let mut state = new_state(64, 64);
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFFFFFFFF));
+    set_number(&mut state, "tool:brush", "color", 0xFFFFFFFFu32 as f64);
     paint_full(&mut state, 64, 64);
 
     // La sélection limite la gomme au quart gauche.
@@ -568,7 +568,7 @@ fn gomme_reduit_alpha_et_la_selection_clippe() {
 #[test]
 fn selection_convertie_en_masque() {
     let mut state = new_state(64, 64);
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFFFFFFFF));
+    set_number(&mut state, "tool:brush", "color", 0xFFFFFFFFu32 as f64);
     paint_full(&mut state, 64, 64);
     apply(
         &mut state,
@@ -622,7 +622,7 @@ fn selection_convertie_en_masque() {
 #[test]
 fn recadrage_non_destructif_et_reversible() {
     let mut state = new_state(128, 96);
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFFFF0000));
+    set_number(&mut state, "tool:brush", "color", 0xFFFF0000u32 as f64);
     paint_full(&mut state, 128, 96);
     let full = state.snapshot();
     let revision_before = full.render_revision;
@@ -674,7 +674,7 @@ fn recadrage_non_destructif_et_reversible() {
 #[test]
 fn redressement_rotation_et_masque_suivent_la_vue() {
     let mut state = new_state(64, 64);
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFF00FF00));
+    set_number(&mut state, "tool:brush", "color", 0xFF00FF00u32 as f64);
     paint_full(&mut state, 64, 64);
     apply(
         &mut state,
@@ -696,7 +696,7 @@ fn redressement_rotation_et_masque_suivent_la_vue() {
 #[test]
 fn transformations_de_calque_et_historique() {
     let mut state = new_state(64, 64);
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFFFFFFFF));
+    set_number(&mut state, "tool:brush", "color", 0xFFFFFFFFu32 as f64);
     paint_full(&mut state, 64, 64);
     let layer_id = state.snapshot().layers[0].id.clone();
 
@@ -760,7 +760,7 @@ fn transformations_de_calque_et_historique() {
 #[test]
 fn duplication_copie_le_contenu_et_suppression_liber_les_tuiles() {
     let mut state = new_state(64, 64);
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFF112233));
+    set_number(&mut state, "tool:brush", "color", 0xFF112233u32 as f64);
     paint_full(&mut state, 64, 64);
     let layer_id = state.snapshot().layers[0].id.clone();
     let bytes_before = state.content_bytes();
@@ -800,7 +800,7 @@ fn couche_sans_contenu_peinte_par_tuiles_cow() {
         .clone()
         .expect("nouveau calque");
     assert_ne!(first, second);
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFFFF0000));
+    set_number(&mut state, "tool:brush", "color", 0xFFFF0000u32 as f64);
     paint_full(&mut state, 32, 32);
     let content: Arc<TileGrid> = state
         .document_model()

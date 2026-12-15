@@ -10,6 +10,11 @@ import 'models.dart';
 /// les valeurs) ; leur génération depuis le cœur est prévue avec les réglages en
 /// M5 (voir docs/ARCHITECTURE.md §9).
 
+/// Couleur par défaut d'un outil qui propose une couleur (l'ancienne couleur
+/// d'avant-plan globale est remplacée par des réglages `tool:<id>/color`).
+const int defaultToolColor = 0xFFF2E6D8;
+const double defaultToolColorValue = 0xFFF2E6D8;
+
 // ---------------------------------------------------------------------------
 // Outils
 // ---------------------------------------------------------------------------
@@ -176,6 +181,7 @@ const List<ToolSpec> tools = [
     icon: Icons.brush,
     shortcut: 'B',
     options: [
+      ControlSpec(id: 'color', label: 'Couleur', kind: ControlKind.color, defaultValue: defaultToolColorValue),
       ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 500, defaultValue: 40, step: 1, unit: 'px'),
       ControlSpec(id: 'hardness', label: 'Dureté', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.7, step: 0.01, unit: '%'),
       ControlSpec(id: 'opacity', label: 'Opacité', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 1, step: 0.01, unit: '%'),
@@ -331,6 +337,8 @@ const List<ToolSpec> tools = [
     icon: Icons.gradient,
     shortcut: 'G',
     options: [
+      ControlSpec(id: 'colorA', label: 'Couleur de début', kind: ControlKind.color, defaultValue: 0xFF7C5CFF),
+      ControlSpec(id: 'colorB', label: 'Couleur de fin', kind: ControlKind.color, defaultValue: 0xFF2DD4BF),
       ControlSpec(id: 'type', label: 'Type', kind: ControlKind.choice, options: ['Linéaire', 'Radial', 'Angulaire', 'Réfléchi']),
       ControlSpec(id: 'reverse', label: 'Inverser', kind: ControlKind.toggle, defaultValue: 0),
       ControlSpec(id: 'dither', label: 'Tramage', kind: ControlKind.toggle, defaultValue: 1),
@@ -344,6 +352,7 @@ const List<ToolSpec> tools = [
     icon: Icons.format_color_fill,
     shortcut: 'N',
     options: [
+      ControlSpec(id: 'color', label: 'Couleur', kind: ControlKind.color, defaultValue: defaultToolColorValue),
       ControlSpec(id: 'tolerance', label: 'Tolérance', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 12, step: 1, unit: '%'),
       ControlSpec(id: 'contiguous', label: 'Contigu', kind: ControlKind.toggle, defaultValue: 1),
       ControlSpec(id: 'sampleAll', label: 'Tous les calques', kind: ControlKind.toggle, defaultValue: 0),
@@ -359,7 +368,7 @@ const List<ToolSpec> tools = [
     options: [
       ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Forme', 'Tracé', 'Pixels']),
       ControlSpec(id: 'fill', label: 'Remplissage', kind: ControlKind.color, defaultValue: 0x00000000),
-      ControlSpec(id: 'stroke', label: 'Contour', kind: ControlKind.color),
+      ControlSpec(id: 'stroke', label: 'Contour', kind: ControlKind.color, defaultValue: defaultToolColorValue),
       ControlSpec(id: 'strokeWidth', label: 'Épaisseur', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 0, step: 1, unit: 'px'),
     ],
   ),
@@ -370,6 +379,8 @@ const List<ToolSpec> tools = [
     icon: Icons.draw,
     shortcut: 'P',
     options: [
+      ControlSpec(id: 'fill', label: 'Remplissage', kind: ControlKind.color, defaultValue: 0x00000000),
+      ControlSpec(id: 'stroke', label: 'Contour', kind: ControlKind.color, defaultValue: defaultToolColorValue),
       ControlSpec(id: 'smoothing', label: 'Lissage', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
       ControlSpec(id: 'mode', label: 'Mode', kind: ControlKind.choice, options: ['Forme', 'Tracé', 'Pixels']),
     ],
@@ -392,8 +403,8 @@ const List<ToolSpec> tools = [
     icon: Icons.category_outlined,
     shortcut: 'U',
     options: [
-      ControlSpec(id: 'fill', label: 'Remplissage', kind: ControlKind.color),
-      ControlSpec(id: 'stroke', label: 'Contour', kind: ControlKind.color),
+      ControlSpec(id: 'fill', label: 'Remplissage', kind: ControlKind.color, defaultValue: defaultToolColorValue),
+      ControlSpec(id: 'stroke', label: 'Contour', kind: ControlKind.color, defaultValue: defaultToolColorValue),
       ControlSpec(id: 'strokeWidth', label: 'Épaisseur', kind: ControlKind.slider, min: 0, max: 40, defaultValue: 0, step: 1, unit: 'px'),
       ControlSpec(id: 'cornerRadius', label: 'Arrondi', kind: ControlKind.slider, min: 0, max: 100, defaultValue: 0, step: 1, unit: 'px'),
     ],
@@ -405,6 +416,7 @@ const List<ToolSpec> tools = [
     icon: Icons.title,
     shortcut: 'T',
     options: [
+      ControlSpec(id: 'color', label: 'Couleur', kind: ControlKind.color, defaultValue: defaultToolColorValue),
       ControlSpec(id: 'font', label: 'Police', kind: ControlKind.choice, options: ['Inter', 'Source Serif', 'JetBrains Mono', 'Playfair Display', 'Archivo']),
       ControlSpec(id: 'size', label: 'Corps', kind: ControlKind.slider, min: 6, max: 400, defaultValue: 48, step: 1, unit: 'px'),
       ControlSpec(id: 'weight', label: 'Graisse', kind: ControlKind.choice, options: ['Light', 'Regular', 'Medium', 'Semibold', 'Bold', 'Black']),

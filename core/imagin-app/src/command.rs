@@ -196,8 +196,6 @@ pub enum SessionCommand {
     MaskFromSelection { layer_id: String },
 
     // --- peinture (M4) ----------------------------------------------------
-    /// Change la couleur d'avant-plan (ARGB `0xAARRGGBB`).
-    SetForegroundColor(u32),
     /// Démarre un trait avec l'outil actif (pinceau ou gomme).
     BeginStroke {
         x: f32,

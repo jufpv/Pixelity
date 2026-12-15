@@ -137,7 +137,6 @@ fn full_archive() -> SessionArchive {
         source_height: 260,
         crop: Some(CropSpec::new(12.5, 8.25, 240, 180, 7.5)),
         selection: Some(Arc::new(selection_grid)),
-        foreground_color: Rgba8::new(0x12, 0x34, 0x56, 0x78),
         preview_bypass: true,
     }
 }
@@ -204,7 +203,6 @@ fn aller_retour_complet_sans_perte() {
     assert_eq!(decoded.controls.choice("brush", "mode"), Some("Nouveau"));
     assert_eq!((decoded.source_width, decoded.source_height), (300, 260));
     assert_eq!(decoded.crop, original.crop);
-    assert_eq!(decoded.foreground_color, Rgba8::new(0x12, 0x34, 0x56, 0x78));
     assert!(decoded.preview_bypass);
     assert!(decoded.selection.is_some());
 
@@ -596,7 +594,6 @@ fn m7_archive() -> SessionArchive {
         source_height: 480,
         crop: None,
         selection: None,
-        foreground_color: Rgba8::new(0xF2, 0xE6, 0xD8, 0xFF),
         preview_bypass: false,
     }
 }

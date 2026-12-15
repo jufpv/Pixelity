@@ -927,25 +927,16 @@ class _CanvasPaneState extends State<CanvasPane> {
       const {'shape', 'pen', 'freePen', 'nodes', 'text', 'pathText'}
           .contains(tool);
 
-  /// Couleur d'un contrôle couleur ; une valeur transparente (0) retombe sur
-  /// [fallback] pour qu'une création sans réglage reste visible.
-  int _visibleColorOption(ImaginSession session, String id, int fallback) {
+  /// Couleur définie par l'outil actif pour le contrôle [id].
+  int _colorOption(
+    ImaginSession session,
+    String id, {
+    int fallback = catalog.defaultToolColor,
+  }) {
     final option = _toolOption(session, id);
     if (option == null) return fallback;
     final owner = 'tool:${session.activeToolId}';
-    final raw = session.numberValue(owner, option).toInt();
-    if (((raw >> 24) & 0xFF) == 0) return fallback;
-    return raw;
-  }
-
-  /// Couleur explicitement choisie (nulle si transparente ou absente).
-  int? _explicitFillColor(ImaginSession session) {
-    final option = _toolOption(session, 'fill');
-    if (option == null) return null;
-    final owner = 'tool:${session.activeToolId}';
-    final raw = session.numberValue(owner, option).toInt();
-    if (((raw >> 24) & 0xFF) == 0) return null;
-    return raw;
+    return session.numberValue(owner, option).toInt();
   }
 
   ShapeDraftPreview? _shapeDraftPreview(ImaginSession session) {
@@ -956,8 +947,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       kind: currentShapeKind,
       rect: Rect.fromPoints(start, end),
       cornerRadius: _optionNumber(session, 'cornerRadius', 0).toDouble(),
-      fillArgb: _visibleColorOption(session, 'fill', session.foregroundColor),
-      strokeArgb: _visibleColorOption(session, 'stroke', session.foregroundColor),
+      fillArgb: _colorOption(session, 'fill'),
+      strokeArgb: _colorOption(session, 'stroke'),
       strokeWidth: _optionNumber(session, 'strokeWidth', 0).toDouble(),
     );
   }
@@ -968,12 +959,14 @@ class _CanvasPaneState extends State<CanvasPane> {
   }) {
     final mode = _optionChoice(session, 'mode', 'Tracé');
     final isForm = mode == 'Forme';
-    final explicitFill = _explicitFillColor(session);
+    final fillColor = _colorOption(session, 'fill', fallback: 0);
+    final strokeColor = _colorOption(session, 'stroke');
+    final hasFill = ((fillColor >> 24) & 0xFF) != 0;
     FillData? fill;
     if (isForm) {
-      fill = FillData.solid(explicitFill ?? session.foregroundColor);
-    } else if (explicitFill != null) {
-      fill = FillData.solid(explicitFill);
+      fill = FillData.solid(hasFill ? fillColor : strokeColor);
+    } else if (hasFill) {
+      fill = FillData.solid(fillColor);
     }
     final widthOption = _optionNumber(session, 'strokeWidth', 0).toDouble();
     double strokeWidth;
@@ -984,11 +977,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     } else {
       strokeWidth = widthOption > 0 ? widthOption : 2.0;
     }
-    final strokeColor = _visibleColorOption(
-      session,
-      'stroke',
-      session.foregroundColor,
-    );
     final stroke = strokeWidth > 0
         ? PathStrokeData(
             colorArgb: strokeColor,
@@ -1042,19 +1030,11 @@ class _CanvasPaneState extends State<CanvasPane> {
       height: height,
       cornerRadius: _optionNumber(session, 'cornerRadius', 0).toDouble(),
     );
-    final fillColor = _visibleColorOption(
-      session,
-      'fill',
-      session.foregroundColor,
-    );
+    final fillColor = _colorOption(session, 'fill');
     final strokeWidth = _optionNumber(session, 'strokeWidth', 0).toDouble();
     final stroke = strokeWidth > 0
         ? PathStrokeData(
-            colorArgb: _visibleColorOption(
-              session,
-              'stroke',
-              session.foregroundColor,
-            ),
+            colorArgb: _colorOption(session, 'stroke'),
             width: strokeWidth,
             cap: 'round',
             join: 'round',
@@ -1097,7 +1077,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         fontFamily: fontFamily,
         fontSize: fontSize,
         fontWeight: weight,
-        colorArgb: session.foregroundColor,
+        colorArgb: _colorOption(session, 'color'),
         align: align,
         tracking: tracking,
         lineHeight: lineHeight,

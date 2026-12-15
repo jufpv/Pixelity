@@ -28,7 +28,7 @@ abstract final class Pal {
 
   static const canvasEdge = Color(0xFF07080B);
 
-  /// Nuancier commun aux sélecteurs de couleur (panneau Couleur et dialogues).
+  /// Nuancier commun aux sélecteurs de couleur réutilisables.
   static const swatches = <Color>[
     Color(0xFF0D0F14), Color(0xFF3A3F4B), Color(0xFF8A8F9C), Color(0xFFF2E6D8),
     Color(0xFFE4572E), Color(0xFFF3A712), Color(0xFFF0C808), Color(0xFF7BD88F),

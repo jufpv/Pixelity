@@ -220,7 +220,7 @@ void main() {
       expect(session.selectedLayer?.id, session.layers[0].id);
       expect(session.selectedLayer?.visible, isTrue);
 
-      session.setForegroundColor(0xFFFFFF00);
+      session.setNumber('tool:brush', 'color', 0xFFFFFF00);
       for (final entry in {
         'size': 40.0,
         'opacity': 1.0,
@@ -258,7 +258,7 @@ void main() {
         ),
       );
       await session.flush();
-      session.setForegroundColor(0xFFFF0000);
+      session.setNumber('tool:brush', 'color', 0xFFFF0000);
       session.selectTool('brush');
       for (final entry in {
         'size': 6.0,
@@ -513,7 +513,7 @@ void main() {
         ),
       );
       await session.flush();
-      session.setForegroundColor(0xFFFF0000);
+      session.setNumber('tool:brush', 'color', 0xFFFF0000);
       session.beginStroke(x: 8, y: 8);
       session.endStroke();
       await session.flush();
@@ -711,7 +711,7 @@ void main() {
         );
         expect(session.choiceValue('tool:select', shapeOption), 'Ellipse');
 
-        session.setForegroundColor(0xFFFF0000);
+        session.setNumber('tool:brush', 'color', 0xFFFF0000);
         session.selectRectangle(
           x: 0,
           y: 0,
@@ -737,7 +737,14 @@ void main() {
         await session.flush();
         expect(session.history.last.label, 'Pinceau');
         expect(session.contentRevision, greaterThan(0));
-        expect(session.foregroundColor, 0xFFFF0000);
+        final brushColor = catalog
+            .toolById('brush')!
+            .options
+            .firstWhere((option) => option.id == 'color');
+        expect(
+          session.numberValue('tool:brush', brushColor).toInt(),
+          0xFFFF0000,
+        );
 
         await session.requestViewport(
           const CanvasViewportRequest(
@@ -818,7 +825,7 @@ void main() {
         ),
       );
       await session.flush();
-      session.setForegroundColor(0xFFFF0000);
+      session.setNumber('tool:brush', 'color', 0xFFFF0000);
       for (final entry in {
         'size': 10.0,
         'opacity': 1.0,
@@ -860,7 +867,7 @@ void main() {
         ),
       );
       await session.flush();
-      session.setForegroundColor(0xFFFF0000);
+      session.setNumber('tool:brush', 'color', 0xFFFF0000);
       session.selectTool('brush');
       for (final entry in {
         'size': 20.0,
@@ -926,7 +933,7 @@ void main() {
       session.setNumber('tool:brush', 'flow', 1);
       session.setNumber('tool:brush', 'hardness', 1);
       session.setNumber('tool:brush', 'smoothing', 0);
-      session.setForegroundColor(0xFFFF0000);
+      session.setNumber('tool:brush', 'color', 0xFFFF0000);
       final historyBefore = session.history.length;
       session.beginStroke(x: 10, y: 20);
       session.updateStroke(x: 40, y: 20);
@@ -1379,7 +1386,7 @@ void main() {
       expect(session.layers.single.height, 0);
 
       session.selectTool('brush');
-      session.setForegroundColor(0xFFFF0000);
+      session.setNumber('tool:brush', 'color', 0xFFFF0000);
       for (final entry in {
         'size': 12.0,
         'hardness': 1.0,

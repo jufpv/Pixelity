@@ -53,7 +53,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('rail-color-foreground')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-pill-colors')), findsNothing);
     expect(find.byKey(const ValueKey('rail-panel-Plus')), findsNothing);
     expect(find.byKey(const ValueKey('header-more')), findsOneWidget);
 

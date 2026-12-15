@@ -189,8 +189,6 @@ pub struct SessionSnapshot {
     pub controls: Vec<ControlEntry>,
     /// Révision de contenu (rendu) de la session.
     pub render_revision: u64,
-    /// Couleur d'avant-plan ARGB (`0xAARRGGBB`).
-    pub foreground_color: u32,
     /// Sélection active, si elle n'est pas vide.
     pub selection: Option<SelectionInfo>,
     /// Recadrage non destructif actif.
@@ -327,7 +325,6 @@ pub struct SessionState {
     source_width: u32,
     source_height: u32,
     selection: Option<Arc<TileGrid>>,
-    foreground_color: Rgba8,
     crop: Option<CropSpec>,
     active_stroke: Option<ActiveStroke>,
     active_transform: Option<ActiveTransform>,
@@ -422,7 +419,6 @@ impl SessionState {
             source_width: 5472,
             source_height: 2736,
             selection: None,
-            foreground_color: Rgba8::from_hex(0xF2_E6_D8_FF),
             crop: None,
             active_stroke: None,
             active_transform: None,
@@ -712,7 +708,6 @@ impl SessionState {
                 })
                 .collect(),
             render_revision: self.render_revision,
-            foreground_color: self.foreground_argb(),
             selection: self.selection_info(),
             crop: self.crop.map(|crop| CropInfo {
                 x: crop.x,
@@ -1009,10 +1004,6 @@ impl SessionState {
                 self.mask_from_selection(&layer_id);
                 Ok(EventKind::Layers)
             }
-            C::SetForegroundColor(color) => {
-                self.set_foreground_color(color);
-                Ok(EventKind::Tool)
-            }
             C::BeginStroke {
                 x,
                 y,
@@ -1267,7 +1258,6 @@ impl SessionState {
             source_height: self.source_height,
             crop: self.crop,
             selection: self.selection.clone(),
-            foreground_color: self.foreground_color,
             preview_bypass: self.preview_bypass,
         }
     }
@@ -1305,7 +1295,6 @@ impl SessionState {
         self.source_height = archive.source_height;
         self.crop = archive.crop;
         self.selection = archive.selection;
-        self.foreground_color = archive.foreground_color;
         self.preview_bypass = archive.preview_bypass;
         self.active_stroke = None;
         self.active_transform = None;
@@ -1399,21 +1388,21 @@ impl SessionState {
         }
     }
 
-    fn foreground_argb(&self) -> u32 {
-        let color = self.foreground_color;
-        ((color.a as u32) << 24)
-            | ((color.r as u32) << 16)
-            | ((color.g as u32) << 8)
-            | color.b as u32
-    }
-
-    fn set_foreground_color(&mut self, color: u32) {
-        self.foreground_color = Rgba8::new(
-            ((color >> 16) & 0xFF) as u8,
-            ((color >> 8) & 0xFF) as u8,
-            (color & 0xFF) as u8,
-            ((color >> 24) & 0xFF) as u8,
-        );
+    /// Couleur du pinceau définie par l'outil (`tool:brush/color`).
+    fn brush_color(&self) -> Rgba8 {
+        const DEFAULT_BRUSH_COLOR: u32 = 0xFFF2_E6D8;
+        let raw = self
+            .controls
+            .number("tool:brush", "color")
+            .filter(|value| value.is_finite())
+            .map(|value| value.round().clamp(0.0, u32::MAX as f64) as u32)
+            .unwrap_or(DEFAULT_BRUSH_COLOR);
+        Rgba8::new(
+            ((raw >> 16) & 0xFF) as u8,
+            ((raw >> 8) & 0xFF) as u8,
+            (raw & 0xFF) as u8,
+            ((raw >> 24) & 0xFF) as u8,
+        )
     }
 
     fn selection_info(&self) -> Option<SelectionInfo> {
@@ -2123,19 +2112,20 @@ impl SessionState {
             .cloned()
             .unwrap_or_else(|| Arc::new(TileGrid::new(width, height)));
         let mut target = (*base).clone();
+        let color = self.brush_color();
         let mut stroke = match prepared {
             PreparedStroke::Retouch(settings) => StrokeEngine::Retouch(RetouchStroke::new(
                 width,
                 height,
                 settings,
-                self.foreground_color,
+                color,
                 self.selection.clone(),
             )),
             PreparedStroke::Paint(settings) => StrokeEngine::Paint(PaintStroke::new(
                 width,
                 height,
                 settings,
-                self.foreground_color,
+                color,
                 self.selection.clone(),
             )),
         };

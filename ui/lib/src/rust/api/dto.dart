@@ -1328,9 +1328,6 @@ class SessionSnapshotDto {
   /// Révision de contenu (rendu) de la session.
   final BigInt renderRevision;
 
-  /// Couleur d'avant-plan ARGB (0xAARRGGBB).
-  final int foregroundColor;
-
   /// Sélection active, si elle n'est pas vide.
   final SelectionInfoDto? selection;
 
@@ -1362,7 +1359,6 @@ class SessionSnapshotDto {
     required this.undoDepth,
     required this.controls,
     required this.renderRevision,
-    required this.foregroundColor,
     this.selection,
     this.crop,
     required this.previewBypass,
@@ -1391,7 +1387,6 @@ class SessionSnapshotDto {
       undoDepth.hashCode ^
       controls.hashCode ^
       renderRevision.hashCode ^
-      foregroundColor.hashCode ^
       selection.hashCode ^
       crop.hashCode ^
       previewBypass.hashCode;
@@ -1422,7 +1417,6 @@ class SessionSnapshotDto {
           undoDepth == other.undoDepth &&
           controls == other.controls &&
           renderRevision == other.renderRevision &&
-          foregroundColor == other.foregroundColor &&
           selection == other.selection &&
           crop == other.crop &&
           previewBypass == other.previewBypass;

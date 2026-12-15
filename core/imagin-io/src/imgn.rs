@@ -32,8 +32,7 @@
 //! graine, `dirty`), `source_width`/`source_height`, `layers` (toutes les
 //! propriétés de `Layer`, transformation affine et instance de réglage
 //! comprises), `selected_layer`, `applied_adjustments`, `controls`,
-//! `crop`, `foreground_color` (`{ r, g, b, a }`), `preview_bypass` et
-//! `has_selection`.
+//! `crop`, `preview_bypass` et `has_selection`.
 //!
 //! # Versionnage
 //!
@@ -107,7 +106,6 @@ struct Manifest {
     applied_adjustments: Vec<AppliedAdjustmentManifest>,
     controls: Vec<ControlManifest>,
     crop: Option<CropManifest>,
-    foreground_color: RgbaManifest,
     preview_bypass: bool,
     has_selection: bool,
 }
@@ -980,7 +978,6 @@ fn build_manifest(archive: &SessionArchive) -> IoResult<Manifest> {
             .collect(),
         controls,
         crop: archive.crop.as_ref().map(CropManifest::from),
-        foreground_color: RgbaManifest::from(archive.foreground_color),
         preview_bypass: archive.preview_bypass,
         has_selection: archive.selection.is_some(),
     })
@@ -1451,7 +1448,6 @@ pub fn read_archive(bytes: &[u8]) -> IoResult<SessionArchive> {
         source_height: manifest.source_height,
         crop: manifest.crop.map(CropSpec::from),
         selection,
-        foreground_color: Rgba8::from(manifest.foreground_color),
         preview_bypass: manifest.preview_bypass,
     };
     if is_archive_empty(&archive) {

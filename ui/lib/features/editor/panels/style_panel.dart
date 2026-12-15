@@ -3,11 +3,11 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/choice_pill.dart';
-import '../../../core/format.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
+import 'color_picker.dart';
 
 const int _kDefaultStrokeColor = 0xFF7C5CFF;
 const int _kDefaultFillStart = 0xFF7C5CFF;
@@ -284,10 +284,10 @@ class _StylePanelState extends State<StylePanel> {
             },
           ),
           if (stroke != null) ...[
-            _ColorSwatchRow(
+            ColorField(
               prefix: 'style-stroke-color',
               colorArgb: stroke.colorArgb,
-              onPick: (argb) {
+              onChanged: (argb) {
                 _setStroke(
                   StyleStrokeData(
                     colorArgb: argb,
@@ -426,10 +426,10 @@ class _StylePanelState extends State<StylePanel> {
 
   List<Widget> _buildShadowControls(int index, DropShadowData shadow) {
     return [
-      _ColorSwatchRow(
+      ColorField(
         prefix: 'style-shadow-color',
         colorArgb: shadow.colorArgb,
-        onPick: (argb) => _updateShadow(
+        onChanged: (argb) => _updateShadow(
           index,
           DropShadowData(
             colorArgb: (argb & 0x00FFFFFF) | (shadow.colorArgb & 0xFF000000),
@@ -541,10 +541,10 @@ class _StylePanelState extends State<StylePanel> {
     final widgets = <Widget>[];
     if (mode == 'Couleur') {
       widgets.add(
-        _ColorSwatchRow(
+        ColorField(
           prefix: 'style-fill-color',
           colorArgb: activeFill.kind == 'solid' ? activeFill.colorArgb : start,
-          onPick: (argb) => _setFill(FillData.solid(argb)),
+          onChanged: (argb) => _setFill(FillData.solid(argb)),
         ),
       );
       return widgets;
@@ -559,10 +559,10 @@ class _StylePanelState extends State<StylePanel> {
       ),
     );
     widgets.add(
-      _ColorSwatchRow(
+      ColorField(
         prefix: 'style-fill-start',
         colorArgb: start,
-        onPick: (argb) {
+        onChanged: (argb) {
           if (activeFill.kind == 'radial') {
             _setFill(
               _radialFill(
@@ -588,10 +588,10 @@ class _StylePanelState extends State<StylePanel> {
       ),
     );
     widgets.add(
-      _ColorSwatchRow(
+      ColorField(
         prefix: 'style-fill-end',
         colorArgb: end,
-        onPick: (argb) {
+        onChanged: (argb) {
           if (activeFill.kind == 'radial') {
             _setFill(
               _radialFill(
@@ -742,83 +742,6 @@ class _ShadowRow extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Rangée de pastilles de couleur (nuancier commun + noir et blanc).
-class _ColorSwatchRow extends StatelessWidget {
-  const _ColorSwatchRow({
-    required this.prefix,
-    required this.colorArgb,
-    required this.onPick,
-  });
-
-  final String prefix;
-  final int colorArgb;
-  final ValueChanged<int> onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = <Color>[
-      ...Pal.swatches,
-      Colors.black,
-      Colors.white,
-    ];
-    final current = 0xFF000000 | colorArgb;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  color: Color(colorArgb),
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(color: Pal.border),
-                ),
-              ),
-              const SizedBox(width: Gaps.s),
-              Text(
-                hexOf(Color(colorArgb)),
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: Pal.textDim,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: Gaps.s),
-          Wrap(
-            spacing: Gaps.s,
-            runSpacing: Gaps.s,
-            children: [
-              for (final c in colors)
-                GestureDetector(
-                  key: ValueKey('$prefix-${c.toARGB32()}'),
-                  onTap: () => onPick(0xFF000000 | c.toARGB32()),
-                  child: Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: c,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: c.toARGB32() == current ? Pal.accent : Pal.border,
-                        width: c.toARGB32() == current ? 2.2 : 1,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
       ),
     );
   }

@@ -620,7 +620,7 @@ void main() {
     session.setNumber('tool:text', 'size', 72);
     session.setChoice('tool:text', 'weight', 'Bold');
     session.setChoice('tool:text', 'align', 'Centré');
-    session.setForegroundColor(0xFFABCDEF);
+    session.setNumber('tool:text', 'color', 0xFFABCDEF);
     await tester.pump();
 
     await tester.tapAt(_screenOf(tester, const Offset(25, 40)));

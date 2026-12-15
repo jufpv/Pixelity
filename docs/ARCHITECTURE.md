@@ -293,8 +293,9 @@ Flutter isolate (UI) ──commandes typées──▶ SessionHandle (imagin-ffi)
   pendant un trait de pinceau) ; l'acteur coalesce déjà les lots de commandes.
 - **Instantané M4** : en plus des propriétés M1–M3, il expose `render_revision`
   (pour déclencher une frame pendant un geste sans nouvelle entrée
-  d'historique), `foreground_color` (ARGB), `selection` (bornes + couverture) et
-  `crop` (recadrage actif). Les calques exposent leur `transform` affine.
+  d'historique), `selection` (bornes + couverture) et `crop` (recadrage actif).
+  Les calques exposent leur `transform` affine. Les couleurs sont des réglages
+  par outil (`tool:<id>/color`, `fill`, `stroke`…) et non une couleur globale.
 - **M5 (couleur et réglages)** :
   - l'instantané ajoute `preview_bypass` (comparaison avant/après) ; le
     document expose son profil (`color_space`) et les contrôles leurs
@@ -689,8 +690,13 @@ lib/
   (6 du catalogue + personnalisés en mémoire UI), les 18 réglages, le détail
   brouillon/appliqué généré par descripteurs (`ControlList`), l'éditeur
   graphique de courbe avec curseur « Courbe en S », le copier/coller de
-  réglages (presse-papiers statique UI) et les actions de preset.
-  `ColorPanel` ajoute le sélecteur de profil du document.
+  réglages (presse-papiers statique UI) et les actions de preset, ainsi que le
+  sélecteur de profil du document.
+- **Couleurs par outil** : `ColorPicker` (`showColorPicker`) est un composant
+  modal réutilisable (roue, RVB, alpha, nuancier, harmonies) appelé par
+  `ControlList` et `ColorField` (texte, styles). Chaque outil stocke ses propres
+  couleurs dans ses contrôles ; il n'existe plus de couleur d'avant-plan globale
+  ni de panneau Couleur autonome dans le rail.
 - **I/O et persistance M6** :
   - `PlatformIo` (`lib/data/platform_io.dart`) encapsule le `MethodChannel`
     `com.jufpv.imagin/io` (`getStorageDir`, `pickDocument`, `saveDocument`,

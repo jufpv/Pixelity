@@ -173,7 +173,7 @@ fn pinceau_sur_un_calque_deplace_ecrit_sous_le_doigt() {
     set_number(&mut state, "tool:brush", "opacity", 1.0);
     set_number(&mut state, "tool:brush", "flow", 1.0);
     set_number(&mut state, "tool:brush", "smoothing", 0.0);
-    apply(&mut state, SessionCommand::SetForegroundColor(0xFFFF0000));
+    set_number(&mut state, "tool:brush", "color", 0xFFFF0000u32 as f64);
     // Déplace le calque de +30, +20 dans le document.
     apply(
         &mut state,

@@ -814,11 +814,6 @@ impl SessionHandle {
 
     // --- peinture (M4) ----------------------------------------------------
 
-    /// Change la couleur d'avant-plan (ARGB 0xAARRGGBB).
-    pub fn set_foreground_color(&self, color: u32) -> Result<(), ImaginError> {
-        self.dispatch(SessionCommand::SetForegroundColor(color))
-    }
-
     /// Démarre un trait avec l'outil actif.
     pub fn begin_stroke(
         &self,
@@ -1288,7 +1283,6 @@ fn archive_from_decoded(
         source_height: height,
         crop: None,
         selection: None,
-        foreground_color: Rgba8::from_hex(0xF2_E6_D8_FF),
         preview_bypass: false,
     })
 }
@@ -1425,7 +1419,13 @@ mod tests {
     }
 
     fn paint_red(handle: &SessionHandle) {
-        handle.set_foreground_color(0xFFFF0000).expect("couleur");
+        handle
+            .set_number(
+                "tool:brush".to_string(),
+                "color".to_string(),
+                0xFFFF0000u32 as f64,
+            )
+            .expect("couleur");
         handle
             .set_number("tool:brush".to_string(), "size".to_string(), 8.0)
             .expect("taille");
@@ -1553,7 +1553,13 @@ mod tests {
         assert_eq!(full.pixels.len(), 256 * 256 * 4);
 
         handle.select_tool("brush".to_string()).expect("outil");
-        handle.set_foreground_color(0xFFFF0000).expect("couleur");
+        handle
+            .set_number(
+                "tool:brush".to_string(),
+                "color".to_string(),
+                0xFFFF0000u32 as f64,
+            )
+            .expect("couleur");
         for (key, value) in [
             ("size", 6.0),
             ("hardness", 1.0),
@@ -1641,8 +1647,13 @@ mod tests {
                 background: "Transparent".to_string(),
             })
             .expect("document");
-        handle.set_foreground_color(0xFFFF0000).expect("couleur");
-        assert_eq!(handle.snapshot().foreground_color, 0xFFFF0000);
+        handle
+            .set_number(
+                "tool:brush".to_string(),
+                "color".to_string(),
+                0xFFFF0000u32 as f64,
+            )
+            .expect("couleur");
 
         handle
             .select_rectangle(0, 0, 32, 64, 0.0, "Nouveau".to_string(), false)
@@ -1833,7 +1844,13 @@ mod tests {
         assert_eq!(empty.luma.len(), 256);
         assert_eq!(empty.red.iter().sum::<u32>(), 0);
 
-        handle.set_foreground_color(0xFFFF0000).expect("couleur");
+        handle
+            .set_number(
+                "tool:brush".to_string(),
+                "color".to_string(),
+                0xFFFF0000u32 as f64,
+            )
+            .expect("couleur");
         handle
             .set_number("tool:brush".to_string(), "size".to_string(), 20.0)
             .expect("taille");
