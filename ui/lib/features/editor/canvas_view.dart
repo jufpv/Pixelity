@@ -1240,6 +1240,54 @@ class _CanvasPaneState extends State<CanvasPane> {
         origin.dy <= -shadowMargin &&
         origin.dx + canvasSize.width >= viewport.width + shadowMargin &&
         origin.dy + canvasSize.height >= viewport.height + shadowMargin;
+    final overlay = IgnorePointer(
+      child: CustomPaint(
+        key: const ValueKey('canvas-overlay'),
+        painter: _OverlayPainter(
+          showGrid: session.showGrid,
+          showGuides: session.showGuides,
+          legacySelection: !session.usesRustCore,
+          selection: session.selection,
+          draftRect: _draftRect(),
+          draftIsCrop: _draftIsCrop,
+          cropOverlay: _optionChoice(session, 'cropOverlay', 'Tiers'),
+          draftPolyline: _draftPolyline(),
+          polygonPoints: _polygonDraft,
+          brushCursor: session.usesRustCore &&
+                  session.brushCursor &&
+                  (_isBrushTool(session) || _isRetouchTool(session))
+              ? _hoverDoc
+              : null,
+          brushRadiusDoc: _optionNumber(session, 'size', 40) / 2,
+          brushTilt: _hoverTilt,
+          brushTiltSensitivity: session.activeToolId == 'erase' ||
+                  _isRetouchTool(session)
+              ? 0
+              : _optionNumber(session, 'tilt', 0.5),
+          docWidth: doc.width.toDouble(),
+          docHeight: doc.height.toDouble(),
+          handles: session.activeToolId == 'arrange' &&
+              selectedLayer != null &&
+              !selectedLayer.locked &&
+              selectedBounds != null,
+          handleBounds: selectedBounds,
+          handleTransform: selectedLayer?.transform ?? LayerTransform.identity,
+          shapeDraft: _shapeDraftPreview(session),
+          penDraftNodes:
+              _penDraft.isEmpty ? null : List<PathNodeData>.of(_penDraft),
+          freePenDraft:
+              _freePenDraft.isEmpty ? null : List<Offset>.of(_freePenDraft),
+          nodeEditing: session.activeToolId == 'nodes',
+          nodeVector: session.activeToolId == 'nodes'
+              ? (_nodesDraft ?? _selectedVector(session))
+              : null,
+          nodeTransform: selectedLayer?.transform ?? LayerTransform.identity,
+          showNodeHandles: _optionBool(session, 'showHandles', true),
+          selectedNode: selectedNodeRef.value,
+          accent: Pal.accent,
+        ),
+      ),
+    );
     final surface = ClipRect(
       child: Stack(
         children: [
@@ -1258,46 +1306,17 @@ class _CanvasPaneState extends State<CanvasPane> {
               patchPixelRect: _framePatchPixelRect,
               showDecoration: !surfaceEdgesOffscreen,
               visibleRect: surfaceVisibleRect,
-              showGrid: session.showGrid,
-              showGuides: session.showGuides,
-              legacySelection: !session.usesRustCore,
-              selection: session.selection,
-              draftRect: _draftRect(),
-              draftIsCrop: _draftIsCrop,
-              cropOverlay: _optionChoice(session, 'cropOverlay', 'Tiers'),
-              draftPolyline: _draftPolyline(),
-              polygonPoints: _polygonDraft,
-              brushCursor: session.usesRustCore &&
-                      session.brushCursor &&
-                      (_isBrushTool(session) || _isRetouchTool(session))
-                  ? _hoverDoc
-                  : null,
-              brushRadiusDoc: _optionNumber(session, 'size', 40) / 2,
-              brushTilt: _hoverTilt,
-              brushTiltSensitivity: session.activeToolId == 'erase' ||
-                      _isRetouchTool(session)
-                  ? 0
-                  : _optionNumber(session, 'tilt', 0.5),
-              handles: session.activeToolId == 'arrange' &&
-                  selectedLayer != null &&
-                  !selectedLayer.locked &&
-                  selectedBounds != null,
-              handleBounds: selectedBounds,
-              handleTransform: selectedLayer?.transform ??
-                  LayerTransform.identity,
-              shapeDraft: _shapeDraftPreview(session),
-              penDraftNodes:
-                  _penDraft.isEmpty ? null : List<PathNodeData>.of(_penDraft),
-              freePenDraft:
-                  _freePenDraft.isEmpty ? null : List<Offset>.of(_freePenDraft),
-              nodeEditing: session.activeToolId == 'nodes',
-              nodeVector: session.activeToolId == 'nodes'
-                  ? (_nodesDraft ?? _selectedVector(session))
-                  : null,
-              nodeTransform: selectedLayer?.transform ?? LayerTransform.identity,
-              showNodeHandles: _optionBool(session, 'showHandles', true),
-              selectedNode: selectedNodeRef.value,
             ),
+          ),
+          // L'overlay (cadre et poignées Disposition, sélections, aperçus) vit
+          // hors du ClipRect du document afin de rester visible même quand le
+          // calque ou son cadre déborde de l'espace de travail.
+          Positioned(
+            left: origin.dx,
+            top: origin.dy,
+            width: canvasSize.width,
+            height: canvasSize.height,
+            child: overlay,
           ),
         ],
       ),
@@ -2314,64 +2333,16 @@ class _CanvasSurface extends StatelessWidget {
   const _CanvasSurface({
     required this.doc,
     required this.preview,
-    required this.showGrid,
-    required this.showGuides,
-    required this.legacySelection,
-    required this.handles,
-    this.selection,
-    this.draftRect,
-    this.draftIsCrop = false,
-    this.cropOverlay = 'Tiers',
-    this.draftPolyline,
-    this.polygonPoints = const [],
-    this.brushCursor,
-    this.brushRadiusDoc = 20,
-    this.brushTilt = Offset.zero,
-    this.brushTiltSensitivity = 0.5,
-    this.handleTransform = LayerTransform.identity,
-    this.handleBounds,
-    this.shapeDraft,
-    this.penDraftNodes,
-    this.freePenDraft,
-    this.nodeEditing = false,
-    this.nodeVector,
-    this.nodeTransform = LayerTransform.identity,
-    this.showNodeHandles = true,
-    this.selectedNode,
-    this.image,
-    this.frameRect,
-    this.patchImage,
-    this.patchPixelRect,
+    required this.image,
+    required this.frameRect,
+    required this.patchImage,
+    required this.patchPixelRect,
     this.showDecoration = true,
     required this.visibleRect,
   });
 
   final ImaginDocument doc;
   final CanvasPreview preview;
-  final bool showGrid;
-  final bool showGuides;
-  final bool legacySelection;
-  final SelectionSummary? selection;
-  final Rect? draftRect;
-  final bool draftIsCrop;
-  final String cropOverlay;
-  final List<Offset>? draftPolyline;
-  final List<Offset> polygonPoints;
-  final Offset? brushCursor;
-  final double brushRadiusDoc;
-  final Offset brushTilt;
-  final double brushTiltSensitivity;
-  final bool handles;
-  final LayerTransform handleTransform;
-  final Rect? handleBounds;
-  final ShapeDraftPreview? shapeDraft;
-  final List<PathNodeData>? penDraftNodes;
-  final List<Offset>? freePenDraft;
-  final bool nodeEditing;
-  final VectorData? nodeVector;
-  final LayerTransform nodeTransform;
-  final bool showNodeHandles;
-  final NodeRef? selectedNode;
 
   /// Frame composée par le cœur ; `null` → illustration procédurale.
   final ui.Image? image;
@@ -2442,37 +2413,6 @@ class _CanvasSurface extends StatelessWidget {
               child: !applyPreviewFilter
                   ? art
                   : ColorFiltered(colorFilter: _filter(preview), child: art),
-            ),
-            CustomPaint(
-              painter: _OverlayPainter(
-                showGrid: showGrid,
-                showGuides: showGuides,
-                legacySelection: legacySelection,
-                selection: selection,
-                draftRect: draftRect,
-                draftIsCrop: draftIsCrop,
-                cropOverlay: cropOverlay,
-                draftPolyline: draftPolyline,
-                polygonPoints: polygonPoints,
-                brushCursor: brushCursor,
-                brushRadiusDoc: brushRadiusDoc,
-                brushTilt: brushTilt,
-                brushTiltSensitivity: brushTiltSensitivity,
-                docWidth: doc.width.toDouble(),
-                docHeight: doc.height.toDouble(),
-                handles: handles,
-                handleTransform: handleTransform,
-                handleBounds: handleBounds,
-                shapeDraft: shapeDraft,
-                penDraftNodes: penDraftNodes,
-                freePenDraft: freePenDraft,
-                nodeEditing: nodeEditing,
-                nodeVector: nodeVector,
-                nodeTransform: nodeTransform,
-                showNodeHandles: showNodeHandles,
-                selectedNode: selectedNode,
-                accent: Pal.accent,
-              ),
             ),
           ],
         ),
