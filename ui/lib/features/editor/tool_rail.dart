@@ -15,10 +15,10 @@ class RailPanelAction {
 }
 
 /// Rail d'outils flottant (bord droit), découpé en **trois pilules** en verre :
-/// 1. les outils plutôt images : Gomme puis Pinceau en tête, le bouton du
-///    panneau Effets, puis sélection automatique, peinture et retouche ;
+/// 1. les outils texte (texte et texte sur tracé), en haut ;
 /// 2. les outils plutôt vectoriels (plumes et formes) ;
-/// 3. les outils texte (texte et texte sur tracé), dans leur propre pilule.
+/// 3. les outils plutôt pixels : Gomme puis Pinceau en tête, le bouton du
+///    panneau Effets, puis sélection automatique, peinture et retouche.
 ///
 /// Les couleurs appartiennent aux outils (réglage `tool:<id>/color`) et non
 /// plus à une pastille globale du rail. La pilule des panneaux et celle des
@@ -142,10 +142,22 @@ class _ToolRailState extends State<ToolRail> {
 
     return Column(
       // Toutes les pilules occupent exactement la même largeur que le rail.
-      // Ordre : outils images, outils vectoriels, outils texte.
+      // Ordre : outils texte, outils vectoriels, puis outils pixels.
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        toolList(
+          key: const ValueKey('rail-pill-text-tools'),
+          controller: _textToolsController,
+          groups: textGroups,
+        ),
+        const SizedBox(height: 6),
+        toolList(
+          key: const ValueKey('rail-pill-vector-tools'),
+          controller: _vectorToolsController,
+          groups: vectorGroups,
+        ),
+        const SizedBox(height: 6),
         toolList(
           key: const ValueKey('rail-pill-image-tools'),
           controller: _imageToolsController,
@@ -160,18 +172,6 @@ class _ToolRailState extends State<ToolRail> {
               onTap: widget.onEffects,
             ),
           ],
-        ),
-        const SizedBox(height: 6),
-        toolList(
-          key: const ValueKey('rail-pill-vector-tools'),
-          controller: _vectorToolsController,
-          groups: vectorGroups,
-        ),
-        const SizedBox(height: 6),
-        toolList(
-          key: const ValueKey('rail-pill-text-tools'),
-          controller: _textToolsController,
-          groups: textGroups,
         ),
       ],
     );

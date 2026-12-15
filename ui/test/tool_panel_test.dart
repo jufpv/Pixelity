@@ -58,7 +58,7 @@ void main() {
     expect(primarySize.width, imageSize.width);
     expect(lowerSize.width, imageSize.width);
     expect(panelsSize.width, imageSize.width);
-    // Ordre vertical à droite : images, vectoriel, texte.
+    // Ordre vertical à droite : texte, vectoriel, pixels.
     final imageTop = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-image-tools')),
     ).dy;
@@ -68,8 +68,8 @@ void main() {
     final textTop = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-text-tools')),
     ).dy;
-    expect(imageTop, lessThan(vectorTop));
-    expect(vectorTop, lessThan(textTop));
+    expect(textTop, lessThan(vectorTop));
+    expect(vectorTop, lessThan(imageTop));
     // Dans l'en-tête, la pilule Calques est juste à droite de Quitter ;
     // les outils principaux et la pilule secondaire restent dans le rail gauche.
     final backTopLeft = tester.getTopLeft(
@@ -885,10 +885,10 @@ void main() {
       expect((leftTop + leftBottom) / 2, closeTo(contentCenter, 1.5));
 
       final rightTop = tester
-          .getTopLeft(find.byKey(const ValueKey('rail-pill-image-tools')))
+          .getTopLeft(find.byKey(const ValueKey('rail-pill-text-tools')))
           .dy;
       final rightBottom = tester
-          .getBottomLeft(find.byKey(const ValueKey('rail-pill-text-tools')))
+          .getBottomLeft(find.byKey(const ValueKey('rail-pill-image-tools')))
           .dy;
       expect((rightTop + rightBottom) / 2, closeTo(contentCenter, 1.5));
     },
