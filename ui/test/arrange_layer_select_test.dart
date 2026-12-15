@@ -90,4 +90,117 @@ void main() {
       expect(background.transform, LayerTransform.identity);
     },
   );
+  Future<_InteractiveMockSession> pumpWithRect(WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 400);
+    addTearDown(tester.view.reset);
+    final session = _InteractiveMockSession();
+    addTearDown(session.dispose);
+    session.createDocument(
+      const NewDocumentSpec(name: 'Test', width: 100, height: 100),
+    );
+    session.addVectorLayer(
+      const VectorData(
+        path: VectorPathData([
+          SubpathData(
+            nodes: [
+              PathNodeData(point: VectorPointData(20, 20)),
+              PathNodeData(point: VectorPointData(80, 20)),
+              PathNodeData(point: VectorPointData(80, 60)),
+              PathNodeData(point: VectorPointData(20, 60)),
+            ],
+            closed: true,
+          ),
+        ]),
+      ),
+      name: 'Rect',
+    );
+    session.selectTool('arrange');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body: CanvasPane(session: session, zoom: CanvasZoom()),
+        ),
+      ),
+    );
+    await tester.pump();
+    return session;
+  }
+
+  Offset screenOf(WidgetTester tester, Offset doc) {
+    final origin = tester.getTopLeft(find.byType(CanvasPane));
+    return origin + Offset(28 + doc.dx * 3.44, 28 + doc.dy * 3.44);
+  }
+
+  testWidgets(
+    'une poignée diagonale redimensionne en conservant l\'aspect original',
+    (tester) async {
+      final session = await pumpWithRect(tester);
+      final handle = screenOf(tester, const Offset(80, 60));
+      final target = screenOf(tester, const Offset(50, 45));
+      await tester.dragFrom(handle, target - handle);
+      await tester.pumpAndSettle();
+
+      final transform = session.selectedLayer!.transform;
+      expect(transform.a, greaterThan(0));
+      expect(transform.a, closeTo(transform.d, 0.03));
+      expect(transform.b, closeTo(0, 0.01));
+      expect(transform.c, closeTo(0, 0.01));
+      final width = 60 * transform.a;
+      final height = 40 * transform.d;
+      expect(width / height, closeTo(60 / 40, 0.05));
+    },
+  );
+
+  testWidgets('une poignée de bord horizontal déforme uniquement en largeur', (
+    tester,
+  ) async {
+    final session = await pumpWithRect(tester);
+    final handle = screenOf(tester, const Offset(80, 40));
+    final target = screenOf(tester, const Offset(100, 40));
+    await tester.dragFrom(handle, target - handle);
+    await tester.pumpAndSettle();
+
+    final transform = session.selectedLayer!.transform;
+    expect(transform.a, closeTo(80 / 60, 0.05));
+    expect(transform.d, closeTo(1, 0.01));
+    expect(transform.b, closeTo(0, 0.01));
+    expect(transform.c, closeTo(0, 0.01));
+  });
+
+  testWidgets('une poignée de bord vertical déforme uniquement en hauteur', (
+    tester,
+  ) async {
+    final session = await pumpWithRect(tester);
+    final handle = screenOf(tester, const Offset(50, 60));
+    final target = screenOf(tester, const Offset(50, 80));
+    await tester.dragFrom(handle, target - handle);
+    await tester.pumpAndSettle();
+
+    final transform = session.selectedLayer!.transform;
+    expect(transform.d, closeTo(60 / 40, 0.05));
+    expect(transform.a, closeTo(1, 0.01));
+    expect(transform.b, closeTo(0, 0.01));
+    expect(transform.c, closeTo(0, 0.01));
+  });
+
+  testWidgets('la poignée ronde de rotation fait tourner le calque', (
+    tester,
+  ) async {
+    final session = await pumpWithRect(tester);
+    final center = screenOf(tester, const Offset(50, 40));
+    final topMid = screenOf(tester, const Offset(50, 20));
+    final scale = 3.44;
+    final rotationHandle = Offset(topMid.dx, topMid.dy - 18);
+    final rightPoint = Offset(center.dx + 30 * scale, center.dy);
+    await tester.dragFrom(rotationHandle, rightPoint - rotationHandle);
+    await tester.pumpAndSettle();
+
+    final transform = session.selectedLayer!.transform;
+    expect(transform.a, closeTo(0, 0.05));
+    expect(transform.b, closeTo(1, 0.05));
+    expect(transform.c, closeTo(-1, 0.05));
+    expect(transform.d, closeTo(0, 0.05));
+  });
 }

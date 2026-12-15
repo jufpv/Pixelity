@@ -159,6 +159,10 @@ class _CanvasPaneState extends State<CanvasPane> {
   Offset? _arrangeStart;
   String? _arrangeLayerId;
   Offset _arrangeDelta = Offset.zero;
+  _ArrangeHandle? _arrangeHandle;
+  Rect? _arrangeStartBounds;
+  LayerTransform _arrangeStartTransform = LayerTransform.identity;
+  LayerTransform? _arrangePreviewTransform;
   Offset? _hoverDoc;
   Offset _hoverTilt = Offset.zero;
   String? _lastToolId;
@@ -1203,6 +1207,179 @@ class _CanvasPaneState extends State<CanvasPane> {
     return null;
   }
 
+  _ArrangeHandle? _hitTestArrangeHandle(
+    ImaginSession session,
+    Offset point,
+  ) {
+    final layer = session.selectedLayer;
+    if (layer == null || layer.locked || !layer.visible) return null;
+    final bounds = _layerContentBounds(layer);
+    if (bounds == null) return null;
+    final transform = layer.transform;
+    final scale = math.max(_displayScale, 1e-6);
+    final tolerance = 20 / scale;
+    final rotationTolerance = 15 / scale;
+    final topLeft = transform.applyPoint(bounds.topLeft);
+    final topRight = transform.applyPoint(bounds.topRight);
+    final bottomRight = transform.applyPoint(bounds.bottomRight);
+    final bottomLeft = transform.applyPoint(bounds.bottomLeft);
+    final topMid = (topLeft + topRight) / 2;
+    final center = (topLeft + bottomRight) / 2;
+    final outward = topMid - center;
+    final rotationHandle = outward.distance > 0
+        ? topMid + outward / outward.distance * (18 / scale)
+        : topMid + Offset(0, -18 / scale);
+    if ((point - rotationHandle).distance <= rotationTolerance) {
+      return _ArrangeHandle.rotate;
+    }
+    final corners = <(_ArrangeHandle, Offset)>[
+      (_ArrangeHandle.topLeft, topLeft),
+      (_ArrangeHandle.topRight, topRight),
+      (_ArrangeHandle.bottomRight, bottomRight),
+      (_ArrangeHandle.bottomLeft, bottomLeft),
+    ];
+    for (final (handle, position) in corners) {
+      if ((point - position).distance <= tolerance) return handle;
+    }
+    final edges = <(_ArrangeHandle, Offset)>[
+      (_ArrangeHandle.top, topMid),
+      (_ArrangeHandle.right, (topRight + bottomRight) / 2),
+      (_ArrangeHandle.bottom, (bottomLeft + bottomRight) / 2),
+      (_ArrangeHandle.left, (topLeft + bottomLeft) / 2),
+    ];
+    for (final (handle, position) in edges) {
+      if ((point - position).distance <= tolerance) return handle;
+    }
+    return null;
+  }
+
+  LayerTransform _composeTransform(
+    LayerTransform left,
+    LayerTransform right,
+  ) => LayerTransform(
+    a: left.a * right.a + left.c * right.b,
+    b: left.b * right.a + left.d * right.b,
+    c: left.a * right.c + left.c * right.d,
+    d: left.b * right.c + left.d * right.d,
+    e: left.a * right.e + left.c * right.f + left.e,
+    f: left.b * right.e + left.d * right.f + left.f,
+  );
+
+  LayerTransform? _arrangeTransformForPoint(Offset point) {
+    final handle = _arrangeHandle;
+    final bounds = _arrangeStartBounds;
+    final startTransform = _arrangeStartTransform;
+    final startDoc = _arrangeStart;
+    if (handle == null ||
+        handle == _ArrangeHandle.move ||
+        bounds == null ||
+        bounds.isEmpty ||
+        startDoc == null) {
+      return null;
+    }
+    final localPoint = startTransform.inversePoint(point);
+    if (localPoint == null) return null;
+    if (handle == _ArrangeHandle.rotate) {
+      final centerLocal = bounds.center;
+      final centerDoc = startTransform.applyPoint(centerLocal);
+      final startAngle = math.atan2(
+        startDoc.dy - centerDoc.dy,
+        startDoc.dx - centerDoc.dx,
+      );
+      final currentAngle = math.atan2(
+        point.dy - centerDoc.dy,
+        point.dx - centerDoc.dx,
+      );
+      final delta = currentAngle - startAngle;
+      final cos = math.cos(delta);
+      final sin = math.sin(delta);
+      final linear = LayerTransform(a: cos, b: sin, c: -sin, d: cos);
+      final aroundCenter = _composeTransform(
+        LayerTransform(e: centerLocal.dx, f: centerLocal.dy),
+        _composeTransform(
+          linear,
+          LayerTransform(e: -centerLocal.dx, f: -centerLocal.dy),
+        ),
+      );
+      return _composeTransform(startTransform, aroundCenter);
+    }
+
+    late final Offset handleLocal;
+    late final Offset anchorLocal;
+    final isCorner = handle == _ArrangeHandle.topLeft ||
+        handle == _ArrangeHandle.topRight ||
+        handle == _ArrangeHandle.bottomRight ||
+        handle == _ArrangeHandle.bottomLeft;
+    switch (handle) {
+      case _ArrangeHandle.topLeft:
+        handleLocal = bounds.topLeft;
+        anchorLocal = bounds.bottomRight;
+      case _ArrangeHandle.topRight:
+        handleLocal = bounds.topRight;
+        anchorLocal = bounds.bottomLeft;
+      case _ArrangeHandle.bottomRight:
+        handleLocal = bounds.bottomRight;
+        anchorLocal = bounds.topLeft;
+      case _ArrangeHandle.bottomLeft:
+        handleLocal = bounds.bottomLeft;
+        anchorLocal = bounds.topRight;
+      case _ArrangeHandle.top:
+        handleLocal = bounds.topCenter;
+        anchorLocal = bounds.bottomCenter;
+      case _ArrangeHandle.right:
+        handleLocal = bounds.centerRight;
+        anchorLocal = bounds.centerLeft;
+      case _ArrangeHandle.bottom:
+        handleLocal = bounds.bottomCenter;
+        anchorLocal = bounds.topCenter;
+      case _ArrangeHandle.left:
+        handleLocal = bounds.centerLeft;
+        anchorLocal = bounds.centerRight;
+      case _ArrangeHandle.move:
+      case _ArrangeHandle.rotate:
+        return null;
+    }
+
+    var scaleX = 1.0;
+    var scaleY = 1.0;
+    if (isCorner) {
+      final handleVector = handleLocal - anchorLocal;
+      final pointerVector = localPoint - anchorLocal;
+      final denominator = handleVector.distanceSquared;
+      if (denominator <= 1e-9) return null;
+      final factor =
+          ((pointerVector.dx * handleVector.dx +
+                      pointerVector.dy * handleVector.dy) /
+                  denominator)
+              .clamp(0.02, 100.0)
+              .toDouble();
+      scaleX = factor;
+      scaleY = factor;
+    } else if (handle == _ArrangeHandle.left ||
+        handle == _ArrangeHandle.right) {
+      final denominator = handleLocal.dx - anchorLocal.dx;
+      if (denominator.abs() <= 1e-9) return null;
+      scaleX =
+          ((localPoint.dx - anchorLocal.dx) / denominator)
+              .clamp(0.02, 100.0)
+              .toDouble();
+    } else {
+      final denominator = handleLocal.dy - anchorLocal.dy;
+      if (denominator.abs() <= 1e-9) return null;
+      scaleY =
+          ((localPoint.dy - anchorLocal.dy) / denominator)
+              .clamp(0.02, 100.0)
+              .toDouble();
+    }
+    final localScale = LayerTransform(
+      a: scaleX,
+      d: scaleY,
+      e: anchorLocal.dx * (1 - scaleX),
+      f: anchorLocal.dy * (1 - scaleY),
+    );
+    return _composeTransform(startTransform, localScale);
+  }
+
   Offset _toDoc(Offset local) => Offset(
     (local.dx - _displayOrigin.dx) / _displayScale,
     (local.dy - _displayOrigin.dy) / _displayScale,
@@ -1582,7 +1759,11 @@ class _CanvasPaneState extends State<CanvasPane> {
               !selectedLayer.locked &&
               selectedBounds != null,
           handleBounds: selectedBounds,
-          handleTransform: selectedLayer?.transform ?? LayerTransform.identity,
+          handleTransform:
+              session.activeToolId == 'arrange' &&
+                  _arrangePreviewTransform != null
+              ? _arrangePreviewTransform!
+              : (selectedLayer?.transform ?? LayerTransform.identity),
           shapeDraft: _shapeDraftPreview(session),
           penDraftNodes:
               _penDraft.isEmpty ? null : List<PathNodeData>.of(_penDraft),
@@ -1720,6 +1901,10 @@ class _CanvasPaneState extends State<CanvasPane> {
     _arrangeStart = null;
     _arrangeLayerId = null;
     _arrangeDelta = Offset.zero;
+    _arrangeHandle = null;
+    _arrangeStartBounds = null;
+    _arrangeStartTransform = LayerTransform.identity;
+    _arrangePreviewTransform = null;
     _shapeDraftStart = null;
     _shapeDraftCurrent = null;
     _penDraft = [];
@@ -1744,7 +1929,9 @@ class _CanvasPaneState extends State<CanvasPane> {
       session.cancelStroke();
       _strokeActive = false;
     }
-    if (_pointerTool == 'arrange' && _arrangeLayerId != null) {
+    if (_pointerTool == 'arrange' &&
+        _arrangeLayerId != null &&
+        _arrangeHandle == _ArrangeHandle.move) {
       session.cancelLayerTransform();
     }
     if (_pointerTool == 'crop' &&
@@ -1867,8 +2054,27 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     if (tool == 'arrange') {
+      final selected = session.selectedLayer;
+      final selectedBounds = _layerContentBounds(selected);
+      final handle = _hitTestArrangeHandle(session, point);
+      if (handle != null && selected != null && selectedBounds != null) {
+        _pointerTool = 'arrange';
+        _arrangeStart = point;
+        _arrangeDelta = Offset.zero;
+        _arrangeLayerId = selected.id;
+        _arrangeHandle = handle;
+        _arrangeStartBounds = selectedBounds;
+        _arrangeStartTransform = selected.transform;
+        _arrangePreviewTransform = null;
+        if (handle == _ArrangeHandle.move) {
+          session.beginLayerTransform(selected.id);
+        }
+        if (mounted) setState(() {});
+        return;
+      }
       final target = _hitTestArrangeLayer(session, point);
-      if (target == null) {
+      final targetBounds = _layerContentBounds(target);
+      if (target == null || targetBounds == null) {
         _pointerTool = '';
         return;
       }
@@ -1879,6 +2085,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       _arrangeStart = point;
       _arrangeDelta = Offset.zero;
       _arrangeLayerId = target.id;
+      _arrangeHandle = _ArrangeHandle.move;
+      _arrangeStartBounds = targetBounds;
+      _arrangeStartTransform = target.transform;
+      _arrangePreviewTransform = null;
       session.beginLayerTransform(target.id);
       if (mounted) setState(() {});
       return;
@@ -2257,12 +2467,20 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     if (_pointerTool == 'arrange') {
-      final start = _arrangeStart ?? point;
-      final next = point - start;
-      setState(() => _arrangeDelta = next);
-      final id = _arrangeLayerId;
-      if (id != null) {
-        session.updateLayerTransform(id, next.dx, next.dy);
+      final handle = _arrangeHandle;
+      if (handle == null || handle == _ArrangeHandle.move) {
+        final start = _arrangeStart ?? point;
+        final next = point - start;
+        setState(() => _arrangeDelta = next);
+        final id = _arrangeLayerId;
+        if (id != null) {
+          session.updateLayerTransform(id, next.dx, next.dy);
+        }
+      } else {
+        final next = _arrangeTransformForPoint(point);
+        if (next != null) {
+          setState(() => _arrangePreviewTransform = next);
+        }
       }
       return;
     }
@@ -2386,15 +2604,25 @@ class _CanvasPaneState extends State<CanvasPane> {
       _handlePolygonTap(point, doc, moved, event.timeStamp);
     } else if (tool == 'arrange') {
       final id = _arrangeLayerId ?? session.selectedLayer?.id;
+      final handle = _arrangeHandle;
+      final preview = _arrangePreviewTransform;
       if (id != null) {
-        if (_arrangeDelta.distance > 0.01) {
-          session.updateLayerTransform(id, _arrangeDelta.dx, _arrangeDelta.dy);
+        if (handle == null || handle == _ArrangeHandle.move) {
+          if (_arrangeDelta.distance > 0.01) {
+            session.updateLayerTransform(id, _arrangeDelta.dx, _arrangeDelta.dy);
+          }
+          session.endLayerTransform();
+        } else if (moved && preview != null) {
+          session.setLayerTransform(id, preview);
         }
-        session.endLayerTransform();
       }
       _arrangeStart = null;
       _arrangeLayerId = null;
       _arrangeDelta = Offset.zero;
+      _arrangeHandle = null;
+      _arrangeStartBounds = null;
+      _arrangeStartTransform = LayerTransform.identity;
+      _arrangePreviewTransform = null;
     } else if (tool == 'click') {
       _handleCanvasClick(session, doc, point, moved);
     } else if (tool == 'shape') {
@@ -3697,6 +3925,19 @@ class _CanvasOverlayButton extends StatelessWidget {
       ),
     );
   }
+}
+
+enum _ArrangeHandle {
+  move,
+  topLeft,
+  top,
+  topRight,
+  right,
+  bottomRight,
+  bottom,
+  bottomLeft,
+  left,
+  rotate,
 }
 
 enum _CropHandle {

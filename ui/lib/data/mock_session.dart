@@ -716,6 +716,22 @@ class MockSession extends ImaginSession {
   bool _transformChanged = false;
 
   @override
+  void setLayerTransform(String id, LayerTransform transform) {
+    final l = _layer(id);
+    if (l == null) return;
+    if (l.transform.a == transform.a &&
+        l.transform.b == transform.b &&
+        l.transform.c == transform.c &&
+        l.transform.d == transform.d &&
+        l.transform.e == transform.e &&
+        l.transform.f == transform.f) {
+      return;
+    }
+    l.transform = transform;
+    pushHistory('Transformer — ${l.name}', Icons.open_with);
+  }
+
+  @override
   void beginLayerTransform(String id) {
     final l = _layer(id);
     if (l == null) return;
