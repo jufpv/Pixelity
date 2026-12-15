@@ -16,13 +16,13 @@ class RailPanelAction {
 }
 
 /// Rail d'outils flottant (bord droit), découpé en **trois pilules** en verre :
-/// 1. les outils principaux (Main, Disposition, Sélection, Recadrage) ;
-/// 2. les couleurs : pastilles avant-plan / arrière-plan (toucher une pastille
+/// 1. les couleurs : pastilles avant-plan / arrière-plan (toucher une pastille
 ///    ouvre le panneau Couleur, qui porte l'icône palette dans son en-tête) ;
-/// 3. les autres outils (liste défilante).
+/// 2. les outils plutôt images (sélection automatique, peinture, retouche) ;
+/// 3. les outils plutôt vectoriels (plumes, tracés, formes, texte).
 ///
-/// Les panneaux (calques, réglages, effets, plus) vivent dans la pilule de
-/// gauche, [`PanelRail`].
+/// La pilule des panneaux et celle des outils principaux (Main, Disposition,
+/// Sélection, Recadrage) vivent à gauche, [`LeftRail`].
 class ToolRail extends StatefulWidget {
   const ToolRail({
     super.key,
@@ -43,29 +43,31 @@ class ToolRail extends StatefulWidget {
 }
 
 class _ToolRailState extends State<ToolRail> {
-  /// Conservé par l'État du rail : la sélection d'un outil ou l'ouverture d'un
-  /// panneau ne doit jamais ramener la liste des outils en haut.
-  final ScrollController _toolsController = ScrollController();
+  /// Conservés par l'État du rail : la sélection d'un outil ou l'ouverture d'un
+  /// panneau ne doit jamais ramener les listes d'outils en haut.
+  final ScrollController _imageToolsController = ScrollController();
+  final ScrollController _vectorToolsController = ScrollController();
 
   @override
   void dispose() {
-    _toolsController.dispose();
+    _imageToolsController.dispose();
+    _vectorToolsController.dispose();
     super.dispose();
   }
+
+  static bool _isVectorTool(ToolSpec tool) =>
+      tool.group == 'Vecteur' || tool.group == 'Texte';
 
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
     final onTool = widget.onTool;
     final onPickColor = widget.onPickColor;
-    final toolsById = {for (final tool in catalog.tools) tool.id: tool};
-    final primaryTools = [
-      for (final id in catalog.primaryToolIds)
-        if (toolsById[id] != null) toolsById[id]!,
-    ];
-    final groups = <String, List<ToolSpec>>{};
+    final imageGroups = <String, List<ToolSpec>>{};
+    final vectorGroups = <String, List<ToolSpec>>{};
     for (final tool in catalog.tools) {
       if (catalog.primaryToolIds.contains(tool.id)) continue;
+      final groups = _isVectorTool(tool) ? vectorGroups : imageGroups;
       groups.putIfAbsent(tool.group, () => []).add(tool);
     }
 
@@ -86,20 +88,40 @@ class _ToolRailState extends State<ToolRail> {
       },
     );
 
-    return Column(
-      // Toutes les pilules occupent exactement la même largeur que le rail,
-      // pour conserver le même style (largeur et rayon) que celle des outils.
-      // Ordre : outils principaux, couleurs, autres outils, panneaux.
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Pill(
-          key: const ValueKey('rail-pill-primary-tools'),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [for (final tool in primaryTools) toolButton(tool)],
+    Widget toolList({
+      required Key key,
+      required ScrollController controller,
+      required Map<String, List<ToolSpec>> groups,
+    }) {
+      return Flexible(
+        fit: FlexFit.loose,
+        child: Pill(
+          key: key,
+          padding: EdgeInsets.zero,
+          child: ListView(
+            controller: controller,
+            shrinkWrap: true,
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            children: [
+              for (final entry in groups.entries) ...[
+                for (final tool in entry.value) toolButton(tool),
+                if (entry.key != groups.keys.last)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                    child: Divider(height: 1),
+                  ),
+              ],
+            ],
           ),
         ),
-        const SizedBox(height: 6),
+      );
+    }
+
+    return Column(
+      // Toutes les pilules occupent exactement la même largeur que le rail.
+      // Ordre : couleurs, outils images, outils vectoriels.
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         Pill(
           key: const ValueKey('rail-pill-colors'),
           padding: const EdgeInsets.symmetric(vertical: 8),
@@ -112,65 +134,97 @@ class _ToolRailState extends State<ToolRail> {
           ),
         ),
         const SizedBox(height: 6),
-        Flexible(
-          fit: FlexFit.loose,
-          child: Pill(
-            key: const ValueKey('rail-pill-tools'),
-            padding: EdgeInsets.zero,
-            child: ListView(
-              controller: _toolsController,
-              shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              children: [
-                for (final entry in groups.entries) ...[
-                  for (final tool in entry.value) toolButton(tool),
-                  if (entry.key != groups.keys.last)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-                      child: Divider(height: 1),
-                    ),
-                ],
-              ],
-            ),
-          ),
+        toolList(
+          key: const ValueKey('rail-pill-image-tools'),
+          controller: _imageToolsController,
+          groups: imageGroups,
+        ),
+        const SizedBox(height: 6),
+        toolList(
+          key: const ValueKey('rail-pill-vector-tools'),
+          controller: _vectorToolsController,
+          groups: vectorGroups,
         ),
       ],
     );
   }
 }
 
-/// Pilule flottante du bord gauche : panneaux (calques, réglages, effets, plus).
-/// Les panneaux qu'elle ouvre s'affichent eux aussi à gauche.
-class PanelRail extends StatelessWidget {
-  const PanelRail({
+/// Rail flottant du bord gauche : pilule des panneaux (calques, réglages,
+/// effets, plus) puis pilule des outils principaux (Main, Disposition,
+/// Sélection, Recadrage). Les panneaux ouverts depuis la pilule des panneaux
+/// s'affichent eux aussi à gauche.
+class LeftRail extends StatelessWidget {
+  const LeftRail({
     super.key,
+    required this.session,
     required this.panelActions,
     this.activePanels = const {},
     this.onPanel,
+    this.onTool,
   });
 
+  final ImaginSession session;
   final List<RailPanelAction> panelActions;
   final Set<String> activePanels;
   final ValueChanged<String>? onPanel;
+  final ValueChanged<String>? onTool;
 
   @override
   Widget build(BuildContext context) {
     final handler = onPanel;
-    return Pill(
-      key: const ValueKey('rail-pill-panels'),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final action in panelActions)
-            PillButton(
-              key: ValueKey('rail-panel-${action.id}'),
-              icon: action.icon,
-              tooltip: action.tooltip,
-              active: activePanels.contains(action.id),
-              onTap: handler == null ? null : () => handler(action.id),
-            ),
-        ],
-      ),
+    final toolsById = {for (final tool in catalog.tools) tool.id: tool};
+    final primaryTools = [
+      for (final id in catalog.primaryToolIds)
+        if (toolsById[id] != null) toolsById[id]!,
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Pill(
+          key: const ValueKey('rail-pill-panels'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final action in panelActions)
+                PillButton(
+                  key: ValueKey('rail-panel-${action.id}'),
+                  icon: action.icon,
+                  tooltip: action.tooltip,
+                  active: activePanels.contains(action.id),
+                  onTap: handler == null ? null : () => handler(action.id),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Pill(
+          key: const ValueKey('rail-pill-primary-tools'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final tool in primaryTools)
+                PillButton(
+                  key: ValueKey('rail-tool-${tool.id}'),
+                  icon: tool.icon,
+                  tooltip: tool.shortcut == null
+                      ? tool.name
+                      : '${tool.name}  ·  ${tool.shortcut}',
+                  active: session.activeToolId == tool.id,
+                  onTap: () {
+                    final onToolHandler = onTool;
+                    if (onToolHandler != null) {
+                      onToolHandler(tool.id);
+                    } else {
+                      session.selectTool(tool.id);
+                    }
+                  },
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -121,10 +121,12 @@ class _EditorScreenState extends State<EditorScreen> {
                 left: 8,
                 top: panelTop,
                 width: 46,
-                child: PanelRail(
+                child: LeftRail(
+                  session: session,
                   panelActions: _panelActions(),
                   activePanels: _activePanels(),
                   onPanel: _onRailPanel,
+                  onTool: _onToolSelected,
                 ),
               ),
               Positioned(
