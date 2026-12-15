@@ -15,12 +15,13 @@ class RailPanelAction {
   final String tooltip;
 }
 
-/// Rail d'outils flottant (bord droit), découpé en **trois pilules** en verre :
+/// Rail d'outils flottant (bord droit), découpé en **quatre pilules** en verre :
 /// 1. les couleurs : pastilles avant-plan / arrière-plan (toucher une pastille
 ///    ouvre le panneau Couleur, qui porte l'icône palette dans son en-tête) ;
 /// 2. les outils plutôt images : Gomme puis Pinceau en tête, le bouton du
 ///    panneau Effets, puis sélection automatique, peinture et retouche ;
-/// 3. les outils plutôt vectoriels (plumes, tracés, formes, texte).
+/// 3. les outils plutôt vectoriels (plumes et formes) ;
+/// 4. les outils texte (texte et texte sur tracé), dans leur propre pilule.
 ///
 /// La pilule des panneaux et celle des outils principaux (Main, Disposition,
 /// Édition de tracés, Sélection, Recadrage) vivent à gauche, [`LeftRail`].
@@ -54,16 +55,19 @@ class _ToolRailState extends State<ToolRail> {
   /// panneau ne doit jamais ramener les listes d'outils en haut.
   final ScrollController _imageToolsController = ScrollController();
   final ScrollController _vectorToolsController = ScrollController();
+  final ScrollController _textToolsController = ScrollController();
 
   @override
   void dispose() {
     _imageToolsController.dispose();
     _vectorToolsController.dispose();
+    _textToolsController.dispose();
     super.dispose();
   }
 
-  static bool _isVectorTool(ToolSpec tool) =>
-      tool.group == 'Vecteur' || tool.group == 'Texte';
+  static bool _isVectorTool(ToolSpec tool) => tool.group == 'Vecteur';
+
+  static bool _isTextTool(ToolSpec tool) => tool.group == 'Texte';
 
   @override
   Widget build(BuildContext context) {
@@ -80,10 +84,13 @@ class _ToolRailState extends State<ToolRail> {
     ];
     final imageGroups = <String, List<ToolSpec>>{};
     final vectorGroups = <String, List<ToolSpec>>{};
+    final textGroups = <String, List<ToolSpec>>{};
     for (final tool in catalog.tools) {
       if (catalog.isPrimaryTool(tool.id)) continue;
       if (pinnedImageToolIds.contains(tool.id)) continue;
-      final groups = _isVectorTool(tool) ? vectorGroups : imageGroups;
+      final groups = _isTextTool(tool)
+          ? textGroups
+          : (_isVectorTool(tool) ? vectorGroups : imageGroups);
       groups.putIfAbsent(tool.group, () => []).add(tool);
     }
 
@@ -139,7 +146,7 @@ class _ToolRailState extends State<ToolRail> {
 
     return Column(
       // Toutes les pilules occupent exactement la même largeur que le rail.
-      // Ordre : couleurs, outils images, outils vectoriels.
+      // Ordre : couleurs, outils images, outils vectoriels, outils texte.
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Pill(
@@ -174,6 +181,12 @@ class _ToolRailState extends State<ToolRail> {
           key: const ValueKey('rail-pill-vector-tools'),
           controller: _vectorToolsController,
           groups: vectorGroups,
+        ),
+        const SizedBox(height: 6),
+        toolList(
+          key: const ValueKey('rail-pill-text-tools'),
+          controller: _textToolsController,
+          groups: textGroups,
         ),
       ],
     );

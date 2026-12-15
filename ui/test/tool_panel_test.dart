@@ -26,10 +26,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Rail droit : couleurs, outils images, outils vectoriels. Rail gauche :
-    // panneaux puis outils principaux.
+    // Rail droit : couleurs, outils images, outils vectoriels, outils texte.
+    // Rail gauche : panneaux puis outils principaux.
     expect(find.byKey(const ValueKey('rail-pill-image-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-vector-tools')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-primary-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-panels')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-colors')), findsOneWidget);
@@ -40,6 +41,9 @@ void main() {
     final vectorSize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-vector-tools')),
     );
+    final textSize = tester.getSize(
+      find.byKey(const ValueKey('rail-pill-text-tools')),
+    );
     final primarySize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-primary-tools')),
     );
@@ -47,10 +51,11 @@ void main() {
     final colorsSize = tester.getSize(find.byKey(const ValueKey('rail-pill-colors')));
     expect(imageSize.width, 46);
     expect(vectorSize.width, imageSize.width);
+    expect(textSize.width, imageSize.width);
     expect(primarySize.width, imageSize.width);
     expect(panelsSize.width, imageSize.width);
     expect(colorsSize.width, imageSize.width);
-    // Ordre vertical à droite : couleurs, outils images, outils vectoriels.
+    // Ordre vertical à droite : couleurs, images, vectoriel, texte.
     final colorsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-colors'))).dy;
     final imageTop = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-image-tools')),
@@ -58,8 +63,12 @@ void main() {
     final vectorTop = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-vector-tools')),
     ).dy;
+    final textTop = tester.getTopLeft(
+      find.byKey(const ValueKey('rail-pill-text-tools')),
+    ).dy;
     expect(colorsTop, lessThan(imageTop));
     expect(imageTop, lessThan(vectorTop));
+    expect(vectorTop, lessThan(textTop));
     // À gauche, la pilule des outils principaux est placée sous celle des
     // panneaux, et les deux sont séparées du rail droit.
     final panelsTopLeft = tester.getTopLeft(
@@ -131,12 +140,34 @@ void main() {
       ),
       findsOneWidget,
     );
+    // Les outils texte ont leur propre pilule, séparée du vectoriel.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-text-tools')),
+        matching: find.byKey(const ValueKey('rail-tool-text')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-text-tools')),
+        matching: find.byKey(const ValueKey('rail-tool-pathText')),
+      ),
+      findsOneWidget,
+    );
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('rail-pill-vector-tools')),
         matching: find.byKey(const ValueKey('rail-tool-text')),
       ),
-      findsOneWidget,
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-text-tools')),
+        matching: find.byKey(const ValueKey('rail-tool-pen')),
+      ),
+      findsNothing,
     );
     expect(
       find.descendant(
@@ -168,6 +199,7 @@ void main() {
       'rail-tool-arrange',
       'rail-tool-brush',
       'rail-tool-pen',
+      'rail-tool-text',
       'rail-panel-Calques',
       'rail-panel-Réglages',
     ]) {
