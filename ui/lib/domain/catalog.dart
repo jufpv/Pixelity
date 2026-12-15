@@ -103,7 +103,7 @@ const List<ToolSpec> tools = [
     id: 'arrange',
     name: 'Disposition',
     group: 'Sélection',
-    icon: Icons.open_with,
+    icon: Icons.ads_click,
     shortcut: 'V',
     options: [
       ControlSpec(

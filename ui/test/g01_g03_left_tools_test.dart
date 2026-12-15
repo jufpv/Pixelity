@@ -275,6 +275,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('rail-tool-arrange')),
+          matching: find.byIcon(Icons.ads_click),
+        ),
+        findsOneWidget,
+      );
       await _tapKey(tester, const ValueKey('rail-tool-arrange'));
       expect(session.activeToolId, 'arrange');
       expect(find.byType(BottomToolPill), findsOneWidget);
