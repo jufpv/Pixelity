@@ -376,6 +376,46 @@ void main() {
 
   });
 
+  testWidgets('la zone visible inclut toute la hauteur, barre de navigation comprise', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 600);
+    addTearDown(tester.view.reset);
+
+    final session = _FrameSession(null);
+    addTearDown(session.dispose);
+    final zoom = CanvasZoom()..setFactor(8);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(800, 600),
+            viewPadding: EdgeInsets.only(bottom: 72),
+            padding: EdgeInsets.only(bottom: 72),
+          ),
+          child: Scaffold(body: CanvasPane(session: session, zoom: zoom)),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final request = session.requests.last;
+    const docW = 5472.0;
+    const docH = 2736.0;
+    final fit = math.min((800 - 56) / docW, (600 - 56) / docH);
+    final display = fit * 8;
+    final canvasH = docH * display;
+    final originY = (600 - canvasH) / 2;
+    final visibleTop = -originY / display;
+    final visibleBottom = (600 - originY) / display;
+    final marginY = visibleBottom - visibleTop;
+    final expectedTop = math.max(0.0, visibleTop - marginY);
+    final expectedBottom = math.min(docH, visibleBottom + marginY);
+    expect(request.y, closeTo(expectedTop, 0.01));
+    expect(request.y + request.height, closeTo(expectedBottom, 0.01));
+  });
+
   testWidgets('un geste de dessin plafonne la frame de travail puis restaure la pleine résolution', (
     tester,
   ) async {

@@ -80,7 +80,6 @@ class _EditorScreenState extends State<EditorScreen> {
                   builder: (context, _) => CanvasPane(
                     session: session,
                     zoom: _zoom,
-                    bottomInset: navBottom + 4,
                   ),
                 ),
               ),

@@ -26,15 +26,10 @@ class CanvasPane extends StatefulWidget {
     super.key,
     required this.session,
     required this.zoom,
-    this.bottomInset = 0,
   });
 
   final ImaginSession session;
   final CanvasZoom zoom;
-
-  /// Espace réservé aux panneaux flottants : le canevas reste plein cadre,
-  /// seules ses pastilles d'information s'écartent des panneaux.
-  final double bottomInset;
 
   @override
   State<CanvasPane> createState() => _CanvasPaneState();
@@ -260,9 +255,11 @@ class _CanvasPaneState extends State<CanvasPane> {
 
     return LayoutBuilder(builder: (context, constraints) {
       final rulerOffset = session.showRulers ? _ruler : 0.0;
+      // La zone visible couvre tout l'écran, barre de navigation système
+      // comprise : la frame et le cadrage incluent donc cette bande.
       final viewport = Size(
         math.max(1, constraints.maxWidth - rulerOffset),
-        math.max(1, constraints.maxHeight - rulerOffset - widget.bottomInset),
+        math.max(1, constraints.maxHeight - rulerOffset),
       );
       final fit = math.max(
         0.0001,
