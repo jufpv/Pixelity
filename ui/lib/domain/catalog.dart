@@ -36,12 +36,6 @@ const _feather = ControlSpec(
   step: 1,
   unit: 'px',
 );
-const _antialias = ControlSpec(
-  id: 'antialias',
-  label: 'Lisser les bords',
-  kind: ControlKind.toggle,
-  defaultValue: 1,
-);
 const _growRadius = ControlSpec(
   id: 'growRadius',
   label: 'Rayon de modification',
@@ -63,16 +57,22 @@ const List<ControlSpec> _selectionActions = [
   ControlSpec(id: 'clearSelection', label: 'Effacer la sélection', kind: ControlKind.action),
 ];
 
-/// Outil de sélection unifié : les formes géométriques (rectangle, ellipse,
-/// lasso libre, lasso polygonal) partagent un seul bouton dans le rail, la
-/// forme étant choisie dans le panneau de réglages de l'outil.
+/// Outil de sélection : rectangle uniquement, avec trois modes (=, +, -).
 const String selectToolId = 'select';
-const List<String> selectShapes = [
-  'Rectangle',
-  'Ellipse',
-  'Lasso',
-  'Lasso polygonal',
-];
+const _selectMode = ControlSpec(
+  id: 'mode',
+  label: 'Mode',
+  kind: ControlKind.choice,
+  options: ['Nouveau', 'Ajouter', 'Soustraire'],
+  optionIcons: {
+    'Nouveau': Icons.drag_handle,
+    'Ajouter': Icons.add,
+    'Soustraire': Icons.remove,
+  },
+  iconOnlyOptions: {'Nouveau', 'Ajouter', 'Soustraire'},
+  hideLabel: true,
+  defaultChoice: 'Nouveau',
+);
 const Map<String, String> legacySelectionTools = {
   'selectRect': 'Rectangle',
   'selectEllipse': 'Ellipse',
@@ -157,25 +157,17 @@ const List<ToolSpec> tools = [
     icon: Icons.crop_square,
     shortcut: 'M',
     options: [
+      _selectMode,
       ControlSpec(
-        id: 'shape',
-        label: 'Forme',
-        kind: ControlKind.choice,
-        options: selectShapes,
-        optionIcons: {
-          'Rectangle': Icons.crop_square,
-          'Ellipse': Icons.circle_outlined,
-          'Lasso': Icons.gesture,
-          'Lasso polygonal': Icons.polyline,
-        },
-        defaultChoice: 'Rectangle',
+        id: 'invert',
+        label: 'Inverser la sélection',
+        kind: ControlKind.action,
       ),
-      _mode4,
-      _feather,
-      _antialias,
-      ControlSpec(id: 'smooth', label: 'Lissage', kind: ControlKind.slider, min: 0, max: 10, defaultValue: 3, step: 0.1),
-      _growRadius,
-      ..._selectionActions,
+      ControlSpec(
+        id: 'clearSelection',
+        label: 'Effacer la sélection',
+        kind: ControlKind.action,
+      ),
     ],
   ),
   ToolSpec(

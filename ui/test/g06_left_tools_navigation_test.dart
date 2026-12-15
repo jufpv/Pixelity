@@ -106,7 +106,7 @@ void main() {
       const cases = <(String, String)>[
         ('crop', 'control-choice-tool:crop-ratio'),
         ('arrange', 'control-action-tool:arrange-align'),
-        ('select', 'control-choice-tool:select-shape'),
+        ('select', 'control-choice-tool:select-mode'),
         ('crop', 'control-choice-tool:crop-ratio'),
       ];
 
@@ -175,7 +175,7 @@ void main() {
     },
   );
   testWidgets(
-    'la Sélection utilise la nouvelle icône dans le rail et garde les icônes de forme dans la pilule',
+    'la Sélection utilise la nouvelle icône dans le rail et les modes icônes dans la pilule',
     (tester) async {
       final session = await _pumpEditor(tester, const Size(1200, 900));
       final railButton = find.byKey(const ValueKey('rail-tool-select'));
@@ -188,17 +188,13 @@ void main() {
       );
 
       await _tapKey(tester, 'rail-tool-select');
-      final shapeChoice = find.byKey(
-        const ValueKey('control-choice-tool:select-shape'),
+      final modeChoice = find.byKey(
+        const ValueKey('control-choice-tool:select-mode'),
       );
-      for (final icon in const [
-        Icons.crop_square,
-        Icons.circle_outlined,
-        Icons.gesture,
-        Icons.polyline,
-      ]) {
+      expect(modeChoice, findsOneWidget);
+      for (final icon in const [Icons.drag_handle, Icons.add, Icons.remove]) {
         expect(
-          find.descendant(of: shapeChoice, matching: find.byIcon(icon)),
+          find.descendant(of: modeChoice, matching: find.byIcon(icon)),
           findsOneWidget,
         );
       }

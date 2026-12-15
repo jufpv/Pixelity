@@ -65,6 +65,7 @@ class BottomControlList extends StatelessWidget {
           options: control.options,
           icons: control.optionIcons,
           iconOnlyOptions: control.iconOnlyOptions,
+          showLabel: !control.hideLabel,
           value: session.choiceValue(ownerId, control),
           onChanged: (v) => session.setChoice(ownerId, control.id, v),
         );
@@ -253,6 +254,7 @@ class BottomChoiceControl extends StatelessWidget {
     required this.onChanged,
     this.icons = const {},
     this.iconOnlyOptions = const {},
+    this.showLabel = true,
   });
 
   final String label;
@@ -261,6 +263,7 @@ class BottomChoiceControl extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final Map<String, IconData> icons;
   final Set<String> iconOnlyOptions;
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -270,16 +273,18 @@ class BottomChoiceControl extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontFamily: UiFont.family,
-              fontSize: 10.5,
-              color: Pal.textDim,
-              fontWeight: FontWeight.w500,
+          if (showLabel) ...[
+            Text(
+              label,
+              style: const TextStyle(
+                fontFamily: UiFont.family,
+                fontSize: 10.5,
+                color: Pal.textDim,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-          ),
-          const SizedBox(width: Gaps.xs),
+            const SizedBox(width: Gaps.xs),
+          ],
           for (var i = 0; i < options.length; i++) ...[
             if (i > 0) const SizedBox(width: Gaps.xs),
             _BottomChip(

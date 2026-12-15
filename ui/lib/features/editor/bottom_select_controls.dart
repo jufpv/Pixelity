@@ -16,28 +16,11 @@ class BottomSelectControls extends StatelessWidget {
 
   static const String _ownerId = 'tool:$selectToolId';
 
-  static const Set<String> _shapeModeIds = {'shape', 'mode'};
-  static const Set<String> _settingIds = {
-    'feather',
-    'antialias',
-    'smooth',
-    'growRadius',
-  };
-  static const List<String> _actionIds = [
-    'invert',
-    'grow',
-    'shrink',
-    'featherSelection',
-    'mask',
-    'clearSelection',
-  ];
+  static const Set<String> _modeIds = {'mode'};
+  static const List<String> _actionIds = ['invert', 'clearSelection'];
 
   static const Map<String, IconData> _actionIcons = {
     'invert': Icons.swap_horiz,
-    'grow': Icons.add_circle_outline,
-    'shrink': Icons.remove_circle_outline,
-    'featherSelection': Icons.blur_on,
-    'mask': Icons.visibility_off_outlined,
     'clearSelection': Icons.deselect,
   };
 
@@ -48,11 +31,8 @@ class BottomSelectControls extends StatelessWidget {
       builder: (context, _) {
         final controls =
             toolById(selectToolId)?.options ?? session.activeTool.options;
-        final shapeMode = controls
-            .where((c) => _shapeModeIds.contains(c.id))
-            .toList(growable: false);
-        final settings = controls
-            .where((c) => _settingIds.contains(c.id))
+        final modeControls = controls
+            .where((c) => _modeIds.contains(c.id))
             .toList(growable: false);
         final byId = <String, ControlSpec>{for (final c in controls) c.id: c};
         final actions = <ControlSpec>[
@@ -61,22 +41,12 @@ class BottomSelectControls extends StatelessWidget {
         ];
 
         final children = <Widget>[];
-        if (shapeMode.isNotEmpty) {
+        if (modeControls.isNotEmpty) {
           children.add(
             BottomControlList(
               session: session,
               ownerId: _ownerId,
-              controls: shapeMode,
-            ),
-          );
-        }
-        if (settings.isNotEmpty) {
-          if (children.isNotEmpty) children.add(const BottomControlDivider());
-          children.add(
-            BottomControlList(
-              session: session,
-              ownerId: _ownerId,
-              controls: settings,
+              controls: modeControls,
             ),
           );
         }

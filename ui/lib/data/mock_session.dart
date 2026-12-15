@@ -375,13 +375,9 @@ class MockSession extends ImaginSession {
 
   @override
   void selectTool(String id) {
-    final legacyShape = catalog.legacySelectionTools[id];
-    if (legacyShape != null) {
-      _activeToolId = catalog.selectToolId;
-      _values['tool:${catalog.selectToolId}/shape'] = legacyShape;
-    } else {
-      _activeToolId = id;
-    }
+    _activeToolId = catalog.legacySelectionTools.containsKey(id)
+        ? catalog.selectToolId
+        : id;
     notifyListeners();
   }
 

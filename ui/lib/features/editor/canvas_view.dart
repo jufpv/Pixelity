@@ -152,10 +152,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   _CropHandle? _cropDragHandle;
   Rect? _cropDragStartRect;
   Offset? _cropDragStartDoc;
-  List<Offset> _lassoDraft = [];
-  List<Offset> _polygonDraft = [];
-  Duration _lastPolygonTapAt = Duration.zero;
-  Offset? _lastPolygonTapPos;
   Offset? _arrangeStart;
   Offset? _doubleTapLocal;
   String? _arrangeLayerId;
@@ -942,20 +938,10 @@ class _CanvasPaneState extends State<CanvasPane> {
   bool _isRetouchTool(ImaginSession session) =>
       _retouchToolIds.contains(session.activeToolId);
 
-  bool _isSelectionTool(ImaginSession session) =>
-      _selectionShapeOf(session) != null;
-
-  /// Forme de sélection active, ou nulle si l'outil courant n'est pas la
-  /// sélection unifiée. Les anciens identifiants (`selectRect`, `lasso`…) sont
-  /// encore reconnus par compatibilité.
-  String? _selectionShapeOf(ImaginSession session) {
+  bool _isSelectionTool(ImaginSession session) {
     final id = session.activeToolId;
-    final legacy = catalog.legacySelectionTools[id];
-    if (legacy != null) return legacy;
-    if (id == catalog.selectToolId) {
-      return _optionChoice(session, 'shape', 'Rectangle');
-    }
-    return null;
+    return id == catalog.selectToolId ||
+        catalog.legacySelectionTools.containsKey(id);
   }
 
   ControlSpec? _toolOption(ImaginSession session, String id) {
@@ -1423,11 +1409,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     return Rect.fromPoints(start, current);
   }
 
-  List<Offset>? _draftPolyline() {
-    if (_lassoDraft.isEmpty) return null;
-    return List<Offset>.of(_lassoDraft);
-  }
-
   Rect? _fullCropRect(ImaginDocument? doc) {
     if (doc == null) return null;
     return Rect.fromLTWH(0, 0, doc.width.toDouble(), doc.height.toDouble());
@@ -1740,8 +1721,6 @@ class _CanvasPaneState extends State<CanvasPane> {
           cropFrame: session.activeToolId == 'crop'
               ? (_cropFrame ?? _fullCropRect(doc))
               : null,
-          draftPolyline: _draftPolyline(),
-          polygonPoints: _polygonDraft,
           brushCursor: session.usesRustCore &&
                   session.brushCursor &&
                   (_isBrushTool(session) || _isRetouchTool(session))
@@ -1923,10 +1902,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     _cropDragHandle = null;
     _cropDragStartRect = null;
     _cropDragStartDoc = null;
-    _lassoDraft = [];
-    _polygonDraft = [];
-    _lastPolygonTapAt = Duration.zero;
-    _lastPolygonTapPos = null;
     _arrangeStart = null;
     _arrangeLayerId = null;
     _arrangeDelta = Offset.zero;
@@ -2064,22 +2039,12 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (mounted) setState(() {});
       return;
     }
-    final shape = _selectionShapeOf(session);
-    if (shape == 'Rectangle' || shape == 'Ellipse') {
-      _pointerTool = shape == 'Rectangle' ? 'selectRect' : 'selectEllipse';
+    if (tool == catalog.selectToolId ||
+        catalog.legacySelectionTools.containsKey(tool)) {
+      _pointerTool = 'selectRect';
       _draftStart = _clampDoc(point, doc);
       _draftCurrent = _draftStart;
       if (mounted) setState(() {});
-      return;
-    }
-    if (shape == 'Lasso') {
-      _pointerTool = 'lasso';
-      _lassoDraft = [_clampDoc(point, doc)];
-      if (mounted) setState(() {});
-      return;
-    }
-    if (shape == 'Lasso polygonal') {
-      _pointerTool = 'polygon';
       return;
     }
     if (tool == 'arrange') {
@@ -2479,20 +2444,12 @@ class _CanvasPaneState extends State<CanvasPane> {
       }
       return;
     }
-    if (_pointerTool == 'selectRect' || _pointerTool == 'selectEllipse') {
+    if (_pointerTool == 'selectRect') {
       setState(() => _draftCurrent = _clampDoc(point, doc));
       return;
     }
     if (_pointerTool == 'crop') {
       _updateCropDrag(session, doc, point);
-      return;
-    }
-    if (_pointerTool == 'lasso') {
-      final clamped = _clampDoc(point, doc);
-      final step = 1.0 / math.max(_displayScale, 1e-6);
-      if (_lassoDraft.isEmpty || (_lassoDraft.last - clamped).distance >= step) {
-        setState(() => _lassoDraft.add(clamped));
-      }
       return;
     }
     if (_pointerTool == 'arrange') {
@@ -2581,56 +2538,25 @@ class _CanvasPaneState extends State<CanvasPane> {
         // Revenir à la géométrie pleine résolution + marge de pré-rendu.
         if (mounted) setState(() {});
       }
-    } else if (tool == 'selectRect' || tool == 'selectEllipse') {
+    } else if (tool == 'selectRect') {
       final start = _draftStart;
       final end = _draftCurrent ?? point;
       if (start != null) {
         final rect = Rect.fromPoints(start, end);
         if (rect.width >= 1 && rect.height >= 1) {
-          final mode = _optionChoice(session, 'mode', 'Nouveau');
-          final feather = _optionNumber(session, 'feather', 0);
-          if (tool == 'selectRect') {
-            session.selectRectangle(
-              x: rect.left,
-              y: rect.top,
-              width: rect.width,
-              height: rect.height,
-              feather: feather,
-              mode: mode,
-              antialias: _optionBool(session, 'antialias', true),
-            );
-          } else {
-            session.selectEllipse(
-              x: rect.left,
-              y: rect.top,
-              width: rect.width,
-              height: rect.height,
-              feather: feather,
-              mode: mode,
-              antialias: _optionBool(session, 'antialias', true),
-            );
-          }
+          session.selectRectangle(
+            x: rect.left,
+            y: rect.top,
+            width: rect.width,
+            height: rect.height,
+            mode: _optionChoice(session, 'mode', 'Nouveau'),
+          );
         }
       }
       _draftStart = null;
       _draftCurrent = null;
     } else if (tool == 'crop') {
       _finishCropDrag();
-    } else if (tool == 'lasso') {
-      if (_lassoDraft.length >= 3) {
-        session.selectLasso(
-          points: [
-            for (final p in _lassoDraft) CanvasPoint(p.dx, p.dy),
-          ],
-          smooth: _optionNumber(session, 'smooth', 0),
-          feather: _optionNumber(session, 'feather', 0),
-          mode: _optionChoice(session, 'mode', 'Nouveau'),
-          antialias: _optionBool(session, 'antialias', true),
-        );
-      }
-      _lassoDraft = [];
-    } else if (tool == 'polygon') {
-      _handlePolygonTap(point, doc, moved, event.timeStamp);
     } else if (tool == 'arrange') {
       final id = _arrangeLayerId ?? session.selectedLayer?.id;
       final handle = _arrangeHandle;
@@ -2779,43 +2705,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       _lastNodeTapAt = Duration.zero;
       _lastNodeTapPos = null;
       _lastNodeTapRef = null;
-    }
-  }
-
-  void _handlePolygonTap(
-    Offset point,
-    ImaginDocument doc,
-    bool moved,
-    Duration timestamp,
-  ) {
-    if (moved || !_insideDoc(point, doc)) return;
-    final session = widget.session;
-    final clamped = _clampDoc(point, doc);
-    final threshold = 18 / math.max(_displayScale, 1e-6);
-    final nearFirst =
-        _polygonDraft.length >= 3 &&
-        (_polygonDraft.first - clamped).distance <= threshold;
-    final doubleTap =
-        _polygonDraft.length >= 3 &&
-        timestamp - _lastPolygonTapAt < const Duration(milliseconds: 320) &&
-        _lastPolygonTapPos != null &&
-        (_lastPolygonTapPos! - clamped).distance <= threshold;
-    if (nearFirst || doubleTap) {
-      session.selectPolygon(
-        points: [
-          for (final p in _polygonDraft) CanvasPoint(p.dx, p.dy),
-        ],
-        feather: _optionNumber(session, 'feather', 0),
-        mode: _optionChoice(session, 'mode', 'Nouveau'),
-        antialias: _optionBool(session, 'antialias', true),
-      );
-      _polygonDraft = [];
-      _lastPolygonTapAt = Duration.zero;
-      _lastPolygonTapPos = null;
-    } else {
-      _polygonDraft = [..._polygonDraft, clamped];
-      _lastPolygonTapAt = timestamp;
-      _lastPolygonTapPos = clamped;
     }
   }
 
@@ -3278,8 +3167,6 @@ class _OverlayPainter extends CustomPainter {
     required this.selection,
     required this.draftRect,
     required this.cropFrame,
-    required this.draftPolyline,
-    required this.polygonPoints,
     required this.brushCursor,
     required this.brushRadiusDoc,
     required this.brushTilt,
@@ -3306,8 +3193,6 @@ class _OverlayPainter extends CustomPainter {
   final SelectionSummary? selection;
   final Rect? draftRect;
   final Rect? cropFrame;
-  final List<Offset>? draftPolyline;
-  final List<Offset> polygonPoints;
   final Offset? brushCursor;
   final double brushRadiusDoc;
   final Offset brushTilt;
@@ -3371,51 +3256,6 @@ class _OverlayPainter extends CustomPainter {
       final rect = mapRect(Rect.fromLTWH(summary.x, summary.y, summary.width, summary.height));
       _drawDashed(canvas, rect, Colors.black, 4, offset: 4);
       _drawDashed(canvas, rect, Colors.white, 4);
-    }
-
-    final polygon = polygonPoints;
-    if (polygon.isNotEmpty) {
-      final path = Path()..moveTo(mapPoint(polygon.first).dx, mapPoint(polygon.first).dy);
-      for (final point in polygon.skip(1)) {
-        final mapped = mapPoint(point);
-        path.lineTo(mapped.dx, mapped.dy);
-      }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = accent
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4,
-      );
-      final dot = Paint()..color = Colors.white;
-      for (final point in polygon) {
-        final mapped = mapPoint(point);
-        canvas.drawCircle(mapped, 3.5, dot);
-        canvas.drawCircle(
-          mapped,
-          3.5,
-          Paint()
-            ..color = accent
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2,
-        );
-      }
-    }
-
-    final line = draftPolyline;
-    if (line != null && line.length >= 2) {
-      final path = Path()..moveTo(mapPoint(line.first).dx, mapPoint(line.first).dy);
-      for (final point in line.skip(1)) {
-        final mapped = mapPoint(point);
-        path.lineTo(mapped.dx, mapped.dy);
-      }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = accent
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4,
-      );
     }
 
     final draft = draftRect;
@@ -3802,8 +3642,6 @@ class _OverlayPainter extends CustomPainter {
       old.selection != selection ||
       old.draftRect != draftRect ||
       old.cropFrame != cropFrame ||
-      old.draftPolyline != draftPolyline ||
-      old.polygonPoints.length != polygonPoints.length ||
       old.brushCursor != brushCursor ||
       old.brushRadiusDoc != brushRadiusDoc ||
       old.brushTilt != brushTilt ||

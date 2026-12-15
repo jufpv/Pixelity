@@ -152,12 +152,12 @@ void main() {
     expect(parts[3], greaterThan(10));
   });
 
-  testWidgets('la forme choisie dans le panneau pilote le geste de sélection', (
+  testWidgets('la sélection reste un rectangle quelle que soit la configuration', (
     tester,
   ) async {
     final session = await pump(tester);
     session.selectTool('select');
-    session.setChoice('tool:select', 'shape', 'Ellipse');
+    session.setChoice('tool:select', 'mode', 'Ajouter');
     await tester.pump();
     await tester.dragFrom(
       screenOf(tester, const Offset(10, 20)),
@@ -165,7 +165,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 500));
     expect(session.calls, isNotEmpty);
-    expect(session.calls.last, startsWith('ellipse:'));
+    expect(session.calls.last, startsWith('rect:'));
   });
 
   testWidgets('le recadrage n\'applique plus un rectangle tracé en un geste', (

@@ -10,7 +10,6 @@ import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:imagin/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Session de test simulant une sélection active et mémorisant les actions.
 class _SelectingSession extends MockSession {
   final List<String> actions = <String>[];
 
@@ -39,41 +38,6 @@ void _useSurface(WidgetTester tester, Size size) {
   addTearDown(tester.view.reset);
 }
 
-Future<void> _tapControlLabel(
-  WidgetTester tester,
-  Key key,
-  String label,
-) async {
-  final control = find.byKey(key);
-  final text = find.descendant(of: control, matching: find.text(label));
-  final target = text.evaluate().isNotEmpty ? text : control;
-  await tester.ensureVisible(target);
-  await tester.pumpAndSettle();
-  await tester.tap(target);
-  await tester.pumpAndSettle();
-}
-
-Future<void> _tapChoiceOption(
-  WidgetTester tester,
-  Key key,
-  String option,
-) async {
-  final control = find.byKey(key);
-  var inControl = find.descendant(of: control, matching: find.text(option));
-  if (inControl.evaluate().isEmpty) {
-    await tester.ensureVisible(control);
-    await tester.pumpAndSettle();
-    await tester.tap(control);
-    await tester.pumpAndSettle();
-    inControl = find.text(option);
-  }
-  final target = inControl.last;
-  await tester.ensureVisible(target);
-  await tester.pumpAndSettle();
-  await tester.tap(target);
-  await tester.pumpAndSettle();
-}
-
 Future<void> _pumpStandalone(WidgetTester tester, MockSession session) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -93,18 +57,11 @@ void main() {
   final select = catalog.toolById('select')!;
   ControlSpec spec(String id) => select.options.firstWhere((o) => o.id == id);
 
-  const actionIds = <String>[
-    'invert',
-    'grow',
-    'shrink',
-    'featherSelection',
-    'mask',
-    'clearSelection',
-  ];
+  const actionIds = <String>['invert', 'clearSelection'];
 
   group('BottomSelectControls', () {
     testWidgets(
-      'affiche formes, mode, curseurs, bascule et actions contextuelles',
+      'n\'affiche que le mode en icônes (=, +, -) et les actions restantes',
       (tester) async {
         _useSurface(tester, const Size(2200, 1000));
         final session = MockSession();
@@ -113,83 +70,82 @@ void main() {
 
         await _pumpStandalone(tester, session);
 
-        // Formes : clé, options et icônes.
-        final shapeKey = const ValueKey('control-choice-tool:select-shape');
-        expect(find.byKey(shapeKey), findsOneWidget);
-        final shapeControl = find.byKey(shapeKey);
-        for (final shape in catalog.selectShapes) {
-          final option = find.descendant(
-            of: shapeControl,
-            matching: find.text(shape),
+        // Forme et libellés retirés.
+        expect(
+          find.byKey(const ValueKey('control-choice-tool:select-shape')),
+          findsNothing,
+        );
+        expect(find.text('Forme'), findsNothing);
+        expect(find.text('Mode'), findsNothing);
+        expect(find.text('Modes'), findsNothing);
+
+        // Mode : trois icônes seules, sans texte visible.
+        final modeKey = const ValueKey('control-choice-tool:select-mode');
+        expect(find.byKey(modeKey), findsOneWidget);
+        final modeControl = find.byKey(modeKey);
+        for (final hidden in const ['Nouveau', 'Ajouter', 'Soustraire']) {
+          expect(
+            find.descendant(of: modeControl, matching: find.text(hidden)),
+            findsNothing,
           );
-          expect(option, findsOneWidget);
+          expect(find.byTooltip(hidden), findsOneWidget);
         }
-        final shapeIcons = {
-          'Rectangle': Icons.crop_square,
-          'Ellipse': Icons.circle_outlined,
-          'Lasso': Icons.gesture,
-          'Lasso polygonal': Icons.polyline,
+        final modeIcons = {
+          'Nouveau': Icons.drag_handle,
+          'Ajouter': Icons.add,
+          'Soustraire': Icons.remove,
         };
-        for (final entry in shapeIcons.entries) {
+        for (final entry in modeIcons.entries) {
           expect(
             find.descendant(
-              of: shapeControl,
+              of: modeControl,
               matching: find.byIcon(entry.value),
             ),
             findsOneWidget,
-            reason: 'Icône de ${entry.key}',
+            reason: 'Icône du mode ${entry.key}',
           );
         }
-
-        final shapeSpec = spec('shape');
-        expect(session.choiceValue('tool:select', shapeSpec), 'Rectangle');
-        await _tapChoiceOption(tester, shapeKey, 'Ellipse');
-        expect(session.choiceValue('tool:select', shapeSpec), 'Ellipse');
-
-        // Mode : clé et mise à jour du choix.
-        final modeKey = const ValueKey('control-choice-tool:select-mode');
-        expect(find.byKey(modeKey), findsOneWidget);
         final modeSpec = spec('mode');
+        expect(modeSpec.options, ['Nouveau', 'Ajouter', 'Soustraire']);
         expect(session.choiceValue('tool:select', modeSpec), 'Nouveau');
-        await _tapChoiceOption(tester, modeKey, 'Ajouter');
+        final addIcon = find.descendant(
+          of: modeControl,
+          matching: find.byIcon(Icons.add),
+        );
+        await tester.ensureVisible(addIcon);
+        await tester.pumpAndSettle();
+        await tester.tap(addIcon);
+        await tester.pumpAndSettle();
         expect(session.choiceValue('tool:select', modeSpec), 'Ajouter');
-
-        // Curseurs : clés et Slider présent ; le glissement met à jour.
-        for (final id in ['feather', 'smooth', 'growRadius']) {
-          expect(
-            find.byKey(ValueKey('control-slider-tool:select-$id')),
-            findsOneWidget,
-          );
-        }
-        final featherKey = const ValueKey('control-slider-tool:select-feather');
-        final featherSpec = spec('feather');
-        expect(session.numberValue('tool:select', featherSpec), 0);
-        final featherSlider = find.descendant(
-          of: find.byKey(featherKey),
-          matching: find.byType(Slider),
+        final removeIcon = find.descendant(
+          of: modeControl,
+          matching: find.byIcon(Icons.remove),
         );
-        expect(featherSlider, findsOneWidget);
-        await tester.ensureVisible(featherSlider);
+        await tester.tap(removeIcon);
         await tester.pumpAndSettle();
-        await tester.drag(featherSlider, const Offset(30, 0));
-        await tester.pumpAndSettle();
-        final featherValue = session
-            .numberValue('tool:select', featherSpec)
-            .toDouble();
-        expect(featherValue, isNot(0));
-        expect(featherValue, inInclusiveRange(0, 250));
+        expect(session.choiceValue('tool:select', modeSpec), 'Soustraire');
 
-        // Bascule : toucher le libellé inverse la valeur.
-        final antialiasKey = const ValueKey(
+        // Réglages et actions supprimés.
+        for (final removedKey in const [
+          'control-slider-tool:select-feather',
           'control-toggle-tool:select-antialias',
+          'control-slider-tool:select-smooth',
+          'control-slider-tool:select-growRadius',
+          'control-action-tool:select-grow',
+          'control-action-tool:select-shrink',
+          'control-action-tool:select-featherSelection',
+          'control-action-tool:select-mask',
+        ]) {
+          expect(find.byKey(ValueKey(removedKey)), findsNothing);
+        }
+        expect(
+          find.descendant(
+            of: find.byType(BottomSelectControls),
+            matching: find.byType(Slider),
+          ),
+          findsNothing,
         );
-        expect(find.byKey(antialiasKey), findsOneWidget);
-        final antialiasSpec = spec('antialias');
-        expect(session.numberValue('tool:select', antialiasSpec), 1);
-        await _tapControlLabel(tester, antialiasKey, 'Lisser les bords');
-        expect(session.numberValue('tool:select', antialiasSpec), 0);
 
-        // Les six actions sont présentes.
         for (final id in actionIds) {
           expect(
             find.byKey(ValueKey('control-action-tool:select-$id')),
@@ -205,7 +161,6 @@ void main() {
       (tester) async {
         _useSurface(tester, const Size(2200, 1000));
 
-        // Sans sélection : aucun plantage, aucun effet inattendu.
         final plain = MockSession();
         addTearDown(plain.dispose);
         plain.selectTool('select');
@@ -222,14 +177,12 @@ void main() {
         await tester.pump(const Duration(seconds: 4));
         await tester.pumpAndSettle();
 
-        // Avec sélection active : l'action est exécutée et un toast s'affiche.
         final selecting = _SelectingSession();
         addTearDown(selecting.dispose);
         selecting.selectTool('select');
         await _pumpStandalone(tester, selecting);
 
         expect(selecting.hasSelection, isTrue);
-        expect(find.byKey(invertKey), findsOneWidget);
         await tester.ensureVisible(find.byKey(invertKey));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(invertKey));
@@ -264,7 +217,7 @@ void main() {
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(
         find.byKey(const ValueKey('control-choice-tool:select-shape')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('control-choice-tool:select-mode')),
@@ -301,7 +254,7 @@ void main() {
       expect(session.activeToolId, 'select');
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('control-choice-tool:select-shape')),
+        find.byKey(const ValueKey('control-choice-tool:select-mode')),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

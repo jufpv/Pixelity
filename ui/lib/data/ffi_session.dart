@@ -282,21 +282,10 @@ class FfiSession extends ImaginSession {
 
   @override
   void selectTool(String id) {
-    final legacyShape = catalog.legacySelectionTools[id];
-    if (legacyShape != null) {
-      unawaited(
-        _enqueue(() async {
-          await _handle.selectTool(id: catalog.selectToolId);
-          await _handle.setChoice(
-            ownerId: 'tool:${catalog.selectToolId}',
-            controlId: 'shape',
-            value: legacyShape,
-          );
-        }),
-      );
-      return;
-    }
-    unawaited(_enqueue(() => _handle.selectTool(id: id)));
+    final target = catalog.legacySelectionTools.containsKey(id)
+        ? catalog.selectToolId
+        : id;
+    unawaited(_enqueue(() => _handle.selectTool(id: target)));
   }
 
   // --- vue ----------------------------------------------------------------
@@ -698,14 +687,6 @@ class FfiSession extends ImaginSession {
           entry.choice != null) {
         return entry.choice!;
       }
-    }
-    // Compatibilité avec un état persisté qui utilisait encore un identifiant
-    // d'outil de sélection dédié (selectRect, selectEllipse, lasso, polygon).
-    final legacyShape = catalog.legacySelectionTools[_snapshot.activeTool];
-    if (ownerId == 'tool:${catalog.selectToolId}' &&
-        control.id == 'shape' &&
-        legacyShape != null) {
-      return legacyShape;
     }
     return control.defaultChoice;
   }

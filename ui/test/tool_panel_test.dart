@@ -379,7 +379,7 @@ void main() {
     );
 
     // L'outil de sélection unifié remplace les quatre formes : un seul bouton
-    // dans le rail, et le choix de la forme dans la pilule du bas.
+    // dans le rail ; le rectangle est l'unique forme, les modes sont =, +, -.
     expect(find.byKey(const ValueKey('rail-tool-select')), findsOneWidget);
     for (final legacy in ['selectRect', 'selectEllipse', 'lasso', 'polygon']) {
       expect(find.byKey(ValueKey('rail-tool-$legacy')), findsNothing);
@@ -394,39 +394,32 @@ void main() {
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(
       find.byKey(const ValueKey('control-choice-tool:select-shape')),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(find.text('Rectangle'), findsOneWidget);
-    expect(find.text('Ellipse'), findsOneWidget);
-    expect(find.text('Lasso'), findsOneWidget);
-    expect(find.text('Lasso polygonal'), findsOneWidget);
-    // Chaque forme est illustrée par sa petite icône dans la pilule.
-    final shapeChoice = find.byKey(
-      const ValueKey('control-choice-tool:select-shape'),
+    expect(find.text('Forme'), findsNothing);
+    final modeChoice = find.byKey(
+      const ValueKey('control-choice-tool:select-mode'),
     );
-    for (final icon in const [
-      Icons.crop_square,
-      Icons.circle_outlined,
-      Icons.gesture,
-      Icons.polyline,
-    ]) {
+    expect(modeChoice, findsOneWidget);
+    expect(find.text('Mode'), findsNothing);
+    for (final icon in const [Icons.drag_handle, Icons.add, Icons.remove]) {
       expect(
-        find.descendant(of: shapeChoice, matching: find.byIcon(icon)),
+        find.descendant(of: modeChoice, matching: find.byIcon(icon)),
         findsOneWidget,
       );
     }
-    final ellipseOption = find.descendant(
-      of: shapeChoice,
-      matching: find.text('Ellipse'),
+    final addMode = find.descendant(
+      of: modeChoice,
+      matching: find.byIcon(Icons.add),
     );
-    await tester.ensureVisible(ellipseOption);
+    await tester.ensureVisible(addMode);
     await tester.pumpAndSettle();
-    await tester.tap(ellipseOption);
+    await tester.tap(addMode);
     await tester.pumpAndSettle();
-    final shapeOption = session.activeTool.options.firstWhere(
-      (option) => option.id == 'shape',
+    final modeOption = session.activeTool.options.firstWhere(
+      (option) => option.id == 'mode',
     );
-    expect(session.choiceValue('tool:select', shapeOption), 'Ellipse');
+    expect(session.choiceValue('tool:select', modeOption), 'Ajouter');
 
     // Un panneau ouvert est remplacé par la pilule de l'outil cliqué, même
     // s'il s'agit de l'outil déjà actif.
@@ -440,7 +433,7 @@ void main() {
 
     // Changer d'outil garde la configuration ; un second clic sur l'outil
     // migré conserve la pilule du bas sans ouvrir de panneau latéral.
-    session.setNumber('tool:select', 'feather', 42);
+    session.setChoice('tool:select', 'mode', 'Soustraire');
     await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
     await tester.pumpAndSettle();
     expect(session.activeToolId, 'crop');
@@ -454,16 +447,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(find.text('42 px'), findsOneWidget);
+    expect(session.choiceValue('tool:select', modeOption), 'Soustraire');
 
     await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
     await tester.pumpAndSettle();
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(session.activeToolId, 'select');
-    expect(find.text('42 px'), findsOneWidget);
+    expect(session.choiceValue('tool:select', modeOption), 'Soustraire');
   });
-
 
   testWidgets(
     'l\'édition de tracés est retirée des pilules et Plume reprend son icône',

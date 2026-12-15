@@ -705,14 +705,14 @@ void main() {
         expect(session.document?.width, 64);
 
         session.selectTool('select');
-        session.setChoice('tool:select', 'shape', 'Ellipse');
+        session.setChoice('tool:select', 'mode', 'Ajouter');
         await session.flush();
         expect(session.activeToolId, 'select');
         expect(session.activeTool.name, 'Sélection');
-        final shapeOption = session.activeTool.options.firstWhere(
-          (option) => option.id == 'shape',
+        final modeOption = session.activeTool.options.firstWhere(
+          (option) => option.id == 'mode',
         );
-        expect(session.choiceValue('tool:select', shapeOption), 'Ellipse');
+        expect(session.choiceValue('tool:select', modeOption), 'Ajouter');
 
         session.setNumber('tool:brush', 'color', 0xFFFF0000);
         session.selectRectangle(

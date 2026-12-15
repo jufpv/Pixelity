@@ -22,6 +22,7 @@ class ControlSpec {
     this.defaultChoice = '',
     this.icon,
     this.iconOnly = false,
+    this.hideLabel = false,
     this.hint,
   });
 
@@ -45,6 +46,9 @@ class ControlSpec {
   /// Icône d'un contrôle d'action, et affichage icône seule si demandé.
   final IconData? icon;
   final bool iconOnly;
+
+  /// Masque le libellé du contrôle (par exemple « Mode » pour la Sélection).
+  final bool hideLabel;
   final String? hint;
 
   String format(num v) => _fmt(v);
