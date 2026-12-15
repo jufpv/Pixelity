@@ -65,7 +65,7 @@ void _expectLeftToolState(WidgetTester tester, MockSession session, String id) {
 }
 
 void main() {
-  const leftTools = <String>['hand', 'arrange', 'select', 'crop'];
+  const leftTools = <String>['hand', 'arrange', 'crop'];
 
   testWidgets(
     'les outils de gauche n\'ouvrent plus de panneau latéral et Réglages se referme au suivant',
@@ -106,7 +106,6 @@ void main() {
       const cases = <(String, String)>[
         ('crop', 'control-choice-tool:crop-ratio'),
         ('arrange', 'control-action-tool:arrange-align'),
-        ('select', 'control-choice-tool:select-mode'),
         ('crop', 'control-choice-tool:crop-ratio'),
       ];
 
@@ -175,30 +174,52 @@ void main() {
     },
   );
   testWidgets(
-    'la Sélection utilise la nouvelle icône dans le rail et les modes icônes dans la pilule',
+    'Disposition active la sélection multiple et sa deuxième pilule',
     (tester) async {
       final session = await _pumpEditor(tester, const Size(1200, 900));
-      final railButton = find.byKey(const ValueKey('rail-tool-select'));
+      expect(find.byKey(const ValueKey('rail-tool-select')), findsNothing);
+      await _tapKey(tester, 'rail-tool-arrange');
+      final toggle = find.byKey(const ValueKey('arrange-selection-toggle'));
+      expect(toggle, findsOneWidget);
       expect(
         find.descendant(
-          of: railButton,
-          matching: find.byKey(const ValueKey('select-tool-icon')),
+          of: toggle,
+          matching: find.byKey(const ValueKey('arrange-selection-icon')),
         ),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
+        findsNothing,
+      );
 
-      await _tapKey(tester, 'rail-tool-select');
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
+        findsOneWidget,
+      );
       final modeChoice = find.byKey(
         const ValueKey('control-choice-tool:select-mode'),
       );
       expect(modeChoice, findsOneWidget);
-      for (final icon in const [Icons.drag_handle, Icons.add, Icons.remove]) {
+      for (final icon in const [
+        Icons.drag_handle,
+        Icons.add,
+        Icons.remove,
+      ]) {
         expect(
           find.descendant(of: modeChoice, matching: find.byIcon(icon)),
           findsOneWidget,
         );
       }
-      expect(session.activeToolId, 'select');
+      expect(session.activeToolId, 'arrange');
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
+        findsNothing,
+      );
     },
   );
 }

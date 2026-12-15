@@ -8,8 +8,34 @@ import 'package:material_ui/material_ui.dart';
 
 /// Session locale avec les gestes canevas du cœur activés.
 class _InteractiveMockSession extends MockSession {
+  final List<String> selections = [];
+
   @override
   bool get usesRustCore => true;
+
+  @override
+  void selectRectangle({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    double feather = 0,
+    String mode = 'Nouveau',
+    bool antialias = true,
+  }) {
+    selections.add(
+      'rect:${x.round()},${y.round()},${width.round()},${height.round()}:$mode',
+    );
+    super.selectRectangle(
+      x: x,
+      y: y,
+      width: width,
+      height: height,
+      feather: feather,
+      mode: mode,
+      antialias: antialias,
+    );
+  }
 }
 
 void main() {
@@ -235,6 +261,30 @@ void main() {
 
       expect(session.activeToolId, 'arrange');
       expect(session.selectedLayer?.id, 'l-bg');
+    },
+  );
+  testWidgets(
+    'la sélection multiple de Disposition trace un rectangle sans déplacer le calque',
+    (tester) async {
+      final session = await pumpWithRect(tester);
+      final vectorId = session.selectedLayer!.id;
+      session.setNumber('tool:arrange', 'selectionMode', 1);
+      session.setChoice('tool:select', 'mode', 'Ajouter');
+      await tester.pump();
+
+      final start = screenOf(tester, const Offset(10, 20));
+      final end = screenOf(tester, const Offset(50, 40));
+      await tester.dragFrom(start, end - start);
+      await tester.pumpAndSettle();
+
+      expect(session.selections, hasLength(1));
+      expect(session.selections.single, startsWith('rect:10,20,'));
+      expect(session.selections.single, endsWith(':Ajouter'));
+      final layer = session.layers.firstWhere((l) => l.id == vectorId);
+      expect(layer.transform.a, closeTo(1, 1e-6));
+      expect(layer.transform.d, closeTo(1, 1e-6));
+      expect(layer.transform.e, closeTo(0, 1e-6));
+      expect(layer.transform.f, closeTo(0, 1e-6));
     },
   );
 }

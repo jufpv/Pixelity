@@ -253,7 +253,8 @@ void main() {
     // La pilule principale gauche contient Main, Disposition et Sélection,
     // dans cet ordre, sans doublon ailleurs. Édition de tracés en est retirée.
     final primaryPill = find.byKey(const ValueKey('rail-pill-primary-tools'));
-    final primaryIds = ['hand', 'arrange', 'select'];
+    final primaryIds = ['hand', 'arrange'];
+    expect(find.byKey(const ValueKey('rail-tool-select')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
     for (final id in primaryIds) {
       expect(
@@ -378,20 +379,26 @@ void main() {
       greaterThan(600),
     );
 
-    // L'outil de sélection unifié remplace les quatre formes : un seul bouton
-    // dans le rail ; le rectangle est l'unique forme, les modes sont =, +, -.
-    expect(find.byKey(const ValueKey('rail-tool-select')), findsOneWidget);
+    // L'outil de sélection est fusionné dans Disposition : plus de bouton
+    // Sélection dans le rail, activation via la pilule de Disposition.
+    expect(find.byKey(const ValueKey('rail-tool-select')), findsNothing);
     for (final legacy in ['selectRect', 'selectEllipse', 'lasso', 'polygon']) {
       expect(find.byKey(ValueKey('rail-tool-$legacy')), findsNothing);
     }
-    final selectRailButton = find.byKey(const ValueKey('rail-tool-select'));
-    await tester.ensureVisible(selectRailButton);
+    final arrangeRailButton = find.byKey(const ValueKey('rail-tool-arrange'));
+    await tester.ensureVisible(arrangeRailButton);
     await tester.pumpAndSettle();
-    await tester.tap(selectRailButton);
+    await tester.tap(arrangeRailButton);
     await tester.pumpAndSettle();
-    expect(session.activeToolId, 'select');
+    expect(session.activeToolId, 'arrange');
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('arrange-selection-toggle')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('control-choice-tool:select-shape')),
       findsNothing,
@@ -416,16 +423,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(addMode);
     await tester.pumpAndSettle();
-    final modeOption = session.activeTool.options.firstWhere(
-      (option) => option.id == 'mode',
-    );
+    final modeOption = catalog
+        .toolById('select')!
+        .options
+        .firstWhere((option) => option.id == 'mode');
     expect(session.choiceValue('tool:select', modeOption), 'Ajouter');
 
     // Un panneau ouvert est remplacé par la pilule de l'outil cliqué, même
     // s'il s'agit de l'outil déjà actif.
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-arrange')));
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsNothing);
     expect(find.byType(BottomToolPill), findsOneWidget);
@@ -443,17 +451,17 @@ void main() {
       find.byKey(const ValueKey('control-choice-tool:crop-ratio')),
       findsOneWidget,
     );
-    await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-arrange')));
     await tester.pumpAndSettle();
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(session.choiceValue('tool:select', modeOption), 'Soustraire');
 
-    await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-arrange')));
     await tester.pumpAndSettle();
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(session.activeToolId, 'select');
+    expect(session.activeToolId, 'arrange');
     expect(session.choiceValue('tool:select', modeOption), 'Soustraire');
   });
 

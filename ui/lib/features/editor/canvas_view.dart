@@ -163,6 +163,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   Offset? _hoverDoc;
   Offset _hoverTilt = Offset.zero;
   String? _lastToolId;
+  bool _lastArrangeSelectionActive = false;
 
   // --- outils M7 : vecteur et texte --------------------------------------
   Offset? _shapeDraftStart;
@@ -197,6 +198,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _adjustmentState = _adjustmentStateOf(widget.session);
     _lastContentRevision = widget.session.contentRevision;
     _lastToolId = widget.session.activeToolId;
+    _lastArrangeSelectionActive = _arrangeSelectionActive(widget.session);
     _lastSelectedLayerId = widget.session.selectedLayer?.id;
     _lastSelectedVector = widget.session.selectedLayer?.vector;
     _lastCropRatio = widget.session.activeToolId == 'crop'
@@ -221,6 +223,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       _adjustmentState = _adjustmentStateOf(widget.session);
       _lastContentRevision = widget.session.contentRevision;
       _lastToolId = widget.session.activeToolId;
+      _lastArrangeSelectionActive = _arrangeSelectionActive(widget.session);
       _lastSelectedLayerId = widget.session.selectedLayer?.id;
       _lastSelectedVector = widget.session.selectedLayer?.vector;
       _lastCropRatio = widget.session.activeToolId == 'crop'
@@ -484,6 +487,11 @@ class _CanvasPaneState extends State<CanvasPane> {
         session.cancelStroke();
         _strokeActive = false;
       }
+    }
+    final arrangeSelectionActive = _arrangeSelectionActive(session);
+    if (arrangeSelectionActive != _lastArrangeSelectionActive) {
+      _lastArrangeSelectionActive = arrangeSelectionActive;
+      if (mounted) setState(() {});
     }
     if (toolId == 'crop') {
       final ratioLabel = _optionChoice(session, 'ratio', 'Libre');
@@ -942,6 +950,27 @@ class _CanvasPaneState extends State<CanvasPane> {
     final id = session.activeToolId;
     return id == catalog.selectToolId ||
         catalog.legacySelectionTools.containsKey(id);
+  }
+
+  bool _arrangeSelectionActive(ImaginSession session) =>
+      session.activeToolId == 'arrange' &&
+      session.numberValue('tool:arrange', catalog.arrangeSelectionModeControl) >
+          0;
+
+  String _selectionModeChoice(ImaginSession session) {
+    final tool = catalog.toolById(catalog.selectToolId);
+    if (tool != null) {
+      for (final option in tool.options) {
+        if (option.id == 'mode') {
+          final value = session.choiceValue(
+            'tool:${catalog.selectToolId}',
+            option,
+          );
+          return value.isEmpty ? 'Nouveau' : value;
+        }
+      }
+    }
+    return 'Nouveau';
   }
 
   ControlSpec? _toolOption(ImaginSession session, String id) {
@@ -1735,6 +1764,7 @@ class _CanvasPaneState extends State<CanvasPane> {
           docWidth: doc.width.toDouble(),
           docHeight: doc.height.toDouble(),
           handles: session.activeToolId == 'arrange' &&
+              !_arrangeSelectionActive(session) &&
               selectedLayer != null &&
               !selectedLayer.locked &&
               selectedBounds != null,
@@ -1859,6 +1889,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (tool == 'arrange') {
       final local = _doubleTapLocal;
       _doubleTapLocal = null;
+      if (_arrangeSelectionActive(session)) return;
       final doc = session.document;
       if (local == null || doc == null) return;
       final point = _toDoc(local);
@@ -2040,7 +2071,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     if (tool == catalog.selectToolId ||
-        catalog.legacySelectionTools.containsKey(tool)) {
+        catalog.legacySelectionTools.containsKey(tool) ||
+        _arrangeSelectionActive(session)) {
       _pointerTool = 'selectRect';
       _draftStart = _clampDoc(point, doc);
       _draftCurrent = _draftStart;
@@ -2549,7 +2581,7 @@ class _CanvasPaneState extends State<CanvasPane> {
             y: rect.top,
             width: rect.width,
             height: rect.height,
-            mode: _optionChoice(session, 'mode', 'Nouveau'),
+            mode: _selectionModeChoice(session),
           );
         }
       }
