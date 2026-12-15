@@ -58,6 +58,7 @@ class PillButton extends StatelessWidget {
     required this.active,
     required this.onTap,
     this.onLongPress,
+    this.iconBuilder,
   });
 
   final IconData icon;
@@ -65,6 +66,7 @@ class PillButton extends StatelessWidget {
   final bool active;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+  final Widget Function(Color color)? iconBuilder;
 
   static const double height = 38;
   static const double horizontalPadding = 3;
@@ -90,11 +92,13 @@ class PillButton extends StatelessWidget {
               width: double.infinity,
               height: height,
               child: Center(
-                child: Icon(
-                  icon,
-                  size: 18,
-                  color: active ? Colors.black : Colors.white,
-                ),
+                child: iconBuilder != null
+                    ? iconBuilder!(active ? Colors.black : Colors.white)
+                    : Icon(
+                        icon,
+                        size: 18,
+                        color: active ? Colors.black : Colors.white,
+                      ),
               ),
             ),
           ),

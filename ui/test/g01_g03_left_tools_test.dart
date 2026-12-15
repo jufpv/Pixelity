@@ -278,7 +278,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('rail-tool-arrange')),
-          matching: find.byIcon(Icons.ads_click),
+          matching: find.byKey(const ValueKey('arrange-pointer-icon')),
         ),
         findsOneWidget,
       );

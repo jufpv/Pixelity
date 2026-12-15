@@ -1,10 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
+import '../../core/pointer_cursor_icon.dart';
 import '../../core/theme.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
+
+
+Widget Function(Color)? _toolIconBuilder(String toolId) {
+  if (toolId != 'arrange') return null;
+  return (Color color) => PointerCursorIcon(
+    key: const ValueKey('arrange-pointer-icon'),
+    size: 18,
+    color: color,
+  );
+}
 
 /// Panneau déclenché depuis le rail (remplace le dock).
 class RailPanelAction {
@@ -95,6 +106,7 @@ class _ToolRailState extends State<ToolRail> {
     Widget toolButton(ToolSpec tool) => PillButton(
       key: ValueKey('rail-tool-${tool.id}'),
       icon: tool.icon,
+      iconBuilder: _toolIconBuilder(tool.id),
       tooltip: tool.shortcut == null
           ? tool.name
           : '${tool.name}  ·  ${tool.shortcut}',
@@ -224,6 +236,7 @@ class LeftRail extends StatelessWidget {
                 PillButton(
                   key: ValueKey('rail-tool-${tool.id}'),
                   icon: tool.icon,
+                  iconBuilder: _toolIconBuilder(tool.id),
                   tooltip: tool.shortcut == null
                       ? tool.name
                       : '${tool.name}  ·  ${tool.shortcut}',
@@ -259,6 +272,7 @@ class LeftRail extends StatelessWidget {
                   PillButton(
                     key: ValueKey('rail-tool-${tool.id}'),
                     icon: tool.icon,
+                    iconBuilder: _toolIconBuilder(tool.id),
                     tooltip: tool.shortcut == null
                         ? tool.name
                         : '${tool.name}  ·  ${tool.shortcut}',
