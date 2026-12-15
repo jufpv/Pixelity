@@ -10,11 +10,13 @@
 
 pub mod adjustment_descriptors;
 pub mod adjustments;
+pub mod auto_retouch;
 pub mod blend;
 pub mod color;
 pub mod controls;
 pub mod crop;
 pub mod document;
+pub mod effects;
 pub mod error;
 pub mod export;
 pub mod geom;
@@ -25,6 +27,7 @@ pub mod paint;
 pub mod preview;
 pub mod raster;
 pub mod render;
+pub mod retouch;
 pub mod selection;
 pub mod styles;
 pub mod text;

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Version | 0.1 |
-| Date | 2026-12-14 |
+| Date | 2026-12-15 |
 | Référence fonctionnelle | Pixelmator Pro pour macOS 26 (guide utilisateur Apple v5.0, `support.apple.com/guide/pixelmator-pro`) |
 | Cibles | Android (prioritaire) puis macOS |
 | Stack | Rust (cœur hexagonal) + Flutter (UI) |
@@ -234,12 +234,13 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 - **DoD** : aller-retour sans perte, ouverture 12 MP < 1,5 s, export 12 MP < 800 ms.
 - Rapport : [`docs/M6.md`](M6.md) (import/export réels, `.imgn`, WAL/autosave, SAF/partage ; limites et mesures hôte détaillées).
 
-### M7 — Vecteur et texte (4–5 sem)
+### M7 — Vecteur et texte (4–5 sem) — **livré**
 
 - Formes, plume, plume libre, édition de nœuds, opérations booléennes, texte sur tracé.
 - Texte : façonnage (`cosmic-text`/`swash`), styles, alignement, ligatures, conversion en contour.
 - Styles de calque : contour, ombres, remplissage, dégradés.
 - **DoD** : rendu texte à ±1 px sur 20 polices libres, édition de nœuds à 60 fps.
+- Rapport : [`docs/M7.md`](M7.md) (formes/plume/plume libre/nœuds/booléennes, texte sur tracé et 20 polices OFL, styles non destructifs, `.imgn` additif, pont FFI 0.7.0 ; DoD ±1 px et 60 fps non mesurés par benchmark/golden dédié — limites et tests détaillés).
 
 ### M8 — Retouche assistée (3–4 sem)
 
@@ -379,7 +380,7 @@ en séquence, avec revue aux portes de jalon.
 | M4 — Outils de base | 3–4 sem | 16 | ✅ |
 | M5 — Couleur | 3–4 sem | 20 | ✅ |
 | M6 — I/O | 2–3 sem | 23 | ✅ |
-| M7 — Vecteur & texte | 4–5 sem | 28 | ⬜ |
+| M7 — Vecteur & texte | 4–5 sem | 28 | ✅ |
 | M8 — Retouche assistée | 3–4 sem | 32 | ⬜ |
 | M9 — Parité & perf | 3–4 sem | 36 | ⬜ |
 | **v1 Android** | | **~8–9 mois** | |

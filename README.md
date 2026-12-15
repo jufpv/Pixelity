@@ -18,7 +18,7 @@ Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**.
 | M4 — Outils de base (sélection, pinceau, recadrage) | ✅ |
 | M5 — Couleur et réglages | ✅ |
 | M6 — I/O et persistance | ✅ |
-| M7 — Vecteur et texte | ⬜ |
+| M7 — Vecteur et texte | ✅ |
 | M8 — Retouche assistée | ⬜ |
 | M9 — Parité, performance, accessibilité | ⬜ |
 | M10 — Portage macOS | ⬜ |
@@ -40,6 +40,8 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 
 **M6 est livré** : import réel JPEG/PNG/WebP/TIFF/HEIC (EXIF, orientation, ICC ; HEIC décodé via `heif-oxide`), export réel PNG/JPEG/WebP sans perte/TIFF, format natif `.imgn` 1.0 sans perte, autosave WAL avec reprise après crash, SAF et partage Android, pont FFI **0.6.0**. Chiffres clés hôte (Apple M4, `--release`, rapport [`docs/benchmarks/M6-io.md`](docs/benchmarks/M6-io.md)) : décodage JPEG 12 MP **29,12 ms** médiane (budget 1,5 s, marge 98,1 %) et décodage + tuiles **41,23 ms** ; export 12 MP composition + JPEG q0,9 **186,08 ms** (budget 800 ms, marge 76,7 %) ; aller-retour `.imgn` 12 MP **190,96 ms** écriture / **27,17 ms** lecture, 2,88 Mo, 192 tuiles restituées à l'identique (50 331 648 octets). Limites assumées et détail dans [`docs/M6.md`](docs/M6.md).
 
+**M7 est livré** : formes vectorielles (10 formes), plume et plume libre, édition de nœuds et de poignées, opérations booléennes, texte façonné par `cosmic-text`/`swash` avec **20 polices OFL embarquées**, formatage, texte sur tracé et conversion en contour, styles de calque non destructifs (contour, ombres portées, remplissage uni ou dégradés), rendu CPU par assets et extension additive du format `.imgn` 1.0, pont FFI **0.7.0**. Vérifié localement par **564 tests Rust** et **128 tests Flutter** réussis (+6 captures ignorées), incluant 35 tests FFI Dart ; aucun benchmark dédié M7 (les DoD « 60 fps » d'édition de nœuds et « ±1 px » sur les 20 polices ne sont pas mesurés) et pas de validation sur appareil Android. Limites assumées et détail dans [`docs/M7.md`](docs/M7.md).
+
 ## Documents
 
 - [`docs/PLAN.md`](docs/PLAN.md) — plan directeur : phases, jalons, budget de performance, risques
@@ -48,6 +50,7 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 - [`docs/M4.md`](docs/M4.md) — rapport du jalon M4 : sélections, pinceau/gomme, recadrage, transformations
 - [`docs/M5.md`](docs/M5.md) — rapport du jalon M5 : couleur linéaire et profils ICC, 18 réglages, calques de réglage, presets, avant/après, histogramme
 - [`docs/M6.md`](docs/M6.md) — rapport du jalon M6 : codecs réels et EXIF/HEIC, conteneur `.imgn`, WAL/autosave, SAF/partage Android, pont FFI 0.6.0
+- [`docs/M7.md`](docs/M7.md) — rapport du jalon M7 : formes/plume/nœuds/booléennes, texte et 20 polices OFL, texte sur tracé, styles de calque, `.imgn` additif, pont FFI 0.7.0
 - [`docs/benchmarks/M3-composition.md`](docs/benchmarks/M3-composition.md) — mesures de composition 12 MP
 - [`docs/benchmarks/M4-outils.md`](docs/benchmarks/M4-outils.md) — mesures du trait de pinceau (120 Hz) et de la composition
 - [`docs/benchmarks/M5-couleur.md`](docs/benchmarks/M5-couleur.md) — mesures des réglages (preview 30 fps, 12 MP) et validation ΔE00
@@ -58,7 +61,12 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 - [`docs/adr/0026-format-imgn-zip-versionne.md`](docs/adr/0026-format-imgn-zip-versionne.md) — format natif `.imgn` ZIP versionné et tuiles brutes `.imgnr` (M6)
 - [`docs/adr/0027-autosave-wal-et-reprise.md`](docs/adr/0027-autosave-wal-et-reprise.md) — autosave WAL et reprise après crash (M6)
 - [`docs/adr/0028-saf-partage-android-et-io-flutter.md`](docs/adr/0028-saf-partage-android-et-io-flutter.md) — SAF, partage Android et échange d'octets Flutter (M6)
+- [`docs/adr/0029-modele-vectoriel-rasterisation-cpu.md`](docs/adr/0029-modele-vectoriel-rasterisation-cpu.md) — modèle vectoriel pur et rastérisation CPU par assets (M7)
+- [`docs/adr/0030-texte-cosmic-swash-polices-ofl.md`](docs/adr/0030-texte-cosmic-swash-polices-ofl.md) — texte `cosmic-text`/`swash`, polices OFL embarquées (M7)
+- [`docs/adr/0031-styles-calque-non-destructifs.md`](docs/adr/0031-styles-calque-non-destructifs.md) — styles de calque non destructifs : contour, ombres, remplissage (M7)
+- [`docs/adr/0032-edition-noeuds-performance-booleennes.md`](docs/adr/0032-edition-noeuds-performance-booleennes.md) — édition de nœuds côté Flutter, cibles 60 fps et booléennes `i_overlay` (M7)
 - [`docs/clean-room/JOURNAL-M6.md`](docs/clean-room/JOURNAL-M6.md) — journal de preuves clean-room M6
+- [`docs/clean-room/JOURNAL-M7.md`](docs/clean-room/JOURNAL-M7.md) — journal de preuves clean-room M7
 - [`docs/FEATURES.md`](docs/FEATURES.md) — inventaire fonctionnel priorisé (matrice de parité)
 - [`docs/clean-room/PROTOCOL.md`](docs/clean-room/PROTOCOL.md) — règles clean-room et journal de preuves
 - [`docs/reference/CAPTURE.md`](docs/reference/CAPTURE.md) — collecte et exploitation des captures de référence
@@ -68,19 +76,20 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 
 ```
 core/                Workspace Rust (cœur hexagonal)
-  imagin-core/       Domaine pur : document, calques, tuiles, couleur/profils, réglages, histogramme, composition, historique, sélections, pinceau, recadrage
-  imagin-app/        Cas d'usage + ports (traits), `SessionArchive`, port `DocumentJournal`, gestes transactionnels, recadrage, transformations, réglages/profils
-  imagin-render-cpu/ Adaptateur de rendu de référence (déterministe), goldens et benchmarks
+  imagin-core/       Domaine pur : document, calques, tuiles, couleur/profils, réglages, histogramme, composition, historique, sélections, pinceau, recadrage, modèle vectoriel, texte, styles
+  imagin-app/        Cas d'usage + ports (traits), `SessionArchive`, port `DocumentJournal`, gestes transactionnels, recadrage, transformations, réglages/profils, commandes vecteur/texte/styles
+  imagin-render-cpu/ Adaptateur de rendu de référence (déterministe), rastérisation vectorielle/texte/styles, 20 polices OFL, goldens et benchmarks
   imagin-render-gpu/ Adaptateur de rendu temps réel (wgpu)
-  imagin-io/         Codecs réels PNG/JPEG/WebP/TIFF + HEIC (heif-oxide), EXIF/orientation/ICC, conteneur `.imgn` 1.0, journal WAL
+  imagin-io/         Codecs réels PNG/JPEG/WebP/TIFF + HEIC (heif-oxide), EXIF/orientation/ICC, conteneur `.imgn` 1.0 (champs M7 additifs), journal WAL
   imagin-color/      Gestion couleur (profils ICC, conversions lcms2, validation ΔE00)
-  imagin-ffi/        Pont Flutter (flutter_rust_bridge, contrat 0.6.0 : export réel, `.imgn`, ouverture d'octets, stockage/reprise WAL)
+  imagin-ffi/        Pont Flutter (flutter_rust_bridge, contrat 0.7.0 : export réel, `.imgn`, ouverture d'octets, stockage/reprise WAL, vecteur/texte/styles)
   imagin-bench/      Mesures de latence du cœur et benchmarks
   tests/golden/      Corpus et images attendues
 ui/                  Application Flutter (Android d'abord)
   lib/               core · features · ui
   lib/src/rust/      Bindings Dart générés par flutter_rust_bridge
   lib/data/          FfiSession, MockSession, PlatformIo (canal natif Android)
+  lib/features/editor/ Canevas, outils vectoriels/texte, panneaux (dont Texte et Styles)
   rust_builder/      Intégration Gradle (cargokit) de la crate FFI
   android/           Projet Android (NDK, SAF + FileProvider)
 docs/                Plan, architecture, spécifications, ADR

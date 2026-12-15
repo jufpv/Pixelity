@@ -11,6 +11,7 @@ use std::sync::Arc;
 use imagin_core::blend::BlendMode;
 use imagin_core::crop::CropSpec;
 use imagin_core::paint::{BrushSettings, PaintStroke, PointerSample};
+use imagin_core::retouch::{RetouchKind, RetouchSettings, RetouchStroke};
 use imagin_core::selection::{self, SelectionMode};
 use imagin_core::{
     AdjustmentInfo, AdjustmentOp, Affine, AppliedAdjustment, ColorProfile, ContentMap,
@@ -241,13 +242,43 @@ struct HistoryState {
     document_color_space: String,
 }
 
-/// Trait de pinceau/gomme en cours (geste coalescé).
+/// Moteur de trait actif : pinceau/gomme ou outil de retouche M8.
+#[derive(Clone, Debug)]
+enum StrokeEngine {
+    Paint(PaintStroke),
+    Retouch(RetouchStroke),
+}
+
+impl StrokeEngine {
+    fn begin(&mut self, sample: PointerSample, base: &TileGrid, target: &mut TileGrid) -> Rect {
+        match self {
+            Self::Paint(stroke) => stroke.begin(sample, base, target),
+            Self::Retouch(stroke) => stroke.begin(sample, base, target),
+        }
+    }
+
+    fn update(&mut self, sample: PointerSample, base: &TileGrid, target: &mut TileGrid) -> Rect {
+        match self {
+            Self::Paint(stroke) => stroke.update(sample, base, target),
+            Self::Retouch(stroke) => stroke.update(sample, base, target),
+        }
+    }
+
+    fn finish(&mut self, base: &TileGrid, target: &mut TileGrid) -> Rect {
+        match self {
+            Self::Paint(stroke) => stroke.finish(base, target),
+            Self::Retouch(stroke) => stroke.finish(base, target),
+        }
+    }
+}
+
+/// Trait de pinceau/gomme ou de retouche en cours (geste coalescé).
 #[derive(Clone, Debug)]
 struct ActiveStroke {
     layer_id: String,
     base: Arc<TileGrid>,
     target: TileGrid,
-    stroke: PaintStroke,
+    stroke: StrokeEngine,
     history_started: bool,
     gesture_id: Option<u64>,
     label: String,
@@ -1857,6 +1888,79 @@ impl SessionState {
         }
     }
 
+    /// Décrit l'outil de retouche associé à un identifiant d'outil actif :
+    /// nature, libellé d'historique, icône et taille par défaut du catalogue.
+    fn retouch_tool(tool: &str) -> Option<(RetouchKind, &'static str, &'static str, f64)> {
+        match tool {
+            "clone" => Some((
+                RetouchKind::Clone,
+                "Tampon de clonage",
+                "content_copy",
+                50.0,
+            )),
+            "repair" => Some((RetouchKind::Repair, "Réparation", "healing", 48.0)),
+            "smudge" => Some((RetouchKind::Smudge, "Estompe", "blur_on", 50.0)),
+            "dodge" => Some((RetouchKind::Dodge, "Éclaircir", "brightness_high", 60.0)),
+            "burn" => Some((RetouchKind::Burn, "Assombrir", "brightness_low", 60.0)),
+            "sharpenBrush" => Some((RetouchKind::Sharpen, "Netteté", "details", 50.0)),
+            "softenBrush" => Some((RetouchKind::Soften, "Adoucir", "blur_circular", 50.0)),
+            "saturate" => Some((RetouchKind::Saturate, "Saturer", "palette", 60.0)),
+            "warp" => Some((RetouchKind::Warp, "Déformation", "waves", 150.0)),
+            _ => None,
+        }
+    }
+
+    /// Réglages de retouche résolus depuis les contrôles `tool:<outil>`.
+    ///
+    /// Les valeurs absentes retombent sur les défauts du catalogue
+    /// (`ui/lib/domain/catalog.dart`).
+    fn build_retouch_settings(
+        &self,
+        tool: &str,
+        kind: RetouchKind,
+        default_size: f64,
+    ) -> RetouchSettings {
+        let owner = format!("tool:{tool}");
+        let number = |id: &str, default: f64| -> f32 {
+            self.controls.number(&owner, id).unwrap_or(default) as f32
+        };
+        let size = number("size", default_size).max(1.0);
+        let hardness = number("hardness", 0.5).clamp(0.0, 1.0);
+        let strength_default = match kind {
+            RetouchKind::Sharpen | RetouchKind::Soften | RetouchKind::Saturate => 0.4,
+            _ => 0.5,
+        };
+        let strength = number("strength", strength_default).clamp(0.0, 1.0);
+        let exposure = number("exposure", 0.3).clamp(0.0, 1.0);
+        let range = self
+            .controls
+            .choice(&owner, "range")
+            .unwrap_or("Tons moyens")
+            .to_string();
+        let smoothing = number("smoothing", 0.2).clamp(0.0, 1.0);
+        let spacing = number("spacing", 0.08).clamp(0.01, 2.0);
+        let pressure_sensitivity = number("pressure", 0.6).clamp(0.0, 1.0);
+        let finger = number("finger", 1.0) > 0.5;
+        let warp_mode = self
+            .controls
+            .choice(&owner, "mode")
+            .unwrap_or("Pousser")
+            .to_string();
+        RetouchSettings {
+            kind,
+            size,
+            hardness,
+            strength,
+            exposure,
+            range,
+            smoothing,
+            spacing,
+            pressure_sensitivity,
+            finger,
+            warp_mode,
+        }
+    }
+
     fn begin_stroke(&mut self, x: f32, y: f32, pressure: f32, tilt_x: f32, tilt_y: f32) {
         if self.document.is_none() {
             return;
@@ -1867,12 +1971,41 @@ impl SessionState {
         let Some(layer_id) = self.paint_target_layer_id() else {
             return;
         };
-        let settings = self.build_brush_settings();
+        enum PreparedStroke {
+            Paint(BrushSettings),
+            Retouch(RetouchSettings),
+        }
+        let (prepared, label, icon, stroke_size): (PreparedStroke, String, String, f32) =
+            if let Some((kind, label, icon, default_size)) = Self::retouch_tool(&self.active_tool) {
+                let settings = self.build_retouch_settings(&self.active_tool, kind, default_size);
+                let size = settings.size;
+                (
+                    PreparedStroke::Retouch(settings),
+                    label.to_string(),
+                    icon.to_string(),
+                    size,
+                )
+            } else {
+                let settings = self.build_brush_settings();
+                let erase = settings.erase;
+                let size = settings.size;
+                (
+                    PreparedStroke::Paint(settings),
+                    if erase { "Gomme" } else { "Pinceau" }.to_string(),
+                    if erase {
+                        "cleaning_services_outlined"
+                    } else {
+                        "brush"
+                    }
+                    .to_string(),
+                    size,
+                )
+            };
         let (sx, sy) = self.output_to_source_point(x, y);
         let width = self.source_width;
         let height = self.source_height;
         if self.demo_enabled {
-            let radius = settings.size.max(1.0) * 1.5 + 4.0;
+            let radius = stroke_size.max(1.0) * 1.5 + 4.0;
             let region = Rect::new(
                 (sx - radius).floor() as i32,
                 (sy - radius).floor() as i32,
@@ -1887,14 +2020,22 @@ impl SessionState {
             .cloned()
             .unwrap_or_else(|| Arc::new(TileGrid::new(width, height)));
         let mut target = (*base).clone();
-        let erase = settings.erase;
-        let mut stroke = PaintStroke::new(
-            width,
-            height,
-            settings,
-            self.foreground_color,
-            self.selection.clone(),
-        );
+        let mut stroke = match prepared {
+            PreparedStroke::Retouch(settings) => StrokeEngine::Retouch(RetouchStroke::new(
+                width,
+                height,
+                settings,
+                self.foreground_color,
+                self.selection.clone(),
+            )),
+            PreparedStroke::Paint(settings) => StrokeEngine::Paint(PaintStroke::new(
+                width,
+                height,
+                settings,
+                self.foreground_color,
+                self.selection.clone(),
+            )),
+        };
         let sample = PointerSample {
             x: sx,
             y: sy,
@@ -1910,16 +2051,8 @@ impl SessionState {
             stroke,
             history_started: false,
             gesture_id: None,
-            label: if erase {
-                "Gomme".to_string()
-            } else {
-                "Pinceau".to_string()
-            },
-            icon: if erase {
-                "cleaning_services_outlined".to_string()
-            } else {
-                "brush".to_string()
-            },
+            label,
+            icon,
         });
         self.commit_stroke_dirty(dirty);
     }

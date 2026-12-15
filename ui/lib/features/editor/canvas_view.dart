@@ -495,7 +495,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (geometry != null) {
         final rustQuick = session.usesRustCore && !_panning && !_pinching;
         final strokeDelay = rustQuick &&
-            const {'brush', 'erase'}.contains(session.activeToolId);
+            (_isBrushTool(session) || _isRetouchTool(session));
         final delay = strokeDelay
             ? _strokeDebounce
             : (rustQuick && settingsChanged ? _adjustmentDebounce : _viewportDebounce);
@@ -749,6 +749,23 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   bool _isBrushTool(ImaginSession session) =>
       session.activeToolId == 'brush' || session.activeToolId == 'erase';
+
+  /// Outils de retouche M8 : leurs gestes sont streamés directement au cœur
+  /// (begin/update/end), sans aperçu local `_PreviewStroke`.
+  static const Set<String> _retouchToolIds = {
+    'clone',
+    'repair',
+    'smudge',
+    'dodge',
+    'burn',
+    'sharpenBrush',
+    'softenBrush',
+    'saturate',
+    'warp',
+  };
+
+  bool _isRetouchTool(ImaginSession session) =>
+      _retouchToolIds.contains(session.activeToolId);
 
   /// Vrai si le pinceau ou la gomme peut modifier un calque cible visible,
   /// raster, déverrouillé et non transformé : l'aperçu local ne doit pas
@@ -1242,13 +1259,15 @@ class _CanvasPaneState extends State<CanvasPane> {
               polygonPoints: _polygonDraft,
               brushCursor: session.usesRustCore &&
                       session.brushCursor &&
-                      _isBrushTool(session)
+                      (_isBrushTool(session) || _isRetouchTool(session))
                   ? _hoverDoc
                   : null,
               brushRadiusDoc: _optionNumber(session, 'size', 40) / 2,
               brushTilt: _hoverTilt,
-              brushTiltSensitivity:
-                  session.activeToolId == 'erase' ? 0 : _optionNumber(session, 'tilt', 0.5),
+              brushTiltSensitivity: session.activeToolId == 'erase' ||
+                      _isRetouchTool(session)
+                  ? 0
+                  : _optionNumber(session, 'tilt', 0.5),
               handles: session.activeToolId == 'arrange' &&
                   session.selectedLayer != null &&
                   !session.selectedLayer!.locked,
@@ -1312,7 +1331,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         onPointerCancel: (event) => _onPointerUp(event, cancelled: true),
         onPointerHover: (event) {
           final active = widget.session;
-          if (!_isBrushTool(active)) return;
+          if (!_isBrushTool(active) && !_isRetouchTool(active)) return;
           final doc = active.document;
           if (doc == null) return;
           final point = _toDoc(event.localPosition);
@@ -1333,6 +1352,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _handleDoubleTap() {
     final tool = widget.session.activeToolId;
     if (_isBrushTool(widget.session)) return;
+    if (_isRetouchTool(widget.session)) return;
     if (_isM7Tool(tool)) return;
     if (_isSelectionTool(widget.session)) return;
     if (const {
@@ -1452,6 +1472,26 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (mounted) setState(() {});
       return;
     }
+    if (_isRetouchTool(session)) {
+      _pointerTool = 'stroke';
+      _strokeActive = true;
+      _hoverDoc = point;
+      final pressure = _pressureOf(event);
+      final tiltX = _tiltXOf(event);
+      final tiltY = _tiltYOf(event);
+      _hoverTilt = Offset(tiltX, tiltY);
+      // Pas d'aperçu local pour la retouche : chaque échantillon part au cœur
+      // qui maintient l'état du geste jusqu'à endStroke (ou cancelStroke).
+      session.beginStroke(
+        x: point.dx,
+        y: point.dy,
+        pressure: pressure,
+        tiltX: tiltX,
+        tiltY: tiltY,
+      );
+      if (mounted) setState(() {});
+      return;
+    }
     if (tool == 'crop') {
       _pointerTool = 'crop';
       _draftStart = _clampDoc(point, doc);
@@ -1547,7 +1587,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     // Outils sans interaction M4 (texte, vecteur, retouche avancée…) : le
-    // glissement à un doigt reste un pan de la vue.
+    // glissement à un doigt reste un pan de la vue. Les outils de retouche M8
+    // sont traités plus haut comme des gestes streamés vers le cœur.
     _panning = true;
     _pointerTool = 'view';
   }

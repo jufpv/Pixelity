@@ -244,6 +244,16 @@ Chaque ligne est une **capacité à parité**, pas une UI à copier.
 > 141 hors HORS ; la synthèse antérieure (118 lignes) était obsolète et a été
 > corrigée dans `docs/PARITY.md`.
 
+> **M7 (2026-12-15)** : livraison de `VEC-01` à `VEC-06` (formes, plume,
+> plume libre, édition de nœuds, opérations booléennes, texte sur tracé),
+> `TYP-01` à `TYP-04`, `TYP-06` (texte, formatage, alignement, couleur,
+> conversion en contour) et `LYR-08` (styles de calque : contour, ombres
+> portées, remplissage). La priorité `V2` de `VEC-03`/`VEC-05` reste une
+> priorité de matrice : ces fonctions sont livrées en M7. `TYP-05` (presets de
+> texte) et `LYR-09` (presets de style) restent V2 non livrés ; les styles de
+> groupe ne sont pas appliqués. Voir `docs/PARITY.md` (48 / 141 validées au
+> jalon M7) et `docs/M7.md`.
+
 > **D1** : la cible est la **couverture totale** hors `HORS`. Les priorités expriment un **ordre
 > d'implémentation**, pas un abandon : toute ligne `V1`/`V2` est intégrée à un jalon de `docs/PLAN.md`.
 > La matrice est gelée à la porte G0 ; toute évolution passe par un ADR.

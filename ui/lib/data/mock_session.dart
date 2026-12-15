@@ -162,6 +162,72 @@ class MockSession extends ImaginSession {
     notifyListeners();
   }
 
+  // --- traits de retouche (M8) --------------------------------------------
+  String? _strokeTool;
+
+  /// Libellé et icône d'historique des outils de retouche, alignés sur le
+  /// cœur Rust (`SessionState`). Nul pour les autres outils.
+  (String, IconData)? _retouchStrokeStyle(String tool) => switch (tool) {
+    'clone' => ('Tampon de clonage', Icons.content_copy),
+    'repair' => ('Réparation', Icons.healing),
+    'smudge' => ('Estompe', Icons.blur_on),
+    'dodge' => ('Éclaircir', Icons.brightness_high),
+    'burn' => ('Assombrir', Icons.brightness_low),
+    'sharpenBrush' => ('Netteté', Icons.details),
+    'softenBrush' => ('Adoucir', Icons.blur_circular),
+    'saturate' => ('Saturer', Icons.palette),
+    'warp' => ('Déformation', Icons.waves),
+    _ => null,
+  };
+
+  bool _canRetouchSelectedLayer() {
+    final layer = selectedLayer;
+    if (layer == null) return false;
+    return layer.kind == LayerKind.raster && layer.visible && !layer.locked;
+  }
+
+  @override
+  void beginStroke({
+    required double x,
+    required double y,
+    double pressure = 1,
+    double tiltX = 0,
+    double tiltY = 0,
+  }) {
+    if (_strokeTool != null) endStroke();
+    // Le pinceau et la gomme conservent le comportement local historique
+    // (aucune simulation de pixels dans le double de test).
+    if (_retouchStrokeStyle(_activeToolId) == null) return;
+    if (_document == null || !_canRetouchSelectedLayer()) return;
+    _strokeTool = _activeToolId;
+  }
+
+  @override
+  void updateStroke({
+    required double x,
+    required double y,
+    double pressure = 1,
+    double tiltX = 0,
+    double tiltY = 0,
+  }) {
+    if (_strokeTool == null) return;
+  }
+
+  @override
+  void endStroke() {
+    final tool = _strokeTool;
+    _strokeTool = null;
+    if (tool == null) return;
+    final style = _retouchStrokeStyle(tool);
+    if (style == null) return;
+    pushHistory(style.$1, style.$2);
+  }
+
+  @override
+  void cancelStroke() {
+    _strokeTool = null;
+  }
+
   @override
   List<HistoryEntry> get history => List.unmodifiable(_history);
   @override
