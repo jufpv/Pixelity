@@ -160,17 +160,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   Rect? _arrangeStartBounds;
   LayerTransform _arrangeStartTransform = LayerTransform.identity;
   LayerTransform? _arrangePreviewTransform;
-
-  /// Aperçu local du calque déplacé : base sans le calque + calque isolé,
-  /// dessinés en Flutter pendant tout le geste sans recomposer le document.
-  ui.Image? _dragPreviewBaseImage;
-  ui.Image? _dragPreviewLayerImage;
-  bool _dragPreviewRequested = false;
-  bool _dragPreviewAwaitingFrame = false;
-  int _dragPreviewSerial = 0;
-  int _dragPreviewRevision = 0;
-  Offset _dragPreviewOffset = Offset.zero;
-
   Offset? _hoverDoc;
   Offset _hoverTilt = Offset.zero;
   String? _lastToolId;
@@ -266,11 +255,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     _frameImage = null;
     _framePatchImage?.dispose();
     _framePatchImage = null;
-    _dragPreviewSerial++;
-    _dragPreviewBaseImage?.dispose();
-    _dragPreviewBaseImage = null;
-    _dragPreviewLayerImage?.dispose();
-    _dragPreviewLayerImage = null;
     super.dispose();
   }
 
@@ -748,7 +732,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       _framePatchImage = null;
       _framePatchPixelRect = null;
       _adoptFrame(frame);
-      _finishDragPreviewForFrame(frame);
     });
     _syncRequestedKey(frame, requested);
     if (previous != null) {
@@ -771,7 +754,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       _framePatchImage = image;
       _framePatchPixelRect = pixelRect;
       _adoptFrame(frame);
-      _finishDragPreviewForFrame(frame);
     });
     _syncRequestedKey(frame, requested);
     if (previousPatch != null) {
@@ -780,7 +762,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   void _discardFrame() {
-    _dropDragPreview(clearTransform: true);
     _viewportTimer?.cancel();
     _viewportTimer = null;
     _pendingKey = null;
@@ -1831,16 +1812,10 @@ class _CanvasPaneState extends State<CanvasPane> {
             child: _CanvasSurface(
               doc: doc,
               preview: preview,
-              image: _dragPreviewBaseImage ?? _frameImage,
+              image: _frameImage,
               frameRect: frameRect,
-              patchImage: _dragPreviewBaseImage == null
-                  ? _framePatchImage
-                  : null,
-              patchPixelRect: _dragPreviewBaseImage == null
-                  ? _framePatchPixelRect
-                  : null,
-              dragLayerImage: _dragPreviewLayerImage,
-              dragLayerOffset: _dragPreviewOffset * _displayScale,
+              patchImage: _framePatchImage,
+              patchPixelRect: _framePatchPixelRect,
               showDecoration: !surfaceEdgesOffscreen,
               visibleRect: surfaceVisibleRect,
             ),
@@ -1974,7 +1949,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _arrangeHandle = null;
     _arrangeStartBounds = null;
     _arrangeStartTransform = LayerTransform.identity;
-    _dropDragPreview(clearTransform: true);
+    _arrangePreviewTransform = null;
     _shapeDraftStart = null;
     _shapeDraftCurrent = null;
     _penDraft = [];
@@ -1999,11 +1974,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       session.cancelStroke();
       _strokeActive = false;
     }
-    if (_pointerTool == 'arrange' &&
-        _arrangeLayerId != null &&
-        _arrangeHandle == _ArrangeHandle.move) {
-      session.cancelLayerTransform();
-    }
     if (_pointerTool == 'crop' &&
         _cropDragHandle != null &&
         _cropDragStartRect != null) {
@@ -2013,86 +1983,10 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (mounted) setState(() {});
   }
 
-  void _startDragPreview(String layerId) {
-    _dragPreviewRequested = true;
-    final viewport =
-        _displayedFrame?.viewport ?? _currentGeometry?.toRequest();
-    if (viewport == null) return;
-    final serial = ++_dragPreviewSerial;
-    unawaited(_loadDragPreview(layerId, viewport, serial));
-  }
-
-  Future<ui.Image?> _decodeDragPreviewFrame(CanvasFrame frame) {
-    final completer = Completer<ui.Image?>();
-    ui.decodeImageFromPixels(
-      premultiplyRgba(frame.pixels),
-      frame.width,
-      frame.height,
-      ui.PixelFormat.rgba8888,
-      (image) => completer.complete(image),
-    );
-    return completer.future;
-  }
-
-  Future<void> _loadDragPreview(
-    String layerId,
-    CanvasViewportRequest viewport,
-    int serial,
-  ) async {
-    final preview = await widget.session.requestLayerPreview(layerId, viewport);
-    if (!mounted || serial != _dragPreviewSerial) return;
-    if (preview == null || !preview.isValid) {
-      return;
-    }
-    final base = await _decodeDragPreviewFrame(preview.base);
-    final layer = await _decodeDragPreviewFrame(preview.layer);
-    if (!mounted || serial != _dragPreviewSerial) {
-      base?.dispose();
-      layer?.dispose();
-      return;
-    }
-    if (base == null || layer == null) {
-      base?.dispose();
-      layer?.dispose();
-      return;
-    }
-    setState(() {
-      _dragPreviewBaseImage = base;
-      _dragPreviewLayerImage = layer;
-    });
-  }
-
-  void _dropDragPreview({required bool clearTransform}) {
-    _dragPreviewSerial++;
-    _dragPreviewRequested = false;
-    _dragPreviewAwaitingFrame = false;
-    _dragPreviewOffset = Offset.zero;
-    if (clearTransform) _arrangePreviewTransform = null;
-    final base = _dragPreviewBaseImage;
-    final layer = _dragPreviewLayerImage;
-    _dragPreviewBaseImage = null;
-    _dragPreviewLayerImage = null;
-    if (base != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => base.dispose());
-    }
-    if (layer != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => layer.dispose());
-    }
-  }
-
-  void _finishDragPreviewForFrame(CanvasFrame frame) {
-    if (_dragPreviewAwaitingFrame && frame.revision > _dragPreviewRevision) {
-      _dropDragPreview(clearTransform: true);
-    }
-  }
-
   void _onPointerDown(PointerDownEvent event) {
     final session = widget.session;
     final doc = session.document;
     if (doc == null) return;
-    if (_dragPreviewAwaitingFrame) {
-      _dropDragPreview(clearTransform: true);
-    }
     _pointers[event.pointer] = event.localPosition;
     if (_pointers.length == 1) {
       _singlePointer = event.pointer;
@@ -2597,20 +2491,15 @@ class _CanvasPaneState extends State<CanvasPane> {
         final start = _arrangeStart ?? point;
         final next = point - start;
         // Déplacement local dans la vue : aucune frame n'est recomposée
-        // pendant le geste, la base et le calque isolé sont dessinés
-        // localement. Le cœur reçoit le déplacement définitif au relâchement.
+        // pendant le geste, seule la prévisualisation (cadre/poignées) suit
+        // le pointeur. Le cœur reçoit le déplacement définitif au relâchement.
         setState(() {
           _arrangeDelta = next;
           _arrangePreviewTransform = _composeTransform(
             LayerTransform(e: next.dx, f: next.dy),
             _arrangeStartTransform,
           );
-          _dragPreviewOffset = next;
         });
-        final id = _arrangeLayerId;
-        if (id != null && next.distance > 0.5 && !_dragPreviewRequested) {
-          _startDragPreview(id);
-        }
       } else {
         final next = _arrangeTransformForPoint(point);
         if (next != null) {
@@ -2710,31 +2599,23 @@ class _CanvasPaneState extends State<CanvasPane> {
       final id = _arrangeLayerId ?? session.selectedLayer?.id;
       final handle = _arrangeHandle;
       final preview = _arrangePreviewTransform;
-      var keepPreview = false;
       if (id != null) {
         if (handle == null || handle == _ArrangeHandle.move) {
           if (_arrangeDelta.distance > 0.01) {
             session.updateLayerTransform(id, _arrangeDelta.dx, _arrangeDelta.dy);
             session.endLayerTransform();
-            if (_dragPreviewBaseImage != null &&
-                _dragPreviewLayerImage != null) {
-              _dragPreviewAwaitingFrame = true;
-              _dragPreviewRevision = _frameRevision;
-              keepPreview = true;
-            }
           }
         } else if (moved && preview != null) {
           session.setLayerTransform(id, preview);
         }
       }
-      if (!keepPreview) _dropDragPreview(clearTransform: true);
       _arrangeStart = null;
       _arrangeLayerId = null;
       _arrangeDelta = Offset.zero;
       _arrangeHandle = null;
       _arrangeStartBounds = null;
       _arrangeStartTransform = LayerTransform.identity;
-      if (!keepPreview) _arrangePreviewTransform = null;
+      _arrangePreviewTransform = null;
     } else if (tool == 'click') {
       _handleCanvasClick(session, doc, point, moved);
     } else if (tool == 'shape') {
@@ -2959,8 +2840,6 @@ class _CanvasSurface extends StatelessWidget {
     required this.frameRect,
     required this.patchImage,
     required this.patchPixelRect,
-    this.dragLayerImage,
-    this.dragLayerOffset = Offset.zero,
     this.showDecoration = true,
     required this.visibleRect,
   });
@@ -2980,12 +2859,6 @@ class _CanvasSurface extends StatelessWidget {
   /// Région de la frame (en pixels) couverte par [patchImage].
   final Rect? patchPixelRect;
 
-  /// Calque isolé dessiné localement pendant un déplacement.
-  final ui.Image? dragLayerImage;
-
-  /// Décalage du calque isolé dans le repère de la surface.
-  final Offset dragLayerOffset;
-
   /// Vrai si l'ombre et la bordure du document peuvent être visibles ; à fort
   /// zoom, les bords hors écran ne sont pas peints.
   final bool showDecoration;
@@ -3004,8 +2877,6 @@ class _CanvasSurface extends StatelessWidget {
               frameRect,
               patchImage,
               patchPixelRect,
-              layerImage: dragLayerImage,
-              layerOffset: dragLayerOffset,
             ),
             isComplex: true,
             willChange: false,
@@ -3129,14 +3000,7 @@ class _CheckerboardPainter extends CustomPainter {
 
 /// Peint une frame RGBA composée par le cœur (coordonnées écran).
 class _FramePainter extends CustomPainter {
-  _FramePainter(
-    this.image,
-    this.destination,
-    this.patchImage,
-    this.patchRect, {
-    this.layerImage,
-    this.layerOffset = Offset.zero,
-  });
+  _FramePainter(this.image, this.destination, this.patchImage, this.patchRect);
 
   final ui.Image image;
 
@@ -3148,10 +3012,6 @@ class _FramePainter extends CustomPainter {
 
   /// Région de [patchImage] en pixels de la frame complète.
   final Rect? patchRect;
-
-  /// Calque isolé et son décalage de prévisualisation locale.
-  final ui.Image? layerImage;
-  final Offset layerOffset;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -3167,7 +3027,6 @@ class _FramePainter extends CustomPainter {
         region.width <= 0 ||
         region.height <= 0) {
       canvas.drawImageRect(image, source, full, basePaint);
-      _drawLocalLayer(canvas, full, basePaint);
       return;
     }
     final sx = full.width / image.width;
@@ -3191,18 +3050,6 @@ class _FramePainter extends CustomPainter {
       target,
       Paint()..filterQuality = FilterQuality.medium,
     );
-    _drawLocalLayer(canvas, full, basePaint);
-  }
-
-  void _drawLocalLayer(Canvas canvas, Rect full, Paint paint) {
-    final layer = layerImage;
-    if (layer == null) return;
-    final source =
-        Offset.zero & Size(layer.width.toDouble(), layer.height.toDouble());
-    canvas.save();
-    canvas.translate(layerOffset.dx, layerOffset.dy);
-    canvas.drawImageRect(layer, source, full, paint);
-    canvas.restore();
   }
 
   @override
@@ -3210,9 +3057,7 @@ class _FramePainter extends CustomPainter {
       old.image != image ||
       old.destination != destination ||
       old.patchImage != patchImage ||
-      old.patchRect != patchRect ||
-      old.layerImage != layerImage ||
-      old.layerOffset != layerOffset;
+      old.patchRect != patchRect;
 }
 
 // ---------------------------------------------------------------------------

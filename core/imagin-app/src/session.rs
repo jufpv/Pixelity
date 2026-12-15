@@ -18,7 +18,7 @@ use imagin_core::{
     ControlStore, ControlValue, CoreError, DirtyRegion, DocHistory, DocModel, Document,
     ExportResult, ExportSettings, Fill, FillRule, HistoryEntry, Layer, LayerKind, LayerStyle,
     NewDocumentSpec, Preview, RecentDocument, Rect, Rgba8, ShapeKind, TextData, TileGrid, TileId,
-    VectorData, VectorPath, Viewport,
+    VectorData, VectorPath,
 };
 
 use crate::archive::SessionArchive;
@@ -483,10 +483,6 @@ impl SessionState {
 
     /// Modèle de rendu immuable dérivé de l'état courant.
     pub fn document_model(&self) -> DocModel {
-        self.document_model_with_layers(&self.layers)
-    }
-
-    fn document_model_with_layers(&self, layers: &[Layer]) -> DocModel {
         match &self.document {
             Some(document) => {
                 let profile = ColorProfile::parse_label(&document.color_space).unwrap_or_default();
@@ -501,7 +497,7 @@ impl SessionState {
                             self.source_height,
                             crop.output_to_source(),
                             profile,
-                            layers,
+                            &self.layers,
                             &self.content,
                             &adjustments,
                             self.render_revision,
@@ -514,7 +510,7 @@ impl SessionState {
                         self.source_height,
                         Affine::IDENTITY,
                         profile,
-                        layers,
+                        &self.layers,
                         &self.content,
                         &adjustments,
                         self.render_revision,
@@ -523,70 +519,6 @@ impl SessionState {
             }
             None => DocModel::empty(1, 1, self.render_revision),
         }
-    }
-
-    /// Construit les deux modèles d'aperçu local d'un déplacement de calque :
-    /// le document sans ce calque et le calque isolé.
-    pub(crate) fn layer_preview_models(
-        &mut self,
-        layer_id: &str,
-        viewport: Viewport,
-    ) -> Result<(DocModel, DocModel), SessionError> {
-        if self.document.is_none() {
-            return Err(CoreError::NoDocument.into());
-        }
-        let Some(target) = self.layers.iter().position(|layer| layer.id == layer_id) else {
-            return Err(SessionError::new(
-                "layer_not_found",
-                format!("Calque introuvable : {layer_id}"),
-            ));
-        };
-        self.ensure_demo_region(viewport.doc_rect());
-        let target_depth = self.layers[target].depth;
-
-        // Sous-arbre du calque cible (le calque et ses descendants).
-        let mut subtree_end = target + 1;
-        while subtree_end < self.layers.len() && self.layers[subtree_end].depth > target_depth {
-            subtree_end += 1;
-        }
-        // Chaîne des groupes ancêtres pour conserver leurs transformations.
-        let mut ancestors = Vec::new();
-        let mut cursor = target;
-        while cursor > 0 {
-            let depth = self.layers[cursor].depth;
-            if depth == 0 {
-                break;
-            }
-            let mut previous = cursor;
-            let mut found = None;
-            while previous > 0 {
-                previous -= 1;
-                if self.layers[previous].depth < depth {
-                    found = Some(previous);
-                    break;
-                }
-            }
-            match found {
-                Some(index) => {
-                    ancestors.push(index);
-                    cursor = index;
-                }
-                None => break,
-            }
-        }
-
-        let mut base_layers = self.layers.clone();
-        base_layers[target].visible = false;
-        let mut layer_layers = self.layers.clone();
-        for (index, layer) in layer_layers.iter_mut().enumerate() {
-            let in_subtree = index >= target && index < subtree_end;
-            if !in_subtree && !ancestors.contains(&index) {
-                layer.visible = false;
-            }
-        }
-        let base = self.document_model_with_layers(&base_layers);
-        let layer = self.document_model_with_layers(&layer_layers);
-        Ok((base, layer))
     }
 
     /// Zones du document modifiées depuis le dernier rendu.

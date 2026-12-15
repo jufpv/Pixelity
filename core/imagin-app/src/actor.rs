@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use imagin_core::{CoreError, DocModel, ExportResult, ExportSettings, Histogram, Rect, Viewport};
+use imagin_core::{CoreError, ExportResult, ExportSettings, Histogram, Rect};
 
 use crate::archive::SessionArchive;
 use crate::command::{EventKind, SessionCommand};
@@ -34,11 +34,6 @@ enum ActorRequest {
     },
     DocumentFrame {
         reply: Sender<Result<Frame, SessionError>>,
-    },
-    LayerPreviewModels {
-        layer_id: String,
-        viewport: Viewport,
-        reply: Sender<Result<(DocModel, DocModel), SessionError>>,
     },
     Archive {
         reply: Sender<Result<SessionArchive, SessionError>>,
@@ -357,23 +352,6 @@ impl SessionActor {
         response.recv().map_err(|_| session_closed())?
     }
 
-    /// Construit les modèles d'aperçu local d'un déplacement de calque.
-    pub fn layer_preview_models(
-        &self,
-        layer_id: &str,
-        viewport: Viewport,
-    ) -> Result<(DocModel, DocModel), SessionError> {
-        let (reply, response) = mpsc::channel();
-        self.tx
-            .send(ActorRequest::LayerPreviewModels {
-                layer_id: layer_id.to_string(),
-                viewport,
-                reply,
-            })
-            .map_err(|_| session_closed())?;
-        response.recv().map_err(|_| session_closed())?
-    }
-
     /// Archive documentaire complète de l'état courant (`.imgn`, WAL, M6).
     pub fn archive(&self) -> Result<SessionArchive, SessionError> {
         let (reply, response) = mpsc::channel();
@@ -558,14 +536,6 @@ fn run<F>(
                 }
                 ActorRequest::DocumentFrame { reply } => {
                     let result = render_document(&mut state, &mut *renderer);
-                    let _ = reply.send(result);
-                }
-                ActorRequest::LayerPreviewModels {
-                    layer_id,
-                    viewport,
-                    reply,
-                } => {
-                    let result = state.layer_preview_models(&layer_id, viewport);
                     let _ = reply.send(result);
                 }
                 ActorRequest::Archive { reply } => {

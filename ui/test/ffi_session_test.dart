@@ -1455,62 +1455,6 @@ void main() {
       expect(error, isA<ffi.ImaginError>());
       expect((error! as ffi.ImaginError).code, 'not_vector_layer');
     });
-    test('requestLayerPreview isole le calque et le fond sans toucher au cache', () async {
-      session.createDocument(
-        NewDocumentSpec(
-          name: 'Preview',
-          width: 64,
-          height: 64,
-          background: 'Transparent',
-        ),
-      );
-      await session.flush();
-      session.selectTool('brush');
-      session.setNumber('tool:brush', 'color', 0xFFFF0000);
-      for (final entry in {
-        'size': 10.0,
-        'opacity': 1.0,
-        'flow': 1.0,
-        'hardness': 1.0,
-        'smoothing': 0.0,
-      }.entries) {
-        session.setNumber('tool:brush', entry.key, entry.value);
-      }
-      session.beginStroke(x: 10, y: 30);
-      session.updateStroke(x: 50, y: 30);
-      session.endStroke();
-      await session.flush();
-
-      const viewport = CanvasViewportRequest(
-        x: 0,
-        y: 0,
-        width: 64,
-        height: 64,
-        outWidth: 64,
-        outHeight: 64,
-      );
-      await session.requestViewport(viewport);
-      final before = session.canvasFrame!;
-      final layerId = session.layers.first.id;
-      final preview = await session.requestLayerPreview(layerId, viewport);
-      expect(preview, isNotNull);
-      expect(preview!.isValid, isTrue);
-      int alphaAt(CanvasFrame frame, int x, int y) =>
-          frame.pixels[(y * 64 + x) * 4 + 3];
-      int redAt(CanvasFrame frame, int x, int y) =>
-          frame.pixels[(y * 64 + x) * 4];
-      // La base ne contient plus le calque peint.
-      expect(alphaAt(preview.base, 30, 30), 0);
-      // Le calque isolé contient le trait rouge.
-      expect(redAt(preview.layer, 30, 30), 255);
-      expect(alphaAt(preview.layer, 30, 30), 255);
-      // Le cache principal reste intact après le rendu d'aperçu.
-      await session.requestViewport(viewport);
-      final after = session.canvasFrame!;
-      expect(redAt(after, 30, 30), redAt(before, 30, 30));
-      expect(alphaAt(after, 30, 30), alphaAt(before, 30, 30));
-    });
-
     test('cropLayers masque les calques sans redimensionner le document', () async {
       session.createDocument(
         NewDocumentSpec(

@@ -197,9 +197,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LayerKindDto dco_decode_layer_kind_dto(dynamic raw);
 
   @protected
-  LayerPreviewDto dco_decode_layer_preview_dto(dynamic raw);
-
-  @protected
   LayerStyleDto dco_decode_layer_style_dto(dynamic raw);
 
   @protected
@@ -578,9 +575,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LayerKindDto sse_decode_layer_kind_dto(SseDeserializer deserializer);
-
-  @protected
-  LayerPreviewDto sse_decode_layer_preview_dto(SseDeserializer deserializer);
 
   @protected
   LayerStyleDto sse_decode_layer_style_dto(SseDeserializer deserializer);
@@ -1046,12 +1040,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_layer_kind_dto(LayerKindDto self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_layer_preview_dto(
-    LayerPreviewDto self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_layer_style_dto(LayerStyleDto self, SseSerializer serializer);

@@ -223,17 +223,6 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// précédentes sont appliquées avant que la requête ne soit traitée.
   Future<HistogramDto> requestHistogram();
 
-  /// Compose les deux images nécessaires à la prévisualisation locale d'un
-  /// déplacement de calque : le document sans ce calque et le calque isolé.
-  ///
-  /// Le rendu est effectué sur le thread de travail FFI avec un renderer
-  /// temporaire afin de ne pas perturber le cache de l'acteur ni bloquer les
-  /// commandes ou la frame finale.
-  Future<LayerPreviewDto> requestLayerPreview({
-    required String layerId,
-    required ViewportRequestDto request,
-  });
-
   /// Compose une frame du viewport demandé.
   ///
   /// La commande est sérialisée avec les autres : la frame reflète donc

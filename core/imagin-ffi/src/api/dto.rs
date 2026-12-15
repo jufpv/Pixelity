@@ -656,15 +656,6 @@ pub struct FrameDto {
     pub region: Option<RectDto>,
 }
 
-/// Paire de frames pour prévisualiser localement le déplacement d'un calque.
-#[derive(Clone, Debug, PartialEq)]
-pub struct LayerPreviewDto {
-    /// Document sans le calque déplacé.
-    pub base: FrameDto,
-    /// Calque isolé, sur fond transparent.
-    pub layer: FrameDto,
-}
-
 /// Erreur typée traversant le pont FFI.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImaginError {

@@ -1018,38 +1018,6 @@ class FfiSession extends ImaginSession {
   @override
   CanvasFrame? get canvasFrame => _frame;
 
-  @override
-  Future<LayerPreview?> requestLayerPreview(
-    String layerId,
-    CanvasViewportRequest request,
-  ) async {
-    if (_disposed) return null;
-    try {
-      final preview = await _handle.requestLayerPreview(
-        layerId: layerId,
-        request: ffi.ViewportRequestDto(
-          x: request.x,
-          y: request.y,
-          width: request.width,
-          height: request.height,
-          outWidth: request.outWidth,
-          outHeight: request.outHeight,
-        ),
-      );
-      if (_disposed) return null;
-      CanvasFrame toFrame(ffi.FrameDto frame) => CanvasFrame(
-        width: frame.width,
-        height: frame.height,
-        pixels: frame.pixels,
-        revision: frame.revision.toInt(),
-      );
-      return LayerPreview(base: toFrame(preview.base), layer: toFrame(preview.layer));
-    } catch (error) {
-      _lastError = error;
-      return null;
-    }
-  }
-
   /// Demande une frame du viewport au cœur.
   ///
   /// La demande passe par la même file que les commandes : la frame reflète

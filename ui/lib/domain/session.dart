@@ -162,14 +162,6 @@ abstract class ImaginSession extends ChangeNotifier {
   /// l'illustration procédurale.
   Future<void> requestViewport(CanvasViewportRequest request) async {}
 
-  /// Compose les images d'aperçu local d'un déplacement de calque : le
-  /// document sans ce calque et le calque isolé. Retourne `null` si
-  /// indisponible (double local, erreur de rendu).
-  Future<LayerPreview?> requestLayerPreview(
-    String layerId,
-    CanvasViewportRequest request,
-  ) async => null;
-
   // --- outils M4 (sélection, peinture, recadrage, transformation) ---------
   /// Révision de contenu du cœur (change à chaque rendu invalidé, y compris
   /// pendant un geste sans nouvelle entrée d'historique).
@@ -298,23 +290,6 @@ class CropState {
   final double angleDegrees;
 }
 
-
-/// Paire de frames pour prévisualiser localement un déplacement de calque.
-class LayerPreview {
-  const LayerPreview({required this.base, required this.layer});
-
-  /// Document sans le calque déplacé.
-  final CanvasFrame base;
-
-  /// Calque isolé, sur fond transparent.
-  final CanvasFrame layer;
-
-  bool get isValid =>
-      base.isValid &&
-      layer.isValid &&
-      base.width == layer.width &&
-      base.height == layer.height;
-}
 
 /// Frame RGBA8 sRGB non prémultiplié fournie par le cœur.
 class CanvasFrame {

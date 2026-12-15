@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use imagin_app::ports::{DocumentJournal, RenderRequest, Renderer};
+use imagin_app::ports::{DocumentJournal, RenderRequest};
 use imagin_app::{SessionActor, SessionArchive, SessionCommand, SessionSnapshot, SessionState};
 use imagin_core::{
     BooleanOp, ColorProfile, ContentMap, ControlStore, Document, ExportSettings, Layer, LayerKind,
@@ -22,9 +22,9 @@ use crate::frb_generated::StreamSink;
 use super::dto::EventKindDto;
 use super::dto::{
     AdjustmentInfoDto, ControlChoiceDto, ControlNumberDto, ExportFileDto, ExportResultDto,
-    ExportSettingsDto, FrameDto, HistogramDto, ImaginError, LayerKindDto, LayerPreviewDto,
-    LayerStyleDto, NewDocumentSpecDto, PointDto, RecentDocumentDto, RectDto, SessionEventDto,
-    SessionSnapshotDto, TextDataDto, TransformDto, VectorDataDto, ViewportRequestDto,
+    ExportSettingsDto, FrameDto, HistogramDto, ImaginError, LayerKindDto, LayerStyleDto,
+    NewDocumentSpecDto, PointDto, RecentDocumentDto, RectDto, SessionEventDto, SessionSnapshotDto,
+    TextDataDto, TransformDto, VectorDataDto, ViewportRequestDto,
 };
 
 type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
@@ -395,48 +395,6 @@ impl SessionHandle {
         dto.generation = generation;
         crop_partial_frame(&mut dto);
         Ok(dto)
-    }
-
-    /// Compose les deux images nécessaires à la prévisualisation locale d'un
-    /// déplacement de calque : le document sans ce calque et le calque isolé.
-    ///
-    /// Le rendu est effectué sur le thread de travail FFI avec un renderer
-    /// temporaire afin de ne pas perturber le cache de l'acteur ni bloquer les
-    /// commandes ou la frame finale.
-    pub fn request_layer_preview(
-        &self,
-        layer_id: String,
-        request: ViewportRequestDto,
-    ) -> Result<LayerPreviewDto, ImaginError> {
-        let viewport: imagin_core::Viewport = request.into();
-        let models = {
-            let guard = self
-                .actor
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let Some(actor) = guard.as_ref() else {
-                return Err(session_closed());
-            };
-            actor
-                .layer_preview_models(&layer_id, viewport)
-                .map_err(ImaginError::from)?
-        };
-        let render_request = RenderRequest {
-            viewport,
-            dirty: Vec::new(),
-        };
-        let mut renderer = CpuRenderer::new();
-        let base = renderer
-            .render_viewport(&models.0, &render_request)
-            .map_err(ImaginError::from)?;
-        renderer.reset(models.1.revision);
-        let layer = renderer
-            .render_viewport(&models.1, &render_request)
-            .map_err(ImaginError::from)?;
-        Ok(LayerPreviewDto {
-            base: base.into(),
-            layer: layer.into(),
-        })
     }
 
     /// Arrête le thread de session.

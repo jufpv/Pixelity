@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/models.dart';
-import 'package:imagin/domain/session.dart';
 import 'package:imagin/features/editor/canvas_view.dart';
 import 'package:imagin/features/editor/canvas_zoom.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,19 +12,9 @@ import 'package:material_ui/material_ui.dart';
 class _InteractiveMockSession extends MockSession {
   final List<String> selections = [];
   int transformUpdates = 0;
-  int previewRequests = 0;
 
   @override
   bool get usesRustCore => true;
-
-  @override
-  Future<LayerPreview?> requestLayerPreview(
-    String layerId,
-    CanvasViewportRequest request,
-  ) async {
-    previewRequests++;
-    return null;
-  }
 
   @override
   void updateLayerTransform(String id, double dx, double dy) {
@@ -125,14 +114,10 @@ void main() {
       final center = tester.getCenter(find.byType(CanvasPane));
 
       final gesture = await tester.startGesture(center);
-      await gesture.moveBy(const Offset(20, 10));
-      await tester.pump();
-      await gesture.moveBy(const Offset(20, 10));
+      await gesture.moveBy(const Offset(40, 20));
       await tester.pump();
       // Aucune mise à jour du cœur pendant le geste : seul l'aperçu local bouge.
       expect(session.transformUpdates, 0);
-      // L'aperçu image est demandé une seule fois pour le geste.
-      expect(session.previewRequests, 1);
       expect(
         session.layers.firstWhere((l) => l.id == 'l-bg').transform,
         LayerTransform.identity,
