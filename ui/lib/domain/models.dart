@@ -5,7 +5,300 @@ import 'controls.dart';
 /// Modèles de l'interface. Ils reflètent le contrat du futur cœur Rust
 /// (`imagin-core`) : noms indépendants, aucune structure propriétaire.
 
-enum LayerKind { raster, group, text, adjustment }
+enum LayerKind { raster, group, text, vector, adjustment }
+
+// ---------------------------------------------------------------------------
+// Modèle vectoriel, texte et styles de calque (M7)
+// ---------------------------------------------------------------------------
+
+/// Point flottant en pixels du document.
+class VectorPointData {
+  const VectorPointData(this.x, this.y);
+  final double x;
+  final double y;
+  VectorPointData add(VectorPointData other) => VectorPointData(x + other.x, y + other.y);
+  VectorPointData sub(VectorPointData other) => VectorPointData(x - other.x, y - other.y);
+  VectorPointData scale(double f) => VectorPointData(x * f, y * f);
+}
+
+/// Nœud d'un tracé de Bézier.
+class PathNodeData {
+  const PathNodeData({
+    required this.point,
+    this.inHandle,
+    this.outHandle,
+    this.smooth = false,
+  });
+  final VectorPointData point;
+  final VectorPointData? inHandle;
+  final VectorPointData? outHandle;
+  final bool smooth;
+
+  PathNodeData copyWith({
+    VectorPointData? point,
+    VectorPointData? inHandle,
+    VectorPointData? outHandle,
+    bool? smooth,
+  }) =>
+      PathNodeData(
+        point: point ?? this.point,
+        inHandle: inHandle ?? this.inHandle,
+        outHandle: outHandle ?? this.outHandle,
+        smooth: smooth ?? this.smooth,
+      );
+}
+
+/// Sous-tracé ouvert ou fermé.
+class SubpathData {
+  const SubpathData({required this.nodes, this.closed = false});
+  final List<PathNodeData> nodes;
+  final bool closed;
+}
+
+/// Tracé vectoriel composé de sous-tracés.
+class VectorPathData {
+  const VectorPathData(this.subpaths);
+  final List<SubpathData> subpaths;
+}
+
+/// Géométrie d'une forme de la bibliothèque.
+class ShapeGeometryData {
+  const ShapeGeometryData({
+    required this.kind,
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    this.cornerRadius = 0,
+    this.sides = 5,
+    this.innerRatio = 0.5,
+  });
+  final String kind;
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+  final double cornerRadius;
+  final int sides;
+  final double innerRatio;
+
+  ShapeGeometryData copyWith({double? x, double? y, double? width, double? height, double? cornerRadius, int? sides, double? innerRatio}) =>
+      ShapeGeometryData(
+        kind: kind,
+        x: x ?? this.x,
+        y: y ?? this.y,
+        width: width ?? this.width,
+        height: height ?? this.height,
+        cornerRadius: cornerRadius ?? this.cornerRadius,
+        sides: sides ?? this.sides,
+        innerRatio: innerRatio ?? this.innerRatio,
+      );
+}
+
+/// Arrêt de dégradé.
+class GradientStopData {
+  const GradientStopData(this.offset, this.colorArgb);
+  final double offset;
+  final int colorArgb;
+}
+
+/// Remplissage d'un tracé ou d'un style (couleur unie ou dégradé).
+class FillData {
+  const FillData.solid(this.colorArgb)
+      : kind = 'solid',
+        start = null,
+        end = null,
+        center = null,
+        radius = 0,
+        stops = const [];
+  const FillData.linear({
+    required this.start,
+    required this.end,
+    required this.stops,
+  })  : kind = 'linear',
+        colorArgb = 0,
+        center = null,
+        radius = 0;
+  const FillData.radial({
+    required this.center,
+    required this.radius,
+    required this.stops,
+  })  : kind = 'radial',
+        colorArgb = 0,
+        start = null,
+        end = null;
+
+  final String kind;
+  final int colorArgb;
+  final VectorPointData? start;
+  final VectorPointData? end;
+  final VectorPointData? center;
+  final double radius;
+  final List<GradientStopData> stops;
+}
+
+/// Contour d'un tracé vectoriel.
+class PathStrokeData {
+  const PathStrokeData({
+    required this.colorArgb,
+    required this.width,
+    this.cap = 'butt',
+    this.join = 'miter',
+    this.dash = const [],
+  });
+  final int colorArgb;
+  final double width;
+  final String cap;
+  final String join;
+  final List<double> dash;
+}
+
+/// Données d'un calque vectoriel.
+class VectorData {
+  const VectorData({
+    this.shape,
+    this.path = const VectorPathData([]),
+    this.fill,
+    this.stroke,
+    this.fillRule = 'nonzero',
+  });
+  final ShapeGeometryData? shape;
+  final VectorPathData path;
+  final FillData? fill;
+  final PathStrokeData? stroke;
+  final String fillRule;
+
+  VectorData copyWith({
+    ShapeGeometryData? shape,
+    VectorPathData? path,
+    FillData? fill,
+    PathStrokeData? stroke,
+    String? fillRule,
+    bool clearShape = false,
+  }) =>
+      VectorData(
+        shape: clearShape ? null : (shape ?? this.shape),
+        path: path ?? this.path,
+        fill: fill ?? this.fill,
+        stroke: stroke ?? this.stroke,
+        fillRule: fillRule ?? this.fillRule,
+      );
+}
+
+/// Contour de style de calque.
+class StyleStrokeData {
+  const StyleStrokeData({
+    required this.colorArgb,
+    required this.width,
+    this.position = 'outside',
+  });
+  final int colorArgb;
+  final double width;
+  final String position;
+}
+
+/// Ombre portée de style de calque.
+class DropShadowData {
+  const DropShadowData({
+    required this.colorArgb,
+    this.offsetX = 0,
+    this.offsetY = 4,
+    this.blur = 8,
+    this.spread = 0,
+  });
+  final int colorArgb;
+  final double offsetX;
+  final double offsetY;
+  final double blur;
+  final double spread;
+}
+
+/// Style de calque non destructif.
+class LayerStyleData {
+  const LayerStyleData({this.stroke, this.shadows = const [], this.fill});
+  final StyleStrokeData? stroke;
+  final List<DropShadowData> shadows;
+  final FillData? fill;
+
+  bool get isEmpty => stroke == null && shadows.isEmpty && fill == null;
+}
+
+/// Paramètres d'un calque texte.
+class TextData {
+  const TextData({
+    this.content = 'Texte',
+    this.fontFamily = 'Inter',
+    this.fontSize = 48,
+    this.fontWeight = 400,
+    this.colorArgb = 0xFFFFFFFF,
+    this.align = 'left',
+    this.tracking = 0,
+    this.lineHeight = 1.2,
+    this.ligatures = true,
+    this.x = 0,
+    this.y = 0,
+    this.maxWidth,
+    this.pathLayerId,
+    this.pathOffset = 0,
+    this.pathFlip = false,
+    this.pathSpacing = 0,
+  });
+
+  final String content;
+  final String fontFamily;
+  final double fontSize;
+  final int fontWeight;
+  final int colorArgb;
+  final String align;
+  final double tracking;
+  final double lineHeight;
+  final bool ligatures;
+  final double x;
+  final double y;
+  final double? maxWidth;
+  final String? pathLayerId;
+  final double pathOffset;
+  final bool pathFlip;
+  final double pathSpacing;
+
+  TextData copyWith({
+    String? content,
+    String? fontFamily,
+    double? fontSize,
+    int? fontWeight,
+    int? colorArgb,
+    String? align,
+    double? tracking,
+    double? lineHeight,
+    bool? ligatures,
+    double? x,
+    double? y,
+    double? maxWidth,
+    String? pathLayerId,
+    double? pathOffset,
+    bool? pathFlip,
+    double? pathSpacing,
+    bool clearPath = false,
+  }) =>
+      TextData(
+        content: content ?? this.content,
+        fontFamily: fontFamily ?? this.fontFamily,
+        fontSize: fontSize ?? this.fontSize,
+        fontWeight: fontWeight ?? this.fontWeight,
+        colorArgb: colorArgb ?? this.colorArgb,
+        align: align ?? this.align,
+        tracking: tracking ?? this.tracking,
+        lineHeight: lineHeight ?? this.lineHeight,
+        ligatures: ligatures ?? this.ligatures,
+        x: x ?? this.x,
+        y: y ?? this.y,
+        maxWidth: maxWidth ?? this.maxWidth,
+        pathLayerId: clearPath ? null : (pathLayerId ?? this.pathLayerId),
+        pathOffset: pathOffset ?? this.pathOffset,
+        pathFlip: pathFlip ?? this.pathFlip,
+        pathSpacing: pathSpacing ?? this.pathSpacing,
+      );
+}
 
 /// Transformation affine d'un calque (`x' = a·x + c·y + e`, `y' = b·x + d·y + f`).
 class LayerTransform {
@@ -42,6 +335,9 @@ class ImaginLayer {
     this.subtitle,
     this.expanded = true,
     this.transform = LayerTransform.identity,
+    this.vector,
+    this.text,
+    this.styles,
   });
 
   final String id;
@@ -56,6 +352,9 @@ class ImaginLayer {
   String? subtitle;
   bool expanded;
   LayerTransform transform;
+  VectorData? vector;
+  TextData? text;
+  LayerStyleData? styles;
 
   bool get isGroup => kind == LayerKind.group;
 }

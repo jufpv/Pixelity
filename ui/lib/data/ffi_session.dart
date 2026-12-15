@@ -199,6 +199,7 @@ class FfiSession extends ImaginSession {
     ffi.LayerKindDto.raster => LayerKind.raster,
     ffi.LayerKindDto.group => LayerKind.group,
     ffi.LayerKindDto.text => LayerKind.text,
+    ffi.LayerKindDto.vector => LayerKind.vector,
     ffi.LayerKindDto.adjustment => LayerKind.adjustment,
   };
 
@@ -206,6 +207,7 @@ class FfiSession extends ImaginSession {
     LayerKind.raster => ffi.LayerKindDto.raster,
     LayerKind.group => ffi.LayerKindDto.group,
     LayerKind.text => ffi.LayerKindDto.text,
+    LayerKind.vector => ffi.LayerKindDto.vector,
     LayerKind.adjustment => ffi.LayerKindDto.adjustment,
   };
 

@@ -5190,7 +5190,8 @@ impl SseDecode for crate::api::dto::LayerKindDto {
             0 => crate::api::dto::LayerKindDto::Raster,
             1 => crate::api::dto::LayerKindDto::Group,
             2 => crate::api::dto::LayerKindDto::Text,
-            3 => crate::api::dto::LayerKindDto::Adjustment,
+            3 => crate::api::dto::LayerKindDto::Vector,
+            4 => crate::api::dto::LayerKindDto::Adjustment,
             _ => unreachable!("Invalid variant for LayerKindDto: {}", inner),
         };
     }
@@ -6583,7 +6584,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::dto::LayerKindDto {
             Self::Raster => 0.into_dart(),
             Self::Group => 1.into_dart(),
             Self::Text => 2.into_dart(),
-            Self::Adjustment => 3.into_dart(),
+            Self::Vector => 3.into_dart(),
+            Self::Adjustment => 4.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -7153,7 +7155,8 @@ impl SseEncode for crate::api::dto::LayerKindDto {
                 crate::api::dto::LayerKindDto::Raster => 0,
                 crate::api::dto::LayerKindDto::Group => 1,
                 crate::api::dto::LayerKindDto::Text => 2,
-                crate::api::dto::LayerKindDto::Adjustment => 3,
+                crate::api::dto::LayerKindDto::Vector => 3,
+                crate::api::dto::LayerKindDto::Adjustment => 4,
                 _ => {
                     unimplemented!("");
                 }

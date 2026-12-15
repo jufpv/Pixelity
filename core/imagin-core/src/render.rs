@@ -878,8 +878,8 @@ fn composite_node(
                 }
             }
         }
-        // Le texte est rasterisé en M7.
-        NodeKind::Text => {}
+        // Le texte et le vecteur sont rastérisés par l'adaptateur M7.
+        NodeKind::Text | NodeKind::Vector => {}
     }
 }
 

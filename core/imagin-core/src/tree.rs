@@ -18,7 +18,10 @@ use crate::blend::BlendMode;
 use crate::color::ColorProfile;
 use crate::geom::{Affine, Rect};
 use crate::layer::{Layer, LayerKind};
+use crate::styles::LayerStyle;
+use crate::text::TextData;
 use crate::tile::TileGrid;
+use crate::vector::VectorData;
 
 /// Identifiant d'un nœud (identique à l'identifiant du calque de la vue).
 pub type NodeId = String;
@@ -30,8 +33,10 @@ pub enum NodeKind {
     Raster,
     /// Groupe de calques.
     Group,
-    /// Calque texte (rasterisé en M7 ; ignoré par la composition M3).
+    /// Calque texte (façonné et rastérisé par `imagin-render-cpu` en M7).
     Text,
+    /// Calque vectoriel (forme ou tracé rastérisé en M7).
+    Vector,
     /// Calque de réglage (appliqué en M5 ; traversant en M3).
     Adjustment,
 }
@@ -43,6 +48,7 @@ impl NodeKind {
             LayerKind::Raster => NodeKind::Raster,
             LayerKind::Group => NodeKind::Group,
             LayerKind::Text => NodeKind::Text,
+            LayerKind::Vector => NodeKind::Vector,
             LayerKind::Adjustment => NodeKind::Adjustment,
         }
     }
@@ -53,6 +59,7 @@ impl NodeKind {
             NodeKind::Raster => "raster",
             NodeKind::Group => "group",
             NodeKind::Text => "text",
+            NodeKind::Vector => "vector",
             NodeKind::Adjustment => "adjustment",
         }
     }
@@ -119,6 +126,12 @@ pub struct LayerNode {
     pub expanded: bool,
     /// Opérateur résolu pour un calque de réglage (`None` sinon ou si désactivé).
     pub adjustment: Option<AdjustmentOp>,
+    /// Données vectorielles (calque `Vector`, M7).
+    pub vector: Option<VectorData>,
+    /// Données texte (calque `Text`, M7).
+    pub text: Option<TextData>,
+    /// Style de calque non destructif (M7).
+    pub styles: Option<LayerStyle>,
 }
 
 impl LayerNode {
@@ -139,6 +152,9 @@ impl LayerNode {
             children: Vec::new(),
             expanded: true,
             adjustment: None,
+            vector: None,
+            text: None,
+            styles: None,
         }
     }
 
@@ -507,6 +523,9 @@ impl DocModel {
         node.blend = BlendMode::from_label_or_normal(&layer.blend);
         node.expanded = layer.expanded;
         node.transform = layer.transform;
+        node.vector = layer.vector.clone();
+        node.text = layer.text.clone();
+        node.styles = layer.styles.clone();
         if let Some(LayerContent::Raster(tiles)) = content.content(&layer.id) {
             node.content = LayerContent::Raster(Arc::clone(tiles));
         }

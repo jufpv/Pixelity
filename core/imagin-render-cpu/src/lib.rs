@@ -21,9 +21,15 @@
 
 pub mod cache;
 pub mod renderer;
+pub mod text;
+pub mod vector;
 
 pub use cache::{TileCache, DEFAULT_CACHE_BUDGET};
 pub use renderer::{CpuRenderer, RenderStats};
+pub use text::{
+    bundled_font_count, rasterize_text_tile, text_bounds, text_to_path, FontRegistry, TextError,
+};
+pub use vector::{boolean_operation, rasterize_vector_tile};
 
 /// Rôle de l'adaptateur, utile aux tests d'architecture et aux diagnostics.
 pub const ROLE: &str = "rendu de référence déterministe";

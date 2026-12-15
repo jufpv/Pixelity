@@ -14,9 +14,14 @@ path = "src/lib.rs"
 default = []
 
 [dependencies]
+cosmic-text = "0.19"
+i_overlay = "9.3"
 imagin-core = { workspace = true }
 imagin-app = { workspace = true }
+lyon = "1.0"
 rayon = "1.12"
+swash = "0.2"
+tiny-skia = "0.12"
 
 [dev-dependencies]
 png = "0.17"

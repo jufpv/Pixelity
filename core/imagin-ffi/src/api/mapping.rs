@@ -28,6 +28,7 @@ impl From<LayerKind> for LayerKindDto {
             LayerKind::Raster => Self::Raster,
             LayerKind::Group => Self::Group,
             LayerKind::Text => Self::Text,
+            LayerKind::Vector => Self::Vector,
             LayerKind::Adjustment => Self::Adjustment,
         }
     }
@@ -39,6 +40,7 @@ impl From<LayerKindDto> for LayerKind {
             LayerKindDto::Raster => Self::Raster,
             LayerKindDto::Group => Self::Group,
             LayerKindDto::Text => Self::Text,
+            LayerKindDto::Vector => Self::Vector,
             LayerKindDto::Adjustment => Self::Adjustment,
         }
     }
@@ -462,6 +464,7 @@ mod tests {
             LayerKind::Raster,
             LayerKind::Group,
             LayerKind::Text,
+            LayerKind::Vector,
             LayerKind::Adjustment,
         ] {
             let dto: LayerKindDto = kind.into();

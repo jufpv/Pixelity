@@ -136,6 +136,12 @@ struct LayerManifest {
     expanded: bool,
     transform: TransformManifest,
     adjustment_instance: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vector: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    styles: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -284,6 +290,9 @@ impl From<&Layer> for LayerManifest {
             expanded: layer.expanded,
             transform: TransformManifest::from(&layer.transform),
             adjustment_instance: layer.adjustment_instance.clone(),
+            vector: None,
+            text: None,
+            styles: None,
         }
     }
 }
@@ -308,6 +317,9 @@ impl TryFrom<LayerManifest> for Layer {
             expanded: layer.expanded,
             transform: Affine::from(layer.transform),
             adjustment_instance: layer.adjustment_instance,
+            vector: None,
+            text: None,
+            styles: None,
         })
     }
 }

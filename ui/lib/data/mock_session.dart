@@ -711,6 +711,179 @@ class MockSession extends ImaginSession {
     }
   }
 
+  // --- vecteur, texte et styles de calque (M7) ----------------------------
+  int _insertIndexAfterSelected() {
+    final selected = _selectedLayerId;
+    if (selected == null) return 0;
+    final index = _layers.indexWhere((l) => l.id == selected);
+    return index < 0 ? 0 : (index + 1).clamp(0, _layers.length);
+  }
+
+  @override
+  void addVectorLayer(VectorData data, {String? name}) {
+    final layerName = name ??
+        switch (data.shape?.kind) {
+          'rectangle' => 'Rectangle',
+          'roundedRectangle' => 'Rectangle arrondi',
+          'ellipse' => 'Ellipse',
+          'line' => 'Ligne',
+          'triangle' => 'Triangle',
+          'diamond' => 'Losange',
+          'pentagon' => 'Pentagone',
+          'star' => 'Étoile',
+          'arrow' => 'Flèche',
+          'heart' => 'Cœur',
+          _ => 'Tracé',
+        };
+    final layer = ImaginLayer(
+      id: 'l-${++_seq}',
+      name: layerName,
+      kind: LayerKind.vector,
+      subtitle: 'Vecteur',
+      depth: _selectedOrNull?.depth ?? 0,
+      vector: data,
+    );
+    final index = _insertIndexAfterSelected();
+    _layers.insert(index, layer);
+    _selectedLayerId = layer.id;
+    pushHistory('Forme — $layerName', Icons.category_outlined);
+    notifyListeners();
+  }
+
+  @override
+  void updateVectorLayer(String id, VectorData data) {
+    final l = _layer(id);
+    if (l == null || l.kind != LayerKind.vector) return;
+    l.vector = data;
+    l.subtitle = data.shape != null ? 'Forme · ${data.path.subpaths.length} tracé(s)' : 'Tracé · ${data.path.subpaths.length} sous-tracé(s)';
+    pushHistory('Modifier le tracé — ${l.name}', Icons.timeline);
+    notifyListeners();
+  }
+
+  @override
+  void booleanVectorLayers(String baseId, String otherId, String operation) {
+    final base = _layer(baseId);
+    final other = _layer(otherId);
+    if (base == null || other == null || baseId == otherId) return;
+    final baseData = base.vector ?? const VectorData();
+    final otherData = other.vector ?? const VectorData();
+    final subpaths = <SubpathData>[];
+    switch (operation) {
+      case 'subtract':
+        subpaths.addAll(baseData.path.subpaths);
+      case 'intersect':
+        subpaths.addAll(baseData.path.subpaths);
+      case 'exclude':
+        subpaths
+          ..addAll(baseData.path.subpaths)
+          ..addAll(otherData.path.subpaths);
+      default:
+        subpaths
+          ..addAll(baseData.path.subpaths)
+          ..addAll(otherData.path.subpaths);
+    }
+    base.vector = baseData.copyWith(
+      clearShape: true,
+      path: VectorPathData(subpaths),
+    );
+    _layers.remove(other);
+    final label = switch (operation) {
+      'subtract' => 'Soustraction',
+      'intersect' => 'Intersection',
+      'exclude' => 'Exclusion',
+      _ => 'Union',
+    };
+    pushHistory('$label — ${base.name}', Icons.join_full);
+    notifyListeners();
+  }
+
+  @override
+  void addTextLayer(TextData data) {
+    final snippet = data.content.trim().replaceAll('\n', ' ');
+    final short = snippet.length > 22 ? '${snippet.substring(0, 22)}…' : snippet;
+    final name = short.isEmpty ? 'Texte' : 'Texte — $short';
+    final layer = ImaginLayer(
+      id: 'l-${++_seq}',
+      name: name,
+      kind: LayerKind.text,
+      subtitle: '${data.fontFamily} · ${data.fontSize.round()} px',
+      depth: _selectedOrNull?.depth ?? 0,
+      text: data,
+    );
+    final index = _insertIndexAfterSelected();
+    _layers.insert(index, layer);
+    _selectedLayerId = layer.id;
+    pushHistory('Texte — ${data.fontFamily}', Icons.title);
+    notifyListeners();
+  }
+
+  @override
+  void updateTextLayer(String id, TextData data) {
+    final l = _layer(id);
+    if (l == null || l.kind != LayerKind.text) return;
+    l.text = data;
+    l.subtitle = '${data.fontFamily} · ${data.fontSize.round()} px';
+    final snippet = data.content.trim().replaceAll('\n', ' ');
+    if (snippet.isNotEmpty) {
+      final short = snippet.length > 22 ? '${snippet.substring(0, 22)}…' : snippet;
+      l.name = 'Texte — $short';
+    }
+    pushHistory('Modifier le texte — ${l.name}', Icons.edit_outlined);
+    notifyListeners();
+  }
+
+  @override
+  void convertTextToVector(String id) {
+    final index = _layers.indexWhere((l) => l.id == id);
+    if (index < 0) return;
+    final l = _layers[index];
+    if (l.kind != LayerKind.text) return;
+    final data = l.text ?? const TextData();
+    final path = VectorPathData([
+      SubpathData(
+        nodes: [
+          PathNodeData(point: VectorPointData(data.x, data.y)),
+          PathNodeData(point: VectorPointData(data.x + data.fontSize * 2, data.y)),
+          PathNodeData(point: VectorPointData(data.x + data.fontSize * 2, data.y + data.fontSize)),
+          PathNodeData(point: VectorPointData(data.x, data.y + data.fontSize)),
+        ],
+        closed: true,
+      ),
+    ]);
+    final converted = ImaginLayer(
+      id: l.id,
+      name: 'Contour — ${l.name}',
+      kind: LayerKind.vector,
+      opacity: l.opacity,
+      blend: l.blend,
+      visible: l.visible,
+      locked: l.locked,
+      hasMask: l.hasMask,
+      depth: l.depth,
+      subtitle: 'Contour vectoriel',
+      expanded: l.expanded,
+      transform: l.transform,
+      vector: VectorData(
+        path: path,
+        fill: FillData.solid(data.colorArgb),
+      ),
+      styles: l.styles,
+    );
+    _layers[index] = converted;
+    _selectedLayerId = converted.id;
+    pushHistory('Convertir en contour — ${converted.name}', Icons.gesture);
+    notifyListeners();
+  }
+
+  @override
+  void setLayerStyle(String id, LayerStyleData? style) {
+    final l = _layer(id);
+    if (l == null) return;
+    l.styles = (style == null || style.isEmpty) ? null : style;
+    pushHistory('Style de calque — ${l.name}', Icons.auto_awesome);
+    notifyListeners();
+  }
+
   // --- historique ---------------------------------------------------------
   @override
   void undo() {

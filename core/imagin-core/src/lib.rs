@@ -26,9 +26,12 @@ pub mod preview;
 pub mod raster;
 pub mod render;
 pub mod selection;
+pub mod styles;
+pub mod text;
 pub mod tile;
 pub mod tree;
 pub mod undo;
+pub mod vector;
 
 pub use adjustments::{
     curve_eval, descriptor, AdjustmentDescriptor, AdjustmentOp, ControlDescriptor, ControlKind,
@@ -48,8 +51,14 @@ pub use metrics::{compare as compare_images, delta_e00, srgb_to_lab, ImageMetric
 pub use paint::{BrushSettings, PaintStroke, PointerSample};
 pub use preview::Preview;
 pub use render::{compose_document, compose_tile, resample_nearest, Frame, Viewport};
+pub use styles::{DropShadow, LayerStyle, StrokePosition, StyleStroke};
+pub use text::{TextAlign, TextData};
 pub use tile::{DirtyRegion, LruCache, Tile, TileGrid, TileId, TILE_BYTES, TILE_SIZE};
 pub use tree::{ContentMap, DocModel, LayerContent, LayerNode, NodeId, NodeKind};
+pub use vector::{
+    BooleanOp, Fill, FillRule, GradientStop, LineCap, LineJoin, PathNode, PathStroke, ShapeGeometry,
+    ShapeKind, Subpath, Vec2, VectorData, VectorPath,
+};
 pub use undo::{DocHistory, Snapshot};
 
 /// Version du modèle de domaine sérialisable (format natif, M6).

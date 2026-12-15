@@ -259,6 +259,30 @@ abstract class ImaginSession extends ChangeNotifier {
   /// Exécute une action déclarée par un descripteur d'outil (inverser la
   /// sélection, miroir, réinitialiser le canevas…).
   void runToolAction(String ownerId, String controlId) {}
+
+  // --- vecteur, texte et styles de calque (M7) ----------------------------
+  /// Ajoute un calque vectoriel (forme ou tracé) au-dessus du calque
+  /// sélectionné et le sélectionne.
+  void addVectorLayer(VectorData data, {String? name}) {}
+
+  /// Remplace les données vectorielles d'un calque (édition de nœuds, style).
+  void updateVectorLayer(String id, VectorData data) {}
+
+  /// Applique une opération booléenne entre deux calques vectoriels : le
+  /// calque `baseId` reçoit le résultat, `otherId` est retiré.
+  void booleanVectorLayers(String baseId, String otherId, String operation) {}
+
+  /// Ajoute un calque texte et le sélectionne.
+  void addTextLayer(TextData data) {}
+
+  /// Met à jour le contenu et/ou le style d'un calque texte.
+  void updateTextLayer(String id, TextData data) {}
+
+  /// Convertit un calque texte en calque vectoriel (contour des glyphes).
+  void convertTextToVector(String id) {}
+
+  /// Définit ou efface le style non destructif d'un calque.
+  void setLayerStyle(String id, LayerStyleData? style) {}
 }
 
 /// Point flottant en coordonnées document.

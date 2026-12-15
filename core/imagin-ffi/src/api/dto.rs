@@ -14,6 +14,8 @@ pub enum LayerKindDto {
     Group,
     /// Calque texte.
     Text,
+    /// Calque vectoriel.
+    Vector,
     /// Calque de réglage non destructif.
     Adjustment,
 }

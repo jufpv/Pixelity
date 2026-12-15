@@ -661,6 +661,9 @@ enum LayerKindDto {
   /// Calque texte.
   text,
 
+  /// Calque vectoriel.
+  vector,
+
   /// Calque de réglage non destructif.
   adjustment,
 }

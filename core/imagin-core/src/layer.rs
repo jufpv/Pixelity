@@ -1,6 +1,9 @@
 //! Calques, réglages appliqués et entrées d'historique.
 
 use crate::geom::Affine;
+use crate::styles::LayerStyle;
+use crate::text::TextData;
+use crate::vector::VectorData;
 
 /// Nature d'un calque.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -11,17 +14,20 @@ pub enum LayerKind {
     Group,
     /// Calque texte.
     Text,
+    /// Calque vectoriel (forme ou tracé).
+    Vector,
     /// Calque de réglage non destructif.
     Adjustment,
 }
 
 impl LayerKind {
-    /// Identifiant stable côté interface (`raster`, `group`, `text`, `adjustment`).
+    /// Identifiant stable côté interface (`raster`, `group`, `text`, `vector`, `adjustment`).
     pub fn as_str(self) -> &'static str {
         match self {
             LayerKind::Raster => "raster",
             LayerKind::Group => "group",
             LayerKind::Text => "text",
+            LayerKind::Vector => "vector",
             LayerKind::Adjustment => "adjustment",
         }
     }
@@ -32,6 +38,7 @@ impl LayerKind {
             "raster" => Some(LayerKind::Raster),
             "group" => Some(LayerKind::Group),
             "text" => Some(LayerKind::Text),
+            "vector" => Some(LayerKind::Vector),
             "adjustment" => Some(LayerKind::Adjustment),
             _ => None,
         }
@@ -74,6 +81,12 @@ pub struct Layer {
     /// Instance de réglage liée quand `kind == Adjustment` (`adj:<id>` côté
     /// contrôles), `None` pour les autres calques.
     pub adjustment_instance: Option<String>,
+    /// Données vectorielles pour un calque `Vector` (M7).
+    pub vector: Option<VectorData>,
+    /// Données typographiques pour un calque `Text` (M7).
+    pub text: Option<TextData>,
+    /// Style de calque non destructif (contour, ombres, remplissage) (M7).
+    pub styles: Option<LayerStyle>,
 }
 
 impl Layer {
@@ -93,6 +106,9 @@ impl Layer {
             expanded: true,
             transform: Affine::IDENTITY,
             adjustment_instance: None,
+            vector: None,
+            text: None,
+            styles: None,
         }
     }
 
@@ -117,6 +133,24 @@ impl Layer {
     /// Lie ce calque de réglage à une instance appliquée (`adj-…`).
     pub fn with_adjustment_instance(mut self, instance: impl Into<String>) -> Self {
         self.adjustment_instance = Some(instance.into());
+        self
+    }
+
+    /// Renseigne les données vectorielles du calque.
+    pub fn with_vector(mut self, vector: VectorData) -> Self {
+        self.vector = Some(vector);
+        self
+    }
+
+    /// Renseigne les données texte du calque.
+    pub fn with_text(mut self, text: TextData) -> Self {
+        self.text = Some(text);
+        self
+    }
+
+    /// Renseigne le style de calque.
+    pub fn with_styles(mut self, styles: LayerStyle) -> Self {
+        self.styles = Some(styles);
         self
     }
 }
@@ -207,6 +241,7 @@ mod tests {
             LayerKind::Raster,
             LayerKind::Group,
             LayerKind::Text,
+            LayerKind::Vector,
             LayerKind::Adjustment,
         ] {
             assert_eq!(LayerKind::parse(kind.as_str()), Some(kind));
