@@ -1144,6 +1144,18 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
   }
 
+  /// Boîte englobante locale du contenu du calque sélectionné, ou nulle si le
+  /// calque est vide (taille par défaut nulle).
+  Rect? _layerContentBounds(ImaginLayer? layer) {
+    if (layer == null || layer.width <= 0 || layer.height <= 0) return null;
+    return Rect.fromLTWH(
+      layer.boundsX.toDouble(),
+      layer.boundsY.toDouble(),
+      layer.width.toDouble(),
+      layer.height.toDouble(),
+    );
+  }
+
   Offset _toDoc(Offset local) => Offset(
     (local.dx - _displayOrigin.dx) / _displayScale,
     (local.dy - _displayOrigin.dy) / _displayScale,
@@ -1234,6 +1246,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     required Size canvasSize,
     required Size viewport,
   }) {
+    final selectedLayer = session.selectedLayer;
+    final selectedBounds = _layerContentBounds(selectedLayer);
     final surface = ClipRect(
       child: Stack(
         children: [
@@ -1269,9 +1283,11 @@ class _CanvasPaneState extends State<CanvasPane> {
                   ? 0
                   : _optionNumber(session, 'tilt', 0.5),
               handles: session.activeToolId == 'arrange' &&
-                  session.selectedLayer != null &&
-                  !session.selectedLayer!.locked,
-              handleTransform: session.selectedLayer?.transform ??
+                  selectedLayer != null &&
+                  !selectedLayer.locked &&
+                  selectedBounds != null,
+              handleBounds: selectedBounds,
+              handleTransform: selectedLayer?.transform ??
                   LayerTransform.identity,
               shapeDraft: _shapeDraftPreview(session),
               penDraftNodes:
@@ -2334,6 +2350,7 @@ class _CanvasSurface extends StatelessWidget {
     this.brushTilt = Offset.zero,
     this.brushTiltSensitivity = 0.5,
     this.handleTransform = LayerTransform.identity,
+    this.handleBounds,
     this.shapeDraft,
     this.penDraftNodes,
     this.freePenDraft,
@@ -2365,6 +2382,7 @@ class _CanvasSurface extends StatelessWidget {
   final double brushTiltSensitivity;
   final bool handles;
   final LayerTransform handleTransform;
+  final Rect? handleBounds;
   final ShapeDraftPreview? shapeDraft;
   final List<PathNodeData>? penDraftNodes;
   final List<Offset>? freePenDraft;
@@ -2461,6 +2479,7 @@ class _CanvasSurface extends StatelessWidget {
                 docHeight: doc.height.toDouble(),
                 handles: handles,
                 handleTransform: handleTransform,
+                handleBounds: handleBounds,
                 shapeDraft: shapeDraft,
                 penDraftNodes: penDraftNodes,
                 freePenDraft: freePenDraft,
@@ -3093,6 +3112,7 @@ class _OverlayPainter extends CustomPainter {
     required this.docHeight,
     required this.handles,
     required this.handleTransform,
+    this.handleBounds,
     required this.accent,
     this.shapeDraft,
     this.penDraftNodes,
@@ -3120,6 +3140,7 @@ class _OverlayPainter extends CustomPainter {
   final double docHeight;
   final bool handles;
   final LayerTransform handleTransform;
+  final Rect? handleBounds;
   final Color accent;
   final ShapeDraftPreview? shapeDraft;
   final List<PathNodeData>? penDraftNodes;
@@ -3482,7 +3503,8 @@ class _OverlayPainter extends CustomPainter {
       canvas.restore();
     }
 
-    if (handles) {
+    final bounds = handleBounds;
+    if (handles && bounds != null && !bounds.isEmpty) {
       final t = handleTransform;
       Offset mapDoc(Offset p) {
         final x = t.a * p.dx + t.c * p.dy + t.e;
@@ -3491,10 +3513,10 @@ class _OverlayPainter extends CustomPainter {
       }
 
       final corners = [
-        mapDoc(Offset.zero),
-        mapDoc(Offset(docWidth, 0)),
-        mapDoc(Offset(docWidth, docHeight)),
-        mapDoc(Offset(0, docHeight)),
+        mapDoc(bounds.topLeft),
+        mapDoc(bounds.topRight),
+        mapDoc(bounds.bottomRight),
+        mapDoc(bounds.bottomLeft),
       ];
       final path = Path()..moveTo(corners.first.dx, corners.first.dy);
       for (final point in corners.skip(1)) {
@@ -3576,6 +3598,7 @@ class _OverlayPainter extends CustomPainter {
       old.brushTiltSensitivity != brushTiltSensitivity ||
       old.handles != handles ||
       old.handleTransform != handleTransform ||
+      old.handleBounds != handleBounds ||
       old.shapeDraft != shapeDraft ||
       !identical(old.penDraftNodes, penDraftNodes) ||
       !identical(old.freePenDraft, freePenDraft) ||

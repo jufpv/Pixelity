@@ -738,6 +738,12 @@ class LayerDto {
   /// Style de calque non destructif (M7).
   final LayerStyleDto? styles;
 
+  /// Abscisse de la boîte englobante du contenu (repère local du calque).
+  final int boundsX;
+
+  /// Ordonnée de la boîte englobante du contenu (repère local du calque).
+  final int boundsY;
+
   /// Largeur de la boîte englobante du contenu (0 si calque vide).
   final int width;
 
@@ -760,6 +766,8 @@ class LayerDto {
     this.vector,
     this.text,
     this.styles,
+    required this.boundsX,
+    required this.boundsY,
     required this.width,
     required this.height,
   });
@@ -781,6 +789,8 @@ class LayerDto {
       vector.hashCode ^
       text.hashCode ^
       styles.hashCode ^
+      boundsX.hashCode ^
+      boundsY.hashCode ^
       width.hashCode ^
       height.hashCode;
 
@@ -804,6 +814,8 @@ class LayerDto {
           vector == other.vector &&
           text == other.text &&
           styles == other.styles &&
+          boundsX == other.boundsX &&
+          boundsY == other.boundsY &&
           width == other.width &&
           height == other.height;
 }

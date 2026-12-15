@@ -164,6 +164,10 @@ pub struct LayerDto {
     pub text: Option<TextDataDto>,
     /// Style de calque non destructif (M7).
     pub styles: Option<LayerStyleDto>,
+    /// Abscisse de la boîte englobante du contenu (repère local du calque).
+    pub bounds_x: i32,
+    /// Ordonnée de la boîte englobante du contenu (repère local du calque).
+    pub bounds_y: i32,
     /// Largeur de la boîte englobante du contenu (0 si calque vide).
     pub width: u32,
     /// Hauteur de la boîte englobante du contenu (0 si calque vide).

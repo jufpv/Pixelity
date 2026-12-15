@@ -539,6 +539,10 @@ class MockSession extends ImaginSession {
       hasMask: l.hasMask,
       depth: l.depth,
       subtitle: l.subtitle,
+      boundsX: l.boundsX,
+      boundsY: l.boundsY,
+      width: l.width,
+      height: l.height,
     );
     _layers.insert(_layers.indexOf(l), copy);
     _selectedLayerId = copy.id;
@@ -778,6 +782,61 @@ class MockSession extends ImaginSession {
   }
 
   // --- vecteur, texte et styles de calque (M7) ----------------------------
+  void _applyVectorBounds(ImaginLayer layer) {
+    final data = layer.vector;
+    if (data == null) return;
+    var minX = double.infinity;
+    var minY = double.infinity;
+    var maxX = double.negativeInfinity;
+    var maxY = double.negativeInfinity;
+    for (final subpath in data.path.subpaths) {
+      for (final node in subpath.nodes) {
+        minX = math.min(minX, node.point.x);
+        minY = math.min(minY, node.point.y);
+        maxX = math.max(maxX, node.point.x);
+        maxY = math.max(maxY, node.point.y);
+      }
+    }
+    if (!minX.isFinite || !minY.isFinite || !maxX.isFinite || !maxY.isFinite) {
+      layer.boundsX = 0;
+      layer.boundsY = 0;
+      layer.width = 0;
+      layer.height = 0;
+      return;
+    }
+    final x = minX.floor();
+    final y = minY.floor();
+    layer.boundsX = x;
+    layer.boundsY = y;
+    layer.width = math.max(0, maxX.ceil() - x);
+    layer.height = math.max(0, maxY.ceil() - y);
+  }
+
+  void _applyTextBounds(ImaginLayer layer) {
+    final data = layer.text;
+    if (data == null || data.content.isEmpty || data.fontSize <= 0) {
+      layer.boundsX = 0;
+      layer.boundsY = 0;
+      layer.width = 0;
+      layer.height = 0;
+      return;
+    }
+    final lines = data.content.split('\n');
+    final maxChars = lines
+        .map((line) => line.runes.length)
+        .fold<int>(1, math.max)
+        .toDouble();
+    final width =
+        data.maxWidth ??
+        maxChars * data.fontSize * 0.55 +
+            (maxChars - 1) * data.tracking * data.fontSize;
+    final height = lines.length * data.fontSize * data.lineHeight;
+    layer.boundsX = data.x.floor();
+    layer.boundsY = data.y.floor();
+    layer.width = math.max(0, width.ceil());
+    layer.height = math.max(0, height.ceil());
+  }
+
   int _insertIndexAfterSelected() {
     final selected = _selectedLayerId;
     if (selected == null) return 0;
@@ -787,7 +846,8 @@ class MockSession extends ImaginSession {
 
   @override
   void addVectorLayer(VectorData data, {String? name}) {
-    final layerName = name ??
+    final layerName =
+        name ??
         switch (data.shape?.kind) {
           'rectangle' => 'Rectangle',
           'roundedRectangle' => 'Rectangle arrondi',
@@ -809,6 +869,7 @@ class MockSession extends ImaginSession {
       depth: _selectedOrNull?.depth ?? 0,
       vector: data,
     );
+    _applyVectorBounds(layer);
     final index = _insertIndexAfterSelected();
     _layers.insert(index, layer);
     _selectedLayerId = layer.id;
@@ -821,7 +882,10 @@ class MockSession extends ImaginSession {
     final l = _layer(id);
     if (l == null || l.kind != LayerKind.vector) return;
     l.vector = data;
-    l.subtitle = data.shape != null ? 'Forme · ${data.path.subpaths.length} tracé(s)' : 'Tracé · ${data.path.subpaths.length} sous-tracé(s)';
+    _applyVectorBounds(l);
+    l.subtitle = data.shape != null
+        ? 'Forme · ${data.path.subpaths.length} tracé(s)'
+        : 'Tracé · ${data.path.subpaths.length} sous-tracé(s)';
     pushHistory('Modifier le tracé — ${l.name}', Icons.timeline);
     notifyListeners();
   }
@@ -852,6 +916,7 @@ class MockSession extends ImaginSession {
       clearShape: true,
       path: VectorPathData(subpaths),
     );
+    _applyVectorBounds(base);
     _layers.remove(other);
     final label = switch (operation) {
       'subtract' => 'Soustraction',
@@ -866,7 +931,9 @@ class MockSession extends ImaginSession {
   @override
   void addTextLayer(TextData data) {
     final snippet = data.content.trim().replaceAll('\n', ' ');
-    final short = snippet.length > 22 ? '${snippet.substring(0, 22)}…' : snippet;
+    final short = snippet.length > 22
+        ? '${snippet.substring(0, 22)}…'
+        : snippet;
     final name = short.isEmpty ? 'Texte' : 'Texte — $short';
     final layer = ImaginLayer(
       id: 'l-${++_seq}',
@@ -876,6 +943,7 @@ class MockSession extends ImaginSession {
       depth: _selectedOrNull?.depth ?? 0,
       text: data,
     );
+    _applyTextBounds(layer);
     final index = _insertIndexAfterSelected();
     _layers.insert(index, layer);
     _selectedLayerId = layer.id;
@@ -888,10 +956,13 @@ class MockSession extends ImaginSession {
     final l = _layer(id);
     if (l == null || l.kind != LayerKind.text) return;
     l.text = data;
+    _applyTextBounds(l);
     l.subtitle = '${data.fontFamily} · ${data.fontSize.round()} px';
     final snippet = data.content.trim().replaceAll('\n', ' ');
     if (snippet.isNotEmpty) {
-      final short = snippet.length > 22 ? '${snippet.substring(0, 22)}…' : snippet;
+      final short = snippet.length > 22
+          ? '${snippet.substring(0, 22)}…'
+          : snippet;
       l.name = 'Texte — $short';
     }
     pushHistory('Modifier le texte — ${l.name}', Icons.edit_outlined);
@@ -909,8 +980,15 @@ class MockSession extends ImaginSession {
       SubpathData(
         nodes: [
           PathNodeData(point: VectorPointData(data.x, data.y)),
-          PathNodeData(point: VectorPointData(data.x + data.fontSize * 2, data.y)),
-          PathNodeData(point: VectorPointData(data.x + data.fontSize * 2, data.y + data.fontSize)),
+          PathNodeData(
+            point: VectorPointData(data.x + data.fontSize * 2, data.y),
+          ),
+          PathNodeData(
+            point: VectorPointData(
+              data.x + data.fontSize * 2,
+              data.y + data.fontSize,
+            ),
+          ),
           PathNodeData(point: VectorPointData(data.x, data.y + data.fontSize)),
         ],
         closed: true,
@@ -929,12 +1007,10 @@ class MockSession extends ImaginSession {
       subtitle: 'Contour vectoriel',
       expanded: l.expanded,
       transform: l.transform,
-      vector: VectorData(
-        path: path,
-        fill: FillData.solid(data.colorArgb),
-      ),
+      vector: VectorData(path: path, fill: FillData.solid(data.colorArgb)),
       styles: l.styles,
     );
+    _applyVectorBounds(converted);
     _layers[index] = converted;
     _selectedLayerId = converted.id;
     pushHistory('Convertir en contour — ${converted.name}', Icons.gesture);

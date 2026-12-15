@@ -87,7 +87,8 @@ pub struct Layer {
     pub text: Option<TextData>,
     /// Style de calque non destructif (contour, ombres, remplissage) (M7).
     pub styles: Option<LayerStyle>,
-    /// Boîte englobante du contenu du calque, en coordonnées document.
+    /// Boîte englobante du contenu du calque, dans son repère local (avant
+    /// transformation).
     ///
     /// Un calque vide a par défaut une taille nulle (`Rect::empty()`). La
     /// dimension est dérivée du contenu (tuiles raster, tracé vectoriel,

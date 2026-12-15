@@ -4882,8 +4882,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LayerDto dco_decode_layer_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 17)
-      throw Exception('unexpected arr length: expect 17 but see ${arr.length}');
+    if (arr.length != 19)
+      throw Exception('unexpected arr length: expect 19 but see ${arr.length}');
     return LayerDto(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -4900,8 +4900,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       vector: dco_decode_opt_box_autoadd_vector_data_dto(arr[12]),
       text: dco_decode_opt_box_autoadd_text_data_dto(arr[13]),
       styles: dco_decode_opt_box_autoadd_layer_style_dto(arr[14]),
-      width: dco_decode_u_32(arr[15]),
-      height: dco_decode_u_32(arr[16]),
+      boundsX: dco_decode_i_32(arr[15]),
+      boundsY: dco_decode_i_32(arr[16]),
+      width: dco_decode_u_32(arr[17]),
+      height: dco_decode_u_32(arr[18]),
     );
   }
 
@@ -6000,6 +6002,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_vector = sse_decode_opt_box_autoadd_vector_data_dto(deserializer);
     var var_text = sse_decode_opt_box_autoadd_text_data_dto(deserializer);
     var var_styles = sse_decode_opt_box_autoadd_layer_style_dto(deserializer);
+    var var_boundsX = sse_decode_i_32(deserializer);
+    var var_boundsY = sse_decode_i_32(deserializer);
     var var_width = sse_decode_u_32(deserializer);
     var var_height = sse_decode_u_32(deserializer);
     return LayerDto(
@@ -6018,6 +6022,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       vector: var_vector,
       text: var_text,
       styles: var_styles,
+      boundsX: var_boundsX,
+      boundsY: var_boundsY,
       width: var_width,
       height: var_height,
     );
@@ -7338,6 +7344,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_vector_data_dto(self.vector, serializer);
     sse_encode_opt_box_autoadd_text_data_dto(self.text, serializer);
     sse_encode_opt_box_autoadd_layer_style_dto(self.styles, serializer);
+    sse_encode_i_32(self.boundsX, serializer);
+    sse_encode_i_32(self.boundsY, serializer);
     sse_encode_u_32(self.width, serializer);
     sse_encode_u_32(self.height, serializer);
   }

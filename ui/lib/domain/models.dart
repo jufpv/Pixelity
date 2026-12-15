@@ -338,6 +338,8 @@ class ImaginLayer {
     this.vector,
     this.text,
     this.styles,
+    this.boundsX = 0,
+    this.boundsY = 0,
     this.width = 0,
     this.height = 0,
   });
@@ -357,6 +359,12 @@ class ImaginLayer {
   VectorData? vector;
   TextData? text;
   LayerStyleData? styles;
+
+  /// Abscisse de la boîte englobante locale du contenu.
+  int boundsX;
+
+  /// Ordonnée de la boîte englobante locale du contenu.
+  int boundsY;
 
   /// Largeur de la boîte englobante du contenu (0 pour un calque vide).
   int width;

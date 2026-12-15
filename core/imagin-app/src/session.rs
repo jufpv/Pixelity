@@ -615,8 +615,8 @@ impl SessionState {
     /// bornées par leur grille de contenu (bornée au document) ; les tracés
     /// vectoriels par leur chemin ; le texte par une boîte dérivée de sa
     /// position, de sa taille de police et de ses lignes ; un groupe par
-    /// l'union des bornes de ses enfants. La transformation propre du calque
-    /// est appliquée en dernier.
+    /// l'union des bornes de ses enfants. Les bornes restent dans le repère
+    /// local du calque ; sa transformation est appliquée au rendu.
     fn layer_bounds_for_all(&self, layers: &[Layer]) -> Vec<Rect> {
         (0..layers.len())
             .map(|index| self.layer_bounds_at(layers, index))
@@ -666,11 +666,7 @@ impl SessionState {
             }
             LayerKind::Adjustment => Rect::empty(),
         };
-        if local.is_empty() || layer.transform.is_identity() {
-            local
-        } else {
-            layer.transform.transform_rect(local)
-        }
+        local
     }
 
     /// Instantané de l'état courant.

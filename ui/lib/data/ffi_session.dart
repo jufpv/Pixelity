@@ -196,6 +196,8 @@ class FfiSession extends ImaginSession {
     vector: layer.vector == null ? null : _fromVectorData(layer.vector!),
     text: layer.text == null ? null : _fromTextData(layer.text!),
     styles: layer.styles == null ? null : _fromLayerStyle(layer.styles!),
+    boundsX: layer.boundsX,
+    boundsY: layer.boundsY,
     width: layer.width,
     height: layer.height,
   );
