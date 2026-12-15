@@ -5,6 +5,7 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/platform_io.dart';
 import '../../domain/catalog.dart' as catalog;
+import '../../domain/export_rules.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 
@@ -41,8 +42,8 @@ class _ExportSheetState extends State<ExportSheet> {
   String? _error;
 
   ExportFormat get _current => catalog.exportFormats.firstWhere((f) => f.id == _format);
-  bool get _lossy => _format == 'jpeg' || _format == 'webp' || _format == 'heic';
-  bool get _supportsAlpha => _format == 'png' || _format == 'webp' || _format == 'tiff';
+  bool get _lossy => exportFormatIsLossy(_format);
+  bool get _supportsAlpha => exportFormatSupportsAlpha(_format);
 
   int get _pixels {
     final doc = widget.session.document;
@@ -51,15 +52,11 @@ class _ExportSheetState extends State<ExportSheet> {
   }
 
   String get _estimate {
-    final p = _pixels;
-    final bytes = switch (_format) {
-      'png' => p * 0.95,
-      'jpeg' => p * 0.22 * (0.4 + _quality),
-      'webp' => p * 0.16 * (0.4 + _quality),
-      'tiff' => p * 3.0,
-      'psd' => p * 0.7,
-      _ => p * 0.5,
-    };
+    final bytes = estimateExportBytes(
+      format: _format,
+      pixels: _pixels,
+      quality: _quality,
+    );
     if (bytes > 1024 * 1024) return '≈ ${(bytes / (1024 * 1024)).toStringAsFixed(1)} Mo';
     return '≈ ${(bytes / 1024).round()} Ko';
   }
@@ -146,7 +143,10 @@ class _ExportSheetState extends State<ExportSheet> {
                       selected: active,
                       onSelected: () => setState(() {
                         _preset = i;
-                        _scale = p.width == 0 ? 1 : (p.width / (doc?.width ?? p.width)).clamp(0.05, 2);
+                        _scale = exportScaleForWidthPreset(
+                          presetWidth: p.width,
+                          documentWidth: doc?.width,
+                        );
                       }),
                     );
                   },

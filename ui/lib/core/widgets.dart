@@ -25,13 +25,10 @@ class GlassPanel extends StatelessWidget {
   final double radius;
   final double blur;
 
-  /// Diagnostic / accessibilité : `0` désactive le flou d'arrière-plan.
-  static double? blurOverride;
-
   @override
   Widget build(BuildContext context) {
     final shape = BorderRadius.circular(radius);
-    final sigma = blurOverride ?? blur;
+    final sigma = blur;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -248,6 +245,80 @@ class IconAction extends StatelessWidget {
         padding: EdgeInsets.zero,
       ),
       icon: Icon(icon),
+    );
+  }
+}
+
+/// Badge carré d'icône utilisé dans les en-têtes de panneaux.
+class PanelIconBadge extends StatelessWidget {
+  const PanelIconBadge({
+    super.key,
+    required this.icon,
+    this.size = 30,
+    this.iconSize = 16,
+  });
+
+  final IconData icon;
+  final double size;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: Pal.accentSoft,
+        borderRadius: BorderRadius.circular(Radii.s),
+      ),
+      child: Icon(icon, size: iconSize, color: Pal.accent),
+    );
+  }
+}
+
+/// Bandeau d'information avec icône, message et contenu optionnel à droite.
+class InfoCard extends StatelessWidget {
+  const InfoCard({
+    super.key,
+    required this.icon,
+    required this.message,
+    this.trailing,
+    this.iconColor = Pal.accent,
+    this.margin = const EdgeInsets.all(Gaps.m),
+  });
+
+  final IconData icon;
+  final String message;
+  final Widget? trailing;
+  final Color iconColor;
+  final EdgeInsetsGeometry margin;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: margin,
+      padding: const EdgeInsets.all(Gaps.m),
+      decoration: BoxDecoration(
+        color: Pal.surfaceAlt,
+        borderRadius: BorderRadius.circular(Radii.m),
+        border: Border.all(color: Pal.border),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: iconColor),
+          const SizedBox(width: Gaps.m),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(fontSize: 11.5, color: Pal.textDim, height: 1.35),
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: Gaps.s),
+            trailing!,
+          ],
+        ],
+      ),
     );
   }
 }

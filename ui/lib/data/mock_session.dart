@@ -795,8 +795,6 @@ class MockSession extends ImaginSession {
     return 'Format non pris en charge : ${settings.format}';
   }
 
-  String? _storageDir;
-
   @override
   Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) async {
     final doc = _document;
@@ -879,11 +877,7 @@ class MockSession extends ImaginSession {
   }
 
   @override
-  Future<void> configureStorage(String directory) async {
-    _storageDir = directory;
-  }
-
-  String? get storageDirectory => _storageDir;
+  Future<void> configureStorage(String directory) async {}
 
   @override
   Future<bool> recoverAutosave() async => false;

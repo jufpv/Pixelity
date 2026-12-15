@@ -101,27 +101,10 @@ class _EffectsPanelState extends State<EffectsPanel> {
           child: ListView(
             padding: const EdgeInsets.only(bottom: Gaps.m),
             children: [
-              Container(
-                margin: const EdgeInsets.all(Gaps.m),
-                padding: const EdgeInsets.all(Gaps.m),
-                decoration: BoxDecoration(
-                  color: Pal.surfaceAlt,
-                  borderRadius: BorderRadius.circular(Radii.m),
-                  border: Border.all(color: Pal.border),
-                ),
-                child: Row(
-                  children: [
-                    Icon(effectCategoryIcon(spec.category), size: 18, color: Pal.accent),
-                    const SizedBox(width: Gaps.m),
-                    Expanded(
-                      child: Text(
-                        'Aperçu en direct du viewport · appliqué comme effet non destructif',
-                        style: const TextStyle(fontSize: 11.5, color: Pal.textDim, height: 1.35),
-                      ),
-                    ),
-                    BadgeTag('NON DESTRUCTIF', color: Pal.good),
-                  ],
-                ),
+              InfoCard(
+                icon: effectCategoryIcon(spec.category),
+                message: 'Aperçu en direct du viewport · appliqué comme effet non destructif',
+                trailing: const BadgeTag('NON DESTRUCTIF', color: Pal.good),
               ),
               ControlList(session: session, ownerId: owner, controls: spec.controls),
               const SectionTitle('Options'),

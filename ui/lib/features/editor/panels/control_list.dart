@@ -13,13 +13,11 @@ class ControlList extends StatelessWidget {
     required this.session,
     required this.ownerId,
     required this.controls,
-    this.dense = false,
   });
 
   final ImaginSession session;
   final String ownerId;
   final List<ControlSpec> controls;
-  final bool dense;
 
   @override
   Widget build(BuildContext context) {

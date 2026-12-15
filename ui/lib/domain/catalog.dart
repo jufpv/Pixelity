@@ -424,6 +424,20 @@ const List<ToolSpec> tools = [
   ),
 ];
 
+/// Outil du catalogue portant [id], ou `null` s'il est inconnu.
+ToolSpec? toolById(String id) {
+  for (final tool in tools) {
+    if (tool.id == id) return tool;
+  }
+  return null;
+}
+
+/// Identifiant de propriétaire des réglages d'un outil.
+String toolOwnerId(String id) => 'tool:$id';
+
+/// Vrai si [id] fait partie des outils épinglés dans leur propre pilule.
+bool isPrimaryTool(String id) => primaryToolIds.contains(id);
+
 // ---------------------------------------------------------------------------
 // Modes de fusion
 // ---------------------------------------------------------------------------
@@ -896,18 +910,18 @@ const List<EffectSpec> effects = [
 // ---------------------------------------------------------------------------
 
 const List<BrushSpec> brushes = [
-  BrushSpec(name: 'Douce ronde', family: 'Général', hardness: 0.1, size: 80, icon: Icons.blur_circular),
+  BrushSpec(name: 'Douce ronde', family: 'Général', hardness: 0.1, size: 80),
   BrushSpec(name: 'Ronde nette', family: 'Général', hardness: 0.95, size: 24),
-  BrushSpec(name: 'Crayon graphite', family: 'Dessin', hardness: 0.7, flow: 0.4, spacing: 0.04, icon: Icons.edit),
+  BrushSpec(name: 'Crayon graphite', family: 'Dessin', hardness: 0.7, flow: 0.4, spacing: 0.04),
   BrushSpec(name: 'Encre technique', family: 'Dessin', hardness: 1, flow: 0.95, spacing: 0.02),
-  BrushSpec(name: 'Aquarelle', family: 'Peinture', hardness: 0.05, flow: 0.25, wet: 0.8, size: 110, icon: Icons.water_drop_outlined),
-  BrushSpec(name: 'Huile épaisse', family: 'Peinture', hardness: 0.4, flow: 0.7, wet: 0.5, size: 90, icon: Icons.brush),
-  BrushSpec(name: 'Pastel sec', family: 'Peinture', hardness: 0.3, scatter: 0.6, flow: 0.5, size: 70),
-  BrushSpec(name: 'Aérographe', family: 'Airbrush', hardness: 0, flow: 0.12, size: 200, icon: Icons.grain),
-  BrushSpec(name: 'Éclaboussure', family: 'Effets', scatter: 0.9, spacing: 0.3, size: 160, icon: Icons.scatter_plot),
-  BrushSpec(name: 'Feuillage', family: 'Formes', angle: 0.4, scatter: 0.4, spacing: 0.2, size: 120, icon: Icons.park_outlined),
-  BrushSpec(name: 'Gomme douce', family: 'Gomme', hardness: 0.05, size: 100, icon: Icons.cleaning_services_outlined),
-  BrushSpec(name: 'Gomme nette', family: 'Gomme', hardness: 1, size: 30, icon: Icons.cleaning_services_outlined),
+  BrushSpec(name: 'Aquarelle', family: 'Peinture', hardness: 0.05, flow: 0.25, size: 110),
+  BrushSpec(name: 'Huile épaisse', family: 'Peinture', hardness: 0.4, flow: 0.7, size: 90),
+  BrushSpec(name: 'Pastel sec', family: 'Peinture', hardness: 0.3, flow: 0.5, size: 70),
+  BrushSpec(name: 'Aérographe', family: 'Airbrush', hardness: 0, flow: 0.12, size: 200),
+  BrushSpec(name: 'Éclaboussure', family: 'Effets', spacing: 0.3, size: 160),
+  BrushSpec(name: 'Feuillage', family: 'Formes', spacing: 0.2, size: 120),
+  BrushSpec(name: 'Gomme douce', family: 'Gomme', hardness: 0.05, size: 100),
+  BrushSpec(name: 'Gomme nette', family: 'Gomme', hardness: 1, size: 30),
 ];
 
 const List<String> brushFamilies = ['Général', 'Dessin', 'Peinture', 'Airbrush', 'Effets', 'Formes', 'Gomme'];

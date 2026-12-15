@@ -40,13 +40,13 @@ final Map<IconData, String> _namesByIcon = {
 };
 
 /// Icône stable utilisée quand un nom est inconnu.
-const IconData fallbackIcon = Icons.circle;
+const IconData _fallbackIcon = Icons.circle;
 
 /// Nom stable utilisé quand une icône est inconnue.
-const String fallbackIconName = 'circle';
+const String _fallbackIconName = 'circle';
 
 /// Résout un nom stable du cœur en icône Flutter.
-IconData iconFromName(String name) => _iconsByName[name] ?? fallbackIcon;
+IconData iconFromName(String name) => _iconsByName[name] ?? _fallbackIcon;
 
 /// Convertit une icône Flutter en nom stable pour le cœur.
-String iconName(IconData icon) => _namesByIcon[icon] ?? fallbackIconName;
+String iconName(IconData icon) => _namesByIcon[icon] ?? _fallbackIconName;

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/choice_pill.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
+import '../../../domain/brush_presets.dart';
 import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
@@ -22,33 +23,9 @@ class BrushPresetPanel extends StatefulWidget {
 class _BrushPresetPanelState extends State<BrushPresetPanel> {
   String _family = 'Tous';
 
-  static const String _owner = 'tool:brush';
+  ToolSpec get _brushTool => catalog.toolById('brush')!;
 
-  ToolSpec get _brushTool =>
-      catalog.tools.firstWhere((tool) => tool.id == 'brush');
-
-  double _value(String controlId) {
-    final control = _brushTool.options.firstWhere((c) => c.id == controlId);
-    return widget.session.numberValue(_owner, control).toDouble();
-  }
-
-  bool _matches(BrushSpec brush) {
-    bool close(String id, double expected) =>
-        (_value(id) - expected).abs() < 0.001;
-    return close('size', brush.size) &&
-        close('hardness', brush.hardness) &&
-        close('opacity', brush.opacity) &&
-        close('flow', brush.flow) &&
-        close('spacing', brush.spacing);
-  }
-
-  void _applyPreset(BrushSpec brush) {
-    widget.session.setNumber(_owner, 'size', brush.size);
-    widget.session.setNumber(_owner, 'hardness', brush.hardness);
-    widget.session.setNumber(_owner, 'opacity', brush.opacity);
-    widget.session.setNumber(_owner, 'flow', brush.flow);
-    widget.session.setNumber(_owner, 'spacing', brush.spacing);
-  }
+  String get _owner => catalog.toolOwnerId('brush');
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +34,7 @@ class _BrushPresetPanelState extends State<BrushPresetPanel> {
         .where((b) => _family == 'Tous' || b.family == _family)
         .toList();
     final activePreset = catalog.brushes
-        .where(_matches)
+        .where((b) => brushPresetMatches(widget.session, _owner, b))
         .map((b) => b.name)
         .firstOrNull;
 
@@ -78,7 +55,7 @@ class _BrushPresetPanelState extends State<BrushPresetPanel> {
             key: ValueKey('brush-preset-${brush.name}'),
             brush: brush,
             selected: activePreset == brush.name,
-            onTap: () => _applyPreset(brush),
+            onTap: () => applyBrushPreset(widget.session, _owner, brush),
           ),
         const Padding(
           padding: EdgeInsets.fromLTRB(Gaps.m, Gaps.s, Gaps.m, 0),

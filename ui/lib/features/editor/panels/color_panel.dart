@@ -107,15 +107,7 @@ class _ColorPanelState extends State<ColorPanel> {
     return Column(
       children: [
         PanelHeader(
-          leading: Container(
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(
-              color: Pal.accentSoft,
-              borderRadius: BorderRadius.circular(Radii.s),
-            ),
-            child: const Icon(Icons.palette_outlined, size: 16, color: Pal.accent),
-          ),
+          leading: const PanelIconBadge(icon: Icons.palette_outlined),
           title: 'Couleur',
           subtitle: 'Avant-plan · ${hexOf(_color)}',
           onClose: widget.onClose,

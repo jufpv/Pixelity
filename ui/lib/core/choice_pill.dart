@@ -75,29 +75,28 @@ class ChoicePillWrap extends StatelessWidget {
       spacing: spacing,
       runSpacing: spacing,
       children: [
-        for (final option in options)
-          Builder(
-            builder: (context) {
-              final icon = icons[option];
-              return ChoicePill(
-                label: icon == null ? option : null,
-                selected: option == value,
-                fontSize: fontSize,
-                onSelected: () => onChanged(option),
-                child: icon == null
-                    ? null
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(icon, size: 14),
-                          const SizedBox(width: 4),
-                          Text(option),
-                        ],
-                      ),
-              );
-            },
-          ),
+        for (final option in options) _pill(option),
       ],
+    );
+  }
+
+  Widget _pill(String option) {
+    final icon = icons[option];
+    return ChoicePill(
+      label: icon == null ? option : null,
+      selected: option == value,
+      fontSize: fontSize,
+      onSelected: () => onChanged(option),
+      child: icon == null
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 14),
+                const SizedBox(width: 4),
+                Text(option),
+              ],
+            ),
     );
   }
 }

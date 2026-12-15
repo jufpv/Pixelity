@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/domain/adjustment_clipboard.dart';
 import 'package:imagin/core/choice_pill.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';

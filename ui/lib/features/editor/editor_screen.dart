@@ -162,13 +162,7 @@ class _EditorScreenState extends State<EditorScreen> {
   /// actif alors que son volet est déjà ouvert ferme le volet sans changer
   /// d'outil : il reste prêt à l'emploi avec ses réglages conservés.
   void _onToolSelected(String id) {
-    var opensPanel = true;
-    for (final tool in catalog.tools) {
-      if (tool.id == id) {
-        opensPanel = tool.opensPanel;
-        break;
-      }
-    }
+    final opensPanel = catalog.toolById(id)?.opensPanel ?? true;
     // Outil sans panneau (la Main) : il devient actif et referme tout volet
     // éventuellement ouvert, sans rien afficher à la place.
     if (!opensPanel) {
@@ -179,7 +173,7 @@ class _EditorScreenState extends State<EditorScreen> {
     // Les outils de la pilule de gauche (Main, Disposition, Sélection,
     // Recadrage) ouvrent leur panneau à gauche ; ceux des pilules de droite
     // l'ouvrent à droite. Un seul panneau à la fois : l'autre côté se ferme.
-    final panelOnLeft = catalog.primaryToolIds.contains(id);
+    final panelOnLeft = catalog.isPrimaryTool(id);
     final sameTool = session.activeToolId == id;
     final showingToolPanel =
         _panel == _toolPanel && _panelOnLeft == panelOnLeft;

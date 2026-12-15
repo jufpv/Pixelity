@@ -65,21 +65,22 @@ class FfiSession extends ImaginSession {
   Future<void> flush() async {
     await _queue;
     if (_disposed) return;
-    final latest = _handle.snapshot();
-    if (latest.generation.toInt() >= _snapshot.generation.toInt()) {
-      _snapshot = latest;
-      notifyListeners();
-    }
+    _adoptLatestSnapshot();
   }
 
   @override
   Future<void> whenCommandsApplied() async {
     await _queue;
     if (_disposed) return;
+    _adoptLatestSnapshot(notify: false);
+  }
+
+  bool _adoptLatestSnapshot({bool notify = true}) {
     final latest = _handle.snapshot();
-    if (latest.generation.toInt() >= _snapshot.generation.toInt()) {
-      _snapshot = latest;
-    }
+    if (latest.generation.toInt() < _snapshot.generation.toInt()) return false;
+    _snapshot = latest;
+    if (notify) notifyListeners();
+    return true;
   }
 
   void _onEvent(ffi.SessionEventDto event) {
@@ -108,6 +109,36 @@ class FfiSession extends ImaginSession {
     });
     _queue = next;
     return next;
+  }
+
+  /// Exécute [action] dans la file et renvoie [fallback] si le cœur la refuse.
+  Future<T> _enqueueResult<T>(
+    Future<T> Function() action, {
+    required T fallback,
+    String? actionLabel,
+  }) {
+    final completer = Completer<T>();
+    unawaited(
+      _enqueue(() async {
+        try {
+          completer.complete(await action());
+        } on ffi.ImaginError catch (error) {
+          _lastError = error;
+          if (actionLabel != null) {
+            debugPrint(
+              '$actionLabel refusé : ${error.code} — ${error.message}',
+            );
+          }
+          completer.complete(fallback);
+        } catch (error) {
+          _lastError = error;
+          final prefix = actionLabel ?? 'Commande Rust';
+          debugPrint('$prefix indisponible : $error');
+          completer.complete(fallback);
+        }
+      }),
+    );
+    return completer.future;
   }
 
   @override
@@ -501,33 +532,19 @@ class FfiSession extends ImaginSession {
       unawaited(_enqueue(() => _handle.setDocumentProfile(profile: profile)));
 
   @override
-  Future<HistogramData?> computeHistogram() {
-    final completer = Completer<HistogramData?>();
-    unawaited(
-      _enqueue(() async {
-        try {
-          final histogram = await _handle.requestHistogram();
-          completer.complete(
-            HistogramData(
-              red: histogram.red.toList(growable: false),
-              green: histogram.green.toList(growable: false),
-              blue: histogram.blue.toList(growable: false),
-              luma: histogram.luma.toList(growable: false),
-            ),
-          );
-        } on ffi.ImaginError catch (error) {
-          _lastError = error;
-          debugPrint('Histogramme refusé : ${error.code} — ${error.message}');
-          completer.complete(null);
-        } catch (error) {
-          _lastError = error;
-          debugPrint('Histogramme indisponible : $error');
-          completer.complete(null);
-        }
-      }),
-    );
-    return completer.future;
-  }
+  Future<HistogramData?> computeHistogram() => _enqueueResult<HistogramData?>(
+    () async {
+      final histogram = await _handle.requestHistogram();
+      return HistogramData(
+        red: histogram.red.toList(growable: false),
+        green: histogram.green.toList(growable: false),
+        blue: histogram.blue.toList(growable: false),
+        luma: histogram.luma.toList(growable: false),
+      );
+    },
+    fallback: null,
+    actionLabel: 'Histogramme',
+  );
 
   // --- historique ---------------------------------------------------------
 
@@ -582,113 +599,69 @@ class FfiSession extends ImaginSession {
   }
 
   @override
-  Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) {
-    final completer = Completer<ExportArtifact?>();
-    unawaited(
-      _enqueue(() async {
-        try {
+  Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) =>
+      _enqueueResult<ExportArtifact?>(
+        () async {
           final file = await _handle.exportDocumentBytes(
             settings: _exportSettingsDto(settings),
           );
-          completer.complete(
-            ExportArtifact(
-              bytes: Uint8List.fromList(file.bytes),
-              fileName: file.fileName,
-              mimeType: file.mimeType,
-              message: file.message,
-              width: file.width,
-              height: file.height,
-            ),
+          return ExportArtifact(
+            bytes: Uint8List.fromList(file.bytes),
+            fileName: file.fileName,
+            mimeType: file.mimeType,
+            message: file.message,
+            width: file.width,
+            height: file.height,
           );
-        } on ffi.ImaginError catch (error) {
-          _lastError = error;
-          completer.complete(null);
-        } catch (error) {
-          _lastError = error;
-          completer.complete(null);
-        }
-      }),
-    );
-    return completer.future;
-  }
+        },
+        fallback: null,
+        actionLabel: 'Export',
+      );
 
   @override
-  Future<Uint8List?> saveNativeDocument() {
-    final completer = Completer<Uint8List?>();
-    unawaited(
-      _enqueue(() async {
-        try {
-          final bytes = await _handle.saveNativeDocument();
-          // Un enregistrement explicite réussi clôt le journal d'autosave :
-          // une reprise ultérieure ne doit pas restaurer un état antérieur.
-          await _handle.resetAutosave();
-          completer.complete(Uint8List.fromList(bytes));
-        } on ffi.ImaginError catch (error) {
-          _lastError = error;
-          completer.complete(null);
-        } catch (error) {
-          _lastError = error;
-          completer.complete(null);
-        }
-      }),
-    );
-    return completer.future;
-  }
+  Future<Uint8List?> saveNativeDocument() => _enqueueResult<Uint8List?>(
+    () async {
+      final bytes = await _handle.saveNativeDocument();
+      // Un enregistrement explicite réussi clôt le journal d'autosave :
+      // une reprise ultérieure ne doit pas restaurer un état antérieur.
+      await _handle.resetAutosave();
+      return Uint8List.fromList(bytes);
+    },
+    fallback: null,
+    actionLabel: 'Enregistrement',
+  );
 
   void _syncSnapshot() {
     if (_disposed) return;
-    final latest = _handle.snapshot();
-    if (latest.generation.toInt() >= _snapshot.generation.toInt()) {
-      _snapshot = latest;
-      notifyListeners();
-    }
+    _adoptLatestSnapshot();
   }
 
   @override
-  Future<bool> openDocumentBytes(Uint8List bytes, {String name = 'document'}) {
-    final completer = Completer<bool>();
-    unawaited(
-      _enqueue(() async {
-        try {
+  Future<bool> openDocumentBytes(Uint8List bytes, {String name = 'document'}) =>
+      _enqueueResult<bool>(
+        () async {
           await _handle.openDocumentBytes(bytes: bytes, fileName: name);
           _syncSnapshot();
-          completer.complete(true);
-        } on ffi.ImaginError catch (error) {
-          _lastError = error;
-          completer.complete(false);
-        } catch (error) {
-          _lastError = error;
-          completer.complete(false);
-        }
-      }),
-    );
-    return completer.future;
-  }
+          return true;
+        },
+        fallback: false,
+        actionLabel: 'Ouverture',
+      );
 
   @override
   Future<void> configureStorage(String directory) =>
       _enqueue(() => _handle.setStorageDir(directory: directory));
 
   @override
-  Future<bool> recoverAutosave() {
-    final completer = Completer<bool>();
-    unawaited(
-      _enqueue(() async {
-        try {
-          final recovered = await _handle.recoverAutosave();
-          if (recovered) _syncSnapshot();
-          completer.complete(recovered);
-        } on ffi.ImaginError catch (error) {
-          _lastError = error;
-          completer.complete(false);
-        } catch (error) {
-          _lastError = error;
-          completer.complete(false);
-        }
-      }),
-    );
-    return completer.future;
-  }
+  Future<bool> recoverAutosave() => _enqueueResult<bool>(
+    () async {
+      final recovered = await _handle.recoverAutosave();
+      if (recovered) _syncSnapshot();
+      return recovered;
+    },
+    fallback: false,
+    actionLabel: 'Autosave',
+  );
 
   /// Force l'écriture de l'instantané d'autosave en attente (tests, arrêt
   /// explicite). Les commandes ordinaires ne paient jamais l'encodage WAL.

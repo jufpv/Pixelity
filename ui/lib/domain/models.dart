@@ -151,10 +151,6 @@ class BrushSpec {
     this.opacity = 1,
     this.flow = 0.8,
     this.spacing = 0.08,
-    this.angle = 0,
-    this.scatter = 0,
-    this.wet = 0,
-    this.icon = Icons.brush,
   });
 
   final String name;
@@ -164,10 +160,6 @@ class BrushSpec {
   final double opacity;
   final double flow;
   final double spacing;
-  final double angle;
-  final double scatter;
-  final double wet;
-  final IconData icon;
 }
 
 class ShapeSpec {

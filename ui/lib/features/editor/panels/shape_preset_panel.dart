@@ -14,7 +14,7 @@ class ShapePresetPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tool = catalog.tools.firstWhere((t) => t.id == 'shape');
+    final tool = catalog.toolById('shape')!;
     return ListView(
       key: const ValueKey('shape-preset-list'),
       padding: const EdgeInsets.only(bottom: Gaps.l),
@@ -74,7 +74,7 @@ class ShapePresetPanel extends StatelessWidget {
         ControlList(
           key: const ValueKey('shape-customize'),
           session: session,
-          ownerId: 'tool:shape',
+          ownerId: catalog.toolOwnerId('shape'),
           controls: tool.options,
         ),
       ],

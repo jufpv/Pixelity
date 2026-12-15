@@ -6,6 +6,9 @@ import '../../core/widgets.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 
+const List<String> _documentCategories = ['Photo', 'Réseaux', 'Impression', 'Écran'];
+const List<String> _bitDepthOptions = ['8 bits', '16 bits', '32 bits'];
+
 Future<NewDocumentSpec?> showNewDocumentSheet(BuildContext context) {
   return showModalBottomSheet<NewDocumentSpec>(
     context: context,
@@ -68,7 +71,7 @@ class _NewDocumentSheetState extends State<NewDocumentSheet> {
                 ),
               ),
               ChoicePillScroller(
-                options: const ['Photo', 'Réseaux', 'Impression', 'Écran'],
+                options: _documentCategories,
                 value: _category,
                 height: 34,
                 onChanged: (c) => setState(() => _category = c),
@@ -149,7 +152,7 @@ class _NewDocumentSheetState extends State<NewDocumentSheet> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
                 child: ChoicePillWrap(
-                  options: const ['8 bits', '16 bits', '32 bits'],
+                  options: _bitDepthOptions,
                   value: '$_depth bits',
                   onChanged: (v) => setState(() => _depth = int.parse(v.split(' ').first)),
                 ),

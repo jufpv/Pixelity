@@ -12,6 +12,15 @@ import '../editor/editor_screen.dart';
 import '../settings/settings_screen.dart';
 import 'new_document_sheet.dart';
 
+/// Modèles V2 présentés sur l'accueil (livrés avec l'application).
+const List<String> _v2TemplateNames = [
+  'Réseaux sociaux',
+  'Affiche',
+  'Print',
+  'Mockup',
+  'Présentation',
+];
+
 class DocumentsScreen extends StatelessWidget {
   const DocumentsScreen({
     super.key,
@@ -136,13 +145,7 @@ class DocumentsScreen extends StatelessWidget {
                               child: ListView(
                                 scrollDirection: Axis.horizontal,
                                 children: [
-                                  for (final t in [
-                                    'Réseaux sociaux',
-                                    'Affiche',
-                                    'Print',
-                                    'Mockup',
-                                    'Présentation',
-                                  ])
+                                  for (final t in _v2TemplateNames)
                                     Container(
                                       width: 150,
                                       margin: const EdgeInsets.only(

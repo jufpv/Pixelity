@@ -81,7 +81,7 @@ class _ToolRailState extends State<ToolRail> {
     final imageGroups = <String, List<ToolSpec>>{};
     final vectorGroups = <String, List<ToolSpec>>{};
     for (final tool in catalog.tools) {
-      if (catalog.primaryToolIds.contains(tool.id)) continue;
+      if (catalog.isPrimaryTool(tool.id)) continue;
       if (pinnedImageToolIds.contains(tool.id)) continue;
       final groups = _isVectorTool(tool) ? vectorGroups : imageGroups;
       groups.putIfAbsent(tool.group, () => []).add(tool);

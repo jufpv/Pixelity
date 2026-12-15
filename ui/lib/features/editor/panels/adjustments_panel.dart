@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/choice_pill.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
+import '../../../domain/adjustment_clipboard.dart';
 import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/controls.dart';
 import '../../../domain/session.dart';
@@ -10,86 +11,6 @@ import 'category_icons.dart';
 import 'control_list.dart';
 import 'curve_editor.dart';
 import 'histogram_view.dart';
-
-/// Presse-papiers de réglages en session (ADJ-14).
-///
-/// Copie les valeurs courantes d'un réglage appliqué ou d'un brouillon, et les
-/// recolle sur un autre propriétaire en respectant les identifiants de
-/// contrôles communs.
-class AdjustmentClipboard {
-  AdjustmentClipboard._();
-
-  static AdjustmentSpec? _spec;
-  static Map<String, num> _numbers = const {};
-  static Map<String, String> _choices = const {};
-
-  static bool get hasData => _spec != null;
-  static AdjustmentSpec? get spec => _spec;
-  static int get count => _numbers.length + _choices.length;
-
-  static void clear() {
-    _spec = null;
-    _numbers = const {};
-    _choices = const {};
-  }
-
-  static void copy(ImaginSession session, String ownerId, AdjustmentSpec spec) {
-    final values = _valuesOf(session, ownerId, spec);
-    _spec = spec;
-    _numbers = Map.unmodifiable(values.numbers);
-    _choices = Map.unmodifiable(values.choices);
-  }
-
-  /// Colle les valeurs compatibles sur [ownerId] et renvoie le nombre de
-  /// contrôles écrits.
-  static int paste(ImaginSession session, String ownerId, AdjustmentSpec target) {
-    if (_spec == null) return 0;
-    var applied = 0;
-    for (final control in target.controls) {
-      switch (control.kind) {
-        case ControlKind.choice:
-          final value = _choices[control.id];
-          if (value != null) {
-            session.setChoice(ownerId, control.id, value);
-            applied++;
-          }
-        case ControlKind.slider:
-        case ControlKind.toggle:
-        case ControlKind.color:
-          final value = _numbers[control.id];
-          if (value != null) {
-            session.setNumber(ownerId, control.id, value);
-            applied++;
-          }
-        case ControlKind.action:
-          break;
-      }
-    }
-    return applied;
-  }
-}
-
-({Map<String, num> numbers, Map<String, String> choices}) _valuesOf(
-  ImaginSession session,
-  String ownerId,
-  AdjustmentSpec spec,
-) {
-  final numbers = <String, num>{};
-  final choices = <String, String>{};
-  for (final control in spec.controls) {
-    switch (control.kind) {
-      case ControlKind.slider:
-      case ControlKind.toggle:
-      case ControlKind.color:
-        numbers[control.id] = session.numberValue(ownerId, control);
-      case ControlKind.choice:
-        choices[control.id] = session.choiceValue(ownerId, control);
-      case ControlKind.action:
-        break;
-    }
-  }
-  return (numbers: numbers, choices: choices);
-}
 
 class AdjustmentsPanel extends StatefulWidget {
   const AdjustmentsPanel({super.key, required this.session, this.onClose});
@@ -183,7 +104,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
   }
 
   void _savePreset(AdjustmentSpec spec, String ownerId) {
-    final values = _valuesOf(_session, ownerId, spec);
+    final values = adjustmentValuesOf(_session, ownerId, spec);
     final sequence = ++_customPresetSeq;
     final preset = catalog.AdjustmentPreset(
       id: 'custom-$sequence',
@@ -391,30 +312,12 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
           child: ListView(
             padding: const EdgeInsets.only(bottom: Gaps.m),
             children: [
-              Container(
-                margin: const EdgeInsets.all(Gaps.m),
-                padding: const EdgeInsets.all(Gaps.m),
-                decoration: BoxDecoration(
-                  color: Pal.surfaceAlt,
-                  borderRadius: BorderRadius.circular(Radii.m),
-                  border: Border.all(color: Pal.border),
-                ),
-                child: Row(
-                  children: [
-                    Icon(adjustmentCategoryIcon(spec.category), size: 18, color: Pal.accent),
-                    const SizedBox(width: Gaps.m),
-                    Expanded(
-                      child: Text(
-                        spec.summary.isEmpty ? spec.name : spec.summary,
-                        style: const TextStyle(fontSize: 12, color: Pal.textDim, height: 1.35),
-                      ),
-                    ),
-                    const SizedBox(width: Gaps.s),
-                    BadgeTag(
-                      applied != null ? 'APPLIQUÉ' : 'APERÇU',
-                      color: applied != null ? Pal.good : Pal.textFaint,
-                    ),
-                  ],
+              InfoCard(
+                icon: adjustmentCategoryIcon(spec.category),
+                message: spec.summary.isEmpty ? spec.name : spec.summary,
+                trailing: BadgeTag(
+                  applied != null ? 'APPLIQUÉ' : 'APERÇU',
+                  color: applied != null ? Pal.good : Pal.textFaint,
                 ),
               ),
               if (isCurves)
@@ -489,7 +392,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
               showToast(context, 'Réglage « ${spec.name} » mis à jour');
               return;
             }
-            final values = _valuesOf(session, owner, spec);
+            final values = adjustmentValuesOf(session, owner, spec);
             session.applyAdjustmentWithControls(
               spec,
               numbers: values.numbers,

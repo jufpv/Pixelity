@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'panels/brush_preset_panel.dart';
 import 'panels/control_list.dart';
@@ -27,15 +28,7 @@ class ToolSettingsPanel extends StatelessWidget {
     return Column(
       children: [
         PanelHeader(
-          leading: Container(
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(
-              color: Pal.accentSoft,
-              borderRadius: BorderRadius.circular(Radii.s),
-            ),
-            child: Icon(tool.icon, size: 16, color: Pal.accent),
-          ),
+          leading: PanelIconBadge(icon: tool.icon),
           title: tool.name,
           subtitle: [tool.group, if (tool.shortcut != null) 'Raccourci ${tool.shortcut}'].join(' · '),
           onClose: onClose,
@@ -48,24 +41,30 @@ class ToolSettingsPanel extends StatelessWidget {
           ],
         ),
         const Divider(height: 1),
-        Expanded(
-          child: tool.id == 'brush'
-              ? BrushPresetPanel(session: session)
-              : tool.id == 'shape'
-                  ? ShapePresetPanel(session: session)
-                  : options.isEmpty
-                      ? const EmptyState(
-                      icon: Icons.tune,
-                      title: 'Aucun réglage',
-                      message: 'Cet outil n\'a pas d\'options.',
-                    )
-                      : ListView(
-                          padding: const EdgeInsets.only(top: Gaps.xs, bottom: Gaps.l),
-                          children: [
-                            ControlList(session: session, ownerId: owner, controls: options),
-                          ],
-                        ),
-        ),
+        Expanded(child: _content(tool, owner)),
+      ],
+    );
+  }
+
+  Widget _content(ToolSpec tool, String owner) {
+    switch (tool.id) {
+      case 'brush':
+        return BrushPresetPanel(session: session);
+      case 'shape':
+        return ShapePresetPanel(session: session);
+    }
+    final options = tool.options;
+    if (options.isEmpty) {
+      return const EmptyState(
+        icon: Icons.tune,
+        title: 'Aucun réglage',
+        message: 'Cet outil n\'a pas d\'options.',
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.only(top: Gaps.xs, bottom: Gaps.l),
+      children: [
+        ControlList(session: session, ownerId: owner, controls: options),
       ],
     );
   }
