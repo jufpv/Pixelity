@@ -2,7 +2,8 @@
 
 use imagin_app::{SessionCommand, SessionState};
 use imagin_core::{
-    Fill, LayerKind, NewDocumentSpec, Rect, ShapeGeometry, ShapeKind, TextData, Vec2, VectorData,
+    compose_document, Fill, LayerKind, NewDocumentSpec, Rect, Rgba8, ShapeGeometry, ShapeKind,
+    TextData, Vec2, VectorData,
 };
 
 fn new_state(width: u32, height: u32) -> SessionState {
@@ -162,4 +163,64 @@ fn vecteur_texte_et_groupe_derivent_leur_taille_du_contenu() {
         .expect("calque texte");
     assert!(text.width() > 0 && text.height() > 0);
     assert!(text.bounds.x >= 40 && text.bounds.y >= 60);
+}
+
+#[test]
+fn pinceau_sur_un_calque_deplace_ecrit_sous_le_doigt() {
+    let mut state = new_state(128, 128);
+    set_number(&mut state, "tool:brush", "size", 10.0);
+    set_number(&mut state, "tool:brush", "hardness", 1.0);
+    set_number(&mut state, "tool:brush", "opacity", 1.0);
+    set_number(&mut state, "tool:brush", "flow", 1.0);
+    set_number(&mut state, "tool:brush", "smoothing", 0.0);
+    apply(&mut state, SessionCommand::SetForegroundColor(0xFFFF0000));
+    // Déplace le calque de +30, +20 dans le document.
+    apply(
+        &mut state,
+        SessionCommand::TranslateLayer {
+            id: "l-1".to_string(),
+            dx: 30.0,
+            dy: 20.0,
+        },
+    );
+    // Un trait autour du point document (80, 60) doit apparaître à cet endroit
+    // dans le rendu, et non décalé par la transformation du calque.
+    apply(
+        &mut state,
+        SessionCommand::BeginStroke {
+            x: 80.0,
+            y: 60.0,
+            pressure: 1.0,
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::UpdateStroke {
+            x: 84.0,
+            y: 60.0,
+            pressure: 1.0,
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+        },
+    );
+    apply(&mut state, SessionCommand::EndStroke);
+    let frame = compose_document(&state.document_model());
+    let offset = (60usize * 128 + 80) * 4;
+    assert_eq!(
+        Rgba8::new(
+            frame.pixels[offset],
+            frame.pixels[offset + 1],
+            frame.pixels[offset + 2],
+            frame.pixels[offset + 3],
+        )
+        .a,
+        255,
+        "le pixel sous le doigt doit être peint"
+    );
+    // Le point source local (50, 40) ne doit pas être peint dans le rendu :
+    // le trait est rendu à la position transformée sous le doigt.
+    let local_offset = (40usize * 128 + 50) * 4;
+    assert_eq!(frame.pixels[local_offset + 3], 0);
 }

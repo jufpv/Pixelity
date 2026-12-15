@@ -1441,6 +1441,41 @@ impl SessionState {
         }
     }
 
+    /// Transformation cumulée d'un calque : transformations des groupes
+    /// ancêtres puis transformation propre du calque (même ordre que l'arbre
+    /// de rendu).
+    fn layer_world_transform(&self, layer_id: &str) -> Affine {
+        let Some(mut index) = self.layer_index(layer_id) else {
+            return Affine::IDENTITY;
+        };
+        let mut world = self.layers[index].transform;
+        let mut depth = self.layers[index].depth;
+        while depth > 0 {
+            let Some(parent) = (0..index)
+                .rev()
+                .find(|&candidate| self.layers[candidate].depth < depth)
+            else {
+                break;
+            };
+            world = self.layers[parent].transform * world;
+            depth = self.layers[parent].depth;
+            index = parent;
+        }
+        world
+    }
+
+    /// Convertit un point de sortie (coordonnées document/affichage) vers le
+    /// repère local du calque cible, en tenant compte du recadrage et de la
+    /// transformation du calque (et de ses groupes parents).
+    fn output_to_layer_point(&self, layer_id: &str, x: f32, y: f32) -> (f32, f32) {
+        let (sx, sy) = self.output_to_source_point(x, y);
+        let inverse = self
+            .layer_world_transform(layer_id)
+            .inverse()
+            .unwrap_or(Affine::IDENTITY);
+        inverse.apply(sx, sy)
+    }
+
     fn output_delta_to_source(&self, dx: f32, dy: f32) -> (f32, f32) {
         match &self.crop {
             Some(crop) => {
@@ -2069,7 +2104,7 @@ impl SessionState {
                     size,
                 )
             };
-        let (sx, sy) = self.output_to_source_point(x, y);
+        let (sx, sy) = self.output_to_layer_point(&layer_id, x, y);
         let width = self.source_width;
         let height = self.source_height;
         if self.demo_enabled {
@@ -2126,7 +2161,14 @@ impl SessionState {
     }
 
     fn update_stroke(&mut self, x: f32, y: f32, pressure: f32, tilt_x: f32, tilt_y: f32) {
-        let (sx, sy) = self.output_to_source_point(x, y);
+        let Some(layer_id) = self
+            .active_stroke
+            .as_ref()
+            .map(|active| active.layer_id.clone())
+        else {
+            return;
+        };
+        let (sx, sy) = self.output_to_layer_point(&layer_id, x, y);
         let sample = PointerSample {
             x: sx,
             y: sy,
@@ -2193,8 +2235,14 @@ impl SessionState {
         let gesture_id = active.gesture_id;
         let label = active.label.clone();
         let icon = active.icon.clone();
+        let world = self.layer_world_transform(&layer_id);
+        let source_dirty = if world.is_identity() {
+            dirty
+        } else {
+            world.transform_rect(dirty)
+        };
         self.content.set_raster(layer_id, Arc::new(target));
-        self.touch_region(dirty);
+        self.touch_region(source_dirty);
         if !started {
             let state = self.history_state();
             let delta = self.delta_bytes(&state);

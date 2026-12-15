@@ -5,6 +5,6 @@
 library;
 
 const String appName = 'ImagIN';
-const String appVersion = '0.8.8';
+const String appVersion = '0.8.9';
 const String appTagline = 'Éditeur d\'images par calques';
 const String cleanRoomNotice = 'Projet indépendant, non affilié à Apple.';
