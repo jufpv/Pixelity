@@ -69,7 +69,7 @@ class PillButton extends StatelessWidget {
                 child: Icon(
                   icon,
                   size: 18,
-                  color: active ? Pal.accent : Pal.textDim,
+                  color: Colors.white,
                 ),
               ),
             ),

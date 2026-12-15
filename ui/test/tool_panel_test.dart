@@ -145,6 +145,22 @@ void main() {
       ),
       findsNothing,
     );
+    // Les icônes des boutons de pilule sont blanc pur, actives ou non.
+    for (final key in const [
+      'rail-tool-hand',
+      'rail-tool-brush',
+      'rail-tool-erase',
+      'rail-panel-Calques',
+      'rail-panel-Effets',
+    ]) {
+      final icon = tester.widget<Icon>(
+        find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byType(Icon),
+        ),
+      );
+      expect(icon.color, Colors.white, reason: 'icône non blanche pour $key');
+    }
     // Tous les boutons de pilule (outils et panneaux) partagent la même taille
     // et donc la même zone de clic.
     final handSize = tester.getSize(find.byKey(const ValueKey('rail-tool-hand')));
