@@ -2594,35 +2594,39 @@ class _FramePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final full = destination ?? (Offset.zero & size);
-    canvas.drawImageRect(
-      image,
-      Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
-      full,
-      Paint()..filterQuality = FilterQuality.medium,
-    );
+    final basePaint = Paint()..filterQuality = FilterQuality.medium;
+    final source =
+        Offset.zero & Size(image.width.toDouble(), image.height.toDouble());
     final patch = patchImage;
     final region = patchRect;
-    if (patch != null && region != null && region.width > 0 && region.height > 0) {
-      final sx = full.width / image.width;
-      final sy = full.height / image.height;
-      final target = Rect.fromLTWH(
-        full.left + region.left * sx,
-        full.top + region.top * sy,
-        region.width * sx,
-        region.height * sy,
-      );
-      // `BlendMode.src` remplace les anciens pixels (y compris leur alpha)
-      // au lieu de les recomposer sous une mise à jour semi-transparente.
-      canvas.drawImageRect(
-        patch,
-        Offset.zero & Size(patch.width.toDouble(), patch.height.toDouble()),
-        target,
-        Paint()
-          ..blendMode = BlendMode.src
-          ..filterQuality = FilterQuality.medium
-          ..isAntiAlias = false,
-      );
+    if (patch == null ||
+        region == null ||
+        region.width <= 0 ||
+        region.height <= 0) {
+      canvas.drawImageRect(image, source, full, basePaint);
+      return;
     }
+    final sx = full.width / image.width;
+    final sy = full.height / image.height;
+    final target = Rect.fromLTWH(
+      full.left + region.left * sx,
+      full.top + region.top * sy,
+      region.width * sx,
+      region.height * sy,
+    );
+    // L'image de base est découpée autour du patch : le patch est ensuite
+    // composé directement sur le fond (damier). Utiliser `BlendMode.src`
+    // effacerait aussi le damier situé sous la frame dans la zone du patch.
+    canvas.save();
+    canvas.clipRect(target, clipOp: ui.ClipOp.difference, doAntiAlias: false);
+    canvas.drawImageRect(image, source, full, basePaint);
+    canvas.restore();
+    canvas.drawImageRect(
+      patch,
+      Offset.zero & Size(patch.width.toDouble(), patch.height.toDouble()),
+      target,
+      Paint()..filterQuality = FilterQuality.medium,
+    );
   }
 
   @override

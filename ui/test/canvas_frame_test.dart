@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/models.dart';
@@ -400,6 +403,123 @@ void main() {
     final expectedBottom = math.min(docH, visibleBottom + marginY);
     expect(request.y, closeTo(expectedTop, 0.01));
     expect(request.y + request.height, closeTo(expectedBottom, 0.01));
+  });
+
+  testWidgets('un patch transparent laisse voir le damier et non le fond', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 400);
+    addTearDown(tester.view.reset);
+
+    final session = _RustFrameSession(null);
+    addTearDown(session.dispose);
+    session.createDocument(
+      const NewDocumentSpec(name: 'Damier', width: 100, height: 100),
+    );
+    final boundaryKey = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundaryKey,
+        child: MaterialApp(
+          home: Scaffold(
+            body: CanvasPane(session: session, zoom: CanvasZoom()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final base = Uint8List(100 * 100 * 4);
+    for (var i = 0; i < 100 * 100; i++) {
+      base[i * 4] = 10;
+      base[i * 4 + 1] = 80;
+      base[i * 4 + 2] = 200;
+      base[i * 4 + 3] = 255;
+    }
+    const viewport = CanvasViewportRequest(
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      outWidth: 100,
+      outHeight: 100,
+    );
+    session._frame = CanvasFrame(
+      width: 100,
+      height: 100,
+      pixels: base,
+      revision: 1,
+      viewport: viewport,
+    );
+    session.notifyListeners();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+
+    final patched = Uint8List.fromList(base);
+    for (var y = 20; y < 50; y++) {
+      for (var x = 20; x < 50; x++) {
+        final offset = (y * 100 + x) * 4;
+        if ((x - 35) * (x - 35) + (y - 35) * (y - 35) < 100) {
+          patched[offset] = 0;
+          patched[offset + 1] = 0;
+          patched[offset + 2] = 0;
+          patched[offset + 3] = 0;
+        }
+      }
+    }
+    session._frame = CanvasFrame(
+      width: 100,
+      height: 100,
+      pixels: patched,
+      revision: 2,
+      viewport: viewport,
+      updatedRegion: const Rect.fromLTWH(20, 20, 30, 30),
+    );
+    session.notifyListeners();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+
+    await tester.runAsync(() async {
+      final boundary =
+          boundaryKey.currentContext!.findRenderObject()
+              as RenderRepaintBoundary;
+      final image = await boundary.toImage(pixelRatio: 1);
+      final data = await image.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      );
+      final bytes = data!.buffer.asUint8List();
+      final offset = (148 * 400 + 148) * 4;
+      final pixel = (
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
+      );
+      // Le trou transparent du patch doit laisser apparaître une case claire
+      // ou sombre du damier, jamais le fond (alpha 0 ou noir).
+      expect(
+        pixel == (0xE2, 0xE6, 0xEC, 0xFF) ||
+            pixel == (0xC8, 0xCF, 0xDA, 0xFF),
+        isTrue,
+        reason: 'pixel au centre du patch : $pixel',
+      );
+      final skyOffset = (110 * 400 + 110) * 4;
+      expect(
+        (
+          bytes[skyOffset],
+          bytes[skyOffset + 1],
+          bytes[skyOffset + 2],
+          bytes[skyOffset + 3],
+        ),
+        (10, 80, 200, 255),
+      );
+      image.dispose();
+    });
   });
 
   testWidgets('le damier est borné à la zone visible à fort zoom', (
