@@ -2102,9 +2102,6 @@ class _CanvasPaneState extends State<CanvasPane> {
         _arrangeStartBounds = selectedBounds;
         _arrangeStartTransform = selected.transform;
         _arrangePreviewTransform = null;
-        if (handle == _ArrangeHandle.move) {
-          session.beginLayerTransform(selected.id);
-        }
         if (mounted) setState(() {});
         return;
       }
@@ -2125,7 +2122,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       _arrangeStartBounds = targetBounds;
       _arrangeStartTransform = target.transform;
       _arrangePreviewTransform = null;
-      session.beginLayerTransform(target.id);
       if (mounted) setState(() {});
       return;
     }
@@ -2499,11 +2495,16 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (handle == null || handle == _ArrangeHandle.move) {
         final start = _arrangeStart ?? point;
         final next = point - start;
-        setState(() => _arrangeDelta = next);
-        final id = _arrangeLayerId;
-        if (id != null) {
-          session.updateLayerTransform(id, next.dx, next.dy);
-        }
+        // Déplacement local dans la vue : aucune frame n'est recomposée
+        // pendant le geste, seule la prévisualisation (cadre/poignées) suit
+        // le pointeur. Le cœur reçoit le déplacement définitif au relâchement.
+        setState(() {
+          _arrangeDelta = next;
+          _arrangePreviewTransform = _composeTransform(
+            LayerTransform(e: next.dx, f: next.dy),
+            _arrangeStartTransform,
+          );
+        });
       } else {
         final next = _arrangeTransformForPoint(point);
         if (next != null) {
@@ -2607,8 +2608,8 @@ class _CanvasPaneState extends State<CanvasPane> {
         if (handle == null || handle == _ArrangeHandle.move) {
           if (_arrangeDelta.distance > 0.01) {
             session.updateLayerTransform(id, _arrangeDelta.dx, _arrangeDelta.dy);
+            session.endLayerTransform();
           }
-          session.endLayerTransform();
         } else if (moved && preview != null) {
           session.setLayerTransform(id, preview);
         }

@@ -11,9 +11,16 @@ import 'package:material_ui/material_ui.dart';
 /// Session locale avec les gestes canevas du cœur activés.
 class _InteractiveMockSession extends MockSession {
   final List<String> selections = [];
+  int transformUpdates = 0;
 
   @override
   bool get usesRustCore => true;
+
+  @override
+  void updateLayerTransform(String id, double dx, double dy) {
+    transformUpdates++;
+    super.updateLayerTransform(id, dx, dy);
+  }
 
   @override
   void selectRectangle({
@@ -91,6 +98,34 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(session.selectedLayer?.id, 'l-bg');
+      final background = session.layers.firstWhere((l) => l.id == 'l-bg');
+      expect(background.transform.e, greaterThan(0));
+      expect(background.transform.f, greaterThan(0));
+      expect(session.history.last.label, 'Déplacer — Arrière-plan');
+    },
+  );
+
+  testWidgets(
+    'le déplacement est prévisualisé localement puis validé au relâchement',
+    (tester) async {
+      final session = await pump(tester);
+      session.selectTool('arrange');
+      await tester.pump();
+      final center = tester.getCenter(find.byType(CanvasPane));
+
+      final gesture = await tester.startGesture(center);
+      await gesture.moveBy(const Offset(40, 20));
+      await tester.pump();
+      // Aucune mise à jour du cœur pendant le geste : seul l'aperçu local bouge.
+      expect(session.transformUpdates, 0);
+      expect(
+        session.layers.firstWhere((l) => l.id == 'l-bg').transform,
+        LayerTransform.identity,
+      );
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(session.transformUpdates, 1);
       final background = session.layers.firstWhere((l) => l.id == 'l-bg');
       expect(background.transform.e, greaterThan(0));
       expect(background.transform.f, greaterThan(0));
