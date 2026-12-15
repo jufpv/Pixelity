@@ -26,6 +26,7 @@ class ToolRail extends StatelessWidget {
     this.panelActions = const [],
     this.activePanels = const {},
     this.onPanel,
+    this.onTool,
     this.onPickColor,
   });
 
@@ -33,6 +34,10 @@ class ToolRail extends StatelessWidget {
   final List<RailPanelAction> panelActions;
   final Set<String> activePanels;
   final ValueChanged<String>? onPanel;
+
+  /// Sélection d'un outil depuis le rail : l'écran éditeur ouvre le volet de
+  /// détails de l'outil, ou le ferme si c'est déjà l'outil actif affiché.
+  final ValueChanged<String>? onTool;
   final VoidCallback? onPickColor;
 
   @override
@@ -51,9 +56,17 @@ class ToolRail extends StatelessWidget {
               for (final entry in groups.entries) ...[
                 for (final tool in entry.value)
                   _ToolButton(
+                    key: ValueKey('rail-tool-${tool.id}'),
                     tool: tool,
                     active: session.activeToolId == tool.id,
-                    onTap: () => session.selectTool(tool.id),
+                    onTap: () {
+                      final handler = onTool;
+                      if (handler != null) {
+                        handler(tool.id);
+                      } else {
+                        session.selectTool(tool.id);
+                      }
+                    },
                   ),
                 if (entry.key != groups.keys.last)
                   const Padding(
@@ -136,7 +149,12 @@ class _RailToggle extends StatelessWidget {
 }
 
 class _ToolButton extends StatelessWidget {
-  const _ToolButton({required this.tool, required this.active, required this.onTap});
+  const _ToolButton({
+    super.key,
+    required this.tool,
+    required this.active,
+    required this.onTap,
+  });
 
   final ToolSpec tool;
   final bool active;

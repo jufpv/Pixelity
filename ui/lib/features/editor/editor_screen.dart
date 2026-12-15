@@ -28,7 +28,11 @@ class EditorScreen extends StatefulWidget {
 }
 
 class _EditorScreenState extends State<EditorScreen> {
-  String? _rightPanel = 'Outils';
+  /// Identifiant interne du volet de détails de l'outil actif (pas de bouton
+  /// dédié dans le rail : il s'ouvre en cliquant sur l'outil lui-même).
+  static const String _toolPanel = 'Outil';
+
+  String? _rightPanel = _toolPanel;
   final CanvasZoom _zoom = CanvasZoom();
 
   static const double _topBarHeight = 50;
@@ -116,6 +120,7 @@ class _EditorScreenState extends State<EditorScreen> {
                     panelActions: _panelActions(),
                     activePanels: _activePanels(),
                     onPanel: _onRailPanel,
+                    onTool: _onToolSelected,
                     onPickColor: () => _selectPanel('Couleur'),
                   ),
                 ),
@@ -128,7 +133,6 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   List<RailPanelAction> _panelActions() => const [
-        RailPanelAction(id: 'Outils', icon: Icons.build_outlined, tooltip: 'Réglages de l\'outil'),
         RailPanelAction(id: 'Calques', icon: Icons.layers_outlined, tooltip: 'Calques'),
         RailPanelAction(id: 'Réglages', icon: Icons.tune, tooltip: 'Réglages et couleur'),
         RailPanelAction(id: 'Effets', icon: Icons.auto_awesome, tooltip: 'Effets'),
@@ -139,6 +143,21 @@ class _EditorScreenState extends State<EditorScreen> {
   Set<String> _activePanels() => {?_rightPanel};
 
   void _onRailPanel(String id) => _selectPanel(id);
+
+  /// Cliquer un outil ouvre systématiquement son volet de détails (en
+  /// remplaçant tout autre panneau ouvert). Cliquer à nouveau sur l'outil
+  /// actif alors que son volet est déjà ouvert ferme le volet sans changer
+  /// d'outil : il reste prêt à l'emploi avec ses réglages conservés.
+  void _onToolSelected(String id) {
+    final sameTool = session.activeToolId == id;
+    final showingToolPanel = _rightPanel == _toolPanel;
+    if (sameTool && showingToolPanel) {
+      setState(() => _rightPanel = null);
+      return;
+    }
+    session.selectTool(id);
+    setState(() => _rightPanel = _toolPanel);
+  }
 
   void _selectPanel(String id) {
     setState(() => _rightPanel = _rightPanel == id ? null : id);
@@ -160,6 +179,7 @@ class _EditorScreenState extends State<EditorScreen> {
           onClose: close,
           onSelect: (action) => _onMoreAction(context, action),
         ),
+      _toolPanel => ToolSettingsPanel(session: session, onClose: close),
       _ => ToolSettingsPanel(session: session, onClose: close),
     };
   }
