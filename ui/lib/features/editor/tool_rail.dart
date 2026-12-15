@@ -16,10 +16,11 @@ class RailPanelAction {
 }
 
 /// Rail d'outils flottant (bord droit), découpé en **trois pilules** en verre :
-/// 1. les outils (liste défilante) ;
-/// 2. les panneaux (calques, réglages, effets, plus) ;
-/// 3. les couleurs : pastilles avant-plan / arrière-plan (toucher une pastille
-///    ouvre le panneau Couleur, qui porte l'icône palette dans son en-tête).
+/// 1. les couleurs : pastilles avant-plan / arrière-plan (toucher une pastille
+///    ouvre le panneau Couleur, qui porte l'icône palette dans son en-tête) ;
+/// 2. les outils principaux (Main, Disposition, Sélection, Recadrage) ;
+/// 3. les autres outils (liste défilante) ;
+/// 4. les panneaux (calques, réglages, effets, plus).
 ///
 /// C'est le seul point d'accès aux outils et aux panneaux depuis la suppression
 /// du dock.
@@ -67,10 +68,30 @@ class _ToolRailState extends State<ToolRail> {
     final onPanel = widget.onPanel;
     final onTool = widget.onTool;
     final onPickColor = widget.onPickColor;
+    final toolsById = {for (final tool in catalog.tools) tool.id: tool};
+    final primaryTools = [
+      for (final id in catalog.primaryToolIds)
+        if (toolsById[id] != null) toolsById[id]!,
+    ];
     final groups = <String, List<ToolSpec>>{};
     for (final tool in catalog.tools) {
+      if (catalog.primaryToolIds.contains(tool.id)) continue;
       groups.putIfAbsent(tool.group, () => []).add(tool);
     }
+
+    Widget toolButton(ToolSpec tool) => _ToolButton(
+      key: ValueKey('rail-tool-${tool.id}'),
+      tool: tool,
+      active: session.activeToolId == tool.id,
+      onTap: () {
+        final handler = onTool;
+        if (handler != null) {
+          handler(tool.id);
+        } else {
+          session.selectTool(tool.id);
+        }
+      },
+    );
 
     return Column(
       // Toutes les pilules occupent exactement la même largeur que le rail,
@@ -94,6 +115,19 @@ class _ToolRailState extends State<ToolRail> {
           ),
         ),
         const SizedBox(height: 6),
+        GlassPanel(
+          key: const ValueKey('rail-pill-primary-tools'),
+          radius: 23,
+          blur: 22,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [for (final tool in primaryTools) toolButton(tool)],
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
         Flexible(
           fit: FlexFit.loose,
           child: GlassPanel(
@@ -106,20 +140,7 @@ class _ToolRailState extends State<ToolRail> {
               padding: const EdgeInsets.symmetric(vertical: 6),
               children: [
                 for (final entry in groups.entries) ...[
-                  for (final tool in entry.value)
-                    _ToolButton(
-                      key: ValueKey('rail-tool-${tool.id}'),
-                      tool: tool,
-                      active: session.activeToolId == tool.id,
-                      onTap: () {
-                        final handler = onTool;
-                        if (handler != null) {
-                          handler(tool.id);
-                        } else {
-                          session.selectTool(tool.id);
-                        }
-                      },
-                    ),
+                  for (final tool in entry.value) toolButton(tool),
                   if (entry.key != groups.keys.last)
                     const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 12, vertical: 3),

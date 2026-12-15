@@ -24,24 +24,60 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Le rail est découpé en trois pilules distinctes ; l'icône palette est
-    // dans la pilule des couleurs avec les deux pastilles.
+    // Le rail est découpé en quatre pilules distinctes : couleurs, outils
+    // principaux, autres outils, panneaux.
     expect(find.byKey(const ValueKey('rail-pill-tools')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-pill-primary-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-panels')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-colors')), findsOneWidget);
-    // Les trois pilules ont la même largeur (celle du rail).
+    // Toutes les pilules ont la même largeur (celle du rail).
     final toolsSize = tester.getSize(find.byKey(const ValueKey('rail-pill-tools')));
+    final primarySize = tester.getSize(
+      find.byKey(const ValueKey('rail-pill-primary-tools')),
+    );
     final panelsSize = tester.getSize(find.byKey(const ValueKey('rail-pill-panels')));
     final colorsSize = tester.getSize(find.byKey(const ValueKey('rail-pill-colors')));
     expect(toolsSize.width, 46);
+    expect(primarySize.width, toolsSize.width);
     expect(panelsSize.width, toolsSize.width);
     expect(colorsSize.width, toolsSize.width);
-    // La pilule couleurs est placée au-dessus de la pilule outils.
+    // Ordre vertical : couleurs, outils principaux, outils, panneaux.
     final colorsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-colors'))).dy;
+    final primaryTop = tester.getTopLeft(
+      find.byKey(const ValueKey('rail-pill-primary-tools')),
+    ).dy;
     final toolsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-tools'))).dy;
     final panelsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-panels'))).dy;
-    expect(colorsTop, lessThan(toolsTop));
+    expect(colorsTop, lessThan(primaryTop));
+    expect(primaryTop, lessThan(toolsTop));
     expect(toolsTop, lessThan(panelsTop));
+    // La pilule sous les couleurs contient Main, Disposition, Sélection et
+    // Recadrage, dans cet ordre, et ces outils n'apparaissent pas en double
+    // dans l'autre pilule.
+    final primaryPill = find.byKey(const ValueKey('rail-pill-primary-tools'));
+    final primaryIds = ['hand', 'arrange', 'select', 'crop'];
+    for (final id in primaryIds) {
+      expect(
+        find.descendant(of: primaryPill, matching: find.byKey(ValueKey('rail-tool-$id'))),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('rail-pill-tools')),
+          matching: find.byKey(ValueKey('rail-tool-$id')),
+        ),
+        findsNothing,
+      );
+    }
+    for (var i = 1; i < primaryIds.length; i++) {
+      final prev = tester
+          .getTopLeft(find.byKey(ValueKey('rail-tool-${primaryIds[i - 1]}')))
+          .dy;
+      final curr = tester
+          .getTopLeft(find.byKey(ValueKey('rail-tool-${primaryIds[i]}')))
+          .dy;
+      expect(prev, lessThan(curr));
+    }
     // L'icône palette a quitté la pilule couleurs : il ne reste que les deux
     // pastilles.
     expect(find.byKey(const ValueKey('rail-panel-Couleur')), findsNothing);

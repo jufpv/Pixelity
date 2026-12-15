@@ -74,6 +74,14 @@ const Map<String, String> legacySelectionTools = {
   'polygon': 'Lasso polygonal',
 };
 
+/// Outils épinglés dans leur propre pilule sous les couleurs, dans cet ordre.
+const List<String> primaryToolIds = [
+  'hand',
+  'arrange',
+  selectToolId,
+  'crop',
+];
+
 const List<ToolSpec> tools = [
   ToolSpec(
     id: 'hand',
