@@ -495,6 +495,16 @@ void main() {
         await session.flush();
         expect(session.document?.width, 64);
 
+        session.selectTool('select');
+        session.setChoice('tool:select', 'shape', 'Ellipse');
+        await session.flush();
+        expect(session.activeToolId, 'select');
+        expect(session.activeTool.name, 'Sélection');
+        final shapeOption = session.activeTool.options.firstWhere(
+          (option) => option.id == 'shape',
+        );
+        expect(session.choiceValue('tool:select', shapeOption), 'Ellipse');
+
         session.setForegroundColor(0xFFFF0000);
         session.selectRectangle(
           x: 0,

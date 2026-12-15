@@ -20,12 +20,6 @@ const _mode4 = ControlSpec(
   kind: ControlKind.choice,
   options: ['Nouveau', 'Ajouter', 'Soustraire', 'Intersection'],
 );
-const _mode3 = ControlSpec(
-  id: 'mode',
-  label: 'Mode',
-  kind: ControlKind.choice,
-  options: ['Nouveau', 'Ajouter', 'Soustraire'],
-);
 const _feather = ControlSpec(
   id: 'feather',
   label: 'Contour progressif',
@@ -63,6 +57,23 @@ const List<ControlSpec> _selectionActions = [
   ControlSpec(id: 'clearSelection', label: 'Effacer la sélection', kind: ControlKind.action),
 ];
 
+/// Outil de sélection unifié : les formes géométriques (rectangle, ellipse,
+/// lasso libre, lasso polygonal) partagent un seul bouton dans le rail, la
+/// forme étant choisie dans le panneau de réglages de l'outil.
+const String selectToolId = 'select';
+const List<String> selectShapes = [
+  'Rectangle',
+  'Ellipse',
+  'Lasso',
+  'Lasso polygonal',
+];
+const Map<String, String> legacySelectionTools = {
+  'selectRect': 'Rectangle',
+  'selectEllipse': 'Ellipse',
+  'lasso': 'Lasso',
+  'polygon': 'Lasso polygonal',
+};
+
 const List<ToolSpec> tools = [
   ToolSpec(
     id: 'arrange',
@@ -82,55 +93,23 @@ const List<ToolSpec> tools = [
     ],
   ),
   ToolSpec(
-    id: 'selectRect',
-    name: 'Rectangle de sélection',
+    id: selectToolId,
+    name: 'Sélection',
     group: 'Sélection',
     icon: Icons.crop_square,
     shortcut: 'M',
     options: [
+      ControlSpec(
+        id: 'shape',
+        label: 'Forme',
+        kind: ControlKind.choice,
+        options: selectShapes,
+        defaultChoice: 'Rectangle',
+      ),
       _mode4,
       _feather,
       _antialias,
-      _growRadius,
-      ..._selectionActions,
-    ],
-  ),
-  ToolSpec(
-    id: 'selectEllipse',
-    name: 'Ellipse de sélection',
-    group: 'Sélection',
-    icon: Icons.circle_outlined,
-    shortcut: 'M',
-    options: [
-      _mode3,
-      _feather,
-      _growRadius,
-      ..._selectionActions,
-    ],
-  ),
-  ToolSpec(
-    id: 'lasso',
-    name: 'Lasso',
-    group: 'Sélection',
-    icon: Icons.gesture,
-    shortcut: 'L',
-    options: [
-      _mode3,
-      _feather,
       ControlSpec(id: 'smooth', label: 'Lissage', kind: ControlKind.slider, min: 0, max: 10, defaultValue: 3, step: 0.1),
-      _growRadius,
-      ..._selectionActions,
-    ],
-  ),
-  ToolSpec(
-    id: 'polygon',
-    name: 'Lasso polygonal',
-    group: 'Sélection',
-    icon: Icons.polyline,
-    shortcut: 'L',
-    options: [
-      _mode3,
-      _feather,
       _growRadius,
       ..._selectionActions,
     ],

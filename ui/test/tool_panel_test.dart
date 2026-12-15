@@ -101,40 +101,59 @@ void main() {
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(session.activeToolId, 'brush');
 
-    // Choisir un autre outil ouvre ses propres réglages.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-selectRect')));
+    // L'outil de sélection unifié remplace les quatre formes : un seul bouton
+    // dans le rail, et le choix de la forme dans le panneau.
+    expect(find.byKey(const ValueKey('rail-tool-select')), findsOneWidget);
+    for (final legacy in ['selectRect', 'selectEllipse', 'lasso', 'polygon']) {
+      expect(find.byKey(ValueKey('rail-tool-$legacy')), findsNothing);
+    }
+    await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
     await tester.pumpAndSettle();
-    expect(session.activeToolId, 'selectRect');
+    expect(session.activeToolId, 'select');
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
-    expect(find.text('Rectangle de sélection'), findsOneWidget);
+    expect(find.text('Sélection'), findsWidgets);
+    expect(
+      find.byKey(const ValueKey('control-choice-tool:select-shape')),
+      findsOneWidget,
+    );
+    expect(find.text('Rectangle'), findsOneWidget);
+    expect(find.text('Ellipse'), findsOneWidget);
+    expect(find.text('Lasso'), findsOneWidget);
+    expect(find.text('Lasso polygonal'), findsOneWidget);
+    await tester.tap(find.text('Ellipse'));
+    await tester.pumpAndSettle();
+    final shapeOption = session.activeTool.options.firstWhere(
+      (option) => option.id == 'shape',
+    );
+    expect(session.choiceValue('tool:select', shapeOption), 'Ellipse');
 
     // Un panneau ouvert est remplacé par les réglages de l'outil cliqué, même
     // s'il s'agit de l'outil déjà actif.
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('rail-tool-selectRect')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsNothing);
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
 
     // Changer d'outil garde le volet ouvert ; un second clic le ferme sans
     // perdre la configuration de l'outil.
-    session.setNumber('tool:selectRect', 'feather', 42);
-    await tester.tap(find.byKey(const ValueKey('rail-tool-lasso')));
+    session.setNumber('tool:select', 'feather', 42);
+    await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
     await tester.pumpAndSettle();
-    expect(session.activeToolId, 'lasso');
-    expect(find.text('Lasso'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('rail-tool-selectRect')));
+    expect(session.activeToolId, 'crop');
+    expect(find.text('Recadrage'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
     await tester.pumpAndSettle();
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
     expect(find.text('42 px'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('rail-tool-selectRect')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
     await tester.pumpAndSettle();
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(session.activeToolId, 'selectRect');
+    expect(session.activeToolId, 'select');
 
-    await tester.tap(find.byKey(const ValueKey('rail-tool-selectRect')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
     await tester.pumpAndSettle();
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
     expect(find.text('42 px'), findsOneWidget);

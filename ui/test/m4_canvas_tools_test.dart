@@ -134,7 +134,7 @@ void main() {
     tester,
   ) async {
     final session = await pump(tester);
-    session.selectTool('selectRect');
+    session.selectTool('select');
     await tester.pump();
     await tester.dragFrom(
       screenOf(tester, const Offset(10, 20)),
@@ -150,6 +150,22 @@ void main() {
     expect(parts[1], closeTo(20, 2));
     expect(parts[2], greaterThan(20));
     expect(parts[3], greaterThan(10));
+  });
+
+  testWidgets('la forme choisie dans le panneau pilote le geste de sélection', (
+    tester,
+  ) async {
+    final session = await pump(tester);
+    session.selectTool('select');
+    session.setChoice('tool:select', 'shape', 'Ellipse');
+    await tester.pump();
+    await tester.dragFrom(
+      screenOf(tester, const Offset(10, 20)),
+      const Offset(100, 50),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(session.calls, isNotEmpty);
+    expect(session.calls.last, startsWith('ellipse:'));
   });
 
   testWidgets('le recadrage applique la zone glissée avec l\'angle outil', (

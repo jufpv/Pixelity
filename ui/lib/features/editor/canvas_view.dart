@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
+import '../../domain/catalog.dart' as catalog;
 import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
@@ -617,6 +618,22 @@ class _CanvasPaneState extends State<CanvasPane> {
   bool _isBrushTool(ImaginSession session) =>
       session.activeToolId == 'brush' || session.activeToolId == 'erase';
 
+  bool _isSelectionTool(ImaginSession session) =>
+      _selectionShapeOf(session) != null;
+
+  /// Forme de sélection active, ou nulle si l'outil courant n'est pas la
+  /// sélection unifiée. Les anciens identifiants (`selectRect`, `lasso`…) sont
+  /// encore reconnus par compatibilité.
+  String? _selectionShapeOf(ImaginSession session) {
+    final id = session.activeToolId;
+    final legacy = catalog.legacySelectionTools[id];
+    if (legacy != null) return legacy;
+    if (id == catalog.selectToolId) {
+      return _optionChoice(session, 'shape', 'Rectangle');
+    }
+    return null;
+  }
+
   ControlSpec? _toolOption(ImaginSession session, String id) {
     for (final option in session.activeTool.options) {
       if (option.id == id) return option;
@@ -833,11 +850,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _handleDoubleTap() {
     final tool = widget.session.activeToolId;
     if (_isBrushTool(widget.session)) return;
+    if (_isSelectionTool(widget.session)) return;
     if (const {
-      'selectRect',
-      'selectEllipse',
-      'lasso',
-      'polygon',
       'wand',
       'colorSelect',
       'crop',
@@ -930,21 +944,29 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (mounted) setState(() {});
       return;
     }
-    if (tool == 'selectRect' || tool == 'selectEllipse' || tool == 'crop') {
-      _pointerTool = tool;
+    if (tool == 'crop') {
+      _pointerTool = 'crop';
       _draftStart = _clampDoc(point, doc);
       _draftCurrent = _draftStart;
-      _draftIsCrop = tool == 'crop';
+      _draftIsCrop = true;
       if (mounted) setState(() {});
       return;
     }
-    if (tool == 'lasso') {
+    final shape = _selectionShapeOf(session);
+    if (shape == 'Rectangle' || shape == 'Ellipse') {
+      _pointerTool = shape == 'Rectangle' ? 'selectRect' : 'selectEllipse';
+      _draftStart = _clampDoc(point, doc);
+      _draftCurrent = _draftStart;
+      if (mounted) setState(() {});
+      return;
+    }
+    if (shape == 'Lasso') {
       _pointerTool = 'lasso';
       _lassoDraft = [_clampDoc(point, doc)];
       if (mounted) setState(() {});
       return;
     }
-    if (tool == 'polygon') {
+    if (shape == 'Lasso polygonal') {
       _pointerTool = 'polygon';
       return;
     }
@@ -1126,6 +1148,7 @@ class _CanvasPaneState extends State<CanvasPane> {
                 height: rect.height,
                 feather: feather,
                 mode: mode,
+                antialias: _optionBool(session, 'antialias', true),
               );
             }
           }
