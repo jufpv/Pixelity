@@ -695,7 +695,12 @@ class _CanvasPaneState extends State<CanvasPane> {
     return blend.isEmpty || blend == 'Normal';
   }
 
-  void _startPreviewStroke(Offset point, double pressure) {
+  void _startPreviewStroke(
+    Offset point,
+    double pressure,
+    double tiltX,
+    double tiltY,
+  ) {
     final session = widget.session;
     if (!_canPreviewBrushStroke(session)) return;
     final stroke = _PreviewStroke(
@@ -706,7 +711,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       pressureSensitivity: _optionNumber(session, 'pressure', 0.6).clamp(0.0, 1.0),
       smoothing: _optionNumber(session, 'smoothing', 0.2).clamp(0.0, 1.0),
     );
-    stroke.addPoint(point, pressure);
+    stroke.addSample(point, pressure, tiltX, tiltY);
     _previewStrokes.add(stroke);
     _activePreview = stroke;
     _previewRevision++;
@@ -731,7 +736,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     _previewRepaint.value++;
   }
 
-  Future<void> _confirmPreviewStroke(_PreviewStroke stroke) async {
+  Future<void> _commitPreviewStroke(_PreviewStroke stroke) async {
+    await widget.session.commitStroke(stroke.samples);
     await widget.session.whenCommandsApplied();
     if (!mounted || !_previewStrokes.contains(stroke)) return;
     stroke.endRevision = widget.session.contentRevision;
@@ -1089,15 +1095,22 @@ class _CanvasPaneState extends State<CanvasPane> {
       _pointerTool = 'stroke';
       _strokeActive = true;
       _hoverDoc = point;
-      _hoverTilt = Offset(_tiltXOf(event), _tiltYOf(event));
-      _startPreviewStroke(point, _pressureOf(event));
-      session.beginStroke(
-        x: point.dx,
-        y: point.dy,
-        pressure: _pressureOf(event),
-        tiltX: _tiltXOf(event),
-        tiltY: _tiltYOf(event),
-      );
+      final pressure = _pressureOf(event);
+      final tiltX = _tiltXOf(event);
+      final tiltY = _tiltYOf(event);
+      _hoverTilt = Offset(tiltX, tiltY);
+      _startPreviewStroke(point, pressure, tiltX, tiltY);
+      // Avec aperçu local, le cœur ne reçoit le trait qu'à la fin du geste
+      // (commitStroke en un seul lot) ; sinon on garde le flux direct.
+      if (_activePreview == null) {
+        session.beginStroke(
+          x: point.dx,
+          y: point.dy,
+          pressure: pressure,
+          tiltX: tiltX,
+          tiltY: tiltY,
+        );
+      }
       if (mounted) setState(() {});
       return;
     }
@@ -1192,21 +1205,21 @@ class _CanvasPaneState extends State<CanvasPane> {
         final tiltY = _tiltYOf(event);
         final preview = _activePreview;
         if (preview != null) {
-          preview.addPoint(point, pressure);
+          preview.addSample(point, pressure, tiltX, tiltY);
           _hoverDoc = point;
           _previewRevision++;
           // Repaint uniquement l'aperçu (pas de rebuild de tout le canevas).
           _previewRepaint.value++;
         } else {
           _hoverDoc = point;
+          session.updateStroke(
+            x: point.dx,
+            y: point.dy,
+            pressure: pressure,
+            tiltX: tiltX,
+            tiltY: tiltY,
+          );
         }
-        session.updateStroke(
-          x: point.dx,
-          y: point.dy,
-          pressure: pressure,
-          tiltX: tiltX,
-          tiltY: tiltY,
-        );
       }
       return;
     }
@@ -1275,21 +1288,23 @@ class _CanvasPaneState extends State<CanvasPane> {
         final tiltY = _tiltYOf(event);
         final preview = _activePreview;
         if (preview != null) {
-          preview.addPoint(point, pressure);
+          preview.addSample(point, pressure, tiltX, tiltY);
           _previewRevision++;
           _previewRepaint.value++;
+          _strokeActive = false;
+          _activePreview = null;
+          unawaited(_commitPreviewStroke(preview));
+        } else {
+          session.updateStroke(
+            x: point.dx,
+            y: point.dy,
+            pressure: pressure,
+            tiltX: tiltX,
+            tiltY: tiltY,
+          );
+          session.endStroke();
+          _strokeActive = false;
         }
-        session.updateStroke(
-          x: point.dx,
-          y: point.dy,
-          pressure: pressure,
-          tiltX: tiltX,
-          tiltY: tiltY,
-        );
-        session.endStroke();
-        _strokeActive = false;
-        _activePreview = null;
-        if (preview != null) unawaited(_confirmPreviewStroke(preview));
       }
     } else if (tool == 'selectRect' ||
         tool == 'selectEllipse' ||
@@ -1870,15 +1885,30 @@ class _PreviewStroke {
   final double opacity;
   final double pressureSensitivity;
   final double smoothing;
+  final List<StrokeSample> samples = [];
   final List<Offset> points = [];
   final List<double> pressures = [];
   Offset _smoothed = Offset.zero;
 
-  /// Renseigné quand la commande Rust de fin de trait a été appliquée : la
-  /// frame dont la révision l'atteint remplace cet aperçu.
+  /// Renseigné quand le lot Rust du trait a été appliqué : la frame dont la
+  /// révision l'atteint remplace cet aperçu.
   int? endRevision;
 
-  void addPoint(Offset point, double pressure) {
+  void addSample(
+    Offset point,
+    double pressure,
+    double tiltX,
+    double tiltY,
+  ) {
+    samples.add(
+      StrokeSample(
+        x: point.dx,
+        y: point.dy,
+        pressure: pressure,
+        tiltX: tiltX,
+        tiltY: tiltY,
+      ),
+    );
     if (points.isEmpty) {
       _smoothed = point;
     } else {

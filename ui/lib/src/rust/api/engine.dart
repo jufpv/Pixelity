@@ -86,6 +86,13 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required String mode,
   });
 
+  /// Rejoue un trait complet (début, échantillons, fin) en un seul lot.
+  ///
+  /// Utilisé par l'aperçu local Dart : le geste est dessiné immédiatement
+  /// côté interface puis appliqué au cœur en une seule transaction, sans
+  /// bloquer le thread UI ni multiplier les événements de session.
+  Future<void> commitStroke({required List<StrokeSampleDto> samples});
+
   /// Crée un document et réinitialise la session.
   Future<void> createDocument({required NewDocumentSpecDto spec});
 

@@ -204,19 +204,20 @@ void main() {
     );
     await first.moveBy(const Offset(60, 0));
     await tester.pump();
-    expect(session.calls.any((call) => call.startsWith('begin:')), isTrue);
-    expect(session.calls.any((call) => call.startsWith('update:')), isTrue);
+    // Le trait est affiché localement : rien n'est encore envoyé au cœur.
+    expect(session.calls, isEmpty);
 
     final second = await tester.startGesture(
       screenOf(tester, const Offset(70, 70)),
       pointer: 2,
     );
     await tester.pump();
-    expect(session.calls.last, 'cancel');
+    expect(session.calls, ['cancel']);
     expect(session.calls.contains('end'), isFalse);
     await first.up();
     await second.up();
     await tester.pump(const Duration(milliseconds: 400));
+    expect(session.calls, ['cancel']);
   });
 
   testWidgets('la main déplace la vue sans envoyer de commande d\'outil', (

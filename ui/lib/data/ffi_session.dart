@@ -1072,6 +1072,22 @@ class FfiSession extends ImaginSession {
   void cancelStroke() => unawaited(_enqueue(_handle.cancelStroke));
 
   @override
+  Future<void> commitStroke(List<StrokeSample> samples) {
+    if (samples.isEmpty) return Future<void>.value();
+    final payload = [
+      for (final sample in samples)
+        ffi.StrokeSampleDto(
+          x: sample.x,
+          y: sample.y,
+          pressure: sample.pressure,
+          tiltX: sample.tiltX,
+          tiltY: sample.tiltY,
+        ),
+    ];
+    return _enqueue(() => _handle.commitStroke(samples: payload));
+  }
+
+  @override
   void applyCrop({
     required double x,
     required double y,

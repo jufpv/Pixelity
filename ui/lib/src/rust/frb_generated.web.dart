@@ -193,6 +193,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RectDto> dco_decode_list_rect_dto(dynamic raw);
 
   @protected
+  List<StrokeSampleDto> dco_decode_list_stroke_sample_dto(dynamic raw);
+
+  @protected
   NewDocumentSpecDto dco_decode_new_document_spec_dto(dynamic raw);
 
   @protected
@@ -233,6 +236,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SessionSnapshotDto dco_decode_session_snapshot_dto(dynamic raw);
+
+  @protected
+  StrokeSampleDto dco_decode_stroke_sample_dto(dynamic raw);
 
   @protected
   TransformDto dco_decode_transform_dto(dynamic raw);
@@ -451,6 +457,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RectDto> sse_decode_list_rect_dto(SseDeserializer deserializer);
 
   @protected
+  List<StrokeSampleDto> sse_decode_list_stroke_sample_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NewDocumentSpecDto sse_decode_new_document_spec_dto(
     SseDeserializer deserializer,
   );
@@ -503,6 +514,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SessionSnapshotDto sse_decode_session_snapshot_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  StrokeSampleDto sse_decode_stroke_sample_dto(SseDeserializer deserializer);
 
   @protected
   TransformDto sse_decode_transform_dto(SseDeserializer deserializer);
@@ -771,6 +785,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_rect_dto(List<RectDto> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_stroke_sample_dto(
+    List<StrokeSampleDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_new_document_spec_dto(
     NewDocumentSpecDto self,
     SseSerializer serializer,
@@ -836,6 +856,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_session_snapshot_dto(
     SessionSnapshotDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_stroke_sample_dto(
+    StrokeSampleDto self,
     SseSerializer serializer,
   );
 

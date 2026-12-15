@@ -207,6 +207,33 @@ abstract class ImaginSession extends ChangeNotifier {
   void endStroke() {}
   void cancelStroke() {}
 
+  /// Applique un trait complet en lot (début, échantillons, fin).
+  ///
+  /// Permet un aperçu local fluide pendant le geste puis une seule transaction
+  /// vers le cœur à la fin. L'implémentation par défaut rejoue le geste via
+  /// les commandes unitaires (doubles locaux et tests).
+  Future<void> commitStroke(List<StrokeSample> samples) async {
+    if (samples.isEmpty) return;
+    final first = samples.first;
+    beginStroke(
+      x: first.x,
+      y: first.y,
+      pressure: first.pressure,
+      tiltX: first.tiltX,
+      tiltY: first.tiltY,
+    );
+    for (final sample in samples.skip(1)) {
+      updateStroke(
+        x: sample.x,
+        y: sample.y,
+        pressure: sample.pressure,
+        tiltX: sample.tiltX,
+        tiltY: sample.tiltY,
+      );
+    }
+    endStroke();
+  }
+
   void applyCrop({required double x, required double y, required double width, required double height, double angleDegrees = 0}) {}
   void clearCrop() {}
 
@@ -239,6 +266,23 @@ class CanvasPoint {
   const CanvasPoint(this.x, this.y);
   final double x;
   final double y;
+}
+
+/// Échantillon de pointeur d'un trait (coordonnées document).
+class StrokeSample {
+  const StrokeSample({
+    required this.x,
+    required this.y,
+    required this.pressure,
+    required this.tiltX,
+    required this.tiltY,
+  });
+
+  final double x;
+  final double y;
+  final double pressure;
+  final double tiltX;
+  final double tiltY;
 }
 
 /// Résumé de la sélection active exposé par le cœur.

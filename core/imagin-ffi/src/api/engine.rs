@@ -23,8 +23,8 @@ use super::dto::EventKindDto;
 use super::dto::{
     AdjustmentInfoDto, ControlChoiceDto, ControlNumberDto, ExportFileDto, ExportResultDto,
     ExportSettingsDto, FrameDto, HistogramDto, ImaginError, LayerKindDto, NewDocumentSpecDto,
-    PointDto, RecentDocumentDto, SessionEventDto, SessionSnapshotDto, TransformDto,
-    ViewportRequestDto,
+    PointDto, RecentDocumentDto, SessionEventDto, SessionSnapshotDto, StrokeSampleDto,
+    TransformDto, ViewportRequestDto,
 };
 
 type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
@@ -721,6 +721,48 @@ impl SessionHandle {
     /// Termine le trait en cours.
     pub fn end_stroke(&self) -> Result<(), ImaginError> {
         self.dispatch(SessionCommand::EndStroke)
+    }
+
+    /// Rejoue un trait complet (début, échantillons, fin) en un seul lot.
+    ///
+    /// Utilisé par l'aperçu local Dart : le geste est dessiné immédiatement
+    /// côté interface puis appliqué au cœur en une seule transaction, sans
+    /// bloquer le thread UI ni multiplier les événements de session.
+    pub fn commit_stroke(&self, samples: Vec<StrokeSampleDto>) -> Result<(), ImaginError> {
+        let mut iter = samples.into_iter();
+        let Some(first) = iter.next() else {
+            return Ok(());
+        };
+        let guard = self
+            .actor
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(actor) = guard.as_ref() else {
+            return Err(ImaginError {
+                code: "session_closed".to_string(),
+                message: "La session est fermée.".to_string(),
+                detail: None,
+            });
+        };
+        let mut commands = Vec::new();
+        commands.push(SessionCommand::BeginStroke {
+            x: first.x,
+            y: first.y,
+            pressure: first.pressure,
+            tilt_x: first.tilt_x,
+            tilt_y: first.tilt_y,
+        });
+        for sample in iter {
+            commands.push(SessionCommand::UpdateStroke {
+                x: sample.x,
+                y: sample.y,
+                pressure: sample.pressure,
+                tilt_x: sample.tilt_x,
+                tilt_y: sample.tilt_y,
+            });
+        }
+        commands.push(SessionCommand::EndStroke);
+        actor.dispatch_batch(commands).map_err(Into::into)
     }
 
     /// Annule le trait en cours sans entrée d'historique.

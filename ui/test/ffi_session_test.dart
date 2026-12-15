@@ -670,6 +670,49 @@ void main() {
       },
     );
 
+    test('commitStroke applique un trait complet en un seul lot', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Trait',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.setForegroundColor(0xFFFF0000);
+      for (final entry in {
+        'size': 10.0,
+        'opacity': 1.0,
+        'flow': 1.0,
+        'hardness': 1.0,
+        'smoothing': 0.0,
+      }.entries) {
+        session.setNumber('tool:brush', entry.key, entry.value);
+      }
+      await session.flush();
+      await session.commitStroke(const [
+        StrokeSample(x: 5, y: 30, pressure: 1, tiltX: 0, tiltY: 0),
+        StrokeSample(x: 15, y: 30, pressure: 1, tiltX: 0, tiltY: 0),
+        StrokeSample(x: 25, y: 30, pressure: 1, tiltX: 0, tiltY: 0),
+      ]);
+      await session.flush();
+      expect(session.history.last.label, 'Pinceau');
+      await session.requestViewport(
+        const CanvasViewportRequest(
+          x: 0,
+          y: 0,
+          width: 64,
+          height: 64,
+          outWidth: 64,
+          outHeight: 64,
+        ),
+      );
+      final frame = session.canvasFrame!;
+      expect(frame.pixels[(30 * 64 + 10) * 4], 255);
+      expect(frame.pixels[(30 * 64 + 10) * 4 + 3], 255);
+    });
+
     test('outils M4 : un trait annulé ne laisse aucune trace', () async {
       session.createDocument(
         NewDocumentSpec(
