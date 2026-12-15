@@ -122,32 +122,37 @@ void main() {
 
         final ratioKey = const ValueKey('control-choice-tool:crop-ratio');
         expect(find.byKey(ratioKey), findsOneWidget);
-        for (final option in const [
-          'Libre',
-          'Original',
-          '1:1',
-          '4:3',
-          '3:2',
-          '16:9',
-          '9:16',
-        ]) {
+        final ratioControl = find.byKey(ratioKey);
+        for (final option in const ['1:1', '4:3', '3:2', '16:9', '9:16']) {
           expect(
-            find.descendant(
-              of: find.byKey(ratioKey),
-              matching: find.text(option),
-            ),
+            find.descendant(of: ratioControl, matching: find.text(option)),
             findsOneWidget,
           );
         }
-        for (final icon in const [Icons.crop_free, Icons.crop_original]) {
+        // Libre et Original n'affichent que leur icône, avec un libellé
+        // accessible en infobulle.
+        for (final hidden in const ['Libre', 'Original']) {
           expect(
-            find.descendant(
-              of: find.byKey(ratioKey),
-              matching: find.byIcon(icon),
-            ),
-            findsOneWidget,
+            find.descendant(of: ratioControl, matching: find.text(hidden)),
+            findsNothing,
           );
+          expect(find.byTooltip(hidden), findsOneWidget);
         }
+        final originalIcon = find.descendant(
+          of: ratioControl,
+          matching: find.byIcon(Icons.crop_original),
+        );
+        final libreIcon = find.descendant(
+          of: ratioControl,
+          matching: find.byIcon(Icons.crop_free),
+        );
+        expect(originalIcon, findsOneWidget);
+        expect(libreIcon, findsOneWidget);
+        // Original est placé avant Libre.
+        expect(
+          tester.getCenter(originalIcon).dx,
+          lessThan(tester.getCenter(libreIcon).dx),
+        );
         // Plus aucun autre réglage de recadrage dans la pilule.
         for (final key in const [
           'control-slider-tool:crop-straighten',
@@ -169,7 +174,10 @@ void main() {
         expect(session.choiceValue('tool:crop', ratio), 'Libre');
         await _tapChoiceOption(tester, ratioKey, '16:9');
         expect(session.choiceValue('tool:crop', ratio), '16:9');
-        await _tapChoiceOption(tester, ratioKey, 'Original');
+        await tester.ensureVisible(originalIcon);
+        await tester.pumpAndSettle();
+        await tester.tap(originalIcon);
+        await tester.pumpAndSettle();
         expect(session.choiceValue('tool:crop', ratio), 'Original');
         expect(tester.takeException(), isNull);
       },

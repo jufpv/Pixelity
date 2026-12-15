@@ -145,7 +145,10 @@ class _CanvasPaneState extends State<CanvasPane> {
   // Aperçus locaux des gestes en cours (coordonnées document).
   Offset? _draftStart;
   Offset? _draftCurrent;
-  bool _draftIsCrop = false;
+  Rect? _cropFrame;
+  _CropHandle? _cropDragHandle;
+  Rect? _cropDragStartRect;
+  Offset? _cropDragStartDoc;
   List<Offset> _lassoDraft = [];
   List<Offset> _polygonDraft = [];
   Duration _lastPolygonTapAt = Duration.zero;
@@ -191,6 +194,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastToolId = widget.session.activeToolId;
     _lastSelectedLayerId = widget.session.selectedLayer?.id;
     _lastSelectedVector = widget.session.selectedLayer?.vector;
+    _cropFrame = widget.session.activeToolId == 'crop'
+        ? _fullCropRect(widget.session.document)
+        : null;
     _consumeFrame();
   }
 
@@ -207,6 +213,12 @@ class _CanvasPaneState extends State<CanvasPane> {
       _lastToolId = widget.session.activeToolId;
       _lastSelectedLayerId = widget.session.selectedLayer?.id;
       _lastSelectedVector = widget.session.selectedLayer?.vector;
+      _cropFrame = widget.session.activeToolId == 'crop'
+          ? _fullCropRect(widget.session.document)
+          : null;
+      _cropDragHandle = null;
+      _cropDragStartRect = null;
+      _cropDragStartDoc = null;
       _discardFrame();
       _consumeFrame();
     }
@@ -448,9 +460,16 @@ class _CanvasPaneState extends State<CanvasPane> {
     final toolId = session.activeToolId;
     var toolChanged = false;
     if (toolId != _lastToolId) {
+      final previousToolId = _lastToolId;
+      if (previousToolId == 'crop' && toolId != 'crop') {
+        _commitPendingCrop(session);
+      }
       _lastToolId = toolId;
       toolChanged = true;
       _clearToolDrafts();
+      _cropFrame = toolId == 'crop'
+          ? _fullCropRect(session.document)
+          : null;
       if (_strokeActive) {
         session.cancelStroke();
         _strokeActive = false;
@@ -472,7 +491,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastSelectedLayerId = selectedLayer?.id;
     _lastSelectedVector = selectedVector;
     if (mounted &&
-        ((toolChanged && _isM7Tool(toolId)) ||
+        ((toolChanged && (_isM7Tool(toolId) || toolId == 'crop')) ||
             (toolId == 'nodes' && selectionChanged))) {
       setState(() {});
     }
@@ -486,6 +505,12 @@ class _CanvasPaneState extends State<CanvasPane> {
       _lastContentRevision = session.contentRevision;
       _discardFrame();
       _consumeFrame();
+      _cropFrame = toolId == 'crop'
+          ? _fullCropRect(session.document)
+          : null;
+      _cropDragHandle = null;
+      _cropDragStartRect = null;
+      _cropDragStartDoc = null;
       if (mounted) setState(() {});
       return;
     }
@@ -1181,38 +1206,245 @@ class _CanvasPaneState extends State<CanvasPane> {
     return List<Offset>.of(_lassoDraft);
   }
 
-  Offset _constrainToAspect(Offset start, Offset current, ImaginDocument doc) {
-    final session = widget.session;
+  Rect? _fullCropRect(ImaginDocument? doc) {
+    if (doc == null) return null;
+    return Rect.fromLTWH(0, 0, doc.width.toDouble(), doc.height.toDouble());
+  }
+
+  double? _cropRatio(ImaginSession session, ImaginDocument doc) {
     final label = _optionChoice(session, 'ratio', 'Libre');
-    double? ratio;
-    if (label == 'Original') {
-      ratio = doc.width / math.max(1, doc.height);
-    } else if (label == '1:1') {
-      ratio = 1;
-    } else if (label == '4:3') {
-      ratio = 4 / 3;
-    } else if (label == '3:2') {
-      ratio = 3 / 2;
-    } else if (label == '16:9') {
-      ratio = 16 / 9;
-    } else if (label == '9:16') {
-      ratio = 9 / 16;
+    return switch (label) {
+      'Original' => doc.width / math.max(1, doc.height),
+      '1:1' => 1.0,
+      '4:3' => 4 / 3,
+      '3:2' => 3 / 2,
+      '16:9' => 16 / 9,
+      '9:16' => 9 / 16,
+      _ => null,
+    };
+  }
+
+  _CropHandle? _hitCropHandle(Rect frame, Offset point) {
+    final tolerance = 18 / math.max(_displayScale, 1e-6);
+    final corners = <(_CropHandle, Offset)>[
+      (_CropHandle.topLeft, frame.topLeft),
+      (_CropHandle.topRight, frame.topRight),
+      (_CropHandle.bottomRight, frame.bottomRight),
+      (_CropHandle.bottomLeft, frame.bottomLeft),
+    ];
+    for (final (handle, center) in corners) {
+      if ((point - center).distance <= tolerance) return handle;
     }
-    if (ratio == null) return _clampDoc(current, doc);
-    final dx = current.dx - start.dx;
-    final dy = current.dy - start.dy;
-    if (dx == 0 || dy == 0) return _clampDoc(current, doc);
-    var ax = dx.abs();
-    var ay = dy.abs();
-    if (ax / ay > ratio) {
-      ax = ay * ratio;
+    if (point.dx >= frame.left - tolerance &&
+        point.dx <= frame.right + tolerance) {
+      if ((point.dy - frame.top).abs() <= tolerance) return _CropHandle.top;
+      if ((point.dy - frame.bottom).abs() <= tolerance) {
+        return _CropHandle.bottom;
+      }
+    }
+    if (point.dy >= frame.top - tolerance &&
+        point.dy <= frame.bottom + tolerance) {
+      if ((point.dx - frame.left).abs() <= tolerance) return _CropHandle.left;
+      if ((point.dx - frame.right).abs() <= tolerance) {
+        return _CropHandle.right;
+      }
+    }
+    if (frame.contains(point)) return _CropHandle.move;
+    return null;
+  }
+
+  void _updateCropDrag(
+    ImaginSession session,
+    ImaginDocument doc,
+    Offset point,
+  ) {
+    final startRect = _cropDragStartRect;
+    final startPoint = _cropDragStartDoc;
+    final handle = _cropDragHandle;
+    final full = _fullCropRect(doc);
+    if (startRect == null ||
+        startPoint == null ||
+        handle == null ||
+        full == null) {
+      return;
+    }
+    final p = _clampDoc(point, doc);
+    final Rect next;
+    if (handle == _CropHandle.move) {
+      final delta = p - startPoint;
+      final dx = delta.dx
+          .clamp(-startRect.left, full.width - startRect.right)
+          .toDouble();
+      final dy = delta.dy
+          .clamp(-startRect.top, full.height - startRect.bottom)
+          .toDouble();
+      next = startRect.shift(Offset(dx, dy));
     } else {
-      ay = ax / ratio;
+      next = _resizeCropRect(
+        startRect,
+        handle,
+        p,
+        full,
+        _cropRatio(session, doc),
+      );
     }
-    return _clampDoc(
-      Offset(start.dx + dx.sign * ax, start.dy + dy.sign * ay),
-      doc,
-    );
+    setState(() => _cropFrame = next);
+  }
+
+  Rect _resizeCropRect(
+    Rect start,
+    _CropHandle handle,
+    Offset p,
+    Rect full,
+    double? ratio,
+  ) {
+    final minW = math.min(8.0, full.width);
+    final minH = math.min(8.0, full.height);
+
+    bool leftSide() =>
+        handle == _CropHandle.left ||
+        handle == _CropHandle.topLeft ||
+        handle == _CropHandle.bottomLeft;
+    bool rightSide() =>
+        handle == _CropHandle.right ||
+        handle == _CropHandle.topRight ||
+        handle == _CropHandle.bottomRight;
+    bool topSide() =>
+        handle == _CropHandle.top ||
+        handle == _CropHandle.topLeft ||
+        handle == _CropHandle.topRight;
+    bool bottomSide() =>
+        handle == _CropHandle.bottom ||
+        handle == _CropHandle.bottomLeft ||
+        handle == _CropHandle.bottomRight;
+
+    final isCorner =
+        (leftSide() || rightSide()) && (topSide() || bottomSide());
+    final anchorX = leftSide()
+        ? start.right
+        : (rightSide() ? start.left : start.center.dx);
+    final anchorY = topSide()
+        ? start.bottom
+        : (bottomSide() ? start.top : start.center.dy);
+
+    if (isCorner) {
+      final maxW = leftSide() ? anchorX - full.left : full.right - anchorX;
+      final maxH = topSide() ? anchorY - full.top : full.bottom - anchorY;
+      var w = (p.dx - anchorX).abs().clamp(minW, maxW).toDouble();
+      var h = (p.dy - anchorY).abs().clamp(minH, maxH).toDouble();
+      if (ratio != null && ratio > 0) {
+        if (w / h > ratio) {
+          h = w / ratio;
+        } else {
+          w = h * ratio;
+        }
+        final minRatioW = math.max(minW, minH * ratio);
+        if (w < minRatioW) {
+          w = minRatioW;
+          h = w / ratio;
+        }
+        if (w > maxW) {
+          w = maxW;
+          h = w / ratio;
+        }
+        if (h > maxH) {
+          h = maxH;
+          w = h * ratio;
+        }
+      }
+      final left = leftSide() ? anchorX - w : anchorX;
+      final right = rightSide() ? anchorX + w : anchorX;
+      final top = topSide() ? anchorY - h : anchorY;
+      final bottom = bottomSide() ? anchorY + h : anchorY;
+      return Rect.fromLTRB(left, top, right, bottom);
+    }
+
+    // Poignées de bord : le côté opposé reste fixe et l'autre axe est centré.
+    if (leftSide() || rightSide()) {
+      final maxW = leftSide() ? anchorX - full.left : full.right - anchorX;
+      var w = (p.dx - anchorX).abs().clamp(minW, maxW).toDouble();
+      var h = start.height;
+      if (ratio != null && ratio > 0) {
+        h = w / ratio;
+        final maxH = 2.0 * math.min(anchorY, full.height - anchorY);
+        if (h > maxH) {
+          h = maxH;
+          w = h * ratio;
+        }
+        if (h < minH) {
+          h = minH;
+          w = h * ratio;
+          if (w > maxW) {
+            w = maxW;
+            h = w / ratio;
+          }
+        }
+      }
+      final left = leftSide() ? anchorX - w : anchorX;
+      final right = rightSide() ? anchorX + w : anchorX;
+      final top = ratio != null ? anchorY - h / 2 : start.top;
+      final bottom = ratio != null ? anchorY + h / 2 : start.bottom;
+      return Rect.fromLTRB(left, top, right, bottom);
+    }
+
+    final maxH = topSide() ? anchorY - full.top : full.bottom - anchorY;
+    var h = (p.dy - anchorY).abs().clamp(minH, maxH).toDouble();
+    var w = start.width;
+    if (ratio != null && ratio > 0) {
+      w = h * ratio;
+      final maxW = 2.0 * math.min(anchorX, full.width - anchorX);
+      if (w > maxW) {
+        w = maxW;
+        h = w / ratio;
+      }
+      if (w < minW) {
+        w = minW;
+        h = w / ratio;
+        if (h > maxH) {
+          h = maxH;
+          w = h * ratio;
+        }
+      }
+    }
+    final top = topSide() ? anchorY - h : anchorY;
+    final bottom = bottomSide() ? anchorY + h : anchorY;
+    final left = ratio != null ? anchorX - w / 2 : start.left;
+    final right = ratio != null ? anchorX + w / 2 : start.right;
+    return Rect.fromLTRB(left, top, right, bottom);
+  }
+
+  void _finishCropDrag() {
+    _cropDragHandle = null;
+    _cropDragStartRect = null;
+    _cropDragStartDoc = null;
+    _pointerTool = '';
+  }
+
+  /// Valide le cadre courant en quittant l'outil de recadrage.
+  ///
+  /// Le cadre reste manipulable (redimensionnement puis déplacement) tant que
+  /// l'outil est actif ; le recadrage n'est appliqué qu'une fois.
+  void _commitPendingCrop(ImaginSession session) {
+    final frame = _cropFrame;
+    final doc = session.document;
+    final full = _fullCropRect(doc);
+    if (frame == null || full == null || frame.width < 1 || frame.height < 1) {
+      return;
+    }
+    if ((frame.left - full.left).abs() < 0.01 &&
+        (frame.top - full.top).abs() < 0.01 &&
+        (frame.right - full.right).abs() < 0.01 &&
+        (frame.bottom - full.bottom).abs() < 0.01) {
+      return;
+    }
+    final x = frame.left;
+    final y = frame.top;
+    final width = frame.width;
+    final height = frame.height;
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      session.applyCrop(x: x, y: y, width: width, height: height);
+    });
   }
 
   Widget _buildGestureLayer({
@@ -1249,7 +1481,9 @@ class _CanvasPaneState extends State<CanvasPane> {
           legacySelection: !session.usesRustCore,
           selection: session.selection,
           draftRect: _draftRect(),
-          draftIsCrop: _draftIsCrop,
+          cropFrame: session.activeToolId == 'crop'
+              ? (_cropFrame ?? _fullCropRect(doc))
+              : null,
           draftPolyline: _draftPolyline(),
           polygonPoints: _polygonDraft,
           brushCursor: session.usesRustCore &&
@@ -1398,7 +1632,9 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _clearToolDrafts() {
     _draftStart = null;
     _draftCurrent = null;
-    _draftIsCrop = false;
+    _cropDragHandle = null;
+    _cropDragStartRect = null;
+    _cropDragStartDoc = null;
     _lassoDraft = [];
     _polygonDraft = [];
     _lastPolygonTapAt = Duration.zero;
@@ -1432,6 +1668,11 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
     if (_pointerTool == 'arrange' && _arrangeLayerId != null) {
       session.cancelLayerTransform();
+    }
+    if (_pointerTool == 'crop' &&
+        _cropDragHandle != null &&
+        _cropDragStartRect != null) {
+      _cropFrame = _cropDragStartRect;
     }
     _clearToolDrafts();
     if (mounted) setState(() {});
@@ -1515,10 +1756,17 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     if (tool == 'crop') {
+      final frame = _cropFrame ?? _fullCropRect(doc);
+      final clamped = _clampDoc(point, doc);
+      final handle = frame == null
+          ? null
+          : _hitCropHandle(frame, clamped);
+      if (frame == null || handle == null) return;
+      _cropFrame = frame;
       _pointerTool = 'crop';
-      _draftStart = _clampDoc(point, doc);
-      _draftCurrent = _draftStart;
-      _draftIsCrop = true;
+      _cropDragHandle = handle;
+      _cropDragStartRect = frame;
+      _cropDragStartDoc = clamped;
       if (mounted) setState(() {});
       return;
     }
@@ -1907,14 +2155,12 @@ class _CanvasPaneState extends State<CanvasPane> {
       }
       return;
     }
-    if (_pointerTool == 'selectRect' ||
-        _pointerTool == 'selectEllipse' ||
-        _pointerTool == 'crop') {
-      final start = _draftStart ?? _clampDoc(point, doc);
-      final next = _pointerTool == 'crop'
-          ? _constrainToAspect(start, point, doc)
-          : _clampDoc(point, doc);
-      setState(() => _draftCurrent = next);
+    if (_pointerTool == 'selectRect' || _pointerTool == 'selectEllipse') {
+      setState(() => _draftCurrent = _clampDoc(point, doc));
+      return;
+    }
+    if (_pointerTool == 'crop') {
+      _updateCropDrag(session, doc, point);
       return;
     }
     if (_pointerTool == 'lasso') {
@@ -2003,51 +2249,41 @@ class _CanvasPaneState extends State<CanvasPane> {
         // Revenir à la géométrie pleine résolution + marge de pré-rendu.
         if (mounted) setState(() {});
       }
-    } else if (tool == 'selectRect' ||
-        tool == 'selectEllipse' ||
-        tool == 'crop') {
+    } else if (tool == 'selectRect' || tool == 'selectEllipse') {
       final start = _draftStart;
       final end = _draftCurrent ?? point;
       if (start != null) {
         final rect = Rect.fromPoints(start, end);
         if (rect.width >= 1 && rect.height >= 1) {
-          if (tool == 'crop') {
-            session.applyCrop(
+          final mode = _optionChoice(session, 'mode', 'Nouveau');
+          final feather = _optionNumber(session, 'feather', 0);
+          if (tool == 'selectRect') {
+            session.selectRectangle(
               x: rect.left,
               y: rect.top,
               width: rect.width,
               height: rect.height,
+              feather: feather,
+              mode: mode,
+              antialias: _optionBool(session, 'antialias', true),
             );
           } else {
-            final mode = _optionChoice(session, 'mode', 'Nouveau');
-            final feather = _optionNumber(session, 'feather', 0);
-            if (tool == 'selectRect') {
-              session.selectRectangle(
-                x: rect.left,
-                y: rect.top,
-                width: rect.width,
-                height: rect.height,
-                feather: feather,
-                mode: mode,
-                antialias: _optionBool(session, 'antialias', true),
-              );
-            } else {
-              session.selectEllipse(
-                x: rect.left,
-                y: rect.top,
-                width: rect.width,
-                height: rect.height,
-                feather: feather,
-                mode: mode,
-                antialias: _optionBool(session, 'antialias', true),
-              );
-            }
+            session.selectEllipse(
+              x: rect.left,
+              y: rect.top,
+              width: rect.width,
+              height: rect.height,
+              feather: feather,
+              mode: mode,
+              antialias: _optionBool(session, 'antialias', true),
+            );
           }
         }
       }
       _draftStart = null;
       _draftCurrent = null;
-      _draftIsCrop = false;
+    } else if (tool == 'crop') {
+      _finishCropDrag();
     } else if (tool == 'lasso') {
       if (_lassoDraft.length >= 3) {
         session.selectLasso(
@@ -2699,7 +2935,7 @@ class _OverlayPainter extends CustomPainter {
     required this.legacySelection,
     required this.selection,
     required this.draftRect,
-    required this.draftIsCrop,
+    required this.cropFrame,
     required this.draftPolyline,
     required this.polygonPoints,
     required this.brushCursor,
@@ -2727,7 +2963,7 @@ class _OverlayPainter extends CustomPainter {
   final bool legacySelection;
   final SelectionSummary? selection;
   final Rect? draftRect;
-  final bool draftIsCrop;
+  final Rect? cropFrame;
   final List<Offset>? draftPolyline;
   final List<Offset> polygonPoints;
   final Offset? brushCursor;
@@ -2843,23 +3079,50 @@ class _OverlayPainter extends CustomPainter {
     final draft = draftRect;
     if (draft != null) {
       final rect = mapRect(draft);
-      if (draftIsCrop) {
-        final outside = Path.combine(
-          PathOperation.difference,
-          Path()..addRect(Offset.zero & size),
-          Path()..addRect(rect),
+      _drawDashed(canvas, rect, Colors.black, 4, offset: 4);
+      _drawDashed(canvas, rect, Colors.white, 4);
+    }
+
+    final crop = cropFrame;
+    if (crop != null) {
+      final rect = mapRect(crop);
+      final outside = Path.combine(
+        PathOperation.difference,
+        Path()..addRect(Offset.zero & size),
+        Path()..addRect(rect),
+      );
+      canvas.drawPath(
+        outside,
+        Paint()..color = Colors.black.withValues(alpha: 0.45),
+      );
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6,
+      );
+      final fill = Paint()..color = Colors.white;
+      final stroke = Paint()
+        ..color = accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4;
+      for (final point in <Offset>[
+        rect.topLeft,
+        rect.topCenter,
+        rect.topRight,
+        rect.centerRight,
+        rect.bottomRight,
+        rect.bottomCenter,
+        rect.bottomLeft,
+        rect.centerLeft,
+      ]) {
+        final handle = RRect.fromRectAndRadius(
+          Rect.fromCenter(center: point, width: 9, height: 9),
+          const Radius.circular(2),
         );
-        canvas.drawPath(outside, Paint()..color = Colors.black.withValues(alpha: 0.45));
-        canvas.drawRect(
-          rect,
-          Paint()
-            ..color = accent
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6,
-        );
-      } else {
-        _drawDashed(canvas, rect, Colors.black, 4, offset: 4);
-        _drawDashed(canvas, rect, Colors.white, 4);
+        canvas.drawRRect(handle, fill);
+        canvas.drawRRect(handle, stroke);
       }
     }
 
@@ -3196,7 +3459,7 @@ class _OverlayPainter extends CustomPainter {
       old.legacySelection != legacySelection ||
       old.selection != selection ||
       old.draftRect != draftRect ||
-      old.draftIsCrop != draftIsCrop ||
+      old.cropFrame != cropFrame ||
       old.draftPolyline != draftPolyline ||
       old.polygonPoints.length != polygonPoints.length ||
       old.brushCursor != brushCursor ||
@@ -3349,6 +3612,18 @@ class _CanvasOverlayButton extends StatelessWidget {
       ),
     );
   }
+}
+
+enum _CropHandle {
+  move,
+  topLeft,
+  top,
+  topRight,
+  right,
+  bottomRight,
+  bottom,
+  bottomLeft,
+  left,
 }
 
 enum _NodeHitKind { anchor, inHandle, outHandle }

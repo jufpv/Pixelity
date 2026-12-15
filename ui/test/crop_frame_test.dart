@@ -1,0 +1,157 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/data/mock_session.dart';
+import 'package:imagin/domain/models.dart';
+import 'package:imagin/features/editor/canvas_view.dart';
+import 'package:imagin/features/editor/canvas_zoom.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Session de test qui enregistre les recadrages appliqués par le canevas.
+class _RecordingSession extends MockSession {
+  final List<String> calls = [];
+
+  @override
+  bool get usesRustCore => true;
+
+  @override
+  void applyCrop({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    double angleDegrees = 0,
+  }) => calls.add(
+    'crop:${x.toStringAsFixed(1)},${y.toStringAsFixed(1)},'
+    '${width.toStringAsFixed(1)},${height.toStringAsFixed(1)}',
+  );
+}
+
+({double x, double y, double width, double height}) _parseCrop(String call) {
+  final parts = call.substring(5).split(',').map(double.parse).toList();
+  return (x: parts[0], y: parts[1], width: parts[2], height: parts[3]);
+}
+
+void main() {
+  const size = Size(400, 400);
+
+  Future<_RecordingSession> pump(WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(tester.view.reset);
+    final session = _RecordingSession();
+    addTearDown(session.dispose);
+    session.createDocument(
+      const NewDocumentSpec(name: 'Test', width: 100, height: 100),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CanvasPane(session: session, zoom: CanvasZoom()),
+        ),
+      ),
+    );
+    await tester.pump();
+    return session;
+  }
+
+  // Le document 100×100 est affiché à 3,44 px par pixel document, centré
+  // (marge de 28 px) dans un canevas de 400×400.
+  Offset screenOf(WidgetTester tester, Offset doc) {
+    final origin = tester.getTopLeft(find.byType(CanvasPane));
+    return origin + Offset(28 + doc.dx * 3.44, 28 + doc.dy * 3.44);
+  }
+
+  testWidgets(
+    'le recadrage affiche un cadre par défaut redimensionnable par sa poignée',
+    (tester) async {
+      final session = await pump(tester);
+      session.selectTool('crop');
+      await tester.pump();
+
+      // Le cadre par défaut couvre tout le contenu : on redimensionne par le
+      // coin inférieur droit.
+      await tester.dragFrom(
+        screenOf(tester, const Offset(100, 100)),
+        const Offset(-100, -100),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      // Le cadre reste manipulable : le recadrage est validé en quittant
+      // l'outil.
+      expect(session.calls, isEmpty);
+
+      session.selectTool('hand');
+      await tester.pump();
+      expect(session.calls, hasLength(1));
+      final rect = _parseCrop(session.calls.single);
+      expect(rect.x, closeTo(0, 0.5));
+      expect(rect.y, closeTo(0, 0.5));
+      expect(rect.width, closeTo(71, 2));
+      expect(rect.height, closeTo(71, 2));
+    },
+  );
+
+  testWidgets(
+    'le cadre redimensionné peut être déplacé et un glissement extérieur ne crée plus de zone',
+    (tester) async {
+      final session = await pump(tester);
+      session.selectTool('crop');
+      await tester.pump();
+
+      // Réduit le cadre à environ 71×71 depuis le coin inférieur droit.
+      await tester.dragFrom(
+        screenOf(tester, const Offset(100, 100)),
+        const Offset(-100, -100),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(session.calls, isEmpty);
+
+      // Déplace le cadre en le saisissant à l'intérieur.
+      await tester.dragFrom(
+        screenOf(tester, const Offset(30, 30)),
+        const Offset(60, 30),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(session.calls, isEmpty);
+
+      // Un glissement démarré hors du cadre ne dessine plus de nouveau
+      // rectangle de recadrage en un geste.
+      await tester.dragFrom(
+        screenOf(tester, const Offset(92, 92)),
+        const Offset(-30, -30),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(session.calls, isEmpty);
+
+      session.selectTool('hand');
+      await tester.pump();
+      expect(session.calls, hasLength(1));
+      final moved = _parseCrop(session.calls.single);
+      expect(moved.x, closeTo(17.4, 2));
+      expect(moved.y, closeTo(8.7, 2));
+      expect(moved.width, closeTo(71, 2));
+      expect(moved.height, closeTo(71, 2));
+    },
+  );
+
+  testWidgets('le redimensionnement respecte le ratio sélectionné', (
+    tester,
+  ) async {
+    final session = await pump(tester);
+    session.selectTool('crop');
+    session.setChoice('tool:crop', 'ratio', '16:9');
+    await tester.pump();
+
+    await tester.dragFrom(
+      screenOf(tester, const Offset(100, 100)),
+      const Offset(-70, -250),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(session.calls, isEmpty);
+
+    session.selectTool('hand');
+    await tester.pump();
+    expect(session.calls, hasLength(1));
+    final rect = _parseCrop(session.calls.single);
+    expect(rect.width / rect.height, closeTo(16 / 9, 0.03));
+    expect(rect.width, closeTo(80, 3));
+  });
+}

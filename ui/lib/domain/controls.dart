@@ -18,6 +18,7 @@ class ControlSpec {
     this.unit,
     this.options = const [],
     this.optionIcons = const {},
+    this.iconOnlyOptions = const {},
     this.defaultChoice = '',
     this.hint,
   });
@@ -34,6 +35,9 @@ class ControlSpec {
 
   /// Icônes illustrant les choix d'un contrôle `choice` (option → icône).
   final Map<String, IconData> optionIcons;
+
+  /// Options affichées avec leur seule icône (sans texte visible).
+  final Set<String> iconOnlyOptions;
   final String defaultChoice;
   final String? hint;
 

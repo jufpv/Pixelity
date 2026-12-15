@@ -168,18 +168,20 @@ void main() {
     expect(session.calls.last, startsWith('ellipse:'));
   });
 
-  testWidgets('le recadrage applique la zone glissée avec l\'angle outil', (
+  testWidgets('le recadrage n\'applique plus un rectangle tracé en un geste', (
     tester,
   ) async {
     final session = await pump(tester);
     session.selectTool('crop');
     await tester.pump();
+    // Le cadre par défaut couvre tout le contenu : glisser dedans ne crée
+    // plus une nouvelle zone de recadrage en un seul geste.
     await tester.dragFrom(
       screenOf(tester, const Offset(10, 10)),
       const Offset(120, 80),
     );
     await tester.pump(const Duration(milliseconds: 500));
-    expect(session.calls.last, startsWith('crop:'));
+    expect(session.calls, isEmpty);
   });
 
   testWidgets('la baguette magique réagit à un toucher', (tester) async {

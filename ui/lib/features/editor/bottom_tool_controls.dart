@@ -64,6 +64,7 @@ class BottomControlList extends StatelessWidget {
           label: control.label,
           options: control.options,
           icons: control.optionIcons,
+          iconOnlyOptions: control.iconOnlyOptions,
           value: session.choiceValue(ownerId, control),
           onChanged: (v) => session.setChoice(ownerId, control.id, v),
         );
@@ -250,6 +251,7 @@ class BottomChoiceControl extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.icons = const {},
+    this.iconOnlyOptions = const {},
   });
 
   final String label;
@@ -257,6 +259,7 @@ class BottomChoiceControl extends StatelessWidget {
   final String value;
   final ValueChanged<String> onChanged;
   final Map<String, IconData> icons;
+  final Set<String> iconOnlyOptions;
 
   @override
   Widget build(BuildContext context) {
@@ -281,6 +284,7 @@ class BottomChoiceControl extends StatelessWidget {
             _BottomChip(
               label: options[i],
               icon: icons[options[i]],
+              iconOnly: iconOnlyOptions.contains(options[i]),
               active: options[i] == value,
               onTap: () => onChanged(options[i]),
             ),
@@ -391,19 +395,21 @@ class _BottomChip extends StatelessWidget {
     required this.active,
     required this.onTap,
     this.icon,
+    this.iconOnly = false,
   });
 
   final String label;
   final bool active;
   final VoidCallback? onTap;
   final IconData? icon;
+  final bool iconOnly;
 
   @override
   Widget build(BuildContext context) {
     final foreground = active
         ? Colors.black
         : (onTap == null ? Pal.textFaint : Colors.white);
-    return Padding(
+    final chip = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
       child: Material(
         color: active ? Colors.white : Colors.transparent,
@@ -416,27 +422,33 @@ class _BottomChip extends StatelessWidget {
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 15, color: foreground),
-                  const SizedBox(width: 4),
-                ],
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontFamily: UiFont.family,
-                    fontSize: 11.5,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                    color: foreground,
+            child: iconOnly && icon != null
+                ? Icon(icon, size: 15, color: foreground)
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (icon != null) ...[
+                        Icon(icon, size: 15, color: foreground),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontFamily: UiFont.family,
+                          fontSize: 11.5,
+                          fontWeight: active
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: foreground,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
     );
+    if (!iconOnly) return chip;
+    return Tooltip(message: label, child: chip);
   }
 }

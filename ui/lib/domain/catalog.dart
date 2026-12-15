@@ -328,11 +328,12 @@ const List<ToolSpec> tools = [
         id: 'ratio',
         label: 'Proportions',
         kind: ControlKind.choice,
-        options: ['Libre', 'Original', '1:1', '4:3', '3:2', '16:9', '9:16'],
+        options: ['Original', 'Libre', '1:1', '4:3', '3:2', '16:9', '9:16'],
         optionIcons: {
           'Libre': Icons.crop_free,
           'Original': Icons.crop_original,
         },
+        iconOnlyOptions: {'Libre', 'Original'},
         defaultChoice: 'Libre',
       ),
     ],
