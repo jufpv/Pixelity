@@ -826,9 +826,14 @@ void main() {
         find.descendant(of: undoPill, matching: moreButton),
         findsOneWidget,
       );
-      // Le bouton zoom a la taille standard des boutons de la pastille et
-      // n'a pas de fond décoré.
-      expect(tester.getSize(zoomChip).height, tester.getSize(undoButton).height);
+      // Les trois boutons de la pastille ont la taille standard des boutons
+      // de pilule (46 × 40) ; le zoom n'a pas de fond décoré.
+      final standardButtonSize = tester.getSize(
+        find.byKey(const ValueKey('rail-tool-hand')),
+      );
+      expect(tester.getSize(undoButton), standardButtonSize);
+      expect(tester.getSize(moreButton), standardButtonSize);
+      expect(tester.getSize(zoomChip), standardButtonSize);
       expect(
         find.descendant(
           of: zoomChip,

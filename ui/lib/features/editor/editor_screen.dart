@@ -44,7 +44,7 @@ class _EditorScreenState extends State<EditorScreen> {
   final CanvasZoom _zoom = CanvasZoom();
 
   static const double _headerRowHeight = 48;
-  static const double _rightHeaderPillWidth = 110;
+  static const double _rightHeaderPillWidth = 148;
 
   @override
   void dispose() {
@@ -229,7 +229,7 @@ class _EditorScreenState extends State<EditorScreen> {
                               axis: Axis.horizontal,
                               children: [
                                 SizedBox(
-                                  width: 30,
+                                  width: 46,
                                   child: PillButton(
                                     key: const ValueKey('editor-undo-button'),
                                     icon: Icons.undo,
@@ -252,7 +252,7 @@ class _EditorScreenState extends State<EditorScreen> {
                                 ),
                                 SizedBox(
                                   key: const ValueKey('editor-zoom-chip'),
-                                  width: 40,
+                                  width: 46,
                                   height: 40,
                                   child: _ZoomChip(zoom: _zoom),
                                 ),
@@ -262,7 +262,7 @@ class _EditorScreenState extends State<EditorScreen> {
                                   color: Pal.glassBorder,
                                 ),
                                 SizedBox(
-                                  width: 30,
+                                  width: 46,
                                   child: PillButton(
                                     key: const ValueKey('editor-more-button'),
                                     icon: Icons.more_horiz,
