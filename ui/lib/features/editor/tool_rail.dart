@@ -84,22 +84,12 @@ class _ToolRailState extends State<ToolRail> {
           blur: 22,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _ColorChip(
-                  key: const ValueKey('rail-color-foreground'),
-                  color: Color(session.foregroundColor),
-                  onTap: onPickColor,
-                ),
-                const SizedBox(height: 4),
-                _ColorChip(
-                  key: const ValueKey('rail-color-background'),
-                  color: const Color(0xFF1A1C24),
-                  onTap: onPickColor,
-                  outlined: true,
-                ),
-              ],
+            child: Center(
+              child: _ColorPair(
+                foreground: Color(session.foregroundColor),
+                background: const Color(0xFF1A1C24),
+                onTap: onPickColor,
+              ),
             ),
           ),
         ),
@@ -245,6 +235,52 @@ class _ToolButton extends StatelessWidget {
   }
 }
 
+/// Pastilles avant-plan / arrière-plan superposées, comme dans le panneau
+/// Couleur : l'arrière-plan en haut à droite, l'avant-plan par-dessus en bas
+/// à gauche.
+class _ColorPair extends StatelessWidget {
+  const _ColorPair({
+    required this.foreground,
+    required this.background,
+    this.onTap,
+  });
+
+  final Color foreground;
+  final Color background;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 30,
+      height: 30,
+      child: Stack(
+        children: [
+          Positioned(
+            right: 0,
+            top: 0,
+            child: _ColorChip(
+              key: const ValueKey('rail-color-background'),
+              color: background,
+              onTap: onTap,
+              outlined: true,
+            ),
+          ),
+          Positioned(
+            left: 0,
+            bottom: 0,
+            child: _ColorChip(
+              key: const ValueKey('rail-color-foreground'),
+              color: foreground,
+              onTap: onTap,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ColorChip extends StatelessWidget {
   const _ColorChip({
     super.key,
@@ -267,7 +303,10 @@ class _ColorChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: color,
           shape: BoxShape.circle,
-          border: Border.all(color: outlined ? Pal.glassBorder : Colors.white24, width: 1.5),
+          border: Border.all(
+            color: outlined ? Pal.glassBorder : Colors.white24,
+            width: 1.5,
+          ),
         ),
       ),
     );

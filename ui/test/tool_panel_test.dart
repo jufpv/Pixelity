@@ -66,6 +66,17 @@ void main() {
       ),
       findsOneWidget,
     );
+    // Les deux pastilles sont superposées (l'avant-plan par-dessus, décalé en
+    // bas à gauche par rapport à l'arrière-plan en haut à droite).
+    final fgRect = tester.getRect(
+      find.byKey(const ValueKey('rail-color-foreground')),
+    );
+    final bgRect = tester.getRect(
+      find.byKey(const ValueKey('rail-color-background')),
+    );
+    expect(fgRect.left, lessThan(bgRect.left));
+    expect(fgRect.top, greaterThan(bgRect.top));
+    expect(fgRect.overlaps(bgRect), isTrue);
     // Le bouton « Réglages de l'outil » du rail a disparu.
     expect(find.byKey(const ValueKey('rail-panel-Outils')), findsNothing);
     // L'outil actif (pinceau) expose son volet par défaut.
