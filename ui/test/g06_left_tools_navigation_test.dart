@@ -102,11 +102,11 @@ void main() {
       final session = await _pumpEditor(tester, const Size(1200, 900));
 
       const cases = <(String, String)>[
-        ('crop', 'control-slider-tool:crop-straighten'),
+        ('crop', 'control-choice-tool:crop-ratio'),
         ('arrange', 'control-toggle-tool:arrange-smartGuides'),
         ('select', 'control-choice-tool:select-shape'),
         ('nodes', 'control-toggle-tool:nodes-showHandles'),
-        ('crop', 'control-slider-tool:crop-straighten'),
+        ('crop', 'control-choice-tool:crop-ratio'),
       ];
 
       String? previousKey;
@@ -155,7 +155,7 @@ void main() {
       expect(find.byType(ToolSettingsPanel), findsOneWidget);
       expect(find.byType(AdjustmentsPanel), findsNothing);
       expect(
-        find.byKey(const ValueKey('control-slider-tool:crop-straighten')),
+        find.byKey(const ValueKey('control-choice-tool:crop-ratio')),
         findsNothing,
       );
       expect(tester.takeException(), isNull);

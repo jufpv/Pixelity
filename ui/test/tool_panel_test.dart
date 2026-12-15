@@ -446,7 +446,7 @@ void main() {
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(
-      find.byKey(const ValueKey('control-slider-tool:crop-straighten')),
+      find.byKey(const ValueKey('control-choice-tool:crop-ratio')),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const ValueKey('rail-tool-select')));

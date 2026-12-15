@@ -10,33 +10,10 @@ import 'package:imagin/features/editor/tool_bottom_router.dart';
 import 'package:imagin/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Session de test qui mémorise les actions exécutées par les contrôles.
-class _TrackingMockSession extends MockSession {
-  final List<String> actions = <String>[];
-
-  @override
-  void runToolAction(String ownerId, String controlId) {
-    actions.add('$ownerId/$controlId');
-    super.runToolAction(ownerId, controlId);
-  }
-}
-
 void _useSurface(WidgetTester tester, Size size) {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
-}
-
-Future<void> _tapControlLabel(
-  WidgetTester tester,
-  Key key,
-  String label,
-) async {
-  final control = find.byKey(key);
-  final text = find.descendant(of: control, matching: find.text(label));
-  final target = text.evaluate().isNotEmpty ? text : control;
-  await tester.tap(target);
-  await tester.pumpAndSettle();
 }
 
 Future<void> _tapChoiceOption(
@@ -153,7 +130,7 @@ void main() {
   group('BottomControlList', () {
     testWidgets('expose et pilote les contrôles de Recadrage', (tester) async {
       _useSurface(tester, const Size(2200, 1000));
-      final session = _TrackingMockSession();
+      final session = MockSession();
       addTearDown(session.dispose);
       final crop = catalog.toolById('crop')!;
       ControlSpec option(String id) =>
@@ -175,74 +152,23 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(
-        find.byKey(const ValueKey('control-choice-tool:crop-ratio')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('control-slider-tool:crop-straighten')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('control-choice-tool:crop-cropOverlay')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('control-toggle-tool:crop-deleteOutside')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('control-action-tool:crop-resetCrop')),
-        findsOneWidget,
-      );
-      expect(find.byType(BottomControlDivider), findsWidgets);
-
-      // Curseur : le glissement met à jour la valeur de session.
-      final straighten = option('straighten');
-      expect(session.numberValue('tool:crop', straighten), 0);
-      final slider = find.descendant(
-        of: find.byKey(const ValueKey('control-slider-tool:crop-straighten')),
-        matching: find.byType(Slider),
-      );
-      expect(slider, findsOneWidget);
-      await tester.drag(slider, const Offset(30, 0));
-      await tester.pumpAndSettle();
-      final straightened = session
-          .numberValue('tool:crop', straighten)
-          .toDouble();
-      expect(straightened, isNot(0));
-      expect(straightened, inInclusiveRange(-45, 45));
-
-      // Bascule : toucher le libellé inverse la valeur.
-      final deleteOutside = option('deleteOutside');
-      expect(session.numberValue('tool:crop', deleteOutside), 1);
-      await _tapControlLabel(
-        tester,
-        const ValueKey('control-toggle-tool:crop-deleteOutside'),
-        'Supprimer les pixels hors zone',
-      );
-      expect(session.numberValue('tool:crop', deleteOutside), 0);
+      final ratioKey = const ValueKey('control-choice-tool:crop-ratio');
+      expect(find.byKey(ratioKey), findsOneWidget);
+      expect(find.byType(BottomControlDivider), findsNothing);
+      for (final removed in const [
+        'control-slider-tool:crop-straighten',
+        'control-choice-tool:crop-cropOverlay',
+        'control-toggle-tool:crop-deleteOutside',
+        'control-action-tool:crop-resetCrop',
+      ]) {
+        expect(find.byKey(ValueKey(removed)), findsNothing);
+      }
 
       // Choix : sélectionner une option met à jour le choix de session.
       final ratio = option('ratio');
-      expect(session.choiceValue('tool:crop', ratio), isNot('16:9'));
-      await _tapChoiceOption(
-        tester,
-        const ValueKey('control-choice-tool:crop-ratio'),
-        '16:9',
-      );
+      expect(session.choiceValue('tool:crop', ratio), 'Libre');
+      await _tapChoiceOption(tester, ratioKey, '16:9');
       expect(session.choiceValue('tool:crop', ratio), '16:9');
-
-      // Action : le clic déclenche l'action de session sans erreur.
-      await tester.tap(
-        find.byKey(const ValueKey('control-action-tool:crop-resetCrop')),
-      );
-      await tester.pump();
-      expect(session.actions, contains('tool:crop/resetCrop'));
-      expect(tester.takeException(), isNull);
-      // Laisse le toast éventuel expirer avant la fin du test.
-      await tester.pump(const Duration(seconds: 4));
-      await tester.pumpAndSettle();
     });
 
     testWidgets(
@@ -356,7 +282,7 @@ void main() {
         expect(find.byType(BottomToolPill), findsOneWidget);
         expect(find.byType(BottomControlList), findsOneWidget);
         expect(
-          find.byKey(const ValueKey('control-slider-tool:crop-straighten')),
+          find.byKey(const ValueKey('control-choice-tool:crop-ratio')),
           findsOneWidget,
         );
       },
@@ -414,7 +340,7 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.byKey(const ValueKey('control-slider-tool:crop-straighten')),
+          find.byKey(const ValueKey('control-choice-tool:crop-ratio')),
           findsOneWidget,
         );
 

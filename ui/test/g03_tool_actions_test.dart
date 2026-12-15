@@ -162,34 +162,6 @@ void main() {
     });
   });
 
-  group('MockSession.runToolAction — tool:crop', () {
-    test('resetCrop efface le recadrage actif et notifie les auditeurs', () {
-      final session = MockSession();
-      addTearDown(session.dispose);
-      session.applyCrop(x: 10, y: 20, width: 100, height: 50, angleDegrees: 5);
-      expect(session.crop, isNotNull);
-
-      var notifications = 0;
-      session.addListener(() => notifications++);
-      session.runToolAction('tool:crop', 'resetCrop');
-
-      expect(session.crop, isNull);
-      expect(notifications, greaterThan(0));
-    });
-
-    test('resetCrop sans recadrage actif ne lève pas et notifie', () {
-      final session = MockSession();
-      addTearDown(session.dispose);
-      var notifications = 0;
-      session.addListener(() => notifications++);
-
-      session.runToolAction('tool:crop', 'resetCrop');
-
-      expect(session.crop, isNull);
-      expect(notifications, greaterThan(0));
-    });
-  });
-
   group('MockSession.runToolAction — actions de sélection', () {
     test('route chaque action vers les méthodes de session avec les bons paramètres', () {
       final session = _RecordingSelectionSession();

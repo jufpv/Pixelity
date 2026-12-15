@@ -324,11 +324,13 @@ const List<ToolSpec> tools = [
     icon: Icons.crop,
     shortcut: 'C',
     options: [
-      ControlSpec(id: 'ratio', label: 'Proportions', kind: ControlKind.choice, options: ['Libre', 'Original', '1:1', '4:3', '3:2', '16:9', '9:16']),
-      ControlSpec(id: 'straighten', label: 'Redressement', kind: ControlKind.slider, min: -45, max: 45, defaultValue: 0, step: 0.1, unit: '°'),
-      ControlSpec(id: 'cropOverlay', label: 'Grille', kind: ControlKind.choice, options: ['Tiers', 'Diagonale', 'Aucune']),
-      ControlSpec(id: 'deleteOutside', label: 'Supprimer les pixels hors zone', kind: ControlKind.toggle, defaultValue: 1),
-      ControlSpec(id: 'resetCrop', label: 'Rétablir le canevas entier', kind: ControlKind.action),
+      ControlSpec(
+        id: 'ratio',
+        label: 'Proportions',
+        kind: ControlKind.choice,
+        options: ['Libre', 'Original', '1:1', '4:3', '3:2', '16:9', '9:16'],
+        defaultChoice: 'Libre',
+      ),
     ],
   ),
   ToolSpec(

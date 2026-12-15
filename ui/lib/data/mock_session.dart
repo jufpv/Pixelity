@@ -1157,10 +1157,6 @@ class MockSession extends ImaginSession {
       }
       return;
     }
-    if (toolId == 'crop' && controlId == 'resetCrop') {
-      clearCrop();
-      notifyListeners();
-    }
   }
 
   // --- export -------------------------------------------------------------

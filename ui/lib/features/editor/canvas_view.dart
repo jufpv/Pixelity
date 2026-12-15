@@ -1250,7 +1250,6 @@ class _CanvasPaneState extends State<CanvasPane> {
           selection: session.selection,
           draftRect: _draftRect(),
           draftIsCrop: _draftIsCrop,
-          cropOverlay: _optionChoice(session, 'cropOverlay', 'Tiers'),
           draftPolyline: _draftPolyline(),
           polygonPoints: _polygonDraft,
           brushCursor: session.usesRustCore &&
@@ -2018,7 +2017,6 @@ class _CanvasPaneState extends State<CanvasPane> {
               y: rect.top,
               width: rect.width,
               height: rect.height,
-              angleDegrees: _optionNumber(session, 'straighten', 0),
             );
           } else {
             final mode = _optionChoice(session, 'mode', 'Nouveau');
@@ -2702,7 +2700,6 @@ class _OverlayPainter extends CustomPainter {
     required this.selection,
     required this.draftRect,
     required this.draftIsCrop,
-    required this.cropOverlay,
     required this.draftPolyline,
     required this.polygonPoints,
     required this.brushCursor,
@@ -2731,7 +2728,6 @@ class _OverlayPainter extends CustomPainter {
   final SelectionSummary? selection;
   final Rect? draftRect;
   final bool draftIsCrop;
-  final String cropOverlay;
   final List<Offset>? draftPolyline;
   final List<Offset> polygonPoints;
   final Offset? brushCursor;
@@ -2861,26 +2857,6 @@ class _OverlayPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.6,
         );
-        final guide = Paint()
-          ..color = Colors.white.withValues(alpha: 0.35)
-          ..strokeWidth = 1;
-        if (cropOverlay == 'Tiers') {
-          for (var i = 1; i < 3; i++) {
-            canvas.drawLine(
-              Offset(rect.left + rect.width * i / 3, rect.top),
-              Offset(rect.left + rect.width * i / 3, rect.bottom),
-              guide,
-            );
-            canvas.drawLine(
-              Offset(rect.left, rect.top + rect.height * i / 3),
-              Offset(rect.right, rect.top + rect.height * i / 3),
-              guide,
-            );
-          }
-        } else if (cropOverlay == 'Diagonale') {
-          canvas.drawLine(rect.topLeft, rect.bottomRight, guide);
-          canvas.drawLine(rect.topRight, rect.bottomLeft, guide);
-        }
       } else {
         _drawDashed(canvas, rect, Colors.black, 4, offset: 4);
         _drawDashed(canvas, rect, Colors.white, 4);
@@ -3221,7 +3197,6 @@ class _OverlayPainter extends CustomPainter {
       old.selection != selection ||
       old.draftRect != draftRect ||
       old.draftIsCrop != draftIsCrop ||
-      old.cropOverlay != cropOverlay ||
       old.draftPolyline != draftPolyline ||
       old.polygonPoints.length != polygonPoints.length ||
       old.brushCursor != brushCursor ||

@@ -1552,9 +1552,6 @@ class FfiSession extends ImaginSession {
       }
       return;
     }
-    if (toolId == 'crop' && controlId == 'resetCrop') {
-      clearCrop();
-    }
   }
 
   // --- aperçu -------------------------------------------------------------
