@@ -767,14 +767,21 @@ class _CanvasPaneState extends State<CanvasPane> {
   bool _isRetouchTool(ImaginSession session) =>
       _retouchToolIds.contains(session.activeToolId);
 
+  /// Mise en tampon locale du tracé dans la vue.
+  ///
+  /// Désactivée : pinceau, gomme et retouche streament directement les
+  /// échantillons vers le cœur pour rester alignés à tout niveau de zoom.
+  /// Le code d'aperçu reste présent pour une réactivation ultérieure.
+  static const bool _useLocalStrokePreview = false;
+
   /// Vrai si le pinceau ou la gomme peut modifier un calque cible visible,
   /// raster et déverrouillé avec un aperçu local fidèle.
   ///
-  /// Une translation pure est acceptée : les touches restent alignées sur le
-  /// doigt dans le repère document, et le commit Rust les reconvertit dans le
-  /// repère local du calque. Les rotations/échelles gardent le flux direct
-  /// tant que l'aperçu local ne sait pas les transformer.
+  /// Une translation pure est acceptée quand l'aperçu est réactivé : les
+  /// touches restent alignées sur le doigt dans le repère document, et le
+  /// commit Rust les reconvertit dans le repère local du calque.
   bool _canPreviewBrushStroke(ImaginSession session) {
+    if (!_useLocalStrokePreview) return false;
     final tool = session.activeToolId;
     final erase = tool == 'erase';
     if (tool != 'brush' && !erase) return false;

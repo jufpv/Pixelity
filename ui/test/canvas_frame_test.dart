@@ -139,7 +139,7 @@ void main() {
     expect(find.byKey(const ValueKey('canvas-frame-image')), findsOneWidget);
   });
 
-  testWidgets('le pinceau affiche un aperçu local sans frame pendant le tracé', (
+  testWidgets('le pinceau streame sans mise en tampon locale dans la vue', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -154,29 +154,26 @@ void main() {
     session.selectTool('brush');
     await _pumpCanvas(tester, session);
     await tester.pump();
-    final initialRequests = session.requests.length;
-    expect(initialRequests, 1);
+    final initialRevision = session.contentRevision;
 
     final gesture = await tester.startGesture(const Offset(150, 150));
     await gesture.moveBy(const Offset(30, 20));
     await tester.pump();
     expect(
       find.byKey(const ValueKey('canvas-stroke-preview')),
-      findsOneWidget,
+      findsNothing,
     );
-    await tester.pump(const Duration(milliseconds: 50));
     expect(
-      session.requests.length,
-      initialRequests,
-      reason: 'aucune frame plein écran pendant le tracé',
+      session.contentRevision,
+      greaterThan(initialRevision),
+      reason: 'les échantillons sont envoyés directement au cœur',
     );
 
     await gesture.up();
-    await tester.pump();
-    expect(session.requests.length, greaterThan(initialRequests));
+    await tester.pump(const Duration(milliseconds: 100));
   });
 
-  testWidgets('pinceau et gomme gardent l\'aperçu local sur un calque déplacé', (
+  testWidgets('pinceau et gomme streament sans tampon sur un calque déplacé', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -196,25 +193,22 @@ void main() {
       session.selectTool(tool);
       await _pumpCanvas(tester, session);
       await tester.pump();
-      final initialRequests = session.requests.length;
+      final before = session.contentRevision;
 
       final gesture = await tester.startGesture(const Offset(150, 150));
       await gesture.moveBy(const Offset(30, 20));
       await tester.pump();
       expect(
         find.byKey(const ValueKey('canvas-stroke-preview')),
-        findsOneWidget,
-        reason: '$tool doit garder son aperçu local après déplacement',
+        findsNothing,
       );
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(session.requests.length, initialRequests);
+      expect(session.contentRevision, greaterThan(before));
       await gesture.up();
-      await tester.pump();
-      expect(session.requests.length, greaterThan(initialRequests));
+      await tester.pump(const Duration(milliseconds: 100));
     }
   });
 
-  testWidgets('la gomme affiche un aperçu local sans frame pendant le tracé', (
+  testWidgets('la gomme streame sans mise en tampon locale dans la vue', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -229,35 +223,22 @@ void main() {
     session.selectTool('erase');
     await _pumpCanvas(tester, session);
     await tester.pump();
-    final initialRequests = session.requests.length;
     final initialRevision = session.contentRevision;
-    expect(initialRequests, 1);
 
     final gesture = await tester.startGesture(const Offset(150, 150));
     await gesture.moveBy(const Offset(30, 20));
     await tester.pump();
     expect(
       find.byKey(const ValueKey('canvas-stroke-preview')),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(
-      session.contentRevision,
-      initialRevision,
-      reason: 'le cœur ne reçoit rien pendant le geste de gomme',
-    );
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(
-      session.requests.length,
-      initialRequests,
-      reason: 'aucune frame plein écran pendant le tracé de gomme',
-    );
+    expect(session.contentRevision, greaterThan(initialRevision));
 
     await gesture.up();
-    await tester.pump();
-    expect(session.requests.length, greaterThan(initialRequests));
+    await tester.pump(const Duration(milliseconds: 100));
   });
 
-  testWidgets('la frame de consolidation remplace l\'aperçu du pinceau', (
+  testWidgets('le pinceau ne laisse aucun tampon après le geste', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -280,10 +261,9 @@ void main() {
     final gesture = await tester.startGesture(const Offset(150, 150));
     await gesture.moveBy(const Offset(30, 20));
     await tester.pump();
-    expect(find.byKey(const ValueKey('canvas-stroke-preview')), findsOneWidget);
+    expect(find.byKey(const ValueKey('canvas-stroke-preview')), findsNothing);
     await gesture.up();
-    await tester.pump();
-
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });

@@ -218,7 +218,7 @@ void main() {
     },
   );
 
-  testWidgets('le pinceau conserve l\'aperçu local puis commitStroke', (
+  testWidgets('le pinceau streame directement sans mise en tampon locale', (
     tester,
   ) async {
     final session = await _pumpCanvas(tester);
@@ -233,16 +233,15 @@ void main() {
     await gesture.moveBy(const Offset(60, 60));
     await tester.pump();
 
-    expect(find.byKey(const ValueKey('canvas-stroke-preview')), findsOneWidget);
-    expect(session.calls, isEmpty);
+    expect(find.byKey(const ValueKey('canvas-stroke-preview')), findsNothing);
+    expect(session.calls.any((call) => call.startsWith('begin:')), isTrue);
+    expect(session.calls.any((call) => call.startsWith('update:')), isTrue);
     expect(session.commits, isEmpty);
 
     await gesture.up();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(session.commits, hasLength(1));
-    expect(session.calls.first, startsWith('begin:'));
-    expect(session.calls.any((call) => call.startsWith('update:')), isTrue);
     expect(session.calls.last, 'end');
+    expect(session.commits, isEmpty);
     expect(find.byKey(const ValueKey('canvas-stroke-preview')), findsNothing);
   });
 }
