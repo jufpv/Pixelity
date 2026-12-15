@@ -93,11 +93,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 child: GlassHeader(
                   child: SizedBox(
                     height: _topBarHeight,
-                    child: _TopBar(
-                      zoom: _zoom,
-                      moreActive: _panel == 'Plus' && !_panelOnLeft,
-                      onMore: () => _selectPanel('Plus', left: false),
-                    ),
+                    child: _TopBar(zoom: _zoom),
                   ),
                 ),
               ),
@@ -118,33 +114,32 @@ class _EditorScreenState extends State<EditorScreen> {
                   ),
                 ),
               Positioned(
-                key: const ValueKey('editor-left-rail'),
+                key: const ValueKey('editor-back-pill'),
                 left: 8,
                 top: controlsTop,
                 width: 46,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Pill(
-                      key: const ValueKey('editor-back-pill'),
-                      child: PillButton(
-                        key: const ValueKey('editor-back-button'),
-                        icon: Icons.arrow_back,
-                        tooltip: 'Retour aux documents',
-                        active: false,
-                        onTap: () => Navigator.of(context).maybePop(),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    LeftRail(
-                      session: session,
-                      panelActions: _panelActions(),
-                      lowerPanelActions: _lowerPanelActions(),
-                      activePanels: _activePanels(),
-                      onPanel: _onRailPanel,
-                      onTool: _onToolSelected,
-                    ),
-                  ],
+                child: Pill(
+                  child: PillButton(
+                    key: const ValueKey('editor-back-button'),
+                    icon: Icons.arrow_back,
+                    tooltip: 'Retour aux documents',
+                    active: false,
+                    onTap: () => Navigator.of(context).maybePop(),
+                  ),
+                ),
+              ),
+              Positioned(
+                key: const ValueKey('editor-left-rail'),
+                left: 8,
+                top: panelTop,
+                width: 46,
+                child: LeftRail(
+                  session: session,
+                  panelActions: _panelActions(),
+                  lowerPanelActions: _lowerPanelActions(),
+                  activePanels: _activePanels(),
+                  onPanel: _onRailPanel,
+                  onTool: _onToolSelected,
                 ),
               ),
               Positioned(
@@ -220,16 +215,14 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
               ),
               Positioned(
-                key: const ValueKey('editor-rail'),
+                key: const ValueKey('editor-undo-pill'),
                 right: 8,
                 top: controlsTop,
-                bottom: 8 + navBottom,
-                width: 46,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                child: Pill(
+                  axis: Axis.horizontal,
                   children: [
-                    Pill(
-                      key: const ValueKey('editor-undo-pill'),
+                    SizedBox(
+                      width: 38,
                       child: PillButton(
                         key: const ValueKey('editor-undo-button'),
                         icon: Icons.undo,
@@ -242,16 +235,35 @@ class _EditorScreenState extends State<EditorScreen> {
                         }),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Expanded(
-                      child: ToolRail(
-                        session: session,
-                        onTool: _onToolSelected,
-                        onEffects: () => _selectPanel('Effets', left: false),
-                        effectsActive: _panel == 'Effets' && !_panelOnLeft,
+                    Container(
+                      width: 1,
+                      height: 22,
+                      color: Pal.glassBorder,
+                    ),
+                    SizedBox(
+                      width: 38,
+                      child: PillButton(
+                        key: const ValueKey('editor-more-button'),
+                        icon: Icons.more_horiz,
+                        tooltip: 'Plus',
+                        active: _panel == 'Plus' && !_panelOnLeft,
+                        onTap: () => _selectPanel('Plus', left: false),
                       ),
                     ),
                   ],
+                ),
+              ),
+              Positioned(
+                key: const ValueKey('editor-rail'),
+                right: 8,
+                top: panelTop,
+                bottom: 8 + navBottom,
+                width: 46,
+                child: ToolRail(
+                  session: session,
+                  onTool: _onToolSelected,
+                  onEffects: () => _selectPanel('Effets', left: false),
+                  effectsActive: _panel == 'Effets' && !_panelOnLeft,
                 ),
               ),
             ],
@@ -499,15 +511,9 @@ class _EditorScreenState extends State<EditorScreen> {
 // ---------------------------------------------------------------------------
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({
-    required this.zoom,
-    required this.moreActive,
-    required this.onMore,
-  });
+  const _TopBar({required this.zoom});
 
   final CanvasZoom zoom;
-  final bool moreActive;
-  final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -518,14 +524,6 @@ class _TopBar extends StatelessWidget {
         children: [
           const Spacer(),
           _ZoomChip(zoom: zoom),
-          const SizedBox(width: 2),
-          IconAction(
-            key: const ValueKey('header-more'),
-            icon: Icons.more_horiz,
-            tooltip: 'Plus',
-            onPressed: onMore,
-            active: moreActive,
-          ),
           const SizedBox(width: 4),
         ],
       ),

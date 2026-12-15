@@ -663,7 +663,7 @@ void main() {
 
     // La bibliothèque de formes n'est plus un panneau séparé : elle vit dans
     // l'outil Forme de la barre d'outils de droite.
-    await tester.tap(find.byKey(const ValueKey('header-more')));
+    await tester.tap(find.byKey(const ValueKey('editor-more-button')));
     await tester.pumpAndSettle();
     expect(find.text('Bibliothèque de formes'), findsNothing);
     expect(find.text('Règles'), findsOneWidget);
@@ -779,11 +779,28 @@ void main() {
       expect(find.byTooltip('Rétablir'), findsNothing);
       final undoPill = find.byKey(const ValueKey('editor-undo-pill'));
       final undoButton = find.byKey(const ValueKey('editor-undo-button'));
+      final moreButton = find.byKey(const ValueKey('editor-more-button'));
       expect(undoPill, findsOneWidget);
+      expect(moreButton, findsOneWidget);
       final rect = tester.getRect(undoPill);
       expect(rect.top, greaterThanOrEqualTo(50));
-      expect(rect.width, 46);
+      expect(rect.width, greaterThan(46));
       expect(rect.right, lessThanOrEqualTo(430));
+      expect(
+        find.descendant(
+          of: undoPill,
+          matching: find.byKey(const ValueKey('editor-undo-button')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: undoPill, matching: moreButton),
+        findsOneWidget,
+      );
+      final undoCenter = tester.getCenter(undoButton);
+      final moreCenter = tester.getCenter(moreButton);
+      expect((undoCenter.dy - moreCenter.dy).abs(), lessThan(1));
+      expect(undoCenter.dx, lessThan(moreCenter.dx));
 
       final before = session.historyIndex;
       await tester.longPress(undoButton);
@@ -799,7 +816,7 @@ void main() {
       expect(session.historyIndex, before - 1);
 
       // L'entrée Historique a quitté le menu Plus.
-      await tester.tap(find.byKey(const ValueKey('header-more')));
+      await tester.tap(find.byKey(const ValueKey('editor-more-button')));
       await tester.pumpAndSettle();
       expect(find.text('Historique'), findsNothing);
       expect(find.text('Exporter le document'), findsOneWidget);
