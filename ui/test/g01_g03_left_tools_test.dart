@@ -3,6 +3,7 @@ import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/domain/controls.dart';
+import 'package:imagin/features/editor/bottom_tool_controls.dart';
 import 'package:imagin/features/editor/bottom_tool_pill.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:imagin/features/editor/panels/adjustments_panel.dart';
@@ -290,11 +291,16 @@ void main() {
           'Réinitialiser la transformation',
         ),
       };
+      final standardSize = tester.getSize(
+        find.byKey(const ValueKey('rail-tool-arrange')),
+      );
+      expect(standardSize, const Size(46, 40));
       for (final entry in actions.entries) {
         final button = find.byKey(
           ValueKey('control-action-tool:arrange-${entry.key}'),
         );
         expect(button, findsOneWidget);
+        expect(tester.getSize(button), standardSize);
         expect(
           find.descendant(of: button, matching: find.byIcon(entry.value.$1)),
           findsOneWidget,
@@ -304,7 +310,19 @@ void main() {
           findsNothing,
         );
         expect(find.byTooltip(entry.value.$2), findsOneWidget);
+        final material = tester.widget<Material>(
+          find.descendant(of: button, matching: find.byType(Material)).first,
+        );
+        expect(material.shape, const CircleBorder());
+        expect(material.color, Colors.transparent);
       }
+      expect(
+        find.descendant(
+          of: find.byType(BottomToolPill),
+          matching: find.byType(BottomControlDivider),
+        ),
+        findsNothing,
+      );
       for (final removed in const ['smartGuides', 'scale']) {
         expect(
           find.byKey(ValueKey('control-toggle-tool:arrange-$removed')),

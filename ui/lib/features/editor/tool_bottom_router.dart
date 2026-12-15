@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/session.dart';
+import 'bottom_arrange_controls.dart';
 import 'bottom_crop_controls.dart';
 import 'bottom_nodes_controls.dart';
 import 'bottom_select_controls.dart';
@@ -52,6 +53,11 @@ Widget? buildBottomToolPill(
           onValidate: onValidateCrop ?? () {},
         ),
       ],
+    );
+  }
+  if (tool.id == 'arrange') {
+    return BottomToolPill(
+      children: <Widget>[BottomArrangeControls(session: session)],
     );
   }
   if (tool.id == 'nodes') {
