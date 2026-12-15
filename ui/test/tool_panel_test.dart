@@ -35,6 +35,12 @@ void main() {
     expect(toolsSize.width, 46);
     expect(panelsSize.width, toolsSize.width);
     expect(colorsSize.width, toolsSize.width);
+    // La pilule couleurs est placée au-dessus de la pilule outils.
+    final colorsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-colors'))).dy;
+    final toolsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-tools'))).dy;
+    final panelsTop = tester.getTopLeft(find.byKey(const ValueKey('rail-pill-panels'))).dy;
+    expect(colorsTop, lessThan(toolsTop));
+    expect(toolsTop, lessThan(panelsTop));
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('rail-pill-colors')),

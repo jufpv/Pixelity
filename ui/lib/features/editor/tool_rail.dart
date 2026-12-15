@@ -54,8 +54,49 @@ class ToolRail extends StatelessWidget {
     return Column(
       // Toutes les pilules occupent exactement la même largeur que le rail,
       // pour conserver le même style (largeur et rayon) que celle des outils.
+      // Ordre : couleurs en haut, puis outils, puis panneaux.
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        GlassPanel(
+          key: const ValueKey('rail-pill-colors'),
+          radius: 23,
+          blur: 22,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _RailToggle(
+                  key: const ValueKey('rail-panel-Couleur'),
+                  icon: Icons.palette_outlined,
+                  tooltip: 'Couleur',
+                  active: activePanels.contains('Couleur'),
+                  onTap: onPanel == null ? null : () => onPanel!('Couleur'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                    children: [
+                      _ColorChip(
+                        key: const ValueKey('rail-color-foreground'),
+                        color: Color(session.foregroundColor),
+                        onTap: onPickColor,
+                      ),
+                      const SizedBox(height: 4),
+                      _ColorChip(
+                        key: const ValueKey('rail-color-background'),
+                        color: const Color(0xFF1A1C24),
+                        onTap: onPickColor,
+                        outlined: true,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
         Flexible(
           fit: FlexFit.loose,
           child: GlassPanel(
@@ -115,46 +156,6 @@ class ToolRail extends StatelessWidget {
             ),
           ),
         ],
-        const SizedBox(height: 6),
-        GlassPanel(
-          key: const ValueKey('rail-pill-colors'),
-          radius: 23,
-          blur: 22,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _RailToggle(
-                  key: const ValueKey('rail-panel-Couleur'),
-                  icon: Icons.palette_outlined,
-                  tooltip: 'Couleur',
-                  active: activePanels.contains('Couleur'),
-                  onTap: onPanel == null ? null : () => onPanel!('Couleur'),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Column(
-                    children: [
-                      _ColorChip(
-                        key: const ValueKey('rail-color-foreground'),
-                        color: Color(session.foregroundColor),
-                        onTap: onPickColor,
-                      ),
-                      const SizedBox(height: 4),
-                      _ColorChip(
-                        key: const ValueKey('rail-color-background'),
-                        color: const Color(0xFF1A1C24),
-                        onTap: onPickColor,
-                        outlined: true,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ],
     );
   }
