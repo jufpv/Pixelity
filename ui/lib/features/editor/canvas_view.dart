@@ -1298,6 +1298,7 @@ class _CanvasPaneState extends State<CanvasPane> {
               nodeVector: session.activeToolId == 'nodes'
                   ? (_nodesDraft ?? _selectedVector(session))
                   : null,
+              nodeTransform: selectedLayer?.transform ?? LayerTransform.identity,
               showNodeHandles: _optionBool(session, 'showHandles', true),
               selectedNode: selectedNodeRef.value,
               previewStrokes: _previewStrokes,
@@ -1614,6 +1615,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (layer == null || layer.kind != LayerKind.vector) return null;
     final data = _nodesDraft ?? layer.vector;
     if (data == null) return null;
+    final transform = layer.transform;
     final scale = math.max(_displayScale, 1e-6);
     final anchorRadius = 14 / scale;
     final handleRadius = 12 / scale;
@@ -1623,7 +1625,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       final nodes = data.path.subpaths[s].nodes;
       for (var n = 0; n < nodes.length; n++) {
         final node = nodes[n];
-        final p = Offset(node.point.x, node.point.y);
+        final localPoint = Offset(node.point.x, node.point.y);
+        final p = transform.applyPoint(localPoint);
         final anchorDistance = (p - docPoint).distance;
         if (anchorDistance <= anchorRadius) {
           final score = anchorDistance / anchorRadius;
@@ -1638,7 +1641,9 @@ class _CanvasPaneState extends State<CanvasPane> {
         if (showHandles) {
           final out = node.outHandle;
           if (out != null) {
-            final h = Offset(node.point.x + out.x, node.point.y + out.y);
+            final h = transform.applyPoint(
+              Offset(node.point.x + out.x, node.point.y + out.y),
+            );
             final d = (h - docPoint).distance;
             if (d <= handleRadius) {
               final score = d / handleRadius;
@@ -1653,7 +1658,9 @@ class _CanvasPaneState extends State<CanvasPane> {
           }
           final inn = node.inHandle;
           if (inn != null) {
-            final h = Offset(node.point.x + inn.x, node.point.y + inn.y);
+            final h = transform.applyPoint(
+              Offset(node.point.x + inn.x, node.point.y + inn.y),
+            );
             final d = (h - docPoint).distance;
             if (d <= handleRadius) {
               final score = d / handleRadius;
@@ -1700,6 +1707,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (hit == null || layerId == null) return;
     final source = _nodesDraft ?? _selectedVector(session);
     if (source == null) return;
+    final layer = session.selectedLayer;
+    final localPoint =
+        (layer?.transform.inversePoint(point)) ?? point;
     final subpaths = source.path.subpaths;
     if (hit.ref.subpathIndex < 0 || hit.ref.subpathIndex >= subpaths.length) {
       return;
@@ -1711,7 +1721,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final node = subpath.nodes[hit.ref.nodeIndex];
     PathNodeData updatedNode;
     if (hit.kind == _NodeHitKind.anchor) {
-      final p = _clampDoc(point, doc);
+      final p = localPoint;
       updatedNode = PathNodeData(
         point: VectorPointData(p.dx, p.dy),
         inHandle: node.inHandle,
@@ -1720,8 +1730,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       );
     } else {
       final delta = VectorPointData(
-        point.dx - node.point.x,
-        point.dy - node.point.y,
+        localPoint.dx - node.point.x,
+        localPoint.dy - node.point.y,
       );
       if (hit.kind == _NodeHitKind.outHandle) {
         final opposite =
@@ -2356,6 +2366,7 @@ class _CanvasSurface extends StatelessWidget {
     this.freePenDraft,
     this.nodeEditing = false,
     this.nodeVector,
+    this.nodeTransform = LayerTransform.identity,
     this.showNodeHandles = true,
     this.selectedNode,
     this.image,
@@ -2388,6 +2399,7 @@ class _CanvasSurface extends StatelessWidget {
   final List<Offset>? freePenDraft;
   final bool nodeEditing;
   final VectorData? nodeVector;
+  final LayerTransform nodeTransform;
   final bool showNodeHandles;
   final NodeRef? selectedNode;
 
@@ -2485,6 +2497,7 @@ class _CanvasSurface extends StatelessWidget {
                 freePenDraft: freePenDraft,
                 nodeEditing: nodeEditing,
                 nodeVector: nodeVector,
+                nodeTransform: nodeTransform,
                 showNodeHandles: showNodeHandles,
                 selectedNode: selectedNode,
                 accent: Pal.accent,
@@ -3119,6 +3132,7 @@ class _OverlayPainter extends CustomPainter {
     this.freePenDraft,
     this.nodeEditing = false,
     this.nodeVector,
+    this.nodeTransform = LayerTransform.identity,
     this.showNodeHandles = true,
     this.selectedNode,
   });
@@ -3147,6 +3161,7 @@ class _OverlayPainter extends CustomPainter {
   final List<Offset>? freePenDraft;
   final bool nodeEditing;
   final VectorData? nodeVector;
+  final LayerTransform nodeTransform;
   final bool showNodeHandles;
   final NodeRef? selectedNode;
 
@@ -3397,7 +3412,33 @@ class _OverlayPainter extends CustomPainter {
     final vector = nodeVector;
     if (nodeEditing && vector != null) {
       final scale = math.max(sx, 1e-6);
-      final path = buildVectorPath(vector);
+      VectorPointData applyPoint(VectorPointData p) {
+        final tp = nodeTransform.applyPoint(Offset(p.x, p.y));
+        return VectorPointData(tp.dx, tp.dy);
+      }
+      VectorPointData? applyHandle(VectorPointData? h) {
+        if (h == null) return null;
+        final th = nodeTransform.applyVector(Offset(h.x, h.y));
+        return VectorPointData(th.dx, th.dy);
+      }
+      final transformedVector = VectorData(
+        path: VectorPathData([
+          for (final subpath in vector.path.subpaths)
+            SubpathData(
+              closed: subpath.closed,
+              nodes: [
+                for (final node in subpath.nodes)
+                  PathNodeData(
+                    point: applyPoint(node.point),
+                    inHandle: applyHandle(node.inHandle),
+                    outHandle: applyHandle(node.outHandle),
+                    smooth: node.smooth,
+                  ),
+              ],
+            ),
+        ]),
+      );
+      final path = buildVectorPath(transformedVector);
       canvas.save();
       canvas.scale(sx, sy);
       canvas.drawPath(
@@ -3425,13 +3466,16 @@ class _OverlayPainter extends CustomPainter {
         for (var ni = 0; ni < subpath.nodes.length; ni++) {
           final node = subpath.nodes[ni];
           final selected = selectedNode == NodeRef(si, ni);
-          final point = mapPoint(Offset(node.point.x, node.point.y));
+          final localAnchor = Offset(node.point.x, node.point.y);
+          final transformedAnchor = nodeTransform.applyPoint(localAnchor);
+          final point = mapPoint(transformedAnchor);
           if (showNodeHandles) {
             void drawHandle(VectorPointData? handle) {
               if (handle == null) return;
-              final hp = mapPoint(
+              final transformedHandle = nodeTransform.applyPoint(
                 Offset(node.point.x + handle.x, node.point.y + handle.y),
               );
+              final hp = mapPoint(transformedHandle);
               canvas.drawLine(point, hp, selected ? selectedLine : handleLine);
               final radius = selected ? 4.2 : 3.5;
               canvas.drawCircle(
@@ -3604,6 +3648,7 @@ class _OverlayPainter extends CustomPainter {
       !identical(old.freePenDraft, freePenDraft) ||
       old.nodeEditing != nodeEditing ||
       !identical(old.nodeVector, nodeVector) ||
+      old.nodeTransform != nodeTransform ||
       old.showNodeHandles != showNodeHandles ||
       old.selectedNode != selectedNode;
 }

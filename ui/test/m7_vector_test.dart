@@ -433,6 +433,46 @@ void main() {
     expect(moved.y, closeTo(25, 1));
   });
 
+  testWidgets('outil Nœuds après déplacement : points et glissement suivent la transformation', (
+    tester,
+  ) async {
+    final session = await _pumpCanvas(tester);
+    session.addVectorLayer(
+      _pathVector(const [
+        VectorPointData(20, 20),
+        VectorPointData(50, 20),
+        VectorPointData(50, 50),
+      ]),
+    );
+    final layerId = session.selectedLayer!.id;
+    // Déplace la forme avec l'outil Disposition (translation +30, +10).
+    session.beginLayerTransform(layerId);
+    session.updateLayerTransform(layerId, 30, 10);
+    session.endLayerTransform();
+    session.selectTool('nodes');
+    await tester.pump();
+
+    // Le premier point est désormais affiché à (50, 30) : le toucher à cette
+    // position doit sélectionner le bon nœud.
+    await tester.tapAt(_screenOf(tester, const Offset(50, 30)));
+    await tester.pump();
+    expect(selectedNodeRef.value, const NodeRef(0, 0));
+
+    // Le glisser est converti en coordonnées locales du calque.
+    final gesture = await tester.startGesture(
+      _screenOf(tester, const Offset(50, 30)),
+    );
+    await gesture.moveBy(Offset(10 * _fit(), 5 * _fit()));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+
+    final layer = session.layers.firstWhere((l) => l.id == layerId);
+    final moved = layer.vector!.path.subpaths.single.nodes.first.point;
+    expect(moved.x, closeTo(30, 1));
+    expect(moved.y, closeTo(25, 1));
+  });
+
   testWidgets('outil Nœuds : double-tap sur une ancre bascule lissage', (
     tester,
   ) async {

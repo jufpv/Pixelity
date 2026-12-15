@@ -319,6 +319,30 @@ class LayerTransform {
   final double f;
 
   static const identity = LayerTransform();
+
+  /// Applique la transformation complète à un point (ancre).
+  Offset applyPoint(Offset point) => Offset(
+        a * point.dx + c * point.dy + e,
+        b * point.dx + d * point.dy + f,
+      );
+
+  /// Applique uniquement la partie linéaire à un vecteur (poignée relative).
+  Offset applyVector(Offset vector) => Offset(
+        a * vector.dx + c * vector.dy,
+        b * vector.dx + d * vector.dy,
+      );
+
+  /// Inverse la transformation sur un point, ou `null` si elle est dégénérée.
+  Offset? inversePoint(Offset point) {
+    final det = a * d - b * c;
+    if (!det.isFinite || det.abs() < 1e-9) return null;
+    final x = point.dx - e;
+    final y = point.dy - f;
+    final ix = (d * x - c * y) / det;
+    final iy = (-b * x + a * y) / det;
+    if (!ix.isFinite || !iy.isFinite) return null;
+    return Offset(ix, iy);
+  }
 }
 
 class ImaginLayer {
