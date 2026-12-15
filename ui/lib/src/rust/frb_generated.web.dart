@@ -80,10 +80,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ExportSettingsDto dco_decode_box_autoadd_export_settings_dto(dynamic raw);
 
   @protected
+  double dco_decode_box_autoadd_f_32(dynamic raw);
+
+  @protected
   double dco_decode_box_autoadd_f_64(dynamic raw);
 
   @protected
+  FillDto dco_decode_box_autoadd_fill_dto(dynamic raw);
+
+  @protected
+  LayerStyleDto dco_decode_box_autoadd_layer_style_dto(dynamic raw);
+
+  @protected
   NewDocumentSpecDto dco_decode_box_autoadd_new_document_spec_dto(dynamic raw);
+
+  @protected
+  PathStrokeDto dco_decode_box_autoadd_path_stroke_dto(dynamic raw);
 
   @protected
   RecentDocumentDto dco_decode_box_autoadd_recent_document_dto(dynamic raw);
@@ -92,7 +104,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SelectionInfoDto dco_decode_box_autoadd_selection_info_dto(dynamic raw);
 
   @protected
+  ShapeGeometryDto dco_decode_box_autoadd_shape_geometry_dto(dynamic raw);
+
+  @protected
+  StyleStrokeDto dco_decode_box_autoadd_style_stroke_dto(dynamic raw);
+
+  @protected
+  TextDataDto dco_decode_box_autoadd_text_data_dto(dynamic raw);
+
+  @protected
   TransformDto dco_decode_box_autoadd_transform_dto(dynamic raw);
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  Vec2Dto dco_decode_box_autoadd_vec_2_dto(dynamic raw);
+
+  @protected
+  VectorDataDto dco_decode_box_autoadd_vector_data_dto(dynamic raw);
 
   @protected
   ViewportRequestDto dco_decode_box_autoadd_viewport_request_dto(dynamic raw);
@@ -113,6 +143,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DocumentDto dco_decode_document_dto(dynamic raw);
 
   @protected
+  DropShadowDto dco_decode_drop_shadow_dto(dynamic raw);
+
+  @protected
   EventKindDto dco_decode_event_kind_dto(dynamic raw);
 
   @protected
@@ -131,7 +164,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  FillDto dco_decode_fill_dto(dynamic raw);
+
+  @protected
   FrameDto dco_decode_frame_dto(dynamic raw);
+
+  @protected
+  GradientStopDto dco_decode_gradient_stop_dto(dynamic raw);
 
   @protected
   HistogramDto dco_decode_histogram_dto(dynamic raw);
@@ -155,6 +194,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LayerKindDto dco_decode_layer_kind_dto(dynamic raw);
 
   @protected
+  LayerStyleDto dco_decode_layer_style_dto(dynamic raw);
+
+  @protected
   List<AppliedAdjustmentDto> dco_decode_list_applied_adjustment_dto(
     dynamic raw,
   );
@@ -169,13 +211,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ControlNumberDto> dco_decode_list_control_number_dto(dynamic raw);
 
   @protected
+  List<DropShadowDto> dco_decode_list_drop_shadow_dto(dynamic raw);
+
+  @protected
+  List<GradientStopDto> dco_decode_list_gradient_stop_dto(dynamic raw);
+
+  @protected
   List<HistoryEntryDto> dco_decode_list_history_entry_dto(dynamic raw);
 
   @protected
   List<LayerDto> dco_decode_list_layer_dto(dynamic raw);
 
   @protected
+  List<PathNodeDto> dco_decode_list_path_node_dto(dynamic raw);
+
+  @protected
   List<PointDto> dco_decode_list_point_dto(dynamic raw);
+
+  @protected
+  Float32List dco_decode_list_prim_f_32_strict(dynamic raw);
 
   @protected
   Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
@@ -196,6 +250,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<StrokeSampleDto> dco_decode_list_stroke_sample_dto(dynamic raw);
 
   @protected
+  List<SubpathDto> dco_decode_list_subpath_dto(dynamic raw);
+
+  @protected
   NewDocumentSpecDto dco_decode_new_document_spec_dto(dynamic raw);
 
   @protected
@@ -208,10 +265,46 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DocumentDto? dco_decode_opt_box_autoadd_document_dto(dynamic raw);
 
   @protected
+  double? dco_decode_opt_box_autoadd_f_32(dynamic raw);
+
+  @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
+  FillDto? dco_decode_opt_box_autoadd_fill_dto(dynamic raw);
+
+  @protected
+  LayerStyleDto? dco_decode_opt_box_autoadd_layer_style_dto(dynamic raw);
+
+  @protected
+  PathStrokeDto? dco_decode_opt_box_autoadd_path_stroke_dto(dynamic raw);
+
+  @protected
   SelectionInfoDto? dco_decode_opt_box_autoadd_selection_info_dto(dynamic raw);
+
+  @protected
+  ShapeGeometryDto? dco_decode_opt_box_autoadd_shape_geometry_dto(dynamic raw);
+
+  @protected
+  StyleStrokeDto? dco_decode_opt_box_autoadd_style_stroke_dto(dynamic raw);
+
+  @protected
+  TextDataDto? dco_decode_opt_box_autoadd_text_data_dto(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  Vec2Dto? dco_decode_opt_box_autoadd_vec_2_dto(dynamic raw);
+
+  @protected
+  VectorDataDto? dco_decode_opt_box_autoadd_vector_data_dto(dynamic raw);
+
+  @protected
+  PathNodeDto dco_decode_path_node_dto(dynamic raw);
+
+  @protected
+  PathStrokeDto dco_decode_path_stroke_dto(dynamic raw);
 
   @protected
   PointDto dco_decode_point_dto(dynamic raw);
@@ -238,7 +331,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SessionSnapshotDto dco_decode_session_snapshot_dto(dynamic raw);
 
   @protected
+  ShapeGeometryDto dco_decode_shape_geometry_dto(dynamic raw);
+
+  @protected
   StrokeSampleDto dco_decode_stroke_sample_dto(dynamic raw);
+
+  @protected
+  StyleStrokeDto dco_decode_style_stroke_dto(dynamic raw);
+
+  @protected
+  SubpathDto dco_decode_subpath_dto(dynamic raw);
+
+  @protected
+  TextDataDto dco_decode_text_data_dto(dynamic raw);
 
   @protected
   TransformDto dco_decode_transform_dto(dynamic raw);
@@ -257,6 +362,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  Vec2Dto dco_decode_vec_2_dto(dynamic raw);
+
+  @protected
+  VectorDataDto dco_decode_vector_data_dto(dynamic raw);
+
+  @protected
+  VectorPathDto dco_decode_vector_path_dto(dynamic raw);
 
   @protected
   ViewportRequestDto dco_decode_viewport_request_dto(dynamic raw);
@@ -322,10 +436,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  double sse_decode_box_autoadd_f_32(SseDeserializer deserializer);
+
+  @protected
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
+  FillDto sse_decode_box_autoadd_fill_dto(SseDeserializer deserializer);
+
+  @protected
+  LayerStyleDto sse_decode_box_autoadd_layer_style_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NewDocumentSpecDto sse_decode_box_autoadd_new_document_spec_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PathStrokeDto sse_decode_box_autoadd_path_stroke_dto(
     SseDeserializer deserializer,
   );
 
@@ -340,7 +470,33 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ShapeGeometryDto sse_decode_box_autoadd_shape_geometry_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  StyleStrokeDto sse_decode_box_autoadd_style_stroke_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TextDataDto sse_decode_box_autoadd_text_data_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   TransformDto sse_decode_box_autoadd_transform_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  Vec2Dto sse_decode_box_autoadd_vec_2_dto(SseDeserializer deserializer);
+
+  @protected
+  VectorDataDto sse_decode_box_autoadd_vector_data_dto(
     SseDeserializer deserializer,
   );
 
@@ -365,6 +521,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DocumentDto sse_decode_document_dto(SseDeserializer deserializer);
 
   @protected
+  DropShadowDto sse_decode_drop_shadow_dto(SseDeserializer deserializer);
+
+  @protected
   EventKindDto sse_decode_event_kind_dto(SseDeserializer deserializer);
 
   @protected
@@ -385,7 +544,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
+  FillDto sse_decode_fill_dto(SseDeserializer deserializer);
+
+  @protected
   FrameDto sse_decode_frame_dto(SseDeserializer deserializer);
+
+  @protected
+  GradientStopDto sse_decode_gradient_stop_dto(SseDeserializer deserializer);
 
   @protected
   HistogramDto sse_decode_histogram_dto(SseDeserializer deserializer);
@@ -409,6 +574,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LayerKindDto sse_decode_layer_kind_dto(SseDeserializer deserializer);
 
   @protected
+  LayerStyleDto sse_decode_layer_style_dto(SseDeserializer deserializer);
+
+  @protected
   List<AppliedAdjustmentDto> sse_decode_list_applied_adjustment_dto(
     SseDeserializer deserializer,
   );
@@ -429,6 +597,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<DropShadowDto> sse_decode_list_drop_shadow_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<GradientStopDto> sse_decode_list_gradient_stop_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<HistoryEntryDto> sse_decode_list_history_entry_dto(
     SseDeserializer deserializer,
   );
@@ -437,7 +615,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LayerDto> sse_decode_list_layer_dto(SseDeserializer deserializer);
 
   @protected
+  List<PathNodeDto> sse_decode_list_path_node_dto(SseDeserializer deserializer);
+
+  @protected
   List<PointDto> sse_decode_list_point_dto(SseDeserializer deserializer);
+
+  @protected
+  Float32List sse_decode_list_prim_f_32_strict(SseDeserializer deserializer);
 
   @protected
   Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
@@ -462,6 +646,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SubpathDto> sse_decode_list_subpath_dto(SseDeserializer deserializer);
+
+  @protected
   NewDocumentSpecDto sse_decode_new_document_spec_dto(
     SseDeserializer deserializer,
   );
@@ -480,12 +667,60 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  double? sse_decode_opt_box_autoadd_f_32(SseDeserializer deserializer);
+
+  @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
+  FillDto? sse_decode_opt_box_autoadd_fill_dto(SseDeserializer deserializer);
+
+  @protected
+  LayerStyleDto? sse_decode_opt_box_autoadd_layer_style_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PathStrokeDto? sse_decode_opt_box_autoadd_path_stroke_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SelectionInfoDto? sse_decode_opt_box_autoadd_selection_info_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ShapeGeometryDto? sse_decode_opt_box_autoadd_shape_geometry_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  StyleStrokeDto? sse_decode_opt_box_autoadd_style_stroke_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TextDataDto? sse_decode_opt_box_autoadd_text_data_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  Vec2Dto? sse_decode_opt_box_autoadd_vec_2_dto(SseDeserializer deserializer);
+
+  @protected
+  VectorDataDto? sse_decode_opt_box_autoadd_vector_data_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PathNodeDto sse_decode_path_node_dto(SseDeserializer deserializer);
+
+  @protected
+  PathStrokeDto sse_decode_path_stroke_dto(SseDeserializer deserializer);
 
   @protected
   PointDto sse_decode_point_dto(SseDeserializer deserializer);
@@ -516,7 +751,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ShapeGeometryDto sse_decode_shape_geometry_dto(SseDeserializer deserializer);
+
+  @protected
   StrokeSampleDto sse_decode_stroke_sample_dto(SseDeserializer deserializer);
+
+  @protected
+  StyleStrokeDto sse_decode_style_stroke_dto(SseDeserializer deserializer);
+
+  @protected
+  SubpathDto sse_decode_subpath_dto(SseDeserializer deserializer);
+
+  @protected
+  TextDataDto sse_decode_text_data_dto(SseDeserializer deserializer);
 
   @protected
   TransformDto sse_decode_transform_dto(SseDeserializer deserializer);
@@ -535,6 +782,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
+  Vec2Dto sse_decode_vec_2_dto(SseDeserializer deserializer);
+
+  @protected
+  VectorDataDto sse_decode_vector_data_dto(SseDeserializer deserializer);
+
+  @protected
+  VectorPathDto sse_decode_vector_path_dto(SseDeserializer deserializer);
 
   @protected
   ViewportRequestDto sse_decode_viewport_request_dto(
@@ -617,11 +873,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_f_32(double self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_fill_dto(FillDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_layer_style_dto(
+    LayerStyleDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_new_document_spec_dto(
     NewDocumentSpecDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_path_stroke_dto(
+    PathStrokeDto self,
     SseSerializer serializer,
   );
 
@@ -638,8 +912,38 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_shape_geometry_dto(
+    ShapeGeometryDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_style_stroke_dto(
+    StyleStrokeDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_text_data_dto(
+    TextDataDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_transform_dto(
     TransformDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_vec_2_dto(Vec2Dto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_vector_data_dto(
+    VectorDataDto self,
     SseSerializer serializer,
   );
 
@@ -674,6 +978,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_document_dto(DocumentDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_drop_shadow_dto(DropShadowDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_event_kind_dto(EventKindDto self, SseSerializer serializer);
 
   @protected
@@ -698,7 +1005,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_fill_dto(FillDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_frame_dto(FrameDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_gradient_stop_dto(
+    GradientStopDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_histogram_dto(HistogramDto self, SseSerializer serializer);
@@ -725,6 +1041,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_layer_kind_dto(LayerKindDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_layer_style_dto(LayerStyleDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_applied_adjustment_dto(
     List<AppliedAdjustmentDto> self,
     SseSerializer serializer,
@@ -749,6 +1068,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_drop_shadow_dto(
+    List<DropShadowDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_gradient_stop_dto(
+    List<GradientStopDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_history_entry_dto(
     List<HistoryEntryDto> self,
     SseSerializer serializer,
@@ -758,7 +1089,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_layer_dto(List<LayerDto> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_path_node_dto(
+    List<PathNodeDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_point_dto(List<PointDto> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_prim_f_32_strict(
+    Float32List self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_prim_u_32_strict(
@@ -791,6 +1134,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_subpath_dto(
+    List<SubpathDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_new_document_spec_dto(
     NewDocumentSpecDto self,
     SseSerializer serializer,
@@ -812,13 +1161,73 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_f_32(double? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_fill_dto(
+    FillDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_layer_style_dto(
+    LayerStyleDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_path_stroke_dto(
+    PathStrokeDto? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_selection_info_dto(
     SelectionInfoDto? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_box_autoadd_shape_geometry_dto(
+    ShapeGeometryDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_style_stroke_dto(
+    StyleStrokeDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_text_data_dto(
+    TextDataDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_vec_2_dto(
+    Vec2Dto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_vector_data_dto(
+    VectorDataDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_path_node_dto(PathNodeDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_path_stroke_dto(PathStrokeDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_point_dto(PointDto self, SseSerializer serializer);
@@ -860,10 +1269,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_shape_geometry_dto(
+    ShapeGeometryDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_stroke_sample_dto(
     StrokeSampleDto self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_style_stroke_dto(
+    StyleStrokeDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_subpath_dto(SubpathDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_text_data_dto(TextDataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_transform_dto(TransformDto self, SseSerializer serializer);
@@ -882,6 +1309,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vec_2_dto(Vec2Dto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vector_data_dto(VectorDataDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vector_path_dto(VectorPathDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_viewport_request_dto(

@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Métadonnées d'un réglage.
 class AdjustmentInfoDto {
@@ -263,6 +263,51 @@ class DocumentDto {
           seed == other.seed;
 }
 
+/// Ombre portée externe d'un style de calque (M7).
+class DropShadowDto {
+  /// Couleur ARGB (`0xAARRGGBB`).
+  final int colorArgb;
+
+  /// Décalage horizontal en pixels.
+  final double offsetX;
+
+  /// Décalage vertical en pixels.
+  final double offsetY;
+
+  /// Rayon de flou en pixels.
+  final double blur;
+
+  /// Dilatation de la silhouette avant flou.
+  final double spread;
+
+  const DropShadowDto({
+    required this.colorArgb,
+    required this.offsetX,
+    required this.offsetY,
+    required this.blur,
+    required this.spread,
+  });
+
+  @override
+  int get hashCode =>
+      colorArgb.hashCode ^
+      offsetX.hashCode ^
+      offsetY.hashCode ^
+      blur.hashCode ^
+      spread.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DropShadowDto &&
+          runtimeType == other.runtimeType &&
+          colorArgb == other.colorArgb &&
+          offsetX == other.offsetX &&
+          offsetY == other.offsetY &&
+          blur == other.blur &&
+          spread == other.spread;
+}
+
 /// Nature du changement diffusé par un événement.
 enum EventKindDto {
   /// Document créé, ouvert ou fermé.
@@ -428,6 +473,67 @@ class ExportSettingsDto {
           transparent == other.transparent;
 }
 
+/// Remplissage d'un tracé ou d'un style (M7).
+///
+/// `kind` vaut `solid`, `linear` ou `radial`. Pour `solid`, seule
+/// `color_argb` est utilisée ; pour `linear`, `start`/`end`/`stops` ; pour
+/// `radial`, `center`/`radius`/`stops`.
+class FillDto {
+  /// Nature du remplissage (`solid`, `linear`, `radial`).
+  final String kind;
+
+  /// Couleur ARGB pour un remplissage uni.
+  final int? colorArgb;
+
+  /// Début du vecteur de dégradé linéaire.
+  final Vec2Dto? start;
+
+  /// Fin du vecteur de dégradé linéaire.
+  final Vec2Dto? end;
+
+  /// Centre du dégradé radial.
+  final Vec2Dto? center;
+
+  /// Rayon du dégradé radial.
+  final double radius;
+
+  /// Arrêts de dégradé.
+  final List<GradientStopDto> stops;
+
+  const FillDto({
+    required this.kind,
+    this.colorArgb,
+    this.start,
+    this.end,
+    this.center,
+    required this.radius,
+    required this.stops,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      colorArgb.hashCode ^
+      start.hashCode ^
+      end.hashCode ^
+      center.hashCode ^
+      radius.hashCode ^
+      stops.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FillDto &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          colorArgb == other.colorArgb &&
+          start == other.start &&
+          end == other.end &&
+          center == other.center &&
+          radius == other.radius &&
+          stops == other.stops;
+}
+
 /// Frame composée du viewport.
 class FrameDto {
   /// Largeur en pixels écran.
@@ -477,6 +583,28 @@ class FrameDto {
           revision == other.revision &&
           generation == other.generation &&
           dirty == other.dirty;
+}
+
+/// Arrêt de dégradé (M7).
+class GradientStopDto {
+  /// Position `[0, 1]`.
+  final double offset;
+
+  /// Couleur ARGB (`0xAARRGGBB`).
+  final int colorArgb;
+
+  const GradientStopDto({required this.offset, required this.colorArgb});
+
+  @override
+  int get hashCode => offset.hashCode ^ colorArgb.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GradientStopDto &&
+          runtimeType == other.runtimeType &&
+          offset == other.offset &&
+          colorArgb == other.colorArgb;
 }
 
 /// Histogramme 256 classes par canal (M5).
@@ -601,6 +729,15 @@ class LayerDto {
   /// Transformation du calque.
   final TransformDto transform;
 
+  /// Données vectorielles (calque `Vector`, M7).
+  final VectorDataDto? vector;
+
+  /// Données texte (calque `Text`, M7).
+  final TextDataDto? text;
+
+  /// Style de calque non destructif (M7).
+  final LayerStyleDto? styles;
+
   const LayerDto({
     required this.id,
     required this.name,
@@ -614,6 +751,9 @@ class LayerDto {
     this.subtitle,
     required this.expanded,
     required this.transform,
+    this.vector,
+    this.text,
+    this.styles,
   });
 
   @override
@@ -629,7 +769,10 @@ class LayerDto {
       depth.hashCode ^
       subtitle.hashCode ^
       expanded.hashCode ^
-      transform.hashCode;
+      transform.hashCode ^
+      vector.hashCode ^
+      text.hashCode ^
+      styles.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -647,7 +790,10 @@ class LayerDto {
           depth == other.depth &&
           subtitle == other.subtitle &&
           expanded == other.expanded &&
-          transform == other.transform;
+          transform == other.transform &&
+          vector == other.vector &&
+          text == other.text &&
+          styles == other.styles;
 }
 
 /// Nature d'un calque.
@@ -666,6 +812,32 @@ enum LayerKindDto {
 
   /// Calque de réglage non destructif.
   adjustment,
+}
+
+/// Style de calque non destructif (M7).
+class LayerStyleDto {
+  /// Contour ajouté autour de la silhouette.
+  final StyleStrokeDto? stroke;
+
+  /// Ombres portées.
+  final List<DropShadowDto> shadows;
+
+  /// Remplissage par-dessus la silhouette.
+  final FillDto? fill;
+
+  const LayerStyleDto({this.stroke, required this.shadows, this.fill});
+
+  @override
+  int get hashCode => stroke.hashCode ^ shadows.hashCode ^ fill.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LayerStyleDto &&
+          runtimeType == other.runtimeType &&
+          stroke == other.stroke &&
+          shadows == other.shadows &&
+          fill == other.fill;
 }
 
 /// Spécification de création d'un document.
@@ -723,6 +895,87 @@ class NewDocumentSpecDto {
           colorSpace == other.colorSpace &&
           bitDepth == other.bitDepth &&
           background == other.background;
+}
+
+/// Nœud d'un tracé de Bézier (M7).
+class PathNodeDto {
+  /// Point d'ancrage.
+  final Vec2Dto point;
+
+  /// Poignée entrante relative à l'ancre.
+  final Vec2Dto? inHandle;
+
+  /// Poignée sortante relative à l'ancre.
+  final Vec2Dto? outHandle;
+
+  /// Nœud lisse (poignées colinéaires).
+  final bool smooth;
+
+  const PathNodeDto({
+    required this.point,
+    this.inHandle,
+    this.outHandle,
+    required this.smooth,
+  });
+
+  @override
+  int get hashCode =>
+      point.hashCode ^ inHandle.hashCode ^ outHandle.hashCode ^ smooth.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PathNodeDto &&
+          runtimeType == other.runtimeType &&
+          point == other.point &&
+          inHandle == other.inHandle &&
+          outHandle == other.outHandle &&
+          smooth == other.smooth;
+}
+
+/// Contour d'un tracé vectoriel (M7).
+class PathStrokeDto {
+  /// Couleur ARGB (`0xAARRGGBB`).
+  final int colorArgb;
+
+  /// Épaisseur en pixels.
+  final double width;
+
+  /// Extrémité (`butt`, `round`, `square`).
+  final String cap;
+
+  /// Jonction (`miter`, `round`, `bevel`).
+  final String join;
+
+  /// Motif de tirets en pixels (vide = continu).
+  final Float32List dash;
+
+  const PathStrokeDto({
+    required this.colorArgb,
+    required this.width,
+    required this.cap,
+    required this.join,
+    required this.dash,
+  });
+
+  @override
+  int get hashCode =>
+      colorArgb.hashCode ^
+      width.hashCode ^
+      cap.hashCode ^
+      join.hashCode ^
+      dash.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PathStrokeDto &&
+          runtimeType == other.runtimeType &&
+          colorArgb == other.colorArgb &&
+          width == other.width &&
+          cap == other.cap &&
+          join == other.join &&
+          dash == other.dash;
 }
 
 /// Point flottant en coordonnées document.
@@ -1144,6 +1397,69 @@ class SessionSnapshotDto {
           previewBypass == other.previewBypass;
 }
 
+/// Géométrie d'une forme prête à l'emploi (M7).
+class ShapeGeometryDto {
+  /// Nature stable (`rectangle`, `ellipse`, `star`…).
+  final String kind;
+
+  /// Coin haut-gauche de la boîte englobante.
+  final double x;
+
+  /// Ordonnée du coin haut-gauche.
+  final double y;
+
+  /// Largeur de la boîte englobante.
+  final double width;
+
+  /// Hauteur de la boîte englobante.
+  final double height;
+
+  /// Rayon d'arrondi (rectangle arrondi).
+  final double cornerRadius;
+
+  /// Nombre de côtés/branches (polygone, étoile).
+  final int sides;
+
+  /// Rapport du rayon interne (étoile).
+  final double innerRatio;
+
+  const ShapeGeometryDto({
+    required this.kind,
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.cornerRadius,
+    required this.sides,
+    required this.innerRatio,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      x.hashCode ^
+      y.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      cornerRadius.hashCode ^
+      sides.hashCode ^
+      innerRatio.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ShapeGeometryDto &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          x == other.x &&
+          y == other.y &&
+          width == other.width &&
+          height == other.height &&
+          cornerRadius == other.cornerRadius &&
+          sides == other.sides &&
+          innerRatio == other.innerRatio;
+}
+
 /// Échantillon de pointeur d'un trait rejoué en lot.
 class StrokeSampleDto {
   /// Abscisse en coordonnées document.
@@ -1187,6 +1503,169 @@ class StrokeSampleDto {
           pressure == other.pressure &&
           tiltX == other.tiltX &&
           tiltY == other.tiltY;
+}
+
+/// Contour d'un style de calque (M7).
+class StyleStrokeDto {
+  /// Couleur ARGB (`0xAARRGGBB`).
+  final int colorArgb;
+
+  /// Épaisseur en pixels.
+  final double width;
+
+  /// Position (`outside`, `center`, `inside`).
+  final String position;
+
+  const StyleStrokeDto({
+    required this.colorArgb,
+    required this.width,
+    required this.position,
+  });
+
+  @override
+  int get hashCode => colorArgb.hashCode ^ width.hashCode ^ position.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StyleStrokeDto &&
+          runtimeType == other.runtimeType &&
+          colorArgb == other.colorArgb &&
+          width == other.width &&
+          position == other.position;
+}
+
+/// Sous-tracé ouvert ou fermé (M7).
+class SubpathDto {
+  /// Nœuds dans l'ordre du tracé.
+  final List<PathNodeDto> nodes;
+
+  /// Vrai si le dernier nœud se referme sur le premier.
+  final bool closed;
+
+  const SubpathDto({required this.nodes, required this.closed});
+
+  @override
+  int get hashCode => nodes.hashCode ^ closed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SubpathDto &&
+          runtimeType == other.runtimeType &&
+          nodes == other.nodes &&
+          closed == other.closed;
+}
+
+/// Paramètres d'un calque texte (M7).
+class TextDataDto {
+  /// Contenu textuel.
+  final String content;
+
+  /// Famille de police.
+  final String fontFamily;
+
+  /// Corps en pixels.
+  final double fontSize;
+
+  /// Graisse (`300` … `900`).
+  final int fontWeight;
+
+  /// Couleur ARGB (`0xAARRGGBB`).
+  final int colorArgb;
+
+  /// Alignement (`left`, `center`, `right`, `justify`).
+  final String align;
+
+  /// Interlettrage en em.
+  final double tracking;
+
+  /// Interligne en em.
+  final double lineHeight;
+
+  /// Active les ligatures typographiques.
+  final bool ligatures;
+
+  /// Abscisse du bloc dans le repère du calque.
+  final double x;
+
+  /// Ordonnée du bloc dans le repère du calque.
+  final double y;
+
+  /// Largeur maximale de retour à la ligne.
+  final double? maxWidth;
+
+  /// Calque vectoriel portant le tracé (texte sur tracé).
+  final String? pathLayerId;
+
+  /// Départ le long du tracé `[0, 1]`.
+  final double pathOffset;
+
+  /// Inverse le sens de lecture le long du tracé.
+  final bool pathFlip;
+
+  /// Espacement supplémentaire entre glyphes sur tracé (en em).
+  final double pathSpacing;
+
+  const TextDataDto({
+    required this.content,
+    required this.fontFamily,
+    required this.fontSize,
+    required this.fontWeight,
+    required this.colorArgb,
+    required this.align,
+    required this.tracking,
+    required this.lineHeight,
+    required this.ligatures,
+    required this.x,
+    required this.y,
+    this.maxWidth,
+    this.pathLayerId,
+    required this.pathOffset,
+    required this.pathFlip,
+    required this.pathSpacing,
+  });
+
+  @override
+  int get hashCode =>
+      content.hashCode ^
+      fontFamily.hashCode ^
+      fontSize.hashCode ^
+      fontWeight.hashCode ^
+      colorArgb.hashCode ^
+      align.hashCode ^
+      tracking.hashCode ^
+      lineHeight.hashCode ^
+      ligatures.hashCode ^
+      x.hashCode ^
+      y.hashCode ^
+      maxWidth.hashCode ^
+      pathLayerId.hashCode ^
+      pathOffset.hashCode ^
+      pathFlip.hashCode ^
+      pathSpacing.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TextDataDto &&
+          runtimeType == other.runtimeType &&
+          content == other.content &&
+          fontFamily == other.fontFamily &&
+          fontSize == other.fontSize &&
+          fontWeight == other.fontWeight &&
+          colorArgb == other.colorArgb &&
+          align == other.align &&
+          tracking == other.tracking &&
+          lineHeight == other.lineHeight &&
+          ligatures == other.ligatures &&
+          x == other.x &&
+          y == other.y &&
+          maxWidth == other.maxWidth &&
+          pathLayerId == other.pathLayerId &&
+          pathOffset == other.pathOffset &&
+          pathFlip == other.pathFlip &&
+          pathSpacing == other.pathSpacing;
 }
 
 /// Transformation affine d'un calque.
@@ -1238,6 +1717,94 @@ class TransformDto {
           d == other.d &&
           e == other.e &&
           f == other.f;
+}
+
+/// Point flottant en coordonnées document (M7).
+class Vec2Dto {
+  /// Abscisse.
+  final double x;
+
+  /// Ordonnée.
+  final double y;
+
+  const Vec2Dto({required this.x, required this.y});
+
+  static Future<Vec2Dto> default_() =>
+      RustLib.instance.api.crateApiDtoVec2DtoDefault();
+
+  @override
+  int get hashCode => x.hashCode ^ y.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Vec2Dto &&
+          runtimeType == other.runtimeType &&
+          x == other.x &&
+          y == other.y;
+}
+
+/// Données d'un calque vectoriel (M7).
+class VectorDataDto {
+  /// Forme paramétrique d'origine, si présente.
+  final ShapeGeometryDto? shape;
+
+  /// Tracé résolu.
+  final VectorPathDto path;
+
+  /// Remplissage, `None` = aucun.
+  final FillDto? fill;
+
+  /// Contour, `None` = aucun.
+  final PathStrokeDto? stroke;
+
+  /// Règle de remplissage (`nonzero` ou `evenodd`).
+  final String fillRule;
+
+  const VectorDataDto({
+    this.shape,
+    required this.path,
+    this.fill,
+    this.stroke,
+    required this.fillRule,
+  });
+
+  @override
+  int get hashCode =>
+      shape.hashCode ^
+      path.hashCode ^
+      fill.hashCode ^
+      stroke.hashCode ^
+      fillRule.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VectorDataDto &&
+          runtimeType == other.runtimeType &&
+          shape == other.shape &&
+          path == other.path &&
+          fill == other.fill &&
+          stroke == other.stroke &&
+          fillRule == other.fillRule;
+}
+
+/// Tracé vectoriel composé de sous-tracés (M7).
+class VectorPathDto {
+  /// Sous-tracés.
+  final List<SubpathDto> subpaths;
+
+  const VectorPathDto({required this.subpaths});
+
+  @override
+  int get hashCode => subpaths.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VectorPathDto &&
+          runtimeType == other.runtimeType &&
+          subpaths == other.subpaths;
 }
 
 /// Fenêtre du document demandée au moteur de rendu.

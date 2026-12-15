@@ -9,17 +9,22 @@ use imagin_app::{
     SessionError, SessionEvent, SessionSnapshot,
 };
 use imagin_core::{
-    AdjustmentInfo, Affine, AppliedAdjustment, ControlValue, Document, ExportResult,
-    ExportSettings, Histogram, HistoryEntry, Layer, LayerKind, NewDocumentSpec, Preview,
-    RecentDocument, Rect, Viewport,
+    AdjustmentInfo, Affine, AppliedAdjustment, ControlValue, Document, DropShadow, ExportResult,
+    ExportSettings, Fill, FillRule, GradientStop, Histogram, HistoryEntry, Layer, LayerKind,
+    LayerStyle, LineCap, LineJoin, NewDocumentSpec, PathNode, PathStroke, Preview, RecentDocument,
+    Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke, Subpath, TextAlign,
+    TextData, Vec2, VectorData, VectorPath, Viewport,
 };
 
 use super::dto::{
     AdjustmentInfoDto, AppliedAdjustmentDto, ControlChoiceDto, ControlEntryDto, ControlNumberDto,
-    CropInfoDto, DocumentDto, EventKindDto, ExportFileDto, ExportResultDto, ExportSettingsDto,
-    FrameDto, HistogramDto, HistoryEntryDto, ImaginError, LayerDto, LayerKindDto,
-    NewDocumentSpecDto, PointDto, PreferencesDto, PreviewDto, RecentDocumentDto, RectDto,
-    SelectionInfoDto, SessionEventDto, SessionSnapshotDto, TransformDto, ViewportRequestDto,
+    CropInfoDto, DocumentDto, DropShadowDto, EventKindDto, ExportFileDto, ExportResultDto,
+    ExportSettingsDto, FillDto, FrameDto, GradientStopDto, HistogramDto, HistoryEntryDto,
+    ImaginError, LayerDto, LayerKindDto, LayerStyleDto, NewDocumentSpecDto, PathNodeDto,
+    PathStrokeDto, PointDto, PreferencesDto, PreviewDto, RecentDocumentDto, RectDto,
+    SelectionInfoDto, SessionEventDto, SessionSnapshotDto, ShapeGeometryDto, StyleStrokeDto,
+    SubpathDto, TextDataDto, TransformDto, Vec2Dto, VectorDataDto, VectorPathDto,
+    ViewportRequestDto,
 };
 
 impl From<LayerKind> for LayerKindDto {
@@ -150,6 +155,406 @@ impl From<Layer> for LayerDto {
             subtitle: layer.subtitle,
             expanded: layer.expanded,
             transform: layer.transform.into(),
+            vector: layer.vector.map(Into::into),
+            text: layer.text.map(Into::into),
+            styles: layer.styles.map(Into::into),
+        }
+    }
+}
+
+// --- modèle vectoriel, texte et styles (M7) --------------------------------
+
+/// Convertit une couleur domaine en ARGB `0xAARRGGBB`.
+fn rgba_to_argb(color: Rgba8) -> u32 {
+    ((color.a as u32) << 24) | ((color.r as u32) << 16) | ((color.g as u32) << 8) | color.b as u32
+}
+
+/// Convertit un ARGB `0xAARRGGBB` en couleur domaine (alpha inclus).
+fn argb_to_rgba(argb: u32) -> Rgba8 {
+    Rgba8::new(
+        ((argb >> 16) & 0xFF) as u8,
+        ((argb >> 8) & 0xFF) as u8,
+        (argb & 0xFF) as u8,
+        ((argb >> 24) & 0xFF) as u8,
+    )
+}
+
+fn finite_or(value: f32, fallback: f32) -> f32 {
+    if value.is_finite() {
+        value
+    } else {
+        fallback
+    }
+}
+
+impl From<Vec2> for Vec2Dto {
+    fn from(point: Vec2) -> Self {
+        Self {
+            x: point.x,
+            y: point.y,
+        }
+    }
+}
+
+impl From<Vec2Dto> for Vec2 {
+    fn from(point: Vec2Dto) -> Self {
+        Self {
+            x: finite_or(point.x, 0.0),
+            y: finite_or(point.y, 0.0),
+        }
+    }
+}
+
+impl From<PathNode> for PathNodeDto {
+    fn from(node: PathNode) -> Self {
+        Self {
+            point: node.point.into(),
+            in_handle: node.in_handle.map(Into::into),
+            out_handle: node.out_handle.map(Into::into),
+            smooth: node.smooth,
+        }
+    }
+}
+
+impl From<PathNodeDto> for PathNode {
+    fn from(node: PathNodeDto) -> Self {
+        Self {
+            point: node.point.into(),
+            in_handle: node.in_handle.map(Into::into),
+            out_handle: node.out_handle.map(Into::into),
+            smooth: node.smooth,
+        }
+    }
+}
+
+impl From<Subpath> for SubpathDto {
+    fn from(subpath: Subpath) -> Self {
+        Self {
+            nodes: subpath.nodes.into_iter().map(Into::into).collect(),
+            closed: subpath.closed,
+        }
+    }
+}
+
+impl From<SubpathDto> for Subpath {
+    fn from(subpath: SubpathDto) -> Self {
+        Self {
+            nodes: subpath.nodes.into_iter().map(Into::into).collect(),
+            closed: subpath.closed,
+        }
+    }
+}
+
+impl From<VectorPath> for VectorPathDto {
+    fn from(path: VectorPath) -> Self {
+        Self {
+            subpaths: path.subpaths.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<VectorPathDto> for VectorPath {
+    fn from(path: VectorPathDto) -> Self {
+        Self {
+            subpaths: path.subpaths.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<ShapeGeometry> for ShapeGeometryDto {
+    fn from(shape: ShapeGeometry) -> Self {
+        Self {
+            kind: shape.kind.as_str().to_string(),
+            x: shape.rect.x as f32,
+            y: shape.rect.y as f32,
+            width: shape.rect.width as f32,
+            height: shape.rect.height as f32,
+            corner_radius: shape.corner_radius,
+            sides: shape.sides,
+            inner_ratio: shape.inner_ratio,
+        }
+    }
+}
+
+impl From<ShapeGeometryDto> for ShapeGeometry {
+    /// Les coordonnées flottantes sont arrondies à l'entier le plus proche
+    /// (le rectangle domaine est entier) ; une nature inconnue retombe sur
+    /// `rectangle`.
+    fn from(shape: ShapeGeometryDto) -> Self {
+        let kind = ShapeKind::parse(&shape.kind).unwrap_or(ShapeKind::Rectangle);
+        let rect = Rect::new(
+            finite_or(shape.x, 0.0).round() as i32,
+            finite_or(shape.y, 0.0).round() as i32,
+            finite_or(shape.width, 0.0).round() as i32,
+            finite_or(shape.height, 0.0).round() as i32,
+        );
+        Self {
+            kind,
+            rect,
+            corner_radius: finite_or(shape.corner_radius, 0.0),
+            sides: shape.sides,
+            inner_ratio: finite_or(shape.inner_ratio, 0.5),
+        }
+    }
+}
+
+impl From<GradientStop> for GradientStopDto {
+    fn from(stop: GradientStop) -> Self {
+        Self {
+            offset: stop.offset,
+            color_argb: rgba_to_argb(stop.color),
+        }
+    }
+}
+
+impl From<GradientStopDto> for GradientStop {
+    fn from(stop: GradientStopDto) -> Self {
+        Self {
+            offset: finite_or(stop.offset, 0.0),
+            color: argb_to_rgba(stop.color_argb),
+        }
+    }
+}
+
+impl From<Fill> for FillDto {
+    fn from(fill: Fill) -> Self {
+        match fill {
+            Fill::Solid(color) => Self {
+                kind: "solid".to_string(),
+                color_argb: Some(rgba_to_argb(color)),
+                start: None,
+                end: None,
+                center: None,
+                radius: 0.0,
+                stops: Vec::new(),
+            },
+            Fill::LinearGradient { start, end, stops } => Self {
+                kind: "linear".to_string(),
+                color_argb: None,
+                start: Some(start.into()),
+                end: Some(end.into()),
+                center: None,
+                radius: 0.0,
+                stops: stops.into_iter().map(Into::into).collect(),
+            },
+            Fill::RadialGradient {
+                center,
+                radius,
+                stops,
+            } => Self {
+                kind: "radial".to_string(),
+                color_argb: None,
+                start: None,
+                end: None,
+                center: Some(center.into()),
+                radius,
+                stops: stops.into_iter().map(Into::into).collect(),
+            },
+        }
+    }
+}
+
+impl From<FillDto> for Fill {
+    /// `kind` accepte `solid` (défaut pour toute valeur inconnue), `linear`
+    /// (ou `linearGradient`) et `radial` (ou `radialGradient`). Un remplissage
+    /// uni sans `color_argb` retombe sur un noir opaque ; un dégradé linéaire
+    /// sans bornes retombe sur `(0, 0) → (1, 0)` ; un rayon radial absent ou
+    /// non fini retombe sur `0`.
+    fn from(fill: FillDto) -> Self {
+        let stops: Vec<GradientStop> = fill.stops.into_iter().map(Into::into).collect();
+        let kind = fill.kind.to_ascii_lowercase();
+        match kind.as_str() {
+            "linear" | "linear_gradient" | "lineargradient" => Fill::LinearGradient {
+                start: fill.start.map(Into::into).unwrap_or(Vec2::new(0.0, 0.0)),
+                end: fill.end.map(Into::into).unwrap_or(Vec2::new(1.0, 0.0)),
+                stops,
+            },
+            "radial" | "radial_gradient" | "radialgradient" => Fill::RadialGradient {
+                center: fill.center.map(Into::into).unwrap_or_default(),
+                radius: finite_or(fill.radius, 0.0).max(0.0),
+                stops,
+            },
+            _ => Fill::Solid(fill.color_argb.map(argb_to_rgba).unwrap_or(Rgba8::BLACK)),
+        }
+    }
+}
+
+impl From<PathStroke> for PathStrokeDto {
+    fn from(stroke: PathStroke) -> Self {
+        Self {
+            color_argb: rgba_to_argb(stroke.color),
+            width: stroke.width,
+            cap: stroke.cap.as_str().to_string(),
+            join: stroke.join.as_str().to_string(),
+            dash: stroke.dash,
+        }
+    }
+}
+
+impl From<PathStrokeDto> for PathStroke {
+    /// Les extrémités et jonctions inconnues retombent respectivement sur
+    /// `butt` et `miter` (valeurs par défaut du domaine).
+    fn from(stroke: PathStrokeDto) -> Self {
+        Self {
+            color: argb_to_rgba(stroke.color_argb),
+            width: finite_or(stroke.width, 1.0).max(0.0),
+            cap: LineCap::parse(&stroke.cap).unwrap_or_default(),
+            join: LineJoin::parse(&stroke.join).unwrap_or_default(),
+            dash: stroke
+                .dash
+                .into_iter()
+                .map(|value| finite_or(value, 0.0).max(0.0))
+                .collect(),
+        }
+    }
+}
+
+fn fill_rule_to_str(rule: FillRule) -> &'static str {
+    match rule {
+        FillRule::NonZero => "nonzero",
+        FillRule::EvenOdd => "evenodd",
+    }
+}
+
+fn parse_fill_rule(value: &str) -> FillRule {
+    match value.to_ascii_lowercase().as_str() {
+        "evenodd" | "even_odd" | "even-odd" => FillRule::EvenOdd,
+        _ => FillRule::NonZero,
+    }
+}
+
+impl From<VectorData> for VectorDataDto {
+    fn from(data: VectorData) -> Self {
+        Self {
+            shape: data.shape.map(Into::into),
+            path: data.path.into(),
+            fill: data.fill.map(Into::into),
+            stroke: data.stroke.map(Into::into),
+            fill_rule: fill_rule_to_str(data.fill_rule).to_string(),
+        }
+    }
+}
+
+impl From<VectorDataDto> for VectorData {
+    /// Une règle de remplissage inconnue retombe sur `nonzero`.
+    fn from(data: VectorDataDto) -> Self {
+        Self {
+            shape: data.shape.map(Into::into),
+            path: data.path.into(),
+            fill: data.fill.map(Into::into),
+            stroke: data.stroke.map(Into::into),
+            fill_rule: parse_fill_rule(&data.fill_rule),
+        }
+    }
+}
+
+impl From<DropShadow> for DropShadowDto {
+    fn from(shadow: DropShadow) -> Self {
+        Self {
+            color_argb: rgba_to_argb(shadow.color),
+            offset_x: shadow.offset_x,
+            offset_y: shadow.offset_y,
+            blur: shadow.blur,
+            spread: shadow.spread,
+        }
+    }
+}
+
+impl From<DropShadowDto> for DropShadow {
+    fn from(shadow: DropShadowDto) -> Self {
+        Self {
+            color: argb_to_rgba(shadow.color_argb),
+            offset_x: finite_or(shadow.offset_x, 0.0),
+            offset_y: finite_or(shadow.offset_y, 0.0),
+            blur: finite_or(shadow.blur, 0.0).max(0.0),
+            spread: finite_or(shadow.spread, 0.0),
+        }
+    }
+}
+
+impl From<StyleStroke> for StyleStrokeDto {
+    fn from(stroke: StyleStroke) -> Self {
+        Self {
+            color_argb: rgba_to_argb(stroke.color),
+            width: stroke.width,
+            position: stroke.position.as_str().to_string(),
+        }
+    }
+}
+
+impl From<StyleStrokeDto> for StyleStroke {
+    /// Une position inconnue retombe sur `center` (défaut du domaine).
+    fn from(stroke: StyleStrokeDto) -> Self {
+        Self {
+            color: argb_to_rgba(stroke.color_argb),
+            width: finite_or(stroke.width, 1.0).max(0.0),
+            position: StrokePosition::parse(&stroke.position).unwrap_or_default(),
+        }
+    }
+}
+
+impl From<LayerStyle> for LayerStyleDto {
+    fn from(style: LayerStyle) -> Self {
+        Self {
+            stroke: style.stroke.map(Into::into),
+            shadows: style.shadows.into_iter().map(Into::into).collect(),
+            fill: style.fill.map(Into::into),
+        }
+    }
+}
+
+impl From<LayerStyleDto> for LayerStyle {
+    fn from(style: LayerStyleDto) -> Self {
+        Self {
+            stroke: style.stroke.map(Into::into),
+            shadows: style.shadows.into_iter().map(Into::into).collect(),
+            fill: style.fill.map(Into::into),
+        }
+    }
+}
+
+impl From<TextData> for TextDataDto {
+    fn from(text: TextData) -> Self {
+        Self {
+            content: text.content,
+            font_family: text.font_family,
+            font_size: text.font_size,
+            font_weight: text.font_weight,
+            color_argb: rgba_to_argb(text.color),
+            align: text.align.as_str().to_string(),
+            tracking: text.tracking,
+            line_height: text.line_height,
+            ligatures: text.ligatures,
+            x: text.position.x,
+            y: text.position.y,
+            max_width: text.max_width,
+            path_layer_id: text.path_layer_id,
+            path_offset: text.path_offset,
+            path_flip: text.path_flip,
+            path_spacing: text.path_spacing,
+        }
+    }
+}
+
+impl From<TextDataDto> for TextData {
+    /// Un alignement inconnu retombe sur `left` (défaut du domaine).
+    fn from(text: TextDataDto) -> Self {
+        Self {
+            content: text.content,
+            font_family: text.font_family,
+            font_size: finite_or(text.font_size, 48.0),
+            font_weight: text.font_weight,
+            color: argb_to_rgba(text.color_argb),
+            align: TextAlign::parse(&text.align).unwrap_or_default(),
+            tracking: finite_or(text.tracking, 0.0),
+            line_height: finite_or(text.line_height, 1.2),
+            ligatures: text.ligatures,
+            position: Vec2::new(finite_or(text.x, 0.0), finite_or(text.y, 0.0)),
+            max_width: text.max_width.map(|value| finite_or(value, 0.0)),
+            path_layer_id: text.path_layer_id,
+            path_offset: finite_or(text.path_offset, 0.0),
+            path_flip: text.path_flip,
+            path_spacing: finite_or(text.path_spacing, 0.0),
         }
     }
 }
@@ -704,5 +1109,295 @@ mod tests {
                 .expect_err("longueur invalide");
         let mapped: ImaginError = too_short.into();
         assert_eq!(mapped.code, "invalid_length");
+    }
+
+    fn sample_vector() -> VectorData {
+        VectorData {
+            shape: Some(ShapeGeometry {
+                kind: ShapeKind::RoundedRectangle,
+                rect: Rect::new(10, 20, 120, 80),
+                corner_radius: 12.5,
+                sides: 6,
+                inner_ratio: 0.4,
+            }),
+            path: VectorPath {
+                subpaths: vec![Subpath {
+                    nodes: vec![
+                        PathNode {
+                            point: Vec2::new(1.5, 2.5),
+                            in_handle: Some(Vec2::new(-3.0, 4.0)),
+                            out_handle: Some(Vec2::new(5.0, -6.0)),
+                            smooth: true,
+                        },
+                        PathNode::corner(Vec2::new(40.0, 50.0)),
+                    ],
+                    closed: true,
+                }],
+            },
+            fill: Some(Fill::LinearGradient {
+                start: Vec2::new(0.0, 0.0),
+                end: Vec2::new(120.0, 80.0),
+                stops: vec![
+                    GradientStop {
+                        offset: 0.0,
+                        color: Rgba8::new(0x11, 0x22, 0x33, 0x44),
+                    },
+                    GradientStop {
+                        offset: 1.0,
+                        color: Rgba8::new(0xAA, 0xBB, 0xCC, 0xDD),
+                    },
+                ],
+            }),
+            stroke: Some(PathStroke {
+                color: Rgba8::new(0x10, 0x20, 0x30, 0x40),
+                width: 2.25,
+                cap: LineCap::Square,
+                join: LineJoin::Round,
+                dash: vec![4.0, 2.0],
+            }),
+            fill_rule: FillRule::EvenOdd,
+        }
+    }
+
+    fn sample_text() -> TextData {
+        TextData {
+            content: "Bonjour\nle monde".to_string(),
+            font_family: "Archivo".to_string(),
+            font_size: 48.5,
+            font_weight: 700,
+            color: Rgba8::new(0xF2, 0xE6, 0xD8, 0xFF),
+            align: TextAlign::Center,
+            tracking: 0.05,
+            line_height: 1.3,
+            ligatures: false,
+            position: Vec2::new(12.5, 24.75),
+            max_width: Some(300.0),
+            path_layer_id: Some("l-vector".to_string()),
+            path_offset: 0.35,
+            path_flip: true,
+            path_spacing: 0.1,
+        }
+    }
+
+    fn sample_style() -> LayerStyle {
+        LayerStyle {
+            stroke: Some(StyleStroke {
+                color: Rgba8::new(0x80, 0x40, 0x20, 0xFF),
+                width: 3.0,
+                position: StrokePosition::Inside,
+            }),
+            shadows: vec![DropShadow {
+                color: Rgba8::new(0, 0, 0, 0x80),
+                offset_x: 2.0,
+                offset_y: 4.0,
+                blur: 8.0,
+                spread: 1.0,
+            }],
+            fill: Some(Fill::RadialGradient {
+                center: Vec2::new(64.0, 32.0),
+                radius: 42.0,
+                stops: vec![GradientStop {
+                    offset: 0.5,
+                    color: Rgba8::new(9, 8, 7, 6),
+                }],
+            }),
+        }
+    }
+
+    #[test]
+    fn calque_complet_vector_text_styles_vers_dto_et_retour() {
+        let mut layer = Layer::new("l-m7", "Calque M7", LayerKind::Vector)
+            .with_subtitle("Vecteur")
+            .with_depth(2)
+            .with_vector(sample_vector())
+            .with_text(sample_text())
+            .with_styles(sample_style());
+        layer.opacity = 0.75;
+        layer.blend = "Produit".to_string();
+        layer.locked = true;
+        layer.has_mask = true;
+        let dto: LayerDto = layer.clone().into();
+        assert_eq!(dto.kind, LayerKindDto::Vector);
+        assert_eq!(dto.vector, Some(sample_vector().into()));
+        assert_eq!(dto.text, Some(sample_text().into()));
+        assert_eq!(dto.styles, Some(sample_style().into()));
+
+        let vector_dto = dto.vector.clone().expect("vector dto");
+        assert_eq!(vector_dto.shape.as_ref().unwrap().kind, "roundedRectangle");
+        assert_eq!(vector_dto.shape.as_ref().unwrap().x, 10.0);
+        assert_eq!(vector_dto.path.subpaths[0].nodes[0].point.x, 1.5);
+        assert_eq!(
+            vector_dto.path.subpaths[0].nodes[0].in_handle.unwrap().x,
+            -3.0
+        );
+        assert_eq!(vector_dto.fill.as_ref().unwrap().kind, "linear");
+        assert_eq!(
+            vector_dto.fill.as_ref().unwrap().stops[0].color_argb,
+            0x44112233
+        );
+        assert_eq!(vector_dto.stroke.as_ref().unwrap().cap, "square");
+        assert_eq!(vector_dto.stroke.as_ref().unwrap().join, "round");
+        assert_eq!(vector_dto.fill_rule, "evenodd");
+        let text_dto = dto.text.clone().expect("text dto");
+        assert_eq!(text_dto.color_argb, 0xFFF2E6D8);
+        assert_eq!(text_dto.align, "center");
+        assert_eq!(text_dto.x, 12.5);
+        assert_eq!(text_dto.y, 24.75);
+        assert_eq!(text_dto.path_layer_id.as_deref(), Some("l-vector"));
+        let style_dto = dto.styles.clone().expect("style dto");
+        assert_eq!(style_dto.stroke.as_ref().unwrap().position, "inside");
+        assert_eq!(style_dto.shadows[0].color_argb, 0x80000000);
+        assert_eq!(style_dto.fill.as_ref().unwrap().kind, "radial");
+        assert_eq!(style_dto.fill.as_ref().unwrap().radius, 42.0);
+
+        // Retour DTO → domaine : égalité exacte.
+        let vector: VectorData = vector_dto.into();
+        assert_eq!(vector, sample_vector());
+        let text: TextData = text_dto.into();
+        assert_eq!(text, sample_text());
+        let style: LayerStyle = style_dto.into();
+        assert_eq!(style, sample_style());
+    }
+
+    #[test]
+    fn remplissages_et_couleurs_argb_robustes() {
+        let solid: Fill = FillDto {
+            kind: "solid".to_string(),
+            color_argb: Some(0x80123456),
+            start: None,
+            end: None,
+            center: None,
+            radius: 0.0,
+            stops: Vec::new(),
+        }
+        .into();
+        assert_eq!(solid, Fill::Solid(Rgba8::new(0x12, 0x34, 0x56, 0x80)));
+        let dto: FillDto = solid.into();
+        assert_eq!(dto.color_argb, Some(0x80123456));
+
+        // Nature inconnue → remplissage uni (noir opaque par défaut).
+        let unknown: Fill = FillDto {
+            kind: "mystere".to_string(),
+            color_argb: None,
+            start: None,
+            end: None,
+            center: None,
+            radius: 0.0,
+            stops: Vec::new(),
+        }
+        .into();
+        assert_eq!(unknown, Fill::Solid(Rgba8::BLACK));
+
+        // Bornes manquantes et rayon non fini → valeurs par défaut documentées.
+        let linear: Fill = FillDto {
+            kind: "linearGradient".to_string(),
+            color_argb: None,
+            start: None,
+            end: None,
+            center: None,
+            radius: 0.0,
+            stops: Vec::new(),
+        }
+        .into();
+        assert_eq!(
+            linear,
+            Fill::LinearGradient {
+                start: Vec2::new(0.0, 0.0),
+                end: Vec2::new(1.0, 0.0),
+                stops: Vec::new(),
+            }
+        );
+        let radial: Fill = FillDto {
+            kind: "radial".to_string(),
+            color_argb: None,
+            start: None,
+            end: None,
+            center: None,
+            radius: f32::NAN,
+            stops: Vec::new(),
+        }
+        .into();
+        assert_eq!(
+            radial,
+            Fill::RadialGradient {
+                center: Vec2::default(),
+                radius: 0.0,
+                stops: Vec::new(),
+            }
+        );
+    }
+
+    #[test]
+    fn chaines_inconnues_retombent_sur_les_defauts_documentes() {
+        let shape: ShapeGeometry = ShapeGeometryDto {
+            kind: "inconnue".to_string(),
+            x: 1.4,
+            y: -2.6,
+            width: 30.2,
+            height: 40.8,
+            corner_radius: 3.0,
+            sides: 5,
+            inner_ratio: 0.5,
+        }
+        .into();
+        assert_eq!(shape.kind, ShapeKind::Rectangle);
+        assert_eq!(shape.rect, Rect::new(1, -3, 30, 41));
+
+        let stroke: PathStroke = PathStrokeDto {
+            color_argb: 0x11223344,
+            width: -4.0,
+            cap: "inconnu".to_string(),
+            join: "inconnu".to_string(),
+            dash: vec![2.0, -1.0],
+        }
+        .into();
+        assert_eq!(stroke.cap, LineCap::Butt);
+        assert_eq!(stroke.join, LineJoin::Miter);
+        assert_eq!(stroke.width, 0.0);
+        assert_eq!(stroke.dash, vec![2.0, 0.0]);
+        assert_eq!(stroke.color, Rgba8::new(0x22, 0x33, 0x44, 0x11));
+
+        let style_stroke: StyleStroke = StyleStrokeDto {
+            color_argb: 0xFF000000,
+            width: 2.0,
+            position: "inconnue".to_string(),
+        }
+        .into();
+        assert_eq!(style_stroke.position, StrokePosition::Center);
+
+        let vector: VectorData = VectorDataDto {
+            shape: None,
+            path: VectorPathDto {
+                subpaths: Vec::new(),
+            },
+            fill: None,
+            stroke: None,
+            fill_rule: "inconnue".to_string(),
+        }
+        .into();
+        assert_eq!(vector.fill_rule, FillRule::NonZero);
+
+        let text: TextData = TextDataDto {
+            content: "Test".to_string(),
+            font_family: "Inter".to_string(),
+            font_size: f32::INFINITY,
+            font_weight: 400,
+            color_argb: 0xFF010203,
+            align: "inconnu".to_string(),
+            tracking: 0.0,
+            line_height: 1.2,
+            ligatures: true,
+            x: 0.0,
+            y: 0.0,
+            max_width: None,
+            path_layer_id: None,
+            path_offset: 0.0,
+            path_flip: false,
+            path_spacing: 0.0,
+        }
+        .into();
+        assert_eq!(text.align, TextAlign::Left);
+        assert_eq!(text.font_size, 48.0);
+        assert_eq!(text.color, Rgba8::new(1, 2, 3, 255));
     }
 }

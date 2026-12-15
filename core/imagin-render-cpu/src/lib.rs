@@ -20,12 +20,15 @@
 #![warn(missing_docs)]
 
 pub mod cache;
+pub mod fonts;
 pub mod renderer;
+pub mod styles;
 pub mod text;
 pub mod vector;
 
 pub use cache::{TileCache, DEFAULT_CACHE_BUDGET};
 pub use renderer::{CpuRenderer, RenderStats};
+pub use styles::apply_styles_to_grid;
 pub use text::{
     bundled_font_count, rasterize_text_tile, text_bounds, text_to_path, FontRegistry, TextError,
 };

@@ -75,7 +75,10 @@ use std::sync::Arc;
 use imagin_app::SessionArchive;
 use imagin_core::{
     AdjustmentInfo, Affine, AppliedAdjustment, ContentMap, ControlStore, ControlValue, CropSpec,
-    Document, Layer, LayerKind, Rgba8, Tile, TileGrid, TileId, TILE_BYTES,
+    Document, DropShadow, Fill, FillRule, GradientStop, Layer, LayerKind, LayerStyle, LineCap,
+    LineJoin, PathNode, PathStroke, Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition,
+    StyleStroke, Subpath, TextAlign, TextData, Tile, TileGrid, TileId, Vec2, VectorData,
+    VectorPath, TILE_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
@@ -137,11 +140,156 @@ struct LayerManifest {
     transform: TransformManifest,
     adjustment_instance: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    vector: Option<serde_json::Value>,
+    vector: Option<VectorDataManifest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    text: Option<serde_json::Value>,
+    text: Option<TextDataManifest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    styles: Option<serde_json::Value>,
+    styles: Option<LayerStyleManifest>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct Vec2Manifest {
+    x: f32,
+    y: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PathNodeManifest {
+    point: Vec2Manifest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    in_handle: Option<Vec2Manifest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    out_handle: Option<Vec2Manifest>,
+    #[serde(default)]
+    smooth: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct SubpathManifest {
+    #[serde(default)]
+    nodes: Vec<PathNodeManifest>,
+    #[serde(default)]
+    closed: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct VectorPathManifest {
+    #[serde(default)]
+    subpaths: Vec<SubpathManifest>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct ShapeGeometryManifest {
+    kind: String,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    corner_radius: f32,
+    sides: u32,
+    inner_ratio: f32,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct GradientStopManifest {
+    offset: f32,
+    color: RgbaManifest,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum FillManifest {
+    Solid {
+        color: RgbaManifest,
+    },
+    LinearGradient {
+        start: Vec2Manifest,
+        end: Vec2Manifest,
+        stops: Vec<GradientStopManifest>,
+    },
+    RadialGradient {
+        center: Vec2Manifest,
+        radius: f32,
+        stops: Vec<GradientStopManifest>,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PathStrokeManifest {
+    color: RgbaManifest,
+    width: f32,
+    cap: String,
+    join: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    dash: Vec<f32>,
+}
+
+fn default_fill_rule() -> String {
+    "nonzero".to_string()
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct VectorDataManifest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shape: Option<ShapeGeometryManifest>,
+    #[serde(default)]
+    path: VectorPathManifest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fill: Option<FillManifest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stroke: Option<PathStrokeManifest>,
+    #[serde(default = "default_fill_rule")]
+    fill_rule: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct DropShadowManifest {
+    color: RgbaManifest,
+    offset_x: f32,
+    offset_y: f32,
+    blur: f32,
+    spread: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct StyleStrokeManifest {
+    color: RgbaManifest,
+    width: f32,
+    position: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct LayerStyleManifest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stroke: Option<StyleStrokeManifest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shadows: Vec<DropShadowManifest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fill: Option<FillManifest>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct TextDataManifest {
+    content: String,
+    font_family: String,
+    font_size: f32,
+    font_weight: u32,
+    color: RgbaManifest,
+    align: String,
+    tracking: f32,
+    line_height: f32,
+    ligatures: bool,
+    position: Vec2Manifest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max_width: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    path_layer_id: Option<String>,
+    #[serde(default)]
+    path_offset: f32,
+    #[serde(default)]
+    path_flip: bool,
+    #[serde(default)]
+    path_spacing: f32,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -290,9 +438,18 @@ impl From<&Layer> for LayerManifest {
             expanded: layer.expanded,
             transform: TransformManifest::from(&layer.transform),
             adjustment_instance: layer.adjustment_instance.clone(),
-            vector: None,
-            text: None,
-            styles: None,
+            vector: layer
+                .vector
+                .as_ref()
+                .map(|vector| VectorDataManifest::from(vector.clone())),
+            text: layer
+                .text
+                .as_ref()
+                .map(|text| TextDataManifest::from(text.clone())),
+            styles: layer
+                .styles
+                .as_ref()
+                .map(|styles| LayerStyleManifest::from(styles.clone())),
         }
     }
 }
@@ -317,9 +474,366 @@ impl TryFrom<LayerManifest> for Layer {
             expanded: layer.expanded,
             transform: Affine::from(layer.transform),
             adjustment_instance: layer.adjustment_instance,
-            vector: None,
-            text: None,
-            styles: None,
+            vector: layer.vector.map(TryInto::try_into).transpose()?,
+            text: layer.text.map(TryInto::try_into).transpose()?,
+            styles: layer.styles.map(TryInto::try_into).transpose()?,
+        })
+    }
+}
+
+// --- conversions vectorielles, texte et styles (M7) -----------------------
+
+impl From<Vec2> for Vec2Manifest {
+    fn from(point: Vec2) -> Self {
+        Self {
+            x: point.x,
+            y: point.y,
+        }
+    }
+}
+
+impl From<Vec2Manifest> for Vec2 {
+    fn from(point: Vec2Manifest) -> Self {
+        Self {
+            x: point.x,
+            y: point.y,
+        }
+    }
+}
+
+impl From<PathNode> for PathNodeManifest {
+    fn from(node: PathNode) -> Self {
+        Self {
+            point: node.point.into(),
+            in_handle: node.in_handle.map(Into::into),
+            out_handle: node.out_handle.map(Into::into),
+            smooth: node.smooth,
+        }
+    }
+}
+
+impl From<PathNodeManifest> for PathNode {
+    fn from(node: PathNodeManifest) -> Self {
+        Self {
+            point: node.point.into(),
+            in_handle: node.in_handle.map(Into::into),
+            out_handle: node.out_handle.map(Into::into),
+            smooth: node.smooth,
+        }
+    }
+}
+
+impl From<Subpath> for SubpathManifest {
+    fn from(subpath: Subpath) -> Self {
+        Self {
+            nodes: subpath.nodes.into_iter().map(Into::into).collect(),
+            closed: subpath.closed,
+        }
+    }
+}
+
+impl From<SubpathManifest> for Subpath {
+    fn from(subpath: SubpathManifest) -> Self {
+        Self {
+            nodes: subpath.nodes.into_iter().map(Into::into).collect(),
+            closed: subpath.closed,
+        }
+    }
+}
+
+impl From<VectorPath> for VectorPathManifest {
+    fn from(path: VectorPath) -> Self {
+        Self {
+            subpaths: path.subpaths.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<VectorPathManifest> for VectorPath {
+    fn from(path: VectorPathManifest) -> Self {
+        Self {
+            subpaths: path.subpaths.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<ShapeGeometry> for ShapeGeometryManifest {
+    fn from(shape: ShapeGeometry) -> Self {
+        Self {
+            kind: shape.kind.as_str().to_string(),
+            x: shape.rect.x,
+            y: shape.rect.y,
+            width: shape.rect.width,
+            height: shape.rect.height,
+            corner_radius: shape.corner_radius,
+            sides: shape.sides,
+            inner_ratio: shape.inner_ratio,
+        }
+    }
+}
+
+impl TryFrom<ShapeGeometryManifest> for ShapeGeometry {
+    type Error = IoError;
+
+    fn try_from(shape: ShapeGeometryManifest) -> Result<Self, Self::Error> {
+        let kind = ShapeKind::parse(&shape.kind)
+            .ok_or_else(|| corrupt(format!("nature de forme inconnue : {}", shape.kind)))?;
+        Ok(Self {
+            kind,
+            rect: Rect::new(shape.x, shape.y, shape.width, shape.height),
+            corner_radius: shape.corner_radius,
+            sides: shape.sides,
+            inner_ratio: shape.inner_ratio,
+        })
+    }
+}
+
+impl From<GradientStop> for GradientStopManifest {
+    fn from(stop: GradientStop) -> Self {
+        Self {
+            offset: stop.offset,
+            color: stop.color.into(),
+        }
+    }
+}
+
+impl From<GradientStopManifest> for GradientStop {
+    fn from(stop: GradientStopManifest) -> Self {
+        Self {
+            offset: stop.offset,
+            color: stop.color.into(),
+        }
+    }
+}
+
+impl From<Fill> for FillManifest {
+    fn from(fill: Fill) -> Self {
+        match fill {
+            Fill::Solid(color) => Self::Solid {
+                color: color.into(),
+            },
+            Fill::LinearGradient { start, end, stops } => Self::LinearGradient {
+                start: start.into(),
+                end: end.into(),
+                stops: stops.into_iter().map(Into::into).collect(),
+            },
+            Fill::RadialGradient {
+                center,
+                radius,
+                stops,
+            } => Self::RadialGradient {
+                center: center.into(),
+                radius,
+                stops: stops.into_iter().map(Into::into).collect(),
+            },
+        }
+    }
+}
+
+impl From<FillManifest> for Fill {
+    fn from(fill: FillManifest) -> Self {
+        match fill {
+            FillManifest::Solid { color } => Self::Solid(color.into()),
+            FillManifest::LinearGradient { start, end, stops } => Self::LinearGradient {
+                start: start.into(),
+                end: end.into(),
+                stops: stops.into_iter().map(Into::into).collect(),
+            },
+            FillManifest::RadialGradient {
+                center,
+                radius,
+                stops,
+            } => Self::RadialGradient {
+                center: center.into(),
+                radius,
+                stops: stops.into_iter().map(Into::into).collect(),
+            },
+        }
+    }
+}
+
+impl From<PathStroke> for PathStrokeManifest {
+    fn from(stroke: PathStroke) -> Self {
+        Self {
+            color: stroke.color.into(),
+            width: stroke.width,
+            cap: stroke.cap.as_str().to_string(),
+            join: stroke.join.as_str().to_string(),
+            dash: stroke.dash,
+        }
+    }
+}
+
+impl TryFrom<PathStrokeManifest> for PathStroke {
+    type Error = IoError;
+
+    fn try_from(stroke: PathStrokeManifest) -> Result<Self, Self::Error> {
+        let cap = LineCap::parse(&stroke.cap)
+            .ok_or_else(|| corrupt(format!("extrémité de contour inconnue : {}", stroke.cap)))?;
+        let join = LineJoin::parse(&stroke.join)
+            .ok_or_else(|| corrupt(format!("jonction de contour inconnue : {}", stroke.join)))?;
+        Ok(Self {
+            color: stroke.color.into(),
+            width: stroke.width,
+            cap,
+            join,
+            dash: stroke.dash,
+        })
+    }
+}
+
+impl From<VectorData> for VectorDataManifest {
+    fn from(data: VectorData) -> Self {
+        Self {
+            shape: data.shape.map(Into::into),
+            path: data.path.into(),
+            fill: data.fill.map(Into::into),
+            stroke: data.stroke.map(Into::into),
+            fill_rule: match data.fill_rule {
+                FillRule::NonZero => "nonzero".to_string(),
+                FillRule::EvenOdd => "evenodd".to_string(),
+            },
+        }
+    }
+}
+
+impl TryFrom<VectorDataManifest> for VectorData {
+    type Error = IoError;
+
+    fn try_from(data: VectorDataManifest) -> Result<Self, Self::Error> {
+        let fill_rule = match data.fill_rule.as_str() {
+            "nonzero" => FillRule::NonZero,
+            "evenodd" => FillRule::EvenOdd,
+            other => return Err(corrupt(format!("règle de remplissage inconnue : {other}"))),
+        };
+        Ok(Self {
+            shape: data.shape.map(TryInto::try_into).transpose()?,
+            path: data.path.into(),
+            fill: data.fill.map(Into::into),
+            stroke: data.stroke.map(TryInto::try_into).transpose()?,
+            fill_rule,
+        })
+    }
+}
+
+impl From<DropShadow> for DropShadowManifest {
+    fn from(shadow: DropShadow) -> Self {
+        Self {
+            color: shadow.color.into(),
+            offset_x: shadow.offset_x,
+            offset_y: shadow.offset_y,
+            blur: shadow.blur,
+            spread: shadow.spread,
+        }
+    }
+}
+
+impl From<DropShadowManifest> for DropShadow {
+    fn from(shadow: DropShadowManifest) -> Self {
+        Self {
+            color: shadow.color.into(),
+            offset_x: shadow.offset_x,
+            offset_y: shadow.offset_y,
+            blur: shadow.blur,
+            spread: shadow.spread,
+        }
+    }
+}
+
+impl From<StyleStroke> for StyleStrokeManifest {
+    fn from(stroke: StyleStroke) -> Self {
+        Self {
+            color: stroke.color.into(),
+            width: stroke.width,
+            position: stroke.position.as_str().to_string(),
+        }
+    }
+}
+
+impl TryFrom<StyleStrokeManifest> for StyleStroke {
+    type Error = IoError;
+
+    fn try_from(stroke: StyleStrokeManifest) -> Result<Self, Self::Error> {
+        let position = StrokePosition::parse(&stroke.position).ok_or_else(|| {
+            corrupt(format!(
+                "position de contour de style inconnue : {}",
+                stroke.position
+            ))
+        })?;
+        Ok(Self {
+            color: stroke.color.into(),
+            width: stroke.width,
+            position,
+        })
+    }
+}
+
+impl From<LayerStyle> for LayerStyleManifest {
+    fn from(style: LayerStyle) -> Self {
+        Self {
+            stroke: style.stroke.map(Into::into),
+            shadows: style.shadows.into_iter().map(Into::into).collect(),
+            fill: style.fill.map(Into::into),
+        }
+    }
+}
+
+impl TryFrom<LayerStyleManifest> for LayerStyle {
+    type Error = IoError;
+
+    fn try_from(style: LayerStyleManifest) -> Result<Self, Self::Error> {
+        Ok(Self {
+            stroke: style.stroke.map(TryInto::try_into).transpose()?,
+            shadows: style.shadows.into_iter().map(Into::into).collect(),
+            fill: style.fill.map(Into::into),
+        })
+    }
+}
+
+impl From<TextData> for TextDataManifest {
+    fn from(text: TextData) -> Self {
+        Self {
+            content: text.content,
+            font_family: text.font_family,
+            font_size: text.font_size,
+            font_weight: text.font_weight,
+            color: text.color.into(),
+            align: text.align.as_str().to_string(),
+            tracking: text.tracking,
+            line_height: text.line_height,
+            ligatures: text.ligatures,
+            position: text.position.into(),
+            max_width: text.max_width,
+            path_layer_id: text.path_layer_id,
+            path_offset: text.path_offset,
+            path_flip: text.path_flip,
+            path_spacing: text.path_spacing,
+        }
+    }
+}
+
+impl TryFrom<TextDataManifest> for TextData {
+    type Error = IoError;
+
+    fn try_from(text: TextDataManifest) -> Result<Self, Self::Error> {
+        let align = TextAlign::parse(&text.align)
+            .ok_or_else(|| corrupt(format!("alignement de texte inconnu : {}", text.align)))?;
+        Ok(Self {
+            content: text.content,
+            font_family: text.font_family,
+            font_size: text.font_size,
+            font_weight: text.font_weight,
+            color: text.color.into(),
+            align,
+            tracking: text.tracking,
+            line_height: text.line_height,
+            ligatures: text.ligatures,
+            position: text.position.into(),
+            max_width: text.max_width,
+            path_layer_id: text.path_layer_id,
+            path_offset: text.path_offset,
+            path_flip: text.path_flip,
+            path_spacing: text.path_spacing,
         })
     }
 }

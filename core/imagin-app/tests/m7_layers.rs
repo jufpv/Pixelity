@@ -1,0 +1,1112 @@
+//! Commandes M7 : calques vectoriels, calques texte, styles de calque,
+//! historique, arbre de rendu et archive de session.
+
+use std::collections::HashSet;
+
+use imagin_app::{EventKind, SessionCommand, SessionState};
+use imagin_core::{
+    Affine, DropShadow, Fill, FillRule, LayerKind, LayerStyle, LineCap, LineJoin, NewDocumentSpec,
+    PathNode, PathStroke, Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke,
+    Subpath, TextAlign, TextData, Vec2, VectorData, VectorPath,
+};
+
+fn path_with(points: &[(f32, f32)], closed: bool) -> VectorPath {
+    VectorPath {
+        subpaths: vec![Subpath {
+            nodes: points
+                .iter()
+                .map(|(x, y)| PathNode::corner(Vec2::new(*x, *y)))
+                .collect(),
+            closed,
+        }],
+    }
+}
+
+fn rect_geometry(x: i32, y: i32, width: i32, height: i32) -> ShapeGeometry {
+    ShapeGeometry::new(ShapeKind::Rectangle, Rect::new(x, y, width, height))
+}
+
+fn vector_data_with_shape() -> VectorData {
+    VectorData {
+        shape: Some(rect_geometry(4, 8, 64, 32)),
+        path: VectorPath::new(),
+        fill: Some(Fill::Solid(Rgba8::rgb(255, 0, 0))),
+        stroke: None,
+        fill_rule: FillRule::NonZero,
+    }
+}
+
+fn style_sample() -> LayerStyle {
+    LayerStyle {
+        stroke: Some(StyleStroke {
+            color: Rgba8::rgb(10, 20, 30),
+            width: 3.5,
+            position: StrokePosition::Outside,
+        }),
+        shadows: vec![DropShadow {
+            color: Rgba8::new(0, 0, 0, 128),
+            offset_x: 2.0,
+            offset_y: 4.0,
+            blur: 8.0,
+            spread: 1.0,
+        }],
+        fill: Some(Fill::LinearGradient {
+            start: Vec2::new(0.0, 0.0),
+            end: Vec2::new(64.0, 0.0),
+            stops: vec![
+                imagin_core::GradientStop {
+                    offset: 0.0,
+                    color: Rgba8::WHITE,
+                },
+                imagin_core::GradientStop {
+                    offset: 1.0,
+                    color: Rgba8::BLACK,
+                },
+            ],
+        }),
+    }
+}
+
+fn text_sample(content: &str) -> TextData {
+    TextData {
+        content: content.to_string(),
+        font_family: "Archivo".to_string(),
+        font_size: 52.0,
+        font_weight: 700,
+        color: Rgba8::rgb(0x12, 0x34, 0x56),
+        align: TextAlign::Center,
+        tracking: 0.05,
+        line_height: 1.4,
+        ligatures: false,
+        position: Vec2::new(12.0, 24.0),
+        max_width: Some(320.0),
+        path_layer_id: Some("l-vector".to_string()),
+        path_offset: 0.25,
+        path_flip: true,
+        path_spacing: 0.1,
+    }
+}
+
+fn apply(state: &mut SessionState, command: SessionCommand) -> EventKind {
+    state.apply(command).expect("commande M7 acceptée")
+}
+
+fn layer_id(state: &SessionState, id: &str) -> String {
+    assert!(state.snapshot().layers.iter().any(|layer| layer.id == id));
+    id.to_string()
+}
+
+#[test]
+fn ajout_vectoriel_nom_sous_titre_selection_et_arbre() {
+    let mut state = SessionState::seeded();
+    let revision = state.render_revision();
+    let kind = apply(
+        &mut state,
+        SessionCommand::AddVectorLayer {
+            data: vector_data_with_shape(),
+            name: None,
+        },
+    );
+    assert_eq!(kind, EventKind::Layers);
+    assert!(state.render_revision() > revision);
+    assert!(!state.take_dirty().is_empty());
+
+    let snapshot = state.snapshot();
+    let created = snapshot
+        .layers
+        .iter()
+        .find(|layer| layer.kind == LayerKind::Vector)
+        .expect("calque vectoriel");
+    assert_eq!(created.id, "l-1");
+    assert_eq!(created.name, "Rectangle");
+    assert_eq!(created.kind, LayerKind::Vector);
+    assert_eq!(created.subtitle.as_deref(), Some("Vecteur"));
+    assert_eq!(created.depth, 0);
+    let vector = created.vector.as_ref().expect("données vectorielles");
+    assert_eq!(vector.shape, Some(rect_geometry(4, 8, 64, 32)));
+    // `VectorPath::from_shape` est un squelette dans ce worktree : on vérifie
+    // que le chemin est exactement celui produit par `ShapeGeometry::to_path`.
+    assert_eq!(vector.path, rect_geometry(4, 8, 64, 32).to_path());
+    assert_eq!(vector.fill, Some(Fill::Solid(Rgba8::rgb(255, 0, 0))));
+    assert_eq!(vector.fill_rule, FillRule::NonZero);
+    assert_eq!(snapshot.selected_layer.as_deref(), Some("l-1"));
+    assert_eq!(snapshot.layers[0].id, "l-1");
+    assert_eq!(snapshot.history.last().unwrap().label, "Forme — Rectangle");
+    assert_eq!(snapshot.history.last().unwrap().icon, "category_outlined");
+
+    // Le nœud de l'arbre de rendu porte bien les données M7.
+    let model = state.document_model();
+    let node = model.find("l-1").expect("nœud vectoriel");
+    assert_eq!(node.kind, imagin_core::NodeKind::Vector);
+    assert_eq!(node.vector, Some(vector.clone()));
+    assert!(node.text.is_none());
+    assert!(node.styles.is_none());
+
+    // Insertion après le calque sélectionné, avec sa profondeur.
+    apply(
+        &mut state,
+        SessionCommand::SelectLayer("l-adjust".to_string()),
+    );
+    apply(
+        &mut state,
+        SessionCommand::AddVectorLayer {
+            data: VectorData {
+                shape: Some(ShapeGeometry::new(ShapeKind::Star, Rect::new(0, 0, 40, 40))),
+                path: path_with(&[(0.0, 0.0), (10.0, 10.0)], true),
+                fill: None,
+                stroke: Some(PathStroke {
+                    color: Rgba8::WHITE,
+                    width: 2.0,
+                    cap: LineCap::Round,
+                    join: LineJoin::Bevel,
+                    dash: vec![4.0, 2.0],
+                }),
+                fill_rule: FillRule::EvenOdd,
+            },
+            name: None,
+        },
+    );
+    let snapshot = state.snapshot();
+    let star = snapshot
+        .layers
+        .iter()
+        .find(|layer| layer.id == "l-2")
+        .expect("étoile");
+    assert_eq!(star.name, "Étoile");
+    assert_eq!(star.depth, 1);
+    let adjust_index = snapshot
+        .layers
+        .iter()
+        .position(|layer| layer.id == "l-adjust")
+        .unwrap();
+    assert_eq!(snapshot.layers[adjust_index + 1].id, "l-2");
+    // Un chemin déjà fourni n'est pas écrasé par la forme.
+    assert_eq!(
+        star.vector.as_ref().unwrap().path,
+        path_with(&[(0.0, 0.0), (10.0, 10.0)], true)
+    );
+    assert_eq!(snapshot.selected_layer.as_deref(), Some("l-2"));
+
+    // Sans forme : nom « Tracé ».
+    apply(
+        &mut state,
+        SessionCommand::AddVectorLayer {
+            data: VectorData {
+                shape: None,
+                path: path_with(&[(1.0, 2.0), (3.0, 4.0)], false),
+                fill: None,
+                stroke: None,
+                fill_rule: FillRule::NonZero,
+            },
+            name: None,
+        },
+    );
+    let freehand = state
+        .snapshot()
+        .layers
+        .into_iter()
+        .find(|layer| layer.id == "l-3")
+        .expect("tracé");
+    assert_eq!(freehand.name, "Tracé");
+
+    // Nom explicite prioritaire.
+    apply(
+        &mut state,
+        SessionCommand::AddVectorLayer {
+            data: VectorData::default(),
+            name: Some("Logo".to_string()),
+        },
+    );
+    assert_eq!(
+        state
+            .snapshot()
+            .layers
+            .iter()
+            .find(|layer| layer.id == "l-4")
+            .unwrap()
+            .name,
+        "Logo"
+    );
+
+    // Identifiants uniques.
+    let ids: Vec<String> = state
+        .snapshot()
+        .layers
+        .iter()
+        .map(|layer| layer.id.clone())
+        .collect();
+    assert_eq!(ids.len(), ids.iter().collect::<HashSet<_>>().len());
+}
+
+#[test]
+fn mise_a_jour_vectorielle_et_sous_titres() {
+    let mut state = SessionState::seeded();
+    apply(
+        &mut state,
+        SessionCommand::AddVectorLayer {
+            data: vector_data_with_shape(),
+            name: None,
+        },
+    );
+    let id = layer_id(&state, "l-1");
+    let history_len = state.snapshot().history.len();
+
+    // Un calque non vectoriel est ignoré sans historique.
+    apply(
+        &mut state,
+        SessionCommand::UpdateVectorLayer {
+            id: "l-bg".to_string(),
+            data: VectorData::default(),
+        },
+    );
+    assert_eq!(state.snapshot().history.len(), history_len);
+    assert!(state
+        .snapshot()
+        .layers
+        .iter()
+        .find(|layer| layer.id == "l-bg")
+        .unwrap()
+        .vector
+        .is_none());
+
+    let revision = state.render_revision();
+    let with_shape = VectorData {
+        shape: Some(rect_geometry(0, 0, 20, 20)),
+        path: path_with(&[(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)], true),
+        fill: Some(Fill::Solid(Rgba8::WHITE)),
+        stroke: None,
+        fill_rule: FillRule::EvenOdd,
+    };
+    let kind = apply(
+        &mut state,
+        SessionCommand::UpdateVectorLayer {
+            id: id.clone(),
+            data: with_shape.clone(),
+        },
+    );
+    assert_eq!(kind, EventKind::Layers);
+    assert!(state.render_revision() > revision);
+    let snapshot = state.snapshot();
+    let layer = snapshot.layers.iter().find(|l| l.id == id).unwrap();
+    assert_eq!(layer.vector, Some(with_shape));
+    assert_eq!(layer.subtitle.as_deref(), Some("Forme · 1 tracé(s)"));
+    assert_eq!(layer.name, "Rectangle");
+    assert_eq!(
+        snapshot.history.last().unwrap().label,
+        "Modifier le tracé — Rectangle"
+    );
+    assert_eq!(snapshot.history.last().unwrap().icon, "timeline");
+    assert_eq!(
+        state.document_model().find(&id).unwrap().vector,
+        layer.vector
+    );
+
+    let without_shape = VectorData {
+        shape: None,
+        path: path_with(&[(0.0, 0.0), (5.0, 5.0)], false),
+        fill: None,
+        stroke: None,
+        fill_rule: FillRule::NonZero,
+    };
+    apply(
+        &mut state,
+        SessionCommand::UpdateVectorLayer {
+            id: id.clone(),
+            data: without_shape.clone(),
+        },
+    );
+    let snapshot = state.snapshot();
+    let layer = snapshot.layers.iter().find(|l| l.id == id).unwrap();
+    assert_eq!(layer.subtitle.as_deref(), Some("Tracé · 1 sous-tracé(s)"));
+    assert_eq!(layer.vector, Some(without_shape));
+}
+
+#[test]
+fn operations_booleennes_base_autre_historique_et_undo() {
+    for (operation, expected_label) in [
+        ("union", "Union"),
+        ("subtract", "Soustraction"),
+        ("intersect", "Intersection"),
+        ("exclude", "Exclusion"),
+        ("inconnue", "Union"),
+    ] {
+        let mut state = SessionState::seeded();
+        let base_data = VectorData {
+            shape: Some(rect_geometry(0, 0, 40, 40)),
+            path: path_with(&[(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0)], true),
+            fill: Some(Fill::Solid(Rgba8::rgb(255, 0, 0))),
+            stroke: None,
+            fill_rule: FillRule::NonZero,
+        };
+        let other_data = VectorData {
+            shape: Some(rect_geometry(20, 20, 40, 40)),
+            path: path_with(
+                &[(20.0, 20.0), (60.0, 20.0), (60.0, 60.0), (20.0, 60.0)],
+                true,
+            ),
+            fill: Some(Fill::Solid(Rgba8::rgb(0, 0, 255))),
+            stroke: None,
+            fill_rule: FillRule::NonZero,
+        };
+        apply(
+            &mut state,
+            SessionCommand::AddVectorLayer {
+                data: base_data.clone(),
+                name: Some("Base".to_string()),
+            },
+        );
+        apply(
+            &mut state,
+            SessionCommand::AddVectorLayer {
+                data: other_data,
+                name: Some("Autre".to_string()),
+            },
+        );
+        let base_id = state
+            .snapshot()
+            .layers
+            .iter()
+            .find(|l| l.name == "Base")
+            .unwrap()
+            .id
+            .clone();
+        let other_id = state
+            .snapshot()
+            .layers
+            .iter()
+            .find(|l| l.name == "Autre")
+            .unwrap()
+            .id
+            .clone();
+        let result = path_with(&[(0.0, 0.0), (30.0, 30.0)], true);
+        let revision = state.render_revision();
+        let history_len = state.snapshot().history.len();
+        let kind = apply(
+            &mut state,
+            SessionCommand::BooleanVectorLayers {
+                base_id: base_id.clone(),
+                other_id: other_id.clone(),
+                operation: operation.to_string(),
+                result: result.clone(),
+            },
+        );
+        assert_eq!(kind, EventKind::Layers);
+        assert!(state.render_revision() > revision);
+        let snapshot = state.snapshot();
+        assert!(snapshot.layers.iter().all(|l| l.id != other_id));
+        let base = snapshot
+            .layers
+            .iter()
+            .find(|l| l.id == base_id)
+            .expect("base conservée");
+        let vector = base.vector.as_ref().expect("vectoriel");
+        assert_eq!(vector.path, result);
+        assert_eq!(vector.shape, None);
+        // Le style du calque de base est conservé.
+        assert_eq!(vector.fill, Some(Fill::Solid(Rgba8::rgb(255, 0, 0))));
+        assert_eq!(snapshot.selected_layer.as_deref(), Some(base_id.as_str()));
+        assert_eq!(snapshot.history.len(), history_len + 1);
+        assert_eq!(
+            snapshot.history.last().unwrap().label,
+            format!("{expected_label} — Base")
+        );
+        assert_eq!(snapshot.history.last().unwrap().icon, "join_full");
+
+        // Annulation : les deux calques d'origine reviennent.
+        apply(&mut state, SessionCommand::Undo);
+        let undone = state.snapshot();
+        assert!(undone.layers.iter().any(|l| l.id == other_id));
+        let restored_base = undone.layers.iter().find(|l| l.id == base_id).unwrap();
+        assert_eq!(restored_base.vector, Some(base_data));
+        // Rétablissement.
+        apply(&mut state, SessionCommand::Redo);
+        assert!(state.snapshot().layers.iter().all(|l| l.id != other_id));
+        assert_eq!(
+            state
+                .snapshot()
+                .layers
+                .iter()
+                .find(|l| l.id == base_id)
+                .unwrap()
+                .vector
+                .as_ref()
+                .unwrap()
+                .path,
+            result
+        );
+    }
+
+    // Même calque ou calque absent : aucun effet, aucune entrée d'historique.
+    let mut state = SessionState::seeded();
+    apply(
+        &mut state,
+        SessionCommand::AddVectorLayer {
+            data: vector_data_with_shape(),
+            name: None,
+        },
+    );
+    let revision = state.render_revision();
+    let history_len = state.snapshot().history.len();
+    for command in [
+        SessionCommand::BooleanVectorLayers {
+            base_id: "l-1".to_string(),
+            other_id: "l-1".to_string(),
+            operation: "union".to_string(),
+            result: VectorPath::new(),
+        },
+        SessionCommand::BooleanVectorLayers {
+            base_id: "l-1".to_string(),
+            other_id: "l-404".to_string(),
+            operation: "union".to_string(),
+            result: VectorPath::new(),
+        },
+        SessionCommand::BooleanVectorLayers {
+            base_id: "l-bg".to_string(),
+            other_id: "l-1".to_string(),
+            operation: "union".to_string(),
+            result: VectorPath::new(),
+        },
+    ] {
+        apply(&mut state, command);
+    }
+    assert_eq!(state.render_revision(), revision);
+    assert_eq!(state.snapshot().history.len(), history_len);
+    assert_eq!(state.snapshot().layers.len(), 6);
+}
+
+#[test]
+fn ajout_texte_nom_extrait_sous_titre_et_selection() {
+    let mut state = SessionState::seeded();
+    let revision = state.render_revision();
+    let data = text_sample("Bonjour le monde entier et au-delà");
+    let kind = apply(&mut state, SessionCommand::AddTextLayer(data.clone()));
+    assert_eq!(kind, EventKind::Layers);
+    assert!(state.render_revision() > revision);
+    let snapshot = state.snapshot();
+    let created = snapshot
+        .layers
+        .iter()
+        .find(|l| l.kind == LayerKind::Text && l.id == "l-1")
+        .expect("texte ajouté");
+    // 22 premiers caractères + ellipse.
+    assert_eq!(created.name, "Texte — Bonjour le monde entie…");
+    assert_eq!(created.subtitle.as_deref(), Some("Archivo · 52 px"));
+    assert_eq!(created.text, Some(data));
+    assert_eq!(created.depth, 0);
+    assert_eq!(snapshot.selected_layer.as_deref(), Some("l-1"));
+    assert_eq!(snapshot.history.last().unwrap().label, "Texte — Archivo");
+    assert_eq!(snapshot.history.last().unwrap().icon, "title");
+    let model = state.document_model();
+    let node = model.find("l-1").expect("nœud texte");
+    assert_eq!(node.kind, imagin_core::NodeKind::Text);
+    assert_eq!(node.text, created.text);
+    assert!(node.vector.is_none());
+
+    // Contenu vide : nom « Texte ».
+    apply(
+        &mut state,
+        SessionCommand::AddTextLayer(TextData {
+            content: "   \n  ".to_string(),
+            ..TextData::default()
+        }),
+    );
+    let empty = state
+        .snapshot()
+        .layers
+        .into_iter()
+        .find(|l| l.id == "l-2")
+        .unwrap();
+    assert_eq!(empty.name, "Texte");
+    assert_eq!(empty.subtitle.as_deref(), Some("Inter · 48 px"));
+
+    // Texte court sans ellipse et insertion après le sélectionné (l-2).
+    apply(&mut state, SessionCommand::SelectLayer("l-bg".to_string()));
+    apply(
+        &mut state,
+        SessionCommand::AddTextLayer(TextData {
+            content: "Court\nligne".to_string(),
+            ..TextData::default()
+        }),
+    );
+    let snapshot = state.snapshot();
+    let short = snapshot.layers.iter().find(|l| l.id == "l-3").unwrap();
+    assert_eq!(short.name, "Texte — Court ligne");
+    let bg_index = snapshot.layers.iter().position(|l| l.id == "l-bg").unwrap();
+    assert_eq!(snapshot.layers[bg_index + 1].id, "l-3");
+    assert_eq!(short.depth, 0);
+}
+
+#[test]
+fn mise_a_jour_texte_et_champs_ignores() {
+    let mut state = SessionState::seeded();
+    apply(
+        &mut state,
+        SessionCommand::AddTextLayer(text_sample("Initial")),
+    );
+    let history_len = state.snapshot().history.len();
+    apply(
+        &mut state,
+        SessionCommand::UpdateTextLayer {
+            id: "l-bg".to_string(),
+            data: text_sample("Interdit"),
+        },
+    );
+    assert_eq!(state.snapshot().history.len(), history_len);
+    assert!(state
+        .snapshot()
+        .layers
+        .iter()
+        .find(|l| l.id == "l-bg")
+        .unwrap()
+        .text
+        .is_none());
+
+    let updated = TextData {
+        content: "Nouveau titre".to_string(),
+        font_family: "Inter".to_string(),
+        font_size: 24.4,
+        ..text_sample("x")
+    };
+    let revision = state.render_revision();
+    let kind = apply(
+        &mut state,
+        SessionCommand::UpdateTextLayer {
+            id: "l-1".to_string(),
+            data: updated.clone(),
+        },
+    );
+    assert_eq!(kind, EventKind::Layers);
+    assert!(state.render_revision() > revision);
+    let snapshot = state.snapshot();
+    let layer = snapshot.layers.iter().find(|l| l.id == "l-1").unwrap();
+    assert_eq!(layer.text, Some(updated.clone()));
+    assert_eq!(layer.name, "Texte — Nouveau titre");
+    assert_eq!(layer.subtitle.as_deref(), Some("Inter · 24 px"));
+    assert_eq!(
+        snapshot.history.last().unwrap().label,
+        "Modifier le texte — Texte — Nouveau titre"
+    );
+    assert_eq!(snapshot.history.last().unwrap().icon, "edit_outlined");
+
+    // Contenu vide : le nom précédent est conservé.
+    apply(
+        &mut state,
+        SessionCommand::UpdateTextLayer {
+            id: "l-1".to_string(),
+            data: TextData {
+                content: "".to_string(),
+                ..updated
+            },
+        },
+    );
+    let layer = state
+        .snapshot()
+        .layers
+        .into_iter()
+        .find(|l| l.id == "l-1")
+        .unwrap();
+    assert_eq!(layer.name, "Texte — Nouveau titre");
+}
+
+#[test]
+fn conversion_texte_en_contour_conserve_proprietes_et_style() {
+    let mut state = SessionState::seeded();
+    apply(
+        &mut state,
+        SessionCommand::AddTextLayer(text_sample("Logo")),
+    );
+    let id = layer_id(&state, "l-1");
+    let style = style_sample();
+    apply(
+        &mut state,
+        SessionCommand::SetLayerStyle {
+            id: id.clone(),
+            style: Some(style.clone()),
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::SetLayerOpacity {
+            id: id.clone(),
+            value: 0.65,
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::SetLayerBlend {
+            id: id.clone(),
+            mode: "Produit".to_string(),
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::ToggleLayerVisibility(id.clone()),
+    );
+    apply(&mut state, SessionCommand::ToggleLayerLock(id.clone()));
+    apply(&mut state, SessionCommand::AddMask(id.clone()));
+    let transform = Affine::around(10.0, 20.0, Affine::rotation(0.5));
+    apply(
+        &mut state,
+        SessionCommand::SetLayerTransform {
+            id: id.clone(),
+            transform,
+        },
+    );
+    apply(&mut state, SessionCommand::ToggleLayerExpanded(id.clone()));
+    let before = state
+        .snapshot()
+        .layers
+        .into_iter()
+        .find(|l| l.id == id)
+        .unwrap();
+    let text = before.text.clone().unwrap();
+
+    let path = path_with(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], true);
+    let revision = state.render_revision();
+    let kind = apply(
+        &mut state,
+        SessionCommand::ConvertTextToVector {
+            id: id.clone(),
+            path: path.clone(),
+        },
+    );
+    assert_eq!(kind, EventKind::Layers);
+    assert!(state.render_revision() > revision);
+    let snapshot = state.snapshot();
+    let converted = snapshot.layers.iter().find(|l| l.id == id).unwrap();
+    assert_eq!(converted.id, id);
+    assert_eq!(converted.kind, LayerKind::Vector);
+    assert_eq!(converted.name, "Contour — Texte — Logo");
+    assert_eq!(converted.subtitle.as_deref(), Some("Contour vectoriel"));
+    assert_eq!(converted.text, None);
+    assert_eq!(
+        converted.vector,
+        Some(VectorData {
+            shape: None,
+            path: path.clone(),
+            fill: Some(Fill::Solid(text.color)),
+            stroke: None,
+            fill_rule: FillRule::NonZero,
+        })
+    );
+    assert_eq!(converted.opacity, 0.65);
+    assert_eq!(converted.blend, "Produit");
+    assert!(!converted.visible);
+    assert!(converted.locked);
+    assert!(converted.has_mask);
+    assert!(!converted.expanded);
+    assert_eq!(converted.depth, before.depth);
+    assert_eq!(converted.transform, transform);
+    assert_eq!(converted.styles, Some(style));
+    assert_eq!(snapshot.selected_layer.as_deref(), Some(id.as_str()));
+    assert_eq!(
+        snapshot.history.last().unwrap().label,
+        "Convertir en contour — Texte — Logo"
+    );
+    assert_eq!(snapshot.history.last().unwrap().icon, "gesture");
+    let model = state.document_model();
+    let node = model.find(&id).unwrap();
+    assert_eq!(node.kind, imagin_core::NodeKind::Vector);
+    assert_eq!(node.vector, converted.vector);
+    assert!(node.text.is_none());
+
+    // Un calque non texte est ignoré.
+    let history_len = state.snapshot().history.len();
+    apply(
+        &mut state,
+        SessionCommand::ConvertTextToVector {
+            id: id.clone(),
+            path: VectorPath::new(),
+        },
+    );
+    assert_eq!(state.snapshot().history.len(), history_len);
+    apply(
+        &mut state,
+        SessionCommand::ConvertTextToVector {
+            id: "l-bg".to_string(),
+            path: VectorPath::new(),
+        },
+    );
+    assert_eq!(state.snapshot().history.len(), history_len);
+
+    // Pas de double préfixe si le nom commence déjà par « Contour — ».
+    apply(
+        &mut state,
+        SessionCommand::AddTextLayer(text_sample("Autre")),
+    );
+    let second_id = state.snapshot().selected_layer.unwrap();
+    let original_name = state
+        .snapshot()
+        .layers
+        .iter()
+        .find(|l| l.id == second_id)
+        .unwrap()
+        .name
+        .clone();
+    apply(
+        &mut state,
+        SessionCommand::RenameLayer {
+            id: second_id.clone(),
+            name: "Contour — Déjà".to_string(),
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::ConvertTextToVector {
+            id: second_id.clone(),
+            path: VectorPath::new(),
+        },
+    );
+    let converted_again = state
+        .snapshot()
+        .layers
+        .into_iter()
+        .find(|l| l.id == second_id)
+        .unwrap();
+    assert_eq!(converted_again.name, "Contour — Déjà");
+    assert_ne!(original_name, converted_again.name);
+    assert_eq!(
+        state.snapshot().history.last().unwrap().label,
+        "Convertir en contour — Contour — Déjà"
+    );
+}
+
+#[test]
+fn style_de_calque_normalisation_et_historique() {
+    let mut state = SessionState::seeded();
+    let history_len = state.snapshot().history.len();
+    apply(
+        &mut state,
+        SessionCommand::SetLayerStyle {
+            id: "l-404".to_string(),
+            style: Some(style_sample()),
+        },
+    );
+    assert_eq!(state.snapshot().history.len(), history_len);
+
+    let style = style_sample();
+    let revision = state.render_revision();
+    let kind = apply(
+        &mut state,
+        SessionCommand::SetLayerStyle {
+            id: "l-bg".to_string(),
+            style: Some(style.clone()),
+        },
+    );
+    assert_eq!(kind, EventKind::Layers);
+    assert!(state.render_revision() > revision);
+    let snapshot = state.snapshot();
+    let layer = snapshot.layers.iter().find(|l| l.id == "l-bg").unwrap();
+    assert_eq!(layer.styles, Some(style.clone()));
+    assert_eq!(
+        snapshot.history.last().unwrap().label,
+        "Style de calque — Arrière-plan"
+    );
+    assert_eq!(snapshot.history.last().unwrap().icon, "auto_awesome");
+    let model = state.document_model();
+    assert_eq!(model.find("l-bg").unwrap().styles, Some(style));
+    assert_eq!(
+        model
+            .find("l-bg")
+            .unwrap()
+            .styles
+            .as_ref()
+            .unwrap()
+            .shadows
+            .len(),
+        1
+    );
+
+    // Style vide → normalisé à None.
+    apply(
+        &mut state,
+        SessionCommand::SetLayerStyle {
+            id: "l-bg".to_string(),
+            style: Some(LayerStyle::default()),
+        },
+    );
+    assert_eq!(
+        state
+            .snapshot()
+            .layers
+            .iter()
+            .find(|l| l.id == "l-bg")
+            .unwrap()
+            .styles,
+        None
+    );
+    assert_eq!(state.document_model().find("l-bg").unwrap().styles, None);
+
+    // Effacement explicite et undo/redo.
+    apply(
+        &mut state,
+        SessionCommand::SetLayerStyle {
+            id: "l-bg".to_string(),
+            style: Some(style_sample()),
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::SetLayerStyle {
+            id: "l-bg".to_string(),
+            style: None,
+        },
+    );
+    assert_eq!(
+        state
+            .snapshot()
+            .layers
+            .iter()
+            .find(|l| l.id == "l-bg")
+            .unwrap()
+            .styles,
+        None
+    );
+    apply(&mut state, SessionCommand::Undo);
+    assert_eq!(
+        state
+            .snapshot()
+            .layers
+            .iter()
+            .find(|l| l.id == "l-bg")
+            .unwrap()
+            .styles,
+        Some(style_sample())
+    );
+    apply(&mut state, SessionCommand::Redo);
+    assert_eq!(
+        state
+            .snapshot()
+            .layers
+            .iter()
+            .find(|l| l.id == "l-bg")
+            .unwrap()
+            .styles,
+        None
+    );
+}
+
+#[test]
+fn historique_annule_retablit_les_commandes_m7() {
+    let mut state = SessionState::seeded();
+    // Repart d'un document neuf pour des libellés d'historique prévisibles.
+    apply(
+        &mut state,
+        SessionCommand::CreateDocument(NewDocumentSpec::square("M7", 256)),
+    );
+    let baseline = state.snapshot();
+    let history_before = baseline.history.len();
+
+    apply(
+        &mut state,
+        SessionCommand::AddVectorLayer {
+            data: vector_data_with_shape(),
+            name: Some("Carré".to_string()),
+        },
+    );
+    let vector_id = state.snapshot().selected_layer.unwrap();
+    apply(
+        &mut state,
+        SessionCommand::UpdateVectorLayer {
+            id: vector_id.clone(),
+            data: VectorData {
+                shape: None,
+                path: path_with(&[(0.0, 0.0), (12.0, 12.0)], false),
+                fill: Some(Fill::Solid(Rgba8::WHITE)),
+                stroke: None,
+                fill_rule: FillRule::NonZero,
+            },
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::AddTextLayer(text_sample("Titre")),
+    );
+    let text_id = state.snapshot().selected_layer.unwrap();
+    apply(
+        &mut state,
+        SessionCommand::SetLayerStyle {
+            id: text_id.clone(),
+            style: Some(style_sample()),
+        },
+    );
+    let final_snapshot = state.snapshot();
+    assert_eq!(final_snapshot.history.len(), history_before + 4);
+    assert_eq!(final_snapshot.layers.len(), 3);
+
+    // Annule pas à pas jusqu'à l'état de base.
+    for _ in 0..4 {
+        apply(&mut state, SessionCommand::Undo);
+    }
+    let undone = state.snapshot();
+    assert_eq!(undone.history_index, baseline.history_index);
+    assert_eq!(undone.layers.len(), baseline.layers.len());
+    assert_eq!(undone.layers[0].id, baseline.layers[0].id);
+    assert!(undone.can_redo);
+
+    // Rétablit tout.
+    for _ in 0..4 {
+        apply(&mut state, SessionCommand::Redo);
+    }
+    let redone = state.snapshot();
+    assert_eq!(redone.layers.len(), final_snapshot.layers.len());
+    assert_eq!(redone.history.len(), final_snapshot.history.len());
+    assert_eq!(
+        redone
+            .layers
+            .iter()
+            .find(|l| l.id == text_id)
+            .unwrap()
+            .styles,
+        Some(style_sample())
+    );
+    assert_eq!(
+        redone
+            .layers
+            .iter()
+            .find(|l| l.id == vector_id)
+            .unwrap()
+            .subtitle
+            .as_deref(),
+        Some("Tracé · 1 sous-tracé(s)")
+    );
+}
+
+#[test]
+fn archive_session_conserve_vector_text_et_styles() {
+    let mut state = SessionState::seeded();
+    apply(
+        &mut state,
+        SessionCommand::CreateDocument(NewDocumentSpec::square("Archive M7", 200)),
+    );
+    apply(
+        &mut state,
+        SessionCommand::AddVectorLayer {
+            data: VectorData {
+                shape: Some(rect_geometry(10, 20, 80, 60)),
+                path: path_with(
+                    &[(10.0, 20.0), (90.0, 20.0), (90.0, 80.0), (10.0, 80.0)],
+                    true,
+                ),
+                fill: Some(Fill::LinearGradient {
+                    start: Vec2::new(10.0, 20.0),
+                    end: Vec2::new(90.0, 80.0),
+                    stops: vec![
+                        imagin_core::GradientStop {
+                            offset: 0.0,
+                            color: Rgba8::rgb(255, 0, 0),
+                        },
+                        imagin_core::GradientStop {
+                            offset: 1.0,
+                            color: Rgba8::new(0, 0, 255, 128),
+                        },
+                    ],
+                }),
+                stroke: Some(PathStroke {
+                    color: Rgba8::rgb(10, 20, 30),
+                    width: 2.5,
+                    cap: LineCap::Round,
+                    join: LineJoin::Round,
+                    dash: vec![6.0, 3.0],
+                }),
+                fill_rule: FillRule::EvenOdd,
+            },
+            name: Some("Forme".to_string()),
+        },
+    );
+    let vector_id = state.snapshot().selected_layer.unwrap();
+    apply(
+        &mut state,
+        SessionCommand::AddTextLayer(text_sample("Texte sur tracé")),
+    );
+    let text_id = state.snapshot().selected_layer.unwrap();
+    let text = state
+        .snapshot()
+        .layers
+        .iter()
+        .find(|l| l.id == text_id)
+        .unwrap()
+        .text
+        .clone()
+        .unwrap();
+    apply(
+        &mut state,
+        SessionCommand::SetLayerStyle {
+            id: vector_id.clone(),
+            style: Some(style_sample()),
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::SetLayerStyle {
+            id: "l-1".to_string(),
+            style: Some(LayerStyle {
+                stroke: None,
+                shadows: Vec::new(),
+                fill: Some(Fill::Solid(Rgba8::new(0xAA, 0xBB, 0xCC, 0x80))),
+            }),
+        },
+    );
+
+    let archive = state.to_archive();
+    let imported = SessionState::from_archive(archive.clone());
+    assert_eq!(imported.to_archive(), archive);
+    let snapshot = imported.snapshot();
+    let vector_layer = snapshot.layers.iter().find(|l| l.id == vector_id).unwrap();
+    assert_eq!(vector_layer.kind, LayerKind::Vector);
+    let vector = vector_layer.vector.as_ref().expect("vector conservé");
+    assert_eq!(vector.shape, Some(rect_geometry(10, 20, 80, 60)));
+    assert_eq!(vector.path.subpaths.len(), 1);
+    assert_eq!(vector.path.subpaths[0].nodes.len(), 4);
+    assert_eq!(vector.fill_rule, FillRule::EvenOdd);
+    let Fill::LinearGradient { stops, .. } = vector.fill.as_ref().unwrap() else {
+        panic!("dégradé attendu");
+    };
+    assert_eq!(stops.len(), 2);
+    assert_eq!(vector_layer.styles.as_ref().unwrap(), &style_sample());
+    let text_layer = snapshot.layers.iter().find(|l| l.id == text_id).unwrap();
+    assert_eq!(text_layer.kind, LayerKind::Text);
+    assert_eq!(text_layer.text, Some(text));
+    assert_eq!(
+        text_layer.text.as_ref().unwrap().path_layer_id.as_deref(),
+        Some("l-vector")
+    );
+    let styled_raster = snapshot.layers.iter().find(|l| l.id == "l-1").unwrap();
+    assert_eq!(
+        styled_raster.styles.as_ref().unwrap().fill,
+        Some(Fill::Solid(Rgba8::new(0xAA, 0xBB, 0xCC, 0x80)))
+    );
+    // Arbre de rendu issu de l'archive : champs M7 présents.
+    let model = imported.document_model();
+    assert_eq!(model.find(&vector_id).unwrap().vector, vector_layer.vector);
+    assert_eq!(model.find(&text_id).unwrap().text, text_layer.text);
+    assert_eq!(model.find(&vector_id).unwrap().styles, vector_layer.styles);
+
+    // Les nouveaux identifiants restent uniques après import.
+    let existing: HashSet<String> = snapshot.layers.iter().map(|l| l.id.clone()).collect();
+    let mut imported = imported;
+    apply(
+        &mut imported,
+        SessionCommand::AddVectorLayer {
+            data: VectorData::default(),
+            name: None,
+        },
+    );
+    apply(
+        &mut imported,
+        SessionCommand::AddTextLayer(TextData::default()),
+    );
+    let snapshot = imported.snapshot();
+    let mut ids: Vec<String> = snapshot.layers.iter().map(|l| l.id.clone()).collect();
+    assert_eq!(
+        ids.iter().filter(|id| existing.contains(*id)).count(),
+        existing.len()
+    );
+    let new_ids: Vec<&String> = ids.iter().filter(|id| !existing.contains(*id)).collect();
+    assert_eq!(new_ids.len(), 2);
+    assert_ne!(new_ids[0], new_ids[1]);
+    let count = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), count);
+}

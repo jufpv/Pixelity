@@ -50,16 +50,19 @@ pub use layer::{AdjustmentInfo, AppliedAdjustment, HistoryEntry, Layer, LayerKin
 pub use metrics::{compare as compare_images, delta_e00, srgb_to_lab, ImageMetrics};
 pub use paint::{BrushSettings, PaintStroke, PointerSample};
 pub use preview::Preview;
-pub use render::{compose_document, compose_tile, resample_nearest, Frame, Viewport};
+pub use render::{
+    compose_document, compose_document_with_assets, compose_tile, compose_tile_with_assets,
+    resample_nearest, Frame, Viewport,
+};
 pub use styles::{DropShadow, LayerStyle, StrokePosition, StyleStroke};
 pub use text::{TextAlign, TextData};
 pub use tile::{DirtyRegion, LruCache, Tile, TileGrid, TileId, TILE_BYTES, TILE_SIZE};
 pub use tree::{ContentMap, DocModel, LayerContent, LayerNode, NodeId, NodeKind};
-pub use vector::{
-    BooleanOp, Fill, FillRule, GradientStop, LineCap, LineJoin, PathNode, PathStroke, ShapeGeometry,
-    ShapeKind, Subpath, Vec2, VectorData, VectorPath,
-};
 pub use undo::{DocHistory, Snapshot};
+pub use vector::{
+    BooleanOp, Fill, FillRule, GradientStop, LineCap, LineJoin, PathNode, PathStroke,
+    ShapeGeometry, ShapeKind, Subpath, Vec2, VectorData, VectorPath,
+};
 
 /// Version du modèle de domaine sérialisable (format natif, M6).
 pub const MODEL_VERSION: &str = "0.2";

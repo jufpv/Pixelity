@@ -193,6 +193,9 @@ class FfiSession extends ImaginSession {
       e: layer.transform.e,
       f: layer.transform.f,
     ),
+    vector: layer.vector == null ? null : _fromVectorData(layer.vector!),
+    text: layer.text == null ? null : _fromTextData(layer.text!),
+    styles: layer.styles == null ? null : _fromLayerStyle(layer.styles!),
   );
 
   static LayerKind _toLayerKind(ffi.LayerKindDto kind) => switch (kind) {
@@ -383,6 +386,299 @@ class FfiSession extends ImaginSession {
   void moveLayer(String id, int delta) =>
       unawaited(_enqueue(() => _handle.moveLayer(id: id, delta: delta)));
 
+  // --- vecteur, texte et styles de calque (M7) ----------------------------
+
+  @override
+  void addVectorLayer(VectorData data, {String? name}) => unawaited(
+    _enqueue(
+      () => _handle.addVectorLayer(data: _toVectorDataDto(data), name: name),
+    ),
+  );
+
+  @override
+  void updateVectorLayer(String id, VectorData data) => unawaited(
+    _enqueue(
+      () => _handle.updateVectorLayer(id: id, data: _toVectorDataDto(data)),
+    ),
+  );
+
+  @override
+  void booleanVectorLayers(String baseId, String otherId, String operation) =>
+      unawaited(
+        _enqueue(
+          () => _handle.booleanVectorLayers(
+            baseId: baseId,
+            otherId: otherId,
+            operation: operation,
+          ),
+        ),
+      );
+
+  @override
+  void addTextLayer(TextData data) => unawaited(
+    _enqueue(() => _handle.addTextLayer(data: _toTextDataDto(data))),
+  );
+
+  @override
+  void updateTextLayer(String id, TextData data) => unawaited(
+    _enqueue(() => _handle.updateTextLayer(id: id, data: _toTextDataDto(data))),
+  );
+
+  @override
+  void convertTextToVector(String id) =>
+      unawaited(_enqueue(() => _handle.convertTextToVector(id: id)));
+
+  @override
+  void setLayerStyle(String id, LayerStyleData? style) => unawaited(
+    _enqueue(
+      () => _handle.setLayerStyle(
+        id: id,
+        style: style == null ? null : _toLayerStyleDto(style),
+      ),
+    ),
+  );
+
+  static ffi.Vec2Dto _toVec2Dto(VectorPointData point) =>
+      ffi.Vec2Dto(x: point.x, y: point.y);
+
+  static VectorPointData _fromVec2(ffi.Vec2Dto point) =>
+      VectorPointData(point.x, point.y);
+
+  static ffi.PathNodeDto _toPathNodeDto(PathNodeData node) => ffi.PathNodeDto(
+    point: _toVec2Dto(node.point),
+    inHandle: node.inHandle == null ? null : _toVec2Dto(node.inHandle!),
+    outHandle: node.outHandle == null ? null : _toVec2Dto(node.outHandle!),
+    smooth: node.smooth,
+  );
+
+  static PathNodeData _fromPathNode(ffi.PathNodeDto node) => PathNodeData(
+    point: _fromVec2(node.point),
+    inHandle: node.inHandle == null ? null : _fromVec2(node.inHandle!),
+    outHandle: node.outHandle == null ? null : _fromVec2(node.outHandle!),
+    smooth: node.smooth,
+  );
+
+  static ffi.VectorPathDto _toVectorPathDto(VectorPathData path) =>
+      ffi.VectorPathDto(
+        subpaths: [
+          for (final subpath in path.subpaths)
+            ffi.SubpathDto(
+              nodes: [for (final node in subpath.nodes) _toPathNodeDto(node)],
+              closed: subpath.closed,
+            ),
+        ],
+      );
+
+  static VectorPathData _fromVectorPath(ffi.VectorPathDto path) =>
+      VectorPathData([
+        for (final subpath in path.subpaths)
+          SubpathData(
+            nodes: [for (final node in subpath.nodes) _fromPathNode(node)],
+            closed: subpath.closed,
+          ),
+      ]);
+
+  static ffi.ShapeGeometryDto _toShapeGeometryDto(ShapeGeometryData shape) =>
+      ffi.ShapeGeometryDto(
+        kind: shape.kind,
+        x: shape.x,
+        y: shape.y,
+        width: shape.width,
+        height: shape.height,
+        cornerRadius: shape.cornerRadius,
+        sides: shape.sides,
+        innerRatio: shape.innerRatio,
+      );
+
+  static ShapeGeometryData _fromShapeGeometry(ffi.ShapeGeometryDto shape) =>
+      ShapeGeometryData(
+        kind: shape.kind,
+        x: shape.x,
+        y: shape.y,
+        width: shape.width,
+        height: shape.height,
+        cornerRadius: shape.cornerRadius,
+        sides: shape.sides,
+        innerRatio: shape.innerRatio,
+      );
+
+  static ffi.FillDto _toFillDto(FillData fill) {
+    final stops = [
+      for (final stop in fill.stops)
+        ffi.GradientStopDto(
+          offset: stop.offset,
+          colorArgb: stop.colorArgb & 0xFFFFFFFF,
+        ),
+    ];
+    switch (fill.kind) {
+      case 'linear':
+        return ffi.FillDto(
+          kind: 'linear',
+          start: _toVec2Dto(fill.start ?? const VectorPointData(0, 0)),
+          end: _toVec2Dto(fill.end ?? const VectorPointData(0, 0)),
+          radius: 0,
+          stops: stops,
+        );
+      case 'radial':
+        return ffi.FillDto(
+          kind: 'radial',
+          center: _toVec2Dto(fill.center ?? const VectorPointData(0, 0)),
+          radius: fill.radius,
+          stops: stops,
+        );
+      default:
+        return ffi.FillDto(
+          kind: 'solid',
+          colorArgb: fill.colorArgb & 0xFFFFFFFF,
+          radius: 0,
+          stops: const [],
+        );
+    }
+  }
+
+  static FillData _fromFillDto(ffi.FillDto fill) {
+    final stops = [
+      for (final stop in fill.stops)
+        GradientStopData(stop.offset, stop.colorArgb),
+    ];
+    switch (fill.kind) {
+      case 'linear':
+        return FillData.linear(
+          start: _fromVec2(fill.start ?? const ffi.Vec2Dto(x: 0, y: 0)),
+          end: _fromVec2(fill.end ?? const ffi.Vec2Dto(x: 0, y: 0)),
+          stops: stops,
+        );
+      case 'radial':
+        return FillData.radial(
+          center: _fromVec2(fill.center ?? const ffi.Vec2Dto(x: 0, y: 0)),
+          radius: fill.radius,
+          stops: stops,
+        );
+      default:
+        return FillData.solid(fill.colorArgb ?? 0xFF000000);
+    }
+  }
+
+  static ffi.PathStrokeDto _toPathStrokeDto(PathStrokeData stroke) =>
+      ffi.PathStrokeDto(
+        colorArgb: stroke.colorArgb & 0xFFFFFFFF,
+        width: stroke.width,
+        cap: stroke.cap,
+        join: stroke.join,
+        dash: Float32List.fromList(stroke.dash),
+      );
+
+  static PathStrokeData _fromPathStrokeDto(ffi.PathStrokeDto stroke) =>
+      PathStrokeData(
+        colorArgb: stroke.colorArgb,
+        width: stroke.width,
+        cap: stroke.cap,
+        join: stroke.join,
+        dash: stroke.dash.toList(growable: false),
+      );
+
+  static ffi.VectorDataDto _toVectorDataDto(VectorData data) =>
+      ffi.VectorDataDto(
+        shape: data.shape == null ? null : _toShapeGeometryDto(data.shape!),
+        path: _toVectorPathDto(data.path),
+        fill: data.fill == null ? null : _toFillDto(data.fill!),
+        stroke: data.stroke == null ? null : _toPathStrokeDto(data.stroke!),
+        fillRule: data.fillRule,
+      );
+
+  static VectorData _fromVectorData(ffi.VectorDataDto data) => VectorData(
+    shape: data.shape == null ? null : _fromShapeGeometry(data.shape!),
+    path: _fromVectorPath(data.path),
+    fill: data.fill == null ? null : _fromFillDto(data.fill!),
+    stroke: data.stroke == null ? null : _fromPathStrokeDto(data.stroke!),
+    fillRule: data.fillRule,
+  );
+
+  static ffi.TextDataDto _toTextDataDto(TextData data) => ffi.TextDataDto(
+    content: data.content,
+    fontFamily: data.fontFamily,
+    fontSize: data.fontSize,
+    fontWeight: data.fontWeight,
+    colorArgb: data.colorArgb & 0xFFFFFFFF,
+    align: data.align,
+    tracking: data.tracking,
+    lineHeight: data.lineHeight,
+    ligatures: data.ligatures,
+    x: data.x,
+    y: data.y,
+    maxWidth: data.maxWidth,
+    pathLayerId: data.pathLayerId,
+    pathOffset: data.pathOffset,
+    pathFlip: data.pathFlip,
+    pathSpacing: data.pathSpacing,
+  );
+
+  static TextData _fromTextData(ffi.TextDataDto data) => TextData(
+    content: data.content,
+    fontFamily: data.fontFamily,
+    fontSize: data.fontSize,
+    fontWeight: data.fontWeight,
+    colorArgb: data.colorArgb,
+    align: data.align,
+    tracking: data.tracking,
+    lineHeight: data.lineHeight,
+    ligatures: data.ligatures,
+    x: data.x,
+    y: data.y,
+    maxWidth: data.maxWidth,
+    pathLayerId: data.pathLayerId,
+    pathOffset: data.pathOffset,
+    pathFlip: data.pathFlip,
+    pathSpacing: data.pathSpacing,
+  );
+
+  static ffi.DropShadowDto _toDropShadowDto(DropShadowData shadow) =>
+      ffi.DropShadowDto(
+        colorArgb: shadow.colorArgb & 0xFFFFFFFF,
+        offsetX: shadow.offsetX,
+        offsetY: shadow.offsetY,
+        blur: shadow.blur,
+        spread: shadow.spread,
+      );
+
+  static DropShadowData _fromDropShadowDto(ffi.DropShadowDto shadow) =>
+      DropShadowData(
+        colorArgb: shadow.colorArgb,
+        offsetX: shadow.offsetX,
+        offsetY: shadow.offsetY,
+        blur: shadow.blur,
+        spread: shadow.spread,
+      );
+
+  static ffi.StyleStrokeDto _toStyleStrokeDto(StyleStrokeData stroke) =>
+      ffi.StyleStrokeDto(
+        colorArgb: stroke.colorArgb & 0xFFFFFFFF,
+        width: stroke.width,
+        position: stroke.position,
+      );
+
+  static StyleStrokeData _fromStyleStrokeDto(ffi.StyleStrokeDto stroke) =>
+      StyleStrokeData(
+        colorArgb: stroke.colorArgb,
+        width: stroke.width,
+        position: stroke.position,
+      );
+
+  static ffi.LayerStyleDto _toLayerStyleDto(LayerStyleData style) =>
+      ffi.LayerStyleDto(
+        stroke: style.stroke == null ? null : _toStyleStrokeDto(style.stroke!),
+        shadows: [for (final shadow in style.shadows) _toDropShadowDto(shadow)],
+        fill: style.fill == null ? null : _toFillDto(style.fill!),
+      );
+
+  static LayerStyleData _fromLayerStyle(
+    ffi.LayerStyleDto style,
+  ) => LayerStyleData(
+    stroke: style.stroke == null ? null : _fromStyleStrokeDto(style.stroke!),
+    shadows: [for (final shadow in style.shadows) _fromDropShadowDto(shadow)],
+    fill: style.fill == null ? null : _fromFillDto(style.fill!),
+  );
+
   // --- descripteurs -------------------------------------------------------
 
   @override
@@ -550,10 +846,20 @@ class FfiSession extends ImaginSession {
 
   // --- historique ---------------------------------------------------------
 
+  /// Résout les icônes M7 absentes de la table de base sans modifier
+  /// `session_icons.dart` (hors périmètre de ce lot).
+  static IconData _historyIcon(String name) => switch (name) {
+    'timeline' => Icons.timeline,
+    'join_full' => Icons.join_full,
+    'gesture' => Icons.gesture,
+    'title' => Icons.title,
+    _ => iconFromName(name),
+  };
+
   @override
   List<HistoryEntry> get history => List.unmodifiable(
     _snapshot.history.map(
-      (entry) => HistoryEntry(entry.label, icon: iconFromName(entry.icon)),
+      (entry) => HistoryEntry(entry.label, icon: _historyIcon(entry.icon)),
     ),
   );
 

@@ -29,6 +29,92 @@ String? _libraryPath() {
   return null;
 }
 
+VectorPathData _rectPath(double x, double y, double width, double height) =>
+    VectorPathData([
+      SubpathData(
+        nodes: [
+          PathNodeData(point: VectorPointData(x, y)),
+          PathNodeData(point: VectorPointData(x + width, y)),
+          PathNodeData(point: VectorPointData(x + width, y + height)),
+          PathNodeData(point: VectorPointData(x, y + height)),
+        ],
+        closed: true,
+      ),
+    ]);
+
+VectorData _sampleVector() => const VectorData(
+  shape: ShapeGeometryData(
+    kind: 'roundedRectangle',
+    x: 10,
+    y: 20,
+    width: 60,
+    height: 40,
+    cornerRadius: 6,
+    sides: 7,
+    innerRatio: 0.4,
+  ),
+  path: VectorPathData([
+    SubpathData(
+      nodes: [
+        PathNodeData(
+          point: VectorPointData(10, 20),
+          inHandle: VectorPointData(-2, 1),
+          outHandle: VectorPointData(2, -1),
+          smooth: true,
+        ),
+        PathNodeData(point: VectorPointData(70, 20)),
+      ],
+      closed: true,
+    ),
+  ]),
+  fill: FillData.linear(
+    start: VectorPointData(10, 20),
+    end: VectorPointData(70, 60),
+    stops: [GradientStopData(0, 0xFFFF0000), GradientStopData(1, 0x800000FF)],
+  ),
+  stroke: PathStrokeData(
+    colorArgb: 0xFF102030,
+    width: 2.5,
+    cap: 'round',
+    join: 'bevel',
+    dash: [4, 2],
+  ),
+  fillRule: 'evenodd',
+);
+
+TextData _sampleText() => const TextData(
+  content: 'Bonjour le monde entier et au-delà',
+  fontFamily: 'Archivo',
+  fontSize: 52,
+  fontWeight: 700,
+  colorArgb: 0xFF123456,
+  align: 'center',
+  tracking: 0.05,
+  lineHeight: 1.3,
+  ligatures: false,
+  x: 12,
+  y: 24,
+  maxWidth: 300,
+  pathLayerId: 'l-path',
+  pathOffset: 0.25,
+  pathFlip: true,
+  pathSpacing: 0.1,
+);
+
+LayerStyleData _sampleStyle() => const LayerStyleData(
+  stroke: StyleStrokeData(colorArgb: 0xFF804020, width: 3, position: 'outside'),
+  shadows: [
+    DropShadowData(
+      colorArgb: 0x80000000,
+      offsetX: 2,
+      offsetY: 4,
+      blur: 8,
+      spread: 1,
+    ),
+  ],
+  fill: FillData.solid(0x80AABBCC),
+);
+
 void main() {
   final libraryPath = _libraryPath();
   final skipReason = libraryPath == null
@@ -905,6 +991,364 @@ void main() {
       expect(frame.pixels.length, 32 * 32 * 4);
       expect(frame.revision, greaterThanOrEqualTo(0));
       expect(frame.isValid, isTrue);
+    });
+    test('M7 : addVectorLayer / updateVectorLayer via FfiSession', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Vecteur',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.addVectorLayer(_sampleVector(), name: 'Logo');
+      await session.flush();
+      expect(session.lastError, isNull);
+      final created = session.selectedLayer!;
+      expect(created.kind, LayerKind.vector);
+      expect(created.name, 'Logo');
+      expect(created.subtitle, 'Vecteur');
+      expect(session.history.last.label, 'Forme — Logo');
+      expect(session.history.last.icon, Icons.category_outlined);
+      final vector = created.vector!;
+      expect(vector.shape?.kind, 'roundedRectangle');
+      expect(vector.shape?.x, 10);
+      expect(vector.shape?.width, 60);
+      expect(vector.shape?.cornerRadius, 6);
+      expect(vector.shape?.sides, 7);
+      expect(vector.path.subpaths.length, 1);
+      expect(vector.path.subpaths.first.closed, isTrue);
+      expect(vector.path.subpaths.first.nodes.length, 2);
+      expect(vector.path.subpaths.first.nodes.first.smooth, isTrue);
+      expect(vector.path.subpaths.first.nodes.first.inHandle?.x, -2);
+      expect(vector.path.subpaths.first.nodes.first.outHandle?.y, -1);
+      final fill = vector.fill!;
+      expect(fill.kind, 'linear');
+      expect(fill.start?.x, 10);
+      expect(fill.end?.y, 60);
+      expect(fill.stops.length, 2);
+      expect(fill.stops[0].colorArgb, 0xFFFF0000);
+      expect(fill.stops[1].colorArgb, 0x800000FF);
+      final stroke = vector.stroke!;
+      expect(stroke.colorArgb, 0xFF102030);
+      expect(stroke.width, closeTo(2.5, 1e-6));
+      expect(stroke.cap, 'round');
+      expect(stroke.join, 'bevel');
+      expect(stroke.dash, [4, 2]);
+      expect(vector.fillRule, 'evenodd');
+
+      final updated = VectorData(
+        path: VectorPathData([
+          _rectPath(0, 0, 10, 10).subpaths.first,
+          _rectPath(20, 20, 5, 5).subpaths.first,
+        ]),
+        fill: const FillData.radial(
+          center: VectorPointData(50, 50),
+          radius: 25,
+          stops: [GradientStopData(0.5, 0xFFFFFFFF)],
+        ),
+        fillRule: 'nonzero',
+      );
+      session.updateVectorLayer(created.id, updated);
+      await session.flush();
+      expect(session.lastError, isNull);
+      final layer = session.layers.firstWhere((l) => l.id == created.id);
+      expect(layer.subtitle, 'Tracé · 2 sous-tracé(s)');
+      expect(layer.vector?.shape, isNull);
+      expect(layer.vector?.path.subpaths.length, 2);
+      expect(layer.vector?.fill?.kind, 'radial');
+      expect(layer.vector?.fill?.center?.x, 50);
+      expect(layer.vector?.fill?.radius, 25);
+      expect(layer.vector?.fillRule, 'nonzero');
+      expect(session.history.last.label, 'Modifier le tracé — Logo');
+      expect(session.history.last.icon, Icons.timeline);
+    });
+
+    test('M7 : addTextLayer / updateTextLayer / setLayerStyle', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Texte',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.addTextLayer(_sampleText());
+      await session.flush();
+      expect(session.lastError, isNull);
+      final created = session.selectedLayer!;
+      expect(created.kind, LayerKind.text);
+      expect(created.name, 'Texte — Bonjour le monde entie…');
+      expect(created.subtitle, 'Archivo · 52 px');
+      expect(session.history.last.label, 'Texte — Archivo');
+      expect(session.history.last.icon, Icons.title);
+      final text = created.text!;
+      expect(text.content, 'Bonjour le monde entier et au-delà');
+      expect(text.fontFamily, 'Archivo');
+      expect(text.fontSize, 52);
+      expect(text.fontWeight, 700);
+      expect(text.colorArgb, 0xFF123456);
+      expect(text.align, 'center');
+      expect(text.tracking, closeTo(0.05, 1e-6));
+      expect(text.lineHeight, closeTo(1.3, 1e-6));
+      expect(text.ligatures, isFalse);
+      expect(text.x, 12);
+      expect(text.y, 24);
+      expect(text.maxWidth, 300);
+      expect(text.pathLayerId, 'l-path');
+      expect(text.pathOffset, closeTo(0.25, 1e-6));
+      expect(text.pathFlip, isTrue);
+      expect(text.pathSpacing, closeTo(0.1, 1e-6));
+
+      final updated = _sampleText().copyWith(
+        content: 'Nouveau contenu',
+        fontFamily: 'Inter',
+        fontSize: 24,
+        align: 'right',
+        maxWidth: null,
+        clearPath: true,
+        pathFlip: false,
+      );
+      session.updateTextLayer(created.id, updated);
+      await session.flush();
+      final layer = session.layers.firstWhere((l) => l.id == created.id);
+      expect(layer.name, 'Texte — Nouveau contenu');
+      expect(layer.subtitle, 'Inter · 24 px');
+      expect(layer.text?.content, 'Nouveau contenu');
+      expect(layer.text?.align, 'right');
+      expect(layer.text?.pathLayerId, isNull);
+      expect(
+        session.history.last.label,
+        'Modifier le texte — Texte — Nouveau contenu',
+      );
+      expect(session.history.last.icon, Icons.edit_outlined);
+
+      session.setLayerStyle(created.id, _sampleStyle());
+      await session.flush();
+      expect(session.lastError, isNull);
+      var styled = session.layers.firstWhere((l) => l.id == created.id);
+      expect(styled.styles, isNotNull);
+      expect(styled.styles!.stroke?.colorArgb, 0xFF804020);
+      expect(styled.styles!.stroke?.width, 3);
+      expect(styled.styles!.stroke?.position, 'outside');
+      expect(styled.styles!.shadows.length, 1);
+      expect(styled.styles!.shadows.first.colorArgb, 0x80000000);
+      expect(styled.styles!.shadows.first.offsetY, 4);
+      expect(styled.styles!.fill?.kind, 'solid');
+      expect(styled.styles!.fill?.colorArgb, 0x80AABBCC);
+      expect(
+        session.history.last.label,
+        'Style de calque — Texte — Nouveau contenu',
+      );
+      expect(session.history.last.icon, Icons.auto_awesome);
+
+      // Un style vide est normalisé à None côté cœur.
+      session.setLayerStyle(created.id, const LayerStyleData());
+      await session.flush();
+      styled = session.layers.firstWhere((l) => l.id == created.id);
+      expect(styled.styles, isNull);
+
+      session.setLayerStyle(created.id, _sampleStyle());
+      await session.flush();
+      session.setLayerStyle(created.id, null);
+      await session.flush();
+      styled = session.layers.firstWhere((l) => l.id == created.id);
+      expect(styled.styles, isNull);
+    });
+
+    test(
+      'M7 : sauvegarde .imgn et réouverture des calques vector/text/styles',
+      () async {
+        session.createDocument(
+          NewDocumentSpec(
+            name: 'Archive M7',
+            width: 64,
+            height: 64,
+            background: 'Transparent',
+          ),
+        );
+        await session.flush();
+        session.addVectorLayer(_sampleVector(), name: 'Logo');
+        await session.flush();
+        final vectorId = session.selectedLayer!.id;
+        session.setLayerStyle(vectorId, _sampleStyle());
+        session.addTextLayer(_sampleText().copyWith(pathLayerId: vectorId));
+        await session.flush();
+        expect(session.lastError, isNull);
+        final textId = session.selectedLayer!.id;
+
+        final bytes = await session.saveNativeDocument();
+        expect(session.lastError, isNull);
+        expect(bytes, isNotNull);
+        expect(bytes!.sublist(0, 4), [0x50, 0x4B, 0x03, 0x04]);
+
+        final other = await FfiSession.create();
+        addTearDown(other.dispose);
+        final opened = await other.openDocumentBytes(bytes, name: 'm7.imgn');
+        expect(opened, isTrue);
+        expect(other.lastError, isNull);
+        expect(other.document?.name, 'Archive M7');
+        expect(other.layers.length, 3);
+
+        final vector = other.layers.firstWhere((l) => l.id == vectorId);
+        expect(vector.kind, LayerKind.vector);
+        expect(vector.vector?.shape?.kind, 'roundedRectangle');
+        expect(vector.vector?.shape?.x, 10);
+        expect(vector.vector?.path.subpaths.single.nodes.first.smooth, isTrue);
+        expect(vector.vector?.fill?.kind, 'linear');
+        expect(vector.vector?.fill?.stops[0].colorArgb, 0xFFFF0000);
+        expect(vector.vector?.stroke?.cap, 'round');
+        expect(vector.vector?.stroke?.dash, [4, 2]);
+        expect(vector.vector?.fillRule, 'evenodd');
+        expect(vector.styles?.stroke?.position, 'outside');
+        expect(vector.styles?.shadows.single.colorArgb, 0x80000000);
+        expect(vector.styles?.fill?.colorArgb, 0x80AABBCC);
+
+        final text = other.layers.firstWhere((l) => l.id == textId);
+        expect(text.kind, LayerKind.text);
+        expect(text.name, 'Texte — Bonjour le monde entie…');
+        expect(text.text?.content, 'Bonjour le monde entier et au-delà');
+        expect(text.text?.fontFamily, 'Archivo');
+        expect(text.text?.fontSize, 52);
+        expect(text.text?.colorArgb, 0xFF123456);
+        expect(text.text?.align, 'center');
+        expect(text.text?.maxWidth, 300);
+        expect(text.text?.pathLayerId, vectorId);
+        expect(text.text?.pathFlip, isTrue);
+        expect(text.text?.pathSpacing, closeTo(0.1, 1e-6));
+      },
+    );
+
+    test('M7 : opération booléenne entre rectangles', () async {
+      // Dépend du moteur vectoriel réel (`boolean_operation` est un squelette
+      // dans ce worktree : ce test échoue localement sur le tracé non vide).
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Booléen',
+          width: 128,
+          height: 128,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      VectorData rect(double x, double y) => VectorData(
+        shape: ShapeGeometryData(
+          kind: 'rectangle',
+          x: x,
+          y: y,
+          width: 40,
+          height: 40,
+        ),
+        path: _rectPath(x, y, 40, 40),
+        fill: const FillData.solid(0xFF336699),
+      );
+      session.addVectorLayer(rect(0, 0), name: 'Base');
+      await session.flush();
+      final baseId = session.selectedLayer!.id;
+      session.addVectorLayer(rect(20, 20), name: 'Autre');
+      await session.flush();
+      final otherId = session.selectedLayer!.id;
+
+      session.booleanVectorLayers(baseId, otherId, 'union');
+      await session.flush();
+      expect(session.lastError, isNull);
+      expect(session.layers.any((l) => l.id == otherId), isFalse);
+      final base = session.layers.firstWhere((l) => l.id == baseId);
+      expect(base.vector?.shape, isNull);
+      expect(
+        base.vector?.path.subpaths.isNotEmpty,
+        isTrue,
+        reason: 'l’union de deux rectangles doit produire un tracé non vide',
+      );
+      expect(base.kind, LayerKind.vector);
+      expect(session.history.last.label, 'Union — Base');
+      expect(session.history.last.icon, Icons.join_full);
+    });
+
+    test(
+      'M7 : opération booléenne invalide remonte une erreur typée',
+      () async {
+        session.booleanVectorLayers('l-1', 'l-2', 'inconnue');
+        await session.flush();
+        final error = session.lastError;
+        expect(error, isA<ffi.ImaginError>());
+        expect((error! as ffi.ImaginError).code, 'invalid_operation');
+      },
+    );
+
+    test('M7 : conversion texte → contour', () async {
+      // Dépend du moteur texte réel (`text_to_path` est un squelette dans ce
+      // worktree : ce test échoue localement avec `text_unavailable`).
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Contour',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.addTextLayer(
+        _sampleText().copyWith(
+          content: 'Logo',
+          fontFamily: 'Inter',
+          fontSize: 32,
+          colorArgb: 0xFF336699,
+        ),
+      );
+      await session.flush();
+      final textId = session.selectedLayer!.id;
+      session.convertTextToVector(textId);
+      await session.flush();
+      expect(session.lastError, isNull);
+      final converted = session.layers.firstWhere((l) => l.id == textId);
+      expect(converted.kind, LayerKind.vector);
+      expect(converted.name, 'Contour — Texte — Logo');
+      expect(converted.subtitle, 'Contour vectoriel');
+      expect(converted.text, isNull);
+      expect(converted.vector?.shape, isNull);
+      expect(converted.vector?.path.subpaths.isNotEmpty, isTrue);
+      expect(converted.vector?.fill?.kind, 'solid');
+      expect(converted.vector?.fill?.colorArgb, 0xFF336699);
+      expect(session.history.last.label, 'Convertir en contour — Texte — Logo');
+      expect(session.history.last.icon, Icons.gesture);
+    });
+
+    test('M7 : conversion erreurs typées et booléen erreurs typées', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Erreurs M7',
+          width: 32,
+          height: 32,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.convertTextToVector('l-404');
+      await session.flush();
+      var error = session.lastError;
+      expect(error, isA<ffi.ImaginError>());
+      expect((error! as ffi.ImaginError).code, 'layer_not_found');
+
+      session.convertTextToVector('l-1');
+      await session.flush();
+      error = session.lastError;
+      expect(error, isA<ffi.ImaginError>());
+      expect((error! as ffi.ImaginError).code, 'not_text_layer');
+
+      session.booleanVectorLayers('l-404', 'l-1', 'union');
+      await session.flush();
+      error = session.lastError;
+      expect(error, isA<ffi.ImaginError>());
+      expect((error! as ffi.ImaginError).code, 'layer_not_found');
+
+      session.booleanVectorLayers('l-1', 'l-404', 'union');
+      await session.flush();
+      error = session.lastError;
+      expect(error, isA<ffi.ImaginError>());
+      expect((error! as ffi.ImaginError).code, 'not_vector_layer');
     });
   }, skip: skipReason);
 }

@@ -15,8 +15,9 @@ use imagin_core::selection::{self, SelectionMode};
 use imagin_core::{
     AdjustmentInfo, AdjustmentOp, Affine, AppliedAdjustment, ColorProfile, ContentMap,
     ControlStore, ControlValue, CoreError, DirtyRegion, DocHistory, DocModel, Document,
-    ExportResult, ExportSettings, HistoryEntry, Layer, LayerKind, NewDocumentSpec, Preview,
-    RecentDocument, Rect, Rgba8, TileGrid, TileId,
+    ExportResult, ExportSettings, Fill, FillRule, HistoryEntry, Layer, LayerKind, LayerStyle,
+    NewDocumentSpec, Preview, RecentDocument, Rect, Rgba8, ShapeKind, TextData, TileGrid, TileId,
+    VectorData, VectorPath,
 };
 
 use crate::archive::SessionArchive;
@@ -784,6 +785,39 @@ impl SessionState {
             }
             C::MoveLayer { id, delta } => {
                 self.move_layer(&id, delta);
+                Ok(EventKind::Layers)
+            }
+            C::AddVectorLayer { data, name } => {
+                self.add_vector_layer(data, name);
+                Ok(EventKind::Layers)
+            }
+            C::UpdateVectorLayer { id, data } => {
+                self.update_vector_layer(&id, data);
+                Ok(EventKind::Layers)
+            }
+            C::BooleanVectorLayers {
+                base_id,
+                other_id,
+                operation,
+                result,
+            } => {
+                self.boolean_vector_layers(&base_id, &other_id, &operation, result);
+                Ok(EventKind::Layers)
+            }
+            C::AddTextLayer(data) => {
+                self.add_text_layer(data);
+                Ok(EventKind::Layers)
+            }
+            C::UpdateTextLayer { id, data } => {
+                self.update_text_layer(&id, data);
+                Ok(EventKind::Layers)
+            }
+            C::ConvertTextToVector { id, path } => {
+                self.convert_text_to_vector(&id, path);
+                Ok(EventKind::Layers)
+            }
+            C::SetLayerStyle { id, style } => {
+                self.set_layer_style(&id, style);
                 Ok(EventKind::Layers)
             }
             C::SelectRectangle {
@@ -2361,6 +2395,218 @@ impl SessionState {
         self.preview_bypass = false;
         self.render_revision += 1;
         self.dirty.clear();
+    }
+
+    fn insert_index_after_selected(&self) -> usize {
+        self.selected_layer
+            .as_deref()
+            .and_then(|id| self.layer_index(id))
+            .map(|index| index + 1)
+            .unwrap_or(0)
+            .min(self.layers.len())
+    }
+
+    fn selected_layer_depth(&self) -> u32 {
+        self.selected_layer
+            .as_deref()
+            .and_then(|id| self.layers.iter().find(|layer| layer.id == id))
+            .map(|layer| layer.depth)
+            .unwrap_or(0)
+    }
+
+    fn add_vector_layer(&mut self, mut data: VectorData, name: Option<String>) {
+        if data.shape.is_some() && data.path.subpaths.is_empty() {
+            if let Some(shape) = data.shape {
+                data.path = shape.to_path();
+            }
+        }
+        let default_name = match data.shape.map(|shape| shape.kind) {
+            Some(ShapeKind::Rectangle) => "Rectangle",
+            Some(ShapeKind::RoundedRectangle) => "Rectangle arrondi",
+            Some(ShapeKind::Ellipse) => "Ellipse",
+            Some(ShapeKind::Line) => "Ligne",
+            Some(ShapeKind::Triangle) => "Triangle",
+            Some(ShapeKind::Diamond) => "Losange",
+            Some(ShapeKind::Pentagon) => "Pentagone",
+            Some(ShapeKind::Star) => "Étoile",
+            Some(ShapeKind::Arrow) => "Flèche",
+            Some(ShapeKind::Heart) => "Cœur",
+            None => "Tracé",
+        };
+        let layer_name = name.unwrap_or_else(|| default_name.to_string());
+        let insert_at = self.insert_index_after_selected();
+        let depth = self.selected_layer_depth();
+        let id = self.next_layer_id();
+        let layer = Layer::new(id.clone(), layer_name.clone(), LayerKind::Vector)
+            .with_subtitle("Vecteur")
+            .with_depth(depth)
+            .with_vector(data);
+        self.layers.insert(insert_at, layer);
+        self.selected_layer = Some(id);
+        self.push_history(format!("Forme — {layer_name}"), "category_outlined");
+    }
+
+    fn update_vector_layer(&mut self, id: &str, data: VectorData) {
+        let Some(index) = self.layer_index(id) else {
+            return;
+        };
+        if self.layers[index].kind != LayerKind::Vector {
+            return;
+        }
+        let subtitle = if data.shape.is_some() {
+            format!("Forme · {} tracé(s)", data.path.subpaths.len())
+        } else {
+            format!("Tracé · {} sous-tracé(s)", data.path.subpaths.len())
+        };
+        let name = {
+            let layer = &mut self.layers[index];
+            layer.vector = Some(data);
+            layer.subtitle = Some(subtitle);
+            layer.name.clone()
+        };
+        self.push_history(format!("Modifier le tracé — {name}"), "timeline");
+    }
+
+    fn boolean_vector_layers(
+        &mut self,
+        base_id: &str,
+        other_id: &str,
+        operation: &str,
+        result: VectorPath,
+    ) {
+        if base_id == other_id {
+            return;
+        }
+        let Some(base_index) = self.layer_index(base_id) else {
+            return;
+        };
+        let Some(other_index) = self.layer_index(other_id) else {
+            return;
+        };
+        if self.layers[base_index].kind != LayerKind::Vector
+            || self.layers[other_index].kind != LayerKind::Vector
+        {
+            return;
+        }
+        let mut data = self.layers[base_index].vector.clone().unwrap_or_default();
+        data.shape = None;
+        data.path = result;
+        self.layers[base_index].vector = Some(data);
+        let base_name = self.layers[base_index].name.clone();
+        self.layers.remove(other_index);
+        self.content.clear_layer(other_id);
+        self.selected_layer = Some(base_id.to_string());
+        let label = match operation {
+            "subtract" => "Soustraction",
+            "intersect" => "Intersection",
+            "exclude" => "Exclusion",
+            _ => "Union",
+        };
+        self.push_history(format!("{label} — {base_name}"), "join_full");
+    }
+
+    fn text_snippet_name(content: &str) -> Option<String> {
+        let snippet = content.trim().replace('\n', " ");
+        if snippet.is_empty() {
+            return None;
+        }
+        let short = if snippet.chars().count() > 22 {
+            let prefix: String = snippet.chars().take(22).collect();
+            format!("{prefix}…")
+        } else {
+            snippet
+        };
+        Some(format!("Texte — {short}"))
+    }
+
+    fn text_subtitle(data: &TextData) -> String {
+        format!(
+            "{} · {} px",
+            data.font_family,
+            data.font_size.round() as i64
+        )
+    }
+
+    fn add_text_layer(&mut self, data: TextData) {
+        let name = Self::text_snippet_name(&data.content).unwrap_or_else(|| "Texte".to_string());
+        let subtitle = Self::text_subtitle(&data);
+        let history_label = format!("Texte — {}", data.font_family);
+        let insert_at = self.insert_index_after_selected();
+        let depth = self.selected_layer_depth();
+        let id = self.next_layer_id();
+        let layer = Layer::new(id.clone(), name, LayerKind::Text)
+            .with_subtitle(subtitle)
+            .with_depth(depth)
+            .with_text(data);
+        self.layers.insert(insert_at, layer);
+        self.selected_layer = Some(id);
+        self.push_history(history_label, "title");
+    }
+
+    fn update_text_layer(&mut self, id: &str, data: TextData) {
+        let Some(index) = self.layer_index(id) else {
+            return;
+        };
+        if self.layers[index].kind != LayerKind::Text {
+            return;
+        }
+        let subtitle = Self::text_subtitle(&data);
+        let new_name = Self::text_snippet_name(&data.content);
+        let name = {
+            let layer = &mut self.layers[index];
+            layer.text = Some(data);
+            layer.subtitle = Some(subtitle);
+            if let Some(new_name) = new_name {
+                layer.name = new_name;
+            }
+            layer.name.clone()
+        };
+        self.push_history(format!("Modifier le texte — {name}"), "edit_outlined");
+    }
+
+    fn convert_text_to_vector(&mut self, id: &str, path: VectorPath) {
+        let Some(index) = self.layer_index(id) else {
+            return;
+        };
+        if self.layers[index].kind != LayerKind::Text {
+            return;
+        }
+        let old_name = self.layers[index].name.clone();
+        let text = self.layers[index].text.clone().unwrap_or_default();
+        let new_name = if old_name.starts_with("Contour — ") {
+            old_name.clone()
+        } else {
+            format!("Contour — {old_name}")
+        };
+        let vector = VectorData {
+            shape: None,
+            path,
+            fill: Some(Fill::Solid(text.color)),
+            stroke: None,
+            fill_rule: FillRule::NonZero,
+        };
+        {
+            let layer = &mut self.layers[index];
+            layer.name = new_name;
+            layer.kind = LayerKind::Vector;
+            layer.subtitle = Some("Contour vectoriel".to_string());
+            layer.vector = Some(vector);
+            layer.text = None;
+        }
+        self.selected_layer = Some(id.to_string());
+        self.push_history(format!("Convertir en contour — {old_name}"), "gesture");
+    }
+
+    fn set_layer_style(&mut self, id: &str, style: Option<LayerStyle>) {
+        let Some(index) = self.layer_index(id) else {
+            return;
+        };
+        let normalized = style.filter(|style| {
+            style.stroke.is_some() || !style.shadows.is_empty() || style.fill.is_some()
+        });
+        let name = self.layers[index].name.clone();
+        self.layers[index].styles = normalized;
+        self.push_history(format!("Style de calque — {name}"), "auto_awesome");
     }
 
     fn add_layer(&mut self, kind: LayerKind, name: &str) {

@@ -30,6 +30,10 @@
 | 0026 | Format natif `.imgn` : conteneur ZIP64 versionné, tuiles brutes `.imgnr` | accepté | M6 |
 | 0027 | Autosave WAL, port `DocumentJournal` et reprise après crash | accepté | M6 |
 | 0028 | SAF, partage Android et échange d'octets Flutter par canal natif | accepté | M6 |
+| 0029 | Modèle vectoriel pur et rastérisation CPU par assets | accepté | M7 |
+| 0030 | Texte : `cosmic-text` + `swash`, polices OFL embarquées et rasterisation par tuile | accepté | M7 |
+| 0031 | Styles de calque non destructifs : contour, ombres portées et remplissage | accepté | M7 |
+| 0032 | Édition de nœuds côté Flutter, cibles 60 fps et opérations booléennes `i_overlay` | accepté | M7 |
 
 Cycle de vie : `proposé` → `accepté` → (`remplacé par NNNN` | `déprécié`).
 Un ADR accepté n'est jamais réécrit : une nouvelle décision crée un nouvel ADR.

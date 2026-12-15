@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 use imagin_app::ports::{DocumentJournal, RenderRequest};
 use imagin_app::{SessionActor, SessionArchive, SessionCommand, SessionSnapshot, SessionState};
 use imagin_core::{
-    ColorProfile, ContentMap, ControlStore, Document, ExportSettings, Layer, LayerKind, Rgba8,
-    TileGrid,
+    BooleanOp, ColorProfile, ContentMap, ControlStore, Document, ExportSettings, Layer, LayerKind,
+    Rgba8, TileGrid, VectorData,
 };
 use imagin_io::{DecodedImage, EncodeOptions, ImageFormat, WalJournal};
 use imagin_render_cpu::CpuRenderer;
@@ -22,9 +22,9 @@ use crate::frb_generated::StreamSink;
 use super::dto::EventKindDto;
 use super::dto::{
     AdjustmentInfoDto, ControlChoiceDto, ControlNumberDto, ExportFileDto, ExportResultDto,
-    ExportSettingsDto, FrameDto, HistogramDto, ImaginError, LayerKindDto, NewDocumentSpecDto,
-    PointDto, RecentDocumentDto, SessionEventDto, SessionSnapshotDto, StrokeSampleDto,
-    TransformDto, ViewportRequestDto,
+    ExportSettingsDto, FrameDto, HistogramDto, ImaginError, LayerKindDto, LayerStyleDto,
+    NewDocumentSpecDto, PointDto, RecentDocumentDto, SessionEventDto, SessionSnapshotDto,
+    StrokeSampleDto, TextDataDto, TransformDto, VectorDataDto, ViewportRequestDto,
 };
 
 type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
@@ -46,6 +46,17 @@ pub struct SessionHandle {
 }
 
 impl SessionHandle {
+    fn archive(&self) -> Result<SessionArchive, ImaginError> {
+        let guard = self
+            .actor
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match guard.as_ref() {
+            Some(actor) => actor.archive().map_err(ImaginError::from),
+            None => Err(session_closed()),
+        }
+    }
+
     fn dispatch(&self, command: SessionCommand) -> Result<(), ImaginError> {
         let guard = self
             .actor
@@ -517,6 +528,131 @@ impl SessionHandle {
     /// Déplace un calque dans la pile.
     pub fn move_layer(&self, id: String, delta: i32) -> Result<(), ImaginError> {
         self.dispatch(SessionCommand::MoveLayer { id, delta })
+    }
+
+    // --- vecteur, texte et styles de calque (M7) --------------------------
+
+    /// Ajoute un calque vectoriel après le calque sélectionné.
+    pub fn add_vector_layer(
+        &self,
+        data: VectorDataDto,
+        name: Option<String>,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::AddVectorLayer {
+            data: data.into(),
+            name,
+        })
+    }
+
+    /// Remplace les données d'un calque vectoriel.
+    pub fn update_vector_layer(&self, id: String, data: VectorDataDto) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::UpdateVectorLayer {
+            id,
+            data: data.into(),
+        })
+    }
+
+    /// Applique une opération booléenne entre deux calques vectoriels.
+    ///
+    /// Le tracé résultant est calculé par `imagin-render-cpu` puis appliqué par
+    /// la session : le calque `base_id` reçoit le résultat (sa forme
+    /// paramétrique est effacée) et `other_id` est retiré. Un résultat vide est
+    /// accepté (la forme peut disparaître, par exemple pour une intersection
+    /// disjointe) et reste visible dans l'historique.
+    pub fn boolean_vector_layers(
+        &self,
+        base_id: String,
+        other_id: String,
+        operation: String,
+    ) -> Result<(), ImaginError> {
+        let op = BooleanOp::parse(&operation).ok_or_else(|| ImaginError {
+            code: "invalid_operation".to_string(),
+            message: format!("Opération booléenne inconnue : {operation}"),
+            detail: None,
+        })?;
+        let archive = self.archive()?;
+        let base = find_vector_data(&archive, &base_id)?;
+        let other = find_vector_data(&archive, &other_id)?;
+        let result = imagin_render_cpu::boolean_operation(&base.path, &other.path, op);
+        self.dispatch(SessionCommand::BooleanVectorLayers {
+            base_id,
+            other_id,
+            operation: op.as_str().to_string(),
+            result,
+        })
+    }
+
+    /// Ajoute un calque texte après le calque sélectionné.
+    pub fn add_text_layer(&self, data: TextDataDto) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::AddTextLayer(data.into()))
+    }
+
+    /// Met à jour le contenu et le style d'un calque texte.
+    pub fn update_text_layer(&self, id: String, data: TextDataDto) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::UpdateTextLayer {
+            id,
+            data: data.into(),
+        })
+    }
+
+    /// Convertit un calque texte en calque vectoriel (contour des glyphes).
+    ///
+    /// Le tracé cible du texte sur tracé, s'il pointe vers un calque
+    /// vectoriel, est résolu avant l'appel au moteur texte. Les erreurs de
+    /// façonnage remontent avec leur code stable (`text_unavailable`,
+    /// `font_not_found`…).
+    pub fn convert_text_to_vector(&self, id: String) -> Result<(), ImaginError> {
+        let archive = self.archive()?;
+        let layer = archive
+            .layers
+            .iter()
+            .find(|layer| layer.id == id)
+            .ok_or_else(|| ImaginError {
+                code: "layer_not_found".to_string(),
+                message: format!("Calque introuvable : {id}"),
+                detail: None,
+            })?;
+        if layer.kind != LayerKind::Text {
+            return Err(ImaginError {
+                code: "not_text_layer".to_string(),
+                message: format!("Le calque « {} » n'est pas un calque texte.", layer.name),
+                detail: None,
+            });
+        }
+        let text = layer.text.clone().unwrap_or_default();
+        let target_path = text
+            .path_layer_id
+            .as_deref()
+            .and_then(|path_id| {
+                archive.layers.iter().find(|candidate| {
+                    candidate.id == path_id && candidate.kind == LayerKind::Vector
+                })
+            })
+            .and_then(|candidate| candidate.vector.as_ref())
+            .map(|vector| vector.path.clone());
+        let path = imagin_render_cpu::text_to_path(
+            &text,
+            target_path.as_ref(),
+            imagin_render_cpu::FontRegistry::bundled(),
+        )
+        .map_err(|error| ImaginError {
+            code: error.code,
+            message: error.message,
+            detail: None,
+        })?;
+        self.dispatch(SessionCommand::ConvertTextToVector { id, path })
+    }
+
+    /// Définit ou efface le style non destructif d'un calque.
+    pub fn set_layer_style(
+        &self,
+        id: String,
+        style: Option<LayerStyleDto>,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SetLayerStyle {
+            id,
+            style: style.map(Into::into),
+        })
     }
 
     // --- sélections (M4) --------------------------------------------------
@@ -1009,6 +1145,39 @@ impl SessionHandle {
     pub fn set_compact_panels(&self, value: bool) -> Result<(), ImaginError> {
         self.dispatch(SessionCommand::SetCompactPanels(value))
     }
+}
+
+fn find_vector_data<'a>(
+    archive: &'a SessionArchive,
+    id: &str,
+) -> Result<&'a VectorData, ImaginError> {
+    let layer = archive
+        .layers
+        .iter()
+        .find(|layer| layer.id == id)
+        .ok_or_else(|| ImaginError {
+            code: "layer_not_found".to_string(),
+            message: format!("Calque introuvable : {id}"),
+            detail: None,
+        })?;
+    if layer.kind != LayerKind::Vector {
+        return Err(ImaginError {
+            code: "not_vector_layer".to_string(),
+            message: format!(
+                "Le calque « {} » n'est pas un calque vectoriel.",
+                layer.name
+            ),
+            detail: None,
+        });
+    }
+    layer.vector.as_ref().ok_or_else(|| ImaginError {
+        code: "missing_vector_data".to_string(),
+        message: format!(
+            "Le calque vectoriel « {} » ne contient aucune donnée vectorielle.",
+            layer.name
+        ),
+        detail: None,
+    })
 }
 
 fn session_closed() -> ImaginError {
@@ -1636,9 +1805,9 @@ mod tests {
     }
 
     #[test]
-    fn version_du_contrat_est_0_6_0() {
-        assert_eq!(crate::api::API_VERSION, "0.6.0");
-        assert_eq!(crate::api::api_version(), "0.6.0");
+    fn version_du_contrat_est_0_7_0() {
+        assert_eq!(crate::api::API_VERSION, "0.7.0");
+        assert_eq!(crate::api::api_version(), "0.7.0");
     }
 
     #[test]
@@ -1889,5 +2058,522 @@ mod tests {
         handle.reset_autosave().expect("reset sans WAL");
         handle.shutdown();
         let _ = std::fs::remove_dir_all(&directory);
+    }
+    // --- M7 : vecteur, texte et styles de calque --------------------------
+
+    use crate::api::dto::{
+        DropShadowDto, FillDto, GradientStopDto, PathNodeDto, PathStrokeDto, ShapeGeometryDto,
+        StyleStrokeDto, SubpathDto, Vec2Dto, VectorPathDto,
+    };
+
+    fn m7_node(x: f32, y: f32) -> PathNodeDto {
+        PathNodeDto {
+            point: Vec2Dto { x, y },
+            in_handle: Some(Vec2Dto { x: -2.0, y: 1.0 }),
+            out_handle: Some(Vec2Dto { x: 2.0, y: -1.0 }),
+            smooth: true,
+        }
+    }
+
+    fn m7_vector_dto() -> VectorDataDto {
+        VectorDataDto {
+            shape: Some(ShapeGeometryDto {
+                kind: "roundedRectangle".to_string(),
+                x: 10.0,
+                y: 20.0,
+                width: 60.0,
+                height: 40.0,
+                corner_radius: 6.0,
+                sides: 5,
+                inner_ratio: 0.5,
+            }),
+            path: VectorPathDto {
+                subpaths: vec![SubpathDto {
+                    nodes: vec![
+                        m7_node(10.0, 20.0),
+                        PathNodeDto {
+                            point: Vec2Dto { x: 70.0, y: 20.0 },
+                            in_handle: None,
+                            out_handle: None,
+                            smooth: false,
+                        },
+                    ],
+                    closed: true,
+                }],
+            },
+            fill: Some(FillDto {
+                kind: "linear".to_string(),
+                color_argb: None,
+                start: Some(Vec2Dto { x: 10.0, y: 20.0 }),
+                end: Some(Vec2Dto { x: 70.0, y: 60.0 }),
+                center: None,
+                radius: 0.0,
+                stops: vec![
+                    GradientStopDto {
+                        offset: 0.0,
+                        color_argb: 0xFFFF0000,
+                    },
+                    GradientStopDto {
+                        offset: 1.0,
+                        color_argb: 0x800000FF,
+                    },
+                ],
+            }),
+            stroke: Some(PathStrokeDto {
+                color_argb: 0xFF102030,
+                width: 2.5,
+                cap: "round".to_string(),
+                join: "bevel".to_string(),
+                dash: vec![4.0, 2.0],
+            }),
+            fill_rule: "evenodd".to_string(),
+        }
+    }
+
+    fn m7_text_dto() -> TextDataDto {
+        TextDataDto {
+            content: "Bonjour le monde".to_string(),
+            font_family: "Archivo".to_string(),
+            font_size: 48.0,
+            font_weight: 600,
+            color_argb: 0xFFF2E6D8,
+            align: "center".to_string(),
+            tracking: 0.05,
+            line_height: 1.3,
+            ligatures: false,
+            x: 12.0,
+            y: 24.0,
+            max_width: Some(300.0),
+            path_layer_id: Some("l-vector".to_string()),
+            path_offset: 0.25,
+            path_flip: true,
+            path_spacing: 0.1,
+        }
+    }
+
+    fn m7_style_dto() -> LayerStyleDto {
+        LayerStyleDto {
+            stroke: Some(StyleStrokeDto {
+                color_argb: 0xFF804020,
+                width: 3.0,
+                position: "outside".to_string(),
+            }),
+            shadows: vec![DropShadowDto {
+                color_argb: 0x80000000,
+                offset_x: 2.0,
+                offset_y: 4.0,
+                blur: 8.0,
+                spread: 1.0,
+            }],
+            fill: Some(FillDto {
+                kind: "solid".to_string(),
+                color_argb: Some(0x80AABBCC),
+                start: None,
+                end: None,
+                center: None,
+                radius: 0.0,
+                stops: Vec::new(),
+            }),
+        }
+    }
+
+    #[test]
+    fn m7_vecteur_ajout_mise_a_jour_et_erreurs_typees() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Vecteur", 128, 96);
+        let revision = handle.snapshot().render_revision;
+        handle
+            .add_vector_layer(m7_vector_dto(), Some("Logo".to_string()))
+            .expect("ajout vectoriel");
+        let snapshot = handle.snapshot();
+        assert!(snapshot.render_revision > revision);
+        let layer = snapshot
+            .layers
+            .iter()
+            .find(|layer| layer.name == "Logo")
+            .expect("calque Logo");
+        assert_eq!(layer.kind, LayerKindDto::Vector);
+        assert_eq!(layer.subtitle.as_deref(), Some("Vecteur"));
+        assert_eq!(layer.vector, Some(m7_vector_dto()));
+        assert_eq!(snapshot.selected_layer.as_deref(), Some(layer.id.as_str()));
+        assert_eq!(snapshot.history.last().unwrap().label, "Forme — Logo");
+        assert_eq!(snapshot.history.last().unwrap().icon, "category_outlined");
+        let id = layer.id.clone();
+
+        let updated = VectorDataDto {
+            shape: None,
+            path: VectorPathDto {
+                subpaths: vec![
+                    SubpathDto {
+                        nodes: vec![m7_node(0.0, 0.0), m7_node(10.0, 10.0)],
+                        closed: false,
+                    },
+                    SubpathDto {
+                        nodes: vec![m7_node(20.0, 20.0)],
+                        closed: true,
+                    },
+                ],
+            },
+            fill: Some(FillDto {
+                kind: "radial".to_string(),
+                color_argb: None,
+                start: None,
+                end: None,
+                center: Some(Vec2Dto { x: 50.0, y: 50.0 }),
+                radius: 25.0,
+                stops: vec![GradientStopDto {
+                    offset: 0.5,
+                    color_argb: 0xFFFFFFFF,
+                }],
+            }),
+            stroke: None,
+            fill_rule: "nonzero".to_string(),
+        };
+        handle
+            .update_vector_layer(id.clone(), updated.clone())
+            .expect("mise à jour vectorielle");
+        let layer = handle
+            .snapshot()
+            .layers
+            .into_iter()
+            .find(|layer| layer.id == id)
+            .unwrap();
+        assert_eq!(layer.vector, Some(updated));
+        assert_eq!(layer.subtitle.as_deref(), Some("Tracé · 2 sous-tracé(s)"));
+        assert_eq!(
+            handle.snapshot().history.last().unwrap().label,
+            "Modifier le tracé — Logo"
+        );
+
+        // Erreurs typées des opérations booléennes (avant tout calcul).
+        let error = handle
+            .boolean_vector_layers(id.clone(), id.clone(), "mystere".to_string())
+            .expect_err("opération inconnue");
+        assert_eq!(error.code, "invalid_operation");
+        let error = handle
+            .boolean_vector_layers(id.clone(), "l-404".to_string(), "union".to_string())
+            .expect_err("calque absent");
+        assert_eq!(error.code, "layer_not_found");
+        let error = handle
+            .boolean_vector_layers("l-1".to_string(), id.clone(), "union".to_string())
+            .expect_err("calque non vectoriel");
+        assert_eq!(error.code, "not_vector_layer");
+        // Un calque `Vector` créé par `AddLayer` n'a pas de données vectorielles.
+        handle
+            .add_layer(LayerKindDto::Vector, "Vide".to_string())
+            .expect("calque vectoriel vide");
+        let empty_id = handle.snapshot().selected_layer.unwrap();
+        let error = handle
+            .boolean_vector_layers(empty_id, id.clone(), "union".to_string())
+            .expect_err("données vectorielles absentes");
+        assert_eq!(error.code, "missing_vector_data");
+        handle.shutdown();
+    }
+
+    #[test]
+    fn m7_texte_ajout_mise_a_jour_et_styles() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Texte", 128, 96);
+        handle.add_text_layer(m7_text_dto()).expect("ajout texte");
+        let snapshot = handle.snapshot();
+        let layer = snapshot
+            .layers
+            .iter()
+            .find(|layer| layer.kind == LayerKindDto::Text)
+            .expect("calque texte");
+        assert_eq!(layer.name, "Texte — Bonjour le monde");
+        assert_eq!(layer.subtitle.as_deref(), Some("Archivo · 48 px"));
+        assert_eq!(layer.text, Some(m7_text_dto()));
+        assert_eq!(snapshot.selected_layer.as_deref(), Some(layer.id.as_str()));
+        assert_eq!(snapshot.history.last().unwrap().label, "Texte — Archivo");
+        assert_eq!(snapshot.history.last().unwrap().icon, "title");
+        let text_id = layer.id.clone();
+
+        let mut updated = m7_text_dto();
+        updated.content = "Nouveau\ncontenu".to_string();
+        updated.font_family = "Inter".to_string();
+        updated.font_size = 24.0;
+        updated.align = "right".to_string();
+        updated.max_width = None;
+        updated.path_layer_id = None;
+        updated.path_flip = false;
+        handle
+            .update_text_layer(text_id.clone(), updated.clone())
+            .expect("mise à jour texte");
+        let layer = handle
+            .snapshot()
+            .layers
+            .into_iter()
+            .find(|layer| layer.id == text_id)
+            .unwrap();
+        assert_eq!(layer.name, "Texte — Nouveau contenu");
+        assert_eq!(layer.subtitle.as_deref(), Some("Inter · 24 px"));
+        assert_eq!(layer.text, Some(updated));
+        assert_eq!(
+            handle.snapshot().history.last().unwrap().label,
+            "Modifier le texte — Texte — Nouveau contenu"
+        );
+
+        // Style posé, lu, puis effacé (normalisé à None).
+        handle
+            .set_layer_style(text_id.clone(), Some(m7_style_dto()))
+            .expect("style");
+        let layer = handle
+            .snapshot()
+            .layers
+            .into_iter()
+            .find(|layer| layer.id == text_id)
+            .unwrap();
+        assert_eq!(layer.styles, Some(m7_style_dto()));
+        assert_eq!(
+            handle.snapshot().history.last().unwrap().label,
+            "Style de calque — Texte — Nouveau contenu"
+        );
+        assert_eq!(
+            handle.snapshot().history.last().unwrap().icon,
+            "auto_awesome"
+        );
+        handle
+            .set_layer_style(
+                text_id.clone(),
+                Some(LayerStyleDto {
+                    stroke: None,
+                    shadows: Vec::new(),
+                    fill: None,
+                }),
+            )
+            .expect("style vide");
+        let layer = handle
+            .snapshot()
+            .layers
+            .into_iter()
+            .find(|layer| layer.id == text_id)
+            .unwrap();
+        assert_eq!(layer.styles, None);
+        handle
+            .set_layer_style(text_id.clone(), Some(m7_style_dto()))
+            .expect("style");
+        handle
+            .set_layer_style(text_id.clone(), None)
+            .expect("effacement");
+        assert_eq!(
+            handle
+                .snapshot()
+                .layers
+                .into_iter()
+                .find(|layer| layer.id == text_id)
+                .unwrap()
+                .styles,
+            None
+        );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn m7_operations_booleennes_rectangles() {
+        // Dépend du moteur vectoriel réel (`imagin_render_cpu::boolean_operation`
+        // est un squelette dans ce worktree : le test échoue localement sur
+        // l'assertion de tracé non vide).
+        let handle = create_session().expect("session");
+        small_document(&handle, "Booléen", 128, 128);
+        let rect_path = |x: f32, y: f32, w: f32, h: f32| VectorPathDto {
+            subpaths: vec![SubpathDto {
+                nodes: vec![
+                    PathNodeDto {
+                        point: Vec2Dto { x, y },
+                        in_handle: None,
+                        out_handle: None,
+                        smooth: false,
+                    },
+                    PathNodeDto {
+                        point: Vec2Dto { x: x + w, y },
+                        in_handle: None,
+                        out_handle: None,
+                        smooth: false,
+                    },
+                    PathNodeDto {
+                        point: Vec2Dto { x: x + w, y: y + h },
+                        in_handle: None,
+                        out_handle: None,
+                        smooth: false,
+                    },
+                    PathNodeDto {
+                        point: Vec2Dto { x, y: y + h },
+                        in_handle: None,
+                        out_handle: None,
+                        smooth: false,
+                    },
+                ],
+                closed: true,
+            }],
+        };
+        let rect_dto = |path: VectorPathDto| VectorDataDto {
+            shape: Some(ShapeGeometryDto {
+                kind: "rectangle".to_string(),
+                x: 0.0,
+                y: 0.0,
+                width: 64.0,
+                height: 64.0,
+                corner_radius: 0.0,
+                sides: 5,
+                inner_ratio: 0.5,
+            }),
+            path,
+            fill: Some(FillDto {
+                kind: "solid".to_string(),
+                color_argb: Some(0xFF336699),
+                start: None,
+                end: None,
+                center: None,
+                radius: 0.0,
+                stops: Vec::new(),
+            }),
+            stroke: None,
+            fill_rule: "nonzero".to_string(),
+        };
+        handle
+            .add_vector_layer(rect_dto(rect_path(0.0, 0.0, 40.0, 40.0)), None)
+            .expect("base");
+        let base_id = handle.snapshot().selected_layer.unwrap();
+        handle
+            .add_vector_layer(rect_dto(rect_path(20.0, 20.0, 40.0, 40.0)), None)
+            .expect("autre");
+        let other_id = handle.snapshot().selected_layer.unwrap();
+        handle
+            .boolean_vector_layers(base_id.clone(), other_id.clone(), "union".to_string())
+            .expect("union");
+        let snapshot = handle.snapshot();
+        assert!(snapshot.layers.iter().all(|layer| layer.id != other_id));
+        let base = snapshot
+            .layers
+            .iter()
+            .find(|layer| layer.id == base_id)
+            .expect("base");
+        let vector = base.vector.as_ref().expect("vectoriel");
+        assert!(vector.shape.is_none());
+        assert!(
+            !vector.path.subpaths.is_empty(),
+            "l'union de deux rectangles doit produire un tracé non vide"
+        );
+        assert_eq!(snapshot.selected_layer.as_deref(), Some(base_id.as_str()));
+        assert_eq!(snapshot.history.last().unwrap().label, "Union — Rectangle");
+        assert_eq!(snapshot.history.last().unwrap().icon, "join_full");
+        handle.shutdown();
+    }
+
+    #[test]
+    fn m7_conversion_texte_en_vecteur() {
+        // Dépend du moteur texte réel (`imagin_render_cpu::text_to_path` est un
+        // squelette dans ce worktree : le test échoue localement avec
+        // `text_unavailable`).
+        let handle = create_session().expect("session");
+        small_document(&handle, "Contour", 128, 128);
+        // Erreurs typées avant le moteur texte.
+        let error = handle
+            .convert_text_to_vector("l-404".to_string())
+            .expect_err("calque absent");
+        assert_eq!(error.code, "layer_not_found");
+        let error = handle
+            .convert_text_to_vector("l-1".to_string())
+            .expect_err("calque non texte");
+        assert_eq!(error.code, "not_text_layer");
+
+        handle.add_text_layer(m7_text_dto()).expect("texte");
+        let text_id = handle.snapshot().selected_layer.unwrap();
+        handle
+            .convert_text_to_vector(text_id.clone())
+            .expect("conversion en contour");
+        let layer = handle
+            .snapshot()
+            .layers
+            .into_iter()
+            .find(|layer| layer.id == text_id)
+            .expect("calque converti");
+        assert_eq!(layer.kind, LayerKindDto::Vector);
+        assert_eq!(layer.name, "Contour — Texte — Bonjour le monde");
+        assert_eq!(layer.subtitle.as_deref(), Some("Contour vectoriel"));
+        assert!(layer.text.is_none());
+        let vector = layer.vector.expect("vectoriel");
+        assert!(vector.shape.is_none());
+        assert!(!vector.path.subpaths.is_empty());
+        assert_eq!(
+            vector.fill.as_ref().map(|fill| fill.kind.as_str()),
+            Some("solid")
+        );
+        assert_eq!(vector.fill.as_ref().unwrap().color_argb, Some(0xFFF2E6D8));
+        assert_eq!(
+            handle.snapshot().history.last().unwrap().label,
+            "Convertir en contour — Texte — Bonjour le monde"
+        );
+        assert_eq!(handle.snapshot().history.last().unwrap().icon, "gesture");
+        handle.shutdown();
+    }
+
+    #[test]
+    fn m7_sauvegarde_imgn_et_reouverture_des_champs_m7() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Archive M7", 128, 96);
+        handle
+            .add_vector_layer(m7_vector_dto(), Some("Logo".to_string()))
+            .expect("vecteur");
+        let vector_id = handle.snapshot().selected_layer.unwrap();
+        handle.add_text_layer(m7_text_dto()).expect("texte");
+        let text_id = handle.snapshot().selected_layer.unwrap();
+        handle
+            .set_layer_style(vector_id.clone(), Some(m7_style_dto()))
+            .expect("style");
+        handle
+            .set_layer_style(
+                "l-1".to_string(),
+                Some(LayerStyleDto {
+                    stroke: None,
+                    shadows: vec![DropShadowDto {
+                        color_argb: 0x40000000,
+                        offset_x: 1.0,
+                        offset_y: 2.0,
+                        blur: 3.0,
+                        spread: 0.5,
+                    }],
+                    fill: None,
+                }),
+            )
+            .expect("style raster");
+
+        let bytes = handle.save_native_document().expect("sauvegarde");
+        assert!(bytes.starts_with(&[0x50, 0x4B, 0x03, 0x04]));
+
+        let other = create_session().expect("session 2");
+        other
+            .open_document_bytes(bytes, "archive.imgn".to_string())
+            .expect("ouverture");
+        let snapshot = other.snapshot();
+        assert_eq!(snapshot.document.as_ref().unwrap().name, "Archive M7");
+        let vector = snapshot
+            .layers
+            .iter()
+            .find(|layer| layer.id == vector_id)
+            .expect("vecteur restauré");
+        assert_eq!(vector.kind, LayerKindDto::Vector);
+        assert_eq!(vector.vector, Some(m7_vector_dto()));
+        assert_eq!(vector.styles, Some(m7_style_dto()));
+        let text = snapshot
+            .layers
+            .iter()
+            .find(|layer| layer.id == text_id)
+            .expect("texte restauré");
+        assert_eq!(text.kind, LayerKindDto::Text);
+        assert_eq!(text.text, Some(m7_text_dto()));
+        let raster = snapshot
+            .layers
+            .iter()
+            .find(|layer| layer.id == "l-1")
+            .expect("raster");
+        assert_eq!(raster.styles.as_ref().unwrap().shadows.len(), 1);
+        assert_eq!(
+            raster.styles.as_ref().unwrap().shadows[0].color_argb,
+            0x40000000
+        );
+        handle.shutdown();
+        other.shutdown();
     }
 }

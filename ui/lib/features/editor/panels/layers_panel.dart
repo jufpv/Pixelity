@@ -207,6 +207,10 @@ class _LayerTile extends StatelessWidget {
                             const SizedBox(width: 4),
                             const Icon(Icons.masks, size: 11, color: Pal.textDim),
                           ],
+                          if (layer.styles != null) ...[
+                            const SizedBox(width: 4),
+                            const Icon(Icons.auto_awesome, size: 11, color: Pal.accent),
+                          ],
                         ],
                       ),
                       if (layer.subtitle != null)

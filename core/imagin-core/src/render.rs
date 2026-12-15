@@ -71,11 +71,14 @@
 //!
 //! [`crate::adjustments::AdjustmentOp`]: crate::adjustments::AdjustmentOp
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use crate::blend::{composite, BlendMode};
 use crate::color::{ColorProfile, LinRgba, Rgba8};
 use crate::geom::{Affine, Rect};
-use crate::tile::{Tile, TileId, TILE_PIXELS, TILE_SIZE};
-use crate::tree::{DocModel, LayerNode, NodeKind};
+use crate::tile::{Tile, TileGrid, TileId, TILE_PIXELS, TILE_SIZE};
+use crate::tree::{DocModel, LayerNode, NodeId, NodeKind};
 
 /// Frame composée, prête pour l'affichage ou la comparaison.
 #[derive(Clone, Debug, PartialEq)]
@@ -163,6 +166,33 @@ impl Viewport {
 /// Retourne `None` si la tuile est entièrement transparente (aucune source
 /// visible dans cette zone). Les tuiles de bord sont complétées de transparent.
 pub fn compose_tile(doc: &DocModel, tile: TileId) -> Option<Tile> {
+    compose_tile_inner(doc, tile, None)
+}
+
+/// Compose une tuile du document avec des contenus préparés par l'adaptateur
+/// (calques vectoriels, texte et calques stylés).
+///
+/// `assets` associe un identifiant de nœud à sa grille de tuiles rastérisée ;
+/// elle est consultée en priorité sur le contenu raster du nœud. Sans entrée,
+/// un calque `Vector`/`Text` reste ignoré et un calque `Raster` conserve son
+/// comportement historique.
+pub fn compose_tile_with_assets(
+    doc: &DocModel,
+    tile: TileId,
+    assets: &BTreeMap<NodeId, Arc<TileGrid>>,
+) -> Option<Tile> {
+    if assets.is_empty() {
+        compose_tile_inner(doc, tile, None)
+    } else {
+        compose_tile_inner(doc, tile, Some(assets))
+    }
+}
+
+fn compose_tile_inner(
+    doc: &DocModel,
+    tile: TileId,
+    assets: Option<&BTreeMap<NodeId, Arc<TileGrid>>>,
+) -> Option<Tile> {
     let mut buffer = vec![LinRgba::TRANSPARENT; TILE_PIXELS];
     let canvas = Rect::from_size(doc.width, doc.height);
     let area = tile.rect().intersection(&canvas);
@@ -177,6 +207,7 @@ pub fn compose_tile(doc: &DocModel, tile: TileId) -> Option<Tile> {
         view: doc.view,
         profile: doc.profile,
         any_source: false,
+        assets,
     };
     composite_children(
         &doc.root.children,
@@ -210,6 +241,26 @@ pub fn compose_tile(doc: &DocModel, tile: TileId) -> Option<Tile> {
 /// Fonction séquentielle volontairement simple : les mesures de performance et
 /// le viewport passent par `imagin-render-cpu`.
 pub fn compose_document(doc: &DocModel) -> Frame {
+    compose_document_inner(doc, None)
+}
+
+/// Compose tout le document à l'échelle 1:1 avec des contenus préparés
+/// (calques vectoriels, texte et styles), comme [`compose_tile_with_assets`].
+pub fn compose_document_with_assets(
+    doc: &DocModel,
+    assets: &BTreeMap<NodeId, Arc<TileGrid>>,
+) -> Frame {
+    if assets.is_empty() {
+        compose_document_inner(doc, None)
+    } else {
+        compose_document_inner(doc, Some(assets))
+    }
+}
+
+fn compose_document_inner(
+    doc: &DocModel,
+    assets: Option<&BTreeMap<NodeId, Arc<TileGrid>>>,
+) -> Frame {
     let width = doc.width;
     let height = doc.height;
     let mut pixels = vec![0u8; width as usize * height as usize * 4];
@@ -218,7 +269,7 @@ pub fn compose_document(doc: &DocModel) -> Frame {
     for row in 0..rows {
         for column in 0..columns {
             let id = TileId::new(column, row);
-            let Some(tile) = compose_tile(doc, id) else {
+            let Some(tile) = compose_tile_inner(doc, id, assets) else {
                 continue;
             };
             let x0 = column * TILE_SIZE;
@@ -274,13 +325,14 @@ pub fn resample_nearest(
     out
 }
 
-struct TileContext {
+struct TileContext<'a> {
     tile: TileId,
     canvas: Rect,
     source: Rect,
     view: Affine,
     profile: ColorProfile,
     any_source: bool,
+    assets: Option<&'a BTreeMap<NodeId, Arc<TileGrid>>>,
 }
 
 /// Centre d'un pixel de sortie ramené en coordonnées source par la vue.
@@ -477,7 +529,7 @@ fn composite_raster_fast<const SRGB: bool>(
 fn composite_children(
     children: &[LayerNode],
     buffer: &mut [LinRgba],
-    ctx: &mut TileContext,
+    ctx: &mut TileContext<'_>,
     parent_opacity: f32,
     parent_mask: Option<&crate::tile::TileGrid>,
     parent_visible: bool,
@@ -501,7 +553,7 @@ fn composite_children(
 fn composite_node(
     node: &LayerNode,
     buffer: &mut [LinRgba],
-    ctx: &mut TileContext,
+    ctx: &mut TileContext<'_>,
     parent_opacity: f32,
     parent_mask: Option<&crate::tile::TileGrid>,
     parent_transform: Affine,
@@ -513,13 +565,21 @@ fn composite_node(
     // Transformation cumulée espace local du nœud → source.
     let total_transform = parent_transform * node.transform;
     match node.kind {
-        NodeKind::Raster => {
-            let Some(tiles) = node.content.tiles() else {
-                return;
+        NodeKind::Raster | NodeKind::Vector | NodeKind::Text => {
+            let assets = ctx.assets;
+            let tiles = match assets.and_then(|assets| assets.get(&node.id)) {
+                Some(tiles) => tiles,
+                None => {
+                    let Some(tiles) = node.content.tiles() else {
+                        return;
+                    };
+                    tiles
+                }
             };
             if tiles.is_empty() {
                 return;
             }
+            let tiles = tiles.as_ref();
             ctx.any_source = true;
             let tile_rect = ctx.tile.rect();
             let rect = tile_rect.intersection(&ctx.canvas);
@@ -878,8 +938,6 @@ fn composite_node(
                 }
             }
         }
-        // Le texte et le vecteur sont rastérisés par l'adaptateur M7.
-        NodeKind::Text | NodeKind::Vector => {}
     }
 }
 

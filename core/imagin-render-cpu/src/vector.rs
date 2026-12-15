@@ -3,27 +3,446 @@
 //! Contrat public consommé par le moteur de rendu et le pont FFI (opérations
 //! booléennes entre calques vectoriels).
 
-use imagin_core::{BooleanOp, Tile, TileId, VectorData, VectorPath};
+use i_overlay::core::fill_rule::FillRule as OverlayFillRule;
+use i_overlay::core::overlay_rule::OverlayRule;
+use i_overlay::float::overlay::FloatOverlay;
+use imagin_core::{
+    BooleanOp, Fill, FillRule, GradientStop, LineCap as VectorLineCap, LineJoin as VectorLineJoin,
+    PathNode, PathStroke, Rgba8, Subpath, Tile, TileId, Vec2, VectorData, VectorPath, TILE_SIZE,
+};
+use tiny_skia::{
+    Color, FillRule as TinyFillRule, LineCap, LineJoin, LinearGradient, Paint, Path, PathBuilder,
+    Pixmap, Point, RadialGradient, SpreadMode, Stroke, StrokeDash, Transform,
+};
 
 /// Opération booléenne entre deux tracés (VEC-05).
 ///
 /// Les Bézier sont aplatis avec une tolérance fixe raisonnable, l'opération
 /// est résolue sur les polygones puis reconvertie en tracé.
-pub fn boolean_operation(
-    _base: &VectorPath,
-    _other: &VectorPath,
-    _op: BooleanOp,
-) -> VectorPath {
-    VectorPath::new()
+pub fn boolean_operation(base: &VectorPath, other: &VectorPath, op: BooleanOp) -> VectorPath {
+    let subject = flattened_contours(base);
+    let clip = flattened_contours(other);
+    if subject.is_empty() && clip.is_empty() {
+        return VectorPath::new();
+    }
+    // Cas dégénérés traités explicitement : évite de dépendre du
+    // comportement de la bibliothèque sur des entrées vides.
+    match op {
+        BooleanOp::Union => {
+            if subject.is_empty() {
+                return path_from_contours(&clip);
+            }
+            if clip.is_empty() {
+                return path_from_contours(&subject);
+            }
+        }
+        BooleanOp::Subtract => {
+            if subject.is_empty() {
+                return VectorPath::new();
+            }
+            if clip.is_empty() {
+                return path_from_contours(&subject);
+            }
+        }
+        BooleanOp::Intersect => {
+            if subject.is_empty() || clip.is_empty() {
+                return VectorPath::new();
+            }
+        }
+        BooleanOp::Exclude => {
+            if subject.is_empty() {
+                return path_from_contours(&clip);
+            }
+            if clip.is_empty() {
+                return path_from_contours(&subject);
+            }
+        }
+    }
+
+    let rule = match op {
+        BooleanOp::Union => OverlayRule::Union,
+        BooleanOp::Subtract => OverlayRule::Difference,
+        BooleanOp::Intersect => OverlayRule::Intersect,
+        BooleanOp::Exclude => OverlayRule::Xor,
+    };
+    let mut overlay = FloatOverlay::<[f32; 2]>::from_subj_and_clip(&subject, &clip);
+    let shapes = overlay.overlay(rule, OverlayFillRule::NonZero);
+    let mut contours = Vec::new();
+    for shape in shapes {
+        for contour in shape {
+            let points: Vec<Vec2> = contour
+                .into_iter()
+                .filter(|point| point[0].is_finite() && point[1].is_finite())
+                .map(|point| Vec2::new(point[0], point[1]))
+                .collect();
+            let simplified = simplify_contour(points);
+            if simplified.len() >= 3 {
+                contours.push(simplified);
+            }
+        }
+    }
+    let pairs: Vec<Vec<[f32; 2]>> = contours
+        .iter()
+        .map(|contour| contour.iter().map(|point| [point.x, point.y]).collect())
+        .collect();
+    path_from_contours(&pairs)
+}
+
+/// Aplati un tracé en contours fermés exploitables par `i_overlay`.
+fn flattened_contours(path: &VectorPath) -> Vec<Vec<[f32; 2]>> {
+    let flattened = path.flatten(0.25);
+    let mut contours = Vec::new();
+    for (index, points) in flattened.into_iter().enumerate() {
+        let mut cleaned: Vec<[f32; 2]> = Vec::with_capacity(points.len());
+        for point in points {
+            if !point.x.is_finite() || !point.y.is_finite() {
+                continue;
+            }
+            let next = [point.x, point.y];
+            if cleaned.last().is_some_and(|last| {
+                (last[0] - next[0]).abs() <= 1e-5 && (last[1] - next[1]).abs() <= 1e-5
+            }) {
+                continue;
+            }
+            cleaned.push(next);
+        }
+        if cleaned.len() >= 2 {
+            let first = cleaned[0];
+            let last = cleaned[cleaned.len() - 1];
+            if (first[0] - last[0]).abs() <= 1e-5 && (first[1] - last[1]).abs() <= 1e-5 {
+                cleaned.pop();
+            }
+        }
+        let closed = path
+            .subpaths
+            .get(index)
+            .is_some_and(|subpath| subpath.closed);
+        if cleaned.len() >= 3 && (closed || path.subpaths.get(index).is_some()) {
+            contours.push(cleaned);
+        }
+    }
+    contours
+}
+
+/// Supprime les points dupliqués et colinéaires d'un contour fermé.
+fn simplify_contour(points: Vec<Vec2>) -> Vec<Vec2> {
+    let mut deduped: Vec<Vec2> = Vec::with_capacity(points.len());
+    for point in points {
+        if deduped.last().is_some_and(|last| {
+            (last.x - point.x).abs() <= 1e-5 && (last.y - point.y).abs() <= 1e-5
+        }) {
+            continue;
+        }
+        deduped.push(point);
+    }
+    if deduped.len() >= 2 {
+        let first = deduped[0];
+        let last = deduped[deduped.len() - 1];
+        if (first.x - last.x).abs() <= 1e-5 && (first.y - last.y).abs() <= 1e-5 {
+            deduped.pop();
+        }
+    }
+    if deduped.len() < 3 {
+        return Vec::new();
+    }
+    let mut result: Vec<Vec2> = Vec::with_capacity(deduped.len());
+    for index in 0..deduped.len() {
+        let prev = deduped[(index + deduped.len() - 1) % deduped.len()];
+        let current = deduped[index];
+        let next = deduped[(index + 1) % deduped.len()];
+        let ax = current.x - prev.x;
+        let ay = current.y - prev.y;
+        let bx = next.x - current.x;
+        let by = next.y - current.y;
+        let cross = ax * by - ay * bx;
+        let dot = ax * bx + ay * by;
+        let len_a = (ax * ax + ay * ay).sqrt();
+        let len_b = (bx * bx + by * by).sqrt();
+        let small = len_a <= 1e-5 || len_b <= 1e-5;
+        let collinear = cross.abs() <= 1e-4 * (len_a * len_b).max(1.0) && dot >= 0.0;
+        if small || collinear {
+            continue;
+        }
+        result.push(current);
+    }
+    if result.len() < 3 {
+        Vec::new()
+    } else {
+        result
+    }
+}
+
+fn path_from_contours(contours: &[Vec<[f32; 2]>]) -> VectorPath {
+    VectorPath {
+        subpaths: contours
+            .iter()
+            .filter(|contour| contour.len() >= 3)
+            .map(|contour| Subpath {
+                nodes: contour
+                    .iter()
+                    .map(|point| PathNode::corner(Vec2::new(point[0], point[1])))
+                    .collect(),
+                closed: true,
+            })
+            .collect(),
+    }
+}
+
+/// Construit un `tiny_skia::Path` depuis un tracé de Bézier (coordonnées du
+/// document, poignées relatives).
+fn build_tiny_path(vector: &VectorPath) -> Option<Path> {
+    let mut builder = PathBuilder::new();
+    let mut any = false;
+    for subpath in &vector.subpaths {
+        if subpath.nodes.is_empty() {
+            continue;
+        }
+        let first = &subpath.nodes[0];
+        if !first.point.is_finite() {
+            continue;
+        }
+        builder.move_to(first.point.x, first.point.y);
+        any = true;
+        for pair in subpath.nodes.windows(2) {
+            append_segment(&mut builder, &pair[0], &pair[1]);
+        }
+        if subpath.closed {
+            if subpath.nodes.len() > 1 {
+                append_segment(&mut builder, &subpath.nodes[subpath.nodes.len() - 1], first);
+            }
+            builder.close();
+        }
+    }
+    if any {
+        builder.finish()
+    } else {
+        None
+    }
+}
+
+fn append_segment(builder: &mut PathBuilder, from: &PathNode, to: &PathNode) {
+    if !to.point.is_finite() {
+        return;
+    }
+    if from.out_handle.is_some() || to.in_handle.is_some() {
+        let c1 = from
+            .out_handle
+            .map_or(from.point, |handle| from.point.add(handle));
+        let c2 = to.in_handle.map_or(to.point, |handle| to.point.add(handle));
+        if c1.is_finite() && c2.is_finite() {
+            builder.cubic_to(c1.x, c1.y, c2.x, c2.y, to.point.x, to.point.y);
+            return;
+        }
+    }
+    builder.line_to(to.point.x, to.point.y);
+}
+
+fn tiny_color(color: Rgba8) -> Color {
+    Color::from_rgba8(color.r, color.g, color.b, color.a)
+}
+
+/// Normalise les arrêts d'un dégradé : bornes `[0, 1]` puis tri croissant.
+fn sanitized_stops(stops: &[GradientStop]) -> Vec<GradientStop> {
+    let mut sanitized: Vec<GradientStop> = stops.iter().map(|stop| stop.clamped()).collect();
+    sanitized.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+    sanitized
+}
+
+fn build_paint(fill: &Fill) -> Option<Paint<'static>> {
+    match fill {
+        Fill::Solid(color) => {
+            if color.a == 0 {
+                return None;
+            }
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Paint::default()
+            };
+            paint.set_color(tiny_color(*color));
+            Some(paint)
+        }
+        Fill::LinearGradient { start, end, stops } => {
+            if stops.is_empty() || !start.is_finite() || !end.is_finite() {
+                return None;
+            }
+            if stops.iter().all(|stop| stop.color.a == 0) {
+                return None;
+            }
+            let tiny_stops = sanitized_stops(stops)
+                .into_iter()
+                .map(|stop| tiny_skia::GradientStop::new(stop.offset, tiny_color(stop.color)))
+                .collect();
+            let shader = LinearGradient::new(
+                Point::from_xy(start.x, start.y),
+                Point::from_xy(end.x, end.y),
+                tiny_stops,
+                SpreadMode::Pad,
+                Transform::identity(),
+            )?;
+            Some(Paint {
+                anti_alias: true,
+                shader,
+                ..Paint::default()
+            })
+        }
+        Fill::RadialGradient {
+            center,
+            radius,
+            stops,
+        } => {
+            if stops.is_empty() || !center.is_finite() || !radius.is_finite() || *radius <= 0.0 {
+                return None;
+            }
+            if stops.iter().all(|stop| stop.color.a == 0) {
+                return None;
+            }
+            let tiny_stops = sanitized_stops(stops)
+                .into_iter()
+                .map(|stop| tiny_skia::GradientStop::new(stop.offset, tiny_color(stop.color)))
+                .collect();
+            let shader = RadialGradient::new(
+                Point::from_xy(center.x, center.y),
+                0.0,
+                Point::from_xy(center.x, center.y),
+                *radius,
+                tiny_stops,
+                SpreadMode::Pad,
+                Transform::identity(),
+            )?;
+            Some(Paint {
+                anti_alias: true,
+                shader,
+                ..Paint::default()
+            })
+        }
+    }
+}
+
+fn tiny_line_cap(cap: VectorLineCap) -> LineCap {
+    match cap {
+        VectorLineCap::Butt => LineCap::Butt,
+        VectorLineCap::Round => LineCap::Round,
+        VectorLineCap::Square => LineCap::Square,
+    }
+}
+
+fn tiny_line_join(join: VectorLineJoin) -> LineJoin {
+    match join {
+        VectorLineJoin::Miter => LineJoin::Miter,
+        VectorLineJoin::Round => LineJoin::Round,
+        VectorLineJoin::Bevel => LineJoin::Bevel,
+    }
+}
+
+fn build_stroke(stroke: &PathStroke) -> Option<Stroke> {
+    if !stroke.width.is_finite() || stroke.width <= 0.0 || stroke.color.a == 0 {
+        return None;
+    }
+    let dash = if stroke.dash.is_empty() {
+        None
+    } else {
+        // Les longueurs non finies ou non strictement positives sont
+        // ignorées ; un motif impair est répété en entier deux fois.
+        let mut array: Vec<f32> = stroke
+            .dash
+            .iter()
+            .copied()
+            .filter(|value| value.is_finite() && *value > 0.0)
+            .collect();
+        if array.is_empty() {
+            None
+        } else {
+            if array.len() % 2 == 1 {
+                let pattern = array.clone();
+                array.extend_from_slice(&pattern);
+            }
+            StrokeDash::new(array, 0.0)
+        }
+    };
+    Some(Stroke {
+        width: stroke.width,
+        miter_limit: 4.0,
+        line_cap: tiny_line_cap(stroke.cap),
+        line_join: tiny_line_join(stroke.join),
+        dash,
+    })
 }
 
 /// Rastérise la tuile `tile` d'un calque vectoriel (remplissage + contour).
 /// Retourne `None` si la tuile est vide.
 pub fn rasterize_vector_tile(
-    _data: &VectorData,
-    _tile: TileId,
-    _doc_width: u32,
-    _doc_height: u32,
+    data: &VectorData,
+    tile: TileId,
+    doc_width: u32,
+    doc_height: u32,
 ) -> Option<Tile> {
-    None
+    if doc_width == 0
+        || doc_height == 0
+        || tile.x >= doc_width.div_ceil(TILE_SIZE)
+        || tile.y >= doc_height.div_ceil(TILE_SIZE)
+    {
+        return None;
+    }
+    if data.fill.is_none() && data.stroke.is_none() {
+        return None;
+    }
+    let path = build_tiny_path(&data.path)?;
+    let mut pixmap = Pixmap::new(TILE_SIZE, TILE_SIZE)?;
+    let origin_x = (tile.x * TILE_SIZE) as f32;
+    let origin_y = (tile.y * TILE_SIZE) as f32;
+    let transform = Transform::from_translate(-origin_x, -origin_y);
+
+    if let Some(fill) = &data.fill {
+        if let Some(paint) = build_paint(fill) {
+            let rule = match data.fill_rule {
+                FillRule::NonZero => TinyFillRule::Winding,
+                FillRule::EvenOdd => TinyFillRule::EvenOdd,
+            };
+            pixmap.fill_path(&path, &paint, rule, transform, None);
+        }
+    }
+    if let Some(stroke_data) = &data.stroke {
+        if let Some(stroke) = build_stroke(stroke_data) {
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Paint::default()
+            };
+            paint.set_color(tiny_color(stroke_data.color));
+            pixmap.stroke_path(&path, &paint, &stroke, transform, None);
+        }
+    }
+
+    let pixels = pixmap.pixels();
+    let mut out = Tile::transparent();
+    let mut any = false;
+    let tile_origin_x = tile.x * TILE_SIZE;
+    let tile_origin_y = tile.y * TILE_SIZE;
+    for local_y in 0..TILE_SIZE {
+        let doc_y = tile_origin_y + local_y;
+        if doc_y >= doc_height {
+            continue;
+        }
+        for local_x in 0..TILE_SIZE {
+            let doc_x = tile_origin_x + local_x;
+            if doc_x >= doc_width {
+                continue;
+            }
+            let premultiplied = pixels[(local_y * TILE_SIZE + local_x) as usize];
+            if premultiplied.alpha() == 0 {
+                continue;
+            }
+            let color = premultiplied.demultiply();
+            out.set(
+                local_x,
+                local_y,
+                Rgba8::new(color.red(), color.green(), color.blue(), color.alpha()),
+            );
+            any = true;
+        }
+    }
+    if any {
+        Some(out)
+    } else {
+        None
+    }
 }

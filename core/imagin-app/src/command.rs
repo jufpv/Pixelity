@@ -4,7 +4,10 @@
 //! `ImaginSession` côté Flutter. Elle est appliquée par l'acteur puis diffusée
 //! sous forme d'événement contenant un instantané complet.
 
-use imagin_core::{AdjustmentInfo, Affine, LayerKind, NewDocumentSpec, RecentDocument};
+use imagin_core::{
+    AdjustmentInfo, Affine, LayerKind, LayerStyle, NewDocumentSpec, RecentDocument, TextData,
+    VectorData, VectorPath,
+};
 
 use crate::archive::SessionArchive;
 
@@ -266,6 +269,59 @@ pub enum SessionCommand {
 
     /// Applique un réglage.
     ApplyAdjustment(AdjustmentInfo),
+    // --- vecteur, texte et styles de calque (M7) --------------------------
+    /// Ajoute un calque vectoriel au-dessus du calque sélectionné.
+    AddVectorLayer {
+        /// Données vectorielles initiales.
+        data: VectorData,
+        /// Nom affiché optionnel (nom par défaut dérivé de la forme sinon).
+        name: Option<String>,
+    },
+    /// Remplace les données vectorielles d'un calque vectoriel.
+    UpdateVectorLayer {
+        /// Identifiant du calque.
+        id: String,
+        /// Nouvelles données vectorielles.
+        data: VectorData,
+    },
+    /// Applique une opération booléenne entre deux calques vectoriels.
+    ///
+    /// Le résultat est calculé par l'appelant FFI via `imagin-render-cpu` ;
+    /// la session met à jour le calque de base et retire le second.
+    BooleanVectorLayers {
+        /// Calque de base qui reçoit le résultat.
+        base_id: String,
+        /// Calque opérande retiré après l'opération.
+        other_id: String,
+        /// Nom stable de l'opération (`union`, `subtract`, `intersect`, `exclude`).
+        operation: String,
+        /// Tracé résultant de l'opération.
+        result: VectorPath,
+    },
+    /// Ajoute un calque texte au-dessus du calque sélectionné.
+    AddTextLayer(TextData),
+    /// Met à jour le contenu et le style d'un calque texte.
+    UpdateTextLayer {
+        /// Identifiant du calque.
+        id: String,
+        /// Nouvelles données typographiques.
+        data: TextData,
+    },
+    /// Convertit un calque texte en calque vectoriel (contour des glyphes).
+    ConvertTextToVector {
+        /// Identifiant du calque texte.
+        id: String,
+        /// Tracé calculé par le moteur texte.
+        path: VectorPath,
+    },
+    /// Définit ou efface le style non destructif d'un calque.
+    SetLayerStyle {
+        /// Identifiant du calque.
+        id: String,
+        /// Style (un style vide est normalisé à `None`).
+        style: Option<LayerStyle>,
+    },
+
     /// Applique un réglage et fixe immédiatement des dérogations de contrôles
     /// numériques et de choix sur la nouvelle instance (M5).
     ApplyAdjustmentWithControls {

@@ -10,6 +10,7 @@ import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'canvas_zoom.dart';
+import 'vector_tools.dart';
 
 /// Surface de canevas.
 ///
@@ -142,6 +143,29 @@ class _CanvasPaneState extends State<CanvasPane> {
   Offset _hoverTilt = Offset.zero;
   String? _lastToolId;
 
+  // --- outils M7 : vecteur et texte --------------------------------------
+  Offset? _shapeDraftStart;
+  Offset? _shapeDraftCurrent;
+
+  List<PathNodeData> _penDraft = [];
+  Offset? _penDownDoc;
+  bool _penPendingClose = false;
+  Duration _lastPenTapAt = Duration.zero;
+  Offset? _lastPenTapPos;
+
+  List<Offset> _freePenDraft = [];
+
+  /// Copie locale du calque vectoriel pendant l'édition de nœuds.
+  VectorData? _nodesDraft;
+  String? _nodesDragLayerId;
+  _NodeHit? _nodeDragHit;
+  Duration _lastNodeTapAt = Duration.zero;
+  Offset? _lastNodeTapPos;
+  NodeRef? _lastNodeTapRef;
+
+  String? _lastSelectedLayerId;
+  VectorData? _lastSelectedVector;
+
   @override
   void initState() {
     super.initState();
@@ -151,6 +175,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     _adjustmentState = _adjustmentStateOf(widget.session);
     _lastContentRevision = widget.session.contentRevision;
     _lastToolId = widget.session.activeToolId;
+    _lastSelectedLayerId = widget.session.selectedLayer?.id;
+    _lastSelectedVector = widget.session.selectedLayer?.vector;
     _consumeFrame();
   }
 
@@ -165,6 +191,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       _adjustmentState = _adjustmentStateOf(widget.session);
       _lastContentRevision = widget.session.contentRevision;
       _lastToolId = widget.session.activeToolId;
+      _lastSelectedLayerId = widget.session.selectedLayer?.id;
+      _lastSelectedVector = widget.session.selectedLayer?.vector;
       _discardFrame();
       _consumeFrame();
     }
@@ -337,9 +365,39 @@ class _CanvasPaneState extends State<CanvasPane> {
                 ),
               ),
             ),
+          if (session.activeToolId == 'pen' && _penDraft.isNotEmpty)
+            _buildPenOverlayButtons(session),
         ],
       );
     });
+  }
+
+  Widget _buildPenOverlayButtons(ImaginSession session) {
+    final ruler = session.showRulers ? _ruler : 0.0;
+    return Positioned(
+      top: ruler + Gaps.m,
+      left: ruler + Gaps.m,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _CanvasOverlayButton(
+            key: const ValueKey('pen-close-path'),
+            icon: Icons.check_circle_outline,
+            label: 'Fermer',
+            onTap: _penDraft.length >= 2
+                ? () => _finishPen(session, closed: true)
+                : null,
+          ),
+          const SizedBox(width: 8),
+          _CanvasOverlayButton(
+            key: const ValueKey('pen-finish-path'),
+            icon: Icons.done,
+            label: 'Terminer',
+            onTap: () => _finishPen(session, closed: false),
+          ),
+        ],
+      ),
+    );
   }
 
   // --- frames du cœur (M3) -------------------------------------------------
@@ -373,14 +431,36 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _onSessionChanged() {
     final session = widget.session;
     final toolId = session.activeToolId;
+    var toolChanged = false;
     if (toolId != _lastToolId) {
       _lastToolId = toolId;
+      toolChanged = true;
       _clearToolDrafts();
       if (_strokeActive) {
         session.cancelStroke();
         _strokeActive = false;
       }
       _removeActivePreview();
+    }
+    final selectedLayer = session.selectedLayer;
+    final selectedVector = selectedLayer?.vector;
+    final selectionChanged = selectedLayer?.id != _lastSelectedLayerId ||
+        !identical(selectedVector, _lastSelectedVector);
+    if (toolId == 'nodes' && selectionChanged) {
+      if (selectedLayer?.id != _lastSelectedLayerId) {
+        selectedNodeRef.value = null;
+        _nodesDraft = null;
+        _nodeDragHit = null;
+      } else if (_nodeDragHit == null) {
+        _nodesDraft = null;
+      }
+    }
+    _lastSelectedLayerId = selectedLayer?.id;
+    _lastSelectedVector = selectedVector;
+    if (mounted &&
+        ((toolChanged && _isM7Tool(toolId)) ||
+            (toolId == 'nodes' && selectionChanged))) {
+      setState(() {});
     }
     final docId = _docIdOf(session.document);
 
@@ -824,7 +904,227 @@ class _CanvasPaneState extends State<CanvasPane> {
     final option = _toolOption(session, id);
     if (option == null) return fallback;
     final owner = 'tool:${session.activeToolId}';
-    return session.choiceValue(owner, option);
+    final value = session.choiceValue(owner, option);
+    return value.isEmpty ? fallback : value;
+  }
+
+  static bool _isM7Tool(String tool) =>
+      const {'shape', 'pen', 'freePen', 'nodes', 'text', 'pathText'}
+          .contains(tool);
+
+  /// Couleur d'un contrôle couleur ; une valeur transparente (0) retombe sur
+  /// [fallback] pour qu'une création sans réglage reste visible.
+  int _visibleColorOption(ImaginSession session, String id, int fallback) {
+    final option = _toolOption(session, id);
+    if (option == null) return fallback;
+    final owner = 'tool:${session.activeToolId}';
+    final raw = session.numberValue(owner, option).toInt();
+    if (((raw >> 24) & 0xFF) == 0) return fallback;
+    return raw;
+  }
+
+  /// Couleur explicitement choisie (nulle si transparente ou absente).
+  int? _explicitFillColor(ImaginSession session) {
+    final option = _toolOption(session, 'fill');
+    if (option == null) return null;
+    final owner = 'tool:${session.activeToolId}';
+    final raw = session.numberValue(owner, option).toInt();
+    if (((raw >> 24) & 0xFF) == 0) return null;
+    return raw;
+  }
+
+  ShapeDraftPreview? _shapeDraftPreview(ImaginSession session) {
+    final start = _shapeDraftStart;
+    final end = _shapeDraftCurrent;
+    if (start == null || end == null) return null;
+    return ShapeDraftPreview(
+      kind: currentShapeKind,
+      rect: Rect.fromPoints(start, end),
+      cornerRadius: _optionNumber(session, 'cornerRadius', 0).toDouble(),
+      fillArgb: _visibleColorOption(session, 'fill', session.foregroundColor),
+      strokeArgb: _visibleColorOption(session, 'stroke', session.foregroundColor),
+      strokeWidth: _optionNumber(session, 'strokeWidth', 0).toDouble(),
+    );
+  }
+
+  ({FillData? fill, PathStrokeData? stroke}) _penStyle(
+    ImaginSession session, {
+    required bool freehand,
+  }) {
+    final mode = _optionChoice(session, 'mode', 'Tracé');
+    final isForm = mode == 'Forme';
+    final explicitFill = _explicitFillColor(session);
+    FillData? fill;
+    if (isForm) {
+      fill = FillData.solid(explicitFill ?? session.foregroundColor);
+    } else if (explicitFill != null) {
+      fill = FillData.solid(explicitFill);
+    }
+    final widthOption = _optionNumber(session, 'strokeWidth', 0).toDouble();
+    double strokeWidth;
+    if (isForm) {
+      strokeWidth = widthOption;
+    } else if (freehand) {
+      strokeWidth = widthOption > 0 ? widthOption : 2.0;
+    } else {
+      strokeWidth = widthOption > 0 ? widthOption : 2.0;
+    }
+    final strokeColor = _visibleColorOption(
+      session,
+      'stroke',
+      session.foregroundColor,
+    );
+    final stroke = strokeWidth > 0
+        ? PathStrokeData(
+            colorArgb: strokeColor,
+            width: strokeWidth,
+            cap: 'round',
+            join: 'round',
+          )
+        : null;
+    return (fill: fill, stroke: stroke);
+  }
+
+  VectorData? _selectedVector(ImaginSession session) {
+    final layer = session.selectedLayer;
+    if (layer == null || layer.kind != LayerKind.vector) return null;
+    return layer.vector;
+  }
+
+  void _finishPen(ImaginSession session, {required bool closed}) {
+    final nodes = List<PathNodeData>.of(_penDraft);
+    if (nodes.length < 2) return;
+    final path = VectorPathData([
+      SubpathData(nodes: nodes, closed: closed),
+    ]);
+    final style = _penStyle(session, freehand: false);
+    session.addVectorLayer(
+      VectorData(path: path, fill: style.fill, stroke: style.stroke),
+    );
+    _penDraft = [];
+    _penPendingClose = false;
+    _penDownDoc = null;
+    _lastPenTapAt = Duration.zero;
+    _lastPenTapPos = null;
+    if (mounted) setState(() {});
+  }
+
+  void _createShape(ImaginSession session) {
+    final start = _shapeDraftStart;
+    final end = _shapeDraftCurrent;
+    _shapeDraftStart = null;
+    _shapeDraftCurrent = null;
+    if (start == null || end == null) return;
+    final rect = Rect.fromPoints(start, end);
+    if (rect.width < 2 && rect.height < 2) return;
+    final width = math.max(2.0, rect.width);
+    final height = math.max(2.0, rect.height);
+    final geometry = ShapeGeometryData(
+      kind: currentShapeKind,
+      x: rect.left,
+      y: rect.top,
+      width: width,
+      height: height,
+      cornerRadius: _optionNumber(session, 'cornerRadius', 0).toDouble(),
+    );
+    final fillColor = _visibleColorOption(
+      session,
+      'fill',
+      session.foregroundColor,
+    );
+    final strokeWidth = _optionNumber(session, 'strokeWidth', 0).toDouble();
+    final stroke = strokeWidth > 0
+        ? PathStrokeData(
+            colorArgb: _visibleColorOption(
+              session,
+              'stroke',
+              session.foregroundColor,
+            ),
+            width: strokeWidth,
+            cap: 'round',
+            join: 'round',
+          )
+        : null;
+    session.addVectorLayer(
+      VectorData(
+        shape: geometry,
+        fill: FillData.solid(fillColor),
+        stroke: stroke,
+        path: const VectorPathData([]),
+      ),
+    );
+  }
+
+  void _createTextLayer(ImaginSession session, Offset position) {
+    final fontFamily = _optionChoice(session, 'font', 'Inter');
+    final fontSize = _optionNumber(session, 'size', 48).toDouble();
+    final weightLabel = _optionChoice(session, 'weight', 'Regular');
+    final weight = switch (weightLabel.toLowerCase()) {
+      'light' => 300,
+      'medium' => 500,
+      'semibold' => 600,
+      'bold' => 700,
+      'black' => 900,
+      _ => 400,
+    };
+    final alignLabel = _optionChoice(session, 'align', 'Gauche');
+    final align = switch (alignLabel.toLowerCase()) {
+      'centré' || 'centre' || 'center' => 'center',
+      'droite' || 'right' => 'right',
+      'justifié' || 'justify' => 'justify',
+      _ => 'left',
+    };
+    final tracking = _optionNumber(session, 'tracking', 0).toDouble();
+    final lineHeight = _optionNumber(session, 'lineHeight', 1.2).toDouble();
+    session.addTextLayer(
+      TextData(
+        content: 'Texte',
+        fontFamily: fontFamily,
+        fontSize: fontSize,
+        fontWeight: weight,
+        colorArgb: session.foregroundColor,
+        align: align,
+        tracking: tracking,
+        lineHeight: lineHeight,
+        x: position.dx,
+        y: position.dy,
+      ),
+    );
+  }
+
+  void _handlePathTextTap(ImaginSession session, Offset point) {
+    ImaginLayer? target;
+    final hitMargin = 4.0 / math.max(_displayScale, 1e-6);
+    for (final layer in session.layers) {
+      if (layer.kind != LayerKind.vector || layer.vector == null) continue;
+      final path = buildVectorPath(layer.vector!);
+      if (path.getBounds().inflate(hitMargin).contains(point)) {
+        target = layer;
+        break;
+      }
+    }
+    target ??= () {
+      final selected = session.selectedLayer;
+      if (selected != null &&
+          selected.kind == LayerKind.vector &&
+          selected.vector != null) {
+        return selected;
+      }
+      return null;
+    }();
+    if (target != null) {
+      if (session.selectedLayer?.id != target.id) {
+        session.selectLayer(target.id);
+      }
+      if (mounted) {
+        showVectorToast(
+          context,
+          'Tracé sélectionné — éditez le texte dans le panneau Texte',
+        );
+      }
+    } else if (mounted) {
+      showVectorToast(context, 'Sélectionnez un tracé vectoriel');
+    }
   }
 
   Offset _toDoc(Offset local) => Offset(
@@ -954,6 +1254,17 @@ class _CanvasPaneState extends State<CanvasPane> {
                   !session.selectedLayer!.locked,
               handleTransform: session.selectedLayer?.transform ??
                   LayerTransform.identity,
+              shapeDraft: _shapeDraftPreview(session),
+              penDraftNodes:
+                  _penDraft.isEmpty ? null : List<PathNodeData>.of(_penDraft),
+              freePenDraft:
+                  _freePenDraft.isEmpty ? null : List<Offset>.of(_freePenDraft),
+              nodeEditing: session.activeToolId == 'nodes',
+              nodeVector: session.activeToolId == 'nodes'
+                  ? (_nodesDraft ?? _selectedVector(session))
+                  : null,
+              showNodeHandles: _optionBool(session, 'showHandles', true),
+              selectedNode: selectedNodeRef.value,
               previewStrokes: _previewStrokes,
               previewRevision: _previewRevision,
               previewRepaint: _previewRepaint,
@@ -963,7 +1274,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       ),
     );
 
-    if (!session.usesRustCore) {
+    if (!session.usesRustCore && !_isM7Tool(session.activeToolId)) {
       // Double local / tests : comportement M1 inchangé (pan/zoom au glissement).
       return GestureDetector(
         onScaleStart: (_) => _lastGestureScale = 1,
@@ -1022,6 +1333,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _handleDoubleTap() {
     final tool = widget.session.activeToolId;
     if (_isBrushTool(widget.session)) return;
+    if (_isM7Tool(tool)) return;
     if (_isSelectionTool(widget.session)) return;
     if (const {
       'wand',
@@ -1046,6 +1358,21 @@ class _CanvasPaneState extends State<CanvasPane> {
     _arrangeStart = null;
     _arrangeLayerId = null;
     _arrangeDelta = Offset.zero;
+    _shapeDraftStart = null;
+    _shapeDraftCurrent = null;
+    _penDraft = [];
+    _penDownDoc = null;
+    _penPendingClose = false;
+    _lastPenTapAt = Duration.zero;
+    _lastPenTapPos = null;
+    _freePenDraft = [];
+    _nodesDraft = null;
+    _nodesDragLayerId = null;
+    _nodeDragHit = null;
+    _lastNodeTapAt = Duration.zero;
+    _lastNodeTapPos = null;
+    _lastNodeTapRef = null;
+    selectedNodeRef.value = null;
     _pointerTool = '';
   }
 
@@ -1165,10 +1492,293 @@ class _CanvasPaneState extends State<CanvasPane> {
       _pointerTool = 'click';
       return;
     }
+    if (tool == 'shape') {
+      _pointerTool = 'shape';
+      _shapeDraftStart = _clampDoc(point, doc);
+      _shapeDraftCurrent = _shapeDraftStart;
+      if (mounted) setState(() {});
+      return;
+    }
+    if (tool == 'pen') {
+      _pointerTool = 'pen';
+      final clamped = _clampDoc(point, doc);
+      _penDownDoc = clamped;
+      _penPendingClose = false;
+      if (_penDraft.length >= 2) {
+        final first = _penDraft.first.point;
+        final closeRadius = 12 / math.max(_displayScale, 1e-6);
+        if ((Offset(first.x, first.y) - clamped).distance <= closeRadius) {
+          _penPendingClose = true;
+          if (mounted) setState(() {});
+          return;
+        }
+      }
+      _penDraft = [
+        ..._penDraft,
+        PathNodeData(point: VectorPointData(clamped.dx, clamped.dy)),
+      ];
+      if (mounted) setState(() {});
+      return;
+    }
+    if (tool == 'freePen') {
+      _pointerTool = 'freePen';
+      _freePenDraft = [_clampDoc(point, doc)];
+      if (mounted) setState(() {});
+      return;
+    }
+    if (tool == 'nodes') {
+      _pointerTool = 'nodes';
+      final hit = _hitTestNode(session, point);
+      _nodeDragHit = hit;
+      if (hit != null) {
+        selectedNodeRef.value = hit.ref;
+        final layer = session.selectedLayer;
+        _nodesDragLayerId = layer?.id;
+        _nodesDraft = layer?.vector;
+      } else {
+        _nodesDragLayerId = null;
+        _nodesDraft = null;
+      }
+      if (mounted) setState(() {});
+      return;
+    }
+    if (tool == 'text' || tool == 'pathText') {
+      _pointerTool = tool;
+      return;
+    }
     // Outils sans interaction M4 (texte, vecteur, retouche avancée…) : le
     // glissement à un doigt reste un pan de la vue.
     _panning = true;
     _pointerTool = 'view';
+  }
+
+  _NodeHit? _hitTestNode(ImaginSession session, Offset docPoint) {
+    final layer = session.selectedLayer;
+    if (layer == null || layer.kind != LayerKind.vector) return null;
+    final data = _nodesDraft ?? layer.vector;
+    if (data == null) return null;
+    final scale = math.max(_displayScale, 1e-6);
+    final anchorRadius = 14 / scale;
+    final handleRadius = 12 / scale;
+    final showHandles = _optionBool(session, 'showHandles', true);
+    _NodeHit? best;
+    for (var s = 0; s < data.path.subpaths.length; s++) {
+      final nodes = data.path.subpaths[s].nodes;
+      for (var n = 0; n < nodes.length; n++) {
+        final node = nodes[n];
+        final p = Offset(node.point.x, node.point.y);
+        final anchorDistance = (p - docPoint).distance;
+        if (anchorDistance <= anchorRadius) {
+          final score = anchorDistance / anchorRadius;
+          if (best == null || score < best.score) {
+            best = _NodeHit(
+              kind: _NodeHitKind.anchor,
+              ref: NodeRef(s, n),
+              score: score,
+            );
+          }
+        }
+        if (showHandles) {
+          final out = node.outHandle;
+          if (out != null) {
+            final h = Offset(node.point.x + out.x, node.point.y + out.y);
+            final d = (h - docPoint).distance;
+            if (d <= handleRadius) {
+              final score = d / handleRadius;
+              if (best == null || score < best.score) {
+                best = _NodeHit(
+                  kind: _NodeHitKind.outHandle,
+                  ref: NodeRef(s, n),
+                  score: score,
+                );
+              }
+            }
+          }
+          final inn = node.inHandle;
+          if (inn != null) {
+            final h = Offset(node.point.x + inn.x, node.point.y + inn.y);
+            final d = (h - docPoint).distance;
+            if (d <= handleRadius) {
+              final score = d / handleRadius;
+              if (best == null || score < best.score) {
+                best = _NodeHit(
+                  kind: _NodeHitKind.inHandle,
+                  ref: NodeRef(s, n),
+                  score: score,
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  void _movePenDraft(ImaginDocument doc, Offset point) {
+    if (_penPendingClose || _penDraft.isEmpty) return;
+    final current = _clampDoc(point, doc);
+    final index = _penDraft.length - 1;
+    final node = _penDraft[index];
+    final base = Offset(node.point.x, node.point.y);
+    final delta = current - base;
+    final nodes = List<PathNodeData>.of(_penDraft);
+    if (delta.distance >= 0.25 / math.max(_displayScale, 1e-6)) {
+      nodes[index] = PathNodeData(
+        point: node.point,
+        inHandle: VectorPointData(-delta.dx, -delta.dy),
+        outHandle: VectorPointData(delta.dx, delta.dy),
+        smooth: true,
+      );
+    } else {
+      nodes[index] = PathNodeData(point: node.point);
+    }
+    _penDraft = nodes;
+    if (mounted) setState(() {});
+  }
+
+  void _moveNodeDrag(ImaginSession session, ImaginDocument doc, Offset point) {
+    final hit = _nodeDragHit;
+    final layerId = _nodesDragLayerId;
+    if (hit == null || layerId == null) return;
+    final source = _nodesDraft ?? _selectedVector(session);
+    if (source == null) return;
+    final subpaths = source.path.subpaths;
+    if (hit.ref.subpathIndex < 0 || hit.ref.subpathIndex >= subpaths.length) {
+      return;
+    }
+    final subpath = subpaths[hit.ref.subpathIndex];
+    if (hit.ref.nodeIndex < 0 || hit.ref.nodeIndex >= subpath.nodes.length) {
+      return;
+    }
+    final node = subpath.nodes[hit.ref.nodeIndex];
+    PathNodeData updatedNode;
+    if (hit.kind == _NodeHitKind.anchor) {
+      final p = _clampDoc(point, doc);
+      updatedNode = PathNodeData(
+        point: VectorPointData(p.dx, p.dy),
+        inHandle: node.inHandle,
+        outHandle: node.outHandle,
+        smooth: node.smooth,
+      );
+    } else {
+      final delta = VectorPointData(
+        point.dx - node.point.x,
+        point.dy - node.point.y,
+      );
+      if (hit.kind == _NodeHitKind.outHandle) {
+        final opposite =
+            node.smooth ? VectorPointData(-delta.x, -delta.y) : node.inHandle;
+        updatedNode = PathNodeData(
+          point: node.point,
+          inHandle: opposite,
+          outHandle: delta,
+          smooth: node.smooth,
+        );
+      } else {
+        final opposite =
+            node.smooth ? VectorPointData(-delta.x, -delta.y) : node.outHandle;
+        updatedNode = PathNodeData(
+          point: node.point,
+          inHandle: delta,
+          outHandle: opposite,
+          smooth: node.smooth,
+        );
+      }
+    }
+    final nodes = List<PathNodeData>.of(subpath.nodes);
+    nodes[hit.ref.nodeIndex] = updatedNode;
+    final updatedSubpaths = List<SubpathData>.of(subpaths);
+    updatedSubpaths[hit.ref.subpathIndex] = SubpathData(
+      nodes: nodes,
+      closed: subpath.closed,
+    );
+    final updated = source.copyWith(
+      path: VectorPathData(updatedSubpaths),
+    );
+    _nodesDraft = updated;
+    if (mounted) setState(() {});
+    session.updateVectorLayer(layerId, updated);
+  }
+
+  void _toggleNodeSmooth(ImaginSession session, NodeRef ref) {
+    final layer = session.selectedLayer;
+    if (layer == null || layer.kind != LayerKind.vector) return;
+    final data = layer.vector;
+    if (data == null) return;
+    final subpaths = data.path.subpaths;
+    if (ref.subpathIndex < 0 || ref.subpathIndex >= subpaths.length) return;
+    final subpath = subpaths[ref.subpathIndex];
+    final nodes = subpath.nodes;
+    if (ref.nodeIndex < 0 || ref.nodeIndex >= nodes.length) return;
+    final node = nodes[ref.nodeIndex];
+    PathNodeData updatedNode;
+    if (node.smooth) {
+      updatedNode = PathNodeData(point: node.point, smooth: false);
+    } else {
+      VectorPointData out;
+      VectorPointData inn;
+      final existingOut = node.outHandle;
+      final existingIn = node.inHandle;
+      if (existingOut != null || existingIn != null) {
+        out = existingOut ??
+            VectorPointData(-(existingIn!.x), -(existingIn.y));
+        inn = VectorPointData(-out.x, -out.y);
+      } else {
+        VectorPointData? prev;
+        VectorPointData? next;
+        if (ref.nodeIndex > 0) prev = nodes[ref.nodeIndex - 1].point;
+        if (ref.nodeIndex < nodes.length - 1) {
+          next = nodes[ref.nodeIndex + 1].point;
+        }
+        if (subpath.closed) {
+          prev ??= nodes.last.point;
+          next ??= nodes.first.point;
+        }
+        VectorPointData tangent;
+        if (prev != null && next != null) {
+          tangent = VectorPointData(
+            (next.x - prev.x) * 0.2,
+            (next.y - prev.y) * 0.2,
+          );
+        } else if (next != null) {
+          tangent = VectorPointData(
+            (next.x - node.point.x) / 3,
+            (next.y - node.point.y) / 3,
+          );
+        } else if (prev != null) {
+          tangent = VectorPointData(
+            (node.point.x - prev.x) / 3,
+            (node.point.y - prev.y) / 3,
+          );
+        } else {
+          tangent = const VectorPointData(10, 0);
+        }
+        if (tangent.x == 0 && tangent.y == 0) {
+          tangent = const VectorPointData(10, 0);
+        }
+        out = tangent;
+        inn = VectorPointData(-tangent.x, -tangent.y);
+      }
+      updatedNode = PathNodeData(
+        point: node.point,
+        inHandle: inn,
+        outHandle: out,
+        smooth: true,
+      );
+    }
+    final updatedNodes = List<PathNodeData>.of(nodes);
+    updatedNodes[ref.nodeIndex] = updatedNode;
+    final updatedSubpaths = List<SubpathData>.of(subpaths);
+    updatedSubpaths[ref.subpathIndex] = SubpathData(
+      nodes: updatedNodes,
+      closed: subpath.closed,
+    );
+    session.updateVectorLayer(
+      layer.id,
+      data.copyWith(path: VectorPathData(updatedSubpaths)),
+    );
+    _nodesDraft = null;
   }
 
   void _onPointerMove(PointerMoveEvent event) {
@@ -1260,6 +1870,27 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (id != null) {
         session.updateLayerTransform(id, next.dx, next.dy);
       }
+      return;
+    }
+    if (_pointerTool == 'shape') {
+      setState(() => _shapeDraftCurrent = _clampDoc(point, doc));
+      return;
+    }
+    if (_pointerTool == 'pen') {
+      _movePenDraft(doc, point);
+      return;
+    }
+    if (_pointerTool == 'freePen') {
+      final clamped = _clampDoc(point, doc);
+      final step = 0.6 / math.max(_displayScale, 1e-6);
+      if (_freePenDraft.isEmpty ||
+          (_freePenDraft.last - clamped).distance >= step) {
+        setState(() => _freePenDraft = [..._freePenDraft, clamped]);
+      }
+      return;
+    }
+    if (_pointerTool == 'nodes') {
+      _moveNodeDrag(session, doc, point);
     }
   }
 
@@ -1392,9 +2023,132 @@ class _CanvasPaneState extends State<CanvasPane> {
       _arrangeDelta = Offset.zero;
     } else if (tool == 'click') {
       _handleCanvasClick(session, doc, point, moved);
+    } else if (tool == 'shape') {
+      _createShape(session);
+    } else if (tool == 'pen') {
+      _handlePenPointerUp(session, doc, point, moved, event.timeStamp);
+    } else if (tool == 'freePen') {
+      final end = _clampDoc(point, doc);
+      if (_freePenDraft.isEmpty ||
+          (_freePenDraft.last - end).distance >= 0.05) {
+        _freePenDraft = [..._freePenDraft, end];
+      }
+      if (_freePenDraft.length >= 3) {
+        final smoothing = _optionNumber(session, 'smoothing', 0.5).toDouble();
+        final nodes = smoothFreehandNodes(_freePenDraft, smoothing);
+        if (nodes.length >= 3) {
+          final style = _penStyle(session, freehand: true);
+          session.addVectorLayer(
+            VectorData(
+              path: VectorPathData([
+                SubpathData(nodes: nodes, closed: false),
+              ]),
+              fill: style.fill,
+              stroke: style.stroke,
+            ),
+          );
+        }
+      }
+      _freePenDraft = [];
+    } else if (tool == 'nodes') {
+      _handleNodesPointerUp(session, point, moved, event.timeStamp);
+    } else if (tool == 'text') {
+      if (!moved && _insideDoc(point, doc)) {
+        _createTextLayer(session, _clampDoc(point, doc));
+      }
+    } else if (tool == 'pathText') {
+      if (!moved && _insideDoc(point, doc)) {
+        _handlePathTextTap(session, _clampDoc(point, doc));
+      }
     }
     _pointerTool = '';
     if (mounted) setState(() {});
+  }
+
+  void _handlePenPointerUp(
+    ImaginSession session,
+    ImaginDocument doc,
+    Offset point,
+    bool moved,
+    Duration timestamp,
+  ) {
+    if (_penPendingClose) {
+      _penPendingClose = false;
+      final wasMoved = moved;
+      _penDownDoc = null;
+      if (!wasMoved) _finishPen(session, closed: true);
+      return;
+    }
+    final downDoc = _penDownDoc ?? _clampDoc(point, doc);
+    _penDownDoc = null;
+    if (!moved) {
+      final scale = math.max(_displayScale, 1e-6);
+      final isDoubleTap = _lastPenTapPos != null &&
+          timestamp - _lastPenTapAt < const Duration(milliseconds: 320) &&
+          (downDoc - _lastPenTapPos!).distance <= 18 / scale;
+      if (isDoubleTap) {
+        if (_penDraft.isNotEmpty) {
+          _penDraft = _penDraft.sublist(0, _penDraft.length - 1);
+        }
+        _lastPenTapAt = Duration.zero;
+        _lastPenTapPos = null;
+        _finishPen(session, closed: false);
+        return;
+      }
+      _lastPenTapAt = timestamp;
+      _lastPenTapPos = downDoc;
+    } else {
+      _lastPenTapAt = Duration.zero;
+      _lastPenTapPos = null;
+    }
+  }
+
+  void _handleNodesPointerUp(
+    ImaginSession session,
+    Offset point,
+    bool moved,
+    Duration timestamp,
+  ) {
+    final hit = _nodeDragHit;
+    _nodeDragHit = null;
+    _nodesDragLayerId = null;
+    _nodesDraft = null;
+    if (!moved) {
+      if (hit != null && hit.kind == _NodeHitKind.anchor) {
+        final scale = math.max(_displayScale, 1e-6);
+        final isDoubleTap = _lastNodeTapRef == hit.ref &&
+            _lastNodeTapPos != null &&
+            timestamp - _lastNodeTapAt < const Duration(milliseconds: 320) &&
+            (_lastNodeTapPos! - point).distance <= 20 / scale;
+        if (isDoubleTap) {
+          _toggleNodeSmooth(session, hit.ref);
+          selectedNodeRef.value = hit.ref;
+          _lastNodeTapAt = Duration.zero;
+          _lastNodeTapPos = null;
+          _lastNodeTapRef = null;
+        } else {
+          selectedNodeRef.value = hit.ref;
+          _lastNodeTapAt = timestamp;
+          _lastNodeTapPos = point;
+          _lastNodeTapRef = hit.ref;
+        }
+      } else if (hit != null) {
+        selectedNodeRef.value = hit.ref;
+        _lastNodeTapAt = Duration.zero;
+        _lastNodeTapPos = null;
+        _lastNodeTapRef = null;
+      } else {
+        selectedNodeRef.value = null;
+        _lastNodeTapAt = Duration.zero;
+        _lastNodeTapPos = null;
+        _lastNodeTapRef = null;
+      }
+    } else {
+      if (hit != null) selectedNodeRef.value = hit.ref;
+      _lastNodeTapAt = Duration.zero;
+      _lastNodeTapPos = null;
+      _lastNodeTapRef = null;
+    }
   }
 
   void _handlePolygonTap(
@@ -1539,6 +2293,13 @@ class _CanvasSurface extends StatelessWidget {
     this.brushTilt = Offset.zero,
     this.brushTiltSensitivity = 0.5,
     this.handleTransform = LayerTransform.identity,
+    this.shapeDraft,
+    this.penDraftNodes,
+    this.freePenDraft,
+    this.nodeEditing = false,
+    this.nodeVector,
+    this.showNodeHandles = true,
+    this.selectedNode,
     this.image,
     this.frameRect,
     this.previewStrokes = const [],
@@ -1563,6 +2324,13 @@ class _CanvasSurface extends StatelessWidget {
   final double brushTiltSensitivity;
   final bool handles;
   final LayerTransform handleTransform;
+  final ShapeDraftPreview? shapeDraft;
+  final List<PathNodeData>? penDraftNodes;
+  final List<Offset>? freePenDraft;
+  final bool nodeEditing;
+  final VectorData? nodeVector;
+  final bool showNodeHandles;
+  final NodeRef? selectedNode;
 
   /// Frame composée par le cœur ; `null` → illustration procédurale.
   final ui.Image? image;
@@ -1652,6 +2420,13 @@ class _CanvasSurface extends StatelessWidget {
                 docHeight: doc.height.toDouble(),
                 handles: handles,
                 handleTransform: handleTransform,
+                shapeDraft: shapeDraft,
+                penDraftNodes: penDraftNodes,
+                freePenDraft: freePenDraft,
+                nodeEditing: nodeEditing,
+                nodeVector: nodeVector,
+                showNodeHandles: showNodeHandles,
+                selectedNode: selectedNode,
                 accent: Pal.accent,
               ),
             ),
@@ -2278,6 +3053,13 @@ class _OverlayPainter extends CustomPainter {
     required this.handles,
     required this.handleTransform,
     required this.accent,
+    this.shapeDraft,
+    this.penDraftNodes,
+    this.freePenDraft,
+    this.nodeEditing = false,
+    this.nodeVector,
+    this.showNodeHandles = true,
+    this.selectedNode,
   });
 
   final bool showGrid;
@@ -2298,6 +3080,13 @@ class _OverlayPainter extends CustomPainter {
   final bool handles;
   final LayerTransform handleTransform;
   final Color accent;
+  final ShapeDraftPreview? shapeDraft;
+  final List<PathNodeData>? penDraftNodes;
+  final List<Offset>? freePenDraft;
+  final bool nodeEditing;
+  final VectorData? nodeVector;
+  final bool showNodeHandles;
+  final NodeRef? selectedNode;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2433,6 +3222,193 @@ class _OverlayPainter extends CustomPainter {
       }
     }
 
+    // --- aperçus vectoriels et édition de nœuds (M7) ----------------------
+    final preview = shapeDraft;
+    if (preview != null) {
+      final scale = math.max(sx, 1e-6);
+      final geometry = ShapeGeometryData(
+        kind: preview.kind,
+        x: preview.rect.left,
+        y: preview.rect.top,
+        width: preview.rect.width,
+        height: preview.rect.height,
+        cornerRadius: preview.cornerRadius,
+      );
+      final path = buildShapePath(geometry);
+      canvas.save();
+      canvas.scale(sx, sy);
+      if (preview.kind != 'line') {
+        canvas.drawPath(
+          path,
+          Paint()..color = Color(preview.fillArgb).withValues(alpha: 0.38),
+        );
+      }
+      final strokeWidth = preview.strokeWidth > 0
+          ? preview.strokeWidth
+          : (preview.kind == 'line' ? 2.0 : 1.5);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = preview.strokeWidth > 0 ? Color(preview.strokeArgb) : accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeWidth / scale
+          ..strokeJoin = StrokeJoin.round,
+      );
+      canvas.restore();
+    }
+
+    final penNodes = penDraftNodes;
+    if (penNodes != null && penNodes.isNotEmpty) {
+      final scale = math.max(sx, 1e-6);
+      final path = buildSubpathPath(SubpathData(nodes: penNodes));
+      canvas.save();
+      canvas.scale(sx, sy);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0 / scale
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+      canvas.restore();
+      final handleLine = Paint()
+        ..color = accent.withValues(alpha: 0.7)
+        ..strokeWidth = 1;
+      final handleDot = Paint()..color = accent;
+      final anchorFill = Paint()..color = Colors.white;
+      final anchorBorder = Paint()
+        ..color = accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5;
+      for (var i = 0; i < penNodes.length; i++) {
+        final node = penNodes[i];
+        final point = mapPoint(Offset(node.point.x, node.point.y));
+        final out = node.outHandle;
+        if (out != null) {
+          final handle = mapPoint(Offset(node.point.x + out.x, node.point.y + out.y));
+          canvas.drawLine(point, handle, handleLine);
+          canvas.drawCircle(handle, 3.2, handleDot);
+        }
+        final inn = node.inHandle;
+        if (inn != null) {
+          final handle = mapPoint(Offset(node.point.x + inn.x, node.point.y + inn.y));
+          canvas.drawLine(point, handle, handleLine);
+          canvas.drawCircle(handle, 3.2, handleDot);
+        }
+        if (i == 0 && penNodes.length >= 2) {
+          canvas.drawCircle(point, 9, Paint()..color = accent.withValues(alpha: 0.25));
+          canvas.drawCircle(
+            point,
+            9,
+            Paint()
+              ..color = accent
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1,
+          );
+        }
+        final rect = Rect.fromCenter(center: point, width: 7, height: 7);
+        canvas.drawRect(rect, anchorFill);
+        canvas.drawRect(rect, anchorBorder);
+      }
+    }
+
+    final freehand = freePenDraft;
+    if (freehand != null && freehand.length >= 2) {
+      final scale = math.max(sx, 1e-6);
+      final path = buildPolylinePath(freehand);
+      canvas.save();
+      canvas.scale(sx, sy);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0 / scale
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+      canvas.restore();
+    }
+
+    final vector = nodeVector;
+    if (nodeEditing && vector != null) {
+      final scale = math.max(sx, 1e-6);
+      final path = buildVectorPath(vector);
+      canvas.save();
+      canvas.scale(sx, sy);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = accent.withValues(alpha: 0.9)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4 / scale
+          ..strokeJoin = StrokeJoin.round,
+      );
+      canvas.restore();
+      final handleLine = Paint()
+        ..color = accent.withValues(alpha: 0.65)
+        ..strokeWidth = 1;
+      final selectedLine = Paint()
+        ..color = accent
+        ..strokeWidth = 1.4;
+      final handleFill = Paint()..color = Colors.white;
+      final handleBorder = Paint()
+        ..color = accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2;
+      for (var si = 0; si < vector.path.subpaths.length; si++) {
+        final subpath = vector.path.subpaths[si];
+        for (var ni = 0; ni < subpath.nodes.length; ni++) {
+          final node = subpath.nodes[ni];
+          final selected = selectedNode == NodeRef(si, ni);
+          final point = mapPoint(Offset(node.point.x, node.point.y));
+          if (showNodeHandles) {
+            void drawHandle(VectorPointData? handle) {
+              if (handle == null) return;
+              final hp = mapPoint(
+                Offset(node.point.x + handle.x, node.point.y + handle.y),
+              );
+              canvas.drawLine(point, hp, selected ? selectedLine : handleLine);
+              final radius = selected ? 4.2 : 3.5;
+              canvas.drawCircle(
+                hp,
+                radius,
+                selected ? (Paint()..color = accent) : handleFill,
+              );
+              canvas.drawCircle(
+                hp,
+                radius,
+                selected
+                    ? (Paint()
+                      ..color = Colors.white
+                      ..style = PaintingStyle.stroke
+                      ..strokeWidth = 1.2)
+                    : handleBorder,
+              );
+            }
+
+            drawHandle(node.inHandle);
+            drawHandle(node.outHandle);
+          }
+          final size = selected ? 10.0 : 7.0;
+          final rect = Rect.fromCenter(center: point, width: size, height: size);
+          canvas.drawRect(
+            rect,
+            Paint()..color = selected ? accent : Colors.white,
+          );
+          canvas.drawRect(
+            rect,
+            Paint()
+              ..color = selected ? Colors.white : accent
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.5,
+          );
+        }
+      }
+    }
+
     final cursor = brushCursor;
     if (cursor != null) {
       final center = mapPoint(cursor);
@@ -2558,7 +3534,14 @@ class _OverlayPainter extends CustomPainter {
       old.brushTilt != brushTilt ||
       old.brushTiltSensitivity != brushTiltSensitivity ||
       old.handles != handles ||
-      old.handleTransform != handleTransform;
+      old.handleTransform != handleTransform ||
+      old.shapeDraft != shapeDraft ||
+      !identical(old.penDraftNodes, penDraftNodes) ||
+      !identical(old.freePenDraft, freePenDraft) ||
+      old.nodeEditing != nodeEditing ||
+      !identical(old.nodeVector, nodeVector) ||
+      old.showNodeHandles != showNodeHandles ||
+      old.selectedNode != selectedNode;
 }
 
 class _RulerPainter extends CustomPainter {
@@ -2637,4 +3620,75 @@ class _RulerPainter extends CustomPainter {
   @override
   bool shouldRepaint(_RulerPainter old) =>
       old.origin != origin || old.scale != scale || old.horizontal != horizontal;
+}
+
+/// Bouton tactile superposé au canevas (actions de l'ébauche de plume).
+class _CanvasOverlayButton extends StatelessWidget {
+  const _CanvasOverlayButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    final fg = enabled ? Pal.text : Pal.textFaint;
+    return SizedBox(
+      height: 48,
+      child: Material(
+        color: Pal.surfaceHigh.withValues(alpha: 0.94),
+        elevation: 4,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Radii.pill),
+          side: BorderSide(
+            color: enabled
+                ? Pal.accent.withValues(alpha: 0.7)
+                : Pal.border.withValues(alpha: 0.6),
+          ),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 18, color: enabled ? Pal.accent : fg),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum _NodeHitKind { anchor, inHandle, outHandle }
+
+class _NodeHit {
+  const _NodeHit({
+    required this.kind,
+    required this.ref,
+    required this.score,
+  });
+
+  final _NodeHitKind kind;
+  final NodeRef ref;
+  final double score;
 }

@@ -14,6 +14,8 @@ import 'panels/color_panel.dart';
 import 'panels/effects_panel.dart';
 import 'panels/history_panel.dart';
 import 'panels/layers_panel.dart';
+import 'panels/style_panel.dart';
+import 'panels/text_panel.dart';
 import 'tool_rail.dart';
 import 'tool_settings_panel.dart';
 
@@ -211,6 +213,8 @@ class _EditorScreenState extends State<EditorScreen> {
       'Effets' => EffectsPanel(session: session, onClose: close),
       'Couleur' => ColorPanel(session: session, onClose: close),
       'Historique' => HistoryPanel(session: session, onClose: close),
+      'Texte' => TextPanel(session: session, onClose: close),
+      'Styles' => StylePanel(session: session, onClose: close),
       'Plus' => _MorePanel(
           session: session,
           onClose: close,
@@ -592,6 +596,19 @@ class _MorePanel extends StatelessWidget {
                 hint: session.snapEnabled ? 'Activé' : 'Désactivé',
                 icon: session.snapEnabled ? Icons.check_box : Icons.check_box_outline_blank,
                 onTap: () => onSelect('Magnétisme'),
+              ),
+              const Divider(height: 1),
+              ActionRow(
+                label: 'Texte et typographie',
+                hint: 'Police, corps, texte sur tracé',
+                icon: Icons.title,
+                onTap: () => onSelect('Texte'),
+              ),
+              ActionRow(
+                label: 'Styles de calque',
+                hint: 'Contour, ombre portée, remplissage',
+                icon: Icons.auto_awesome,
+                onTap: () => onSelect('Styles'),
               ),
               const Divider(height: 1),
               ActionRow(

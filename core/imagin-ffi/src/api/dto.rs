@@ -158,6 +158,207 @@ pub struct LayerDto {
     pub expanded: bool,
     /// Transformation du calque.
     pub transform: TransformDto,
+    /// Données vectorielles (calque `Vector`, M7).
+    pub vector: Option<VectorDataDto>,
+    /// Données texte (calque `Text`, M7).
+    pub text: Option<TextDataDto>,
+    /// Style de calque non destructif (M7).
+    pub styles: Option<LayerStyleDto>,
+}
+
+/// Point flottant en coordonnées document (M7).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Vec2Dto {
+    /// Abscisse.
+    pub x: f32,
+    /// Ordonnée.
+    pub y: f32,
+}
+
+/// Nœud d'un tracé de Bézier (M7).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathNodeDto {
+    /// Point d'ancrage.
+    pub point: Vec2Dto,
+    /// Poignée entrante relative à l'ancre.
+    pub in_handle: Option<Vec2Dto>,
+    /// Poignée sortante relative à l'ancre.
+    pub out_handle: Option<Vec2Dto>,
+    /// Nœud lisse (poignées colinéaires).
+    pub smooth: bool,
+}
+
+/// Sous-tracé ouvert ou fermé (M7).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SubpathDto {
+    /// Nœuds dans l'ordre du tracé.
+    pub nodes: Vec<PathNodeDto>,
+    /// Vrai si le dernier nœud se referme sur le premier.
+    pub closed: bool,
+}
+
+/// Tracé vectoriel composé de sous-tracés (M7).
+#[derive(Clone, Debug, PartialEq)]
+pub struct VectorPathDto {
+    /// Sous-tracés.
+    pub subpaths: Vec<SubpathDto>,
+}
+
+/// Géométrie d'une forme prête à l'emploi (M7).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShapeGeometryDto {
+    /// Nature stable (`rectangle`, `ellipse`, `star`…).
+    pub kind: String,
+    /// Coin haut-gauche de la boîte englobante.
+    pub x: f32,
+    /// Ordonnée du coin haut-gauche.
+    pub y: f32,
+    /// Largeur de la boîte englobante.
+    pub width: f32,
+    /// Hauteur de la boîte englobante.
+    pub height: f32,
+    /// Rayon d'arrondi (rectangle arrondi).
+    pub corner_radius: f32,
+    /// Nombre de côtés/branches (polygone, étoile).
+    pub sides: u32,
+    /// Rapport du rayon interne (étoile).
+    pub inner_ratio: f32,
+}
+
+/// Arrêt de dégradé (M7).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GradientStopDto {
+    /// Position `[0, 1]`.
+    pub offset: f32,
+    /// Couleur ARGB (`0xAARRGGBB`).
+    pub color_argb: u32,
+}
+
+/// Remplissage d'un tracé ou d'un style (M7).
+///
+/// `kind` vaut `solid`, `linear` ou `radial`. Pour `solid`, seule
+/// `color_argb` est utilisée ; pour `linear`, `start`/`end`/`stops` ; pour
+/// `radial`, `center`/`radius`/`stops`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FillDto {
+    /// Nature du remplissage (`solid`, `linear`, `radial`).
+    pub kind: String,
+    /// Couleur ARGB pour un remplissage uni.
+    pub color_argb: Option<u32>,
+    /// Début du vecteur de dégradé linéaire.
+    pub start: Option<Vec2Dto>,
+    /// Fin du vecteur de dégradé linéaire.
+    pub end: Option<Vec2Dto>,
+    /// Centre du dégradé radial.
+    pub center: Option<Vec2Dto>,
+    /// Rayon du dégradé radial.
+    pub radius: f32,
+    /// Arrêts de dégradé.
+    pub stops: Vec<GradientStopDto>,
+}
+
+/// Contour d'un tracé vectoriel (M7).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathStrokeDto {
+    /// Couleur ARGB (`0xAARRGGBB`).
+    pub color_argb: u32,
+    /// Épaisseur en pixels.
+    pub width: f32,
+    /// Extrémité (`butt`, `round`, `square`).
+    pub cap: String,
+    /// Jonction (`miter`, `round`, `bevel`).
+    pub join: String,
+    /// Motif de tirets en pixels (vide = continu).
+    pub dash: Vec<f32>,
+}
+
+/// Données d'un calque vectoriel (M7).
+#[derive(Clone, Debug, PartialEq)]
+pub struct VectorDataDto {
+    /// Forme paramétrique d'origine, si présente.
+    pub shape: Option<ShapeGeometryDto>,
+    /// Tracé résolu.
+    pub path: VectorPathDto,
+    /// Remplissage, `None` = aucun.
+    pub fill: Option<FillDto>,
+    /// Contour, `None` = aucun.
+    pub stroke: Option<PathStrokeDto>,
+    /// Règle de remplissage (`nonzero` ou `evenodd`).
+    pub fill_rule: String,
+}
+
+/// Ombre portée externe d'un style de calque (M7).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DropShadowDto {
+    /// Couleur ARGB (`0xAARRGGBB`).
+    pub color_argb: u32,
+    /// Décalage horizontal en pixels.
+    pub offset_x: f32,
+    /// Décalage vertical en pixels.
+    pub offset_y: f32,
+    /// Rayon de flou en pixels.
+    pub blur: f32,
+    /// Dilatation de la silhouette avant flou.
+    pub spread: f32,
+}
+
+/// Contour d'un style de calque (M7).
+#[derive(Clone, Debug, PartialEq)]
+pub struct StyleStrokeDto {
+    /// Couleur ARGB (`0xAARRGGBB`).
+    pub color_argb: u32,
+    /// Épaisseur en pixels.
+    pub width: f32,
+    /// Position (`outside`, `center`, `inside`).
+    pub position: String,
+}
+
+/// Style de calque non destructif (M7).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerStyleDto {
+    /// Contour ajouté autour de la silhouette.
+    pub stroke: Option<StyleStrokeDto>,
+    /// Ombres portées.
+    pub shadows: Vec<DropShadowDto>,
+    /// Remplissage par-dessus la silhouette.
+    pub fill: Option<FillDto>,
+}
+
+/// Paramètres d'un calque texte (M7).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextDataDto {
+    /// Contenu textuel.
+    pub content: String,
+    /// Famille de police.
+    pub font_family: String,
+    /// Corps en pixels.
+    pub font_size: f32,
+    /// Graisse (`300` … `900`).
+    pub font_weight: u32,
+    /// Couleur ARGB (`0xAARRGGBB`).
+    pub color_argb: u32,
+    /// Alignement (`left`, `center`, `right`, `justify`).
+    pub align: String,
+    /// Interlettrage en em.
+    pub tracking: f32,
+    /// Interligne en em.
+    pub line_height: f32,
+    /// Active les ligatures typographiques.
+    pub ligatures: bool,
+    /// Abscisse du bloc dans le repère du calque.
+    pub x: f32,
+    /// Ordonnée du bloc dans le repère du calque.
+    pub y: f32,
+    /// Largeur maximale de retour à la ligne.
+    pub max_width: Option<f32>,
+    /// Calque vectoriel portant le tracé (texte sur tracé).
+    pub path_layer_id: Option<String>,
+    /// Départ le long du tracé `[0, 1]`.
+    pub path_offset: f32,
+    /// Inverse le sens de lecture le long du tracé.
+    pub path_flip: bool,
+    /// Espacement supplémentaire entre glyphes sur tracé (en em).
+    pub path_spacing: f32,
 }
 
 /// Entrée de la liste des documents récents.

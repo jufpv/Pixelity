@@ -6,8 +6,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use imagin_app::SessionArchive;
 use imagin_core::{
-    AdjustmentInfo, Affine, AppliedAdjustment, ContentMap, CropSpec, Document, Layer, LayerKind,
-    Rgba8, TileGrid,
+    AdjustmentInfo, Affine, AppliedAdjustment, ContentMap, CropSpec, Document, DropShadow, Fill,
+    FillRule, GradientStop, Layer, LayerKind, LayerStyle, LineCap, LineJoin, PathNode, PathStroke,
+    Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke, Subpath, TextAlign,
+    TextData, TileGrid, Vec2, VectorData, VectorPath,
 };
 use imagin_io::{
     read_archive, read_archive_file, write_archive, write_archive_file, IMGN_SCHEMA_VERSION,
@@ -442,4 +444,314 @@ fn erreurs_typees_archive_corrompue() {
         read_archive(&dangerous_path).unwrap_err().code,
         "corrupt_archive"
     );
+}
+
+fn m7_archive() -> SessionArchive {
+    let document = Document {
+        name: "M7 — vecteurs et texte".to_string(),
+        width: 640,
+        height: 480,
+        resolution: 300.0,
+        color_space: "sRGB".to_string(),
+        bit_depth: 8,
+        seed: 11,
+        dirty: true,
+    };
+
+    let vector = Layer::new("l-vector", "Étoile", LayerKind::Vector)
+        .with_subtitle("Vecteur")
+        .with_depth(0)
+        .with_vector(VectorData {
+            shape: Some(ShapeGeometry {
+                kind: ShapeKind::Star,
+                rect: Rect::new(20, 30, 200, 180),
+                corner_radius: 4.5,
+                sides: 7,
+                inner_ratio: 0.42,
+            }),
+            path: VectorPath {
+                subpaths: vec![
+                    Subpath {
+                        nodes: vec![
+                            PathNode {
+                                point: Vec2::new(10.5, 20.25),
+                                in_handle: Some(Vec2::new(-3.0, 1.5)),
+                                out_handle: Some(Vec2::new(4.0, -2.0)),
+                                smooth: true,
+                            },
+                            PathNode::corner(Vec2::new(110.0, 20.0)),
+                        ],
+                        closed: true,
+                    },
+                    Subpath {
+                        nodes: vec![PathNode::corner(Vec2::new(50.0, 50.0))],
+                        closed: false,
+                    },
+                ],
+            },
+            fill: Some(Fill::LinearGradient {
+                start: Vec2::new(20.0, 30.0),
+                end: Vec2::new(220.0, 210.0),
+                stops: vec![
+                    GradientStop {
+                        offset: 0.0,
+                        color: Rgba8::new(0xFF, 0x00, 0x00, 0xFF),
+                    },
+                    GradientStop {
+                        offset: 0.55,
+                        color: Rgba8::new(0x00, 0xFF, 0x80, 0xCC),
+                    },
+                    GradientStop {
+                        offset: 1.0,
+                        color: Rgba8::new(0x00, 0x00, 0xFF, 0x00),
+                    },
+                ],
+            }),
+            stroke: Some(PathStroke {
+                color: Rgba8::rgb(12, 34, 56),
+                width: 3.25,
+                cap: LineCap::Round,
+                join: LineJoin::Bevel,
+                dash: vec![6.0, 2.5, 1.0],
+            }),
+            fill_rule: FillRule::EvenOdd,
+        });
+
+    let text = Layer::new("l-text", "Texte — Bonjour", LayerKind::Text)
+        .with_subtitle("Archivo · 64 px")
+        .with_depth(0)
+        .with_text(TextData {
+            content: "Bonjour\nsur un tracé".to_string(),
+            font_family: "Archivo".to_string(),
+            font_size: 64.0,
+            font_weight: 700,
+            color: Rgba8::new(0x12, 0x34, 0x56, 0xAB),
+            align: TextAlign::Justify,
+            tracking: 0.075,
+            line_height: 1.35,
+            ligatures: false,
+            position: Vec2::new(42.5, 84.25),
+            max_width: Some(320.0),
+            path_layer_id: Some("l-vector".to_string()),
+            path_offset: 0.125,
+            path_flip: true,
+            path_spacing: 0.05,
+        });
+
+    let mut styled = Layer::new("l-style", "Raster stylé", LayerKind::Raster)
+        .with_subtitle("640 × 480 px")
+        .with_depth(0);
+    styled.styles = Some(LayerStyle {
+        stroke: Some(StyleStroke {
+            color: Rgba8::new(0x10, 0x20, 0x30, 0xF0),
+            width: 5.5,
+            position: StrokePosition::Inside,
+        }),
+        shadows: vec![
+            DropShadow {
+                color: Rgba8::new(0, 0, 0, 0x90),
+                offset_x: 2.0,
+                offset_y: 4.0,
+                blur: 8.0,
+                spread: 1.5,
+            },
+            DropShadow {
+                color: Rgba8::new(30, 60, 90, 0x40),
+                offset_x: -1.0,
+                offset_y: 2.0,
+                blur: 3.0,
+                spread: 0.0,
+            },
+        ],
+        fill: Some(Fill::RadialGradient {
+            center: Vec2::new(160.0, 120.0),
+            radius: 90.0,
+            stops: vec![
+                GradientStop {
+                    offset: 0.0,
+                    color: Rgba8::WHITE,
+                },
+                GradientStop {
+                    offset: 1.0,
+                    color: Rgba8::new(0, 0, 0, 0x33),
+                },
+            ],
+        }),
+    });
+
+    let mut grid = TileGrid::new(640, 480);
+    grid.set(3, 4, Rgba8::new(9, 8, 7, 6));
+    let mut content = ContentMap::new();
+    content.set_raster("l-style", Arc::new(grid));
+
+    SessionArchive {
+        schema_version: 1,
+        document: Some(document),
+        layers: vec![vector, text, styled],
+        selected_layer: Some("l-vector".to_string()),
+        content,
+        applied_adjustments: Vec::new(),
+        controls: imagin_core::ControlStore::new(),
+        source_width: 640,
+        source_height: 480,
+        crop: None,
+        selection: None,
+        foreground_color: Rgba8::new(0xF2, 0xE6, 0xD8, 0xFF),
+        preview_bypass: false,
+    }
+}
+
+#[test]
+fn aller_retour_vector_text_et_styles() {
+    let original = m7_archive();
+    let bytes = write_archive(&original).unwrap();
+    assert_eq!(write_archive(&original).unwrap(), bytes);
+
+    // Le manifeste contient des objets typés lisibles.
+    let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+    let mut manifest_text = String::new();
+    zip.by_name("manifest.json")
+        .unwrap()
+        .read_to_string(&mut manifest_text)
+        .unwrap();
+    drop(zip);
+    let manifest: serde_json::Value = serde_json::from_str(&manifest_text).unwrap();
+    let layers = manifest["layers"].as_array().unwrap();
+    assert_eq!(layers[0]["kind"], "vector");
+    assert_eq!(layers[0]["vector"]["shape"]["kind"], "star");
+    assert_eq!(layers[0]["vector"]["path"]["subpaths"][0]["closed"], true);
+    assert_eq!(layers[0]["vector"]["fill"]["type"], "linear_gradient");
+    assert_eq!(
+        layers[0]["vector"]["fill"]["stops"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(layers[0]["vector"]["stroke"]["cap"], "round");
+    assert_eq!(layers[0]["vector"]["fill_rule"], "evenodd");
+    assert_eq!(layers[1]["kind"], "text");
+    assert_eq!(layers[1]["text"]["align"], "justify");
+    assert_eq!(layers[1]["text"]["path_layer_id"], "l-vector");
+    assert_eq!(layers[1]["text"]["max_width"], 320.0);
+    assert_eq!(layers[2]["styles"]["stroke"]["position"], "inside");
+    assert_eq!(layers[2]["styles"]["shadows"].as_array().unwrap().len(), 2);
+    assert_eq!(layers[2]["styles"]["fill"]["type"], "radial_gradient");
+    assert!(layers[0].get("text").is_none());
+    assert!(layers[1].get("vector").is_none());
+
+    let decoded = read_archive(&bytes).unwrap();
+    assert_eq!(decoded, original);
+    let vector_layer = decoded
+        .layers
+        .iter()
+        .find(|layer| layer.id == "l-vector")
+        .unwrap();
+    assert_eq!(vector_layer.vector, original.layers[0].vector);
+    let text_layer = decoded
+        .layers
+        .iter()
+        .find(|layer| layer.id == "l-text")
+        .unwrap();
+    assert_eq!(text_layer.text, original.layers[1].text);
+    let styled_layer = decoded
+        .layers
+        .iter()
+        .find(|layer| layer.id == "l-style")
+        .unwrap();
+    assert_eq!(styled_layer.styles, original.layers[2].styles);
+    assert!(styled_layer.vector.is_none());
+    assert!(styled_layer.text.is_none());
+}
+
+#[test]
+fn ancien_manifeste_sans_champs_m7_reste_lisible() {
+    // Archive sans champ M7 : le manifeste écrit ne contient déjà aucune clé
+    // vector/text/styles (skip_serializing_if) et reste lisible tel quel.
+    let original = full_archive();
+    let bytes = write_archive(&original).unwrap();
+    let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+    let mut manifest_text = String::new();
+    zip.by_name("manifest.json")
+        .unwrap()
+        .read_to_string(&mut manifest_text)
+        .unwrap();
+    drop(zip);
+    let manifest: serde_json::Value = serde_json::from_str(&manifest_text).unwrap();
+    for layer in manifest["layers"].as_array().unwrap() {
+        assert!(layer.get("vector").is_none());
+        assert!(layer.get("text").is_none());
+        assert!(layer.get("styles").is_none());
+    }
+
+    // Ancien manifeste schéma 1.0 sans ces clés explicites : lisible.
+    let legacy = rewrite_zip(&bytes, |mut entries| {
+        for (name, data) in &mut entries {
+            if name == "manifest.json" {
+                let mut value: serde_json::Value = serde_json::from_slice(data).unwrap();
+                value["schema_version"] = serde_json::Value::String("1.0".to_string());
+                for layer in value["layers"].as_array_mut().unwrap() {
+                    if let Some(object) = layer.as_object_mut() {
+                        object.remove("vector");
+                        object.remove("text");
+                        object.remove("styles");
+                    }
+                }
+                *data = serde_json::to_vec(&value).unwrap();
+            }
+        }
+        entries
+    });
+    let decoded = read_archive(&legacy).unwrap();
+    assert_eq!(decoded, original);
+    assert!(decoded
+        .layers
+        .iter()
+        .all(|layer| layer.vector.is_none() && layer.text.is_none() && layer.styles.is_none()));
+
+    // Même opération sur une archive M7 : lisible, champs M7 absents (None).
+    let m7 = m7_archive();
+    let m7_bytes = write_archive(&m7).unwrap();
+    let legacy_m7 = rewrite_zip(&m7_bytes, |mut entries| {
+        for (name, data) in &mut entries {
+            if name == "manifest.json" {
+                let mut value: serde_json::Value = serde_json::from_slice(data).unwrap();
+                value["schema_version"] = serde_json::Value::String("1.0".to_string());
+                for layer in value["layers"].as_array_mut().unwrap() {
+                    if let Some(object) = layer.as_object_mut() {
+                        object.remove("vector");
+                        object.remove("text");
+                        object.remove("styles");
+                    }
+                }
+                *data = serde_json::to_vec(&value).unwrap();
+            }
+        }
+        entries
+    });
+    let decoded = read_archive(&legacy_m7).unwrap();
+    assert_eq!(decoded.layers.len(), 3);
+    assert!(decoded
+        .layers
+        .iter()
+        .all(|layer| layer.vector.is_none() && layer.text.is_none() && layer.styles.is_none()));
+    assert!(decoded.content.tiles("l-style").is_some());
+}
+
+#[test]
+fn manifeste_m7_invalide_renvoie_une_erreur_typee() {
+    let m7 = m7_archive();
+    let bytes = write_archive(&m7).unwrap();
+    let broken = rewrite_zip(&bytes, |mut entries| {
+        for (name, data) in &mut entries {
+            if name == "manifest.json" {
+                let mut value: serde_json::Value = serde_json::from_slice(data).unwrap();
+                value["layers"][0]["vector"]["shape"]["kind"] =
+                    serde_json::Value::String("inconnue".to_string());
+                *data = serde_json::to_vec(&value).unwrap();
+            }
+        }
+        entries
+    });
+    assert_eq!(read_archive(&broken).unwrap_err().code, "corrupt_archive");
 }

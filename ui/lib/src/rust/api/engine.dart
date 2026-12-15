@@ -8,7 +8,7 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `dispatch`, `no_document`, `session_closed`
+// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive`, `dispatch`, `find_vector_data`, `no_document`, `session_closed`
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///
@@ -29,6 +29,12 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Ajoute un masque à un calque.
   Future<void> addMask({required String id});
+
+  /// Ajoute un calque texte après le calque sélectionné.
+  Future<void> addTextLayer({required TextDataDto data});
+
+  /// Ajoute un calque vectoriel après le calque sélectionné.
+  Future<void> addVectorLayer({required VectorDataDto data, String? name});
 
   /// Applique un réglage.
   Future<void> applyAdjustment({required AdjustmentInfoDto info});
@@ -59,6 +65,19 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required double pressure,
     required double tiltX,
     required double tiltY,
+  });
+
+  /// Applique une opération booléenne entre deux calques vectoriels.
+  ///
+  /// Le tracé résultant est calculé par `imagin-render-cpu` puis appliqué par
+  /// la session : le calque `base_id` reçoit le résultat (sa forme
+  /// paramétrique est effacée) et `other_id` est retiré. Un résultat vide est
+  /// accepté (la forme peut disparaître, par exemple pour une intersection
+  /// disjointe) et reste visible dans l'historique.
+  Future<void> booleanVectorLayers({
+    required String baseId,
+    required String otherId,
+    required String operation,
   });
 
   /// Annule le geste de déplacement interactif et restaure l'état initial.
@@ -92,6 +111,14 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// côté interface puis appliqué au cœur en une seule transaction, sans
   /// bloquer le thread UI ni multiplier les événements de session.
   Future<void> commitStroke({required List<StrokeSampleDto> samples});
+
+  /// Convertit un calque texte en calque vectoriel (contour des glyphes).
+  ///
+  /// Le tracé cible du texte sur tracé, s'il pointe vers un calque
+  /// vectoriel, est résolu avant l'appel au moteur texte. Les erreurs de
+  /// façonnage remontent avec leur code stable (`text_unavailable`,
+  /// `font_not_found`…).
+  Future<void> convertTextToVector({required String id});
 
   /// Crée un document et réinitialise la session.
   Future<void> createDocument({required NewDocumentSpecDto spec});
@@ -299,6 +326,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Change l'opacité d'un calque.
   Future<void> setLayerOpacity({required String id, required double value});
 
+  /// Définit ou efface le style non destructif d'un calque.
+  Future<void> setLayerStyle({required String id, LayerStyleDto? style});
+
   /// Définit la transformation affine d'un calque.
   Future<void> setLayerTransform({
     required String id,
@@ -387,5 +417,14 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required double pressure,
     required double tiltX,
     required double tiltY,
+  });
+
+  /// Met à jour le contenu et le style d'un calque texte.
+  Future<void> updateTextLayer({required String id, required TextDataDto data});
+
+  /// Remplace les données d'un calque vectoriel.
+  Future<void> updateVectorLayer({
+    required String id,
+    required VectorDataDto data,
   });
 }

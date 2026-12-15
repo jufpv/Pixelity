@@ -7,13 +7,21 @@
 //! partagée entre tuiles : les résultats sont collectés dans l'ordre des
 //! identifiants de tuile avant d'entrer dans le cache.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use imagin_app::ports::{Frame, PortResult, RenderRequest, Renderer};
-use imagin_core::{compose_tile, DirtyRegion, DocModel, Rect, Tile, TileId, TILE_SIZE};
+use imagin_core::{
+    compose_tile_with_assets, DirtyRegion, DocModel, LayerNode, NodeId, NodeKind, Rect, Tile,
+    TileGrid, TileId, VectorData, TILE_SIZE,
+};
 use rayon::prelude::*;
 
 use crate::cache::{TileCache, DEFAULT_CACHE_BUDGET};
+use crate::styles::{apply_styles_to_grid, style_halo};
+use crate::text::{rasterize_text_tile, text_bounds, FontRegistry};
+use crate::vector::rasterize_vector_tile;
 
 /// Compteurs de diagnostic du renderer.
 ///
@@ -45,6 +53,10 @@ pub struct CpuRenderer {
     cache: TileCache,
     dirty: DirtyRegion,
     stats: RenderStats,
+    /// Contenus préparés (vecteurs, texte, calques stylés) pour la révision
+    /// courante.
+    assets: BTreeMap<NodeId, Arc<TileGrid>>,
+    assets_revision: Option<u64>,
 }
 
 impl Default for CpuRenderer {
@@ -65,6 +77,8 @@ impl CpuRenderer {
             cache: TileCache::new(budget),
             dirty: DirtyRegion::new(),
             stats: RenderStats::default(),
+            assets: BTreeMap::new(),
+            assets_revision: None,
         }
     }
 
@@ -95,6 +109,24 @@ impl CpuRenderer {
         self.cache.reset(revision);
         self.dirty.clear();
         self.stats = RenderStats::default();
+        self.assets.clear();
+        self.assets_revision = None;
+    }
+
+    /// Prépare les contenus M7 (vecteurs, texte, calques stylés) pour la
+    /// révision du document. Vide et reconstruit le cache d'assets quand la
+    /// révision change ; ne fait rien sinon. Sans calque M7, la carte reste
+    /// vide et le chemin M3-M6 est inchangé.
+    fn prepare_assets(&mut self, doc: &DocModel) {
+        if self.assets_revision == Some(doc.revision) {
+            return;
+        }
+        self.assets.clear();
+        self.assets_revision = Some(doc.revision);
+        if doc.source_width == 0 || doc.source_height == 0 {
+            return;
+        }
+        collect_assets(&doc.root, doc, &mut self.assets);
     }
 
     /// Classe les tuiles nécessaires en « en cache », « vide mémorisée » et
@@ -127,10 +159,17 @@ impl CpuRenderer {
         if ids.is_empty() {
             return;
         }
-        let composed: Vec<(TileId, Option<Tile>)> = ids
-            .into_par_iter()
-            .map(|id| (id, compose_tile(doc, id).filter(|tile| !tile.is_empty())))
-            .collect();
+        let composed: Vec<(TileId, Option<Tile>)> = {
+            let assets = &self.assets;
+            ids.into_par_iter()
+                .map(|id| {
+                    (
+                        id,
+                        compose_tile_with_assets(doc, id, assets).filter(|tile| !tile.is_empty()),
+                    )
+                })
+                .collect()
+        };
         let mut created = 0u64;
         let mut empty = 0u64;
         for (id, tile) in composed {
@@ -284,6 +323,7 @@ impl Renderer for CpuRenderer {
             missing.missing.len() as u64 + missing.cached + missing.empty_cached;
         self.stats.tiles_cached = missing.cached + missing.empty_cached;
         self.stats.tiles_empty_cached = missing.empty_cached;
+        self.prepare_assets(doc);
         self.compose_missing(doc, missing.missing);
 
         let (pixels, dirty) = self.sample(doc, request, visible);
@@ -321,41 +361,45 @@ impl Renderer for CpuRenderer {
         let rows = height.div_ceil(TILE_SIZE);
         let composed = AtomicU64::new(0);
         let empty = AtomicU64::new(0);
+        self.prepare_assets(doc);
         // Une bande de tuiles complète par tâche : chaque tuile est composée
         // exactement une fois et écrite dans une tranche disjointe de la frame.
         let chunk_rows = TILE_SIZE as usize * row_bytes;
-        pixels
-            .par_chunks_mut(chunk_rows)
-            .enumerate()
-            .for_each(|(row, block)| {
-                let tile_y = row as u32;
-                let y0 = tile_y * TILE_SIZE;
-                if y0 >= height {
-                    return;
-                }
-                let usable_height = (height - y0).min(TILE_SIZE);
-                for column in 0..columns {
-                    let id = TileId::new(column, tile_y);
-                    let Some(tile) = compose_tile(doc, id) else {
-                        empty.fetch_add(1, Ordering::Relaxed);
-                        continue;
-                    };
-                    if tile.is_empty() {
-                        empty.fetch_add(1, Ordering::Relaxed);
-                        continue;
+        {
+            let assets = &self.assets;
+            pixels
+                .par_chunks_mut(chunk_rows)
+                .enumerate()
+                .for_each(|(row, block)| {
+                    let tile_y = row as u32;
+                    let y0 = tile_y * TILE_SIZE;
+                    if y0 >= height {
+                        return;
                     }
-                    composed.fetch_add(1, Ordering::Relaxed);
-                    let x0 = column * TILE_SIZE;
-                    let usable_width = (width - x0).min(TILE_SIZE);
-                    let length = usable_width as usize * 4;
-                    for local_y in 0..usable_height {
-                        let destination = local_y as usize * row_bytes + x0 as usize * 4;
-                        let source = (local_y * TILE_SIZE) as usize * 4;
-                        block[destination..destination + length]
-                            .copy_from_slice(&tile.as_bytes()[source..source + length]);
+                    let usable_height = (height - y0).min(TILE_SIZE);
+                    for column in 0..columns {
+                        let id = TileId::new(column, tile_y);
+                        let Some(tile) = compose_tile_with_assets(doc, id, assets) else {
+                            empty.fetch_add(1, Ordering::Relaxed);
+                            continue;
+                        };
+                        if tile.is_empty() {
+                            empty.fetch_add(1, Ordering::Relaxed);
+                            continue;
+                        }
+                        composed.fetch_add(1, Ordering::Relaxed);
+                        let x0 = column * TILE_SIZE;
+                        let usable_width = (width - x0).min(TILE_SIZE);
+                        let length = usable_width as usize * 4;
+                        for local_y in 0..usable_height {
+                            let destination = local_y as usize * row_bytes + x0 as usize * 4;
+                            let source = (local_y * TILE_SIZE) as usize * 4;
+                            block[destination..destination + length]
+                                .copy_from_slice(&tile.as_bytes()[source..source + length]);
+                        }
                     }
-                }
-            });
+                });
+        }
 
         self.stats.tiles_composed = composed.load(Ordering::Relaxed);
         self.stats.tiles_empty = empty.load(Ordering::Relaxed);
@@ -371,6 +415,165 @@ impl Renderer for CpuRenderer {
             dirty: vec![Rect::from_size(width, height)],
         })
     }
+}
+
+/// Parcourt l'arbre et prépare les assets des calques M7.
+///
+/// - `Vector` : rastérisation en tuiles puis application du style ;
+/// - `Text` : tuiles texte limitées aux bornes élargies puis style ;
+/// - `Raster` portant un style : grille stylée des tuiles de contenu.
+///
+/// Les styles de groupe sont ignorés (limite documentée).
+fn collect_assets(node: &LayerNode, doc: &DocModel, assets: &mut BTreeMap<NodeId, Arc<TileGrid>>) {
+    match node.kind {
+        NodeKind::Vector => {
+            if let Some(data) = &node.vector {
+                let grid = rasterize_vector_grid(data, doc.source_width, doc.source_height);
+                let styled = match &node.styles {
+                    Some(style) => {
+                        apply_styles_to_grid(&grid, style, doc.source_width, doc.source_height)
+                    }
+                    None => Arc::new(grid),
+                };
+                if !styled.is_empty() {
+                    assets.insert(node.id.clone(), styled);
+                }
+            }
+        }
+        NodeKind::Text => {
+            if let Some(text) = &node.text {
+                let path_ref = text
+                    .path_layer_id
+                    .as_deref()
+                    .and_then(|id| doc.find(id))
+                    .and_then(|source| source.vector.as_ref())
+                    .map(|vector| &vector.path);
+                let fonts = FontRegistry::bundled();
+                let bounds = text_bounds(text, path_ref, fonts);
+                if !bounds.is_empty() {
+                    let halo = node.styles.as_ref().map_or(0, style_halo);
+                    let expanded = Rect::new(
+                        bounds.x - halo,
+                        bounds.y - halo,
+                        bounds.width + halo * 2,
+                        bounds.height + halo * 2,
+                    )
+                    .clip(doc.source_width, doc.source_height);
+                    let mut grid = TileGrid::new(doc.source_width, doc.source_height);
+                    if !expanded.is_empty() {
+                        let first_x = expanded.x.div_euclid(TILE_SIZE as i32).max(0) as u32;
+                        let first_y = expanded.y.div_euclid(TILE_SIZE as i32).max(0) as u32;
+                        let last_x =
+                            (expanded.right() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
+                        let last_y =
+                            (expanded.bottom() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
+                        for tile_y in first_y..=last_y {
+                            for tile_x in first_x..=last_x {
+                                let id = TileId::new(tile_x, tile_y);
+                                if let Some(tile) = rasterize_text_tile(
+                                    text,
+                                    path_ref,
+                                    id,
+                                    doc.source_width,
+                                    doc.source_height,
+                                    fonts,
+                                ) {
+                                    grid.set_tile(id, Arc::new(tile));
+                                }
+                            }
+                        }
+                    }
+                    let styled = match &node.styles {
+                        Some(style) => {
+                            apply_styles_to_grid(&grid, style, doc.source_width, doc.source_height)
+                        }
+                        None => Arc::new(grid),
+                    };
+                    if !styled.is_empty() {
+                        assets.insert(node.id.clone(), styled);
+                    }
+                }
+            }
+        }
+        NodeKind::Raster => {
+            if let (Some(style), Some(base)) = (&node.styles, node.content.tiles()) {
+                let styled = apply_styles_to_grid(base, style, doc.source_width, doc.source_height);
+                assets.insert(node.id.clone(), styled);
+            }
+        }
+        NodeKind::Group | NodeKind::Adjustment => {}
+    }
+    for child in &node.children {
+        collect_assets(child, doc, assets);
+    }
+}
+
+/// Rastérise un calque vectoriel en `TileGrid` sur les tuiles touchant ses
+/// bornes élargies par le contour.
+fn rasterize_vector_grid(data: &VectorData, width: u32, height: u32) -> TileGrid {
+    let mut grid = TileGrid::new(width, height);
+    if width == 0 || height == 0 {
+        return grid;
+    }
+    let bounds = vector_bounds(data).clip(width, height);
+    if bounds.is_empty() {
+        return grid;
+    }
+    let first_x = bounds.x.div_euclid(TILE_SIZE as i32).max(0) as u32;
+    let first_y = bounds.y.div_euclid(TILE_SIZE as i32).max(0) as u32;
+    let last_x = (bounds.right() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
+    let last_y = (bounds.bottom() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
+    for tile_y in first_y..=last_y {
+        for tile_x in first_x..=last_x {
+            let id = TileId::new(tile_x, tile_y);
+            if let Some(tile) = rasterize_vector_tile(data, id, width, height) {
+                grid.set_tile(id, Arc::new(tile));
+            }
+        }
+    }
+    grid
+}
+
+/// Bornes d'un calque vectoriel (ancres et poignées) élargies du contour et
+/// d'une marge d'anticrénelage.
+fn vector_bounds(data: &VectorData) -> Rect {
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    let mut include = |x: f32, y: f32| {
+        if x.is_finite() && y.is_finite() {
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+        }
+    };
+    for subpath in &data.path.subpaths {
+        for node in &subpath.nodes {
+            include(node.point.x, node.point.y);
+            if let Some(handle) = node.in_handle {
+                include(node.point.x + handle.x, node.point.y + handle.y);
+            }
+            if let Some(handle) = node.out_handle {
+                include(node.point.x + handle.x, node.point.y + handle.y);
+            }
+        }
+    }
+    if !min_x.is_finite() {
+        return Rect::empty();
+    }
+    let mut padding = 1.0f32;
+    if let Some(stroke) = &data.stroke {
+        if stroke.width.is_finite() && stroke.width > 0.0 && stroke.color.a > 0 {
+            padding = padding.max(stroke.width * 0.5 + 1.0);
+        }
+    }
+    let x = (min_x - padding).floor() as i32;
+    let y = (min_y - padding).floor() as i32;
+    let right = (max_x + padding).ceil() as i32;
+    let bottom = (max_y + padding).ceil() as i32;
+    Rect::new(x, y, (right - x).max(0), (bottom - y).max(0))
 }
 
 /// Bilan d'un [`CpuRenderer::missing_tiles`].
