@@ -345,6 +345,29 @@ class LayerTransform {
   }
 }
 
+/// Instance d'un effet non destructif dans la pile d'un calque (M8).
+///
+/// `effectId` référence un `EffectSpec` du catalogue ; `id` identifie
+/// l'instance et sert de propriétaire aux contrôles (`effect:<id>`).
+class EffectInstance {
+  EffectInstance({
+    required this.id,
+    required this.effectId,
+    this.enabled = true,
+  });
+
+  final String id;
+  final String effectId;
+  bool enabled;
+
+  EffectInstance copyWith({String? id, String? effectId, bool? enabled}) =>
+      EffectInstance(
+        id: id ?? this.id,
+        effectId: effectId ?? this.effectId,
+        enabled: enabled ?? this.enabled,
+      );
+}
+
 class ImaginLayer {
   ImaginLayer({
     required this.id,
@@ -362,6 +385,7 @@ class ImaginLayer {
     this.vector,
     this.text,
     this.styles,
+    this.effects = const [],
     this.boundsX = 0,
     this.boundsY = 0,
     this.width = 0,
@@ -383,6 +407,9 @@ class ImaginLayer {
   VectorData? vector;
   TextData? text;
   LayerStyleData? styles;
+
+  /// Pile ordonnée d'effets non destructifs appliqués au calque (M8).
+  List<EffectInstance> effects;
 
   /// Abscisse de la boîte englobante locale du contenu.
   int boundsX;

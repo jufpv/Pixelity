@@ -189,6 +189,14 @@ class FfiSession extends ImaginSession {
     vector: layer.vector == null ? null : _fromVectorData(layer.vector!),
     text: layer.text == null ? null : _fromTextData(layer.text!),
     styles: layer.styles == null ? null : _fromLayerStyle(layer.styles!),
+    effects: [
+      for (final effect in layer.effects)
+        EffectInstance(
+          id: effect.id,
+          effectId: effect.effectId,
+          enabled: effect.enabled,
+        ),
+    ],
     boundsX: layer.boundsX,
     boundsY: layer.boundsY,
     width: layer.width,
@@ -1348,6 +1356,41 @@ class FfiSession extends ImaginSession {
   @override
   void maskFromSelection(String layerId) =>
       unawaited(_enqueue(() => _handle.maskFromSelection(layerId: layerId)));
+
+  @override
+  void addEffect(String layerId, String effectId) => unawaited(
+    _enqueue(() => _handle.addEffect(layerId: layerId, effectId: effectId)),
+  );
+
+  @override
+  void removeEffect(String layerId, String instanceId) => unawaited(
+    _enqueue(
+      () => _handle.removeEffect(layerId: layerId, instanceId: instanceId),
+    ),
+  );
+
+  @override
+  void toggleEffect(String layerId, String instanceId) => unawaited(
+    _enqueue(
+      () => _handle.toggleEffect(layerId: layerId, instanceId: instanceId),
+    ),
+  );
+
+  @override
+  void moveEffect(String layerId, String instanceId, int delta) => unawaited(
+    _enqueue(
+      () => _handle.moveEffect(
+        layerId: layerId,
+        instanceId: instanceId,
+        delta: delta,
+      ),
+    ),
+  );
+
+  @override
+  void rasterizeEffects(String layerId) => unawaited(
+    _enqueue(() => _handle.rasterizeEffects(layerId: layerId)),
+  );
 
   @override
   void beginStroke({

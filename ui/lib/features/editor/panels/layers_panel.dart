@@ -113,7 +113,7 @@ class _SelectedLayerHeader extends StatelessWidget {
               ),
               const SizedBox(width: Gaps.s),
               SizedBox(
-                width: 96,
+                width: 132,
                 child: Row(
                   children: [
                     const Text('Opacité', style: TextStyle(fontSize: 10.5, color: Pal.textDim)),
@@ -210,6 +210,25 @@ class _LayerTile extends StatelessWidget {
                           if (layer.styles != null) ...[
                             const SizedBox(width: 4),
                             const Icon(Icons.auto_awesome, size: 11, color: Pal.accent),
+                          ],
+                          if (layer.effects.isNotEmpty) ...[
+                            const SizedBox(width: 4),
+                            Tooltip(
+                              message:
+                                  '${layer.effects.length} effet${layer.effects.length > 1 ? 's' : ''}',
+                              child: Row(
+                                key: ValueKey('layer-effects-${layer.id}'),
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.auto_awesome_outlined, size: 11, color: Pal.accent),
+                                  const SizedBox(width: 1),
+                                  Text(
+                                    '${layer.effects.length}',
+                                    style: const TextStyle(fontSize: 9.5, color: Pal.accent, fontWeight: FontWeight.w600),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
                         ],
                       ),

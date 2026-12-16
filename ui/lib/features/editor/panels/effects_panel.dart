@@ -5,9 +5,80 @@ import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/controls.dart';
+import '../../../domain/models.dart';
 import '../../../domain/session.dart';
 import 'category_icons.dart';
 import 'control_list.dart';
+
+/// Options communes à tous les effets (propriétaire `effectMeta:<id>`).
+const List<ControlSpec> _effectMetaControls = [
+  ControlSpec(
+    id: 'opacity',
+    label: 'Opacité',
+    kind: ControlKind.slider,
+    min: 0,
+    max: 1,
+    defaultValue: 1,
+    step: 0.01,
+    unit: '%',
+  ),
+  ControlSpec(
+    id: 'blend',
+    label: 'Mode de fusion',
+    kind: ControlKind.choice,
+    options: catalog.blendModes,
+    defaultChoice: 'Normal',
+  ),
+  ControlSpec(
+    id: 'mask',
+    label: 'Limiter au masque du calque',
+    kind: ControlKind.toggle,
+    defaultValue: 1,
+  ),
+];
+
+const Map<String, String> _foldMap = {
+  'à': 'a',
+  'á': 'a',
+  'â': 'a',
+  'ä': 'a',
+  'ã': 'a',
+  'å': 'a',
+  'æ': 'ae',
+  'ç': 'c',
+  'è': 'e',
+  'é': 'e',
+  'ê': 'e',
+  'ë': 'e',
+  'ì': 'i',
+  'í': 'i',
+  'î': 'i',
+  'ï': 'i',
+  'ñ': 'n',
+  'ò': 'o',
+  'ó': 'o',
+  'ô': 'o',
+  'ö': 'o',
+  'õ': 'o',
+  'œ': 'oe',
+  'ù': 'u',
+  'ú': 'u',
+  'û': 'u',
+  'ü': 'u',
+  'ý': 'y',
+  'ÿ': 'y',
+};
+
+/// Minuscule et sans accents, pour une recherche tolérante (« sepia » trouve
+/// « Sépia »).
+String _fold(String value) {
+  final buffer = StringBuffer();
+  for (final rune in value.toLowerCase().runes) {
+    final ch = String.fromCharCode(rune);
+    buffer.write(_foldMap[ch] ?? ch);
+  }
+  return buffer.toString();
+}
 
 class EffectsPanel extends StatefulWidget {
   const EffectsPanel({super.key, required this.session, this.onClose});
@@ -26,41 +97,45 @@ class _EffectsPanelState extends State<EffectsPanel> {
   String _query = '';
 
   @override
+  void initState() {
+    super.initState();
+    widget.session.addListener(_onSessionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant EffectsPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.removeListener(_onSessionChanged);
+      widget.session.addListener(_onSessionChanged);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.session.removeListener(_onSessionChanged);
     _searchController.dispose();
     super.dispose();
   }
 
-  /// Revient au navigateur en gardant le champ et le filtre synchronisés.
+  void _onSessionChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _resetBrowserFilters() {
+    _category = 'Toutes';
+    _query = '';
+    _searchController.clear();
+  }
+
+  /// Revient au navigateur en gardant champ et filtres synchronisés.
   void _backToBrowser() {
     _searchController.clear();
     setState(() {
       _open = null;
+      _category = 'Toutes';
       _query = '';
     });
-  }
-
-  static const Map<String, String> _diacritics = {
-    'à': 'a', 'á': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'å': 'a',
-    'ç': 'c',
-    'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e',
-    'ì': 'i', 'í': 'i', 'î': 'i', 'ï': 'i',
-    'ñ': 'n',
-    'ò': 'o', 'ó': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o',
-    'ù': 'u', 'ú': 'u', 'û': 'u', 'ü': 'u',
-    'ý': 'y', 'ÿ': 'y',
-    'æ': 'ae', 'œ': 'oe',
-  };
-
-  /// Normalise casse et accents pour une recherche insensible aux deux.
-  static String _normalize(String value) {
-    final lower = value.trim().toLowerCase();
-    final buffer = StringBuffer();
-    for (final rune in lower.runes) {
-      final char = String.fromCharCode(rune);
-      buffer.write(_diacritics[char] ?? char);
-    }
-    return buffer.toString();
   }
 
   @override
@@ -90,13 +165,17 @@ class _EffectsPanelState extends State<EffectsPanel> {
 
   Widget _buildBrowser(BuildContext context) {
     final categories = ['Toutes', ...{for (final e in catalog.effects) e.category}];
-    final q = _normalize(_query);
+    final q = _fold(_query.trim());
     final filtered = catalog.effects
-        .where((e) => (_category == 'Toutes' || e.category == _category) && (q.isEmpty || _normalize(e.name).contains(q)))
+        .where((e) =>
+            (_category == 'Toutes' || e.category == _category) &&
+            (q.isEmpty || _fold(e.name).contains(q)))
         .toList();
 
     return Column(
       children: [
+        _buildEffectStack(context),
+        const Divider(height: 1),
         Padding(
           padding: const EdgeInsets.all(Gaps.m),
           child: TextField(
@@ -124,7 +203,10 @@ class _EffectsPanelState extends State<EffectsPanel> {
               filled: true,
               fillColor: Pal.surfaceAlt,
               contentPadding: const EdgeInsets.symmetric(vertical: 10),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.s), borderSide: BorderSide.none),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(Radii.s),
+                borderSide: BorderSide.none,
+              ),
             ),
           ),
         ),
@@ -157,9 +239,254 @@ class _EffectsPanelState extends State<EffectsPanel> {
     );
   }
 
+  Widget _buildEffectStack(BuildContext context) {
+    final session = widget.session;
+    final layer = session.selectedLayer;
+    final effects = layer?.effects ?? const <EffectInstance>[];
+
+    return Container(
+      key: const ValueKey('effects-stack'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.s, Gaps.s, Gaps.s),
+      color: Pal.surfaceAlt,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.auto_awesome_outlined, size: 15, color: Pal.accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  layer == null ? 'Pile d\'effets' : 'Pile d\'effets — ${layer.name}',
+                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (layer != null && effects.isNotEmpty)
+                TextButton.icon(
+                  key: const ValueKey('effects-rasterize'),
+                  onPressed: () {
+                    session.rasterizeEffects(layer.id);
+                    showToast(context, 'Effets rastérisés sur « ${layer.name} »');
+                  },
+                  icon: const Icon(Icons.layers_clear, size: 14),
+                  label: const Text('Rastériser', style: TextStyle(fontSize: 11)),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 28),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+            ],
+          ),
+          if (layer == null)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text(
+                'Aucun calque sélectionné',
+                style: TextStyle(fontSize: 10.5, color: Pal.textFaint),
+              ),
+            )
+          else if (effects.isEmpty)
+            const Padding(
+              key: ValueKey('effects-stack-empty'),
+              padding: EdgeInsets.only(top: 4),
+              child: Text(
+                'Aucun effet sur ce calque — choisissez un effet ci-dessous',
+                style: TextStyle(fontSize: 10.5, color: Pal.textFaint),
+              ),
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 176),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.only(top: 4),
+                itemCount: effects.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 3),
+                itemBuilder: (context, i) =>
+                    _buildStackItem(context, layer, effects[i], i, effects.length),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStackItem(
+    BuildContext context,
+    ImaginLayer layer,
+    EffectInstance fx,
+    int index,
+    int count,
+  ) {
+    final session = widget.session;
+    final spec = catalog.effectById(fx.effectId);
+    final name = spec?.name ?? 'Effet inconnu — ${fx.effectId}';
+    final dim = !fx.enabled;
+
+    return Container(
+      key: ValueKey('effect-instance-${fx.id}'),
+      padding: const EdgeInsets.fromLTRB(8, 2, 0, 2),
+      decoration: BoxDecoration(
+        color: Pal.surface,
+        borderRadius: BorderRadius.circular(Radii.s),
+        border: Border.all(color: Pal.border),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            key: ValueKey('effect-toggle-${fx.id}'),
+            tooltip: fx.enabled ? 'Désactiver' : 'Activer',
+            onPressed: () => session.toggleEffect(layer.id, fx.id),
+            icon: Icon(
+              fx.enabled ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+              size: 15,
+              color: fx.enabled ? Pal.textDim : Pal.textFaint,
+            ),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            padding: EdgeInsets.zero,
+          ),
+          if (spec == null)
+            const Padding(
+              padding: EdgeInsets.only(right: 4),
+              child: Tooltip(
+                message: 'Effet inconnu du catalogue',
+                child: Icon(Icons.warning_amber_outlined, size: 14, color: Pal.warn),
+              ),
+            ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  name,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: dim ? Pal.textFaint : Pal.text,
+                    decoration: dim ? TextDecoration.lineThrough : null,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (spec == null)
+                  const Text(
+                    'Effet inconnu — conservé et annulable',
+                    style: TextStyle(fontSize: 9.5, color: Pal.warn),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  )
+                else if (!fx.enabled)
+                  const Text(
+                    'Désactivé',
+                    style: TextStyle(fontSize: 9.5, color: Pal.textFaint),
+                  ),
+              ],
+            ),
+          ),
+          IconButton(
+            key: ValueKey('effect-up-${fx.id}'),
+            tooltip: 'Monter',
+            onPressed: index == 0 ? null : () => session.moveEffect(layer.id, fx.id, -1),
+            icon: const Icon(Icons.arrow_upward, size: 14),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 26, height: 26),
+            padding: EdgeInsets.zero,
+          ),
+          IconButton(
+            key: ValueKey('effect-down-${fx.id}'),
+            tooltip: 'Descendre',
+            onPressed: index == count - 1 ? null : () => session.moveEffect(layer.id, fx.id, 1),
+            icon: const Icon(Icons.arrow_downward, size: 14),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 26, height: 26),
+            padding: EdgeInsets.zero,
+          ),
+          IconButton(
+            key: ValueKey('effect-remove-${fx.id}'),
+            tooltip: 'Supprimer',
+            onPressed: () => session.removeEffect(layer.id, fx.id),
+            icon: const Icon(Icons.delete_outline, size: 15),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 26, height: 26),
+            padding: EdgeInsets.zero,
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _applyPreset(BuildContext context, EffectSpec spec, catalog.EffectPreset preset) {
+    final owner = 'effect:${spec.id}';
+    final session = widget.session;
+    session.resetOwner(owner);
+    for (final entry in preset.numbers.entries) {
+      session.setNumber(owner, entry.key, entry.value);
+    }
+    for (final entry in preset.choices.entries) {
+      session.setChoice(owner, entry.key, entry.value);
+    }
+    showToast(context, 'Preset « ${preset.name} » appliqué');
+  }
+
+  void _copyDraftToInstance(EffectSpec spec, String instanceId) {
+    final session = widget.session;
+    final source = 'effect:${spec.id}';
+    final target = 'effect:$instanceId';
+    for (final control in spec.controls) {
+      switch (control.kind) {
+        case ControlKind.slider:
+        case ControlKind.toggle:
+        case ControlKind.color:
+          session.setNumber(
+            target,
+            control.id,
+            session.numberValue(source, control),
+          );
+        case ControlKind.choice:
+          session.setChoice(
+            target,
+            control.id,
+            session.choiceValue(source, control),
+          );
+        case ControlKind.action:
+          break;
+      }
+    }
+    final metaSource = 'effectMeta:${spec.id}';
+    final metaTarget = 'effectMeta:$instanceId';
+    for (final control in _effectMetaControls) {
+      switch (control.kind) {
+        case ControlKind.choice:
+          session.setChoice(
+            metaTarget,
+            control.id,
+            session.choiceValue(metaSource, control),
+          );
+        case ControlKind.slider:
+        case ControlKind.toggle:
+        case ControlKind.color:
+          session.setNumber(
+            metaTarget,
+            control.id,
+            session.numberValue(metaSource, control),
+          );
+        case ControlKind.action:
+          break;
+      }
+    }
+  }
+
   Widget _buildDetail(BuildContext context, EffectSpec spec) {
     final session = widget.session;
     final owner = 'effect:${spec.id}';
+    final metaOwner = 'effectMeta:${spec.id}';
+    final presets = catalog.effectPresetsFor(spec.id);
 
     return Column(
       children: [
@@ -173,15 +500,35 @@ class _EffectsPanelState extends State<EffectsPanel> {
                 trailing: const BadgeTag('NON DESTRUCTIF', color: Pal.good),
               ),
               ControlList(session: session, ownerId: owner, controls: spec.controls),
+              if (presets.isNotEmpty) ...[
+                const SectionTitle('Presets'),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
+                  child: Wrap(
+                    spacing: Gaps.s,
+                    runSpacing: Gaps.s,
+                    children: [
+                      for (final preset in presets)
+                        OutlinedButton(
+                          key: ValueKey('effect-preset-${preset.id}'),
+                          onPressed: () => _applyPreset(context, spec, preset),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            minimumSize: const Size(0, 30),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            textStyle: const TextStyle(fontSize: 11.5),
+                          ),
+                          child: Text(preset.name),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
               const SectionTitle('Options'),
               ControlList(
                 session: session,
-                ownerId: 'effectMeta:${spec.id}',
-                controls: [
-                  sld('opacity', 'Opacité', 0, 1, 1, unit: '%'),
-                  cho('blend', 'Mode de fusion', catalog.blendModes),
-                  tog('mask', 'Limiter au masque du calque', value: true),
-                ],
+                ownerId: metaOwner,
+                controls: _effectMetaControls,
               ),
             ],
           ),
@@ -190,18 +537,32 @@ class _EffectsPanelState extends State<EffectsPanel> {
           applyIcon: Icons.auto_awesome,
           onReset: () {
             session.resetOwner(owner);
-            session.resetOwner('effectMeta:${spec.id}');
+            session.resetOwner(metaOwner);
           },
           onApply: () {
-            session.pushHistory('Effet — ${spec.name}', Icons.auto_awesome);
-            _backToBrowser();
+            final layer = session.selectedLayer;
+            if (layer == null) {
+              showToast(context, 'Sélectionnez un calque pour ajouter l\'effet');
+              return;
+            }
+            final before = layer.effects.map((fx) => fx.id).toSet();
+            session.addEffect(layer.id, spec.id);
+            final added = layer.effects.where((fx) => !before.contains(fx.id)).toList();
+            if (added.isEmpty) {
+              showToast(context, 'Impossible d\'ajouter « ${spec.name} »');
+              return;
+            }
+            _copyDraftToInstance(spec, added.last.id);
+            setState(() {
+              _open = null;
+              _resetBrowserFilters();
+            });
             showToast(context, 'Effet « ${spec.name} » ajouté au calque actif');
           },
         ),
       ],
     );
   }
-
 }
 
 class _EffectCard extends StatelessWidget {

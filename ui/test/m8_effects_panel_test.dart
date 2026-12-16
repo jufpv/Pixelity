@@ -286,6 +286,11 @@ void main() {
       await tester.enterText(search, 'SEPIA');
       await tester.pump();
       expect(find.text('Sépia'), findsOneWidget);
+
+      // Un autre nom accentué est trouvé sans accent.
+      await tester.enterText(search, 'deplacement');
+      await tester.pump();
+      expect(find.text('Déplacement'), findsOneWidget);
     },
   );
 
@@ -450,7 +455,7 @@ void main() {
       await tester.tap(find.text('Réinitialiser'));
       await tester.pumpAndSettle();
 
-      // Les contrôles de l'effet sont réinitialisés…
+      // Les contrôles de l'effet et les options communes sont réinitialisés.
       expect(
         session.numberValue('effect:gaussian', radius),
         closeTo(radius.defaultValue, 1e-9),
@@ -477,12 +482,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // L'application a bien ajouté l'entrée d'historique.
+      // L'application a bien ajouté l'entrée d'historique et l'instance.
       expect(session.history.last.label, 'Effet — Flou gaussien');
-      // Retour au navigateur : le champ et le filtre sont vides, toute la
-      // grille est de nouveau visible (aucun filtre invisible).
       expect(_searchText(tester), isEmpty);
-      expect(find.text('Flou gaussien'), findsOneWidget);
+      expect(session.selectedLayer!.effects, hasLength(1));
+      expect(session.selectedLayer!.effects.single.effectId, 'gaussian');
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Toutes'))
+            .selected,
+        isTrue,
+      );
+      expect(find.text('Flou gaussien'), findsWidgets);
       expect(find.text('Bokeh'), findsOneWidget);
       expect(find.text('Vintage'), findsOneWidget);
 

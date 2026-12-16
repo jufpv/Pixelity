@@ -962,6 +962,113 @@ const List<EffectSpec> effects = [
   ]),
 ];
 
+/// Effet du catalogue portant [id], ou `null` s'il est inconnu (par exemple un
+/// document contenant un effet plus récent que l'application).
+EffectSpec? effectById(String id) {
+  for (final effect in effects) {
+    if (effect.id == id) return effect;
+  }
+  return null;
+}
+
+/// Preset d'effet : un effet du catalogue et des surcharges de contrôles
+/// propres à Imagin (EFF-10, aucun preset propriétaire).
+class EffectPreset {
+  const EffectPreset({
+    required this.id,
+    required this.name,
+    required this.group,
+    required this.description,
+    required this.effectId,
+    this.numbers = const {},
+    this.choices = const {},
+  });
+
+  final String id;
+  final String name;
+  final String group;
+  final String description;
+  final String effectId;
+  final Map<String, num> numbers;
+  final Map<String, String> choices;
+
+  EffectSpec get spec => effectById(effectId)!;
+}
+
+/// Presets d'effets fournis avec l'application (créations propres Imagin).
+const List<EffectPreset> effectPresets = [
+  EffectPreset(
+    id: 'portrait-doux',
+    name: 'Portrait doux',
+    group: 'Flou',
+    description: 'Flou gaussien léger pour adoucir la peau sans effacer les traits',
+    effectId: 'gaussian',
+    numbers: {'radius': 6},
+    choices: {'quality': 'Haute'},
+  ),
+  EffectPreset(
+    id: 'arriere-plan-flou',
+    name: 'Arrière-plan flou',
+    group: 'Flou',
+    description: 'Flou gaussien marqué pour détacher le sujet',
+    effectId: 'gaussian',
+    numbers: {'radius': 28},
+    choices: {'quality': 'Normale'},
+  ),
+  EffectPreset(
+    id: 'filé-rapide',
+    name: 'Filé rapide',
+    group: 'Flou',
+    description: 'Flou de mouvement horizontal court',
+    effectId: 'motion',
+    numbers: {'angle': 0, 'distance': 40},
+  ),
+  EffectPreset(
+    id: 'vintage-85',
+    name: 'Vintage 85',
+    group: 'Couleur',
+    description: 'Délavage et grain discrets avec virage chaud',
+    effectId: 'vintage',
+    numbers: {'fade': 0.45, 'grain': 0.35, 'tint': 0xFFB98A5A},
+  ),
+  EffectPreset(
+    id: 'sepia-argente',
+    name: 'Sépia argenté',
+    group: 'Couleur',
+    description: 'Virage sépia prononcé',
+    effectId: 'sepia',
+    numbers: {'intensity': 0.85},
+  ),
+  EffectPreset(
+    id: 'aplats-bd',
+    name: 'Aplats BD',
+    group: 'Stylisation',
+    description: 'Contours marqués et palette réduite',
+    effectId: 'comic',
+    numbers: {'edges': 0.7, 'colors': 5},
+  ),
+  EffectPreset(
+    id: 'lueur-douce',
+    name: 'Lueur douce',
+    group: 'Autres',
+    description: 'Halo lumineux large et modéré',
+    effectId: 'glow',
+    numbers: {'radius': 32, 'intensity': 1.2},
+  ),
+  EffectPreset(
+    id: 'vignettage-photo',
+    name: 'Vignettage photo',
+    group: 'Autres',
+    description: 'Assombrissement progressif des coins',
+    effectId: 'vignette',
+    numbers: {'amount': 0.45, 'radius': 0.55, 'softness': 0.6},
+  ),
+];
+
+/// Presets disponibles pour l'effet [effectId].
+List<EffectPreset> effectPresetsFor(String effectId) =>
+    effectPresets.where((p) => p.effectId == effectId).toList();
+
 // ---------------------------------------------------------------------------
 // Pinceaux, formes, presets, formats
 // ---------------------------------------------------------------------------

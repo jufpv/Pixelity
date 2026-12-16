@@ -24,6 +24,7 @@ class MockSession extends ImaginSession {
   final List<RecentDocument> _recents = [...catalog.recentDocuments];
   final List<HistoryEntry> _history = [];
   int _historyIndex = -1;
+  final List<_EffectState> _effectStates = [];
   final List<AppliedAdjustment> _applied = [];
   final Map<String, Object> _values = {};
 
@@ -109,9 +110,53 @@ class MockSession extends ImaginSession {
       HistoryEntry('Pinceau — 4 traits', icon: Icons.brush),
     ]);
     _historyIndex = _history.length - 1;
+    _effectStates.addAll([
+      for (var i = 0; i < _history.length; i++) _captureEffects(),
+    ]);
 
     final grade = catalog.adjustments.firstWhere((a) => a.id == 'colorBalance');
     _applied.add(AppliedAdjustment('adj-1', grade));
+  }
+
+  // --- pile d'effets : instantanés d'historique ----------------------------
+  Set<String> _effectInstanceIds() => {
+    for (final layer in _layers)
+      for (final fx in layer.effects) fx.id,
+  };
+
+  _EffectState _captureEffects() {
+    final layers = <String, List<EffectInstance>>{
+      for (final layer in _layers)
+        layer.id: [for (final fx in layer.effects) fx.copyWith()],
+    };
+    final ids = _effectInstanceIds();
+    final values = <String, Object>{
+      for (final entry in _values.entries)
+        if ((entry.key.startsWith('effect:') ||
+                entry.key.startsWith('effectMeta:')) &&
+            ids.contains(entry.key.split('/').first.split(':').last))
+          entry.key: entry.value,
+    };
+    return _EffectState(layers, values);
+  }
+
+  void _restoreEffects(_EffectState state) {
+    final ids = {
+      ..._effectInstanceIds(),
+      for (final saved in state.layers.values)
+        for (final fx in saved) fx.id,
+    };
+    _values.removeWhere((k, _) {
+      if (!k.startsWith('effect:') && !k.startsWith('effectMeta:')) {
+        return false;
+      }
+      return ids.contains(k.split('/').first.split(':').last);
+    });
+    _values.addAll(state.values);
+    for (final layer in _layers) {
+      final saved = state.layers[layer.id] ?? const <EffectInstance>[];
+      layer.effects = [for (final fx in saved) fx.copyWith()];
+    }
   }
 
   // --- accès --------------------------------------------------------------
@@ -312,6 +357,9 @@ class MockSession extends ImaginSession {
       ..clear()
       ..add(HistoryEntry('Nouveau document', icon: Icons.add_box_outlined));
     _historyIndex = 0;
+    _effectStates
+      ..clear()
+      ..add(_captureEffects());
     _recents.insert(
       0,
       RecentDocument(
@@ -361,6 +409,9 @@ class MockSession extends ImaginSession {
         HistoryEntry('Ouverture — ${recent.name}', icon: Icons.folder_open),
       );
     _historyIndex = 0;
+    _effectStates
+      ..clear()
+      ..add(_captureEffects());
     notifyListeners();
   }
 
@@ -372,6 +423,7 @@ class MockSession extends ImaginSession {
     _values.clear();
     _selectedLayerId = null;
     _history.clear();
+    _effectStates.clear();
     _historyIndex = -1;
     notifyListeners();
   }
@@ -518,6 +570,22 @@ class MockSession extends ImaginSession {
   void duplicateLayer(String id) {
     final l = _layer(id);
     if (l == null) return;
+    final effects = <EffectInstance>[];
+    for (final fx in l.effects) {
+      final newId = 'fx-${++_seq}';
+      effects.add(
+        EffectInstance(id: newId, effectId: fx.effectId, enabled: fx.enabled),
+      );
+      for (final prefix in const ['effect', 'effectMeta']) {
+        final from = '$prefix:${fx.id}/';
+        final to = '$prefix:$newId/';
+        final copied = <String, Object>{};
+        _values.forEach((k, v) {
+          if (k.startsWith(from)) copied['$to${k.substring(from.length)}'] = v;
+        });
+        _values.addAll(copied);
+      }
+    }
     final copy = ImaginLayer(
       id: 'l-${++_seq}',
       name: '${l.name} copie',
@@ -532,6 +600,7 @@ class MockSession extends ImaginSession {
       boundsY: l.boundsY,
       width: l.width,
       height: l.height,
+      effects: effects,
     );
     _layers.insert(_layers.indexOf(l), copy);
     _selectedLayerId = copy.id;
@@ -543,6 +612,13 @@ class MockSession extends ImaginSession {
     if (_layers.length <= 1) return;
     final l = _layer(id);
     if (l == null) return;
+    for (final fx in l.effects) {
+      _values.removeWhere(
+        (k, _) =>
+            k.startsWith('effect:${fx.id}/') ||
+            k.startsWith('effectMeta:${fx.id}/'),
+      );
+    }
     _layers.remove(l);
     if (_selectedLayerId == id) _selectedLayerId = _layers.first.id;
     pushHistory('Supprimer — ${l.name}', Icons.delete_outline);
@@ -594,9 +670,20 @@ class MockSession extends ImaginSession {
     return control.defaultChoice;
   }
 
+  void _syncEffectValue(String ownerId, String controlId, Object value) {
+    if (!ownerId.startsWith('effect:') && !ownerId.startsWith('effectMeta:')) {
+      return;
+    }
+    if (_historyIndex < 0 || _historyIndex >= _effectStates.length) return;
+    final instanceId = ownerId.split(':').last;
+    if (!_effectInstanceIds().contains(instanceId)) return;
+    _effectStates[_historyIndex].values[_key(ownerId, controlId)] = value;
+  }
+
   @override
   void setNumber(String ownerId, String controlId, num value) {
     _values[_key(ownerId, controlId)] = value;
+    _syncEffectValue(ownerId, controlId, value);
     _document?.dirty = true;
     notifyListeners();
   }
@@ -604,6 +691,7 @@ class MockSession extends ImaginSession {
   @override
   void setChoice(String ownerId, String controlId, String value) {
     _values[_key(ownerId, controlId)] = value;
+    _syncEffectValue(ownerId, controlId, value);
     _document?.dirty = true;
     notifyListeners();
   }
@@ -1003,6 +1091,14 @@ class MockSession extends ImaginSession {
       transform: l.transform,
       vector: VectorData(path: path, fill: FillData.solid(data.colorArgb)),
       styles: l.styles,
+      effects: [
+        for (final fx in l.effects)
+          EffectInstance(
+            id: fx.id,
+            effectId: fx.effectId,
+            enabled: fx.enabled,
+          ),
+      ],
     );
     _applyVectorBounds(converted);
     _layers[index] = converted;
@@ -1263,11 +1359,115 @@ class MockSession extends ImaginSession {
     return Future.value(true);
   }
 
+  // --- effets non destructifs (M8) ----------------------------------------
+  String _effectLabel(String effectId) =>
+      catalog.effectById(effectId)?.name ?? effectId;
+
+  @override
+  void addEffect(String layerId, String effectId) {
+    final layer = _layer(layerId);
+    if (layer == null) return;
+    final spec = catalog.effectById(effectId.trim());
+    if (spec == null) return;
+    final instanceId = 'fx-${++_seq}';
+    // Reporter les réglages en cours d'édition (propriétaires brouillon
+    // `effect:<effectId>` / `effectMeta:<effectId>`) sur la nouvelle instance.
+    final copied = <String, Object?>{};
+    _values.forEach((key, value) {
+      for (final prefix in const ['effect', 'effectMeta']) {
+        final from = '$prefix:${spec.id}/';
+        if (key.startsWith(from)) {
+          copied[
+            '$prefix:$instanceId/${key.substring(from.length)}'
+          ] = value;
+        }
+      }
+    });
+    _values.addAll(copied.cast<String, Object>());
+    layer.effects = [
+      ...layer.effects,
+      EffectInstance(id: instanceId, effectId: spec.id),
+    ];
+    pushHistory('Effet — ${spec.name}', Icons.auto_awesome);
+  }
+
+  @override
+  void removeEffect(String layerId, String instanceId) {
+    final layer = _layer(layerId);
+    if (layer == null) return;
+    final index = layer.effects.indexWhere((fx) => fx.id == instanceId);
+    if (index < 0) return;
+    final removed = layer.effects[index];
+    layer.effects = [
+      ...layer.effects.where((fx) => fx.id != instanceId),
+    ];
+    _values.removeWhere(
+      (k, _) =>
+          k.startsWith('effect:$instanceId/') ||
+          k.startsWith('effectMeta:$instanceId/'),
+    );
+    pushHistory(
+      'Supprimer l\'effet — ${_effectLabel(removed.effectId)}',
+      Icons.delete_outline,
+    );
+  }
+
+  @override
+  void toggleEffect(String layerId, String instanceId) {
+    final layer = _layer(layerId);
+    if (layer == null) return;
+    final index = layer.effects.indexWhere((fx) => fx.id == instanceId);
+    if (index < 0) return;
+    final current = layer.effects[index];
+    final updated = current.copyWith(enabled: !current.enabled);
+    final next = [...layer.effects];
+    next[index] = updated;
+    layer.effects = next;
+    pushHistory(
+      '${updated.enabled ? 'Activer' : 'Désactiver'} l\'effet — '
+      '${_effectLabel(updated.effectId)}',
+      Icons.visibility,
+    );
+  }
+
+  @override
+  void moveEffect(String layerId, String instanceId, int delta) {
+    final layer = _layer(layerId);
+    if (layer == null) return;
+    final from = layer.effects.indexWhere((fx) => fx.id == instanceId);
+    if (from < 0) return;
+    final to = (from + delta).clamp(0, layer.effects.length - 1);
+    if (to == from) return;
+    final next = [...layer.effects];
+    final moved = next.removeAt(from);
+    next.insert(to, moved);
+    layer.effects = next;
+    pushHistory('Réordonner les effets — ${layer.name}', Icons.swap_vert);
+  }
+
+  @override
+  void rasterizeEffects(String layerId) {
+    final layer = _layer(layerId);
+    if (layer == null || layer.effects.isEmpty) return;
+    for (final fx in layer.effects) {
+      _values.removeWhere(
+        (k, _) =>
+            k.startsWith('effect:${fx.id}/') ||
+            k.startsWith('effectMeta:${fx.id}/'),
+      );
+    }
+    layer.effects = [];
+    pushHistory('Rastériser les effets — ${layer.name}', Icons.layers);
+  }
+
   // --- historique ---------------------------------------------------------
   @override
   void undo() {
     if (!canUndo) return;
     _historyIndex -= 1;
+    if (_historyIndex < _effectStates.length) {
+      _restoreEffects(_effectStates[_historyIndex]);
+    }
     notifyListeners();
   }
 
@@ -1275,6 +1475,9 @@ class MockSession extends ImaginSession {
   void redo() {
     if (!canRedo) return;
     _historyIndex += 1;
+    if (_historyIndex < _effectStates.length) {
+      _restoreEffects(_effectStates[_historyIndex]);
+    }
     notifyListeners();
   }
 
@@ -1282,6 +1485,9 @@ class MockSession extends ImaginSession {
   void jumpHistory(int index) {
     if (index < 0 || index >= _history.length) return;
     _historyIndex = index;
+    if (_historyIndex < _effectStates.length) {
+      _restoreEffects(_effectStates[_historyIndex]);
+    }
     notifyListeners();
   }
 
@@ -1289,9 +1495,19 @@ class MockSession extends ImaginSession {
   void pushHistory(String label, IconData icon) {
     if (_historyIndex < _history.length - 1) {
       _history.removeRange(_historyIndex + 1, _history.length);
+      if (_effectStates.length > _historyIndex + 1) {
+        _effectStates.removeRange(_historyIndex + 1, _effectStates.length);
+      }
     }
     _history.add(HistoryEntry(label, icon: icon));
-    if (_history.length > _undoDepth) _history.removeAt(0);
+    if (_history.length > _undoDepth) {
+      _history.removeAt(0);
+      if (_effectStates.isNotEmpty) _effectStates.removeAt(0);
+    }
+    while (_effectStates.length < _history.length - 1) {
+      _effectStates.add(_captureEffects());
+    }
+    _effectStates.add(_captureEffects());
     _historyIndex = _history.length - 1;
     _document?.dirty = true;
     notifyListeners();
@@ -1529,6 +1745,9 @@ class MockSession extends ImaginSession {
         HistoryEntry('Ouverture — ${_document!.name}', icon: Icons.folder_open),
       );
     _historyIndex = 0;
+    _effectStates
+      ..clear()
+      ..add(_captureEffects());
     notifyListeners();
     return true;
   }
@@ -1593,4 +1812,10 @@ class MockSession extends ImaginSession {
     _compactPanels = value;
     notifyListeners();
   }
+}
+
+class _EffectState {
+  _EffectState(this.layers, this.values);
+  final Map<String, List<EffectInstance>> layers;
+  final Map<String, Object> values;
 }

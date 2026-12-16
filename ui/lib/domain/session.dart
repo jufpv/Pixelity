@@ -349,6 +349,23 @@ abstract class ImaginSession extends ChangeNotifier {
     bool face = true,
     String engine = 'Local (recommandé)',
   }) async => false;
+
+  // --- effets non destructifs (M8) ----------------------------------------
+  /// Ajoute un effet du catalogue à la pile d'un calque. Les contrôles de
+  /// l'instance sont exposés sous le propriétaire `effect:<instanceId>`.
+  void addEffect(String layerId, String effectId) {}
+
+  /// Retire une instance d'effet de la pile d'un calque.
+  void removeEffect(String layerId, String instanceId) {}
+
+  /// Active ou désactive une instance d'effet sans la retirer.
+  void toggleEffect(String layerId, String instanceId) {}
+
+  /// Déplace une instance d'effet dans la pile (`delta` négatif = monter).
+  void moveEffect(String layerId, String instanceId, int delta) {}
+
+  /// Rastérise (aplatit) la pile d'effets d'un calque de façon annulable.
+  void rasterizeEffects(String layerId) {}
 }
 
 /// Point flottant en coordonnées document.
