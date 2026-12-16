@@ -588,6 +588,12 @@ class FrameDto {
   /// à jour partielle ; `None` quand `pixels` couvre toute la frame.
   final RectDto? region;
 
+  /// Vrai si `pixels` sont déjà RGBA8 sRGB **prémultipliés** (frames du
+  /// moteur GPU) ; faux pour le contrat historique RGBA8 sRGB droit (frames
+  /// CPU). Le client peut alors appeler `decodeImageFromPixels` directement
+  /// sans conversion O(n) côté Dart.
+  final bool premultiplied;
+
   const FrameDto({
     required this.width,
     required this.height,
@@ -596,6 +602,7 @@ class FrameDto {
     required this.generation,
     required this.dirty,
     this.region,
+    required this.premultiplied,
   });
 
   @override
@@ -606,7 +613,8 @@ class FrameDto {
       revision.hashCode ^
       generation.hashCode ^
       dirty.hashCode ^
-      region.hashCode;
+      region.hashCode ^
+      premultiplied.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -619,7 +627,8 @@ class FrameDto {
           revision == other.revision &&
           generation == other.generation &&
           dirty == other.dirty &&
-          region == other.region;
+          region == other.region &&
+          premultiplied == other.premultiplied;
 }
 
 /// Arrêt de dégradé (M7).

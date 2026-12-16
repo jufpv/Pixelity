@@ -8,7 +8,8 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive`, `crop_partial_frame`, `dispatch`, `find_vector_data`, `no_document`, `renderer_dto`, `session_closed`
+// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive`, `changed_region`, `create_session_with_renderer`, `crop_partial_frame`, `crop_pixels_to_region`, `dispatch`, `find_vector_data`, `no_document`, `premultiply_rgba_in_place`, `prepare_gpu_partial_frame`, `renderer_dto`, `session_closed`, `viewport_key`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `GpuViewportCache`
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///

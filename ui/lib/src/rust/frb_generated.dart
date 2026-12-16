@@ -5298,8 +5298,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FrameDto dco_decode_frame_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return FrameDto(
       width: dco_decode_u_32(arr[0]),
       height: dco_decode_u_32(arr[1]),
@@ -5308,6 +5308,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       generation: dco_decode_u_64(arr[4]),
       dirty: dco_decode_list_rect_dto(arr[5]),
       region: dco_decode_opt_box_autoadd_rect_dto(arr[6]),
+      premultiplied: dco_decode_bool(arr[7]),
     );
   }
 
@@ -6452,6 +6453,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_generation = sse_decode_u_64(deserializer);
     var var_dirty = sse_decode_list_rect_dto(deserializer);
     var var_region = sse_decode_opt_box_autoadd_rect_dto(deserializer);
+    var var_premultiplied = sse_decode_bool(deserializer);
     return FrameDto(
       width: var_width,
       height: var_height,
@@ -6460,6 +6462,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       generation: var_generation,
       dirty: var_dirty,
       region: var_region,
+      premultiplied: var_premultiplied,
     );
   }
 
@@ -7861,6 +7864,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_64(self.generation, serializer);
     sse_encode_list_rect_dto(self.dirty, serializer);
     sse_encode_opt_box_autoadd_rect_dto(self.region, serializer);
+    sse_encode_bool(self.premultiplied, serializer);
   }
 
   @protected

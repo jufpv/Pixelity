@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/data/frame_transport.dart';
+import 'package:imagin/domain/session.dart';
 import 'package:imagin/features/editor/frame_pixels.dart';
 
 void main() {
@@ -18,5 +20,27 @@ void main() {
     final pixels = Uint8List.fromList([200, 100, 50, 128]);
     final out = premultiplyRgba(pixels);
     expect(out, [100, 50, 25, 128]);
+  });
+
+  test('le marqueur de frame prémultipliée est propre à chaque frame', () {
+    final straight = CanvasFrame(
+      width: 1,
+      height: 1,
+      pixels: Uint8List.fromList([200, 100, 50, 128]),
+      revision: 1,
+    );
+    final premul = CanvasFrame(
+      width: 1,
+      height: 1,
+      pixels: Uint8List.fromList([100, 50, 25, 128]),
+      revision: 2,
+    );
+    expect(isFramePremultiplied(straight), isFalse);
+    expect(isFramePremultiplied(premul), isFalse);
+    markFramePremultiplied(premul, true);
+    expect(isFramePremultiplied(straight), isFalse);
+    expect(isFramePremultiplied(premul), isTrue);
+    markFramePremultiplied(premul, false);
+    expect(isFramePremultiplied(premul), isFalse);
   });
 }

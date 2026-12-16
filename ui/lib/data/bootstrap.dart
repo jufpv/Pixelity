@@ -19,7 +19,21 @@ Future<ImaginSession> createAppSession() async {
       throw StateError('Contrat FFI incompatible : $version');
     }
     debugPrint('Cœur Rust actif — contrat $version');
-    return await FfiSession.create();
+    final session = await FfiSession.create();
+    final renderer = session.rendererDiagnostics;
+    debugPrint(
+      'IMAGIN_RENDERER=${renderer.preference} '
+      'backend=${renderer.activeBackend} '
+      'gpu_feature=${renderer.gpuFeatureEnabled} '
+      'gpu_attempted=${renderer.gpuAttempted} '
+      'fallback=${renderer.fallbackActive} '
+      'reason=${renderer.fallbackReason ?? '-'} '
+      'adapter=${renderer.adapterName ?? '-'} '
+      'device=${renderer.deviceBackend ?? '-'} '
+      'zero_copy=${renderer.zeroCopyAvailable} '
+      '(${renderer.summary})',
+    );
+    return session;
   } catch (error, stackTrace) {
     debugPrint('Pont Rust indisponible, repli sur MockSession : $error');
     debugPrintStack(stackTrace: stackTrace);

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/data/zero_copy_surface.dart';
@@ -61,10 +62,72 @@ void main() {
     test('le port zéro-copie échoue proprement sans canal natif', () async {
       final host = PlatformZeroCopySurface();
       expect(await host.isSupported(), isFalse);
+      expect((await host.capabilities()).isEmpty, isTrue);
       expect(await host.createSurface(width: 64, height: 64), isNull);
-      // present/release ne lèvent jamais sans canal.
+      // resize/present/release ne lèvent jamais sans canal.
+      await host.resize(42, width: 32, height: 32);
       await host.present(42);
       await host.release(42);
+    });
+
+    test('le canal zéro-copie expose capacités et redimensionnement', () async {
+      const channel = MethodChannel('com.jufpv.imagin/zero_copy');
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            switch (call.method) {
+              case 'capabilities':
+                return {
+                  'supported': true,
+                  'textureRegistryAvailable': true,
+                  'presentationEnabled': true,
+                  'vulkanExternalMemory': false,
+                  'protocol': 'zero_copy_protocol_v1',
+                };
+              case 'createSurface':
+                return {
+                  'textureId': 9,
+                  'width': call.arguments['width'],
+                  'height': call.arguments['height'],
+                  'kind': 'surface_texture',
+                  'vulkanExternalMemory': false,
+                };
+              case 'resize':
+                return {
+                  'textureId': call.arguments['textureId'],
+                  'width': call.arguments['width'],
+                  'height': call.arguments['height'],
+                };
+              default:
+                return true;
+            }
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      final host = PlatformZeroCopySurface();
+      final capabilities = await host.capabilities();
+      expect(capabilities.supported, isTrue);
+      expect(capabilities.textureRegistryAvailable, isTrue);
+      expect(capabilities.presentationEnabled, isTrue);
+      expect(capabilities.vulkanExternalMemory, isFalse);
+      expect(capabilities.protocol, 'zero_copy_protocol_v1');
+      final descriptor = await host.createSurface(width: 128, height: 64);
+      expect(descriptor?.textureId, 9);
+      expect(descriptor?.width, 128);
+      expect(descriptor?.height, 64);
+      await host.resize(9, width: 64, height: 32);
+      await host.present(9);
+      await host.release(9);
+      expect(calls, [
+        'capabilities',
+        'createSurface',
+        'resize',
+        'present',
+        'releaseSurface',
+      ]);
     });
 
     test('un double du port zéro-copie décrit SurfaceTexture/Vulkan', () async {

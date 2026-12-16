@@ -22,6 +22,15 @@ use imagin_app::ports::{
 use imagin_core::DocModel;
 use imagin_render_cpu::CpuRenderer;
 
+/// Marqueur texte compilé dans la bibliothèque pour les contrôles de
+/// packaging Android (`tools/build_apk.sh`) : distingue un build avec la
+/// feature `gpu` (wgpu) d'un build strictement CPU.
+pub const RENDERER_BUILD_MARKER: &str = if cfg!(feature = "gpu") {
+    "IMAGIN_FFI_GPU_WGPU"
+} else {
+    "IMAGIN_FFI_CPU_ONLY"
+};
+
 /// Variable d'environnement : `auto` (défaut), `cpu`/`off`/`software`,
 /// `gpu`/`wgpu`. Une valeur inconnue retombe prudemment sur `auto`.
 pub const RENDERER_ENV: &str = "IMAGIN_RENDERER";
@@ -342,8 +351,8 @@ pub fn production_gpu_factory() -> Option<GpuRendererFactory> {
     #[cfg(feature = "gpu")]
     {
         Some(Box::new(|| {
-            let gpu =
-                imagin_render_gpu::GpuRenderer::new().map_err(|error| format!("{error:?}"))?;
+            let gpu = imagin_render_gpu::GpuRenderer::new()
+                .map_err(|error| format!("{error:?} ({RENDERER_BUILD_MARKER})"))?;
             let renderer: Box<dyn Renderer> = Box::new(gpu);
             let trait_diagnostics = renderer.diagnostics();
             Ok(GpuRendererInit {

@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.system.Os
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -16,6 +17,7 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val CHANNEL = "com.jufpv.imagin/io"
+        const val EXTRA_RENDERER = "imagin_renderer"
         const val REQUEST_PICK = 4101
         const val REQUEST_SAVE = 4102
     }
@@ -97,11 +99,28 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        // Permet de forcer le moteur de rendu depuis adb sans reconstruire :
+        //   adb shell am start -n com.jufpv.imagin/.MainActivity \
+        //       --es imagin_renderer cpu
+        // `Os.setenv` est une API publique Android ; le cœur Rust lit
+        // `IMAGIN_RENDERER` à la création de session (auto/cpu/gpu).
+        // Le même mécanisme active le squelette zéro-copie pour les essais
+        // encadrés (`--ez imagin_zero_copy true`), désactivé par défaut.
+        runCatching {
+            val renderer = intent?.getStringExtra(EXTRA_RENDERER)?.trim()
+            if (!renderer.isNullOrEmpty()) {
+                Os.setenv("IMAGIN_RENDERER", renderer, true)
+            }
+        }
+        val zeroCopyEnabled =
+            intent?.getBooleanExtra(ZeroCopyTexturePlugin.EXTRA_ZERO_COPY, false) == true
+
         super.configureFlutterEngine(flutterEngine)
 
         // Chemin zéro-copie M9 : squelette de registre de surfaces. Désactivé
-        // tant que le hook Vulkan externe n'est pas validé sur appareil.
-        flutterEngine.plugins.add(ZeroCopyTexturePlugin())
+        // tant que le hook Vulkan externe n'est pas validé sur appareil, mais
+        // activable explicitement pour les essais de protocole.
+        flutterEngine.plugins.add(ZeroCopyTexturePlugin(zeroCopyEnabled))
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->

@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use imagin_app::ports::{DocumentJournal, RenderRequest, RendererDiagnostics};
+use imagin_app::ports::{DocumentJournal, RenderRequest, RendererBackend, RendererDiagnostics};
 use imagin_app::{SessionActor, SessionArchive, SessionCommand, SessionSnapshot, SessionState};
 use imagin_core::{
     BooleanOp, ColorProfile, ContentMap, ControlStore, Document, ExportSettings, Layer, LayerKind,
@@ -48,6 +48,31 @@ pub struct SessionHandle {
     renderer_diagnostics: Arc<Mutex<RendererDiagnostics>>,
     /// Configuration de sélection du renderer résolue au démarrage (M9).
     renderer_config: RendererConfig,
+    /// Dernière frame GPU complète (prémultipliée) pour calculer une région
+    /// partielle lors du transport FFI (déplacement de calque, etc.).
+    gpu_viewport_cache: Mutex<Option<GpuViewportCache>>,
+}
+
+/// Clé d'identification d'une requête de viewport (comparaison bit à bit).
+type ViewportKey = [u64; 6];
+
+/// Frame GPU complète conservée entre deux demandes pour le diff de transport.
+struct GpuViewportCache {
+    viewport: ViewportKey,
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+}
+
+fn viewport_key(request: &ViewportRequestDto) -> ViewportKey {
+    [
+        request.x.to_bits(),
+        request.y.to_bits(),
+        request.width.to_bits(),
+        request.height.to_bits(),
+        request.out_width as u64,
+        request.out_height as u64,
+    ]
 }
 
 impl SessionHandle {
@@ -63,18 +88,36 @@ impl SessionHandle {
     }
 
     fn dispatch(&self, command: SessionCommand) -> Result<(), ImaginError> {
-        let guard = self
-            .actor
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        match guard.as_ref() {
-            Some(actor) => actor.dispatch(command).map_err(Into::into),
-            None => Err(ImaginError {
-                code: "session_closed".to_string(),
-                message: "La session est fermée.".to_string(),
-                detail: None,
-            }),
+        let replaces_document = matches!(
+            &command,
+            SessionCommand::CreateDocument(_)
+                | SessionCommand::OpenRecent(_)
+                | SessionCommand::OpenArchive(_)
+                | SessionCommand::CloseDocument
+        );
+        let result = {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            match guard.as_ref() {
+                Some(actor) => actor.dispatch(command).map_err(ImaginError::from),
+                None => Err(ImaginError {
+                    code: "session_closed".to_string(),
+                    message: "La session est fermée.".to_string(),
+                    detail: None,
+                }),
+            }
+        };
+        if result.is_ok() && replaces_document {
+            // Le diff GPU compare des pixels : un nouveau document ne doit
+            // jamais être patché sur l'ancien, même à viewport identique.
+            self.gpu_viewport_cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
         }
+        result
     }
 }
 
@@ -119,6 +162,7 @@ fn create_session_with_renderer(
         storage_dir: Mutex::new(None),
         renderer_diagnostics,
         renderer_config,
+        gpu_viewport_cache: Mutex::new(None),
     })
 }
 
@@ -435,8 +479,99 @@ impl SessionHandle {
         let generation = actor.snapshot().generation;
         let mut dto = FrameDto::from(frame);
         dto.generation = generation;
-        crop_partial_frame(&mut dto);
+        let gpu_active = self
+            .renderer_diagnostics
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .active_backend
+            == RendererBackend::Gpu;
+        drop(guard);
+        if gpu_active {
+            // Le moteur GPU produit du RGBA8 sRGB droit. On prémultiplie en
+            // place côté Rust (aucune allocation Dart) et on marque la frame
+            // pour que Flutter décode directement les pixels.
+            premultiply_rgba_in_place(&mut dto.pixels);
+            dto.premultiplied = true;
+            self.prepare_gpu_partial_frame(&mut dto, &request);
+        } else {
+            // CPU (initial, forcé ou repli) : le contrat historique reste du
+            // RGBA8 droit non prémultiplié ; on invalide le cache GPU.
+            self.gpu_viewport_cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
+            crop_partial_frame(&mut dto);
+        }
         Ok(dto)
+    }
+
+    /// Calcule la région réellement modifiée entre la frame GPU précédente et
+    /// la nouvelle (même viewport) et ne transfère que celle-ci si elle est
+    /// assez petite. Le cache conserve toujours la frame complète pour le diff
+    /// suivant ; les frames GPU n'ont pas de dirty-rects fiables plein cadre.
+    fn prepare_gpu_partial_frame(&self, dto: &mut FrameDto, request: &ViewportRequestDto) {
+        if dto.width == 0 || dto.height == 0 || dto.pixels.is_empty() {
+            return;
+        }
+        let expected = dto.width as usize * dto.height as usize * 4;
+        if dto.pixels.len() != expected {
+            return;
+        }
+        let key = viewport_key(request);
+        let full = Rect::from_size(dto.width, dto.height);
+        let full_pixels = std::mem::take(&mut dto.pixels);
+        let mut cache = self
+            .gpu_viewport_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut partial: Option<(Rect, Vec<u8>)> = None;
+        if let Some(previous) = cache.as_ref() {
+            if previous.viewport == key
+                && previous.width == dto.width
+                && previous.height == dto.height
+                && previous.pixels.len() == full_pixels.len()
+            {
+                if let Some(region) = changed_region(
+                    &previous.pixels,
+                    &full_pixels,
+                    dto.width as usize,
+                    dto.height as usize,
+                ) {
+                    // Patch utile seulement s'il réduit vraiment le transfert
+                    // et le décodage Flutter (seuil : moitié de la frame).
+                    if region.area() * 2 < full.area() {
+                        if let Some(cropped) = crop_pixels_to_region(
+                            &full_pixels,
+                            dto.width as usize,
+                            dto.height as usize,
+                            region,
+                        ) {
+                            partial = Some((region, cropped));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some((region, cropped)) = partial {
+            dto.region = Some(region.into());
+            dto.pixels = cropped;
+            *cache = Some(GpuViewportCache {
+                viewport: key,
+                width: dto.width,
+                height: dto.height,
+                pixels: full_pixels,
+            });
+        } else {
+            // Frame complète : le cache garde une copie pour le prochain diff.
+            let cached = full_pixels.clone();
+            *cache = Some(GpuViewportCache {
+                viewport: key,
+                width: dto.width,
+                height: dto.height,
+                pixels: cached,
+            });
+            dto.pixels = full_pixels;
+        }
     }
 
     /// Arrête le thread de session.
@@ -1296,6 +1431,102 @@ fn find_vector_data<'a>(
     })
 }
 
+/// Prémultiplie en place des pixels RGBA8 sRGB droits.
+///
+/// Même formule entière que `premultiplyRgba` côté Dart
+/// (`(canal * alpha + 127) / 255`) pour un rendu identique, mais sans
+/// allocation et avec un chemin rapide pour les pixels opaques.
+pub(crate) fn premultiply_rgba_in_place(pixels: &mut [u8]) {
+    for pixel in pixels.chunks_exact_mut(4) {
+        let alpha = pixel[3];
+        if alpha == 255 {
+            continue;
+        }
+        if alpha == 0 {
+            pixel[0] = 0;
+            pixel[1] = 0;
+            pixel[2] = 0;
+            continue;
+        }
+        let a = alpha as u32;
+        for channel in &mut pixel[..3] {
+            *channel = ((*channel as u32 * a + 127) / 255) as u8;
+        }
+    }
+}
+
+/// Rectangles englobants des pixels différents entre deux frames RGBA8.
+fn changed_region(previous: &[u8], current: &[u8], width: usize, height: usize) -> Option<Rect> {
+    if previous.len() != current.len() || width == 0 || height == 0 {
+        return None;
+    }
+    let row_bytes = width.checked_mul(4)?;
+    let mut min_x = width;
+    let mut min_y = height;
+    let mut max_x = 0usize;
+    let mut max_y = 0usize;
+    let mut changed = false;
+    for y in 0..height {
+        let row = y * row_bytes;
+        let end = row + row_bytes;
+        if previous.get(row..end) == current.get(row..end) {
+            continue;
+        }
+        for x in 0..width {
+            let offset = row + x * 4;
+            let prev_pixel = previous.get(offset..offset + 4)?;
+            let next_pixel = current.get(offset..offset + 4)?;
+            if prev_pixel == next_pixel {
+                continue;
+            }
+            changed = true;
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+        }
+    }
+    if !changed {
+        return None;
+    }
+    Some(Rect::new(
+        min_x as i32,
+        min_y as i32,
+        (max_x - min_x + 1) as i32,
+        (max_y - min_y + 1) as i32,
+    ))
+}
+
+/// Extrait la sous-région RGBA d'une frame complète.
+fn crop_pixels_to_region(
+    pixels: &[u8],
+    frame_width: usize,
+    frame_height: usize,
+    region: Rect,
+) -> Option<Vec<u8>> {
+    if region.is_empty() || region.x < 0 || region.y < 0 {
+        return None;
+    }
+    let region_x = region.x as usize;
+    let region_y = region.y as usize;
+    let region_w = region.width as usize;
+    let region_h = region.height as usize;
+    if region_x + region_w > frame_width || region_y + region_h > frame_height {
+        return None;
+    }
+    let row_bytes = frame_width.checked_mul(4)?;
+    if pixels.len() != row_bytes.checked_mul(frame_height)? {
+        return None;
+    }
+    let mut cropped = Vec::with_capacity(region_w * region_h * 4);
+    for row in 0..region_h {
+        let start = (region_y + row) * row_bytes + region_x * 4;
+        let end = start + region_w * 4;
+        cropped.extend_from_slice(pixels.get(start..end)?);
+    }
+    Some(cropped)
+}
+
 /// Réduit le transfert FFI aux zones réellement modifiées quand elles
 /// occupent moins de la moitié de la frame. Le client recompose le reste à
 /// partir de la frame précédente ; sinon `pixels` reste complet.
@@ -1327,23 +1558,11 @@ fn crop_partial_frame(dto: &mut FrameDto) {
     if region.is_empty() || region.area() >= full.area() {
         return;
     }
-    let frame_width = dto.width as usize;
-    let region_x = region.x as usize;
-    let region_y = region.y as usize;
-    let region_w = region.width as usize;
-    let region_h = region.height as usize;
-    if region_x + region_w > frame_width || region_y + region_h > dto.height as usize {
+    let Some(cropped) =
+        crop_pixels_to_region(&dto.pixels, dto.width as usize, dto.height as usize, region)
+    else {
         return;
-    }
-    let mut cropped = Vec::with_capacity(region_w * region_h * 4);
-    for row in 0..region_h {
-        let start = ((region_y + row) * frame_width + region_x) * 4;
-        let end = start + region_w * 4;
-        let Some(src) = dto.pixels.get(start..end) else {
-            return;
-        };
-        cropped.extend_from_slice(src);
-    }
+    };
     dto.pixels = cropped;
     dto.region = Some(RectDto {
         x: region.x,
@@ -1470,6 +1689,7 @@ mod tests {
                 storage_dir: Mutex::new(None),
                 renderer_diagnostics: Arc::new(Mutex::new(RendererDiagnostics::cpu())),
                 renderer_config: RendererConfig::cpu_only(),
+                gpu_viewport_cache: Mutex::new(None),
             },
             rx,
         )
@@ -1482,6 +1702,144 @@ mod tests {
             None,
         );
         create_session_with_renderer(selected)
+    }
+
+    /// Faux renderer GPU : renvoie un tampon partagé, pour vérifier le
+    /// transport FFI (prémultiplication, diff partiel, cache) sans dépendre
+    /// d'un adaptateur wgpu réel.
+    struct SharedBufferGpuRenderer {
+        pixels: Arc<Mutex<Vec<u8>>>,
+    }
+
+    impl imagin_app::ports::Renderer for SharedBufferGpuRenderer {
+        fn render_viewport(
+            &mut self,
+            document: &imagin_core::DocModel,
+            request: &RenderRequest,
+        ) -> imagin_app::ports::PortResult<imagin_app::ports::Frame> {
+            let (width, height) = request.viewport.output_size();
+            let pixels = self
+                .pixels
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            Ok(imagin_app::ports::Frame {
+                width,
+                height,
+                pixels,
+                revision: document.revision,
+                dirty: vec![Rect::from_size(width, height)],
+            })
+        }
+    }
+
+    fn create_fake_gpu_session(pixels: Arc<Mutex<Vec<u8>>>) -> Result<SessionHandle, ImaginError> {
+        let selected = crate::renderer::select_renderer(
+            &crate::renderer::RendererConfig {
+                preference: crate::renderer::RendererPreference::Auto,
+                gpu_feature_enabled: true,
+                gpu_platform_supported: true,
+            },
+            Box::new(imagin_render_cpu::CpuRenderer::new()),
+            Some(Box::new(move || {
+                Ok(crate::renderer::GpuRendererInit {
+                    renderer: Box::new(SharedBufferGpuRenderer { pixels }),
+                    adapter_name: Some("Fake GPU".to_string()),
+                    device_backend: Some("vulkan".to_string()),
+                    capabilities: imagin_app::ports::RendererCapabilities::default(),
+                })
+            })),
+        );
+        create_session_with_renderer(selected)
+    }
+
+    #[test]
+    fn premultiplication_rust_equivalente_a_dart() {
+        let mut pixels = vec![
+            200, 150, 100, 0, // alpha 0 -> noir transparent
+            10, 20, 30, 255, // opaque inchangé
+            200, 100, 50, 128, // poids alpha
+        ];
+        premultiply_rgba_in_place(&mut pixels);
+        assert_eq!(&pixels[0..4], &[0, 0, 0, 0]);
+        assert_eq!(&pixels[4..8], &[10, 20, 30, 255]);
+        assert_eq!(&pixels[8..12], &[100, 50, 25, 128]);
+    }
+
+    #[test]
+    fn diff_frame_trouve_la_boite_englobante() {
+        let previous = vec![0u8; 4 * 4 * 4];
+        let mut current = previous.clone();
+        for y in 1..3 {
+            for x in 2..4 {
+                let offset = (y * 4 + x) * 4;
+                current[offset] = 255;
+            }
+        }
+        assert_eq!(
+            changed_region(&previous, &current, 4, 4),
+            Some(Rect::new(2, 1, 2, 2))
+        );
+        assert_eq!(changed_region(&previous, &previous, 4, 4), None);
+    }
+
+    #[test]
+    fn frame_gpu_transportee_premultipliee_et_patchee_partiellement() {
+        let shared = Arc::new(Mutex::new(vec![0u8; 8 * 8 * 4]));
+        {
+            let mut pixels = shared.lock().unwrap();
+            pixels[0..4].copy_from_slice(&[200, 100, 50, 128]);
+        }
+        let handle = create_fake_gpu_session(Arc::clone(&shared)).expect("session GPU simulée");
+        assert_eq!(handle.renderer_diagnostics().active_backend, "gpu");
+        small_document(&handle, "Transport GPU", 8, 8);
+        let viewport = ViewportRequestDto {
+            x: 0.0,
+            y: 0.0,
+            width: 8.0,
+            height: 8.0,
+            out_width: 8,
+            out_height: 8,
+        };
+        let first = handle.request_viewport(viewport).expect("frame GPU");
+        assert!(first.premultiplied);
+        assert_eq!(first.region, None);
+        assert_eq!(first.pixels.len(), 8 * 8 * 4);
+        assert_eq!(&first.pixels[0..4], &[100, 50, 25, 128]);
+
+        // Modification d'un petit bloc (déplacement de calque) : le transport
+        // ne doit renvoyer que la région modifiée, déjà prémultipliée.
+        {
+            let mut pixels = shared.lock().unwrap();
+            for y in 2..4 {
+                for x in 2..4 {
+                    let offset = (y * 8 + x) * 4;
+                    pixels[offset..offset + 4].copy_from_slice(&[200, 100, 50, 128]);
+                }
+            }
+        }
+        let second = handle.request_viewport(viewport).expect("frame partielle");
+        assert!(second.premultiplied);
+        let region = second.region.expect("région partielle");
+        assert_eq!(
+            (region.x, region.y, region.width, region.height),
+            (2, 2, 2, 2)
+        );
+        assert_eq!(second.pixels.len(), 2 * 2 * 4);
+        assert_eq!(&second.pixels[0..4], &[100, 50, 25, 128]);
+
+        // Changer tout le cadre force une frame complète (pas de patch).
+        {
+            let mut pixels = shared.lock().unwrap();
+            for chunk in pixels.chunks_exact_mut(4) {
+                chunk.copy_from_slice(&[255, 0, 0, 255]);
+            }
+        }
+        let third = handle.request_viewport(viewport).expect("frame complète");
+        assert!(third.premultiplied);
+        assert_eq!(third.region, None);
+        assert_eq!(third.pixels.len(), 8 * 8 * 4);
+        handle.shutdown();
     }
 
     #[test]
@@ -1723,6 +2081,7 @@ mod tests {
         };
         let full = handle.request_viewport(viewport).expect("frame");
         assert_eq!(full.region, None);
+        assert!(!full.premultiplied);
         assert_eq!(full.pixels.len(), 256 * 256 * 4);
 
         handle.select_tool("brush".to_string()).expect("outil");

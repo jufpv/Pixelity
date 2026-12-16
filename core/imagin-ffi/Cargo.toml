@@ -18,15 +18,17 @@ imagin-color = { path = "../imagin-color" }
 imagin-core = { workspace = true }
 imagin-io = { path = "../imagin-io" }
 imagin-render-cpu = { path = "../imagin-render-cpu" }
-# Chemin GPU M9 : dépendance optionnelle, activée uniquement par la feature
-# `gpu` (désactivée par défaut pour que le worktree compile sans la branche
-# `m9-gpu-core`). Voir docs/M9-GPU.md.
+# Chemin GPU M9 : dépendance optionnelle, activée par la feature `gpu`.
+# La feature est active par défaut pour que les builds Android/cargokit et les
+# scripts embarquent bien wgpu ; le repli CPU reste automatique à l'exécution.
+# Pour un binaire strictement CPU : `--no-default-features` (ou
+# `IMAGIN_RENDERER=cpu` à l'exécution). Voir docs/M9-GPU.md.
 imagin-render-gpu = { path = "../imagin-render-gpu", optional = true }
 
 [features]
-default = []
+default = ["gpu"]
 # Active le renderer wgpu (imagin-render-gpu::GpuRenderer) avec repli CPU
-# automatique. Nécessite la fusion de la branche `m9-gpu-core`.
+# automatique.
 gpu = ["dep:imagin-render-gpu"]
 
 # Le crate hérite des lints du workspace, sauf `unsafe_code` : le module généré

@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/controls.dart';
 import '../../domain/models.dart';
+import '../../data/frame_transport.dart';
 import '../../domain/session.dart';
 import 'canvas_zoom.dart';
 import 'frame_pixels.dart';
@@ -121,6 +122,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   _ViewportGeometry? _pendingGeometry;
   String? _pendingKey;
   Timer? _viewportTimer;
+  Duration _pendingDelay = Duration.zero;
 
   /// Vrai quand le contenu a changé sans que la géométrie bouge : la prochaine
   /// demande doit alors partir même si la clé existe déjà.
@@ -608,6 +610,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _ViewportGeometry? requested,
   ) {
     final serial = ++_decodeSerial;
+    final premultiplied = isFramePremultiplied(frame);
     final region = frame.updatedRegion;
     if (region != null && _canPatchFrame(frame)) {
       final accumulated = _accumulatedPatchRect == null
@@ -625,9 +628,10 @@ class _CanvasPaneState extends State<CanvasPane> {
         final patchHeight = pixelRect.height.round();
         if (patchWidth > 0 && patchHeight > 0) {
           _accumulatedPatchRect = pixelRect;
-          final bytes = premultiplyRgba(
-            _cropFramePixels(frame.pixels, frame.width, pixelRect),
-          );
+          final cropped = _cropFramePixels(frame.pixels, frame.width, pixelRect);
+          // Les frames GPU sont déjà prémultipliées côté Rust : aucune
+          // conversion O(n) supplémentaire dans la boucle de rendu Dart.
+          final bytes = premultiplied ? cropped : premultiplyRgba(cropped);
           ui.decodeImageFromPixels(
             bytes,
             patchWidth,
@@ -652,7 +656,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     _fullDecodePending = true;
     _accumulatedPatchRect = null;
     ui.decodeImageFromPixels(
-      premultiplyRgba(frame.pixels),
+      // Décodage direct du tampon FRB sur les frames GPU prémultipliées.
+      premultiplied ? frame.pixels : premultiplyRgba(frame.pixels),
       frame.width,
       frame.height,
       ui.PixelFormat.rgba8888,
@@ -766,6 +771,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _viewportTimer = null;
     _pendingKey = null;
     _pendingGeometry = null;
+    _pendingDelay = Duration.zero;
     _lastRequestedKey = null;
     _lastRequestedGeometry = null;
     _currentGeometry = null;
@@ -876,19 +882,33 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// Demande une frame si la géométrie (ou la révision) a changé.
   ///
   /// La première demande part après la frame courante ; les suivantes sont
-  /// regroupées par anti-rebond pour ne pas saturer le pont FFI.
+  /// regroupées par anti-rebond pour ne pas saturer le pont FFI. Un contenu
+  /// modifié (déplacement de calque, réglage, trait) garde l'anti-rebond
+  /// court même si une frame précédente se termine pendant le geste.
   void _scheduleFrameRequest(_ViewportGeometry geometry, {Duration? delay}) {
     final key = geometry.keyWith(_frameRevision);
+    final effectiveDelay =
+        delay ?? (_contentChanged ? _adjustmentDebounce : _viewportDebounce);
     // Même demande déjà programmée : on la garde (l'indicateur de contenu
-    // décidera de l'envoyer), sans repousser l'anti-rebond.
+    // décidera de l'envoyer), sans repousser l'anti-rebond. Un changement de
+    // contenu peut en revanche raccourcir un anti-rebond de pan/zoom en cours.
     if (key == _pendingKey) {
       _pendingGeometry = geometry;
+      if (_viewportTimer != null && effectiveDelay < _pendingDelay) {
+        _viewportTimer!.cancel();
+        _pendingDelay = effectiveDelay;
+        _viewportTimer = Timer(effectiveDelay, () {
+          if (!mounted) return;
+          _dispatchFrameRequest();
+        });
+      }
       return;
     }
     if (!_contentChanged && key == _lastRequestedKey) return;
 
     _pendingGeometry = geometry;
     _pendingKey = key;
+    _pendingDelay = effectiveDelay;
     _viewportTimer?.cancel();
     _viewportTimer = null;
 
@@ -898,7 +918,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         _dispatchFrameRequest();
       });
     } else {
-      _viewportTimer = Timer(delay ?? _viewportDebounce, () {
+      _viewportTimer = Timer(effectiveDelay, () {
         if (!mounted) return;
         _dispatchFrameRequest();
       });
@@ -908,6 +928,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _dispatchFrameRequest() {
     _viewportTimer?.cancel();
     _viewportTimer = null;
+    _pendingDelay = Duration.zero;
     final geometry = _pendingGeometry;
     final key = _pendingKey;
     if (!mounted || geometry == null) return;
@@ -2499,7 +2520,9 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (handle == null || handle == _ArrangeHandle.move) {
         final start = _arrangeStart ?? point;
         final next = point - start;
-        setState(() => _arrangeDelta = next);
+        // Pas de setState ici : la transformation est publiée par le snapshot
+        // du cœur, et l'overlay suit déjà la position via l'écouteur session.
+        _arrangeDelta = next;
         final id = _arrangeLayerId;
         if (id != null) {
           session.updateLayerTransform(id, next.dx, next.dy);

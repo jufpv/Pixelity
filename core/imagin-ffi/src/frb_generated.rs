@@ -6093,6 +6093,7 @@ impl SseDecode for crate::api::dto::FrameDto {
         let mut var_generation = <u64>::sse_decode(deserializer);
         let mut var_dirty = <Vec<crate::api::dto::RectDto>>::sse_decode(deserializer);
         let mut var_region = <Option<crate::api::dto::RectDto>>::sse_decode(deserializer);
+        let mut var_premultiplied = <bool>::sse_decode(deserializer);
         return crate::api::dto::FrameDto {
             width: var_width,
             height: var_height,
@@ -6101,6 +6102,7 @@ impl SseDecode for crate::api::dto::FrameDto {
             generation: var_generation,
             dirty: var_dirty,
             region: var_region,
+            premultiplied: var_premultiplied,
         };
     }
 }
@@ -8068,6 +8070,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::dto::FrameDto {
             self.generation.into_into_dart().into_dart(),
             self.dirty.into_into_dart().into_dart(),
             self.region.into_into_dart().into_dart(),
+            self.premultiplied.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -8966,6 +8969,7 @@ impl SseEncode for crate::api::dto::FrameDto {
         <u64>::sse_encode(self.generation, serializer);
         <Vec<crate::api::dto::RectDto>>::sse_encode(self.dirty, serializer);
         <Option<crate::api::dto::RectDto>>::sse_encode(self.region, serializer);
+        <bool>::sse_encode(self.premultiplied, serializer);
     }
 }
 

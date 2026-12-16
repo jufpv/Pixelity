@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/data/ffi_session.dart';
+import 'package:imagin/data/frame_transport.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/domain/controls.dart';
@@ -242,6 +243,85 @@ void main() {
       if (!after.isGpu) {
         expect(after.gpuAvailable, isFalse);
       }
+    });
+
+    test('M9 : transport frame prémultiplié côté GPU et patches cohérents', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Transport M9',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      const viewport = CanvasViewportRequest(
+        x: 0,
+        y: 0,
+        width: 64,
+        height: 64,
+        outWidth: 64,
+        outHeight: 64,
+      );
+      await session.requestViewport(viewport);
+      final first = session.canvasFrame!;
+      final gpuActive = session.rendererDiagnostics.isGpu;
+      expect(first.isValid, isTrue);
+      expect(isFramePremultiplied(first), gpuActive);
+
+      // Deuxième frame après un petit trait : la frame reste cohérente et
+      // conserve le même format de pixels, y compris si le cœur renvoie un
+      // patch partiel.
+      session.selectTool('brush');
+      session.setNumber('tool:brush', 'color', 0xFFFF0000);
+      session.setNumber('tool:brush', 'size', 8);
+      session.setNumber('tool:brush', 'opacity', 1);
+      session.setNumber('tool:brush', 'flow', 1);
+      session.setNumber('tool:brush', 'hardness', 1);
+      session.setNumber('tool:brush', 'smoothing', 0);
+      session.beginStroke(x: 20, y: 20);
+      session.updateStroke(x: 28, y: 20);
+      session.endStroke();
+      await session.flush();
+      await session.requestViewport(viewport);
+      final second = session.canvasFrame!;
+      expect(second.isValid, isTrue);
+      expect(isFramePremultiplied(second), session.rendererDiagnostics.isGpu);
+      expect(second.pixels[(20 * 64 + 24) * 4], 255);
+      expect(second.pixels[(20 * 64 + 24) * 4 + 3], 255);
+    });
+
+    test('M9 : les mises à jour de déplacement sont coalescées sans perte', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Déplacement M9',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      final layer = session.selectedLayer!;
+      session.beginLayerTransform(layer.id);
+      for (var i = 1; i <= 40; i++) {
+        session.updateLayerTransform(layer.id, i * 1.0, i * 0.5);
+      }
+      session.endLayerTransform();
+      await session.flush();
+      final moved = session.layers.firstWhere((item) => item.id == layer.id);
+      expect(moved.transform.e, closeTo(40.0, 1e-3));
+      expect(moved.transform.f, closeTo(20.0, 1e-3));
+      expect(session.history.last.label, 'Déplacer — ${moved.name}');
+
+      // Annulation d'un geste : la dernière position en attente est ignorée.
+      session.beginLayerTransform(layer.id);
+      session.updateLayerTransform(layer.id, 10, 10);
+      session.updateLayerTransform(layer.id, 30, 15);
+      session.cancelLayerTransform();
+      await session.flush();
+      final cancelled = session.layers.firstWhere((item) => item.id == layer.id);
+      expect(cancelled.transform.e, closeTo(40.0, 1e-3));
+      expect(cancelled.transform.f, closeTo(20.0, 1e-3));
     });
 
     test('masquer le fond sélectionné laisse un calque peignable', () async {

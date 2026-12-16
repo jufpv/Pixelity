@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/data/frame_transport.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/models.dart';
 import 'package:imagin/domain/session.dart';
@@ -78,6 +79,20 @@ class _RespondingFrameSession extends _RustFrameSession {
       revision: contentRevision,
       viewport: request,
     );
+  }
+}
+
+/// Session qui simule un déplacement de calque : chaque mise à jour change la
+/// révision de contenu et notifie le canevas.
+class _TransformFrameSession extends _RespondingFrameSession {
+  int _contentRevision = 0;
+
+  @override
+  int get contentRevision => _contentRevision;
+
+  void touchContent() {
+    _contentRevision++;
+    notifyListeners();
   }
 }
 
@@ -631,6 +646,104 @@ void main() {
     final dynamic painter = paint.painter;
     expect(painter.patchImage, isNotNull);
     expect(painter.patchRect, const Rect.fromLTWH(10, 10, 4, 4));
+  });
+
+  testWidgets('une frame prémultipliée est décodée sans double prémultiplication', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 400);
+    addTearDown(tester.view.reset);
+
+    Future<List<int>> renderFrame(CanvasFrame frame) async {
+      final session = _FrameSession(frame);
+      addTearDown(session.dispose);
+      final boundaryKey = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundaryKey,
+          child: MaterialApp(
+            home: Scaffold(
+              body: CanvasPane(session: session, zoom: CanvasZoom()),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+      late List<int> pixel;
+      await tester.runAsync(() async {
+        final boundary =
+            boundaryKey.currentContext!.findRenderObject()
+                as RenderRepaintBoundary;
+        final image = await boundary.toImage(pixelRatio: 1);
+        final data = await image.toByteData(
+          format: ui.ImageByteFormat.rawStraightRgba,
+        );
+        final bytes = data!.buffer.asUint8List();
+        const offset = (200 * 400 + 200) * 4;
+        pixel = [
+          bytes[offset],
+          bytes[offset + 1],
+          bytes[offset + 2],
+          bytes[offset + 3],
+        ];
+        image.dispose();
+      });
+      return pixel;
+    }
+
+    // Frame droite historique [200,100,50,128] vs frame GPU équivalente déjà
+    // prémultipliée [100,50,25,128] : le rendu doit être identique.
+    final straight = CanvasFrame(
+      width: 2,
+      height: 2,
+      pixels: Uint8List.fromList([
+        200, 100, 50, 128, 200, 100, 50, 128,
+        200, 100, 50, 128, 200, 100, 50, 128,
+      ]),
+      revision: 1,
+    );
+    final premultiplied = CanvasFrame(
+      width: 2,
+      height: 2,
+      pixels: Uint8List.fromList([
+        100, 50, 25, 128, 100, 50, 25, 128,
+        100, 50, 25, 128, 100, 50, 25, 128,
+      ]),
+      revision: 1,
+    );
+    markFramePremultiplied(premultiplied, true);
+    final straightPixel = await renderFrame(straight);
+    final premulPixel = await renderFrame(premultiplied);
+    expect(premulPixel, straightPixel);
+  });
+
+  testWidgets('un déplacement de calque demande une frame avec l\'anti-rebond court', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 400);
+    addTearDown(tester.view.reset);
+
+    final session = _TransformFrameSession();
+    addTearDown(session.dispose);
+    await _pumpCanvas(tester, session);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    final before = session.requests.length;
+
+    session.touchContent();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(
+      session.requests.length,
+      greaterThan(before),
+      reason: 'le contenu doit rafraîchir en ~16 ms, pas attendre 90 ms',
+    );
   });
 
   testWidgets('regroupe les demandes après un pan (anti-rebond)', (

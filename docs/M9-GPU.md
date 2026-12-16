@@ -3,11 +3,13 @@
 - **Jalon** : M9 (étape P9/M9)
 - **Branches fusionnées sur `main`** : `m9-gpu-core` (moteur `wgpu`) et `m9-gpu-integration`
   (sélection/repli, diagnostic, squelette zéro-copie).
-- **Portée** : brancher le chemin GPU dans l'application avec un repli CPU sûr, exposer le diagnostic
-  à Dart et préparer l'interface zéro-copie Android. La dépendance GPU reste optionnelle et la
-  feature `gpu` est désactivée par défaut tant que la parité complète des opérateurs et la
-  validation Android ne sont pas acquises ; `cargo test -p imagin-ffi --features gpu` et le
-  moteur headless sont validés sur hôte.
+- **Portée** : brancher le chemin GPU dans l'application avec un repli CPU sûr, l'activer par
+  défaut dans les builds Android/APK, optimiser le transport des frames du viewport (frames GPU
+  prémultipliées en Rust, patches partiels, coalescing des gestes) et préparer l'interface
+  zéro-copie Android. La feature Cargo `gpu` est active par défaut (`default = ["gpu"]`) et le
+  repli CPU reste automatique à l'exécution ; un build strictement CPU reste possible avec
+  `--no-default-features`. `cargo test -p imagin-ffi` (GPU actif), `--no-default-features` (CPU)
+  et `cargo ndk -t arm64-v8a check -p imagin-ffi --features gpu` sont validés.
 
 ## 1. Invariants
 
@@ -38,8 +40,9 @@ Dart (FfiSession / settings)
                       └─ cpu: Box<CpuRenderer>            [document + repli viewport]
 
 imagin-ffi features:
-  default = []             -> compilation sans imagin-render-gpu (squelette hôte)
+  default = ["gpu"]        -> wgpu embarqué (Android/APK, hôte) avec repli CPU runtime
   gpu = ["dep:imagin-render-gpu"] -> active GpuRenderer::new()
+  --no-default-features    -> build strictement CPU (sans wgpu)
 ```
 
 ### Contrat attendu de `imagin-render-gpu` (branche `m9-gpu-core`)
@@ -93,7 +96,7 @@ Ordre de décision dans `select_renderer()` (`core/imagin-ffi/src/renderer.rs`) 
 | Condition | Backend actif | `fallback_reason` | `gpu_attempted` |
 |---|---|---|---|
 | `IMAGIN_RENDERER=cpu` (ou `off`/`software`/`none`) ou `IMAGIN_DISABLE_GPU=1/true/yes/on` | CPU | `None` | `false` |
-| Feature Cargo `gpu` désactivée (`default`) | CPU | `gpu_feature_disabled` | `false` |
+| Feature Cargo `gpu` désactivée (`--no-default-features`) | CPU | `gpu_feature_disabled` | `false` |
 | Plateforme sans backend wgpu natif (ex. web) | CPU | `gpu_platform_unsupported` | `false` |
 | Feature active mais fabrique absente | CPU | `gpu_factory_unavailable` | `false` |
 | `GpuRenderer::new()` renvoie `Err(e)` | CPU | `gpu_init_failed: <Debug(e)>` | `true` |
@@ -145,42 +148,85 @@ Côté Dart (`lib/domain/session.dart`) :
   `fallbackReason: 'mock_session'`) ;
 - l'écran Préférences → À propos affiche un résumé `Rendu` (`diagnostics.summary`).
 
-## 5. Activation de la feature `gpu` (moteur fusionné)
+## 5. Activation de la feature `gpu` (Android/APK et hôte)
 
-1. Le moteur `imagin-render-gpu` est fusionné dans `main` et expose `GpuRenderer` ainsi que
-   `Renderer::diagnostics()` (adaptateur, backend et capacités).
-2. Vérifier la compilation du crate GPU puis de la feature :
+1. Le moteur `imagin-render-gpu` expose `GpuRenderer` ainsi que `Renderer::diagnostics()`
+   (adaptateur, backend et capacités).
+2. **La feature `gpu` est active par défaut** dans `core/imagin-ffi/Cargo.toml`
+   (`default = ["gpu"]`). C'est ce qui rend le build Android fiable : le cargokit vendorisé ne
+   transmet pas de `--features`, il compile donc avec les features par défaut. Les scripts
+   explicitalent aussi `--features gpu` pour ne pas dépendre d'un changement de défaut :
+   - `tools/build_rust_android.sh` construit en GPU par défaut ; `--cpu-only` passe
+     `--no-default-features` ;
+   - `tools/build_apk.sh` vérifie après build que le `.so` embarqué contient bien le marqueur
+     GPU `IMAGIN_FFI_GPU_WGPU` (sauf `IMAGIN_APK_EXPECT_CPU_ONLY=1` pour un APK CPU-only
+     assumé). Un APK debug arm64 construit par cargokit a été contrôlé avec ce marqueur.
+3. Vérifications de référence :
 
    ```bash
    cd core
-   cargo check -p imagin-render-gpu
-   cargo test -p imagin-ffi --features gpu
-   cargo build -p imagin-ffi --features gpu
+   cargo test -p imagin-ffi                       # GPU actif (défaut)
+   cargo test -p imagin-ffi --no-default-features # mode CPU seul
+   cargo ndk -t arm64-v8a check -p imagin-ffi --features gpu
    ```
 
-3. Si `GpuRenderer` ne surcharge pas encore `Renderer::diagnostics`, ce n'est pas bloquant :
-   l'adaptateur est détecté via `GpuRenderer::new()` et `active_backend = "gpu"`. Pour exposer
-   adaptateur/backend/capacités dans le diagnostic, implémenter la méthode fournie :
+   Les tests FFI s'adaptent au backend actif : le diagnostic accepte GPU ou repli CPU tracé,
+   le transport vérifie le format prémultiplié côté GPU et les patches partiels, et un faux
+   renderer GPU couvre le cache de diff sans dépendre d'un adaptateur réel.
+4. **Forçage runtime** :
+   - hôte / tests : `IMAGIN_RENDERER=cpu` (ou `IMAGIN_DISABLE_GPU=1`) force le CPU ;
+     `IMAGIN_RENDERER=gpu` exige une tentative GPU (échec → repli CPU tracé) ;
+   - Android : `MainActivity` recopie l'extra d'intention dans l'environnement via
+     `android.system.Os.setenv` avant l'initialisation de la session Rust :
 
-   ```rust
-   fn diagnostics(&self) -> RendererDiagnostics {
-       RendererDiagnostics::gpu(self.adapter_name(), self.device_backend(), self.capabilities())
-   }
-   ```
+     ```bash
+     # forcer le CPU sur l'APK sans reconstruire
+     adb shell am start -n com.jufpv.imagin/.MainActivity --es imagin_renderer cpu
+     # forcer une tentative GPU explicite
+     adb shell am start -n com.jufpv.imagin/.MainActivity --es imagin_renderer gpu
+     ```
 
-4. Pour activer le GPU dans l'application (feature encore opt-in) :
-   - **hôte / tests FFI** : `cargo build -p imagin-ffi --features gpu`, ou
-     `IMAGIN_FFI_LIB=...` pointant vers la bibliothèque compilée avec la feature ;
-   - **Android / desktop via cargokit** : cargokit vendorisé ne transmet pas de `--features` ;
-     ajouter l'option dans un lot build dédié (ou passer `default = ["gpu"]` dans
-     `core/imagin-ffi/Cargo.toml` **après** validation appareil). En attendant, le défaut reste
-     `default = []` pour que tout le monde compile sans la branche GPU ;
-   - **forçage diagnostic** : `IMAGIN_RENDERER=cpu` ou `IMAGIN_DISABLE_GPU=1` pour vérifier le
-     repli ; `IMAGIN_RENDERER=gpu` pour exiger une tentative GPU (échec → repli CPU tracé).
-
+     Le diagnostic est journalisé au démarrage (`IMAGIN_RENDERER=... backend=... gpu_feature=...
+     fallback=... reason=... adapter=... device=... zero_copy=...`) et affiché dans
+     Préférences → À propos (`Rendu`). `adb logcat | grep IMAGIN_RENDERER` suffit pour vérifier
+     que l'APK tourne bien en GPU (`backend=gpu`, `adapter=...`) ou en repli CPU (`backend=cpu`,
+     `reason=...`).
 5. Critères de sortie M9 GPU : les tests de parité headless couvrent les cas raster simples
    (ΔE00 moyen ≤ 1,5, max ≤ 4,0, SSIM ≥ 0,995) ; le seuil ADR strict ΔE00 ≤ 1,0 sur les 20
-   documents et la validation Android restent à compléter avant d'activer `gpu` par défaut.
+   documents et la validation appareil restent à compléter. La feature étant désormais
+   compilée par défaut, le repli CPU par frame/erreur reste le filet de sécurité en cas
+   d'opérateur non couvert (texte/vecteur/styles/effets/groupes isolés).
+
+## 5 bis. Optimisation du transport des frames GPU (fluidité des calques)
+
+Le chemin GPU a été allégé côté Rust FFI et Dart :
+
+- **Prémultiplication en place côté Rust** : le moteur GPU produit du RGBA8 sRGB droit ;
+  `request_viewport` le prémultiplie dans le `Vec<u8>` (aucune allocation Dart, formule entière
+  identique à `premultiplyRgba`), puis marque `FrameDto.premultiplied = true`. Le contrat
+  historique des frames CPU (`premultiplied = false`, RGBA8 droit) est inchangé.
+- **Décodage direct Dart** : `CanvasPane` lit le marqueur via `ui/lib/data/frame_transport.dart`
+  et passe directement `frame.pixels` à `decodeImageFromPixels` sur les frames GPU ; le
+  `premultiplyRgba` O(n) et son allocation plein cadre ne restent que pour le CPU/les tests.
+- **Patchs partiels GPU** : le moteur GPU renvoyant toujours un dirty-rect plein cadre, le pont
+  FFI conserve la dernière frame GPU complète par viewport et calcule la boîte englobante des
+  pixels modifiés ; si elle couvre moins de la moitié de la frame, seul ce patch est transféré
+  (`FrameDto.region`), puis recomposé côté Dart sur la frame précédente. Le cache est invalidé
+  au repli CPU. Les frames CPU gardent leur transport `dirty` existant.
+- **Coalescing des gestes** : `FfiSession` ne met plus en file toutes les mises à jour
+  `updateLayerTransform` (jusqu'à 120 Hz) ; seule la dernière position cumulée est envoyée,
+  `endLayerTransform` flush la position finale avant de clore le geste, `cancel` l'ignore. Le
+  canevas ne déclenche plus de `setState` inutile sur chaque mouvement et conserve
+  l'anti-rebond court (~16 ms) pour les changements de contenu, y compris lorsqu'une frame
+  précédente se termine pendant le geste (le pan/zoom garde ses ~90 ms).
+
+Gains attendus : suppression d'une allocation + boucle Dart plein cadre par frame GPU, transfert
+et décodage réduits à la zone déplacée, suppression des rafales de commandes FFI pendant le
+drag. Mesure hôte préliminaire (Apple M4, release, harnais `flutter test`, viewport 512×512,
+20 déplacements) : ~2,5 ms par aller-retour commande + frame GPU ; la prémultiplication Dart
+d'un tampon 1024×1024 coûtait ~2,5–3 ms par frame dans le même harnais et n'est plus exécutée
+sur le chemin GPU. Les mesures appareil restent à faire (Perfetto/`gfxinfo`, logcat
+`IMAGIN_RENDERER`).
 
 ## 6. Chemin zéro-copie Android (squelette, non testable sur hôte)
 
@@ -191,17 +237,24 @@ Livré sous forme d'interfaces + squelette, sans brancher le canevas :
   `present`, `detach`).
 - **Kotlin** : `ui/android/app/src/main/kotlin/com/jufpv/imagin/ZeroCopyTexturePlugin.kt`,
   enregistré dans `MainActivity.configureFlutterEngine`. Il crée des
-  `TextureRegistry.SurfaceProducer`, expose `isSupported`/`createSurface`/`present`/
-  `releaseSurface` sur le canal `com.jufpv.imagin/zero_copy`. `ENABLE_ZERO_COPY_PRESENTATION`
-  est volontairement `false` tant que le hook natif n'est pas validé.
+  `TextureRegistry.SurfaceProducer`, expose `isSupported`/`capabilities`/`createSurface`/
+  `resize`/`present`/`releaseSurface` sur le canal `com.jufpv.imagin/zero_copy`.
+  `ENABLE_ZERO_COPY_PRESENTATION` reste `false` en production tant que le hook natif n'est pas
+  validé, mais le plugin est conditionnellement activable pour les essais de protocole avec
+  `--ez imagin_zero_copy true` (le canal rapporte alors `presentationEnabled=true` et
+  `vulkanExternalMemory=false`). Les surfaces sont libérées au détachement du moteur.
 - **Dart** : `ui/lib/data/zero_copy_surface.dart` (`ZeroCopySurfaceHost`,
-  `PlatformZeroCopySurface`, `ZeroCopySurfaceDescriptor`) ; sans canal (hôte/tests/web), toutes
-  les méthodes retournent `false`/`null`/no-op sans exception.
-- **Reste à faire hors hôte** : transmettre le `Surface` Android au moteur wgpu via JNI
-  (`ANativeWindow_fromSurface`) puis import Vulkan externe
-  (`VK_ANDROID_external_memory_android_hardware_buffer`), présenter dans le `SurfaceProducer` et
-  remplacer la lecture des frames CPU dans `CanvasPane`. En attendant, le canevas garde le
-  transport de frames existant (copie RGBA) et le CPU reste la vérité export/document.
+  `PlatformZeroCopySurface`, `ZeroCopySurfaceCapabilities`, `ZeroCopySurfaceDescriptor`) ;
+  sans canal (hôte/tests/web), toutes les méthodes retournent `false`/`null`/no-op sans
+  exception. Les tests `m9_gpu_test.dart` couvrent le canal mocké (capacités, création,
+  resize, present, release).
+- **Reste à faire hors hôte (bloqué sans `unsafe`)** : exposer le `Surface` Android au moteur
+  wgpu exige un handle de fenêtre natif (`ANativeWindow_fromSurface` via JNI ou
+  `raw-window-handle`) ; aucune API sûre du `SurfaceProducer` Flutter ne le fournit à un crate
+  Rust `#![forbid(unsafe_code)]`. Conformément à l'ADR-0034, ce hook reste donc non branché
+  (aucun `unsafe` ajouté) : le protocole Kotlin/Dart et l'activation conditionnelle sont prêts,
+  et le canevas conserve le transport de frames GPU optimisé décrit au §5 bis. Le CPU reste la
+  vérité export/document.
 
 ## 7. Tests et vérifications
 
@@ -214,11 +267,20 @@ Livré sous forme d'interfaces + squelette, sans brancher le canevas :
 - `core/imagin-app/src/actor.rs` : diagnostic lisible via l'acteur (`NullRenderer` → `Null`).
 - `core/imagin-app/tests/architecture.rs` : `imagin-render-gpu` autorisé comme dépendance
   optionnelle du pont.
+- Transport/rendu : `core/imagin-ffi/src/api/engine.rs` (prémultiplication en place, diff de
+  frame GPU, patch partiel, repli CPU non prémultiplié, cache par viewport) ; Dart
+  `ui/lib/data/frame_transport.dart`, `ui/lib/data/ffi_session.dart`, tests
+  `ui/test/frame_pixels_test.dart`, `ui/test/canvas_frame_test.dart` (décodage direct d'une
+  frame prémultipliée, anti-rebond court du déplacement de calque) et
+  `ui/test/ffi_session_test.dart` (format de frame GPU/CPU, patches, coalescing des
+  transformations).
 - Dart : `ui/test/m9_gpu_test.dart` (diagnostic MockSession, résumés, port zéro-copie sans
-  canal) et `ui/test/ffi_session_test.dart` (diagnostic réel FfiSession + viewport + repli).
+  canal et protocole mocké `capabilities`/`resize`) et `ui/test/ffi_session_test.dart`
+  (diagnostic réel FfiSession + viewport + repli).
 - Script de contrôle : `./tools/check_gpu_integration.sh`.
 
-Limites assumées : la branche `m9-gpu-core` n'est pas présente dans ce worktree, donc
-`cargo check --features gpu` échoue encore sur l'absence de `GpuRenderer` ; aucun rendu GPU réel
-ni mesure d'appareil Android n'est validé ici. Le CPU par défaut et ses tests existants restent
-la référence.
+Limites assumées : le moteur GPU ne couvre que les calques raster simples ; les documents
+utilisant texte/vecteur/styles/effets/groupes isolés retombent sur le CPU au premier rendu
+(erreur GPU typée convertie en repli tracé). Aucune mesure de fluidité sur appareil Android
+réel n'est encore instrumentée ici ; le CPU par défaut et ses tests existants restent la
+référence.

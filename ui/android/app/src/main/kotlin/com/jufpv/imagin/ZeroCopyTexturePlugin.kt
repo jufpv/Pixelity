@@ -19,7 +19,9 @@ import io.flutter.view.TextureRegistry
  * zéro-copie. Tant que ce hook n'est pas validé sur appareil, le canevas
  * conserve le chemin de frames CPU/Flutter (vérité export/document).
  */
-class ZeroCopyTexturePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
+class ZeroCopyTexturePlugin(
+    private val presentationEnabled: Boolean = ENABLE_ZERO_COPY_PRESENTATION,
+) : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     private var channel: MethodChannel? = null
     private var textureRegistry: TextureRegistry? = null
@@ -46,11 +48,25 @@ class ZeroCopyTexturePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 // Import Vulkan externe non implémenté dans ce squelette : le
                 // canal existe mais le chemin zéro-copie reste désactivé tant
                 // que le hook natif n'est pas livré/validé.
-                result.success(textureRegistry != null && ENABLE_ZERO_COPY_PRESENTATION)
+                result.success(textureRegistry != null && presentationEnabled)
+            }
+
+            "capabilities" -> {
+                // Protocole de diagnostic : permet à Dart de distinguer le
+                // plugin présent du chemin réellement activable.
+                result.success(
+                    mapOf(
+                        "supported" to (textureRegistry != null && presentationEnabled),
+                        "textureRegistryAvailable" to (textureRegistry != null),
+                        "presentationEnabled" to presentationEnabled,
+                        "vulkanExternalMemory" to false,
+                        "protocol" to PROTOCOL_VERSION,
+                    ),
+                )
             }
 
             "createSurface" -> {
-                if (!ENABLE_ZERO_COPY_PRESENTATION) {
+                if (!presentationEnabled) {
                     result.success(null)
                     return
                 }
@@ -82,6 +98,29 @@ class ZeroCopyTexturePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
             }
 
+            "resize" -> {
+                val textureId = call.argument<Number>("textureId")?.toLong()
+                val producer = textureId?.let { producers[it] }
+                if (producer == null) {
+                    result.error("zero_copy_unknown_texture", "Texture inconnue", null)
+                    return
+                }
+                val width = (call.argument<Number>("width")?.toInt() ?: 0).coerceAtLeast(1)
+                val height = (call.argument<Number>("height")?.toInt() ?: 0).coerceAtLeast(1)
+                try {
+                    producer.setSize(width, height)
+                    result.success(
+                        mapOf(
+                            "textureId" to textureId,
+                            "width" to width,
+                            "height" to height,
+                        ),
+                    )
+                } catch (e: Exception) {
+                    result.error("zero_copy_error", e.message ?: "Redimensionnement impossible", null)
+                }
+            }
+
             "present" -> {
                 val textureId = call.argument<Number>("textureId")?.toLong()
                 val producer = textureId?.let { producers[it] }
@@ -108,9 +147,13 @@ class ZeroCopyTexturePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     companion object {
         const val CHANNEL = "com.jufpv.imagin/zero_copy"
+        const val EXTRA_ZERO_COPY = "imagin_zero_copy"
+        const val PROTOCOL_VERSION = "zero_copy_protocol_v1"
 
         // Garde-fou : passage à true uniquement avec le hook NDK/Vulkan externe
-        // validé sur appareil (voir docs/M9-GPU.md).
+        // validé sur appareil (voir docs/M9-GPU.md). Le drapeau d'intention
+        // `imagin_zero_copy` permet les essais de protocole sans changer ce
+        // défaut de production.
         private const val ENABLE_ZERO_COPY_PRESENTATION = false
     }
 }

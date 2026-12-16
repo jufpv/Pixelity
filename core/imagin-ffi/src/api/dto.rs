@@ -723,6 +723,11 @@ pub struct FrameDto {
     /// Région couverte par `pixels` quand la frame ne transporte qu'une mise
     /// à jour partielle ; `None` quand `pixels` couvre toute la frame.
     pub region: Option<RectDto>,
+    /// Vrai si `pixels` sont déjà RGBA8 sRGB **prémultipliés** (frames du
+    /// moteur GPU) ; faux pour le contrat historique RGBA8 sRGB droit (frames
+    /// CPU). Le client peut alors appeler `decodeImageFromPixels` directement
+    /// sans conversion O(n) côté Dart.
+    pub premultiplied: bool,
 }
 
 /// Erreur typée traversant le pont FFI.

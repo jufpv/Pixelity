@@ -2,9 +2,14 @@
 # Construit un APK signé (ou un bundle) pour ImagIN et dépose les artefacts
 # dans `dist/` avec leurs empreintes SHA-256.
 #
-#   ./tools/build_apk.sh                  # APK universel release
+#   ./tools/build_apk.sh                  # APK universel release (GPU compilé par défaut)
 #   ./tools/build_apk.sh --split-per-abi  # un APK par ABI
 #   ./tools/build_apk.sh --appbundle      # .aab Play Store
+#
+# La feature Cargo `gpu` (wgpu) est compilée par défaut par cargokit via
+# `core/imagin-ffi/Cargo.toml` (`default = ["gpu"]`). Le repli CPU reste
+# automatique à l'exécution ; pour forcer le CPU au lancement :
+#   adb shell am start -n com.jufpv.imagin/.MainActivity --es imagin_renderer cpu
 #
 # Prérequis : JDK 17, Android SDK + NDK, keystore configuré
 # (voir docs/ANDROID.md). Sans ui/android/key.properties, le build signe en debug.
@@ -114,10 +119,28 @@ echo "Vérification de l'embarquement du cœur Rust :"
 # échouer la vérification à tort. On matérialise la liste d'abord.
 for apk in "$DIST"/imagin-*.apk; do
   listing="$(unzip -l "$apk" 2>/dev/null || true)"
-  if grep -q 'libimagin_ffi\.so' <<<"$listing"; then
-    echo "  ✅ $(basename "$apk") contient libimagin_ffi.so"
-  else
+  if ! grep -q 'libimagin_ffi\.so' <<<"$listing"; then
     echo "  ❌ $(basename "$apk") ne contient PAS libimagin_ffi.so" >&2
     exit 1
   fi
+  if [[ -n "${IMAGIN_APK_EXPECT_CPU_ONLY:-}" ]]; then
+    echo "  ✅ $(basename "$apk") contient libimagin_ffi.so"
+    continue
+  fi
+  # Vérifie que la feature `gpu` (wgpu) est bien embarquée : le diagnostic
+  # Rust est la seule source fiable, on cherche un marqueur wgpu dans la
+  # bibliothèque extraite de l'APK.
+  lib_tmp="$(mktemp -d)"
+  lib_entry="$(grep -oE 'lib/[^/]+/libimagin_ffi\.so' <<<"$listing" | head -n 1)"
+  if [[ -n "$lib_entry" ]] && unzip -p "$apk" "$lib_entry" > "$lib_tmp/libimagin_ffi.so" 2>/dev/null; then
+    if strings "$lib_tmp/libimagin_ffi.so" | grep -qE 'IMAGIN_FFI_GPU_WGPU|wgpu|imagin-render-gpu'; then
+      echo "  ✅ $(basename "$apk") contient libimagin_ffi.so (feature gpu/wgpu détectée)"
+    else
+      echo "  ⚠️  $(basename "$apk") : feature gpu non détectée dans le .so (build CPU ?)" >&2
+      echo "     utilisez 'IMAGIN_APK_EXPECT_CPU_ONLY=1' pour assumer un APK CPU-only." >&2
+      rm -rf "$lib_tmp"
+      exit 1
+    fi
+  fi
+  rm -rf "$lib_tmp"
 done

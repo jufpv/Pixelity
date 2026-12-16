@@ -9,6 +9,7 @@ import '../domain/models.dart';
 import '../domain/session.dart';
 import '../src/rust/api/dto.dart' as ffi;
 import '../src/rust/api/engine.dart' as ffi;
+import 'frame_transport.dart';
 import 'session_icons.dart';
 
 /// Implémentation de [ImaginSession] adossée au cœur Rust via
@@ -47,6 +48,11 @@ class FfiSession extends ImaginSession {
   bool _viewportInFlight = false;
   Object? _lastError;
   bool _disposed = false;
+
+  /// Dernière mise à jour de transformation en attente (coalescing des
+  /// événements pointeur pendant un déplacement de calque).
+  _PendingLayerTransform? _pendingLayerTransform;
+  bool _transformDrainScheduled = false;
 
   /// Dernière erreur typée ou technique observée, pour les tests et le journal.
   Object? get lastError => _lastError;
@@ -1097,13 +1103,14 @@ class FfiSession extends ImaginSession {
                 current.width == frame.width &&
                 current.height == frame.height &&
                 current.revision == revision &&
+                isFramePremultiplied(current) == frame.premultiplied &&
                 _samePixels(current.pixels, frame.pixels)) {
               continue;
             }
             // Le buffer FRB est déjà un Uint8List : aucune copie supplémentaire.
             pixels = frame.pixels;
           }
-          _frame = CanvasFrame(
+          final canvasFrame = CanvasFrame(
             width: frame.width,
             height: frame.height,
             pixels: pixels,
@@ -1111,6 +1118,8 @@ class FfiSession extends ImaginSession {
             viewport: request,
             updatedRegion: updatedRegion,
           );
+          markFramePremultiplied(canvasFrame, frame.premultiplied);
+          _frame = canvasFrame;
           notifyListeners();
         } catch (error) {
           _lastError = error;
@@ -1148,6 +1157,7 @@ class FfiSession extends ImaginSession {
           current.width == frame.width &&
           current.height == frame.height &&
           current.viewport == request &&
+          isFramePremultiplied(current) == frame.premultiplied &&
           _regionFits(frame, region)) {
         return frame;
       }
@@ -1170,6 +1180,9 @@ class FfiSession extends ImaginSession {
   }
 
   /// Copie la frame précédente puis applique la région RGBA reçue.
+  ///
+  /// Le tampon transporte le même format que la frame précédente (prémultiplié
+  /// pour le GPU, droit pour le CPU), vérifié par `_fetchViewportFrame`.
   static Uint8List _patchRegion(
     CanvasFrame current,
     ffi.FrameDto frame,
@@ -1517,21 +1530,58 @@ class FfiSession extends ImaginSession {
   );
 
   @override
-  void beginLayerTransform(String id) =>
-      unawaited(_enqueue(() => _handle.beginLayerTransform(id: id)));
+  void beginLayerTransform(String id) {
+    _pendingLayerTransform = null;
+    unawaited(_enqueue(() => _handle.beginLayerTransform(id: id)));
+  }
+
+  /// Coalesce les mises à jour de déplacement : les événements pointeur
+  /// peuvent arriver à 120 Hz, seule la dernière position cumulée compte.
+  /// Une seule commande FFI est en vol à la fois pour ne pas saturer la file
+  /// ni retarder les frames de viewport.
+  @override
+  void updateLayerTransform(String id, double dx, double dy) {
+    _pendingLayerTransform = _PendingLayerTransform(id, dx, dy);
+    if (_transformDrainScheduled) return;
+    _transformDrainScheduled = true;
+    unawaited(
+      _enqueue(() async {
+        _transformDrainScheduled = false;
+        while (_pendingLayerTransform != null && !_disposed) {
+          final pending = _pendingLayerTransform!;
+          _pendingLayerTransform = null;
+          await _handle.updateLayerTransform(
+            id: pending.id,
+            dx: pending.dx,
+            dy: pending.dy,
+          );
+        }
+      }),
+    );
+  }
 
   @override
-  void updateLayerTransform(String id, double dx, double dy) => unawaited(
-    _enqueue(() => _handle.updateLayerTransform(id: id, dx: dx, dy: dy)),
+  void endLayerTransform() => unawaited(
+    _enqueue(() async {
+      // Envoie la dernière position accumulée avant de clore le geste.
+      final pending = _pendingLayerTransform;
+      _pendingLayerTransform = null;
+      if (pending != null) {
+        await _handle.updateLayerTransform(
+          id: pending.id,
+          dx: pending.dx,
+          dy: pending.dy,
+        );
+      }
+      await _handle.endLayerTransform();
+    }),
   );
 
   @override
-  void endLayerTransform() =>
-      unawaited(_enqueue(() => _handle.endLayerTransform()));
-
-  @override
-  void cancelLayerTransform() =>
-      unawaited(_enqueue(() => _handle.cancelLayerTransform()));
+  void cancelLayerTransform() {
+    _pendingLayerTransform = null;
+    unawaited(_enqueue(() => _handle.cancelLayerTransform()));
+  }
 
   @override
   void translateLayer(String id, double dx, double dy) =>
@@ -1727,4 +1777,12 @@ class FfiSession extends ImaginSession {
     saturation: _snapshot.preview.saturation,
     temperature: _snapshot.preview.temperature,
   );
+}
+
+class _PendingLayerTransform {
+  const _PendingLayerTransform(this.id, this.dx, this.dy);
+
+  final String id;
+  final double dx;
+  final double dy;
 }

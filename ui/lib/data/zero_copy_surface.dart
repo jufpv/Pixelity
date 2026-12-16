@@ -30,6 +30,39 @@ class ZeroCopySurfaceDescriptor {
   final bool vulkanExternalMemory;
 }
 
+/// Capacités déclarées par le plugin natif zéro-copie.
+class ZeroCopySurfaceCapabilities {
+  const ZeroCopySurfaceCapabilities({
+    this.supported = false,
+    this.textureRegistryAvailable = false,
+    this.presentationEnabled = false,
+    this.vulkanExternalMemory = false,
+    this.protocol = 'zero_copy_protocol_v1',
+  });
+
+  /// Le chemin zéro-copie est actif et présentable.
+  final bool supported;
+
+  /// Le `TextureRegistry` Flutter est disponible côté plugin.
+  final bool textureRegistryAvailable;
+
+  /// L'activation a été demandée explicitement (essai encadré).
+  final bool presentationEnabled;
+
+  /// Import Vulkan externe déclaré disponible (reste faux tant que le hook
+  /// NDK/Vulkan n'est pas validé sur appareil).
+  final bool vulkanExternalMemory;
+
+  /// Version du protocole du canal.
+  final String protocol;
+
+  bool get isEmpty =>
+      !supported &&
+      !textureRegistryAvailable &&
+      !presentationEnabled &&
+      !vulkanExternalMemory;
+}
+
 /// Port Dart du chemin zéro-copie (Android : `SurfaceTexture`/`ImageReader`
 /// via `TextureRegistry`, import Vulkan externe wgpu).
 ///
@@ -41,11 +74,22 @@ abstract class ZeroCopySurfaceHost {
   /// Vrai si la plateforme expose le canal natif zéro-copie.
   Future<bool> isSupported();
 
+  /// Diagnostic du protocole natif ; capacités vides sans canal.
+  Future<ZeroCopySurfaceCapabilities> capabilities() async =>
+      const ZeroCopySurfaceCapabilities();
+
   /// Enregistre une surface à la taille demandée ; `null` si indisponible.
   Future<ZeroCopySurfaceDescriptor?> createSurface({
     required int width,
     required int height,
   });
+
+  /// Redimensionne une surface existante (rotation, changement de taille).
+  Future<void> resize(
+    int textureId, {
+    required int width,
+    required int height,
+  }) async {}
 
   /// Demande la trame Flutter suivante pour la texture.
   Future<void> present(int textureId);
@@ -82,6 +126,29 @@ class PlatformZeroCopySurface implements ZeroCopySurfaceHost {
   }
 
   @override
+  Future<ZeroCopySurfaceCapabilities> capabilities() async {
+    try {
+      final raw = await _channel.invokeMethod<Object?>('capabilities');
+      if (raw is! Map) return const ZeroCopySurfaceCapabilities();
+      return ZeroCopySurfaceCapabilities(
+        supported: raw['supported'] == true,
+        textureRegistryAvailable: raw['textureRegistryAvailable'] == true,
+        presentationEnabled: raw['presentationEnabled'] == true,
+        vulkanExternalMemory: raw['vulkanExternalMemory'] == true,
+        protocol:
+            raw['protocol'] is String
+                ? raw['protocol'] as String
+                : 'zero_copy_protocol_v1',
+      );
+    } on MissingPluginException {
+      return const ZeroCopySurfaceCapabilities();
+    } on PlatformException catch (error) {
+      debugPrint('ZeroCopySurface.capabilities échoué : ${error.message}');
+      return const ZeroCopySurfaceCapabilities();
+    }
+  }
+
+  @override
   Future<ZeroCopySurfaceDescriptor?> createSurface({
     required int width,
     required int height,
@@ -110,6 +177,25 @@ class PlatformZeroCopySurface implements ZeroCopySurfaceHost {
     } on PlatformException catch (error) {
       debugPrint('ZeroCopySurface.createSurface échoué : ${error.message}');
       return null;
+    }
+  }
+
+  @override
+  Future<void> resize(
+    int textureId, {
+    required int width,
+    required int height,
+  }) async {
+    try {
+      await _channel.invokeMethod<Object?>('resize', {
+        'textureId': textureId,
+        'width': width,
+        'height': height,
+      });
+    } on MissingPluginException catch (error) {
+      debugPrint('ZeroCopySurface.resize indisponible : $error');
+    } on PlatformException catch (error) {
+      debugPrint('ZeroCopySurface.resize échoué : ${error.message}');
     }
   }
 

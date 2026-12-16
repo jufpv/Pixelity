@@ -6,9 +6,10 @@
 # c'est la chaîne NDK/Rust/cargo-ndk qui est en cause.
 #
 # Usage :
-#   ./tools/build_rust_android.sh              # debug, arm64-v8a + x86_64
+#   ./tools/build_rust_android.sh              # debug GPU (défaut), arm64-v8a + x86_64
 #   ./tools/build_rust_android.sh --release    # release (LTO, strippé)
 #   ./tools/build_rust_android.sh --abi arm64-v8a
+#   ./tools/build_rust_android.sh --cpu-only   # sans wgpu (--no-default-features)
 #
 # Sortie : dist/rust/<abi>/libimagin_ffi.so (dist/ est gitignored).
 # Prérequis : Rust stable, cibles Android, cargo-ndk, Android SDK + NDK.
@@ -21,15 +22,17 @@ PREFERRED_NDK="28.2.13676358"
 PROFILE="debug"
 CARGO_PROFILE_ARGS=()
 ABIS=()
+GPU_FEATURE=1
 
 usage() {
   cat <<'EOF'
 Construit la bibliothèque FFI d'ImagIN pour Android, hors Gradle/cargokit.
 
 Usage :
-  ./tools/build_rust_android.sh              # debug, arm64-v8a + x86_64
+  ./tools/build_rust_android.sh              # debug GPU, arm64-v8a + x86_64
   ./tools/build_rust_android.sh --release    # release (LTO, strippé)
   ./tools/build_rust_android.sh --abi arm64-v8a
+  ./tools/build_rust_android.sh --cpu-only   # sans wgpu (--no-default-features)
 
 Sortie : dist/rust/<abi>/libimagin_ffi.so (dist/ est gitignored).
 EOF
@@ -49,6 +52,9 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { echo "erreur : --abi attend une valeur." >&2; exit 1; }
       ABIS+=("$2")
       shift
+      ;;
+    --cpu-only)
+      GPU_FEATURE=0
       ;;
     -h|--help)
       usage
@@ -161,11 +167,21 @@ mkdir -p "$OUT"
 targets=()
 for abi in "${ABIS[@]}"; do targets+=(-t "$abi"); done
 
+FEATURE_ARGS=()
+if [[ "$GPU_FEATURE" == "1" ]]; then
+  # La feature est aussi dans `default = ["gpu"]` du Cargo.toml ; on l'explicite
+  # pour que le script reste GPU tant que la valeur par défaut change.
+  FEATURE_ARGS=(--features gpu)
+else
+  FEATURE_ARGS=(--no-default-features)
+fi
+
 echo "profil : $PROFILE"
+echo "features : $([[ "$GPU_FEATURE" == "1" ]] && echo gpu || echo cpu-only)"
 echo "sortie : $OUT"
 (
   cd "$ROOT/core"
-  cargo ndk "${targets[@]}" -o "$OUT" build -p imagin-ffi "${CARGO_PROFILE_ARGS[@]}"
+  cargo ndk "${targets[@]}" -o "$OUT" build -p imagin-ffi "${FEATURE_ARGS[@]}" "${CARGO_PROFILE_ARGS[@]}"
 )
 
 echo
