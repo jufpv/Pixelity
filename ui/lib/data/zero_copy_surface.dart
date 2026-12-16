@@ -66,10 +66,11 @@ class ZeroCopySurfaceCapabilities {
 /// Port Dart du chemin zéro-copie (Android : `SurfaceTexture`/`ImageReader`
 /// via `TextureRegistry`, import Vulkan externe wgpu).
 ///
-/// L'implémentation complète côté Rust (`ZeroCopySurface` dans
-/// `imagin_app::ports`) et JNI/NDK n'est pas branchée sur hôte : le canevas
-/// continue d'utiliser les frames CPU/Flutter. Ce port isole le squelette et
-/// permet un double de test ou un repli propre.
+/// Le canevas peut passer par [createCanvasSurface] pour obtenir une poignée
+/// sûre ([ZeroCopyCanvasSurface]) : `null` si le canal natif est absent ou si
+/// le producteur/le pont JNI est indisponible, auquel cas il conserve le
+/// transport CPU/readback. Ce port isole le squelette et permet un double de
+/// test ou un repli propre.
 abstract class ZeroCopySurfaceHost {
   /// Vrai si la plateforme expose le canal natif zéro-copie.
   Future<bool> isSupported();
@@ -85,17 +86,91 @@ abstract class ZeroCopySurfaceHost {
   });
 
   /// Redimensionne une surface existante (rotation, changement de taille).
-  Future<void> resize(
+  /// Retourne `false` si le canal natif est indisponible ou a échoué.
+  Future<bool> resize(
     int textureId, {
     required int width,
     required int height,
-  }) async {}
+  }) async => false;
 
   /// Demande la trame Flutter suivante pour la texture.
   Future<void> present(int textureId);
 
   /// Libère la texture et sa surface.
   Future<void> release(int textureId);
+}
+
+/// Poignée de cycle de vie d'une surface native pour le canevas.
+///
+/// `textureId` identifie la texture Flutter à afficher ; [resize], [present]
+/// et [release] sont sans effet après libération, et [release] est idempotent.
+class ZeroCopyCanvasSurface {
+  ZeroCopyCanvasSurface._(this._host, this._descriptor);
+
+  final ZeroCopySurfaceHost _host;
+  ZeroCopySurfaceDescriptor _descriptor;
+  bool _released = false;
+
+  /// Identifiant de texture Flutter à passer au widget `Texture`.
+  int get textureId => _descriptor.textureId;
+
+  /// Descripteur courant (mis à jour après un resize réussi).
+  ZeroCopySurfaceDescriptor get descriptor => _descriptor;
+
+  int get width => _descriptor.width;
+  int get height => _descriptor.height;
+  String get kind => _descriptor.kind;
+  bool get isReleased => _released;
+  bool get isUsable => !_released;
+
+  /// Redimensionne la surface native ; retourne `false` si elle est libérée
+  /// ou si le canal natif a échoué (le canevas peut alors replier en CPU).
+  Future<bool> resize({required int width, required int height}) async {
+    if (_released) return false;
+    final w = width < 1 ? 1 : width;
+    final h = height < 1 ? 1 : height;
+    if (w == _descriptor.width && h == _descriptor.height) return true;
+    final ok = await _host.resize(
+      _descriptor.textureId,
+      width: w,
+      height: h,
+    );
+    if (!ok || _released) return false;
+    _descriptor = ZeroCopySurfaceDescriptor(
+      textureId: _descriptor.textureId,
+      width: w,
+      height: h,
+      kind: _descriptor.kind,
+      vulkanExternalMemory: _descriptor.vulkanExternalMemory,
+    );
+    return true;
+  }
+
+  /// Demande la présentation d'une nouvelle trame (sans effet si libérée).
+  Future<void> present() async {
+    if (_released) return;
+    await _host.present(_descriptor.textureId);
+  }
+
+  /// Libère la surface native une seule fois ; ne lève jamais.
+  Future<void> release() async {
+    if (_released) return;
+    _released = true;
+    await _host.release(_descriptor.textureId);
+  }
+}
+
+/// API de commodité pour le canevas : crée une surface et l'encapsule dans une
+/// poignée sûre, ou retourne `null` pour laisser le repli readback.
+extension ZeroCopySurfaceCanvasHost on ZeroCopySurfaceHost {
+  Future<ZeroCopyCanvasSurface?> createCanvasSurface({
+    required int width,
+    required int height,
+  }) async {
+    final descriptor = await createSurface(width: width, height: height);
+    if (descriptor == null) return null;
+    return ZeroCopyCanvasSurface._(this, descriptor);
+  }
 }
 
 /// Implémentation adossée au canal Android `com.jufpv.imagin/zero_copy`
@@ -181,7 +256,7 @@ class PlatformZeroCopySurface implements ZeroCopySurfaceHost {
   }
 
   @override
-  Future<void> resize(
+  Future<bool> resize(
     int textureId, {
     required int width,
     required int height,
@@ -192,10 +267,13 @@ class PlatformZeroCopySurface implements ZeroCopySurfaceHost {
         'width': width,
         'height': height,
       });
+      return true;
     } on MissingPluginException catch (error) {
       debugPrint('ZeroCopySurface.resize indisponible : $error');
+      return false;
     } on PlatformException catch (error) {
       debugPrint('ZeroCopySurface.resize échoué : ${error.message}');
+      return false;
     }
   }
 

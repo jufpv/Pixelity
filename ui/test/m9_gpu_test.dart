@@ -130,6 +130,57 @@ void main() {
       ]);
     });
 
+    test('la poignée canevas expose textureId, resize et release idempotent', () async {
+      const channel = MethodChannel('com.jufpv.imagin/zero_copy');
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            switch (call.method) {
+              case 'createSurface':
+                return {
+                  'textureId': 12,
+                  'width': call.arguments['width'],
+                  'height': call.arguments['height'],
+                  'kind': 'surface_texture',
+                  'vulkanExternalMemory': false,
+                };
+              case 'resize':
+                return {
+                  'textureId': call.arguments['textureId'],
+                  'width': call.arguments['width'],
+                  'height': call.arguments['height'],
+                };
+              default:
+                return true;
+            }
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      final host = PlatformZeroCopySurface();
+      final surface = await host.createCanvasSurface(width: 100, height: 50);
+      expect(surface, isNotNull);
+      expect(surface!.textureId, 12);
+      expect(surface.width, 100);
+      expect(surface.height, 50);
+      expect(await surface.resize(width: 80, height: 40), isTrue);
+      expect(surface.width, 80);
+      expect(surface.height, 40);
+      await surface.present();
+      await surface.release();
+      await surface.release();
+      expect(surface.isReleased, isTrue);
+      expect(await surface.resize(width: 20, height: 20), isFalse);
+      expect(calls, [
+        'createSurface',
+        'resize',
+        'present',
+        'releaseSurface',
+      ]);
+    });
+
     test('un double du port zéro-copie décrit SurfaceTexture/Vulkan', () async {
       final descriptor = ZeroCopySurfaceDescriptor(
         textureId: 7,

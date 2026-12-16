@@ -104,8 +104,9 @@ class MainActivity : FlutterActivity() {
         //       --es imagin_renderer cpu
         // `Os.setenv` est une API publique Android ; le cœur Rust lit
         // `IMAGIN_RENDERER` à la création de session (auto/cpu/gpu).
-        // Le même mécanisme active le squelette zéro-copie pour les essais
-        // encadrés (`--ez imagin_zero_copy true`), désactivé par défaut.
+        // Le même mécanisme permet de désactiver le zéro-copie pour un essai
+        // encadré (`--ez imagin_zero_copy false`) ; il est actif par défaut et
+        // retombe sur le readback si le pont natif fait défaut.
         runCatching {
             val renderer = intent?.getStringExtra(EXTRA_RENDERER)?.trim()
             if (!renderer.isNullOrEmpty()) {
@@ -113,13 +114,12 @@ class MainActivity : FlutterActivity() {
             }
         }
         val zeroCopyEnabled =
-            intent?.getBooleanExtra(ZeroCopyTexturePlugin.EXTRA_ZERO_COPY, false) == true
+            intent?.getBooleanExtra(ZeroCopyTexturePlugin.EXTRA_ZERO_COPY, true) ?: true
 
         super.configureFlutterEngine(flutterEngine)
 
-        // Chemin zéro-copie M9 : squelette de registre de surfaces. Désactivé
-        // tant que le hook Vulkan externe n'est pas validé sur appareil, mais
-        // activable explicitement pour les essais de protocole.
+        // Chemin zéro-copie M9 : surfaces SurfaceProducer enregistrées auprès
+        // du pont JNI Rust ; repli readback géré côté plugin/Dart.
         flutterEngine.plugins.add(ZeroCopyTexturePlugin(zeroCopyEnabled))
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
