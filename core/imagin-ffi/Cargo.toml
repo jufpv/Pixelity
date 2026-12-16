@@ -25,6 +25,11 @@ imagin-render-cpu = { path = "../imagin-render-cpu" }
 # `IMAGIN_RENDERER=cpu` à l'exécution). Voir docs/M9-GPU.md.
 imagin-render-gpu = { path = "../imagin-render-gpu", optional = true }
 
+# Chemin zéro-copie Android uniquement : le build hôte n'embarque ni JNI ni NDK.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-sys = { version = "0.6", features = ["nativewindow"] }
+
 [features]
 default = ["gpu"]
 # Active le renderer wgpu (imagin-render-gpu::GpuRenderer) avec repli CPU

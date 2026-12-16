@@ -42,6 +42,7 @@ use std::sync::Arc;
 use bytemuck::bytes_of;
 use imagin_app::ports::{
     Frame, PortResult, RenderRequest, Renderer, RendererCapabilities, RendererDiagnostics,
+    ViewportPresent, ViewportSurfaceTarget,
 };
 use imagin_app::session::SessionError;
 use imagin_core::{
@@ -57,6 +58,7 @@ use crate::pipeline::{
     create_group_bind_group, create_resolve_bind_group, create_uniform_buffer, AdjustmentUniforms,
     GpuPipelines, GroupUniforms, LayerUniforms,
 };
+use crate::surface::{configure_surface, ProviderWindow};
 use crate::texture::{create_dummy_mask, OutputTarget, PingPongTargets, TextureCache};
 
 /// Options de création du renderer GPU.
@@ -139,6 +141,8 @@ impl GpuCapabilities {
 pub struct GpuRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
     capabilities: GpuCapabilities,
     pipelines: GpuPipelines,
     texture_cache: TextureCache,
@@ -161,6 +165,47 @@ pub struct GpuRenderer {
     suffix_cache_builds: u64,
     /// Vrai si la dernière frame a réutilisé un cache de la pile.
     last_drag_cache_hit: bool,
+    /// Surface de présentation directe optionnelle (Android zéro-copie).
+    surface: Option<AttachedSurface>,
+    /// Pipeline de résolution compilé pour le format de surface courant.
+    surface_resolve: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+}
+
+/// Surface de présentation attachée et sa configuration courante.
+struct AttachedSurface {
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    /// Reconfigurer avant la prochaine acquisition (suboptimal, resize…).
+    needs_configure: bool,
+}
+
+/// Plan de composition préparé pour une frame (caches, textures, cibles).
+struct PreparedFrame {
+    width: u32,
+    height: u32,
+    revision: u64,
+    dirty: Vec<Rect>,
+    /// `None` : frame entièrement transparente (aucune passe de composition).
+    nodes: Option<FrameNodes>,
+}
+
+impl PreparedFrame {
+    fn transparent(width: u32, height: u32, revision: u64, dirty: Vec<Rect>) -> Self {
+        Self {
+            width,
+            height,
+            revision,
+            dirty,
+            nodes: None,
+        }
+    }
+}
+
+/// Nœuds préparés et options de cache de déplacement associées.
+struct FrameNodes {
+    nodes: Vec<PreparedNode>,
+    use_drag_cache: bool,
+    use_suffix_cache: bool,
 }
 
 /// Cache du composite des calques Normal situés au-dessus du calque déplacé.
@@ -260,6 +305,8 @@ impl GpuRenderer {
         Ok(Self {
             device,
             queue,
+            instance,
+            adapter,
             capabilities,
             pipelines,
             texture_cache: TextureCache::new(),
@@ -276,6 +323,8 @@ impl GpuRenderer {
             drag_cache_builds: 0,
             suffix_cache_builds: 0,
             last_drag_cache_hit: false,
+            surface: None,
+            surface_resolve: None,
         })
     }
 
@@ -323,12 +372,12 @@ impl GpuRenderer {
         self.render_frame(document, &request.viewport, &request.dirty)
     }
 
-    fn render_frame(
+    fn prepare_frame(
         &mut self,
         document: &DocModel,
         viewport: &Viewport,
         doc_dirty: &[Rect],
-    ) -> Result<Frame, GpuError> {
+    ) -> Result<PreparedFrame, GpuError> {
         let (out_width, out_height) = viewport.output_size();
         let max_dimension = self.capabilities.max_texture_dimension_2d;
         if out_width > max_dimension || out_height > max_dimension {
@@ -340,27 +389,17 @@ impl GpuRenderer {
         }
         let dirty = viewport_dirty_rects(viewport, doc_dirty, out_width, out_height);
         self.last_drag_cache_hit = false;
-        let pixel_bytes = (out_width as usize)
-            .checked_mul(out_height as usize)
-            .and_then(|pixels| pixels.checked_mul(4))
-            .ok_or(GpuError::InvalidDimensions {
-                width: out_width,
-                height: out_height,
-                max: max_dimension,
-            })?;
-        let transparent = || Frame {
-            width: out_width,
-            height: out_height,
-            pixels: vec![0u8; pixel_bytes],
-            revision: document.revision,
-            dirty: dirty.clone(),
-        };
         let visible = viewport.doc_rect().clip(document.width, document.height);
         if visible.is_empty() {
             self.last_draw_count = 0;
             self.drag_cache = None;
             self.suffix_cache = None;
-            return Ok(transparent());
+            return Ok(PreparedFrame::transparent(
+                out_width,
+                out_height,
+                document.revision,
+                dirty,
+            ));
         }
 
         let plan_result = {
@@ -372,7 +411,12 @@ impl GpuRenderer {
         if nodes.is_empty() {
             self.drag_cache = None;
             self.suffix_cache = None;
-            return Ok(transparent());
+            return Ok(PreparedFrame::transparent(
+                out_width,
+                out_height,
+                document.revision,
+                dirty,
+            ));
         }
 
         self.texture_cache.begin_frame();
@@ -575,7 +619,6 @@ impl GpuRenderer {
             )?
         };
         self.texture_cache.trim(128);
-
         let required_depth = max_group_depth(&prepared) + 1;
         ensure_targets(
             &mut self.targets,
@@ -585,6 +628,49 @@ impl GpuRenderer {
             self.pipelines.intermediate_format,
             required_depth,
         );
+        Ok(PreparedFrame {
+            width: out_width,
+            height: out_height,
+            revision: document.revision,
+            dirty,
+            nodes: Some(FrameNodes {
+                nodes: prepared,
+                use_drag_cache,
+                use_suffix_cache,
+            }),
+        })
+    }
+
+    /// Rend une frame headless et la renvoie par readback (chemin historique,
+    /// utilisé comme repli automatique quand aucune surface n'est attachée ou
+    /// quand la présentation directe échoue).
+    fn render_frame(
+        &mut self,
+        document: &DocModel,
+        viewport: &Viewport,
+        doc_dirty: &[Rect],
+    ) -> Result<Frame, GpuError> {
+        let prepared = self.prepare_frame(document, viewport, doc_dirty)?;
+        let out_width = prepared.width;
+        let out_height = prepared.height;
+        if prepared.nodes.is_none() {
+            let pixel_bytes = (out_width as usize)
+                .checked_mul(out_height as usize)
+                .and_then(|pixels| pixels.checked_mul(4))
+                .ok_or(GpuError::InvalidDimensions {
+                    width: out_width,
+                    height: out_height,
+                    max: self.capabilities.max_texture_dimension_2d,
+                })?;
+            return Ok(Frame {
+                width: out_width,
+                height: out_height,
+                pixels: vec![0u8; pixel_bytes],
+                revision: prepared.revision,
+                dirty: prepared.dirty,
+            });
+        }
+
         let output_needs_alloc = self
             .output_target
             .as_ref()
@@ -609,16 +695,6 @@ impl GpuRenderer {
             self.readback = Some((out_width, out_height, buffer));
         }
 
-        let device = &self.device;
-        let queue = &self.queue;
-        let pipelines = &self.pipelines;
-        let targets = &self.targets;
-        let output_target = self
-            .output_target
-            .as_ref()
-            .ok_or(GpuError::UnsupportedFeature {
-                feature: "output-target",
-            })?;
         let readback_buffer = self
             .readback
             .as_ref()
@@ -626,97 +702,25 @@ impl GpuRenderer {
             .ok_or(GpuError::UnsupportedFeature {
                 feature: "readback-buffer",
             })?;
+        let output_target = self
+            .output_target
+            .as_ref()
+            .ok_or(GpuError::UnsupportedFeature {
+                feature: "output-target",
+            })?;
 
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("imagin gpu frame"),
-        });
-        let mut resources = FrameResources::default();
-        let cached_backdrop = if use_drag_cache {
-            self.drag_cache
-                .as_ref()
-                .map(|cache| &cache.targets[0].views[cache.current])
-        } else {
-            None
-        };
-        let root_current = if let Some(backdrop) = cached_backdrop {
-            encode_nodes(
-                device,
-                queue,
-                pipelines,
-                &mut encoder,
-                targets,
-                0,
-                1,
-                &prepared,
-                &mut resources,
-                Some(backdrop),
-            )
-        } else {
-            clear_target(&mut encoder, &targets[0].views[0], "imagin clear root");
-            encode_nodes(
-                device,
-                queue,
-                pipelines,
-                &mut encoder,
-                targets,
-                0,
-                0,
-                &prepared,
-                &mut resources,
-                None,
-            )
-        };
-        let root_current = if use_suffix_cache {
-            if let Some(suffix) = self.suffix_cache.as_ref() {
-                let output = 1 - root_current;
-                let uniform = create_uniform_buffer(device, GroupUniforms::SIZE);
-                let uniforms = GroupUniforms {
-                    mask_row_x: [0.0; 4],
-                    mask_row_y: [0.0; 4],
-                    params: [0.0, 0.0, 1.0, 1.0],
-                    flags: [0.0, 0.0, 0.0, 0.0],
-                };
-                queue.write_buffer(&uniform, 0, bytes_of(&uniforms));
-                let bind_group = create_group_bind_group(
-                    device,
-                    &pipelines.group_layout,
-                    &uniform,
-                    &targets[0].views[root_current],
-                    &suffix.targets[0].views[suffix.current],
-                    &self.dummy_mask_view,
-                );
-                draw_fullscreen(
-                    &mut encoder,
-                    &targets[0].views[output],
-                    &pipelines.group,
-                    &bind_group,
-                    "imagin suffix pass",
-                    wgpu::LoadOp::Load,
-                );
-                resources.uniform_buffers.push(uniform);
-                resources.bind_groups.push(bind_group);
-                output
-            } else {
-                root_current
-            }
-        } else {
-            root_current
-        };
-        let resolve_bind_group = create_resolve_bind_group(
-            device,
-            &pipelines.resolve_layout,
-            &targets[0].views[root_current],
-        );
-        draw_fullscreen(
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("imagin gpu frame"),
+            });
+        let resources = self.encode_scene(
+            &prepared,
             &mut encoder,
             &output_target.view,
-            &pipelines.resolve,
-            &resolve_bind_group,
-            "imagin resolve pass",
+            &self.pipelines.resolve,
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-        );
-        resources.bind_groups.push(resolve_bind_group);
-
+        )?;
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &output_target.texture,
@@ -738,10 +742,10 @@ impl GpuRenderer {
                 depth_or_array_layers: 1,
             },
         );
-        queue.submit(std::iter::once(encoder.finish()));
+        self.queue.submit(std::iter::once(encoder.finish()));
 
         let pixels = readback_frame(
-            device,
+            &self.device,
             &readback_buffer,
             out_width,
             out_height,
@@ -753,9 +757,337 @@ impl GpuRenderer {
             width: out_width,
             height: out_height,
             pixels,
-            revision: document.revision,
-            dirty,
+            revision: prepared.revision,
+            dirty: prepared.dirty,
         })
+    }
+
+    /// Attache une surface de présentation directe (Android zéro-copie).
+    ///
+    /// Retourne `Ok(true)` si la surface est créée et configurée, `Ok(false)`
+    /// si le fournisseur ou les formats sRGB ne conviennent pas (le chemin
+    /// headless reste alors actif).
+    pub fn try_attach_surface(
+        &mut self,
+        target: Box<dyn ViewportSurfaceTarget>,
+        width: u32,
+        height: u32,
+    ) -> Result<bool, GpuError> {
+        let max = self.capabilities.max_texture_dimension_2d;
+        if width == 0 || height == 0 {
+            return Ok(false);
+        }
+        if width > max || height > max {
+            return Err(GpuError::InvalidDimensions { width, height, max });
+        }
+        let Some(provider) = ProviderWindow::from_target(target) else {
+            return Ok(false);
+        };
+        let surface =
+            self.instance
+                .create_surface(provider)
+                .map_err(|error| GpuError::Surface {
+                    detail: error.to_string(),
+                })?;
+        let capabilities = surface.get_capabilities(&self.adapter);
+        let Some(config) = configure_surface(&capabilities, width, height) else {
+            return Ok(false);
+        };
+        surface.configure(&self.device, &config);
+        let format = config.format;
+        self.ensure_surface_resolve(format);
+        self.surface = Some(AttachedSurface {
+            surface,
+            config,
+            needs_configure: false,
+        });
+        Ok(true)
+    }
+
+    /// Reconfigure la surface attachée à une nouvelle taille physique.
+    pub fn try_resize_surface(&mut self, width: u32, height: u32) -> Result<bool, GpuError> {
+        let max = self.capabilities.max_texture_dimension_2d;
+        if width == 0 || height == 0 {
+            return Ok(false);
+        }
+        if width > max || height > max {
+            return Err(GpuError::InvalidDimensions { width, height, max });
+        }
+        let device = &self.device;
+        let Some(surface) = self.surface.as_mut() else {
+            return Ok(false);
+        };
+        if surface.config.width == width
+            && surface.config.height == height
+            && !surface.needs_configure
+        {
+            return Ok(true);
+        }
+        surface.config.width = width;
+        surface.config.height = height;
+        surface.surface.configure(device, &surface.config);
+        surface.needs_configure = false;
+        Ok(true)
+    }
+
+    /// Détache et libère la surface de présentation directe.
+    pub fn detach_surface(&mut self) {
+        self.surface = None;
+    }
+
+    /// Vrai si une surface de présentation directe est attachée.
+    pub fn has_surface(&self) -> bool {
+        self.surface.is_some()
+    }
+
+    fn ensure_surface_resolve(&mut self, format: wgpu::TextureFormat) {
+        let current = self.surface_resolve.as_ref().map(|(format, _)| *format);
+        if current != Some(format) {
+            let pipeline = self
+                .pipelines
+                .create_surface_resolve_pipeline(&self.device, format);
+            self.surface_resolve = Some((format, pipeline));
+        }
+    }
+
+    /// Compose et présente directement une frame sur la surface attachée, sans
+    /// aucun readback CPU.
+    ///
+    /// Retourne [`ViewportPresent::Fallback`] si aucune surface n'est attachée
+    /// ou si l'acquisition/la présentation échoue : l'appelant bascule alors
+    /// sur le chemin headless `render_frame`.
+    pub fn try_present_viewport(
+        &mut self,
+        document: &DocModel,
+        request: &RenderRequest,
+    ) -> Result<ViewportPresent, GpuError> {
+        let Some((format, surface_width, surface_height)) = self.surface.as_ref().map(|surface| {
+            (
+                surface.config.format,
+                surface.config.width,
+                surface.config.height,
+            )
+        }) else {
+            return Ok(ViewportPresent::Fallback {
+                reason: "surface_not_attached".to_string(),
+            });
+        };
+        let (out_width, out_height) = request.viewport.output_size();
+        if out_width != surface_width || out_height != surface_height {
+            // La passe de résolution écrit pixel à pixel dans la texture de
+            // surface : une taille de viewport différente de la taille
+            // physique de la surface produirait une image tronquée.
+            return Ok(ViewportPresent::Fallback {
+                reason: "surface_size_mismatch".to_string(),
+            });
+        }
+        let prepared = self.prepare_frame(document, &request.viewport, &request.dirty)?;
+        if prepared.nodes.is_some() {
+            self.ensure_surface_resolve(format);
+        }
+
+        let mut attempt = 0usize;
+        let (surface_texture, suboptimal) = loop {
+            let outcome = {
+                let device = &self.device;
+                let Some(surface) = self.surface.as_mut() else {
+                    return Ok(ViewportPresent::Fallback {
+                        reason: "surface_not_attached".to_string(),
+                    });
+                };
+                if surface.needs_configure {
+                    surface.surface.configure(device, &surface.config);
+                    surface.needs_configure = false;
+                }
+                surface.surface.get_current_texture()
+            };
+            match outcome {
+                wgpu::CurrentSurfaceTexture::Success(texture) => break (texture, false),
+                wgpu::CurrentSurfaceTexture::Suboptimal(texture) => break (texture, true),
+                wgpu::CurrentSurfaceTexture::Outdated if attempt == 0 => {
+                    let device = &self.device;
+                    if let Some(surface) = self.surface.as_mut() {
+                        surface.surface.configure(device, &surface.config);
+                        surface.needs_configure = false;
+                    }
+                    attempt += 1;
+                }
+                wgpu::CurrentSurfaceTexture::Outdated => {
+                    return Ok(ViewportPresent::Fallback {
+                        reason: "surface_outdated".to_string(),
+                    });
+                }
+                wgpu::CurrentSurfaceTexture::Lost => {
+                    self.surface = None;
+                    return Ok(ViewportPresent::Fallback {
+                        reason: "surface_lost".to_string(),
+                    });
+                }
+                wgpu::CurrentSurfaceTexture::Timeout => {
+                    return Ok(ViewportPresent::Fallback {
+                        reason: "surface_timeout".to_string(),
+                    });
+                }
+                wgpu::CurrentSurfaceTexture::Occluded => {
+                    return Ok(ViewportPresent::Fallback {
+                        reason: "surface_occluded".to_string(),
+                    });
+                }
+                wgpu::CurrentSurfaceTexture::Validation => {
+                    return Ok(ViewportPresent::Fallback {
+                        reason: "surface_validation".to_string(),
+                    });
+                }
+            }
+        };
+
+        let view = surface_texture
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("imagin gpu present"),
+            });
+        let resources = if prepared.nodes.is_some() {
+            let resolve_pipeline = self
+                .surface_resolve
+                .as_ref()
+                .map(|(_, pipeline)| pipeline)
+                .ok_or(GpuError::Surface {
+                    detail: "pipeline de résolution de surface absent".to_string(),
+                })?;
+            self.encode_scene(
+                &prepared,
+                &mut encoder,
+                &view,
+                resolve_pipeline,
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            )?
+        } else {
+            clear_target(&mut encoder, &view, "imagin clear surface");
+            FrameResources::default()
+        };
+        self.queue.submit(std::iter::once(encoder.finish()));
+        drop(resources);
+        drop(view);
+        self.queue.present(surface_texture);
+        if suboptimal {
+            if let Some(surface) = self.surface.as_mut() {
+                surface.needs_configure = true;
+            }
+        }
+        Ok(ViewportPresent::Presented {
+            width: prepared.width,
+            height: prepared.height,
+            revision: prepared.revision,
+        })
+    }
+
+    fn encode_scene(
+        &self,
+        prepared: &PreparedFrame,
+        encoder: &mut wgpu::CommandEncoder,
+        target_view: &wgpu::TextureView,
+        resolve_pipeline: &wgpu::RenderPipeline,
+        resolve_load: wgpu::LoadOp<wgpu::Color>,
+    ) -> Result<FrameResources, GpuError> {
+        let Some(frame_nodes) = prepared.nodes.as_ref() else {
+            return Err(GpuError::UnsupportedFeature {
+                feature: "empty-frame-encode",
+            });
+        };
+        let device = &self.device;
+        let queue = &self.queue;
+        let pipelines = &self.pipelines;
+        let targets = &self.targets;
+        let mut resources = FrameResources::default();
+        let cached_backdrop = if frame_nodes.use_drag_cache {
+            self.drag_cache
+                .as_ref()
+                .map(|cache| &cache.targets[0].views[cache.current])
+        } else {
+            None
+        };
+        let root_current = if let Some(backdrop) = cached_backdrop {
+            encode_nodes(
+                device,
+                queue,
+                pipelines,
+                encoder,
+                targets,
+                0,
+                1,
+                &frame_nodes.nodes,
+                &mut resources,
+                Some(backdrop),
+            )
+        } else {
+            clear_target(encoder, &targets[0].views[0], "imagin clear root");
+            encode_nodes(
+                device,
+                queue,
+                pipelines,
+                encoder,
+                targets,
+                0,
+                0,
+                &frame_nodes.nodes,
+                &mut resources,
+                None,
+            )
+        };
+        let root_current = if frame_nodes.use_suffix_cache {
+            if let Some(suffix) = self.suffix_cache.as_ref() {
+                let output = 1 - root_current;
+                let uniform = create_uniform_buffer(device, GroupUniforms::SIZE);
+                let uniforms = GroupUniforms {
+                    mask_row_x: [0.0; 4],
+                    mask_row_y: [0.0; 4],
+                    params: [0.0, 0.0, 1.0, 1.0],
+                    flags: [0.0, 0.0, 0.0, 0.0],
+                };
+                queue.write_buffer(&uniform, 0, bytes_of(&uniforms));
+                let bind_group = create_group_bind_group(
+                    device,
+                    &pipelines.group_layout,
+                    &uniform,
+                    &targets[0].views[root_current],
+                    &suffix.targets[0].views[suffix.current],
+                    &self.dummy_mask_view,
+                );
+                draw_fullscreen(
+                    encoder,
+                    &targets[0].views[output],
+                    &pipelines.group,
+                    &bind_group,
+                    "imagin suffix pass",
+                    wgpu::LoadOp::Load,
+                );
+                resources.uniform_buffers.push(uniform);
+                resources.bind_groups.push(bind_group);
+                output
+            } else {
+                root_current
+            }
+        } else {
+            root_current
+        };
+        let resolve_bind_group = create_resolve_bind_group(
+            device,
+            &pipelines.resolve_layout,
+            &targets[0].views[root_current],
+        );
+        draw_fullscreen(
+            encoder,
+            target_view,
+            resolve_pipeline,
+            &resolve_bind_group,
+            "imagin resolve pass",
+            resolve_load,
+        );
+        resources.bind_groups.push(resolve_bind_group);
+        Ok(resources)
     }
 }
 
@@ -806,9 +1138,45 @@ impl Renderer for GpuRenderer {
             RendererCapabilities {
                 max_texture_dimension_2d: self.capabilities.max_texture_dimension_2d,
                 supports_compute: false,
-                supports_external_surface: false,
+                supports_external_surface: true,
             },
         )
+    }
+
+    fn supports_direct_presentation(&self) -> bool {
+        true
+    }
+
+    fn attach_viewport_surface(
+        &mut self,
+        target: Box<dyn ViewportSurfaceTarget>,
+        width: u32,
+        height: u32,
+    ) -> PortResult<bool> {
+        self.try_attach_surface(target, width, height)
+            .map_err(SessionError::from)
+    }
+
+    fn resize_viewport_surface(&mut self, width: u32, height: u32) -> PortResult<bool> {
+        self.try_resize_surface(width, height)
+            .map_err(SessionError::from)
+    }
+
+    fn detach_viewport_surface(&mut self) {
+        self.detach_surface();
+    }
+
+    fn has_viewport_surface(&self) -> bool {
+        self.has_surface()
+    }
+
+    fn present_viewport(
+        &mut self,
+        document: &DocModel,
+        request: &RenderRequest,
+    ) -> PortResult<ViewportPresent> {
+        self.try_present_viewport(document, request)
+            .map_err(SessionError::from)
     }
 }
 

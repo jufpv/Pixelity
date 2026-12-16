@@ -730,6 +730,27 @@ pub struct FrameDto {
     pub premultiplied: bool,
 }
 
+/// Résultat léger d'une demande de présentation directe du viewport
+/// (chemin zéro-copie Android).
+///
+/// Aucun pixel n'est transporté. Si `presented` est faux, le client appelle
+/// le chemin de repli existant `request_viewport` pour obtenir un `FrameDto`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewportPresentDto {
+    /// Vrai si la frame a été composée et présentée sur la surface attachée.
+    pub presented: bool,
+    /// Largeur rendue en pixels (0 si non présentée).
+    pub width: u32,
+    /// Hauteur rendue en pixels (0 si non présentée).
+    pub height: u32,
+    /// Révision du document composé (0 si non présentée).
+    pub revision: u64,
+    /// Génération de session au moment de la demande.
+    pub generation: u64,
+    /// Raison du repli si `presented` est faux (`surface_not_attached`…).
+    pub fallback_reason: Option<String>,
+}
+
 /// Erreur typée traversant le pont FFI.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImaginError {

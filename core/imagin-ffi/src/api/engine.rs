@@ -7,7 +7,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use imagin_app::ports::{DocumentJournal, RenderRequest, RendererBackend, RendererDiagnostics};
+use imagin_app::ports::{
+    DocumentJournal, RenderRequest, RendererBackend, RendererDiagnostics, ViewportPresent,
+    ViewportSurfaceTarget,
+};
 use imagin_app::{SessionActor, SessionArchive, SessionCommand, SessionSnapshot, SessionState};
 use imagin_core::{
     BooleanOp, ColorProfile, ContentMap, ControlStore, Document, ExportSettings, Layer, LayerKind,
@@ -25,7 +28,7 @@ use super::dto::{
     ExportSettingsDto, FrameDto, HistogramDto, ImaginError, LayerKindDto, LayerStyleDto,
     NewDocumentSpecDto, PointDto, RecentDocumentDto, RectDto, RendererDiagnosticsDto,
     SessionEventDto, SessionSnapshotDto, TextDataDto, TransformDto, VectorDataDto,
-    ViewportRequestDto,
+    ViewportPresentDto, ViewportRequestDto,
 };
 
 type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
@@ -51,6 +54,36 @@ pub struct SessionHandle {
     /// Dernière frame complète envoyée au client et dirty-rect cumulée depuis,
     /// pour transporter uniquement les patchs utiles (GPU et CPU).
     viewport_cache: Mutex<Option<ViewportCache>>,
+    /// Surface de présentation directe actuellement attachée (Android).
+    attached_surface: Mutex<Option<AttachedSurfaceState>>,
+}
+
+/// État de la surface zéro-copie attachée à la session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct AttachedSurfaceState {
+    surface_id: u64,
+    width: u32,
+    height: u32,
+}
+
+#[cfg(all(target_os = "android", feature = "gpu"))]
+fn viewport_surface_target(surface_id: u64) -> Option<Box<dyn ViewportSurfaceTarget>> {
+    crate::android_surface::acquire_surface_target(surface_id)
+}
+
+#[cfg(not(all(target_os = "android", feature = "gpu")))]
+fn viewport_surface_target(_surface_id: u64) -> Option<Box<dyn ViewportSurfaceTarget>> {
+    None
+}
+
+#[cfg(target_os = "android")]
+fn registered_surface_size(surface_id: u64) -> Option<(u32, u32)> {
+    crate::android_surface::surface_size(surface_id)
+}
+
+#[cfg(not(target_os = "android"))]
+fn registered_surface_size(_surface_id: u64) -> Option<(u32, u32)> {
+    None
 }
 
 /// Clé d'identification d'une requête de viewport (comparaison bit à bit).
@@ -165,6 +198,7 @@ fn create_session_with_renderer(
         renderer_diagnostics,
         renderer_config,
         viewport_cache: Mutex::new(None),
+        attached_surface: Mutex::new(None),
     })
 }
 
@@ -500,6 +534,203 @@ impl SessionHandle {
         // par pixel côté FFI.
         self.prepare_viewport_frame(&mut dto, &request);
         Ok(dto)
+    }
+
+    /// Attache une surface native Android déjà enregistrée côté JNI
+    /// (`nativeRegisterSurface`) pour la présentation zéro-copie.
+    ///
+    /// Retourne `Ok(false)` si la surface est inconnue, si la plateforme ne
+    /// l'expose pas (hôte) ou si le renderer GPU ne peut pas la configurer :
+    /// le client reste alors sur `request_viewport`.
+    pub fn attach_viewport_surface(
+        &self,
+        surface_id: u64,
+        width: u32,
+        height: u32,
+    ) -> Result<bool, ImaginError> {
+        let Some(target) = viewport_surface_target(surface_id) else {
+            return Ok(false);
+        };
+        let (width, height) = if width == 0 || height == 0 {
+            match registered_surface_size(surface_id) {
+                Some(size) => size,
+                None => return Ok(false),
+            }
+        } else {
+            (width, height)
+        };
+        let attached = {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            actor
+                .attach_viewport_surface(target, width, height)
+                .map_err(ImaginError::from)?
+        };
+        if attached {
+            *self
+                .attached_surface
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(AttachedSurfaceState {
+                surface_id,
+                width,
+                height,
+            });
+        }
+        Ok(attached)
+    }
+
+    /// Reconfigure la surface attachée (rotation, redimensionnement physique).
+    ///
+    /// Retourne `Ok(false)` si aucune surface n'est attachée ou si la
+    /// plateforme ne la prend pas en charge.
+    pub fn resize_viewport_surface(&self, width: u32, height: u32) -> Result<bool, ImaginError> {
+        if width == 0 || height == 0 {
+            return Ok(false);
+        }
+        let resized = {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            actor
+                .resize_viewport_surface(width, height)
+                .map_err(ImaginError::from)?
+        };
+        if resized {
+            if let Some(state) = self
+                .attached_surface
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_mut()
+            {
+                state.width = width;
+                state.height = height;
+            }
+        }
+        Ok(resized)
+    }
+
+    /// Détache et libère la surface de présentation directe.
+    pub fn detach_viewport_surface(&self) -> Result<(), ImaginError> {
+        {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            actor.detach_viewport_surface().map_err(ImaginError::from)?;
+        }
+        *self
+            .attached_surface
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        Ok(())
+    }
+
+    /// Demande la composition et la présentation directe du viewport sur la
+    /// surface attachée, sans copie de pixels.
+    ///
+    /// Retourne un signal léger `ViewportPresentDto`. Si `presented` est faux
+    /// (aucune surface, erreur transitoire, repli GPU…), le client appelle
+    /// `request_viewport` comme avant. En cas de redimensionnement natif
+    /// enregistré via JNI, la surface est reconfigurée avant la présentation.
+    pub fn present_viewport(
+        &self,
+        request: ViewportRequestDto,
+    ) -> Result<ViewportPresentDto, ImaginError> {
+        let Some(mut state) = *self
+            .attached_surface
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        else {
+            let generation = self
+                .latest
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .generation;
+            return Ok(ViewportPresentDto {
+                presented: false,
+                width: 0,
+                height: 0,
+                revision: 0,
+                generation,
+                fallback_reason: Some("surface_not_attached".to_string()),
+            });
+        };
+        if let Some((width, height)) = registered_surface_size(state.surface_id) {
+            if width != state.width || height != state.height {
+                let resized = {
+                    let guard = self
+                        .actor
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    let Some(actor) = guard.as_ref() else {
+                        return Err(session_closed());
+                    };
+                    actor
+                        .resize_viewport_surface(width, height)
+                        .map_err(ImaginError::from)?
+                };
+                if resized {
+                    state.width = width;
+                    state.height = height;
+                    *self
+                        .attached_surface
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(state);
+                }
+            }
+        }
+        let render_request = RenderRequest {
+            viewport: request.into(),
+            dirty: Vec::new(),
+        };
+        let (present, generation) = {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            let present = actor
+                .present_viewport(render_request)
+                .map_err(ImaginError::from)?;
+            let generation = actor.snapshot().generation;
+            (present, generation)
+        };
+        Ok(match present {
+            ViewportPresent::Presented {
+                width,
+                height,
+                revision,
+            } => ViewportPresentDto {
+                presented: true,
+                width,
+                height,
+                revision,
+                generation,
+                fallback_reason: None,
+            },
+            ViewportPresent::Fallback { reason } => ViewportPresentDto {
+                presented: false,
+                width: 0,
+                height: 0,
+                revision: 0,
+                generation,
+                fallback_reason: Some(reason),
+            },
+        })
     }
 
     /// Réduit le transfert aux zones sales accumulées depuis la dernière frame
@@ -1600,6 +1831,7 @@ mod tests {
                 renderer_diagnostics: Arc::new(Mutex::new(RendererDiagnostics::cpu())),
                 renderer_config: RendererConfig::cpu_only(),
                 viewport_cache: Mutex::new(None),
+                attached_surface: Mutex::new(None),
             },
             rx,
         )
@@ -3399,6 +3631,110 @@ mod tests {
             .controls
             .iter()
             .all(|entry| !entry.owner_id.starts_with("effect:")));
+        handle.shutdown();
+    }
+    #[test]
+    fn sans_surface_native_attache_retombe_sur_request_viewport() {
+        let handle = create_cpu_session().expect("session");
+        // Sur hôte (ou Android sans registre JNI), l'attache est refusée sans
+        // erreur et le chemin de repli existant reste intact.
+        assert!(!handle
+            .attach_viewport_surface(7, 64, 64)
+            .expect("attache refusée proprement"));
+        assert!(!handle
+            .resize_viewport_surface(32, 32)
+            .expect("redimensionnement sans surface"));
+        let present = handle
+            .present_viewport(viewport_32())
+            .expect("signal de présentation");
+        assert!(!present.presented);
+        assert_eq!(
+            present.fallback_reason.as_deref(),
+            Some("surface_not_attached")
+        );
+        handle
+            .detach_viewport_surface()
+            .expect("détachement idempotent");
+
+        small_document(&handle, "Repli surface", 32, 32);
+        let frame = handle
+            .request_viewport(viewport_32())
+            .expect("frame de repli");
+        assert_eq!(frame.width, 32);
+        assert_eq!(frame.height, 32);
+        assert_eq!(frame.pixels.len(), 32 * 32 * 4);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn present_viewport_retourne_un_signal_leger_sans_pixels() {
+        struct PresentingRenderer;
+        impl imagin_app::ports::Renderer for PresentingRenderer {
+            fn render_viewport(
+                &mut self,
+                _document: &imagin_core::DocModel,
+                _request: &RenderRequest,
+            ) -> imagin_app::ports::PortResult<imagin_app::ports::Frame> {
+                panic!("le chemin readback ne doit pas être appelé en présentation directe");
+            }
+            fn render_document(
+                &mut self,
+                _document: &imagin_core::DocModel,
+            ) -> imagin_app::ports::PortResult<imagin_app::ports::Frame> {
+                unreachable!("non utilisé")
+            }
+            fn supports_direct_presentation(&self) -> bool {
+                true
+            }
+            fn has_viewport_surface(&self) -> bool {
+                true
+            }
+            fn present_viewport(
+                &mut self,
+                document: &imagin_core::DocModel,
+                _request: &RenderRequest,
+            ) -> imagin_app::ports::PortResult<imagin_app::ports::ViewportPresent> {
+                Ok(ViewportPresent::Presented {
+                    width: 32,
+                    height: 32,
+                    revision: document.revision,
+                })
+            }
+        }
+        let selected = crate::renderer::select_renderer(
+            &RendererConfig {
+                preference: crate::renderer::RendererPreference::Gpu,
+                gpu_feature_enabled: true,
+                gpu_platform_supported: true,
+            },
+            Box::new(imagin_render_cpu::CpuRenderer::new()),
+            Some(Box::new(|| {
+                Ok(crate::renderer::GpuRendererInit {
+                    renderer: Box::new(PresentingRenderer),
+                    adapter_name: Some("Mock GPU".to_string()),
+                    device_backend: Some("vulkan".to_string()),
+                    capabilities: Default::default(),
+                })
+            })),
+        );
+        let handle = create_session_with_renderer(selected).expect("session");
+        small_document(&handle, "Présentation", 32, 32);
+        *handle
+            .attached_surface
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(AttachedSurfaceState {
+            surface_id: 1,
+            width: 32,
+            height: 32,
+        });
+        let present = handle
+            .present_viewport(viewport_32())
+            .expect("signal présenté");
+        assert!(present.presented);
+        assert_eq!(present.width, 32);
+        assert_eq!(present.height, 32);
+        assert!(present.revision > 0);
+        assert!(present.fallback_reason.is_none());
         handle.shutdown();
     }
 }

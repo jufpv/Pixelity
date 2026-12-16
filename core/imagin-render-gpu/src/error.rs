@@ -64,6 +64,11 @@ pub enum GpuError {
         /// Détail lisible.
         detail: String,
     },
+    /// Échec de création, configuration ou présentation d'une surface.
+    Surface {
+        /// Détail lisible.
+        detail: String,
+    },
 }
 
 impl GpuError {
@@ -76,6 +81,7 @@ impl GpuError {
             | GpuError::UnsupportedProfile { .. } => "gpu_unsupported",
             GpuError::InvalidDimensions { .. } => "gpu_dimensions",
             GpuError::Readback { .. } => "gpu_readback",
+            GpuError::Surface { .. } => "gpu_surface",
         }
     }
 
@@ -131,6 +137,12 @@ impl fmt::Display for GpuError {
             ),
             GpuError::Readback { detail } => {
                 write!(formatter, "lecture du tampon GPU impossible : {detail}")
+            }
+            GpuError::Surface { detail } => {
+                write!(
+                    formatter,
+                    "surface de présentation GPU indisponible : {detail}"
+                )
             }
         }
     }

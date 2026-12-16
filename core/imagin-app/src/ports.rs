@@ -4,6 +4,8 @@
 //! arrivent aux jalons M3 à M8. Aucun de ces traits ne dépend d'un système ou
 //! d'une bibliothèque tierce : ils décrivent le besoin du domaine.
 
+use std::any::Any;
+
 use imagin_core::{DocModel, Document, Rect, Viewport};
 
 use crate::archive::SessionArchive;
@@ -163,6 +165,54 @@ impl RendererDiagnostics {
     }
 }
 
+/// Cible opaque de surface de présentation (viewport zéro-copie).
+///
+/// La plateforme (Android : `Surface` JNI -> `ANativeWindow`) construit une
+/// cible qui encapsule le handle natif et le garde vivant. Le domaine ignore
+/// le type concret : l'adaptateur de rendu le récupère par downcast.
+pub trait ViewportSurfaceTarget: Send {
+    /// Restitue la cible sous forme de type effacé.
+    fn into_any(self: Box<Self>) -> Box<dyn Any + Send>;
+}
+
+/// Résultat d'une demande de présentation directe du viewport.
+///
+/// En mode présenté, aucune copie de pixels ne traverse le pont FFI. En cas de
+/// repli, l'appelant utilise le chemin existant `render_viewport` (readback
+/// hors écran puis `FrameDto`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ViewportPresent {
+    /// Image composée puis présentée directement sur la surface attachée.
+    Presented {
+        /// Largeur rendue en pixels.
+        width: u32,
+        /// Hauteur rendue en pixels.
+        height: u32,
+        /// Révision du document composé.
+        revision: u64,
+    },
+    /// Présentation directe indisponible ou échouée ; utiliser `render_viewport`.
+    Fallback {
+        /// Raison stable et lisible (diagnostic).
+        reason: String,
+    },
+}
+
+impl ViewportPresent {
+    /// Vrai si la frame a été présentée directement sur la surface.
+    pub fn is_presented(&self) -> bool {
+        matches!(self, Self::Presented { .. })
+    }
+
+    /// Raison du repli, si la présentation directe n'a pas eu lieu.
+    pub fn fallback_reason(&self) -> Option<&str> {
+        match self {
+            Self::Fallback { reason } => Some(reason),
+            Self::Presented { .. } => None,
+        }
+    }
+}
+
 /// Rendu de composition.
 ///
 /// Le renderer est possédé par le thread de session : `&mut self` autorise un
@@ -202,6 +252,54 @@ pub trait Renderer: Send {
     /// repli la surchargent pour exposer le backend réel et les capacités.
     fn diagnostics(&self) -> RendererDiagnostics {
         RendererDiagnostics::cpu()
+    }
+
+    /// Vrai si l'adaptateur sait présenter un viewport sur une surface.
+    fn supports_direct_presentation(&self) -> bool {
+        false
+    }
+
+    /// Attache la cible de surface de présentation directe.
+    ///
+    /// Retourne `Ok(true)` si la surface est configurée et prête à présenter ;
+    /// `Ok(false)` si l'adaptateur ne la prend pas en charge (l'appelant reste
+    /// sur le chemin `render_viewport` avec readback). L'implémentation par
+    /// défaut refuse proprement.
+    fn attach_viewport_surface(
+        &mut self,
+        _target: Box<dyn ViewportSurfaceTarget>,
+        _width: u32,
+        _height: u32,
+    ) -> PortResult<bool> {
+        Ok(false)
+    }
+
+    /// Reconfigure la surface de présentation directe à une nouvelle taille.
+    fn resize_viewport_surface(&mut self, _width: u32, _height: u32) -> PortResult<bool> {
+        Ok(false)
+    }
+
+    /// Détache et libère la surface de présentation directe.
+    fn detach_viewport_surface(&mut self) {}
+
+    /// Vrai si une surface de présentation directe est actuellement attachée.
+    fn has_viewport_surface(&self) -> bool {
+        false
+    }
+
+    /// Compose la vue et la présente directement sur la surface attachée.
+    ///
+    /// Ne produit aucune copie de pixels. En cas d'échec transitoire ou
+    /// d'absence de surface, retourne [`ViewportPresent::Fallback`] pour que
+    /// l'appelant utilise le chemin `render_viewport`.
+    fn present_viewport(
+        &mut self,
+        _document: &DocModel,
+        _request: &RenderRequest,
+    ) -> PortResult<ViewportPresent> {
+        Ok(ViewportPresent::Fallback {
+            reason: "surface_unsupported".to_string(),
+        })
     }
 }
 

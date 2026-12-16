@@ -131,8 +131,13 @@ pub(crate) struct GpuPipelines {
     pub adjustment: wgpu::RenderPipeline,
     /// Layout du bind group de résolution finale.
     pub resolve_layout: wgpu::BindGroupLayout,
-    /// Pipeline de résolution (linéaire prémultiplié → sRGB droit).
+    /// Pipeline de résolution (linéaire prémultiplié → sRGB droit) pour la
+    /// cible headless `Rgba8UnormSrgb`.
     pub resolve: wgpu::RenderPipeline,
+    /// Module et layout conservés pour compiler une variante de résolution
+    /// vers le format de surface (`Bgra8UnormSrgb`/`Rgba8UnormSrgb`).
+    resolve_shader: wgpu::ShaderModule,
+    resolve_pipeline_layout: wgpu::PipelineLayout,
     /// Format de la cible intermédiaire effectivement retenu.
     pub intermediate_format: wgpu::TextureFormat,
 }
@@ -267,35 +272,13 @@ impl GpuPipelines {
             intermediate_format,
             "imagin adjustment",
         );
-        let resolve = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("imagin resolve"),
-            layout: Some(&resolve_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &resolve_shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &resolve_shader,
-                entry_point: Some("resolve_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let resolve = create_resolve_pipeline(
+            device,
+            &resolve_shader,
+            &resolve_pipeline_layout,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            "imagin resolve",
+        );
 
         Self {
             composition_layout,
@@ -306,9 +289,67 @@ impl GpuPipelines {
             adjustment,
             resolve_layout,
             resolve,
+            resolve_shader,
+            resolve_pipeline_layout,
             intermediate_format,
         }
     }
+
+    /// Compile (ou recompile) la passe de résolution pour le format de la
+    /// surface de présentation. Les formats attendus sont sRGB
+    /// (`Rgba8UnormSrgb`/`Bgra8UnormSrgb`) afin que l'encodage matériel reste
+    /// identique à celui de la cible headless.
+    pub fn create_surface_resolve_pipeline(
+        &self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
+        create_resolve_pipeline(
+            device,
+            &self.resolve_shader,
+            &self.resolve_pipeline_layout,
+            format,
+            "imagin resolve surface",
+        )
+    }
+}
+
+fn create_resolve_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    label: &str,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("resolve_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 fn create_fullscreen_pipeline(

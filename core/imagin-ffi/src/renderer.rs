@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use imagin_app::ports::{
     Frame, PortResult, RenderRequest, Renderer, RendererCapabilities, RendererDiagnostics,
+    ViewportPresent, ViewportSurfaceTarget,
 };
 use imagin_core::DocModel;
 use imagin_render_cpu::CpuRenderer;
@@ -245,6 +246,94 @@ impl Renderer for FallbackRenderer {
             gpu.set_moving_layer(layer_id);
         }
         self.cpu.set_moving_layer(layer_id);
+    }
+
+    fn supports_direct_presentation(&self) -> bool {
+        self.gpu
+            .as_ref()
+            .is_some_and(|gpu| gpu.supports_direct_presentation())
+    }
+
+    fn attach_viewport_surface(
+        &mut self,
+        target: Box<dyn ViewportSurfaceTarget>,
+        width: u32,
+        height: u32,
+    ) -> PortResult<bool> {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return Ok(false);
+        };
+        let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            gpu.attach_viewport_surface(target, width, height)
+        }));
+        match outcome {
+            Ok(Ok(attached)) => Ok(attached),
+            // Échec d'attache non fatal : le GPU reste actif pour le chemin
+            // headless de repli (`request_viewport`).
+            Ok(Err(_)) => Ok(false),
+            Err(_) => {
+                self.mark_fallback("surface_attach_panic".to_string());
+                Ok(false)
+            }
+        }
+    }
+
+    fn resize_viewport_surface(&mut self, width: u32, height: u32) -> PortResult<bool> {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return Ok(false);
+        };
+        let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            gpu.resize_viewport_surface(width, height)
+        }));
+        match outcome {
+            Ok(Ok(resized)) => Ok(resized),
+            Ok(Err(_)) => Ok(false),
+            Err(_) => {
+                self.mark_fallback("surface_resize_panic".to_string());
+                Ok(false)
+            }
+        }
+    }
+
+    fn detach_viewport_surface(&mut self) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.detach_viewport_surface();
+        }
+    }
+
+    fn has_viewport_surface(&self) -> bool {
+        self.gpu
+            .as_ref()
+            .is_some_and(|gpu| gpu.has_viewport_surface())
+    }
+
+    fn present_viewport(
+        &mut self,
+        document: &DocModel,
+        request: &RenderRequest,
+    ) -> PortResult<ViewportPresent> {
+        if let Some(gpu) = self.gpu.as_mut() {
+            let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                gpu.present_viewport(document, request)
+            }));
+            match outcome {
+                Ok(Ok(present)) => return Ok(present),
+                Ok(Err(error)) => {
+                    let reason = format!("present_error: {} ({})", error.code, error.message);
+                    self.mark_fallback(reason.clone());
+                    return Ok(ViewportPresent::Fallback { reason });
+                }
+                Err(_) => {
+                    self.mark_fallback("present_panic".to_string());
+                    return Ok(ViewportPresent::Fallback {
+                        reason: "present_panic".to_string(),
+                    });
+                }
+            }
+        }
+        Ok(ViewportPresent::Fallback {
+            reason: "gpu_unavailable".to_string(),
+        })
     }
 
     fn render_document(&mut self, document: &DocModel) -> PortResult<Frame> {
@@ -734,5 +823,37 @@ mod tests {
             renderer.diagnostics().fallback_reason.as_deref(),
             Some("runtime_panic")
         );
+    }
+    struct DummySurfaceTarget;
+    impl ViewportSurfaceTarget for DummySurfaceTarget {
+        fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send> {
+            self
+        }
+    }
+
+    #[test]
+    fn surface_non_supportee_retombe_sur_headless_sans_desactiver_le_gpu() {
+        let selected = select_renderer(
+            &config(RendererPreference::Auto, true, true),
+            Box::new(MockRenderer::new(0xCC)),
+            Some(Box::new(|| gpu_init(0xAA))),
+        );
+        let mut renderer = selected.renderer;
+        assert!(!renderer
+            .attach_viewport_surface(Box::new(DummySurfaceTarget), 32, 32)
+            .expect("attache refusée"));
+        assert!(!renderer.has_viewport_surface());
+        let document = model();
+        let present = renderer
+            .present_viewport(&document, &request())
+            .expect("signal de repli");
+        assert!(!present.is_presented());
+        assert_eq!(present.fallback_reason(), Some("surface_unsupported"));
+        // Le GPU reste actif pour le chemin headless existant.
+        let frame = renderer
+            .render_viewport(&document, &request())
+            .expect("frame headless GPU");
+        assert_eq!(frame.pixels[0], 0xAA);
+        assert_eq!(renderer.diagnostics().active_backend, RendererBackend::Gpu);
     }
 }

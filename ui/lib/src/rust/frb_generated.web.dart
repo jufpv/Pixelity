@@ -382,6 +382,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VectorPathDto dco_decode_vector_path_dto(dynamic raw);
 
   @protected
+  ViewportPresentDto dco_decode_viewport_present_dto(dynamic raw);
+
+  @protected
   ViewportRequestDto dco_decode_viewport_request_dto(dynamic raw);
 
   @protected
@@ -813,6 +816,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VectorPathDto sse_decode_vector_path_dto(SseDeserializer deserializer);
+
+  @protected
+  ViewportPresentDto sse_decode_viewport_present_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ViewportRequestDto sse_decode_viewport_request_dto(
@@ -1355,6 +1363,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_vector_path_dto(VectorPathDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_viewport_present_dto(
+    ViewportPresentDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_viewport_request_dto(

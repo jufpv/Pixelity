@@ -8,8 +8,9 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive`, `changed_region`, `create_session_with_renderer`, `crop_partial_frame`, `crop_pixels_to_region`, `dispatch`, `find_vector_data`, `no_document`, `premultiply_rgba_in_place`, `prepare_gpu_partial_frame`, `renderer_dto`, `session_closed`, `viewport_key`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `GpuViewportCache`
+// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive`, `create_session_with_renderer`, `crop_pixels_to_region`, `dirty_bounds`, `dispatch`, `find_vector_data`, `no_document`, `premultiply_rgba_in_place`, `prepare_viewport_frame`, `registered_surface_size`, `renderer_dto`, `session_closed`, `viewport_key`, `viewport_surface_target`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AttachedSurfaceState`, `ViewportCache`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///
@@ -61,6 +62,18 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required int width,
     required int height,
     required double angleDegrees,
+  });
+
+  /// Attache une surface native Android déjà enregistrée côté JNI
+  /// (`nativeRegisterSurface`) pour la présentation zéro-copie.
+  ///
+  /// Retourne `Ok(false)` si la surface est inconnue, si la plateforme ne
+  /// l'expose pas (hôte) ou si le renderer GPU ne peut pas la configurer :
+  /// le client reste alors sur `request_viewport`.
+  Future<bool> attachViewportSurface({
+    required BigInt surfaceId,
+    required int width,
+    required int height,
   });
 
   /// Recadrage et redressement automatiques (AIM-05) non destructifs.
@@ -151,6 +164,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Supprime un calque.
   Future<void> deleteLayer({required String id});
 
+  /// Détache et libère la surface de présentation directe.
+  Future<void> detachViewportSurface();
+
   /// Duplique un calque.
   Future<void> duplicateLayer({required String id});
 
@@ -233,6 +249,17 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Ouvre un document récent.
   Future<void> openRecent({required RecentDocumentDto recent});
 
+  /// Demande la composition et la présentation directe du viewport sur la
+  /// surface attachée, sans copie de pixels.
+  ///
+  /// Retourne un signal léger `ViewportPresentDto`. Si `presented` est faux
+  /// (aucune surface, erreur transitoire, repli GPU…), le client appelle
+  /// `request_viewport` comme avant. En cas de redimensionnement natif
+  /// enregistré via JNI, la surface est reconfigurée avant la présentation.
+  Future<ViewportPresentDto> presentViewport({
+    required ViewportRequestDto request,
+  });
+
   /// Journalise une action déclenchée par l'interface.
   Future<void> pushHistory({required String label, required String icon});
 
@@ -292,6 +319,12 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Réinitialise les contrôles d'un propriétaire.
   Future<void> resetOwner({required String ownerId});
+
+  /// Reconfigure la surface attachée (rotation, redimensionnement physique).
+  ///
+  /// Retourne `Ok(false)` si aucune surface n'est attachée ou si la
+  /// plateforme ne la prend pas en charge.
+  Future<bool> resizeViewportSurface({required int width, required int height});
 
   /// Tourne un calque autour de son centre.
   Future<void> rotateLayer({required String id, required double degrees});

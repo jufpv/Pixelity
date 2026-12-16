@@ -1,8 +1,10 @@
 //! ImagIN — rendu GPU temps réel (wgpu), viewport interactif.
 //!
-//! Adaptateur GPU headless de M9 : il implémente le port
+//! Adaptateur GPU de M9 : il implémente le port
 //! [`imagin_app::ports::Renderer`] au-dessus de `wgpu` (Vulkan, Metal, GLES en
-//! repli, DX12) sans dépendre d'une surface de fenêtre.
+//! repli, DX12). Le rendu headless (readback) reste le chemin par défaut ; une
+//! surface de présentation optionnelle permet la présentation zéro-copie
+//! Android sans lecture CPU des pixels.
 //!
 //! ## API d'intégration
 //!
@@ -72,10 +74,12 @@ mod lut;
 mod pipeline;
 mod renderer;
 mod shaders;
+mod surface;
 mod texture;
 
 pub use error::GpuError;
 pub use renderer::{GpuCapabilities, GpuOptions, GpuRenderer};
+pub use surface::{GpuViewportSurfaceTarget, ViewportSurfaceProvider};
 
 /// Réexport de `wgpu` pour construire [`GpuOptions`] sans dépendance directe.
 pub use wgpu;

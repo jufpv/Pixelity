@@ -15,6 +15,7 @@ use crate::archive::SessionArchive;
 use crate::command::{EventKind, SessionCommand};
 use crate::ports::{
     DocumentJournal, Frame, NullRenderer, RenderRequest, Renderer, RendererDiagnostics,
+    ViewportPresent, ViewportSurfaceTarget,
 };
 use crate::session::{SessionError, SessionEvent, SessionSnapshot, SessionState};
 
@@ -52,6 +53,24 @@ enum ActorRequest {
     },
     RendererDiagnostics {
         reply: Sender<RendererDiagnostics>,
+    },
+    AttachSurface {
+        target: Box<dyn ViewportSurfaceTarget>,
+        width: u32,
+        height: u32,
+        reply: Sender<Result<bool, SessionError>>,
+    },
+    ResizeSurface {
+        width: u32,
+        height: u32,
+        reply: Sender<Result<bool, SessionError>>,
+    },
+    DetachSurface {
+        reply: Sender<()>,
+    },
+    PresentViewport {
+        request: RenderRequest,
+        reply: Sender<Result<ViewportPresent, SessionError>>,
     },
     Shutdown,
 }
@@ -508,6 +527,60 @@ impl SessionActor {
         response.recv().map_err(|_| session_closed())?
     }
 
+    /// Attache une surface de présentation directe au renderer (thread acteur).
+    pub fn attach_viewport_surface(
+        &self,
+        target: Box<dyn ViewportSurfaceTarget>,
+        width: u32,
+        height: u32,
+    ) -> Result<bool, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::AttachSurface {
+                target,
+                width,
+                height,
+                reply,
+            })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
+    /// Reconfigure la surface de présentation directe (thread acteur).
+    pub fn resize_viewport_surface(&self, width: u32, height: u32) -> Result<bool, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::ResizeSurface {
+                width,
+                height,
+                reply,
+            })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
+    /// Détache la surface de présentation directe (thread acteur).
+    pub fn detach_viewport_surface(&self) -> Result<(), SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::DetachSurface { reply })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?;
+        Ok(())
+    }
+
+    /// Compose et présente directement le viewport sur la surface attachée.
+    pub fn present_viewport(
+        &self,
+        request: RenderRequest,
+    ) -> Result<ViewportPresent, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::PresentViewport { request, reply })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
     /// Arrête proprement le thread de session.
     pub fn shutdown(&mut self) {
         let _ = self.tx.send(ActorRequest::Shutdown);
@@ -662,6 +735,28 @@ fn run<F>(
                 ActorRequest::RendererDiagnostics { reply } => {
                     let _ = reply.send(renderer.diagnostics());
                 }
+                ActorRequest::AttachSurface {
+                    target,
+                    width,
+                    height,
+                    reply,
+                } => {
+                    let _ = reply.send(renderer.attach_viewport_surface(target, width, height));
+                }
+                ActorRequest::ResizeSurface {
+                    width,
+                    height,
+                    reply,
+                } => {
+                    let _ = reply.send(renderer.resize_viewport_surface(width, height));
+                }
+                ActorRequest::DetachSurface { reply } => {
+                    renderer.detach_viewport_surface();
+                    let _ = reply.send(());
+                }
+                ActorRequest::PresentViewport { request, reply } => {
+                    let _ = reply.send(present_frame(&mut state, &mut *renderer, request));
+                }
                 ActorRequest::Shutdown => {
                     if let Some(mut worker) = journal.take() {
                         worker.stop(true);
@@ -718,6 +813,30 @@ fn render_document(
     state.ensure_demo_region(Rect::from_size(width, height));
     let document = state.document_model();
     renderer.render_document(&document)
+}
+
+/// Compose et présente directement une frame sur la surface attachée.
+///
+/// Même préparation d'état que [`render_frame`] (démo à la demande, zones
+/// sales, calque déplacé), mais sans readback de pixels.
+fn present_frame(
+    state: &mut SessionState,
+    renderer: &mut dyn Renderer,
+    request: RenderRequest,
+) -> Result<ViewportPresent, SessionError> {
+    state.ensure_demo_region(request.viewport.doc_rect());
+    let dirty = state.take_dirty();
+    let document = state.document_model();
+    let request = RenderRequest {
+        viewport: request.viewport,
+        dirty: if dirty.is_empty() {
+            request.dirty
+        } else {
+            dirty
+        },
+    };
+    renderer.set_moving_layer(state.active_transform_layer());
+    renderer.present_viewport(&document, &request)
 }
 
 /// Compose une frame de viewport pour l'état courant.
