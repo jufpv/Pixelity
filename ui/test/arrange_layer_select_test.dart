@@ -106,8 +106,7 @@ void main() {
   );
 
   testWidgets(
-    'le déplacement est prévisualisé localement puis validé au relâchement',
-    (tester) async {
+    'le calque suit le pointeur pendant le geste', (tester) async {
       final session = await pump(tester);
       session.selectTool('arrange');
       await tester.pump();
@@ -116,16 +115,14 @@ void main() {
       final gesture = await tester.startGesture(center);
       await gesture.moveBy(const Offset(40, 20));
       await tester.pump();
-      // Aucune mise à jour du cœur pendant le geste : seul l'aperçu local bouge.
-      expect(session.transformUpdates, 0);
-      expect(
-        session.layers.firstWhere((l) => l.id == 'l-bg').transform,
-        LayerTransform.identity,
-      );
+      // Le cœur reçoit le déplacement dès le mouvement du pointeur.
+      expect(session.transformUpdates, greaterThan(0));
+      final during = session.layers.firstWhere((l) => l.id == 'l-bg');
+      expect(during.transform.e, greaterThan(0));
+      expect(during.transform.f, greaterThan(0));
 
       await gesture.up();
       await tester.pumpAndSettle();
-      expect(session.transformUpdates, 1);
       final background = session.layers.firstWhere((l) => l.id == 'l-bg');
       expect(background.transform.e, greaterThan(0));
       expect(background.transform.f, greaterThan(0));
