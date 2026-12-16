@@ -21,6 +21,12 @@ Future<SessionHandle> createSession() =>
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SessionHandle>>
 abstract class SessionHandle implements RustOpaqueInterface {
+  /// Ajoute un effet (valeurs par défaut du catalogue) à la pile d'un calque.
+  ///
+  /// Les contrôles de l'instance créée sont adressés par
+  /// `SetNumber`/`SetChoice` sous le propriétaire `effect:<instance_id>`.
+  Future<void> addEffect({required String layerId, required String effectId});
+
   /// Ajoute un groupe en tête de pile.
   Future<void> addGroup({required String name});
 
@@ -206,6 +212,13 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Convertit la sélection active en masque du calque.
   Future<void> maskFromSelection({required String layerId});
 
+  /// Déplace un effet dans la pile ordonnée d'un calque.
+  Future<void> moveEffect({
+    required String layerId,
+    required String instanceId,
+    required int delta,
+  });
+
   /// Déplace un calque dans la pile.
   Future<void> moveLayer({required String id, required int delta});
 
@@ -220,6 +233,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Journalise une action déclenchée par l'interface.
   Future<void> pushHistory({required String label, required String icon});
+
+  /// Applique définitivement les effets d'un calque raster dans ses tuiles.
+  Future<void> rasterizeEffects({required String layerId});
 
   /// Reprend la dernière archive valide du journal WAL, si elle existe (M6).
   Future<bool> recoverAutosave();
@@ -238,6 +254,12 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required bool edgeRefine,
     required double feather,
     required bool sampleAll,
+  });
+
+  /// Retire un effet de la pile d'un calque et efface ses contrôles.
+  Future<void> removeEffect({
+    required String layerId,
+    required String instanceId,
   });
 
   /// Renomme un calque.
@@ -403,6 +425,12 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Active ou désactive un réglage.
   Future<void> toggleAdjustment({required String instanceId});
+
+  /// Active ou désactive un effet de la pile d'un calque.
+  Future<void> toggleEffect({
+    required String layerId,
+    required String instanceId,
+  });
 
   /// Affiche ou masque la grille.
   Future<void> toggleGrid();

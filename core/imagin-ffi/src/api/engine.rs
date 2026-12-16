@@ -1103,6 +1103,54 @@ impl SessionHandle {
         self.dispatch(SessionCommand::ToggleAdjustment(instance_id))
     }
 
+    // --- effets non destructifs (M8) --------------------------------------
+
+    /// Ajoute un effet (valeurs par défaut du catalogue) à la pile d'un calque.
+    ///
+    /// Les contrôles de l'instance créée sont adressés par
+    /// `SetNumber`/`SetChoice` sous le propriétaire `effect:<instance_id>`.
+    pub fn add_effect(&self, layer_id: String, effect_id: String) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::AddEffect {
+            layer_id,
+            effect_id,
+        })
+    }
+
+    /// Retire un effet de la pile d'un calque et efface ses contrôles.
+    pub fn remove_effect(&self, layer_id: String, instance_id: String) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::RemoveEffect {
+            layer_id,
+            instance_id,
+        })
+    }
+
+    /// Active ou désactive un effet de la pile d'un calque.
+    pub fn toggle_effect(&self, layer_id: String, instance_id: String) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::ToggleEffect {
+            layer_id,
+            instance_id,
+        })
+    }
+
+    /// Déplace un effet dans la pile ordonnée d'un calque.
+    pub fn move_effect(
+        &self,
+        layer_id: String,
+        instance_id: String,
+        delta: i32,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::MoveEffect {
+            layer_id,
+            instance_id,
+            delta,
+        })
+    }
+
+    /// Applique définitivement les effets d'un calque raster dans ses tuiles.
+    pub fn rasterize_effects(&self, layer_id: String) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::RasterizeEffects { layer_id })
+    }
+
     // --- historique -------------------------------------------------------
 
     /// Annule la dernière commande.
@@ -2842,6 +2890,62 @@ mod tests {
         assert_eq!(error.code, "super_resolution_too_large");
         assert_eq!(big.snapshot().document.as_ref().unwrap().width, 6000);
         big.shutdown();
+        handle.shutdown();
+    }
+
+    #[test]
+    fn m8_effets_pile_commandes_et_dto() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Effets M8", 32, 32);
+        paint_red(&handle);
+
+        let error = handle
+            .add_effect("l-1".to_string(), "inconnu".to_string())
+            .expect_err("effet inconnu");
+        assert_eq!(error.code, "effect_not_found");
+
+        handle
+            .add_effect("l-1".to_string(), "posterize".to_string())
+            .expect("ajout");
+        let snapshot = handle.snapshot();
+        let layer = snapshot
+            .layers
+            .iter()
+            .find(|layer| layer.id == "l-1")
+            .expect("calque");
+        assert_eq!(layer.effects.len(), 1);
+        let first_id = layer.effects[0].id.clone();
+        assert_eq!(layer.effects[0].effect_id, "posterize");
+        assert!(layer.effects[0].enabled);
+
+        handle
+            .set_number(format!("effect:{first_id}"), "levels".to_string(), 3.0)
+            .expect("contrôle");
+        handle
+            .add_effect("l-1".to_string(), "gaussian".to_string())
+            .expect("second effet");
+        let second_id = handle.snapshot().layers[0].effects[1].id.clone();
+        handle
+            .move_effect("l-1".to_string(), first_id.clone(), 1)
+            .expect("réordonnancement");
+        assert_eq!(handle.snapshot().layers[0].effects[1].id, first_id);
+        handle
+            .toggle_effect("l-1".to_string(), second_id.clone())
+            .expect("désactivation");
+        assert!(!handle.snapshot().layers[0].effects[0].enabled);
+        handle
+            .remove_effect("l-1".to_string(), second_id)
+            .expect("suppression");
+        assert_eq!(handle.snapshot().layers[0].effects.len(), 1);
+        handle
+            .rasterize_effects("l-1".to_string())
+            .expect("rastériser");
+        let snapshot = handle.snapshot();
+        assert!(snapshot.layers[0].effects.is_empty());
+        assert!(snapshot
+            .controls
+            .iter()
+            .all(|entry| !entry.owner_id.starts_with("effect:")));
         handle.shutdown();
     }
 }

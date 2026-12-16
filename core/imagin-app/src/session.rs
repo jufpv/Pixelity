@@ -16,15 +16,16 @@ use imagin_core::auto_retouch::{
 };
 use imagin_core::blend::BlendMode;
 use imagin_core::crop::CropSpec;
+use imagin_core::effects::{apply_effect_stack, is_known_effect};
 use imagin_core::paint::{BrushSettings, PaintStroke, PointerSample};
 use imagin_core::retouch::{RetouchKind, RetouchSettings, RetouchStroke};
 use imagin_core::selection::{self, SelectionMode};
 use imagin_core::{
     compose_document, AdjustmentInfo, AdjustmentOp, Affine, AppliedAdjustment, ColorProfile,
     ContentMap, ControlStore, ControlValue, CoreError, DirtyRegion, DocHistory, DocModel, Document,
-    ExportResult, ExportSettings, Fill, FillRule, Frame, HistoryEntry, Layer, LayerKind,
-    LayerStyle, NewDocumentSpec, PathNode, Preview, RecentDocument, Rect, Rgba8, ShapeKind,
-    TextData, TileGrid, TileId, Vec2, VectorData, VectorPath,
+    EffectInstance, ExportResult, ExportSettings, Fill, FillRule, Frame, HistoryEntry, Layer,
+    LayerKind, LayerStyle, NewDocumentSpec, PathNode, Preview, RecentDocument, Rect, Rgba8,
+    ShapeKind, TextData, TileGrid, TileId, Vec2, VectorData, VectorPath,
 };
 
 use crate::archive::SessionArchive;
@@ -340,6 +341,9 @@ pub struct SessionState {
     active_stroke: Option<ActiveStroke>,
     active_transform: Option<ActiveTransform>,
     gesture_seq: u64,
+    /// Geste de contrôle d'effet en cours (glissements de curseur coalescés
+    /// en une seule entrée d'historique par instance).
+    effect_control_gesture: Option<(u64, String)>,
     preview_bypass: bool,
 }
 
@@ -435,6 +439,7 @@ impl SessionState {
             active_stroke: None,
             active_transform: None,
             gesture_seq: 0,
+            effect_control_gesture: None,
             preview_bypass: false,
         };
 
@@ -510,6 +515,7 @@ impl SessionState {
                             &adjustments,
                             self.render_revision,
                         )
+                        .with_effect_controls(self.controls.clone())
                     }
                     None => DocModel::from_layers_with_render(
                         document.width,
@@ -522,7 +528,8 @@ impl SessionState {
                         &self.content,
                         &adjustments,
                         self.render_revision,
-                    ),
+                    )
+                    .with_effect_controls(self.controls.clone()),
                 }
             }
             None => DocModel::empty(1, 1, self.render_revision),
@@ -749,6 +756,14 @@ impl SessionState {
 
     fn apply_inner(&mut self, command: SessionCommand) -> Result<EventKind, SessionError> {
         use SessionCommand as C;
+        let is_effect_control = matches!(
+            &command,
+            C::SetNumber { owner_id, .. } | C::SetChoice { owner_id, .. }
+                if owner_id.starts_with("effect:")
+        );
+        if !is_effect_control && self.effect_control_gesture.take().is_some() {
+            self.history.end_gesture();
+        }
         match command {
             C::CreateDocument(spec) => {
                 self.create_document(spec);
@@ -1151,7 +1166,10 @@ impl SessionState {
                 value,
             } => {
                 self.controls.set_number(&owner_id, &control_id, value);
-                if owner_id.starts_with("adj:") {
+                if owner_id.starts_with("effect:") {
+                    self.touch();
+                    self.record_effect_control_history(&owner_id);
+                } else if owner_id.starts_with("adj:") {
                     self.touch();
                 } else {
                     self.mark_document_dirty();
@@ -1164,7 +1182,10 @@ impl SessionState {
                 value,
             } => {
                 self.controls.set_choice(&owner_id, &control_id, value);
-                if owner_id.starts_with("adj:") {
+                if owner_id.starts_with("effect:") {
+                    self.touch();
+                    self.record_effect_control_history(&owner_id);
+                } else if owner_id.starts_with("adj:") {
                     self.touch();
                 } else {
                     self.mark_document_dirty();
@@ -1177,7 +1198,9 @@ impl SessionState {
                     .entries()
                     .any(|(key, _)| key.starts_with(&format!("{owner_id}/")));
                 self.controls.reset_owner(&owner_id);
-                if had_entries && owner_id.starts_with("adj:") {
+                if had_entries && owner_id.starts_with("effect:") {
+                    self.push_history(format!("Réinitialiser l'effet — {owner_id}"), "restart_alt");
+                } else if had_entries && owner_id.starts_with("adj:") {
                     self.touch();
                 }
                 Ok(EventKind::Controls)
@@ -1228,6 +1251,39 @@ impl SessionState {
                     self.touch();
                 }
                 Ok(EventKind::Adjustments)
+            }
+            C::AddEffect {
+                layer_id,
+                effect_id,
+            } => {
+                self.add_effect(&layer_id, &effect_id)?;
+                Ok(EventKind::Layers)
+            }
+            C::RemoveEffect {
+                layer_id,
+                instance_id,
+            } => {
+                self.remove_effect(&layer_id, &instance_id);
+                Ok(EventKind::Layers)
+            }
+            C::ToggleEffect {
+                layer_id,
+                instance_id,
+            } => {
+                self.toggle_effect(&layer_id, &instance_id);
+                Ok(EventKind::Layers)
+            }
+            C::MoveEffect {
+                layer_id,
+                instance_id,
+                delta,
+            } => {
+                self.move_effect(&layer_id, &instance_id, delta);
+                Ok(EventKind::Layers)
+            }
+            C::RasterizeEffects { layer_id } => {
+                self.rasterize_effects(&layer_id);
+                Ok(EventKind::Content)
             }
             C::Undo => {
                 self.active_stroke = None;
@@ -1412,7 +1468,10 @@ impl SessionState {
     fn scan_max_sequence(&self) -> u32 {
         let mut max = 0u32;
         let mut consider = |id: &str| {
-            let suffix = id.strip_prefix("l-").or_else(|| id.strip_prefix("adj-"));
+            let suffix = id
+                .strip_prefix("l-")
+                .or_else(|| id.strip_prefix("adj-"))
+                .or_else(|| id.strip_prefix("fx-"));
             if let Some(number) = suffix.and_then(|value| value.parse::<u32>().ok()) {
                 max = max.max(number);
             }
@@ -1422,13 +1481,19 @@ impl SessionState {
             if let Some(instance) = layer.adjustment_instance.as_deref() {
                 consider(instance);
             }
+            for effect in &layer.effects {
+                consider(&effect.id);
+            }
         }
         for applied in &self.applied {
             consider(&applied.instance_id);
         }
         for (key, _) in self.controls.entries() {
             if let Some((owner, _)) = key.split_once('/') {
-                if let Some(instance) = owner.strip_prefix("adj:") {
+                if let Some(instance) = owner
+                    .strip_prefix("adj:")
+                    .or_else(|| owner.strip_prefix("effect:"))
+                {
                     consider(instance);
                 }
             }
@@ -3210,6 +3275,158 @@ impl SessionState {
         format!("l-{}", self.seq)
     }
 
+    fn next_effect_id(&mut self) -> String {
+        self.seq += 1;
+        format!("fx-{}", self.seq)
+    }
+
+    /// Enregistre une modification de contrôle d'effet dans l'historique en
+    /// coalesçant les modifications successives d'une même instance dans une
+    /// seule entrée (geste).
+    fn record_effect_control_history(&mut self, owner_id: &str) {
+        let matches_instance = self.layers.iter().any(|layer| {
+            layer
+                .effects
+                .iter()
+                .any(|effect| effect.owner_id() == owner_id)
+        });
+        if !matches_instance {
+            return;
+        }
+        let state = self.history_state();
+        let delta = self.delta_bytes(&state);
+        if let Some((gesture_id, active_owner)) = self.effect_control_gesture.clone() {
+            if active_owner == owner_id
+                && self
+                    .history
+                    .update_gesture(gesture_id, state.clone(), delta)
+            {
+                return;
+            }
+        }
+        self.gesture_seq += 1;
+        let gesture_id = self.gesture_seq;
+        self.history.begin_gesture(
+            gesture_id,
+            HistoryEntry::new(format!("Effet — {owner_id}"), "tune"),
+            state,
+            delta,
+        );
+        self.effect_control_gesture = Some((gesture_id, owner_id.to_string()));
+    }
+
+    fn add_effect(&mut self, layer_id: &str, effect_id: &str) -> Result<(), SessionError> {
+        if !is_known_effect(effect_id) {
+            return Err(SessionError::new(
+                "effect_not_found",
+                format!("Effet inconnu : {effect_id}"),
+            ));
+        }
+        let Some(index) = self.layer_index(layer_id) else {
+            return Err(SessionError::new(
+                "layer_not_found",
+                format!("Calque introuvable : {layer_id}"),
+            ));
+        };
+        let instance_id = self.next_effect_id();
+        self.layers[index]
+            .effects
+            .push(EffectInstance::new(instance_id, effect_id));
+        self.push_history(format!("Effet — {effect_id}"), "auto_awesome");
+        Ok(())
+    }
+
+    fn remove_effect(&mut self, layer_id: &str, instance_id: &str) {
+        let removed = {
+            let Some(layer) = self.layer_mut(layer_id) else {
+                return;
+            };
+            let Some(position) = layer.effects.iter().position(|e| e.id == instance_id) else {
+                return;
+            };
+            layer.effects.remove(position)
+        };
+        self.controls.reset_owner(&removed.owner_id());
+        self.push_history(
+            format!("Supprimer l'effet — {}", removed.effect_id),
+            "delete_outline",
+        );
+    }
+
+    fn toggle_effect(&mut self, layer_id: &str, instance_id: &str) {
+        let changed = {
+            let Some(layer) = self.layer_mut(layer_id) else {
+                return;
+            };
+            let Some(effect) = layer.effects.iter_mut().find(|e| e.id == instance_id) else {
+                return;
+            };
+            effect.enabled = !effect.enabled;
+            (effect.enabled, effect.effect_id.clone())
+        };
+        let (enabled, effect_id) = changed;
+        let label = if enabled {
+            format!("Activer l'effet — {effect_id}")
+        } else {
+            format!("Désactiver l'effet — {effect_id}")
+        };
+        self.push_history(label, "auto_awesome");
+    }
+
+    fn move_effect(&mut self, layer_id: &str, instance_id: &str, delta: i32) {
+        let moved = {
+            let Some(layer) = self.layer_mut(layer_id) else {
+                return;
+            };
+            let len = layer.effects.len();
+            if len == 0 {
+                return;
+            }
+            let Some(position) = layer.effects.iter().position(|e| e.id == instance_id) else {
+                return;
+            };
+            let target = (position as i32 + delta).clamp(0, len as i32 - 1) as usize;
+            if target == position {
+                return;
+            }
+            let effect = layer.effects.remove(position);
+            let effect_id = effect.effect_id.clone();
+            layer.effects.insert(target, effect);
+            effect_id
+        };
+        self.push_history(format!("Réorganiser l'effet — {moved}"), "swap_vert");
+    }
+
+    fn rasterize_effects(&mut self, layer_id: &str) {
+        let Some(index) = self.layer_index(layer_id) else {
+            return;
+        };
+        if self.layers[index].kind != LayerKind::Raster || self.layers[index].effects.is_empty() {
+            return;
+        }
+        let effects = self.layers[index].effects.clone();
+        let name = self.layers[index].name.clone();
+        let base = self
+            .content
+            .tiles(layer_id)
+            .cloned()
+            .unwrap_or_else(|| Arc::new(TileGrid::new(self.source_width, self.source_height)));
+        let rendered = apply_effect_stack(
+            &effects,
+            &self.controls,
+            &base,
+            self.source_width,
+            self.source_height,
+        );
+        self.content
+            .set_raster(layer_id.to_string(), Arc::new(rendered));
+        for effect in &effects {
+            self.controls.reset_owner(&effect.owner_id());
+        }
+        self.layers[index].effects.clear();
+        self.push_history(format!("Rastériser les effets — {name}"), "auto_awesome");
+    }
+
     fn create_document(&mut self, spec: NewDocumentSpec) {
         // M1 calcule la graine avec la séquence *avant* l'incrément : sur une
         // session neuve le premier document créé reçoit la graine 2 et le
@@ -3550,6 +3767,38 @@ impl SessionState {
         copy.locked = false;
         copy.expanded = true;
         let copy_id = copy.id.clone();
+        // Les instances d'effets dupliquées reçoivent de nouveaux identifiants
+        // (les contrôles étant adressés par `effect:<instance_id>`) et leurs
+        // dérogations sont copiées vers le nouveau propriétaire.
+        let original_effects = std::mem::take(&mut copy.effects);
+        for effect in original_effects {
+            let old_owner = effect.owner_id();
+            let new_instance_id = self.next_effect_id();
+            let new_owner = format!("effect:{new_instance_id}");
+            let overrides: Vec<(String, ControlValue)> = self
+                .controls
+                .entries()
+                .filter_map(|(key, value)| {
+                    let (owner, control_id) = key.split_once('/')?;
+                    (owner == old_owner).then(|| (control_id.to_string(), value.clone()))
+                })
+                .collect();
+            for (control_id, value) in overrides {
+                match value {
+                    ControlValue::Number(number) => {
+                        self.controls.set_number(&new_owner, &control_id, number);
+                    }
+                    ControlValue::Choice(choice) => {
+                        self.controls.set_choice(&new_owner, &control_id, choice);
+                    }
+                }
+            }
+            copy.effects.push(EffectInstance {
+                id: new_instance_id,
+                effect_id: effect.effect_id,
+                enabled: effect.enabled,
+            });
+        }
         if let Some(tiles) = self.content.tiles(id).cloned() {
             self.content.set_raster(copy_id.clone(), tiles);
         }
@@ -3569,6 +3818,14 @@ impl SessionState {
             return;
         };
         let removed = self.layers.remove(index);
+        let effect_owners: Vec<String> = removed
+            .effects
+            .iter()
+            .map(EffectInstance::owner_id)
+            .collect();
+        for owner in effect_owners {
+            self.controls.reset_owner(&owner);
+        }
         self.content.clear_layer(id);
         if self.demo_recent_layer.as_deref() == Some(id) {
             self.demo_recent_layer = None;

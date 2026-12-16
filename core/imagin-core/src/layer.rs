@@ -45,6 +45,36 @@ impl LayerKind {
     }
 }
 
+/// Instance d'effet non destructif attachée à un calque (M8).
+///
+/// Les réglages de l'instance sont stockés dans le [`crate::controls::ControlStore`]
+/// sous le propriétaire `effect:<id>` (voir [`EffectInstance::owner_id`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectInstance {
+    /// Identifiant unique de l'instance (porté par les contrôles `effect:<id>`).
+    pub id: String,
+    /// Identifiant catalogue de l'effet (`gaussian`, `posterize`…).
+    pub effect_id: String,
+    /// Activation ; un effet désactivé est une identité exacte.
+    pub enabled: bool,
+}
+
+impl EffectInstance {
+    /// Construit une instance active.
+    pub fn new(id: impl Into<String>, effect_id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            effect_id: effect_id.into(),
+            enabled: true,
+        }
+    }
+
+    /// Préfixe des clés de contrôles de cette instance (`effect:<id>`).
+    pub fn owner_id(&self) -> String {
+        format!("effect:{}", self.id)
+    }
+}
+
 /// Calque tel que manipulé par les cas d'usage de M2/M4.
 ///
 /// La vue aplatie porte aussi la transformation géométrique du calque : elle
@@ -87,6 +117,9 @@ pub struct Layer {
     pub text: Option<TextData>,
     /// Style de calque non destructif (contour, ombres, remplissage) (M7).
     pub styles: Option<LayerStyle>,
+    /// Pile ordonnée d'effets non destructifs (M8) ; l'ordre d'ajout est
+    /// l'ordre d'application. Vide par défaut (chemin rapide).
+    pub effects: Vec<EffectInstance>,
     /// Boîte englobante du contenu du calque, dans son repère local (avant
     /// transformation).
     ///
@@ -117,6 +150,7 @@ impl Layer {
             vector: None,
             text: None,
             styles: None,
+            effects: Vec::new(),
             bounds: Rect::empty(),
         }
     }
@@ -177,6 +211,12 @@ impl Layer {
     /// Renseigne le style de calque.
     pub fn with_styles(mut self, styles: LayerStyle) -> Self {
         self.styles = Some(styles);
+        self
+    }
+
+    /// Renseigne la pile d'effets non destructifs du calque.
+    pub fn with_effects(mut self, effects: Vec<EffectInstance>) -> Self {
+        self.effects = effects;
         self
     }
 }
@@ -290,6 +330,7 @@ mod tests {
         assert_eq!(layer.width(), 0);
         assert_eq!(layer.height(), 0);
         assert!(layer.bounds.is_empty());
+        assert!(layer.effects.is_empty());
     }
 
     #[test]
@@ -328,6 +369,15 @@ mod tests {
         assert_eq!(LayerKind::parse("Raster"), None);
         assert_eq!(LayerKind::parse(""), None);
         assert_eq!(LayerKind::parse("adjustment"), Some(LayerKind::Adjustment));
+    }
+
+    #[test]
+    fn instance_d_effet_et_proprietaire() {
+        let effect = EffectInstance::new("fx-1", "gaussian");
+        assert_eq!(effect.id, "fx-1");
+        assert_eq!(effect.effect_id, "gaussian");
+        assert!(effect.enabled);
+        assert_eq!(effect.owner_id(), "effect:fx-1");
     }
 
     #[test]

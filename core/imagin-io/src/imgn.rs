@@ -30,9 +30,12 @@
 //! Le manifeste contient : `schema_version` (`"1.0"`), `canvas` (document
 //! optionnel : nom, dimensions, résolution, espace colorimétrique, profondeur,
 //! graine, `dirty`), `source_width`/`source_height`, `layers` (toutes les
-//! propriétés de `Layer`, transformation affine et instance de réglage
-//! comprises), `selected_layer`, `applied_adjustments`, `controls`,
-//! `crop`, `preview_bypass` et `has_selection`.
+//! propriétés de `Layer`, transformation affine, instance de réglage et pile
+//! d'effets non destructifs comprises), `selected_layer`,
+//! `applied_adjustments`, `controls`, `crop`, `preview_bypass` et
+//! `has_selection`. Le champ `effects` des calques est optionnel à la lecture
+//! (`serde(default)`) : les archives antérieures à M8 sont relues avec une
+//! pile vide.
 //!
 //! # Versionnage
 //!
@@ -74,10 +77,10 @@ use std::sync::Arc;
 use imagin_app::SessionArchive;
 use imagin_core::{
     AdjustmentInfo, Affine, AppliedAdjustment, ContentMap, ControlStore, ControlValue, CropSpec,
-    Document, DropShadow, Fill, FillRule, GradientStop, Layer, LayerKind, LayerStyle, LineCap,
-    LineJoin, PathNode, PathStroke, Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition,
-    StyleStroke, Subpath, TextAlign, TextData, Tile, TileGrid, TileId, Vec2, VectorData,
-    VectorPath, TILE_BYTES,
+    Document, DropShadow, EffectInstance, Fill, FillRule, GradientStop, Layer, LayerKind,
+    LayerStyle, LineCap, LineJoin, PathNode, PathStroke, Rect, Rgba8, ShapeGeometry, ShapeKind,
+    StrokePosition, StyleStroke, Subpath, TextAlign, TextData, Tile, TileGrid, TileId, Vec2,
+    VectorData, VectorPath, TILE_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
@@ -143,6 +146,22 @@ struct LayerManifest {
     text: Option<TextDataManifest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     styles: Option<LayerStyleManifest>,
+    /// Pile ordonnée d'effets non destructifs (M8). `serde(default)` assure la
+    /// lecture des archives antérieures à M8, où la clé est absente.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    effects: Vec<EffectInstanceManifest>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct EffectInstanceManifest {
+    id: String,
+    effect_id: String,
+    #[serde(default = "default_effect_enabled")]
+    enabled: bool,
+}
+
+fn default_effect_enabled() -> bool {
+    true
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -448,6 +467,31 @@ impl From<&Layer> for LayerManifest {
                 .styles
                 .as_ref()
                 .map(|styles| LayerStyleManifest::from(styles.clone())),
+            effects: layer
+                .effects
+                .iter()
+                .map(EffectInstanceManifest::from)
+                .collect(),
+        }
+    }
+}
+
+impl From<&EffectInstance> for EffectInstanceManifest {
+    fn from(effect: &EffectInstance) -> Self {
+        Self {
+            id: effect.id.clone(),
+            effect_id: effect.effect_id.clone(),
+            enabled: effect.enabled,
+        }
+    }
+}
+
+impl From<EffectInstanceManifest> for EffectInstance {
+    fn from(effect: EffectInstanceManifest) -> Self {
+        Self {
+            id: effect.id,
+            effect_id: effect.effect_id,
+            enabled: effect.enabled,
         }
     }
 }
@@ -475,6 +519,11 @@ impl TryFrom<LayerManifest> for Layer {
             vector: layer.vector.map(TryInto::try_into).transpose()?,
             text: layer.text.map(TryInto::try_into).transpose()?,
             styles: layer.styles.map(TryInto::try_into).transpose()?,
+            effects: layer
+                .effects
+                .into_iter()
+                .map(EffectInstance::from)
+                .collect(),
             bounds: Rect::empty(),
         })
     }

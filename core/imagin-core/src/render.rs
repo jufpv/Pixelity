@@ -69,6 +69,19 @@
 //! bornées à la tuile courante : leurs bords ne voient pas les tuiles
 //! voisines (limite documentée pour les réglages spatiaux).
 //!
+//! ## Effets non destructifs par calque (M8)
+//!
+//! La pile [`LayerNode::effects`] de chaque calque est évaluée **avant**
+//! l'opacité, le masque, la transformation et le mode de fusion. Les effets
+//! étant spatiaux (flous, distorsions, lueur) et définis en coordonnées
+//! document, ils sont calculés en une **prépass par calque** sur la grille
+//! source complète, puis la grille transformée alimente le compositeur de
+//! tuiles existant. Le résultat par tuiles est donc identique au plein buffer
+//! (mêmes pixels, aucun couture de tuile). Une pile vide ou entièrement
+//! désactivée ne déclenche aucune prépass : le chemin chaud M3/M4 est conservé.
+//! `compose_tile_prepared` permet à l'adaptateur CPU de fournir des grilles
+//! déjà préparées (styles, texte, vecteurs et effets) avec son cache propre.
+//!
 //! [`crate::adjustments::AdjustmentOp`]: crate::adjustments::AdjustmentOp
 
 use std::collections::BTreeMap;
@@ -76,6 +89,7 @@ use std::sync::Arc;
 
 use crate::blend::{composite, BlendMode};
 use crate::color::{ColorProfile, LinRgba, Rgba8};
+use crate::effects::{apply_effect_stack, has_active_effects};
 use crate::geom::{Affine, Rect};
 use crate::tile::{Tile, TileGrid, TileId, TILE_PIXELS, TILE_SIZE};
 use crate::tree::{DocModel, LayerNode, NodeId, NodeKind};
@@ -161,31 +175,94 @@ impl Viewport {
     }
 }
 
+/// Prépare les grilles de contenu issues des effets non destructifs.
+///
+/// `base_assets` associe éventuellement un identifiant de nœud à une grille
+/// déjà préparée (vecteur, texte, calque stylé). La fonction retourne une
+/// copie de cette carte où chaque calque portant une pile d'effets active est
+/// remplacé par le résultat de [`apply_effect_stack`] appliqué à sa grille de
+/// contenu (ou à une grille vide si le calque n'a pas de tuile, ce qui permet
+/// aux générateurs comme `clouds` de produire leur champ). Les calques sans
+/// effet actif sont laissés inchangés ; le résultat ne modifie jamais
+/// `base_assets` ni le contenu du document.
+pub fn prepare_effect_assets(
+    doc: &DocModel,
+    base_assets: Option<&BTreeMap<NodeId, Arc<TileGrid>>>,
+) -> BTreeMap<NodeId, Arc<TileGrid>> {
+    let mut assets = base_assets.cloned().unwrap_or_default();
+    if doc.source_width == 0 || doc.source_height == 0 {
+        return assets;
+    }
+    collect_effect_assets(&doc.root, doc, &mut assets);
+    assets
+}
+
+fn collect_effect_assets(
+    node: &LayerNode,
+    doc: &DocModel,
+    assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
+) {
+    if matches!(
+        node.kind,
+        NodeKind::Raster | NodeKind::Vector | NodeKind::Text
+    ) && has_active_effects(&node.effects)
+    {
+        let base = assets
+            .get(&node.id)
+            .cloned()
+            .or_else(|| node.content.tiles().cloned())
+            .unwrap_or_else(|| Arc::new(TileGrid::new(doc.source_width, doc.source_height)));
+        let transformed = apply_effect_stack(
+            &node.effects,
+            &doc.effect_controls,
+            &base,
+            doc.source_width,
+            doc.source_height,
+        );
+        assets.insert(node.id.clone(), Arc::new(transformed));
+    }
+    for child in &node.children {
+        collect_effect_assets(child, doc, assets);
+    }
+}
+
 /// Compose une tuile du document.
 ///
 /// Retourne `None` si la tuile est entièrement transparente (aucune source
 /// visible dans cette zone). Les tuiles de bord sont complétées de transparent.
+/// Les effets de calque sont appliqués en prépass (voir [`prepare_effect_assets`]).
 pub fn compose_tile(doc: &DocModel, tile: TileId) -> Option<Tile> {
-    compose_tile_inner(doc, tile, None)
+    let prepared = prepare_effect_assets(doc, None);
+    compose_tile_inner(doc, tile, Some(&prepared))
 }
 
 /// Compose une tuile du document avec des contenus préparés par l'adaptateur
 /// (calques vectoriels, texte et calques stylés).
 ///
 /// `assets` associe un identifiant de nœud à sa grille de tuiles rastérisée ;
-/// elle est consultée en priorité sur le contenu raster du nœud. Sans entrée,
-/// un calque `Vector`/`Text` reste ignoré et un calque `Raster` conserve son
-/// comportement historique.
+/// elle est consultée en priorité sur le contenu raster du nœud. Les effets
+/// non destructifs du nœud sont appliqués par-dessus cette grille avant
+/// composition (opacité, masque, transformation, fusion).
 pub fn compose_tile_with_assets(
     doc: &DocModel,
     tile: TileId,
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
 ) -> Option<Tile> {
-    if assets.is_empty() {
-        compose_tile_inner(doc, tile, None)
-    } else {
-        compose_tile_inner(doc, tile, Some(assets))
-    }
+    let prepared = prepare_effect_assets(doc, Some(assets));
+    compose_tile_inner(doc, tile, Some(&prepared))
+}
+
+/// Compose une tuile à partir de grilles **déjà préparées** (effets compris).
+///
+/// Utilisé par l'adaptateur CPU qui met en cache les grilles finales par
+/// calque : le compositeur n'applique aucune prépass supplémentaire et lit
+/// directement `assets` (une entrée absente retombe sur le contenu raster).
+pub fn compose_tile_prepared(
+    doc: &DocModel,
+    tile: TileId,
+    assets: &BTreeMap<NodeId, Arc<TileGrid>>,
+) -> Option<Tile> {
+    compose_tile_inner(doc, tile, Some(assets))
 }
 
 fn compose_tile_inner(
@@ -241,7 +318,8 @@ fn compose_tile_inner(
 /// Fonction séquentielle volontairement simple : les mesures de performance et
 /// le viewport passent par `imagin-render-cpu`.
 pub fn compose_document(doc: &DocModel) -> Frame {
-    compose_document_inner(doc, None)
+    let prepared = prepare_effect_assets(doc, None);
+    compose_document_prepared(doc, &prepared)
 }
 
 /// Compose tout le document à l'échelle 1:1 avec des contenus préparés
@@ -250,16 +328,15 @@ pub fn compose_document_with_assets(
     doc: &DocModel,
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
 ) -> Frame {
-    if assets.is_empty() {
-        compose_document_inner(doc, None)
-    } else {
-        compose_document_inner(doc, Some(assets))
-    }
+    let prepared = prepare_effect_assets(doc, Some(assets));
+    compose_document_prepared(doc, &prepared)
 }
 
-fn compose_document_inner(
+/// Compose tout le document à partir de grilles déjà préparées (effets
+/// compris), sans recalculer les prépass.
+pub fn compose_document_prepared(
     doc: &DocModel,
-    assets: Option<&BTreeMap<NodeId, Arc<TileGrid>>>,
+    assets: &BTreeMap<NodeId, Arc<TileGrid>>,
 ) -> Frame {
     let width = doc.width;
     let height = doc.height;
@@ -269,7 +346,7 @@ fn compose_document_inner(
     for row in 0..rows {
         for column in 0..columns {
             let id = TileId::new(column, row);
-            let Some(tile) = compose_tile_inner(doc, id, assets) else {
+            let Some(tile) = compose_tile_inner(doc, id, Some(assets)) else {
                 continue;
             };
             let x0 = column * TILE_SIZE;

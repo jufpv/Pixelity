@@ -16,8 +16,9 @@ use std::sync::Arc;
 use crate::adjustments::AdjustmentOp;
 use crate::blend::BlendMode;
 use crate::color::ColorProfile;
+use crate::controls::ControlStore;
 use crate::geom::{Affine, Rect};
-use crate::layer::{Layer, LayerKind};
+use crate::layer::{EffectInstance, Layer, LayerKind};
 use crate::styles::LayerStyle;
 use crate::text::TextData;
 use crate::tile::TileGrid;
@@ -132,6 +133,9 @@ pub struct LayerNode {
     pub text: Option<TextData>,
     /// Style de calque non destructif (M7).
     pub styles: Option<LayerStyle>,
+    /// Pile ordonnée d'effets non destructifs (M8), appliquée au contenu du
+    /// calque avant opacité, masque, transformation et fusion.
+    pub effects: Vec<EffectInstance>,
 }
 
 impl LayerNode {
@@ -155,6 +159,7 @@ impl LayerNode {
             vector: None,
             text: None,
             styles: None,
+            effects: Vec::new(),
         }
     }
 
@@ -365,6 +370,10 @@ pub struct DocModel {
     pub view: Affine,
     /// Profil colorimétrique d'interprétation des tuiles (sRGB par défaut).
     pub profile: ColorProfile,
+    /// Dérogations de contrôles utilisées pour résoudre les effets de la pile
+    /// (propriétaires `effect:<instance_id>`). Vide pour les constructeurs
+    /// historiques M3-M7 : les effets y prennent leurs valeurs par défaut.
+    pub effect_controls: ControlStore,
     /// Racine (groupe implicite, toujours visible et opaque).
     pub root: LayerNode,
     /// Révision de rendu.
@@ -383,6 +392,7 @@ impl DocModel {
             source_height: height,
             view: Affine::IDENTITY,
             profile: ColorProfile::Srgb,
+            effect_controls: ControlStore::new(),
             root,
             revision,
         }
@@ -475,9 +485,21 @@ impl DocModel {
             source_height,
             view,
             profile,
+            effect_controls: ControlStore::new(),
             root,
             revision,
         }
+    }
+
+    /// Attache le magasin de contrôles résolvant les effets de la pile.
+    ///
+    /// Les clés attendues sont `effect:<instance_id>/<contrôle>`. Ce
+    /// constructeur par composition garde la compatibilité des signatures
+    /// M3-M7 tout en permettant aux appelants (session) de transmettre leurs
+    /// dérogations sans dupliquer le constructeur complet.
+    pub fn with_effect_controls(mut self, controls: ControlStore) -> Self {
+        self.effect_controls = controls;
+        self
     }
 
     fn parse_children(
@@ -526,6 +548,7 @@ impl DocModel {
         node.vector = layer.vector.clone();
         node.text = layer.text.clone();
         node.styles = layer.styles.clone();
+        node.effects = layer.effects.clone();
         if let Some(LayerContent::Raster(tiles)) = content.content(&layer.id) {
             node.content = LayerContent::Raster(Arc::clone(tiles));
         }

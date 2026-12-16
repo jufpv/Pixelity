@@ -393,6 +393,44 @@ pub enum SessionCommand {
     /// Active ou désactive un réglage.
     ToggleAdjustment(String),
 
+    // --- effets non destructifs (M8) --------------------------------------
+    /// Ajoute un effet (valeurs par défaut du catalogue) à la pile d'un calque.
+    AddEffect {
+        /// Identifiant du calque cible.
+        layer_id: String,
+        /// Identifiant catalogue de l'effet.
+        effect_id: String,
+    },
+    /// Retire un effet de la pile d'un calque et efface ses contrôles.
+    RemoveEffect {
+        /// Identifiant du calque cible.
+        layer_id: String,
+        /// Identifiant d'instance de l'effet (`effect:<instance_id>`).
+        instance_id: String,
+    },
+    /// Active ou désactive un effet de la pile d'un calque.
+    ToggleEffect {
+        /// Identifiant du calque cible.
+        layer_id: String,
+        /// Identifiant d'instance de l'effet.
+        instance_id: String,
+    },
+    /// Déplace un effet dans la pile ordonnée d'un calque.
+    MoveEffect {
+        /// Identifiant du calque cible.
+        layer_id: String,
+        /// Identifiant d'instance de l'effet.
+        instance_id: String,
+        /// Déplacement relatif (positif = vers la fin de la pile d'application).
+        delta: i32,
+    },
+    /// Applique définitivement les effets d'un calque raster dans ses tuiles et
+    /// vide sa pile d'effets (action réversible par l'historique).
+    RasterizeEffects {
+        /// Identifiant du calque cible.
+        layer_id: String,
+    },
+
     /// Annule.
     Undo,
     /// Rétablit.

@@ -116,6 +116,17 @@ pub struct CropInfoDto {
     pub angle_degrees: f32,
 }
 
+/// Instance d'effet non destructif attachée à un calque (M8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectInstanceDto {
+    /// Identifiant unique d'instance (contrôles sous `effect:<id>`).
+    pub id: String,
+    /// Identifiant catalogue de l'effet (`gaussian`, `posterize`…).
+    pub effect_id: String,
+    /// Activation ; un effet désactivé est une identité exacte.
+    pub enabled: bool,
+}
+
 /// Calque tel qu'affiché dans le panneau.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayerDto {
@@ -149,6 +160,8 @@ pub struct LayerDto {
     pub text: Option<TextDataDto>,
     /// Style de calque non destructif (M7).
     pub styles: Option<LayerStyleDto>,
+    /// Pile ordonnée d'effets non destructifs (M8), vide par défaut.
+    pub effects: Vec<EffectInstanceDto>,
     /// Abscisse de la boîte englobante du contenu (repère local du calque).
     pub bounds_x: i32,
     /// Ordonnée de la boîte englobante du contenu (repère local du calque).

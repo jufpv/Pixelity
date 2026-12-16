@@ -147,6 +147,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DropShadowDto dco_decode_drop_shadow_dto(dynamic raw);
 
   @protected
+  EffectInstanceDto dco_decode_effect_instance_dto(dynamic raw);
+
+  @protected
   EventKindDto dco_decode_event_kind_dto(dynamic raw);
 
   @protected
@@ -213,6 +216,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DropShadowDto> dco_decode_list_drop_shadow_dto(dynamic raw);
+
+  @protected
+  List<EffectInstanceDto> dco_decode_list_effect_instance_dto(dynamic raw);
 
   @protected
   List<GradientStopDto> dco_decode_list_gradient_stop_dto(dynamic raw);
@@ -525,6 +531,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DropShadowDto sse_decode_drop_shadow_dto(SseDeserializer deserializer);
 
   @protected
+  EffectInstanceDto sse_decode_effect_instance_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   EventKindDto sse_decode_event_kind_dto(SseDeserializer deserializer);
 
   @protected
@@ -599,6 +610,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DropShadowDto> sse_decode_list_drop_shadow_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<EffectInstanceDto> sse_decode_list_effect_instance_dto(
     SseDeserializer deserializer,
   );
 
@@ -980,6 +996,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_drop_shadow_dto(DropShadowDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_effect_instance_dto(
+    EffectInstanceDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_event_kind_dto(EventKindDto self, SseSerializer serializer);
 
   @protected
@@ -1069,6 +1091,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_drop_shadow_dto(
     List<DropShadowDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_effect_instance_dto(
+    List<EffectInstanceDto> self,
     SseSerializer serializer,
   );
 

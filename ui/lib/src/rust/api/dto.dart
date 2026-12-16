@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Métadonnées d'un réglage.
 class AdjustmentInfoDto {
@@ -306,6 +306,36 @@ class DropShadowDto {
           offsetY == other.offsetY &&
           blur == other.blur &&
           spread == other.spread;
+}
+
+/// Instance d'effet non destructif attachée à un calque (M8).
+class EffectInstanceDto {
+  /// Identifiant unique d'instance (contrôles sous `effect:<id>`).
+  final String id;
+
+  /// Identifiant catalogue de l'effet (`gaussian`, `posterize`…).
+  final String effectId;
+
+  /// Activation ; un effet désactivé est une identité exacte.
+  final bool enabled;
+
+  const EffectInstanceDto({
+    required this.id,
+    required this.effectId,
+    required this.enabled,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ effectId.hashCode ^ enabled.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EffectInstanceDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          effectId == other.effectId &&
+          enabled == other.enabled;
 }
 
 /// Nature du changement diffusé par un événement.
@@ -745,6 +775,9 @@ class LayerDto {
   /// Style de calque non destructif (M7).
   final LayerStyleDto? styles;
 
+  /// Pile ordonnée d'effets non destructifs (M8), vide par défaut.
+  final List<EffectInstanceDto> effects;
+
   /// Abscisse de la boîte englobante du contenu (repère local du calque).
   final int boundsX;
 
@@ -773,6 +806,7 @@ class LayerDto {
     this.vector,
     this.text,
     this.styles,
+    required this.effects,
     required this.boundsX,
     required this.boundsY,
     required this.width,
@@ -796,6 +830,7 @@ class LayerDto {
       vector.hashCode ^
       text.hashCode ^
       styles.hashCode ^
+      effects.hashCode ^
       boundsX.hashCode ^
       boundsY.hashCode ^
       width.hashCode ^
@@ -821,6 +856,7 @@ class LayerDto {
           vector == other.vector &&
           text == other.text &&
           styles == other.styles &&
+          effects == other.effects &&
           boundsX == other.boundsX &&
           boundsY == other.boundsY &&
           width == other.width &&

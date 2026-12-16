@@ -12,9 +12,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use imagin_app::ports::{Frame, PortResult, RenderRequest, Renderer};
+use imagin_core::effects::{apply_effect_stack, has_active_effects};
 use imagin_core::{
-    compose_tile_with_assets, DirtyRegion, DocModel, LayerNode, LayerStyle, NodeId, NodeKind, Rect,
-    TextData, Tile, TileGrid, TileId, VectorData, Viewport, TILE_SIZE,
+    compose_tile_prepared, ControlStore, ControlValue, DirtyRegion, DocModel, EffectInstance,
+    LayerNode, LayerStyle, NodeId, NodeKind, Rect, TextData, Tile, TileGrid, TileId, VectorData,
+    Viewport, TILE_SIZE,
 };
 use rayon::prelude::*;
 
@@ -48,10 +50,21 @@ pub struct RenderStats {
     pub cache_tiles: usize,
 }
 
-/// Signature des données source d'un asset M7 (pour ne pas le reconstruire
-/// quand un autre calque change).
+/// Signature des données source d'un asset (M7 + effets M8) pour ne pas le
+/// reconstruire quand un autre calque change.
 #[derive(Clone, Debug)]
-enum AssetKey {
+struct AssetKey {
+    kind: AssetKind,
+    /// Pile d'effets (ordre et activation compris) appliquée au contenu.
+    effects: Vec<EffectInstance>,
+    /// Dérogations de contrôles pertinentes pour les seules instances de ce
+    /// calque (`effect:<id>/…`), afin qu'un contrôle d'outil ou de réglage
+    /// n'invalide pas les assets.
+    effect_controls: ControlStore,
+}
+
+#[derive(Clone, Debug)]
+enum AssetKind {
     Vector {
         data: VectorData,
         styles: Option<LayerStyle>,
@@ -62,38 +75,96 @@ enum AssetKey {
         path: Option<VectorData>,
     },
     Raster {
-        base: Arc<TileGrid>,
-        styles: LayerStyle,
+        base: Option<Arc<TileGrid>>,
+        styles: Option<LayerStyle>,
     },
 }
 
 impl PartialEq for AssetKey {
     fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
+        if self.effects != other.effects || self.effect_controls != other.effect_controls {
+            return false;
+        }
+        match (&self.kind, &other.kind) {
             (
-                AssetKey::Vector { data, styles },
-                AssetKey::Vector {
+                AssetKind::Vector { data, styles },
+                AssetKind::Vector {
                     data: other_data,
                     styles: other_styles,
                 },
             ) => data == other_data && styles == other_styles,
             (
-                AssetKey::Text { text, styles, path },
-                AssetKey::Text {
+                AssetKind::Text { text, styles, path },
+                AssetKind::Text {
                     text: other_text,
                     styles: other_styles,
                     path: other_path,
                 },
             ) => text == other_text && styles == other_styles && path == other_path,
             (
-                AssetKey::Raster { base, styles },
-                AssetKey::Raster {
+                AssetKind::Raster { base, styles },
+                AssetKind::Raster {
                     base: other_base,
                     styles: other_styles,
                 },
-            ) => Arc::ptr_eq(base, other_base) && styles == other_styles,
+            ) => {
+                styles == other_styles
+                    && match (base, other_base) {
+                        (Some(left), Some(right)) => Arc::ptr_eq(left, right),
+                        (None, None) => true,
+                        _ => false,
+                    }
+            }
             _ => false,
         }
+    }
+}
+
+/// Extrait les dérogations de contrôles des instances d'effets d'un calque.
+fn effect_controls_for(effects: &[EffectInstance], controls: &ControlStore) -> ControlStore {
+    let mut filtered = ControlStore::new();
+    if effects.is_empty() {
+        return filtered;
+    }
+    for (key, value) in controls.entries() {
+        let Some((owner_id, control_id)) = key.split_once('/') else {
+            continue;
+        };
+        let Some(instance_id) = owner_id.strip_prefix("effect:") else {
+            continue;
+        };
+        if !effects.iter().any(|effect| effect.id == instance_id) {
+            continue;
+        }
+        match value {
+            ControlValue::Number(number) => {
+                filtered.set_number(owner_id, control_id, *number);
+            }
+            ControlValue::Choice(choice) => {
+                filtered.set_choice(owner_id, control_id, choice.clone());
+            }
+        }
+    }
+    filtered
+}
+
+/// Applique la pile d'effets à une grille de contenu déjà stylée.
+fn with_effects(
+    grid: Arc<TileGrid>,
+    node: &LayerNode,
+    doc: &DocModel,
+    active: bool,
+) -> Arc<TileGrid> {
+    if active {
+        Arc::new(apply_effect_stack(
+            &node.effects,
+            &doc.effect_controls,
+            &grid,
+            doc.source_width,
+            doc.source_height,
+        ))
+    } else {
+        grid
     }
 }
 
@@ -236,7 +307,7 @@ impl CpuRenderer {
                 .map(|id| {
                     (
                         id,
-                        compose_tile_with_assets(doc, id, assets).filter(|tile| !tile.is_empty()),
+                        compose_tile_prepared(doc, id, assets).filter(|tile| !tile.is_empty()),
                     )
                 })
                 .collect()
@@ -550,7 +621,7 @@ impl Renderer for CpuRenderer {
                     let usable_height = (height - y0).min(TILE_SIZE);
                     for column in 0..columns {
                         let id = TileId::new(column, tile_y);
-                        let Some(tile) = compose_tile_with_assets(doc, id, assets) else {
+                        let Some(tile) = compose_tile_prepared(doc, id, assets) else {
                             empty.fetch_add(1, Ordering::Relaxed);
                             continue;
                         };
@@ -588,8 +659,9 @@ impl Renderer for CpuRenderer {
     }
 }
 
-/// Parcourt l'arbre et prépare les assets des calques M7 en réutilisant
-/// ceux dont la source n'a pas changé.
+/// Parcourt l'arbre et prépare les assets des calques M7/M8 (vecteurs, texte,
+/// styles et effets non destructifs) en réutilisant ceux dont la source, la
+/// pile d'effets et les contrôles d'effets n'ont pas changé.
 fn collect_assets(
     node: &LayerNode,
     doc: &DocModel,
@@ -598,12 +670,19 @@ fn collect_assets(
     assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
     keys: &mut BTreeMap<NodeId, AssetKey>,
 ) {
+    let active_effects = has_active_effects(&node.effects);
+    let effect_controls = effect_controls_for(&node.effects, &doc.effect_controls);
+    let effects_signature = node.effects.clone();
     match node.kind {
         NodeKind::Vector => {
             if let Some(data) = &node.vector {
-                let key = AssetKey::Vector {
-                    data: data.clone(),
-                    styles: node.styles.clone(),
+                let key = AssetKey {
+                    kind: AssetKind::Vector {
+                        data: data.clone(),
+                        styles: node.styles.clone(),
+                    },
+                    effects: effects_signature,
+                    effect_controls,
                 };
                 if old_keys.get(&node.id) == Some(&key) {
                     if let Some(existing) = old_assets.get(&node.id) {
@@ -618,6 +697,7 @@ fn collect_assets(
                         }
                         None => Arc::new(grid),
                     };
+                    let styled = with_effects(styled, node, doc, active_effects);
                     if !styled.is_empty() {
                         assets.insert(node.id.clone(), styled);
                     }
@@ -633,10 +713,14 @@ fn collect_assets(
                     .and_then(|id| doc.find(id))
                     .and_then(|source| source.vector.clone());
                 let path_ref = path_vector.as_ref().map(|vector| &vector.path);
-                let key = AssetKey::Text {
-                    text: text.clone(),
-                    styles: node.styles.clone(),
-                    path: path_vector.clone(),
+                let key = AssetKey {
+                    kind: AssetKind::Text {
+                        text: text.clone(),
+                        styles: node.styles.clone(),
+                        path: path_vector.clone(),
+                    },
+                    effects: effects_signature,
+                    effect_controls,
                 };
                 if old_keys.get(&node.id) == Some(&key) {
                     if let Some(existing) = old_assets.get(&node.id) {
@@ -688,6 +772,7 @@ fn collect_assets(
                             ),
                             None => Arc::new(grid),
                         };
+                        let styled = with_effects(styled, node, doc, active_effects);
                         if !styled.is_empty() {
                             assets.insert(node.id.clone(), styled);
                         }
@@ -697,10 +782,19 @@ fn collect_assets(
             }
         }
         NodeKind::Raster => {
-            if let (Some(style), Some(base)) = (&node.styles, node.content.tiles()) {
-                let key = AssetKey::Raster {
-                    base: Arc::clone(base),
-                    styles: style.clone(),
+            let has_style = node.styles.is_some();
+            let base = node.content.tiles().cloned();
+            // Chemin rapide : ni style ni effet actif ⇒ aucune prépass ni
+            // entrée de cache, le compositeur lit directement le contenu raster.
+            if has_style || active_effects {
+                let base_for_key = node.content.tiles().cloned();
+                let key = AssetKey {
+                    kind: AssetKind::Raster {
+                        base: base_for_key,
+                        styles: node.styles.clone(),
+                    },
+                    effects: effects_signature,
+                    effect_controls,
                 };
                 if old_keys.get(&node.id) == Some(&key) {
                     if let Some(existing) = old_assets.get(&node.id) {
@@ -708,8 +802,19 @@ fn collect_assets(
                         keys.insert(node.id.clone(), key);
                     }
                 } else {
-                    let styled =
-                        apply_styles_to_grid(base, style, doc.source_width, doc.source_height);
+                    let base_grid = base.unwrap_or_else(|| {
+                        Arc::new(TileGrid::new(doc.source_width, doc.source_height))
+                    });
+                    let styled = match &node.styles {
+                        Some(style) => apply_styles_to_grid(
+                            &base_grid,
+                            style,
+                            doc.source_width,
+                            doc.source_height,
+                        ),
+                        None => base_grid,
+                    };
+                    let styled = with_effects(styled, node, doc, active_effects);
                     assets.insert(node.id.clone(), styled);
                     keys.insert(node.id.clone(), key);
                 }

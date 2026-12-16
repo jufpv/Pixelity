@@ -49,13 +49,16 @@ pub use error::CoreError;
 pub use export::{ExportResult, ExportSettings};
 pub use geom::{Affine, Rect};
 pub use histogram::Histogram;
-pub use layer::{AdjustmentInfo, AppliedAdjustment, HistoryEntry, Layer, LayerKind};
+pub use layer::{
+    AdjustmentInfo, AppliedAdjustment, EffectInstance, HistoryEntry, Layer, LayerKind,
+};
 pub use metrics::{compare as compare_images, delta_e00, srgb_to_lab, ImageMetrics};
 pub use paint::{BrushSettings, PaintStroke, PointerSample};
 pub use preview::Preview;
 pub use render::{
-    compose_document, compose_document_with_assets, compose_tile, compose_tile_with_assets,
-    resample_nearest, Frame, Viewport,
+    compose_document, compose_document_prepared, compose_document_with_assets, compose_tile,
+    compose_tile_prepared, compose_tile_with_assets, prepare_effect_assets, resample_nearest,
+    Frame, Viewport,
 };
 pub use styles::{DropShadow, LayerStyle, StrokePosition, StyleStroke};
 pub use text::{TextAlign, TextData};

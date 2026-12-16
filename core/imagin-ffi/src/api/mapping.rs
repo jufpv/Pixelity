@@ -9,19 +9,19 @@ use imagin_app::{
     SessionError, SessionEvent, SessionSnapshot,
 };
 use imagin_core::{
-    AdjustmentInfo, Affine, AppliedAdjustment, ControlValue, Document, DropShadow, ExportResult,
-    ExportSettings, Fill, FillRule, GradientStop, Histogram, HistoryEntry, Layer, LayerKind,
-    LayerStyle, LineCap, LineJoin, NewDocumentSpec, PathNode, PathStroke, Preview, RecentDocument,
-    Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke, Subpath, TextAlign,
-    TextData, Vec2, VectorData, VectorPath, Viewport,
+    AdjustmentInfo, Affine, AppliedAdjustment, ControlValue, Document, DropShadow, EffectInstance,
+    ExportResult, ExportSettings, Fill, FillRule, GradientStop, Histogram, HistoryEntry, Layer,
+    LayerKind, LayerStyle, LineCap, LineJoin, NewDocumentSpec, PathNode, PathStroke, Preview,
+    RecentDocument, Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke, Subpath,
+    TextAlign, TextData, Vec2, VectorData, VectorPath, Viewport,
 };
 
 use super::dto::{
     AdjustmentInfoDto, AppliedAdjustmentDto, ControlChoiceDto, ControlEntryDto, ControlNumberDto,
-    CropInfoDto, DocumentDto, DropShadowDto, EventKindDto, ExportFileDto, ExportResultDto,
-    ExportSettingsDto, FillDto, FrameDto, GradientStopDto, HistogramDto, HistoryEntryDto,
-    ImaginError, LayerDto, LayerKindDto, LayerStyleDto, NewDocumentSpecDto, PathNodeDto,
-    PathStrokeDto, PointDto, PreferencesDto, PreviewDto, RecentDocumentDto, RectDto,
+    CropInfoDto, DocumentDto, DropShadowDto, EffectInstanceDto, EventKindDto, ExportFileDto,
+    ExportResultDto, ExportSettingsDto, FillDto, FrameDto, GradientStopDto, HistogramDto,
+    HistoryEntryDto, ImaginError, LayerDto, LayerKindDto, LayerStyleDto, NewDocumentSpecDto,
+    PathNodeDto, PathStrokeDto, PointDto, PreferencesDto, PreviewDto, RecentDocumentDto, RectDto,
     SelectionInfoDto, SessionEventDto, SessionSnapshotDto, ShapeGeometryDto, StyleStrokeDto,
     SubpathDto, TextDataDto, TransformDto, Vec2Dto, VectorDataDto, VectorPathDto,
     ViewportRequestDto,
@@ -140,6 +140,26 @@ impl From<Document> for DocumentDto {
     }
 }
 
+impl From<EffectInstance> for EffectInstanceDto {
+    fn from(effect: EffectInstance) -> Self {
+        Self {
+            id: effect.id,
+            effect_id: effect.effect_id,
+            enabled: effect.enabled,
+        }
+    }
+}
+
+impl From<EffectInstanceDto> for EffectInstance {
+    fn from(effect: EffectInstanceDto) -> Self {
+        Self {
+            id: effect.id,
+            effect_id: effect.effect_id,
+            enabled: effect.enabled,
+        }
+    }
+}
+
 impl From<Layer> for LayerDto {
     fn from(layer: Layer) -> Self {
         let bounds_x = layer.bounds.x;
@@ -162,6 +182,7 @@ impl From<Layer> for LayerDto {
             vector: layer.vector.map(Into::into),
             text: layer.text.map(Into::into),
             styles: layer.styles.map(Into::into),
+            effects: layer.effects.into_iter().map(Into::into).collect(),
             bounds_x,
             bounds_y,
             width,

@@ -57,6 +57,7 @@ use std::sync::Arc;
 use crate::color::{linear_to_srgb, linear_to_srgb_u8, srgb_to_linear, srgb_u8_to_linear, Rgba8};
 use crate::controls::ControlStore;
 use crate::error::CoreError;
+use crate::layer::EffectInstance;
 use crate::tile::{Tile, TileGrid, TileId, TILE_SIZE};
 
 /// Identifiants des 31 effets classiques pris en charge, dans l'ordre du
@@ -143,6 +144,49 @@ pub fn apply_effect(
     };
     let out = eval_effect(id, controls, owner_id, &src, frame)?;
     Ok(out.into_grid())
+}
+
+/// Vrai si la pile contient au moins un effet actif et connu du catalogue.
+///
+/// Sert de garde au chemin rapide de rendu : une pile vide, entièrement
+/// désactivée ou ne contenant que des identifiants inconnus (document futur)
+/// n'impose aucune prépass.
+pub fn has_active_effects(effects: &[EffectInstance]) -> bool {
+    effects
+        .iter()
+        .any(|effect| effect.enabled && is_known_effect(&effect.effect_id))
+}
+
+/// Applique une pile ordonnée d'instances d'effets à une grille.
+///
+/// Les effets sont évalués dans l'ordre du vecteur (premier au dernier), avec
+/// les contrôles du propriétaire [`EffectInstance::owner_id`] (`effect:<id>`).
+/// Un effet désactivé est ignoré (identité exacte) ; un identifiant inconnu
+/// est également ignoré sans erreur (compatibilité avec un document d'une
+/// version future, conformément à la spécification M8). Une pile sans effet
+/// actif retourne exactement `input` (aucune allocation ni rééchantillonnage).
+pub fn apply_effect_stack(
+    effects: &[EffectInstance],
+    controls: &ControlStore,
+    input: &TileGrid,
+    width: u32,
+    height: u32,
+) -> TileGrid {
+    if !has_active_effects(effects) {
+        return input.clone();
+    }
+    let mut current = input.clone();
+    for effect in effects {
+        if !effect.enabled || !is_known_effect(&effect.effect_id) {
+            continue;
+        }
+        let owner = effect.owner_id();
+        match apply_effect(&effect.effect_id, controls, &owner, &current, width, height) {
+            Ok(next) => current = next,
+            Err(_) => continue,
+        }
+    }
+    current
 }
 
 /// Applique un effet avec les réglages par défaut du catalogue (magasin de
