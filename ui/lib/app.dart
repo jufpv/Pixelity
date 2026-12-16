@@ -2,6 +2,7 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'core/l10n.dart';
 import 'core/startup.dart';
 import 'core/theme.dart';
 import 'domain/session.dart';
@@ -49,6 +50,10 @@ class _ImaginAppState extends State<ImaginApp> {
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         scrollBehavior: const _AppScrollBehavior(),
+        builder: (context, child) => AppStringsScope(
+          strings: AppStrings.forLanguage(widget.session.language),
+          child: child ?? const SizedBox.shrink(),
+        ),
         home: DocumentsScreen(
           session: widget.session,
           recovered: _recovered,

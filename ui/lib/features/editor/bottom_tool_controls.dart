@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/controls.dart';
@@ -208,6 +209,7 @@ class BottomSliderControl extends StatelessWidget {
                   max: max,
                   divisions: divisions,
                   onChanged: onChanged,
+                  semanticFormatterCallback: (_) => '$label $display',
                 ),
               ),
             ),
@@ -347,48 +349,58 @@ class BottomColorControl extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: Material(
-        color: Colors.transparent,
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: () => showColorPicker(
-            context,
-            title: label,
-            initialColor: colorArgb,
-            onChanged: onChanged,
-          ),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: BoxDecoration(
-              shape: BoxShape.rectangle,
-              borderRadius: BorderRadius.circular(Radii.pill),
-              border: Border.all(color: Pal.glassBorder),
+      child: Semantics(
+        button: true,
+        label: '$label, ${hexOf(Color(colorArgb))}',
+        excludeSemantics: true,
+        child: Material(
+          color: Colors.transparent,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            focusColor: Pal.accent.withValues(alpha: 0.48),
+            hoverColor: Colors.white.withValues(alpha: 0.14),
+            onTap: () => showColorPicker(
+              context,
+              title: label,
+              initialColor: colorArgb,
+              onChanged: onChanged,
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 18,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    color: Color(colorArgb),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white54),
-                  ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  shape: BoxShape.rectangle,
+                  borderRadius: BorderRadius.circular(Radii.pill),
+                  border: Border.all(color: Pal.glassBorder),
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontFamily: UiFont.family,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        color: Color(colorArgb),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white54),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontFamily: UiFont.family,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -429,35 +441,62 @@ class _BottomChip extends StatelessWidget {
         child: InkWell(
           customBorder: const StadiumBorder(),
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            child: iconOnly && icon != null
-                ? Icon(icon, size: 15, color: foreground)
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (icon != null) ...[
-                        Icon(icon, size: 15, color: foreground),
-                        const SizedBox(width: 4),
-                      ],
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontFamily: UiFont.family,
-                          fontSize: 11.5,
-                          fontWeight: active
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: foreground,
-                        ),
+          canRequestFocus: onTap != null,
+          focusColor: Pal.accent.withValues(alpha: 0.48),
+          hoverColor: Colors.white.withValues(alpha: 0.14),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: iconOnly && icon != null
+                    ? Icon(icon, size: 15, color: foreground)
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (icon != null) ...[
+                            Icon(icon, size: 15, color: foreground),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontFamily: UiFont.family,
+                              fontSize: 11.5,
+                              fontWeight: active
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: foreground,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+              ),
+            ),
           ),
         ),
       ),
     );
-    if (!iconOnly) return chip;
-    return Tooltip(message: label, child: chip);
+    if (!iconOnly) {
+      return Semantics(
+        button: true,
+        enabled: onTap != null,
+        selected: active,
+        child: chip,
+      );
+    }
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      selected: active,
+      label: label,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: label,
+        child: chip,
+      ),
+    );
   }
 }

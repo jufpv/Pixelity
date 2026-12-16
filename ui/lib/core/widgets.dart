@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'choice_pill.dart';
 import 'format.dart';
+import 'l10n.dart';
 import 'theme.dart';
 
 
@@ -136,7 +137,12 @@ class PanelHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(title, style: Theme.of(context).textTheme.titleSmall),
+                Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleSmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 if (subtitle != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 1),
@@ -153,10 +159,12 @@ class PanelHeader extends StatelessWidget {
           ...actions,
           if (onClose != null)
             IconButton(
+              key: const ValueKey('panel-close-button'),
               onPressed: onClose,
               icon: const Icon(Icons.close, size: 18),
-              visualDensity: VisualDensity.compact,
-              tooltip: 'Fermer',
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              padding: EdgeInsets.zero,
+              tooltip: AppStrings.of(context).t('close'),
             ),
         ],
       ),
@@ -209,19 +217,27 @@ class IconAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      onPressed: onPressed,
-      tooltip: tooltip,
-      iconSize: size,
-      visualDensity: VisualDensity.compact,
-      style: IconButton.styleFrom(
-        foregroundColor: active ? Pal.accent : Pal.textDim,
-        backgroundColor: active ? Pal.accentSoft : Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.s)),
-        minimumSize: const Size(36, 34),
-        padding: EdgeInsets.zero,
+    return Semantics(
+      button: true,
+      enabled: onPressed != null,
+      selected: active,
+      label: tooltip,
+      excludeSemantics: true,
+      child: IconButton(
+        onPressed: onPressed,
+        tooltip: tooltip,
+        iconSize: size,
+        style: IconButton.styleFrom(
+          foregroundColor: active ? Pal.accent : Pal.textDim,
+          backgroundColor: active ? Pal.accentSoft : Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Radii.s),
+          ),
+          minimumSize: const Size(48, 48),
+          padding: EdgeInsets.zero,
+        ),
+        icon: Icon(icon),
       ),
-      icon: Icon(icon),
     );
   }
 }
@@ -462,28 +478,44 @@ class ToggleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: () => onChanged(!value),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gaps.m, 2, Gaps.s, 2),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(label, style: Theme.of(context).textTheme.bodyMedium),
-                  if (hint != null)
-                    Text(hint!, style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11)),
-                ],
-              ),
+    return Semantics(
+      button: true,
+      toggled: value,
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Gaps.m, 2, Gaps.s, 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      if (hint != null)
+                        Text(
+                          hint!,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(fontSize: 11),
+                        ),
+                    ],
+                  ),
+                ),
+                Transform.scale(
+                  scale: 0.8,
+                  child: Switch(value: value, onChanged: onChanged),
+                ),
+              ],
             ),
-            Transform.scale(
-              scale: 0.8,
-              child: Switch(value: value, onChanged: onChanged),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -498,6 +530,7 @@ class ChoiceRow extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.icons = const {},
+    this.labels = const {},
   });
 
   final String label;
@@ -505,6 +538,7 @@ class ChoiceRow extends StatelessWidget {
   final String value;
   final ValueChanged<String> onChanged;
   final Map<String, IconData> icons;
+  final Map<String, String> labels;
 
   @override
   Widget build(BuildContext context) {
@@ -519,6 +553,7 @@ class ChoiceRow extends StatelessWidget {
             options: options,
             value: value,
             icons: icons,
+            labels: labels,
             fontSize: 11.5,
             onChanged: onChanged,
           ),
@@ -545,38 +580,59 @@ class ColorRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hex = hexOf(color);
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gaps.m, 6, Gaps.m, 6),
-        child: Row(
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(Radii.s),
-                border: Border.all(color: Pal.border),
-              ),
+    return Semantics(
+      button: true,
+      label: '$label $hex',
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Gaps.m, 6, Gaps.m, 6),
+            child: Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(Radii.s),
+                    border: Border.all(color: Pal.border),
+                  ),
+                ),
+                const SizedBox(width: Gaps.m),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      if (subtitle != null)
+                        Text(
+                          subtitle!,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(fontSize: 11),
+                        ),
+                    ],
+                  ),
+                ),
+                Text(
+                  hex,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Pal.textDim,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: Gaps.m),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(label, style: Theme.of(context).textTheme.bodyMedium),
-                  if (subtitle != null)
-                    Text(subtitle!, style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11)),
-                ],
-              ),
-            ),
-            Text(
-              hex,
-              style: const TextStyle(fontSize: 11, color: Pal.textDim, fontFeatures: [FontFeature.tabularFigures()]),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -593,27 +649,46 @@ class ActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gaps.m, 9, Gaps.m, 9),
-        child: Row(
-          children: [
-            Icon(icon, size: 17, color: Pal.accent),
-            const SizedBox(width: Gaps.m),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(label, style: Theme.of(context).textTheme.bodyMedium),
-                  if (hint != null)
-                    Text(hint!, style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11)),
-                ],
-              ),
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Gaps.m, 9, Gaps.m, 9),
+            child: Row(
+              children: [
+                Icon(icon, size: 17, color: Pal.accent),
+                const SizedBox(width: Gaps.m),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      if (hint != null)
+                        Text(
+                          hint!,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(fontSize: 11),
+                        ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right,
+                  size: 16,
+                  color: Pal.textFaint,
+                ),
+              ],
             ),
-            const Icon(Icons.chevron_right, size: 16, color: Pal.textFaint),
-          ],
+          ),
         ),
       ),
     );
@@ -700,17 +775,18 @@ class PanelApplyBar extends StatelessWidget {
     super.key,
     required this.onReset,
     required this.onApply,
-    this.applyLabel = 'Appliquer',
+    this.applyLabel,
     this.applyIcon = Icons.check,
   });
 
   final VoidCallback onReset;
   final VoidCallback onApply;
-  final String applyLabel;
+  final String? applyLabel;
   final IconData applyIcon;
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -721,7 +797,7 @@ class PanelApplyBar extends StatelessWidget {
             children: [
               Expanded(
                 child: SecondaryButton(
-                  label: 'Réinitialiser',
+                  label: strings.t('reset'),
                   icon: Icons.restart_alt,
                   onPressed: onReset,
                 ),
@@ -730,7 +806,7 @@ class PanelApplyBar extends StatelessWidget {
               Expanded(
                 flex: 2,
                 child: PrimaryButton(
-                  label: applyLabel,
+                  label: applyLabel ?? strings.t('apply'),
                   icon: applyIcon,
                   expanded: true,
                   onPressed: onApply,
@@ -762,6 +838,8 @@ class PrimaryButton extends StatelessWidget {
         backgroundColor: Pal.accent,
         foregroundColor: Colors.white,
         minimumSize: const Size(0, 48),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.padded,
         padding: const EdgeInsets.symmetric(horizontal: Gaps.l, vertical: Gaps.m),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.m)),
         textStyle: const TextStyle(fontFamily: UiFont.family, fontSize: 13.5, fontWeight: FontWeight.w600),
@@ -788,6 +866,8 @@ class SecondaryButton extends StatelessWidget {
         foregroundColor: Pal.text,
         side: const BorderSide(color: Pal.border),
         minimumSize: const Size(0, 48),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.padded,
         padding: const EdgeInsets.symmetric(horizontal: Gaps.l, vertical: Gaps.m),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.m)),
         textStyle: const TextStyle(fontFamily: UiFont.family, fontSize: 13, fontWeight: FontWeight.w600),

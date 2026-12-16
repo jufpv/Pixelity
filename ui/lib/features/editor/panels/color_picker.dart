@@ -244,30 +244,20 @@ class _ColorPickerState extends State<ColorPicker> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
                 child: Wrap(
-                  spacing: Gaps.s,
-                  runSpacing: Gaps.s,
+                  spacing: 4,
+                  runSpacing: 4,
                   children: [
                     for (final c in _swatches())
-                      GestureDetector(
+                      _ColorSwatchButton(
                         key: ValueKey(
                           'color-picker-swatch-${c.toARGB32()}',
                         ),
+                        color: c,
+                        selected: c.toARGB32() == _color.toARGB32(),
+                        size: 48,
+                        swatchSize: 30,
                         onTap: () =>
                             _updateColor(() => _hsv = HSVColor.fromColor(c)),
-                        child: Container(
-                          width: 26,
-                          height: 26,
-                          decoration: BoxDecoration(
-                            color: c,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: c.toARGB32() == _color.toARGB32()
-                                  ? Colors.white
-                                  : Pal.border,
-                              width: c.toARGB32() == _color.toARGB32() ? 2 : 1,
-                            ),
-                          ),
-                        ),
                       ),
                   ],
                 ),
@@ -409,83 +399,141 @@ class ColorField extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            key: prefix == null ? null : ValueKey('$prefix-open'),
-            borderRadius: BorderRadius.circular(Radii.s),
-            onTap: () => showColorPicker(
-              context,
-              title: label ?? 'Couleur',
-              initialColor: colorArgb,
-              onChanged: onChanged,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: Color(colorArgb),
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(color: Pal.border),
-                    ),
-                  ),
-                  const SizedBox(width: Gaps.s),
-                  if (label != null)
-                    Expanded(
-                      child: Text(
-                        label!,
-                        style: const TextStyle(fontSize: 12),
+          Semantics(
+            button: true,
+            label: '${label ?? 'Couleur'} ${hexOf(Color(colorArgb))}',
+            child: InkWell(
+              key: prefix == null ? null : ValueKey('$prefix-open'),
+              borderRadius: BorderRadius.circular(Radii.s),
+              onTap: () => showColorPicker(
+                context,
+                title: label ?? 'Couleur',
+                initialColor: colorArgb,
+                onChanged: onChanged,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          color: Color(colorArgb),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: Pal.border),
+                        ),
                       ),
-                    )
-                  else
-                    const Spacer(),
-                  Text(
-                    hexOf(Color(colorArgb)),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Pal.textDim,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
+                      const SizedBox(width: Gaps.s),
+                      if (label != null)
+                        Expanded(
+                          child: Text(
+                            label!,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        )
+                      else
+                        const Spacer(),
+                      Text(
+                        hexOf(Color(colorArgb)),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Pal.textDim,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.tune, size: 14, color: Pal.textDim),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  const Icon(Icons.tune, size: 14, color: Pal.textDim),
-                ],
+                ),
               ),
             ),
           ),
           if (showSwatches) ...[
             const SizedBox(height: Gaps.xs),
             Wrap(
-              spacing: Gaps.s,
-              runSpacing: Gaps.s,
+              spacing: 4,
+              runSpacing: 4,
               children: [
                 for (final c in colors)
-                  GestureDetector(
+                  _ColorSwatchButton(
                     key: prefix == null
                         ? null
                         : ValueKey('$prefix-${c.toARGB32()}'),
+                    color: c,
+                    selected: c.toARGB32() == current,
+                    size: 40,
+                    swatchSize: 28,
                     onTap: () => onChanged(0xFF000000 | c.toARGB32()),
-                    child: Container(
-                      width: 24,
-                      height: 24,
-                      decoration: BoxDecoration(
-                        color: c,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: c.toARGB32() == current
-                              ? Pal.accent
-                              : Pal.border,
-                          width: c.toARGB32() == current ? 2.2 : 1,
-                        ),
-                      ),
-                    ),
                   ),
               ],
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _ColorSwatchButton extends StatelessWidget {
+  const _ColorSwatchButton({
+    super.key,
+    required this.color,
+    required this.selected,
+    required this.size,
+    required this.swatchSize,
+    required this.onTap,
+  });
+
+  final Color color;
+  final bool selected;
+  final double size;
+  final double swatchSize;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Couleur ${hexOf(color)}',
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Center(
+          child: Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              focusColor: Pal.accent.withValues(alpha: 0.48),
+              hoverColor: Colors.white.withValues(alpha: 0.14),
+              child: SizedBox(
+                width: size,
+                height: size,
+                child: Center(
+                  child: Container(
+                    width: swatchSize,
+                    height: swatchSize,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: selected ? Colors.white : Pal.border,
+                        width: selected ? 2 : 1,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

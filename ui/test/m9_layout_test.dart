@@ -1,0 +1,207 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/app.dart';
+import 'package:imagin/core/theme.dart';
+import 'package:imagin/data/mock_session.dart';
+import 'package:imagin/features/editor/bottom_tool_pill.dart';
+import 'package:imagin/features/editor/editor_screen.dart';
+import 'package:imagin/features/settings/settings_screen.dart';
+import 'package:material_ui/material_ui.dart';
+
+void _configureView(
+  WidgetTester tester,
+  Size size, {
+  FakeViewPadding padding = FakeViewPadding.zero,
+  FakeViewPadding viewInsets = FakeViewPadding.zero,
+}) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  tester.view.padding = padding;
+  tester.view.viewPadding = padding;
+  tester.view.viewInsets = viewInsets;
+  addTearDown(tester.view.reset);
+}
+
+void main() {
+  testWidgets(
+    'éditeur en paysage avec encoches : rails, en-tête et panneau restent dans les zones sûres',
+    (tester) async {
+      const size = Size(844, 390);
+      const padding = FakeViewPadding(left: 44, right: 44, top: 24, bottom: 20);
+      _configureView(tester, size, padding: padding);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.openRecent(session.recents.first);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final back = tester.getRect(
+        find.byKey(const ValueKey('editor-back-pill')),
+      );
+      final undoPill = tester.getRect(
+        find.byKey(const ValueKey('editor-undo-pill')),
+      );
+      final leftRail = tester.getRect(
+        find.byKey(const ValueKey('editor-left-rail')),
+      );
+      final rightRail = tester.getRect(
+        find.byKey(const ValueKey('editor-rail')),
+      );
+
+      expect(back.left, greaterThanOrEqualTo(44 + 8 - 0.5));
+      expect(back.top, greaterThanOrEqualTo(24));
+      expect(undoPill.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
+      expect(leftRail.left, greaterThanOrEqualTo(44 + 8 - 0.5));
+      expect(rightRail.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
+      expect(leftRail.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
+
+      await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final panel = tester.getRect(
+        find.byKey(const ValueKey('editor-panel-left')),
+      );
+      expect(panel.left, greaterThanOrEqualTo(44 + 62 - 0.5));
+      expect(panel.top, greaterThanOrEqualTo(24 + 48 + 8));
+      expect(panel.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
+      expect(panel.right, lessThanOrEqualTo(844 - 44 + 0.5));
+
+      // La pilule du bas (Recadrage) respecte aussi les marges latérales sûres.
+      await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final pill = tester.getRect(
+        find.byKey(const ValueKey('bottom-tool-pill-surface')),
+      );
+      expect(pill.left, greaterThanOrEqualTo(44 + 12 - 0.5));
+      expect(pill.right, lessThanOrEqualTo(844 - 44 - 12 + 0.5));
+      expect(pill.bottom, lessThanOrEqualTo(390 - 20 - 12 + 0.5));
+      expect(find.byType(BottomToolPill), findsOneWidget);
+    },
+  );
+
+  testWidgets('éditeur : aucun débordement sur téléphone, paysage et tablette', (
+    tester,
+  ) async {
+    for (final size in const [
+      Size(320, 568),
+      Size(568, 320),
+      Size(844, 390),
+      Size(1024, 768),
+    ]) {
+      _configureView(tester, size);
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.openRecent(session.recents.first);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'ouverture $size');
+
+      final panel = find.byKey(const ValueKey('editor-panel-right'));
+      if (panel.evaluate().isNotEmpty) {
+        final panelRect = tester.getRect(panel);
+        final railRect = tester.getRect(
+          find.byKey(const ValueKey('editor-rail')),
+        );
+        expect(panelRect.overlaps(railRect), isFalse, reason: 'panneau $size');
+        expect(panelRect.left, greaterThanOrEqualTo(0));
+        expect(panelRect.right, lessThanOrEqualTo(size.width));
+      }
+
+      await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'recadrage $size');
+      expect(find.byKey(const ValueKey('crop-validate-button')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('editor-more-button')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'menu Plus $size');
+      expect(find.text('Exporter le document'), findsOneWidget);
+    }
+  });
+
+  testWidgets('feuilles et préférences en paysage avec clavier et safe area', (
+    tester,
+  ) async {
+    const size = Size(844, 390);
+    const padding = FakeViewPadding(left: 44, right: 44, bottom: 20);
+    _configureView(
+      tester,
+      size,
+      padding: padding,
+      viewInsets: const FakeViewPadding(bottom: 120),
+    );
+
+    final session = MockSession();
+    addTearDown(session.dispose);
+
+    await tester.pumpWidget(ImaginApp(session: session));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Nouveau document'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final create = tester.getRect(find.text('Créer le document'));
+    expect(create.bottom, lessThanOrEqualTo(390));
+    expect(create.left, greaterThanOrEqualTo(44 - 0.5));
+    expect(create.right, lessThanOrEqualTo(844 - 44 + 0.5));
+
+    Navigator.of(tester.element(find.text('Créer le document'))).pop();
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: SettingsScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Préférences'), findsOneWidget);
+  });
+
+  testWidgets('la pilule du bas tient compte des marges latérales sûres', (
+    tester,
+  ) async {
+    _configureView(
+      tester,
+      const Size(500, 400),
+      padding: const FakeViewPadding(left: 30, right: 30, bottom: 16),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: const Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: BottomToolPill(children: [Text('Action')]),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final rect = tester.getRect(
+      find.byKey(const ValueKey('bottom-tool-pill-surface')),
+    );
+    expect(rect.left, greaterThanOrEqualTo(30 + 12 - 0.5));
+    expect(rect.right, lessThanOrEqualTo(500 - 30 - 12 + 0.5));
+    expect(rect.bottom, lessThanOrEqualTo(400 - 16 - 12 + 0.5));
+  });
+}

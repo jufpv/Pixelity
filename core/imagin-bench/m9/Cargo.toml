@@ -1,0 +1,33 @@
+[package]
+name = "imagin-m9-bench"
+description = "ImagIN — campagne hôte reproductible M9 : budgets PLAN §6 et opérations M8 restantes."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+# Crate autonome pour ne modifier aucun manifeste existant du workspace.
+[workspace]
+
+[[bin]]
+name = "m9_bench"
+path = "src/main.rs"
+
+[dependencies]
+imagin-app = { path = "../../imagin-app" }
+imagin-core = { path = "../../imagin-core" }
+imagin-render-cpu = { path = "../../imagin-render-cpu" }
+imagin-io = { path = "../../imagin-io" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

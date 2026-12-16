@@ -278,6 +278,13 @@ impl StrokeEngine {
             Self::Retouch(stroke) => stroke.finish(base, target),
         }
     }
+
+    fn clone_delta(&self) -> Option<(i32, i32)> {
+        match self {
+            Self::Paint(_) => None,
+            Self::Retouch(stroke) => stroke.clone_delta(),
+        }
+    }
 }
 
 /// Trait de pinceau/gomme ou de retouche en cours (geste coalescé).
@@ -291,6 +298,9 @@ struct ActiveStroke {
     gesture_id: Option<u64>,
     label: String,
     icon: String,
+    /// Pour un geste de clonage : `Some(aligned)` afin de persister ou
+    /// d'oublier le décalage source entre gestes.
+    clone_aligned: Option<bool>,
 }
 
 /// Geste de déplacement de calque en cours (coalescé en une entrée d'historique).
@@ -340,6 +350,10 @@ pub struct SessionState {
     mask_clips: BTreeMap<String, Rect>,
     active_stroke: Option<ActiveStroke>,
     active_transform: Option<ActiveTransform>,
+    /// Décalages destination → source du tampon de clonage persistés par
+    /// calque lorsque `aligned = 1` (conservés entre gestes alignés jusqu'à
+    /// ce que la source soit redéfinie).
+    retouch_clone_deltas: BTreeMap<String, (i32, i32)>,
     gesture_seq: u64,
     /// Geste de contrôle d'effet en cours (glissements de curseur coalescés
     /// en une seule entrée d'historique par instance).
@@ -438,6 +452,7 @@ impl SessionState {
             mask_clips: BTreeMap::new(),
             active_stroke: None,
             active_transform: None,
+            retouch_clone_deltas: BTreeMap::new(),
             gesture_seq: 0,
             effect_control_gesture: None,
             preview_bypass: false,
@@ -1165,6 +1180,10 @@ impl SessionState {
                 control_id,
                 value,
             } => {
+                if Self::is_clone_source_control(&owner_id, &control_id) {
+                    // Redéfinir la source ré-ancre le vecteur au prochain geste.
+                    self.retouch_clone_deltas.clear();
+                }
                 self.controls.set_number(&owner_id, &control_id, value);
                 if owner_id.starts_with("effect:") {
                     self.touch();
@@ -1193,6 +1212,9 @@ impl SessionState {
                 Ok(EventKind::Controls)
             }
             C::ResetOwner(owner_id) => {
+                if owner_id == "tool:clone" {
+                    self.retouch_clone_deltas.clear();
+                }
                 let had_entries = self
                     .controls
                     .entries()
@@ -1419,6 +1441,7 @@ impl SessionState {
         self.preview_bypass = archive.preview_bypass;
         self.active_stroke = None;
         self.active_transform = None;
+        self.retouch_clone_deltas.clear();
         self.demo_enabled = false;
         self.demo_generated.clear();
         self.demo_recent_layer = None;
@@ -1680,6 +1703,7 @@ impl SessionState {
         self.source_height = state.source_height;
         self.active_stroke = None;
         self.active_transform = None;
+        self.retouch_clone_deltas.clear();
         if let Some(document) = self.document.as_mut() {
             document.color_space = state.document_color_space;
         }
@@ -2116,6 +2140,58 @@ impl SessionState {
         }
     }
 
+    /// Action affichée dans les libellés d'historique conformes aux fiches
+    /// M8 (« Réparation — <calque> », « Clonage — <calque> », etc.).
+    fn retouch_history_action(kind: RetouchKind) -> &'static str {
+        match kind {
+            RetouchKind::Clone => "Clonage",
+            RetouchKind::Repair => "Réparation",
+            RetouchKind::Smudge => "Estompe",
+            RetouchKind::Dodge => "Éclaircir",
+            RetouchKind::Burn => "Assombrir",
+            RetouchKind::Sharpen => "Netteté",
+            RetouchKind::Soften => "Adoucir",
+            RetouchKind::Saturate => "Saturer",
+            RetouchKind::Warp => "Déformation",
+        }
+    }
+
+    /// Vrai si le contrôle désigne la source utilisateur du tampon de
+    /// clonage (`tool:clone` + `sourceX`/`sourceY`).
+    fn is_clone_source_control(owner_id: &str, control_id: &str) -> bool {
+        owner_id == "tool:clone"
+            && matches!(
+                control_id,
+                "sourceX" | "sourceY" | "cloneSourceX" | "cloneSourceY" | "source_x" | "source_y"
+            )
+    }
+
+    /// Point source utilisateur du clone en repère local du calque cible.
+    fn clone_source_point(&self, layer_id: &str) -> Option<(f32, f32)> {
+        let x = self
+            .controls
+            .number("tool:clone", "sourceX")
+            .or_else(|| self.controls.number("tool:clone", "cloneSourceX"))
+            .or_else(|| self.controls.number("tool:clone", "source_x"))?;
+        let y = self
+            .controls
+            .number("tool:clone", "sourceY")
+            .or_else(|| self.controls.number("tool:clone", "cloneSourceY"))
+            .or_else(|| self.controls.number("tool:clone", "source_y"))?;
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        Some(self.output_to_layer_point(layer_id, x as f32, y as f32))
+    }
+
+    /// Composite visible du document source (coordonnées document, sans
+    /// recadrage) utilisé par `sampleAll = 1` pour clone et réparation.
+    fn retouch_sample_source(&self) -> Arc<TileGrid> {
+        let model = self.source_document_model();
+        let frame = compose_document(&model);
+        Arc::new(Self::grid_from_frame(&frame))
+    }
+
     /// Décrit l'outil de retouche associé à un identifiant d'outil actif :
     /// nature, libellé d'historique, icône et taille par défaut du catalogue.
     fn retouch_tool(tool: &str) -> Option<(RetouchKind, &'static str, &'static str, f64)> {
@@ -2214,17 +2290,25 @@ impl SessionState {
         let Some(layer_id) = self.paint_target_layer_id() else {
             return;
         };
+        let layer_name = self
+            .layers
+            .iter()
+            .find(|layer| layer.id == layer_id)
+            .map(|layer| layer.name.clone())
+            .unwrap_or_default();
         enum PreparedStroke {
             Paint(BrushSettings),
             Retouch(RetouchSettings),
         }
         let (prepared, label, icon, stroke_size): (PreparedStroke, String, String, f32) =
-            if let Some((kind, label, icon, default_size)) = Self::retouch_tool(&self.active_tool) {
+            if let Some((kind, _catalog_label, icon, default_size)) =
+                Self::retouch_tool(&self.active_tool)
+            {
                 let settings = self.build_retouch_settings(&self.active_tool, kind, default_size);
                 let size = settings.size;
                 (
                     PreparedStroke::Retouch(settings),
-                    label.to_string(),
+                    format!("{} — {layer_name}", Self::retouch_history_action(kind)),
                     icon.to_string(),
                     size,
                 )
@@ -2264,14 +2348,35 @@ impl SessionState {
             .unwrap_or_else(|| Arc::new(TileGrid::new(width, height)));
         let mut target = (*base).clone();
         let color = self.brush_color();
+        let mut clone_aligned = None;
         let mut stroke = match prepared {
-            PreparedStroke::Retouch(settings) => StrokeEngine::Retouch(RetouchStroke::new(
-                width,
-                height,
-                settings,
-                color,
-                self.selection.clone(),
-            )),
+            PreparedStroke::Retouch(settings) => {
+                let kind = settings.kind;
+                let aligned = settings.aligned;
+                let sample_all = settings.sample_all;
+                let mut retouch =
+                    RetouchStroke::new(width, height, settings, color, self.selection.clone());
+                if sample_all {
+                    retouch = retouch.with_sample_source(self.retouch_sample_source());
+                }
+                if kind == RetouchKind::Clone {
+                    clone_aligned = Some(aligned);
+                    let user_source = self.clone_source_point(&layer_id);
+                    if aligned {
+                        if let Some(&(dx, dy)) = self.retouch_clone_deltas.get(&layer_id) {
+                            retouch = retouch.with_clone_source_delta(dx, dy);
+                        } else if let Some((sx, sy)) = user_source {
+                            retouch = retouch.with_clone_source_point(sx, sy);
+                        }
+                    } else {
+                        self.retouch_clone_deltas.remove(&layer_id);
+                        if let Some((sx, sy)) = user_source {
+                            retouch = retouch.with_clone_source_point(sx, sy);
+                        }
+                    }
+                }
+                StrokeEngine::Retouch(retouch)
+            }
             PreparedStroke::Paint(settings) => StrokeEngine::Paint(PaintStroke::new(
                 width,
                 height,
@@ -2297,6 +2402,7 @@ impl SessionState {
             gesture_id: None,
             label,
             icon,
+            clone_aligned,
         });
         self.commit_stroke_dirty(dirty);
     }
@@ -2340,7 +2446,22 @@ impl SessionState {
         if !dirty.is_empty() {
             self.commit_stroke_dirty(dirty);
         }
+        let clone_state = self.active_stroke.as_ref().and_then(|active| {
+            active
+                .clone_aligned
+                .map(|aligned| (aligned, active.stroke.clone_delta()))
+        });
         if let Some(active) = self.active_stroke.take() {
+            if let Some((aligned, delta)) = clone_state {
+                if aligned {
+                    if let Some(delta) = delta {
+                        self.retouch_clone_deltas
+                            .insert(active.layer_id.clone(), delta);
+                    }
+                } else {
+                    self.retouch_clone_deltas.remove(&active.layer_id);
+                }
+            }
             if active.history_started {
                 self.history.end_gesture();
             }
@@ -3470,6 +3591,7 @@ impl SessionState {
         self.mask_clips.clear();
         self.active_stroke = None;
         self.active_transform = None;
+        self.retouch_clone_deltas.clear();
         self.preview_bypass = false;
         self.render_revision += 1;
         self.dirty.add(Rect::from_size(spec.width, spec.height));
@@ -3523,6 +3645,7 @@ impl SessionState {
         self.mask_clips.clear();
         self.active_stroke = None;
         self.active_transform = None;
+        self.retouch_clone_deltas.clear();
         self.preview_bypass = false;
         self.render_revision += 1;
         self.dirty.add(Rect::from_size(width, height));
@@ -3551,6 +3674,7 @@ impl SessionState {
         self.mask_clips.clear();
         self.active_stroke = None;
         self.active_transform = None;
+        self.retouch_clone_deltas.clear();
         self.preview_bypass = false;
         self.render_revision += 1;
         self.dirty.clear();

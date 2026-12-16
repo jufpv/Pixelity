@@ -7,16 +7,18 @@
 //! partagée entre tuiles : les résultats sont collectés dans l'ordre des
 //! identifiants de tuile avant d'entrer dans le cache.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use imagin_app::ports::{Frame, PortResult, RenderRequest, Renderer};
-use imagin_core::effects::{apply_effect_stack, has_active_effects};
+use imagin_core::effects::{
+    apply_effect_stack, apply_effect_tile, effect_halo, has_active_effects, is_known_effect,
+};
+use imagin_core::render::{compose_tile_with_effect_source, EffectTileSource};
 use imagin_core::{
-    compose_tile_prepared, ControlStore, ControlValue, DirtyRegion, DocModel, EffectInstance,
-    LayerNode, LayerStyle, NodeId, NodeKind, Rect, TextData, Tile, TileGrid, TileId, VectorData,
-    Viewport, TILE_SIZE,
+    ControlStore, ControlValue, DirtyRegion, DocModel, EffectInstance, LayerNode, LayerStyle,
+    NodeId, NodeKind, Rect, TextData, Tile, TileGrid, TileId, VectorData, Viewport, TILE_SIZE,
 };
 use rayon::prelude::*;
 
@@ -168,6 +170,103 @@ fn with_effects(
     }
 }
 
+/// Cache par tuile des effets d'un calque évalués à la demande avec halo.
+///
+/// Un seul effet actif à halo fini est pris en charge par tuile ; les piles
+/// multiples ou les remappages globaux (`effect_halo == None`) conservent la
+/// prépass plein calque mise en cache dans `assets`.
+struct EffectLayer {
+    effect_id: String,
+    owner: String,
+    controls: ControlStore,
+    width: u32,
+    height: u32,
+    tiles: Mutex<HashMap<TileId, Option<Arc<Tile>>>>,
+}
+
+impl EffectLayer {
+    fn tile(&self, base: &TileGrid, id: TileId) -> Option<Arc<Tile>> {
+        if let Ok(cache) = self.tiles.lock() {
+            if let Some(cached) = cache.get(&id) {
+                return cached.clone();
+            }
+        }
+        let result = apply_effect_tile(
+            &self.effect_id,
+            &self.controls,
+            &self.owner,
+            base,
+            self.width,
+            self.height,
+            id.x,
+            id.y,
+            TILE_SIZE,
+        )
+        .ok();
+        let tile = result.and_then(|grid| grid.tile(TileId::new(0, 0)).cloned());
+        if let Ok(mut cache) = self.tiles.lock() {
+            cache.insert(id, tile.clone());
+        }
+        tile
+    }
+}
+
+/// Sélectionne l'effet unique évaluable par tuile avec halo, s'il existe.
+fn tiled_effect(
+    effects: &[EffectInstance],
+    controls: &ControlStore,
+    width: u32,
+    height: u32,
+) -> Option<(String, String)> {
+    let mut active = effects
+        .iter()
+        .filter(|effect| effect.enabled && is_known_effect(&effect.effect_id));
+    let effect = active.next()?;
+    if active.next().is_some() {
+        return None;
+    }
+    let owner = effect.owner_id();
+    match effect_halo(&effect.effect_id, controls, &owner, width, height) {
+        Ok(Some(_)) => Some((effect.effect_id.clone(), owner)),
+        _ => None,
+    }
+}
+
+/// Construit le cache d'effets par tuile d'un calque.
+fn make_effect_layer(
+    node: &LayerNode,
+    controls: &ControlStore,
+    width: u32,
+    height: u32,
+) -> Option<Arc<EffectLayer>> {
+    let (effect_id, owner) = tiled_effect(&node.effects, controls, width, height)?;
+    Some(Arc::new(EffectLayer {
+        effect_id,
+        owner,
+        controls: controls.clone(),
+        width,
+        height,
+        tiles: Mutex::new(HashMap::new()),
+    }))
+}
+
+/// Adaptateur exposant les caches d'effets par tuile au compositeur.
+struct EffectTileProvider<'a> {
+    layers: &'a BTreeMap<NodeId, Arc<EffectLayer>>,
+}
+
+impl EffectTileSource for EffectTileProvider<'_> {
+    fn has_effects(&self, node_id: &NodeId) -> bool {
+        self.layers.contains_key(node_id)
+    }
+
+    fn effect_tile(&self, node_id: &NodeId, base: &TileGrid, tile: TileId) -> Option<Arc<Tile>> {
+        self.layers
+            .get(node_id)
+            .and_then(|layer| layer.tile(base, tile))
+    }
+}
+
 /// Dernière frame échantillonnée, conservée pour les mises à jour partielles
 /// pendant un geste (même viewport, seules les zones sales sont rééchantillonnées).
 #[derive(Clone, Debug)]
@@ -187,6 +286,8 @@ pub struct CpuRenderer {
     /// dont les données source n'ont pas changé.
     assets: BTreeMap<NodeId, Arc<TileGrid>>,
     asset_keys: BTreeMap<NodeId, AssetKey>,
+    /// Caches par tuile des effets évalués paresseusement avec halo.
+    effect_layers: BTreeMap<NodeId, Arc<EffectLayer>>,
     last_frame: Option<LastFrame>,
 }
 
@@ -210,6 +311,7 @@ impl CpuRenderer {
             stats: RenderStats::default(),
             assets: BTreeMap::new(),
             asset_keys: BTreeMap::new(),
+            effect_layers: BTreeMap::new(),
             last_frame: None,
         }
     }
@@ -243,6 +345,7 @@ impl CpuRenderer {
         self.stats = RenderStats::default();
         self.assets.clear();
         self.asset_keys.clear();
+        self.effect_layers.clear();
         self.last_frame = None;
     }
 
@@ -257,17 +360,21 @@ impl CpuRenderer {
         if doc.source_width == 0 || doc.source_height == 0 {
             self.assets.clear();
             self.asset_keys.clear();
+            self.effect_layers.clear();
             return;
         }
         let old_assets = std::mem::take(&mut self.assets);
         let old_keys = std::mem::take(&mut self.asset_keys);
+        let old_effect_layers = std::mem::take(&mut self.effect_layers);
         collect_assets(
             &doc.root,
             doc,
             &old_assets,
             &old_keys,
+            &old_effect_layers,
             &mut self.assets,
             &mut self.asset_keys,
+            &mut self.effect_layers,
         );
     }
 
@@ -303,11 +410,15 @@ impl CpuRenderer {
         }
         let composed: Vec<(TileId, Option<Tile>)> = {
             let assets = &self.assets;
+            let effects = EffectTileProvider {
+                layers: &self.effect_layers,
+            };
             ids.into_par_iter()
                 .map(|id| {
                     (
                         id,
-                        compose_tile_prepared(doc, id, assets).filter(|tile| !tile.is_empty()),
+                        compose_tile_with_effect_source(doc, id, assets, &effects)
+                            .filter(|tile| !tile.is_empty()),
                     )
                 })
                 .collect()
@@ -609,6 +720,9 @@ impl Renderer for CpuRenderer {
         let chunk_rows = TILE_SIZE as usize * row_bytes;
         {
             let assets = &self.assets;
+            let effects = EffectTileProvider {
+                layers: &self.effect_layers,
+            };
             pixels
                 .par_chunks_mut(chunk_rows)
                 .enumerate()
@@ -621,7 +735,8 @@ impl Renderer for CpuRenderer {
                     let usable_height = (height - y0).min(TILE_SIZE);
                     for column in 0..columns {
                         let id = TileId::new(column, tile_y);
-                        let Some(tile) = compose_tile_prepared(doc, id, assets) else {
+                        let Some(tile) = compose_tile_with_effect_source(doc, id, assets, &effects)
+                        else {
                             empty.fetch_add(1, Ordering::Relaxed);
                             continue;
                         };
@@ -659,20 +774,90 @@ impl Renderer for CpuRenderer {
     }
 }
 
+/// Réutilise l'asset et le cache d'effets par tuile d'un calque si sa clé n'a
+/// pas changé.
+#[allow(clippy::too_many_arguments)]
+fn reuse_asset(
+    node: &LayerNode,
+    key: &AssetKey,
+    old_assets: &BTreeMap<NodeId, Arc<TileGrid>>,
+    old_keys: &BTreeMap<NodeId, AssetKey>,
+    old_effect_layers: &BTreeMap<NodeId, Arc<EffectLayer>>,
+    assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
+    keys: &mut BTreeMap<NodeId, AssetKey>,
+    effect_layers: &mut BTreeMap<NodeId, Arc<EffectLayer>>,
+) -> bool {
+    if old_keys.get(&node.id) == Some(key) {
+        if let Some(existing) = old_assets.get(&node.id) {
+            assets.insert(node.id.clone(), Arc::clone(existing));
+            keys.insert(node.id.clone(), key.clone());
+            if let Some(layer) = old_effect_layers.get(&node.id) {
+                effect_layers.insert(node.id.clone(), Arc::clone(layer));
+            }
+            return true;
+        }
+    }
+    false
+}
+
+/// Range une grille stylée : grille de base + cache d'effets par tuile pour
+/// un effet unique à halo, ou grille finale prétraitée en plein calque sinon.
+#[allow(clippy::too_many_arguments)]
+fn store_styled(
+    node: &LayerNode,
+    doc: &DocModel,
+    active_effects: bool,
+    tiled: bool,
+    effect_controls: &ControlStore,
+    styled: Arc<TileGrid>,
+    assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
+    effect_layers: &mut BTreeMap<NodeId, Arc<EffectLayer>>,
+) {
+    if tiled {
+        assets.insert(node.id.clone(), styled);
+        if let Some(layer) =
+            make_effect_layer(node, effect_controls, doc.source_width, doc.source_height)
+        {
+            effect_layers.insert(node.id.clone(), layer);
+        }
+    } else {
+        let styled = with_effects(styled, node, doc, active_effects);
+        if !styled.is_empty() {
+            assets.insert(node.id.clone(), styled);
+        }
+    }
+}
+
 /// Parcourt l'arbre et prépare les assets des calques M7/M8 (vecteurs, texte,
 /// styles et effets non destructifs) en réutilisant ceux dont la source, la
 /// pile d'effets et les contrôles d'effets n'ont pas changé.
+///
+/// Pour un effet unique à halo fini, l'asset stocké est la grille **de base**
+/// (stylée, sans effet) et les effets sont évalués paresseusement par tuile
+/// dans `effect_layers` ; les autres piles d'effets restent prétraitées en
+/// plein calque et mises en cache dans `assets`.
+#[allow(clippy::too_many_arguments)]
 fn collect_assets(
     node: &LayerNode,
     doc: &DocModel,
     old_assets: &BTreeMap<NodeId, Arc<TileGrid>>,
     old_keys: &BTreeMap<NodeId, AssetKey>,
+    old_effect_layers: &BTreeMap<NodeId, Arc<EffectLayer>>,
     assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
     keys: &mut BTreeMap<NodeId, AssetKey>,
+    effect_layers: &mut BTreeMap<NodeId, Arc<EffectLayer>>,
 ) {
     let active_effects = has_active_effects(&node.effects);
     let effect_controls = effect_controls_for(&node.effects, &doc.effect_controls);
     let effects_signature = node.effects.clone();
+    let tiled = active_effects
+        && tiled_effect(
+            &node.effects,
+            &effect_controls,
+            doc.source_width,
+            doc.source_height,
+        )
+        .is_some();
     match node.kind {
         NodeKind::Vector => {
             if let Some(data) = &node.vector {
@@ -682,14 +867,18 @@ fn collect_assets(
                         styles: node.styles.clone(),
                     },
                     effects: effects_signature,
-                    effect_controls,
+                    effect_controls: effect_controls.clone(),
                 };
-                if old_keys.get(&node.id) == Some(&key) {
-                    if let Some(existing) = old_assets.get(&node.id) {
-                        assets.insert(node.id.clone(), Arc::clone(existing));
-                        keys.insert(node.id.clone(), key);
-                    }
-                } else {
+                if !reuse_asset(
+                    node,
+                    &key,
+                    old_assets,
+                    old_keys,
+                    old_effect_layers,
+                    assets,
+                    keys,
+                    effect_layers,
+                ) {
                     let grid = rasterize_vector_grid(data, doc.source_width, doc.source_height);
                     let styled = match &node.styles {
                         Some(style) => {
@@ -697,10 +886,16 @@ fn collect_assets(
                         }
                         None => Arc::new(grid),
                     };
-                    let styled = with_effects(styled, node, doc, active_effects);
-                    if !styled.is_empty() {
-                        assets.insert(node.id.clone(), styled);
-                    }
+                    store_styled(
+                        node,
+                        doc,
+                        active_effects,
+                        tiled,
+                        &effect_controls,
+                        styled,
+                        assets,
+                        effect_layers,
+                    );
                     keys.insert(node.id.clone(), key);
                 }
             }
@@ -720,16 +915,21 @@ fn collect_assets(
                         path: path_vector.clone(),
                     },
                     effects: effects_signature,
-                    effect_controls,
+                    effect_controls: effect_controls.clone(),
                 };
-                if old_keys.get(&node.id) == Some(&key) {
-                    if let Some(existing) = old_assets.get(&node.id) {
-                        assets.insert(node.id.clone(), Arc::clone(existing));
-                        keys.insert(node.id.clone(), key);
-                    }
-                } else {
+                if !reuse_asset(
+                    node,
+                    &key,
+                    old_assets,
+                    old_keys,
+                    old_effect_layers,
+                    assets,
+                    keys,
+                    effect_layers,
+                ) {
                     let fonts = FontRegistry::bundled();
                     let bounds = text_bounds(text, path_ref, fonts);
+                    let mut grid = TileGrid::new(doc.source_width, doc.source_height);
                     if !bounds.is_empty() {
                         let halo = node.styles.as_ref().map_or(0, style_halo);
                         let expanded = Rect::new(
@@ -739,7 +939,6 @@ fn collect_assets(
                             bounds.height + halo * 2,
                         )
                         .clip(doc.source_width, doc.source_height);
-                        let mut grid = TileGrid::new(doc.source_width, doc.source_height);
                         if !expanded.is_empty() {
                             let first_x = expanded.x.div_euclid(TILE_SIZE as i32).max(0) as u32;
                             let first_y = expanded.y.div_euclid(TILE_SIZE as i32).max(0) as u32;
@@ -763,20 +962,23 @@ fn collect_assets(
                                 }
                             }
                         }
-                        let styled = match &node.styles {
-                            Some(style) => apply_styles_to_grid(
-                                &grid,
-                                style,
-                                doc.source_width,
-                                doc.source_height,
-                            ),
-                            None => Arc::new(grid),
-                        };
-                        let styled = with_effects(styled, node, doc, active_effects);
-                        if !styled.is_empty() {
-                            assets.insert(node.id.clone(), styled);
-                        }
                     }
+                    let styled = match &node.styles {
+                        Some(style) => {
+                            apply_styles_to_grid(&grid, style, doc.source_width, doc.source_height)
+                        }
+                        None => Arc::new(grid),
+                    };
+                    store_styled(
+                        node,
+                        doc,
+                        active_effects,
+                        tiled,
+                        &effect_controls,
+                        styled,
+                        assets,
+                        effect_layers,
+                    );
                     keys.insert(node.id.clone(), key);
                 }
             }
@@ -794,14 +996,18 @@ fn collect_assets(
                         styles: node.styles.clone(),
                     },
                     effects: effects_signature,
-                    effect_controls,
+                    effect_controls: effect_controls.clone(),
                 };
-                if old_keys.get(&node.id) == Some(&key) {
-                    if let Some(existing) = old_assets.get(&node.id) {
-                        assets.insert(node.id.clone(), Arc::clone(existing));
-                        keys.insert(node.id.clone(), key);
-                    }
-                } else {
+                if !reuse_asset(
+                    node,
+                    &key,
+                    old_assets,
+                    old_keys,
+                    old_effect_layers,
+                    assets,
+                    keys,
+                    effect_layers,
+                ) {
                     let base_grid = base.unwrap_or_else(|| {
                         Arc::new(TileGrid::new(doc.source_width, doc.source_height))
                     });
@@ -814,8 +1020,16 @@ fn collect_assets(
                         ),
                         None => base_grid,
                     };
-                    let styled = with_effects(styled, node, doc, active_effects);
-                    assets.insert(node.id.clone(), styled);
+                    store_styled(
+                        node,
+                        doc,
+                        active_effects,
+                        tiled,
+                        &effect_controls,
+                        styled,
+                        assets,
+                        effect_layers,
+                    );
                     keys.insert(node.id.clone(), key);
                 }
             }
@@ -823,7 +1037,16 @@ fn collect_assets(
         NodeKind::Group | NodeKind::Adjustment => {}
     }
     for child in &node.children {
-        collect_assets(child, doc, old_assets, old_keys, assets, keys);
+        collect_assets(
+            child,
+            doc,
+            old_assets,
+            old_keys,
+            old_effect_layers,
+            assets,
+            keys,
+            effect_layers,
+        );
     }
 }
 

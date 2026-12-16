@@ -62,14 +62,15 @@ réglage.
 | `m5_detail_clarity_sharpen` | 320² | texte synthétique 3× + damier haute fréquence, clarté + texture + netteté ; traverse x/y = 256 |
 | `m5_color_replace_invert` | 256² | remplacement de couleur ciblé (tolérance/adoucissement) puis inversions partielles des canaux Rouge et Bleu |
 
-**Limite de bords de tuile** : `m5_detail_clarity_sharpen` (320 × 320) traverse
-les frontières x = 256 et y = 256. Les opérateurs spatiaux (clarté, netteté,
-débruitage, débanding) clament leurs bords à la tuile 256² courante : le
-rendu par tuiles peut donc différer localement d'un traitement plein cadre sur
-les bandes de bord de tuile. Le golden capture ce comportement déterministe
-documenté dans `core/imagin-core/src/render.rs`. Les opérations ponctuelles
-(exposition, courbes…) n'ont pas cette limite et sont vérifiées sans couture
-dans `m5_color_corpus.rs` sur une image 300 × 300.
+**Halo des opérations spatiales** : `m5_detail_clarity_sharpen` (320 × 320)
+traverse les frontières x = 256 et y = 256. Les opérateurs spatiaux (clarté,
+netteté, débruitage, débanding, super-résolution locale) sont évalués sur un
+tampon étendu de leur halo (`tile_halo`) à l'origine document : le golden et
+les rendus multi-tuiles sont sans couture et identiques au plein buffer. Les
+opérations ponctuelles et spatiales sont vérifiées bit à bit dans
+`m5_color_corpus.rs` sur une image 300 × 300, et
+`m8_adjustment_halo.rs` couvre l'enchaînement de réglages spatiaux ainsi que
+masque et opacité.
 
 ## Corpus couleur M5 (`m5_color_corpus.rs`)
 

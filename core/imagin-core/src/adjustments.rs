@@ -1902,7 +1902,8 @@ fn tone_mask(range: ToneRange, lightness: f32) -> f32 {
 }
 
 /// Clarté et texture : flou boîte local en linéaire. La clarté utilise un
-/// grand rayon (environ 1/16 de la petite dimension, borné à 2..16) et la
+/// grand rayon fixe de 16 px (aligné sur le halo contractuel
+/// [`AdjustmentOp::tile_halo`], donc indépendant du découpage en tuiles) et la
 /// texture un rayon de 2 px. Le détail de luminance (`luma - luma floue`) est
 /// ajouté aux trois canaux, pondéré par le masque de plage tonale.
 fn apply_clarity_spatial(
@@ -1916,8 +1917,7 @@ fn apply_clarity_spatial(
     let Some((w, h)) = dimensions_match(buffer, width, height) else {
         return;
     };
-    let min_dim = w.min(h);
-    let clarity_radius = ((min_dim as f32 / 16.0).round() as usize).clamp(2, 16);
+    let clarity_radius = 16usize;
     let blurred_clarity = if clarity != 0.0 {
         Some(box_blur(buffer, w, h, clarity_radius))
     } else {

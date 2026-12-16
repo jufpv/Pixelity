@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_info.dart';
+import '../../core/l10n.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/platform_io.dart';
@@ -36,168 +37,192 @@ class DocumentsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final recents = session.recents;
+    final l10n = AppStrings.forLanguage(session.language);
 
-    return Scaffold(
-      backgroundColor: Pal.bg,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final maxWidth = math.min(constraints.maxWidth, 980.0);
-            return Center(
-              child: SizedBox(
-                width: maxWidth,
-                child: CustomScrollView(
-                  slivers: [
-                    SliverToBoxAdapter(child: _Header(session: session)),
-                    if (recovered)
-                      const SliverPadding(
-                        padding: EdgeInsets.fromLTRB(Gaps.l, 0, Gaps.l, Gaps.m),
-                        sliver: SliverToBoxAdapter(child: _RecoveredBanner()),
+    return AppStringsScope(
+      strings: l10n,
+      child: Scaffold(
+        backgroundColor: Pal.bg,
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final maxWidth = math.min(constraints.maxWidth, 980.0);
+              return Center(
+                child: SizedBox(
+                  width: maxWidth,
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: _Header(session: session, strings: l10n),
                       ),
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(
-                        Gaps.l,
-                        0,
-                        Gaps.l,
-                        Gaps.l,
-                      ),
-                      sliver: SliverToBoxAdapter(
-                        child: _NewDocumentCard(
-                          onTap: () => _createDocument(context),
+                      if (recovered)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(
+                            Gaps.l,
+                            0,
+                            Gaps.l,
+                            Gaps.m,
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: _RecoveredBanner(strings: l10n),
+                          ),
+                        ),
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(
+                          Gaps.l,
+                          0,
+                          Gaps.l,
+                          Gaps.l,
+                        ),
+                        sliver: SliverToBoxAdapter(
+                          child: _NewDocumentCard(
+                            strings: l10n,
+                            onTap: () => _createDocument(context),
+                          ),
                         ),
                       ),
-                    ),
-                    SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: Gaps.l),
-                      sliver: SliverToBoxAdapter(
-                        child: Row(
-                          children: [
-                            Text(
-                              'Récents',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const Spacer(),
-                            TextButton.icon(
-                              onPressed: () => _importDocument(context),
-                              icon: const Icon(Icons.add, size: 15),
-                              label: const Text('Importer'),
-                              style: TextButton.styleFrom(
-                                foregroundColor: Pal.accent,
-                                textStyle: const TextStyle(
-                                  fontFamily: UiFont.family,
-                                  fontSize: 12,
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: Gaps.l),
+                        sliver: SliverToBoxAdapter(
+                          child: Row(
+                            children: [
+                              Text(
+                                l10n.t('recent'),
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              const Spacer(),
+                              TextButton.icon(
+                                onPressed: () => _importDocument(context),
+                                icon: const Icon(Icons.add, size: 15),
+                                label: Text(l10n.t('import')),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Pal.accent,
+                                  textStyle: const TextStyle(
+                                    fontFamily: UiFont.family,
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(
-                        Gaps.l,
-                        Gaps.s,
-                        Gaps.l,
-                        Gaps.xl,
-                      ),
-                      sliver: SliverGrid(
-                        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: constraints.maxWidth < 600
-                              ? 240
-                              : 300,
-                          mainAxisSpacing: Gaps.m,
-                          crossAxisSpacing: Gaps.m,
-                          childAspectRatio: 1.18,
-                        ),
-                        delegate: SliverChildBuilderDelegate(
-                          (context, i) => _RecentCard(
-                            recent: recents[i],
-                            onTap: () {
-                              session.openRecent(recents[i]);
-                              _openEditor(context);
-                            },
+                            ],
                           ),
-                          childCount: recents.length,
                         ),
                       ),
-                    ),
-                    SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: Gaps.l),
-                      sliver: SliverToBoxAdapter(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Text(
-                                  'Modèles et mockups',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium,
-                                ),
-                                const SizedBox(width: Gaps.s),
-                                const BadgeTag('V2', color: Pal.warn),
-                              ],
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(
+                          Gaps.l,
+                          Gaps.s,
+                          Gaps.l,
+                          Gaps.xl,
+                        ),
+                        sliver: SliverGrid(
+                          gridDelegate:
+                              SliverGridDelegateWithMaxCrossAxisExtent(
+                                maxCrossAxisExtent: constraints.maxWidth < 600
+                                    ? 240
+                                    : 300,
+                                mainAxisSpacing: Gaps.m,
+                                crossAxisSpacing: Gaps.m,
+                                childAspectRatio: constraints.maxHeight < 420
+                                    ? 1.7
+                                    : 1.18,
+                              ),
+                          delegate: SliverChildBuilderDelegate(
+                            (context, i) => _RecentCard(
+                              recent: recents[i],
+                              onTap: () {
+                                session.openRecent(recents[i]);
+                                _openEditor(context);
+                              },
                             ),
-                            const SizedBox(height: Gaps.s),
-                            SizedBox(
-                              height: 74,
-                              child: ListView(
-                                scrollDirection: Axis.horizontal,
+                            childCount: recents.length,
+                          ),
+                        ),
+                      ),
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: Gaps.l),
+                        sliver: SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
                                 children: [
-                                  for (final t in _v2TemplateNames)
-                                    Container(
-                                      width: 150,
-                                      margin: const EdgeInsets.only(
-                                        right: Gaps.s,
-                                      ),
-                                      padding: const EdgeInsets.all(Gaps.m),
-                                      decoration: BoxDecoration(
-                                        color: Pal.surface,
-                                        borderRadius: BorderRadius.circular(
-                                          Radii.m,
-                                        ),
-                                        border: Border.all(color: Pal.border),
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Text(
-                                            t,
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          const Text(
-                                            'Modèles livrés avec l\'app',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              color: Pal.textFaint,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
+                                  Text(
+                                    l10n.t('templates'),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium,
+                                  ),
+                                  const SizedBox(width: Gaps.s),
+                                  const BadgeTag('V2', color: Pal.warn),
                                 ],
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: Gaps.s),
+                              SizedBox(
+                                height: 74,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  children: [
+                                    for (final t in _v2TemplateNames)
+                                      Container(
+                                        width: 150,
+                                        margin: const EdgeInsets.only(
+                                          right: Gaps.s,
+                                        ),
+                                        padding: const EdgeInsets.all(Gaps.m),
+                                        decoration: BoxDecoration(
+                                          color: Pal.surface,
+                                          borderRadius: BorderRadius.circular(
+                                            Radii.m,
+                                          ),
+                                          border: Border.all(color: Pal.border),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Text(
+                                              t,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              l10n.t('templatesHint'),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 10,
+                                                color: Pal.textFaint,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: _Footer(usesRustCore: session.usesRustCore),
-                    ),
-                  ],
+                      SliverToBoxAdapter(
+                        child: _Footer(
+                          usesRustCore: session.usesRustCore,
+                          strings: l10n,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -210,13 +235,15 @@ class DocumentsScreen extends StatelessWidget {
   }
 
   Future<void> _createDocument(BuildContext context) async {
-    final spec = await showNewDocumentSheet(context);
+    final l10n = AppStrings.forLanguage(session.language);
+    final spec = await showNewDocumentSheet(context, strings: l10n);
     if (spec == null) return;
     session.createDocument(spec);
     if (context.mounted) _openEditor(context);
   }
 
   Future<void> _importDocument(BuildContext context) async {
+    final l10n = AppStrings.forLanguage(session.language);
     final picked = await PlatformIo.instance.pickDocument();
     if (picked == null) return;
     final opened = await session.openDocumentBytes(
@@ -225,16 +252,20 @@ class DocumentsScreen extends StatelessWidget {
     );
     if (!context.mounted) return;
     if (!opened) {
-      showToast(context, 'Impossible d\'ouvrir ${picked.name}');
+      showToast(
+        context,
+        l10n.format('importFailed', {'name': picked.name}),
+      );
       return;
     }
-    showToast(context, '${picked.name} importé');
+    showToast(context, l10n.format('imported', {'name': picked.name}));
     _openEditor(context);
   }
 }
 
 class _RecoveredBanner extends StatelessWidget {
-  const _RecoveredBanner();
+  const _RecoveredBanner({required this.strings});
+  final AppStrings strings;
 
   @override
   Widget build(BuildContext context) {
@@ -258,12 +289,15 @@ class _RecoveredBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
-                  'Session récupérée',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                Text(
+                  strings.t('recoveredTitle'),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 Text(
-                  'Le document en cours a été restauré depuis l\'autosave locale.',
+                  strings.t('recoveredMessage'),
                   style: Theme.of(context)
                       .textTheme
                       .bodySmall
@@ -279,8 +313,9 @@ class _RecoveredBanner extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.session});
+  const _Header({required this.session, required this.strings});
   final ImaginSession session;
+  final AppStrings strings;
 
   @override
   Widget build(BuildContext context) {
@@ -313,7 +348,7 @@ class _Header extends StatelessWidget {
               children: [
                 Text(appName, style: Theme.of(context).textTheme.titleLarge),
                 Text(
-                  '$appTagline · ${session.layers.isEmpty ? 'aucun document' : 'workspace ${session.workspace}'}',
+                  '$appTagline · ${session.layers.isEmpty ? strings.t('noDocumentWorkspace') : 'workspace ${session.workspace}'}',
                   style: Theme.of(context).textTheme.bodySmall
                       ?.copyWith(fontSize: 11),
                   maxLines: 1,
@@ -324,12 +359,12 @@ class _Header extends StatelessWidget {
           ),
           IconAction(
             icon: Icons.search,
-            tooltip: 'Rechercher',
+            tooltip: strings.t('search'),
             onPressed: () => showToast(context, 'Recherche globale — V1'),
           ),
           IconAction(
             icon: Icons.tune,
-            tooltip: 'Préférences',
+            tooltip: strings.t('preferences'),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => SettingsScreen(session: session),
@@ -343,8 +378,9 @@ class _Header extends StatelessWidget {
 }
 
 class _NewDocumentCard extends StatelessWidget {
-  const _NewDocumentCard({required this.onTap});
+  const _NewDocumentCard({required this.onTap, required this.strings});
   final VoidCallback onTap;
+  final AppStrings strings;
 
   @override
   Widget build(BuildContext context) {
@@ -376,22 +412,25 @@ class _NewDocumentCard extends StatelessWidget {
                 child: const Icon(Icons.add, color: Colors.white, size: 24),
               ),
               const SizedBox(width: Gaps.m),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Nouveau document',
-                      style: TextStyle(
+                      strings.t('newDocument'),
+                      style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
-                      'Photo, réseaux sociaux, impression ou écran',
-                      style: TextStyle(fontSize: 11.5, color: Pal.textDim),
+                      strings.t('newDocumentSubtitle'),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Pal.textDim,
+                      ),
                     ),
                   ],
                 ),
@@ -532,9 +571,10 @@ class _ThumbPainter extends CustomPainter {
 }
 
 class _Footer extends StatelessWidget {
-  const _Footer({required this.usesRustCore});
+  const _Footer({required this.usesRustCore, required this.strings});
 
   final bool usesRustCore;
+  final AppStrings strings;
 
   @override
   Widget build(BuildContext context) {

@@ -36,13 +36,13 @@
 //! `AdjustmentOp::resolve` + `ControlStore` et `DocModel::from_layers_with_render`.
 //! Ils sont comparés en tolérance perceptuelle (`Tolerance::PERCEPTUAL`).
 //!
-//! Limite connue : `m5_detail_clarity_sharpen` fait 320 × 320 et traverse donc
-//! les frontières de tuiles x = 256 et y = 256. Les opérateurs spatiaux
-//! (clarté, netteté) clament leurs bords à la tuile courante de 256² : le
-//! golden capture ce comportement déterministe, sans lissage entre tuiles
-//! voisines (documenté dans `core/imagin-core/src/render.rs`). Le corpus
-//! `m5_color_corpus.rs` vérifie la même limite et l'absence de couture pour
-//! les opérations ponctuelles.
+//! `m5_detail_clarity_sharpen` fait 320 × 320 et traverse donc les frontières
+//! de tuiles x = 256 et y = 256. Les opérateurs spatiaux (clarté, netteté)
+//! sont évalués sur un tampon étendu de leur halo (`tile_halo`) à l'origine
+//! document : le golden est sans couture de tuile et identique au plein buffer.
+//! Le corpus `m5_color_corpus.rs` vérifie cette égalité multi-tuiles pour tous
+//! les opérateurs spatiaux (clarté, netteté, débruitage, débanding,
+//! super-résolution locale).
 //!
 //! La planche `blend_board` se lit ligne par ligne, de gauche à droite, dans
 //! l'ordre de `BlendMode::ALL` (Normal … Traversant). Chaque case comporte un

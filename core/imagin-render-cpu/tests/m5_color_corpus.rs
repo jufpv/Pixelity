@@ -23,14 +23,16 @@
 //!   gris, teintes saturées, tons de peau, aplats sombres/clairs,
 //!   transparence partielle).
 //!
-//! # Limite spatiale des tuiles
+//! # Cohérence multi-tuiles des opérations spatiales
 //!
-//! Les opérations ponctuelles donnent exactement le même résultat en séquentiel
-//! 1:1, par tuiles (`compose_tile`) et via `CpuRenderer` sur une image 300 × 300
-//! qui chevauche x/y = 256. Les opérations spatiales (`clarity`, `sharpen`,
-//! `denoise`, `deband`) clament leurs bords à la tuile 256² courante : le test
-//! `operations_spatiales_limite_de_tuile_documentee` mesure cette limite près
-//! des frontières de tuiles et vérifie l'égalité à l'intérieur des tuiles.
+//! Toutes les opérations — ponctuelles comme spatiales (`clarity`, `sharpen`,
+//! `denoise`, `deband`, `superResolution` local) — donnent exactement le même
+//! résultat en séquentiel 1:1, par tuiles (`compose_tile`) et via
+//! `CpuRenderer` sur une image 300 × 300 qui chevauche x/y = 256. Le rendu
+//! tuilé utilise le tampon étendu du halo (`tile_halo` / `apply_buffer_at`) et
+//! coïncide avec l'application plein buffer (au plus 1 niveau d'écart dû à la
+//! conversion linéaire depuis la mire 8 bits de référence), y compris aux
+//! frontières de tuiles et pour le tramage global de `deband`.
 
 mod support;
 
@@ -1179,78 +1181,161 @@ fn operations_ponctuelles_sans_couture_multituile() {
 }
 
 #[test]
-fn operations_spatiales_limite_de_tuile_documentee() {
+fn operations_spatiales_sans_couture_multituile() {
     let (width, height) = (300u32, 300u32);
-    let op = support::adjustment_op("clarity", "adj:test", |controls| {
-        controls.set_number("adj:test", "clarity", 0.80);
-        controls.set_number("adj:test", "texture", 0.50);
-        controls.set_choice("adj:test", "range", "Tout");
-    });
-    let base_frame = compose_document(&multi_tile_doc(None));
-    let frame = compose_document(&multi_tile_doc(Some(op.clone())));
+    let ops: Vec<(&str, AdjustmentOp)> = vec![
+        (
+            "clarity",
+            support::adjustment_op("clarity", "adj:test", |controls| {
+                controls.set_number("adj:test", "clarity", 0.80);
+                controls.set_number("adj:test", "texture", 0.50);
+                controls.set_choice("adj:test", "range", "Tout");
+            }),
+        ),
+        (
+            "sharpen",
+            support::adjustment_op("sharpen", "adj:test", |controls| {
+                controls.set_number("adj:test", "amount", 0.80);
+                controls.set_number("adj:test", "radius", 1.4);
+                controls.set_number("adj:test", "threshold", 0.0);
+                controls.set_number("adj:test", "halo", 1.0);
+            }),
+        ),
+        (
+            "denoise-rapide",
+            support::adjustment_op("denoise", "adj:test", |controls| {
+                controls.set_number("adj:test", "luminance", 0.50);
+                controls.set_number("adj:test", "chroma", 0.40);
+                controls.set_number("adj:test", "detail", 0.50);
+                controls.set_choice("adj:test", "engine", "Rapide");
+            }),
+        ),
+        (
+            "denoise-qualite",
+            support::adjustment_op("denoise", "adj:test", |controls| {
+                controls.set_number("adj:test", "luminance", 0.50);
+                controls.set_number("adj:test", "chroma", 0.40);
+                controls.set_number("adj:test", "detail", 0.50);
+                controls.set_choice("adj:test", "engine", "Qualité");
+            }),
+        ),
+        (
+            "denoise-ia-locale",
+            support::adjustment_op("denoise", "adj:test", |controls| {
+                controls.set_number("adj:test", "luminance", 0.40);
+                controls.set_number("adj:test", "chroma", 0.30);
+                controls.set_choice("adj:test", "engine", "IA locale");
+            }),
+        ),
+        (
+            "deband",
+            support::adjustment_op("deband", "adj:test", |controls| {
+                controls.set_number("adj:test", "strength", 0.80);
+                controls.set_number("adj:test", "preserveDetail", 0.30);
+            }),
+        ),
+        (
+            "superResolution",
+            support::adjustment_op("superResolution", "adj:test", |controls| {
+                controls.set_choice("adj:test", "engine", "Local (recommandé)");
+                controls.set_number("adj:test", "denoise", 1.0);
+            }),
+        ),
+    ];
+    let base_doc = multi_tile_doc(None);
+    let base_frame = compose_document(&base_doc);
+    // Tampon linéaire plein buffer construit exactement comme le compositeur
+    // lit la mire (sans passer par la frame 8 bits intermédiaire) : la
+    // référence plein buffer est donc bit à bit comparable aux tuiles.
+    let base_linear: Vec<imagin_core::LinRgba> = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| multi_tile_pixel(x, y).to_linear_premultiplied())
+        .collect();
+    let mut full_linear = base_linear.clone();
 
-    // Référence « image entière » : même opérateur appliqué d'un seul bloc au
-    // tampon 300 × 300 converti depuis la frame de base.
-    let mut full = frame_to_linear(&base_frame);
-    op.apply_buffer(&mut full, width, height);
-    let full_pixels = encode_linear(&full);
-    let pixel_at = |pixels: &[u8], x: u32, y: u32| -> Rgba8 {
-        let offset = ((y * width + x) * 4) as usize;
-        Rgba8::new(
-            pixels[offset],
-            pixels[offset + 1],
-            pixels[offset + 2],
-            pixels[offset + 3],
-        )
-    };
-    let max_delta = |first: Rgba8, second: Rgba8| -> i32 {
-        [
-            (first.r as i32 - second.r as i32).abs(),
-            (first.g as i32 - second.g as i32).abs(),
-            (first.b as i32 - second.b as i32).abs(),
-            (first.a as i32 - second.a as i32).abs(),
-        ]
-        .into_iter()
-        .max()
-        .unwrap_or(0)
-    };
+    for (name, op) in ops {
+        assert!(op.tile_halo() > 0, "{name} : halo spatial attendu");
+        let doc = multi_tile_doc(Some(op.clone()));
+        let frame = compose_document(&doc);
+        assert_ne!(
+            frame.pixels, base_frame.pixels,
+            "{name} : le réglage spatial doit modifier la mire"
+        );
 
-    // À l'intérieur de la tuile (0, 0), loin des bords x/y = 255 et de la
-    // limite du canevas, le résultat par tuiles coïncide avec l'image entière
-    // (rayon de clarté = 16, rayon de texture = 2).
-    for y in 20..236 {
-        for x in 20..236 {
-            let from_doc = frame_pixel(&frame, x, y);
-            let from_full = pixel_at(&full_pixels, x, y);
-            assert!(
-                max_delta(from_doc, from_full) <= 1,
-                "clarity : écart intérieur en ({x}, {y}) : {from_doc:?} vs {from_full:?}"
+        // Recomposition explicite tuile par tuile : identique au séquentiel.
+        let mut tiles_pixels = vec![0u8; (width * height * 4) as usize];
+        for row in 0..2u32 {
+            for column in 0..2u32 {
+                let tile = compose_tile(&doc, TileId::new(column, row)).expect("tuile couverte");
+                let x0 = column * 256;
+                let y0 = row * 256;
+                let usable_width = (width - x0).min(256);
+                let usable_height = (height - y0).min(256);
+                for local_y in 0..usable_height {
+                    let destination = ((y0 + local_y) as usize * width as usize + x0 as usize) * 4;
+                    let source = local_y as usize * 256 * 4;
+                    let length = usable_width as usize * 4;
+                    tiles_pixels[destination..destination + length]
+                        .copy_from_slice(&tile.as_bytes()[source..source + length]);
+                }
+            }
+        }
+        assert_eq!(
+            tiles_pixels, frame.pixels,
+            "{name} : compose_tile et compose_document diffèrent"
+        );
+
+        // Le renderer parallèle doit produire exactement le même buffer.
+        let mut renderer = CpuRenderer::new();
+        let request = RenderRequest {
+            viewport: Viewport::fit(width, height, width, height),
+            dirty: Vec::new(),
+        };
+        let rendered = renderer
+            .render_viewport(&doc, &request)
+            .expect("rendu viewport 1:1");
+        assert_eq!(
+            rendered.pixels, frame.pixels,
+            "{name} : le renderer parallèle diffère du compositeur séquentiel"
+        );
+
+        // Référence « image entière » : opérateur appliqué d'un seul bloc au
+        // tampon linéaire 300 × 300 issu de la mire de base.
+        full_linear.clone_from(&base_linear);
+        op.apply_buffer(&mut full_linear, width, height);
+        let full_pixels = encode_linear(&full_linear);
+        assert_eq!(
+            frame.pixels, full_pixels,
+            "{name} : le rendu tuilé doit être identique au plein buffer"
+        );
+
+        // Aux frontières de tuiles x = 256 et y = 256, le halo supprime la
+        // couture : les pixels coïncident exactement avec le plein buffer.
+        let pixel_at = |x: u32, y: u32| -> Rgba8 {
+            let offset = ((y * width + x) * 4) as usize;
+            Rgba8::new(
+                full_pixels[offset],
+                full_pixels[offset + 1],
+                full_pixels[offset + 2],
+                full_pixels[offset + 3],
+            )
+        };
+        for (x, y) in [
+            (254, 254),
+            (255, 255),
+            (256, 254),
+            (254, 256),
+            (256, 256),
+            (257, 257),
+            (299, 299),
+        ] {
+            assert_eq!(
+                frame_pixel(&frame, x, y),
+                pixel_at(x, y),
+                "{name} : couture en ({x}, {y})"
             );
         }
     }
-
-    // En revanche, sur les bandes de bord de tuile (frontières x/y = 256 et
-    // bord du canevas), les bords clampés à la tuile diffèrent de l'image
-    // entière : c'est la limite documentée des opérations spatiales M5.
-    let mut boundary_differences = 0usize;
-    for y in 0..height {
-        for x in 0..width {
-            let near_boundary = (255..=256).contains(&x)
-                || (255..=256).contains(&y)
-                || x >= width - 16
-                || y >= height - 16;
-            if near_boundary
-                && max_delta(frame_pixel(&frame, x, y), pixel_at(&full_pixels, x, y)) > 1
-            {
-                boundary_differences += 1;
-            }
-        }
-    }
-    println!("clarity : {boundary_differences} pixels diffèrent de l'image entière près des bords de tuile");
-    assert!(
-        boundary_differences > 0,
-        "la limite de tuile des opérations spatiales devrait être observable"
-    );
 }
 
 // --- 5. profils Display P3 et Adobe RGB ------------------------------------

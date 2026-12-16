@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n.dart';
 import '../../core/pill.dart';
 import '../../core/pointer_cursor_icon.dart';
 import '../../core/selection_frame_icon.dart';
@@ -191,7 +192,7 @@ class _ToolRailState extends State<ToolRail> {
             PillButton(
               key: const ValueKey('rail-panel-Effets'),
               icon: Icons.auto_awesome,
-              tooltip: 'Effets',
+              tooltip: AppStrings.of(context).t('effects'),
               active: widget.effectsActive,
               onTap: widget.onEffects,
             ),

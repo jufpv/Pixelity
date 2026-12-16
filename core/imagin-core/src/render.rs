@@ -65,23 +65,36 @@
 //! tampon, ce qui préserve le chemin chaud M3/M4. Le masque du calque de
 //! réglage est lu dans l'espace local du calque (transformation et vue
 //! comprises), avec le même échantillonnage exact/bilinéaire que les masques
-//! raster. Les opérations spatiales d'un réglage (`apply_buffer`) restent
-//! bornées à la tuile courante : leurs bords ne voient pas les tuiles
-//! voisines (limite documentée pour les réglages spatiaux).
+//! raster.
+//!
+//! Les opérations spatiales (`clarity`, `sharpen`, `denoise`, `deband`,
+//! `superResolution` local) utilisent le contrat [`AdjustmentOp::tile_halo`] :
+//! les calques situés en dessous sont recomposés sur un tampon étendu du halo
+//! (borné au canevas), l'opérateur est évalué par
+//! [`AdjustmentOp::apply_buffer_at`] à l'origine document du tampon étendu,
+//! puis l'intérieur de la tuile est mélangé dans le tampon accumulé. Le rendu
+//! multi-tuiles est ainsi identique au plein buffer, y compris le tramage
+//! TPDF global de `deband` ; les opérations ponctuelles ou neutres gardent le
+//! chemin direct sans tampon étendu.
 //!
 //! ## Effets non destructifs par calque (M8)
 //!
 //! La pile [`LayerNode::effects`] de chaque calque est évaluée **avant**
-//! l'opacité, le masque, la transformation et le mode de fusion. Les effets
-//! étant spatiaux (flous, distorsions, lueur) et définis en coordonnées
-//! document, ils sont calculés en une **prépass par calque** sur la grille
+//! l'opacité, le masque, la transformation et le mode de fusion. Par défaut,
+//! [`prepare_effect_assets`] calcule une **prépass par calque** sur la grille
 //! source complète, puis la grille transformée alimente le compositeur de
-//! tuiles existant. Le résultat par tuiles est donc identique au plein buffer
-//! (mêmes pixels, aucun couture de tuile). Une pile vide ou entièrement
-//! désactivée ne déclenche aucune prépass : le chemin chaud M3/M4 est conservé.
-//! `compose_tile_prepared` permet à l'adaptateur CPU de fournir des grilles
-//! déjà préparées (styles, texte, vecteurs et effets) avec son cache propre.
+//! tuiles existant. L'adaptateur CPU peut fournir une [`EffectTileSource`]
+//! paresseuse via [`compose_tile_with_effect_source`] : les effets à halo fini
+//! sont alors évalués par tuile (avec halo et cache par calque/tuile), sans
+//! prépass plein calque, et le résultat reste identique au plein buffer (aux
+//! arrondis flottants près, ≤ 1 niveau sur les bords de tuile). Une pile vide
+//! ou entièrement désactivée ne déclenche aucune prépass : le chemin chaud
+//! M3/M4 est conservé. `compose_tile_prepared` permet à l'adaptateur CPU de
+//! fournir des grilles déjà préparées (styles, texte, vecteurs et effets) avec
+//! son cache propre.
 //!
+//! [`AdjustmentOp::tile_halo`]: crate::adjustments::AdjustmentOp::tile_halo
+//! [`AdjustmentOp::apply_buffer_at`]: crate::adjustments::AdjustmentOp::apply_buffer_at
 //! [`crate::adjustments::AdjustmentOp`]: crate::adjustments::AdjustmentOp
 
 use std::collections::BTreeMap;
@@ -233,7 +246,7 @@ fn collect_effect_assets(
 /// Les effets de calque sont appliqués en prépass (voir [`prepare_effect_assets`]).
 pub fn compose_tile(doc: &DocModel, tile: TileId) -> Option<Tile> {
     let prepared = prepare_effect_assets(doc, None);
-    compose_tile_inner(doc, tile, Some(&prepared))
+    compose_tile_inner(doc, tile, Some(&prepared), None)
 }
 
 /// Compose une tuile du document avec des contenus préparés par l'adaptateur
@@ -249,7 +262,7 @@ pub fn compose_tile_with_assets(
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
 ) -> Option<Tile> {
     let prepared = prepare_effect_assets(doc, Some(assets));
-    compose_tile_inner(doc, tile, Some(&prepared))
+    compose_tile_inner(doc, tile, Some(&prepared), None)
 }
 
 /// Compose une tuile à partir de grilles **déjà préparées** (effets compris).
@@ -262,13 +275,42 @@ pub fn compose_tile_prepared(
     tile: TileId,
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
 ) -> Option<Tile> {
-    compose_tile_inner(doc, tile, Some(assets))
+    compose_tile_inner(doc, tile, Some(assets), None)
+}
+
+/// Source paresseuse de tuiles de calques portant des effets non destructifs.
+///
+/// L'adaptateur CPU fournit les grilles de base (contenu stylé, sans effets)
+/// dans `assets` et évalue les effets **par tuile** avec leur halo à la
+/// demande. Le compositeur n'effectue alors aucune prépass plein calque pour
+/// ces calques.
+pub trait EffectTileSource: Sync {
+    /// Vrai si le nœud identifié est pris en charge par cette source (effets
+    /// évalués par tuile) ; sinon le compositeur lit la grille de `assets`
+    /// telle quelle.
+    fn has_effects(&self, node_id: &NodeId) -> bool;
+
+    /// Tuile finale `tile` du calque `node_id` après application de ses effets
+    /// sur `base`. `None` signifie tuile transparente.
+    fn effect_tile(&self, node_id: &NodeId, base: &TileGrid, tile: TileId) -> Option<Arc<Tile>>;
+}
+
+/// Compose une tuile avec des grilles préparées et une source paresseuse
+/// d'effets par tuile (voir [`EffectTileSource`]).
+pub fn compose_tile_with_effect_source(
+    doc: &DocModel,
+    tile: TileId,
+    assets: &BTreeMap<NodeId, Arc<TileGrid>>,
+    effect_source: &dyn EffectTileSource,
+) -> Option<Tile> {
+    compose_tile_inner(doc, tile, Some(assets), Some(effect_source))
 }
 
 fn compose_tile_inner(
     doc: &DocModel,
     tile: TileId,
     assets: Option<&BTreeMap<NodeId, Arc<TileGrid>>>,
+    effect_source: Option<&dyn EffectTileSource>,
 ) -> Option<Tile> {
     let mut buffer = vec![LinRgba::TRANSPARENT; TILE_PIXELS];
     let canvas = Rect::from_size(doc.width, doc.height);
@@ -278,13 +320,16 @@ fn compose_tile_inner(
     }
 
     let mut ctx = TileContext {
-        tile,
+        rect: tile.rect(),
+        width: TILE_SIZE as usize,
+        height: TILE_SIZE as usize,
         canvas,
         source: doc.source_rect(),
         view: doc.view,
         profile: doc.profile,
         any_source: false,
         assets,
+        effect_source,
     };
     composite_children(
         &doc.root.children,
@@ -346,7 +391,7 @@ pub fn compose_document_prepared(
     for row in 0..rows {
         for column in 0..columns {
             let id = TileId::new(column, row);
-            let Some(tile) = compose_tile_inner(doc, id, Some(assets)) else {
+            let Some(tile) = compose_tile_inner(doc, id, Some(assets), None) else {
                 continue;
             };
             let x0 = column * TILE_SIZE;
@@ -403,13 +448,46 @@ pub fn resample_nearest(
 }
 
 struct TileContext<'a> {
-    tile: TileId,
+    /// Rectangle document couvert par le tampon de travail (une tuile 256² ou
+    /// un tampon étendu de halo, borné au canevas).
+    rect: Rect,
+    width: usize,
+    height: usize,
     canvas: Rect,
     source: Rect,
     view: Affine,
     profile: ColorProfile,
     any_source: bool,
     assets: Option<&'a BTreeMap<NodeId, Arc<TileGrid>>>,
+    effect_source: Option<&'a dyn EffectTileSource>,
+}
+
+/// Accès uniforme aux tuiles d'un calque : grille préparée ordinaire ou
+/// évaluation paresseuse des effets par tuile.
+struct TileReader<'a> {
+    grid: &'a TileGrid,
+    effect: Option<(&'a NodeId, &'a dyn EffectTileSource)>,
+}
+
+impl TileReader<'_> {
+    fn width(&self) -> u32 {
+        self.grid.width()
+    }
+
+    fn height(&self) -> u32 {
+        self.grid.height()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.effect.is_none() && self.grid.is_empty()
+    }
+
+    fn tile(&self, id: TileId) -> Option<Arc<Tile>> {
+        match self.effect {
+            Some((node_id, source)) => source.effect_tile(node_id, self.grid, id),
+            None => self.grid.tile(id).cloned(),
+        }
+    }
 }
 
 /// Centre d'un pixel de sortie ramené en coordonnées source par la vue.
@@ -449,12 +527,17 @@ fn bilinear_cell(x: f32, y: f32) -> Option<(i64, i64, f32, f32)> {
 /// Pixel linéaire prémultiplié d'une grille dans le profil du document,
 /// transparent hors bornes.
 #[inline]
-fn linear_pixel(grid: &crate::tile::TileGrid, x: i64, y: i64, profile: ColorProfile) -> LinRgba {
-    if x < 0 || y < 0 || x >= grid.width() as i64 || y >= grid.height() as i64 {
+fn linear_pixel(tiles: &TileReader<'_>, x: i64, y: i64, profile: ColorProfile) -> LinRgba {
+    if x < 0 || y < 0 || x >= tiles.width() as i64 || y >= tiles.height() as i64 {
         LinRgba::TRANSPARENT
     } else {
-        grid.get(x as i32, y as i32)
-            .to_linear_premultiplied_in(profile)
+        let id = TileId::of_pixel(x as u32, y as u32);
+        match tiles.tile(id) {
+            Some(tile) => tile
+                .get(x as u32 % TILE_SIZE, y as u32 % TILE_SIZE)
+                .to_linear_premultiplied_in(profile),
+            None => LinRgba::TRANSPARENT,
+        }
     }
 }
 
@@ -464,13 +547,14 @@ fn linear_pixel(grid: &crate::tile::TileGrid, x: i64, y: i64, profile: ColorProf
 /// de travail linéaire sRGB, puis interpolés en prémultiplié.
 /// Hors bornes vaut transparent prémultiplié : les bords d'un calque
 /// transformé se fondent donc vers la transparence sans bande opaque.
-fn sample_bilinear(grid: &crate::tile::TileGrid, x: f32, y: f32, profile: ColorProfile) -> LinRgba {
+fn sample_bilinear(tiles: &TileReader<'_>, x: f32, y: f32, profile: ColorProfile) -> LinRgba {
     let Some((i0, j0, tx, ty)) = bilinear_cell(x, y) else {
         return LinRgba::TRANSPARENT;
     };
-    let top = linear_pixel(grid, i0, j0, profile).lerp(linear_pixel(grid, i0 + 1, j0, profile), tx);
-    let bottom = linear_pixel(grid, i0, j0 + 1, profile)
-        .lerp(linear_pixel(grid, i0 + 1, j0 + 1, profile), tx);
+    let top =
+        linear_pixel(tiles, i0, j0, profile).lerp(linear_pixel(tiles, i0 + 1, j0, profile), tx);
+    let bottom = linear_pixel(tiles, i0, j0 + 1, profile)
+        .lerp(linear_pixel(tiles, i0 + 1, j0 + 1, profile), tx);
     top.lerp(bottom, ty)
 }
 
@@ -527,10 +611,11 @@ fn local_point(inverse: Affine, x: f32, y: f32) -> (f32, f32) {
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 fn composite_raster_fast<const SRGB: bool>(
-    tiles: &crate::tile::TileGrid,
+    tiles: &TileReader<'_>,
     buffer: &mut [LinRgba],
     rect: Rect,
     tile_rect: Rect,
+    buffer_width: usize,
     opacity: f32,
     mask: Option<&crate::tile::TileGrid>,
     parent: Option<&crate::tile::TileGrid>,
@@ -541,8 +626,8 @@ fn composite_raster_fast<const SRGB: bool>(
     for y in rect.y..rect.bottom() {
         let local_y = (y - tile_rect.y) as u32;
         let source_local_y = y as u32 % TILE_SIZE;
-        let row = local_y as usize * TILE_SIZE as usize;
-        let mut cached: Option<(TileId, &Tile)> = None;
+        let row = local_y as usize * buffer_width;
+        let mut cached: Option<(TileId, Arc<Tile>)> = None;
         let mut mask_cached: Option<(TileId, Option<&Tile>)> = None;
         let mut parent_cached: Option<(TileId, Option<&Tile>)> = None;
         for x in rect.x..rect.right() {
@@ -575,10 +660,10 @@ fn composite_raster_fast<const SRGB: bool>(
             if factor <= 0.0 {
                 continue;
             }
-            if cached.map(|(id, _)| id) != Some(doc_tile) {
-                cached = tiles.tile(doc_tile).map(|tile| (doc_tile, &**tile));
+            if cached.as_ref().map(|(id, _)| *id) != Some(doc_tile) {
+                cached = tiles.tile(doc_tile).map(|tile| (doc_tile, tile));
             }
-            let Some((_, tile)) = cached else {
+            let Some((_, tile)) = &cached else {
                 continue;
             };
             let color = tile.get(source_local_x, source_local_y);
@@ -618,7 +703,28 @@ fn composite_children(
     if !parent_visible || parent_opacity <= 0.0 {
         return;
     }
-    for child in children.iter().rev() {
+    for index in (0..children.len()).rev() {
+        let child = &children[index];
+        if let NodeKind::Adjustment = child.kind {
+            if let Some(op) = child.adjustment.as_ref() {
+                if !op.is_neutral() && op.tile_halo() > 0 {
+                    // Recopie du tampon accumulé par les calques situés en
+                    // dessous sur une zone étendue du halo, puis opérateur
+                    // évalué à l'origine document du tampon étendu.
+                    composite_adjustment_with_halo(
+                        child,
+                        op,
+                        &children[index + 1..],
+                        buffer,
+                        ctx,
+                        parent_opacity,
+                        parent_mask,
+                        parent_transform,
+                    );
+                    continue;
+                }
+            }
+        }
         composite_node(
             child,
             buffer,
@@ -627,6 +733,168 @@ fn composite_children(
             parent_mask,
             parent_transform,
         );
+    }
+}
+
+/// Applique un calque de réglage spatial sur un tampon étendu du halo de
+/// l'opérateur, borné au canevas, puis mélange uniquement l'intérieur de la
+/// tuile dans le tampon accumulé.
+#[allow(clippy::too_many_arguments)]
+fn composite_adjustment_with_halo(
+    node: &LayerNode,
+    op: &crate::adjustments::AdjustmentOp,
+    lower: &[LayerNode],
+    buffer: &mut [LinRgba],
+    ctx: &mut TileContext<'_>,
+    parent_opacity: f32,
+    parent_mask: Option<&crate::tile::TileGrid>,
+    parent_transform: Affine,
+) {
+    if !node.visible || node.opacity <= 0.0 {
+        return;
+    }
+    let opacity = (node.opacity * parent_opacity).clamp(0.0, 1.0);
+    let total_transform = parent_transform * node.transform;
+    let tile_rect = ctx.rect;
+    let rect = tile_rect.intersection(&ctx.canvas);
+    if rect.is_empty() {
+        return;
+    }
+    let halo = op.tile_halo() as i32;
+    let extended = Rect::new(
+        tile_rect.x - halo,
+        tile_rect.y - halo,
+        tile_rect.width + halo * 2,
+        tile_rect.height + halo * 2,
+    )
+    .intersection(&ctx.canvas);
+    if extended.is_empty() {
+        return;
+    }
+    let ext_width = extended.width as usize;
+    let ext_height = extended.height as usize;
+    let mut ext_buffer = vec![LinRgba::TRANSPARENT; ext_width * ext_height];
+    let mut ext_ctx = TileContext {
+        rect: extended,
+        width: ext_width,
+        height: ext_height,
+        canvas: ctx.canvas,
+        source: ctx.source,
+        view: ctx.view,
+        profile: ctx.profile,
+        any_source: false,
+        assets: ctx.assets,
+        effect_source: ctx.effect_source,
+    };
+    composite_children(
+        lower,
+        &mut ext_buffer,
+        &mut ext_ctx,
+        parent_opacity,
+        parent_mask,
+        true,
+        parent_transform,
+    );
+    if !ext_ctx.any_source {
+        return;
+    }
+    op.apply_buffer_at(
+        &mut ext_buffer,
+        extended.width as u32,
+        extended.height as u32,
+        extended.x.max(0) as u32,
+        extended.y.max(0) as u32,
+    );
+
+    let view = ctx.view;
+    let view_identity = view.is_identity();
+    let view_integer = view.is_integer_translation();
+    let inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
+    let combined = inverse * view;
+    let combined_identity = combined.is_identity();
+    let combined_exact = combined.is_integer_translation();
+    let parent_inverse = parent_transform.inverse().unwrap_or(Affine::IDENTITY);
+    let parent_exact = view_integer && parent_inverse.is_integer_translation();
+    let mask_grid = node.mask.as_deref();
+    let blend = if node.blend == BlendMode::PassThrough {
+        BlendMode::Normal
+    } else {
+        node.blend
+    };
+    let buffer_width = ctx.width;
+    for y in rect.y..rect.bottom() {
+        let local_y = (y - tile_rect.y) as usize;
+        let row = local_y * buffer_width;
+        let ext_row = (y - extended.y) as usize * ext_width;
+        for x in rect.x..rect.right() {
+            let local_x = (x - tile_rect.x) as usize;
+            let index = row + local_x;
+            let original = buffer[index];
+            if original.a <= 0.0 {
+                continue;
+            }
+            let mut factor = opacity;
+            if let Some(mask) = mask_grid {
+                let (mask_x, mask_y) = if combined_identity {
+                    (x as f32, y as f32)
+                } else {
+                    combined.apply(x as f32 + 0.5, y as f32 + 0.5)
+                };
+                factor *= mask_at_local(mask, combined_exact, mask_x, mask_y);
+            }
+            if let Some(parent_grid) = parent_mask {
+                let (source_x, source_y) = view_point(view, view_identity, x, y);
+                let (mask_x, mask_y) = local_point(parent_inverse, source_x, source_y);
+                factor *= mask_at_local(parent_grid, parent_exact, mask_x, mask_y);
+            }
+            if factor <= 0.0 {
+                continue;
+            }
+            let factor = factor.clamp(0.0, 1.0);
+            let source = ext_buffer[ext_row + (x - extended.x) as usize];
+            buffer[index] = blend_adjustment_pixel(original, source, factor, blend);
+        }
+    }
+}
+
+/// Mélange un pixel ajusté dans le tampon accumulé (formule commune aux
+/// réglages sans halo et avec halo).
+#[inline]
+fn blend_adjustment_pixel(
+    original: LinRgba,
+    source: LinRgba,
+    factor: f32,
+    blend: BlendMode,
+) -> LinRgba {
+    let alpha_changes = source.a != original.a;
+    let target_alpha = if alpha_changes {
+        source.a.clamp(0.0, 1.0)
+    } else {
+        original.a
+    };
+    let target = if matches!(blend, BlendMode::Normal) {
+        LinRgba {
+            r: source.r.clamp(0.0, target_alpha),
+            g: source.g.clamp(0.0, target_alpha),
+            b: source.b.clamp(0.0, target_alpha),
+            a: target_alpha,
+        }
+    } else {
+        let blended = blend.blend(original.straight(), source.straight());
+        LinRgba {
+            r: (blended[0] * target_alpha).clamp(0.0, target_alpha),
+            g: (blended[1] * target_alpha).clamp(0.0, target_alpha),
+            b: (blended[2] * target_alpha).clamp(0.0, target_alpha),
+            a: target_alpha,
+        }
+    };
+    let mixed = original.lerp(target, factor);
+    let alpha = mixed.a.clamp(0.0, 1.0);
+    LinRgba {
+        r: mixed.r.clamp(0.0, alpha),
+        g: mixed.g.clamp(0.0, alpha),
+        b: mixed.b.clamp(0.0, alpha),
+        a: alpha,
     }
 }
 
@@ -647,7 +915,7 @@ fn composite_node(
     match node.kind {
         NodeKind::Raster | NodeKind::Vector | NodeKind::Text => {
             let assets = ctx.assets;
-            let tiles = match assets.and_then(|assets| assets.get(&node.id)) {
+            let grid = match assets.and_then(|assets| assets.get(&node.id)) {
                 Some(tiles) => tiles,
                 None => {
                     let Some(tiles) = node.content.tiles() else {
@@ -656,12 +924,20 @@ fn composite_node(
                     tiles
                 }
             };
+            let effect = ctx
+                .effect_source
+                .filter(|source| source.has_effects(&node.id))
+                .map(|source| (&node.id, source));
+            let tiles = TileReader {
+                grid: grid.as_ref(),
+                effect,
+            };
             if tiles.is_empty() {
                 return;
             }
-            let tiles = tiles.as_ref();
             ctx.any_source = true;
-            let tile_rect = ctx.tile.rect();
+            let tile_rect = ctx.rect;
+            let buffer_width = ctx.width;
             let rect = tile_rect.intersection(&ctx.canvas);
             let blend = node.blend;
             let use_normal = matches!(blend, BlendMode::Normal | BlendMode::PassThrough);
@@ -697,12 +973,30 @@ fn composite_node(
             {
                 if srgb_profile {
                     composite_raster_fast::<true>(
-                        tiles, buffer, rect, tile_rect, opacity, mask, parent, profile, use_normal,
+                        &tiles,
+                        buffer,
+                        rect,
+                        tile_rect,
+                        buffer_width,
+                        opacity,
+                        mask,
+                        parent,
+                        profile,
+                        use_normal,
                         blend,
                     );
                 } else {
                     composite_raster_fast::<false>(
-                        tiles, buffer, rect, tile_rect, opacity, mask, parent, profile, use_normal,
+                        &tiles,
+                        buffer,
+                        rect,
+                        tile_rect,
+                        buffer_width,
+                        opacity,
+                        mask,
+                        parent,
+                        profile,
+                        use_normal,
                         blend,
                     );
                 }
@@ -711,10 +1005,10 @@ fn composite_node(
 
             for y in rect.y..rect.bottom() {
                 let local_y = (y - tile_rect.y) as u32;
-                let row = local_y as usize * TILE_SIZE as usize;
+                let row = local_y as usize * buffer_width;
                 // Une tuile (source ou masque) est réutilisée pour tout un
                 // segment horizontal : un seul accès à la carte par tuile.
-                let mut cached: Option<(TileId, &Tile)> = None;
+                let mut cached: Option<(TileId, Arc<Tile>)> = None;
                 let mut mask_cached: Option<(TileId, Option<&Tile>)> = None;
                 let mut parent_cached: Option<(TileId, Option<&Tile>)> = None;
                 for x in rect.x..rect.right() {
@@ -793,10 +1087,10 @@ fn composite_node(
                             }
                         }
                         let source_tile = TileId::of_pixel(content_x as u32, content_y as u32);
-                        if cached.map(|(id, _)| id) != Some(source_tile) {
-                            cached = tiles.tile(source_tile).map(|tile| (source_tile, &**tile));
+                        if cached.as_ref().map(|(id, _)| *id) != Some(source_tile) {
+                            cached = tiles.tile(source_tile).map(|tile| (source_tile, tile));
                         }
-                        let Some((_, tile)) = cached else {
+                        let Some((_, tile)) = &cached else {
                             continue;
                         };
                         let color =
@@ -822,7 +1116,7 @@ fn composite_node(
                         };
                     } else {
                         let (content_x, content_y) = combined.apply(x as f32 + 0.5, y as f32 + 0.5);
-                        let sampled = sample_bilinear(tiles, content_x, content_y, profile);
+                        let sampled = sample_bilinear(&tiles, content_x, content_y, profile);
                         if sampled.a <= 0.0 {
                             continue;
                         }
@@ -863,7 +1157,10 @@ fn composite_node(
                     total_transform,
                 );
             } else {
-                let mut inner = vec![LinRgba::TRANSPARENT; TILE_PIXELS];
+                let buffer_width = ctx.width;
+                let buffer_height = ctx.height;
+                let tile_rect = ctx.rect;
+                let mut inner = vec![LinRgba::TRANSPARENT; buffer_width * buffer_height];
                 composite_children(
                     &node.children,
                     &mut inner,
@@ -881,17 +1178,17 @@ fn composite_node(
                 let node_exact = view_integer && node_inverse.is_integer_translation();
                 let parent_inverse = parent_transform.inverse().unwrap_or(Affine::IDENTITY);
                 let parent_exact = view_integer && parent_inverse.is_integer_translation();
-                let rect = ctx.tile.rect().intersection(&ctx.canvas);
+                let rect = tile_rect.intersection(&ctx.canvas);
                 let blend = if node.blend == BlendMode::PassThrough {
                     BlendMode::Normal
                 } else {
                     node.blend
                 };
                 for y in rect.y..rect.bottom() {
-                    let local_y = (y - ctx.tile.rect().y) as u32;
-                    let row = local_y as usize * TILE_SIZE as usize;
+                    let local_y = (y - tile_rect.y) as u32;
+                    let row = local_y as usize * buffer_width;
                     for x in rect.x..rect.right() {
-                        let local_x = (x - ctx.tile.rect().x) as u32;
+                        let local_x = (x - tile_rect.x) as u32;
                         let index = row + local_x as usize;
                         // Les masques de groupe sont lus dans l'espace local du
                         // groupe (transformations de calque/groupe incluses),
@@ -939,7 +1236,9 @@ fn composite_node(
             let combined_exact = combined.is_integer_translation();
             let parent_inverse = parent_transform.inverse().unwrap_or(Affine::IDENTITY);
             let parent_exact = view_integer && parent_inverse.is_integer_translation();
-            let tile_rect = ctx.tile.rect();
+            let tile_rect = ctx.rect;
+            let buffer_width = ctx.width;
+            let buffer_height = ctx.height;
             let rect = tile_rect.intersection(&ctx.canvas);
             let mask_grid = node.mask.as_deref();
             let blend = if node.blend == BlendMode::PassThrough {
@@ -948,14 +1247,14 @@ fn composite_node(
                 node.blend
             };
             // Copie allouée uniquement pour un réglage actif ; l'opérateur
-            // travaille sur la tuile complète (256 × 256) en linéaire
-            // prémultiplié, puis seules les zones d'opacité/masque non nulles
-            // sont mélangées dans le tampon accumulé.
+            // travaille sur le tampon courant (tuile ou tampon étendu) en
+            // linéaire prémultiplié, puis seules les zones d'opacité/masque
+            // non nulles sont mélangées dans le tampon accumulé.
             let mut adjusted = buffer.to_vec();
-            op.apply_buffer(&mut adjusted, TILE_SIZE, TILE_SIZE);
+            op.apply_buffer(&mut adjusted, buffer_width as u32, buffer_height as u32);
             for y in rect.y..rect.bottom() {
                 let local_y = (y - tile_rect.y) as u32;
-                let row = local_y as usize * TILE_SIZE as usize;
+                let row = local_y as usize * buffer_width;
                 for x in rect.x..rect.right() {
                     let local_x = (x - tile_rect.x) as u32;
                     let index = row + local_x as usize;
@@ -984,43 +1283,7 @@ fn composite_node(
                     }
                     let factor = factor.clamp(0.0, 1.0);
                     let source = adjusted[index];
-                    // Tous les réglages préservent l'alpha, sauf `invert` sur
-                    // le canal Alpha : dans ce cas la cible peut changer
-                    // l'alpha et le mélange prémultiplié porte sur les quatre
-                    // canaux.
-                    let alpha_changes = source.a != original.a;
-                    let target_alpha = if alpha_changes {
-                        source.a.clamp(0.0, 1.0)
-                    } else {
-                        original.a
-                    };
-                    let target = if matches!(blend, BlendMode::Normal) {
-                        LinRgba {
-                            r: source.r.clamp(0.0, target_alpha),
-                            g: source.g.clamp(0.0, target_alpha),
-                            b: source.b.clamp(0.0, target_alpha),
-                            a: target_alpha,
-                        }
-                    } else {
-                        // Modes de fusion : B est évaluée sur les couleurs
-                        // droites, puis le résultat est prémultiplié par
-                        // l'alpha cible avant le mélange.
-                        let blended = blend.blend(original.straight(), source.straight());
-                        LinRgba {
-                            r: (blended[0] * target_alpha).clamp(0.0, target_alpha),
-                            g: (blended[1] * target_alpha).clamp(0.0, target_alpha),
-                            b: (blended[2] * target_alpha).clamp(0.0, target_alpha),
-                            a: target_alpha,
-                        }
-                    };
-                    let mixed = original.lerp(target, factor);
-                    let alpha = mixed.a.clamp(0.0, 1.0);
-                    buffer[index] = LinRgba {
-                        r: mixed.r.clamp(0.0, alpha),
-                        g: mixed.g.clamp(0.0, alpha),
-                        b: mixed.b.clamp(0.0, alpha),
-                        a: alpha,
-                    };
+                    buffer[index] = blend_adjustment_pixel(original, source, factor, blend);
                 }
             }
         }
@@ -2008,7 +2271,11 @@ mod tests {
             ColorProfile::DisplayP3,
             ColorProfile::AdobeRgb,
         ] {
-            let sampled = sample_bilinear(&grid, 0.75, 0.75, profile);
+            let reader = TileReader {
+                grid: grid.as_ref(),
+                effect: None,
+            };
+            let sampled = sample_bilinear(&reader, 0.75, 0.75, profile);
             let c00 = grid.get(0, 0).to_linear_premultiplied_in(profile);
             let c10 = grid.get(1, 0).to_linear_premultiplied_in(profile);
             let c01 = grid.get(0, 1).to_linear_premultiplied_in(profile);

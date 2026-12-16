@@ -6,8 +6,8 @@ use std::sync::Arc;
 use imagin_app::ports::{RenderRequest, Renderer};
 use imagin_core::effects::apply_effect_stack;
 use imagin_core::{
-    compose_document, ContentMap, ControlStore, DocModel, EffectInstance, Layer, LayerKind, Rgba8,
-    TileGrid, Viewport,
+    compose_document, Affine, ContentMap, ControlStore, DocModel, EffectInstance, Layer, LayerKind,
+    Rgba8, TileGrid, Viewport,
 };
 use imagin_render_cpu::CpuRenderer;
 
@@ -212,4 +212,76 @@ fn cache_invalide_au_changement_de_controle_et_de_revision() {
         .expect("grand rayon");
     assert_eq!(frame2.pixels, expected_large.pixels);
     assert_ne!(frame2.pixels, frame1.pixels);
+}
+
+fn max_pixel_delta(first: &[u8], second: &[u8]) -> u8 {
+    first
+        .iter()
+        .zip(second.iter())
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0)
+}
+
+#[test]
+fn effet_unique_par_tuile_avec_halo_et_transformation() {
+    let (width, height) = (520u32, 300u32);
+    let grid = pattern(width, height);
+    let mut controls = ControlStore::new();
+    controls.set_number("effect:fx-g", "radius", 6.0);
+    for (name, transform) in [
+        ("identite", Affine::IDENTITY),
+        ("translation_fractionnaire", Affine::translation(1.5, -0.75)),
+        (
+            "rotation",
+            Affine::around(260.0, 150.0, Affine::rotation(0.12)),
+        ),
+    ] {
+        let layer = Layer::new("l", "Calque", LayerKind::Raster)
+            .with_effects(vec![EffectInstance::new("fx-g", "gaussian")])
+            .with_transform(transform);
+        let doc = doc_with(width, height, layer, &grid, controls.clone(), 21);
+        let reference = compose_document(&doc);
+        let mut renderer = CpuRenderer::new();
+        let frame = renderer
+            .render_viewport(&doc, &request(width, height))
+            .expect("rendu viewport tuilé");
+        assert_eq!(frame.pixels.len(), reference.pixels.len());
+        let delta = max_pixel_delta(&frame.pixels, &reference.pixels);
+        assert!(
+            delta <= 1,
+            "{name} : écart max {delta} entre tuiles avec halo et plein buffer"
+        );
+        assert_eq!(
+            frame.pixels.len(),
+            width as usize * height as usize * 4,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn generateur_effet_unique_sur_calque_vide_par_tuile() {
+    let (width, height) = (300u32, 200u32);
+    let empty = TileGrid::new(width, height);
+    let mut controls = ControlStore::new();
+    controls.set_number("effect:fx-clouds", "seed", 17.0);
+    let layer = Layer::new("l", "Nuages", LayerKind::Raster)
+        .with_effects(vec![EffectInstance::new("fx-clouds", "clouds")]);
+    let doc = doc_with(width, height, layer, &empty, controls, 31);
+    let reference = compose_document(&doc);
+    assert!(
+        reference.pixels.chunks_exact(4).any(|pixel| pixel[3] != 0),
+        "l'effet générateur doit produire un contenu"
+    );
+    let mut renderer = CpuRenderer::new();
+    let frame = renderer
+        .render_viewport(&doc, &request(width, height))
+        .expect("rendu générateur");
+    assert_eq!(
+        frame.pixels, reference.pixels,
+        "générateur par tuile identique au plein buffer"
+    );
+    let full = renderer.render_document(&doc).expect("document générateur");
+    assert_eq!(full.pixels, reference.pixels);
 }

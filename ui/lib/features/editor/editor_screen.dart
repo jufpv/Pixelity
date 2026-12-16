@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n.dart';
 import '../../core/pill.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
@@ -67,34 +69,74 @@ class _EditorScreenState extends State<EditorScreen> {
     _cropValidation.value++;
   }
 
+  bool get _isEditingText {
+    final context = FocusManager.instance.primaryFocus?.context;
+    if (context == null) return false;
+    return context.widget is EditableText ||
+        context.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  Map<ShortcutActivator, VoidCallback> _keyboardShortcuts() => {
+    const SingleActivator(LogicalKeyboardKey.keyZ, control: true): () {
+      if (!_isEditingText && session.canUndo) session.undo();
+    },
+    const SingleActivator(LogicalKeyboardKey.keyZ, meta: true): () {
+      if (!_isEditingText && session.canUndo) session.undo();
+    },
+    const SingleActivator(
+      LogicalKeyboardKey.keyZ,
+      control: true,
+      shift: true,
+    ): () {
+      if (!_isEditingText && session.canRedo) session.redo();
+    },
+    const SingleActivator(
+      LogicalKeyboardKey.keyZ,
+      meta: true,
+      shift: true,
+    ): () {
+      if (!_isEditingText && session.canRedo) session.redo();
+    },
+    const SingleActivator(LogicalKeyboardKey.escape): () {
+      if (_panel != null) setState(() => _panel = null);
+    },
+  };
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
+        final l10n = AppStrings.forLanguage(session.language);
         final doc = session.document;
         if (doc == null) {
-          return const Scaffold(
-            body: Center(child: Text('Aucun document ouvert')),
+          return AppStringsScope(
+            strings: l10n,
+            child: Scaffold(
+              body: Center(child: Text(l10n.t('noDocument'))),
+            ),
           );
         }
 
         final media = MediaQuery.of(context);
         final statusTop = media.padding.top;
         final navBottom = media.viewPadding.bottom;
+        final safeLeft = media.padding.left;
+        final safeRight = media.padding.right;
         // La première rangée de pastilles vit dans la zone d'en-tête, collée
         // sous la barre d'état ; les rails et panneaux commencent en dessous.
         final controlsTop = statusTop + Gaps.s;
         final panelTop = controlsTop + _headerRowHeight + 6;
         // Quitter + Calques occupent la gauche, Annuler|Zoom|Plus la droite :
         // on borne la pastille document centrée pour éviter les chevauchements.
-        const leftHeaderEdge = 8.0 + 46.0 + 6.0 + 46.0;
+        final leftHeaderEdge = safeLeft + 8.0 + 46.0 + 6.0 + 46.0;
         final halfWidth = media.size.width / 2;
         final docPillMaxWidth = math.max(
           90.0,
           math.min(
                 halfWidth - leftHeaderEdge - 6.0,
                 media.size.width -
+                    safeRight -
                     8.0 -
                     _rightHeaderPillWidth -
                     6.0 -
@@ -113,13 +155,27 @@ class _EditorScreenState extends State<EditorScreen> {
           onValidateCrop: _requestCropValidation,
         );
         // Un seul type de panneau : même largeur, même position, même mécanique.
-        final panelWidth = (media.size.width * 0.34).clamp(240.0, 340.0);
+        // Sur téléphone, le panneau occupe l'espace utile entre les deux rails ;
+        // sur tablette il reste borné à 340 px pour préserver le canevas.
+        final requestedPanelWidth = (media.size.width * 0.70).clamp(
+          240.0,
+          340.0,
+        );
+        final availablePanelWidth = math.max(
+          160.0,
+          media.size.width - safeLeft - safeRight - 62.0 - 62.0 - 8.0,
+        );
+        final panelWidth = math.min(requestedPanelWidth, availablePanelWidth);
         final panel = activeUsesBottomPill && _panel == _toolPanel
             ? null
             : _panel;
         final panelOnLeft = _panelOnLeft;
+        final panelBottom =
+            8.0 +
+            navBottom +
+            (bottomPill != null && media.size.height < 480 ? 56.0 : 0.0);
 
-        return Scaffold(
+        final scaffold = Scaffold(
           backgroundColor: Pal.bg,
           body: Stack(
             children: [
@@ -147,7 +203,7 @@ class _EditorScreenState extends State<EditorScreen> {
                       child: Stack(
                         children: [
                           Positioned(
-                            left: 8,
+                            left: 8 + safeLeft,
                             top: 0,
                             width: 46,
                             child: Pill(
@@ -155,14 +211,14 @@ class _EditorScreenState extends State<EditorScreen> {
                               child: PillButton(
                                 key: const ValueKey('editor-back-button'),
                                 icon: Icons.arrow_back,
-                                tooltip: 'Retour aux documents',
+                                tooltip: l10n.t('backToDocuments'),
                                 active: false,
                                 onTap: () => Navigator.of(context).maybePop(),
                               ),
                             ),
                           ),
                           Positioned(
-                            left: 60,
+                            left: 60 + safeLeft,
                             top: 0,
                             width: 46,
                             child: Pill(
@@ -170,7 +226,7 @@ class _EditorScreenState extends State<EditorScreen> {
                               child: PillButton(
                                 key: const ValueKey('rail-panel-Calques'),
                                 icon: Icons.layers_outlined,
-                                tooltip: 'Calques',
+                                tooltip: l10n.t('layers'),
                                 active: _panel == 'Calques' && _panelOnLeft,
                                 onTap: () => _onRailPanel('Calques'),
                               ),
@@ -256,7 +312,7 @@ class _EditorScreenState extends State<EditorScreen> {
                             ),
                           ),
                           Positioned(
-                            right: 8,
+                            right: 8 + safeRight,
                             top: 0,
                             child: Pill(
                               key: const ValueKey('editor-undo-pill'),
@@ -267,8 +323,7 @@ class _EditorScreenState extends State<EditorScreen> {
                                   child: PillButton(
                                     key: const ValueKey('editor-undo-button'),
                                     icon: Icons.undo,
-                                    tooltip:
-                                        'Annuler · appui long : historique',
+                                    tooltip: l10n.t('undoLong'),
                                     active: false,
                                     onTap: session.canUndo
                                         ? session.undo
@@ -300,7 +355,7 @@ class _EditorScreenState extends State<EditorScreen> {
                                   child: PillButton(
                                     key: const ValueKey('editor-more-button'),
                                     icon: Icons.more_horiz,
-                                    tooltip: 'Plus',
+                                    tooltip: l10n.t('more'),
                                     active: _panel == 'Plus' && !_panelOnLeft,
                                     onTap: () =>
                                         _selectPanel('Plus', left: false),
@@ -320,26 +375,26 @@ class _EditorScreenState extends State<EditorScreen> {
                   key: ValueKey(
                     panelOnLeft ? 'editor-panel-left' : 'editor-panel-right',
                   ),
-                  left: panelOnLeft ? 62 : null,
-                  right: panelOnLeft ? null : 62,
+                  left: panelOnLeft ? 62 + safeLeft : null,
+                  right: panelOnLeft ? null : 62 + safeRight,
                   top: panelTop,
-                  bottom: 8 + navBottom,
+                  bottom: panelBottom,
                   width: panelWidth,
                   child: GlassPanel(
                     radius: Radii.m,
                     blur: 22,
-                    child: _panelWidget(context, panel),
+                    child: _panelWidget(context, panel, l10n),
                   ),
                 ),
               Positioned(
                 key: const ValueKey('editor-left-rail'),
-                left: 8,
+                left: 8 + safeLeft,
                 top: panelTop,
                 bottom: 8 + navBottom,
                 width: 46,
                 child: LeftSidebar(
                   session: session,
-                  lowerPanelActions: _lowerPanelActions(),
+                  lowerPanelActions: _lowerPanelActions(l10n),
                   activePanels: _activePanels(),
                   onPanel: _onRailPanel,
                   onTool: _onToolSelected,
@@ -347,7 +402,7 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
               Positioned(
                 key: const ValueKey('editor-rail'),
-                right: 8,
+                right: 8 + safeRight,
                 top: panelTop,
                 bottom: 8 + navBottom,
                 width: 46,
@@ -361,12 +416,24 @@ class _EditorScreenState extends State<EditorScreen> {
             ],
           ),
         );
+
+        return AppStringsScope(
+          strings: l10n,
+          child: CallbackShortcuts(
+            bindings: _keyboardShortcuts(),
+            child: Focus(autofocus: true, child: scaffold),
+          ),
+        );
       },
     );
   }
 
-  List<RailPanelAction> _lowerPanelActions() => const [
-    RailPanelAction(id: 'Réglages', icon: Icons.tune, tooltip: 'Réglages'),
+  List<RailPanelAction> _lowerPanelActions(AppStrings l10n) => [
+    RailPanelAction(
+      id: 'Réglages',
+      icon: Icons.tune,
+      tooltip: l10n.t('settings'),
+    ),
   ];
 
   Set<String> _activePanels() => _panelOnLeft ? {?_panel} : const {};
@@ -430,7 +497,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _closePanel() => setState(() => _panel = null);
 
-  Widget _panelWidget(BuildContext context, String id) {
+  Widget _panelWidget(BuildContext context, String id, AppStrings l10n) {
     final close = _closePanel;
     return switch (id) {
       'Calques' => LayersPanel(session: session, onClose: close),
@@ -442,6 +509,7 @@ class _EditorScreenState extends State<EditorScreen> {
       'Styles' => StylePanel(session: session, onClose: close),
       'Plus' => _MorePanel(
         session: session,
+        strings: l10n,
         onClose: close,
         onSelect: (action) => _onMoreAction(context, action),
       ),
@@ -505,11 +573,12 @@ class _EditorScreenState extends State<EditorScreen> {
 
   /// Sérialise le document au format natif et ouvre l'enregistrement natif.
   Future<void> _saveNative(BuildContext context) async {
+    final l10n = AppStrings.of(context);
     try {
       final bytes = await session.saveNativeDocument();
       if (!context.mounted) return;
       if (bytes == null) {
-        showToast(context, 'Impossible d\'enregistrer le document');
+        showToast(context, l10n.t('saveImpossible'));
         return;
       }
       final name = '${session.document?.name ?? 'document'}.imgn';
@@ -521,24 +590,25 @@ class _EditorScreenState extends State<EditorScreen> {
       if (!context.mounted) return;
       showToast(
         context,
-        saved == null ? 'Enregistrement annulé' : 'Document enregistré',
+        saved == null ? l10n.t('saveCancelled') : l10n.t('savedOk'),
       );
     } catch (error) {
       if (context.mounted) {
-        showToast(context, 'Enregistrement impossible : $error');
+        showToast(context, l10n.format('saveError', {'error': '$error'}));
       }
     }
   }
 
   /// Exporte rapidement en PNG puis ouvre la feuille de partage système.
   Future<void> _sharePng(BuildContext context) async {
+    final l10n = AppStrings.of(context);
     try {
       final artifact = await session.exportDocumentFile(
         ExportSettings(format: 'png'),
       );
       if (!context.mounted) return;
       if (artifact == null) {
-        showToast(context, 'Export PNG impossible');
+        showToast(context, l10n.t('exportPngImpossible'));
         return;
       }
       final shared = await PlatformIo.instance.shareDocument(
@@ -549,43 +619,54 @@ class _EditorScreenState extends State<EditorScreen> {
       if (!context.mounted) return;
       showToast(
         context,
-        shared ? '${artifact.fileName} partagé' : 'Partage annulé',
+        shared
+            ? l10n.format('sharedOk', {'name': artifact.fileName})
+            : l10n.t('shareCancelled'),
       );
     } catch (error) {
-      if (context.mounted) showToast(context, 'Partage impossible : $error');
+      if (context.mounted) {
+        showToast(context, l10n.format('shareError', {'error': '$error'}));
+      }
     }
   }
 
   void _showProperties(BuildContext context) {
     final doc = session.document!;
+    final l10n = AppStrings.of(context);
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Propriétés du document'),
+        title: Text(l10n.t('propertiesTitle')),
         content: SizedBox(
           width: 360,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              InfoRow('Nom', doc.name),
-              InfoRow('Dimensions', doc.sizeLabel),
-              InfoRow('Résolution', '${doc.resolution.round()} dpi'),
-              InfoRow('Profil', doc.colorSpace),
-              InfoRow('Profondeur', '${doc.bitDepth} bits/canal'),
-              InfoRow('Calques', '${session.layers.length}'),
+              InfoRow(l10n.t('propName'), doc.name),
+              InfoRow(l10n.t('propDimensions'), doc.sizeLabel),
+              InfoRow(l10n.t('propResolution'), '${doc.resolution.round()} dpi'),
+              InfoRow(l10n.t('propProfile'), doc.colorSpace),
+              InfoRow(l10n.t('propDepth'), '${doc.bitDepth} bits/canal'),
+              InfoRow(l10n.t('propLayers'), '${session.layers.length}'),
               InfoRow(
-                'Réglages appliqués',
+                l10n.t('propAdjustments'),
                 '${session.appliedAdjustments.length}',
               ),
-              InfoRow('États d\'historique', '${session.history.length}'),
-              InfoRow('Format natif', '.imgn (conteneur ZIP versionné)'),
+              InfoRow(
+                l10n.t('propHistory'),
+                '${session.history.length}',
+              ),
+              InfoRow(
+                l10n.t('propNativeFormat'),
+                '.imgn (conteneur ZIP versionné)',
+              ),
             ],
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Fermer'),
+            child: Text(l10n.t('close')),
           ),
         ],
       ),
@@ -593,31 +674,35 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _showWorkspace(BuildContext context) {
+    final l10n = AppStrings.of(context);
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Pal.surface,
-      builder: (sheetContext) => Padding(
-        padding: const EdgeInsets.only(bottom: Gaps.l),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SheetGrabber(),
-            const PanelHeader(
-              title: 'Espace de travail',
-              subtitle: 'Disposition des panneaux',
-            ),
-            for (final w in catalog.workspacePresets)
-              ActionRow(
-                label: w,
-                icon: w == session.workspace
-                    ? Icons.check_circle
-                    : Icons.circle_outlined,
-                onTap: () {
-                  session.setWorkspace(w);
-                  Navigator.pop(sheetContext);
-                },
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: Gaps.l),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SheetGrabber(),
+              PanelHeader(
+                title: l10n.t('workspaceTitle'),
+                subtitle: l10n.t('workspaceSubtitle'),
               ),
-          ],
+              for (final w in catalog.workspacePresets)
+                ActionRow(
+                  label: w,
+                  icon: w == session.workspace
+                      ? Icons.check_circle
+                      : Icons.circle_outlined,
+                  onTap: () {
+                    session.setWorkspace(w);
+                    Navigator.pop(sheetContext);
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -635,10 +720,11 @@ class _ZoomChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppStrings.of(context);
     return ListenableBuilder(
       listenable: zoom,
       builder: (context, _) => PopupMenuButton<double>(
-        tooltip: 'Zoom',
+        tooltip: l10n.t('zoom'),
         onSelected: (value) {
           if (value == -1) {
             zoom.zoomBy(1.25);
@@ -652,26 +738,32 @@ class _ZoomChip extends StatelessWidget {
         },
         color: Pal.surfaceHigh,
         itemBuilder: (_) => [
-          const PopupMenuItem(
+          PopupMenuItem(
             value: -1,
-            height: 34,
-            child: Text('Zoom avant', style: TextStyle(fontSize: 12)),
+            height: 48,
+            child: Text(l10n.t('zoomIn'), style: const TextStyle(fontSize: 12)),
           ),
-          const PopupMenuItem(
+          PopupMenuItem(
             value: -2,
-            height: 34,
-            child: Text('Zoom arrière', style: TextStyle(fontSize: 12)),
+            height: 48,
+            child: Text(
+              l10n.t('zoomOut'),
+              style: const TextStyle(fontSize: 12),
+            ),
           ),
-          const PopupMenuItem(
+          PopupMenuItem(
             value: 0,
-            height: 34,
-            child: Text('Ajuster à l\'écran', style: TextStyle(fontSize: 12)),
+            height: 48,
+            child: Text(
+              l10n.t('fitToScreen'),
+              style: const TextStyle(fontSize: 12),
+            ),
           ),
           const PopupMenuDivider(),
           for (final p in [25.0, 50.0, 100.0, 200.0, 400.0])
             PopupMenuItem(
               value: p,
-              height: 34,
+              height: 48,
               child: Text(
                 '${p.round()} %',
                 style: const TextStyle(fontSize: 12),
@@ -705,11 +797,13 @@ class _ZoomChip extends StatelessWidget {
 class _MorePanel extends StatelessWidget {
   const _MorePanel({
     required this.session,
+    required this.strings,
     required this.onClose,
     required this.onSelect,
   });
 
   final ImaginSession session;
+  final AppStrings strings;
   final VoidCallback onClose;
   final ValueChanged<String> onSelect;
 
@@ -718,8 +812,8 @@ class _MorePanel extends StatelessWidget {
     return Column(
       children: [
         PanelHeader(
-          title: 'Plus',
-          subtitle: 'Document, affichage et préférences',
+          title: strings.t('moreTitle'),
+          subtitle: strings.t('moreSubtitle'),
           onClose: onClose,
         ),
         const Divider(height: 1),
@@ -728,65 +822,73 @@ class _MorePanel extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: Gaps.l),
             children: [
               ActionRow(
-                label: 'Exporter le document',
-                hint: 'PNG, JPEG, WebP, TIFF ou destination',
+                label: strings.t('moreExport'),
+                hint: strings.t('moreExportHint'),
                 icon: Icons.file_download_outlined,
                 onTap: () => onSelect('Exporter'),
               ),
               ActionRow(
-                label: 'Enregistrer (.imgn)',
-                hint: 'Conteneur natif',
+                label: strings.t('moreSave'),
+                hint: strings.t('moreSaveHint'),
                 icon: Icons.save_outlined,
                 onTap: () => onSelect('Enregistrer'),
               ),
               ActionRow(
-                label: 'Partager (PNG)',
-                hint: 'Feuille de partage système',
+                label: strings.t('moreShare'),
+                hint: strings.t('moreShareHint'),
                 icon: Icons.share_outlined,
                 onTap: () => onSelect('Partager'),
               ),
               const Divider(height: 1),
               ActionRow(
-                label: 'Propriétés du document',
+                label: strings.t('moreProperties'),
                 hint:
                     '${session.document?.sizeLabel} · ${session.document?.colorSpace}',
                 icon: Icons.info_outline,
                 onTap: () => onSelect('Propriétés'),
               ),
               ActionRow(
-                label: 'Espace de travail',
+                label: strings.t('moreWorkspace'),
                 hint: session.workspace,
                 icon: Icons.dashboard_customize_outlined,
                 onTap: () => onSelect('Espace de travail'),
               ),
               const Divider(height: 1),
               ActionRow(
-                label: 'Règles',
-                hint: session.showRulers ? 'Affichées' : 'Masquées',
+                label: strings.t('moreRulers'),
+                hint: session.showRulers
+                    ? strings.t('shownF')
+                    : strings.t('hiddenF'),
                 icon: session.showRulers
                     ? Icons.check_box
                     : Icons.check_box_outline_blank,
                 onTap: () => onSelect('Règles'),
               ),
               ActionRow(
-                label: 'Grille',
-                hint: session.showGrid ? 'Affichée' : 'Masquée',
+                label: strings.t('moreGrid'),
+                hint: session.showGrid
+                    ? strings.t('shownF')
+                    : strings.t('hiddenF'),
                 icon: session.showGrid
                     ? Icons.check_box
                     : Icons.check_box_outline_blank,
                 onTap: () => onSelect('Grille'),
               ),
               ActionRow(
-                label: 'Repères',
-                hint: session.showGuides ? 'Affichés' : 'Masqués',
+                label: strings.t('moreGuides'),
+                hint: session.showGuides
+                    ? strings.t('shownM')
+                    : strings.t('hiddenM'),
                 icon: session.showGuides
                     ? Icons.check_box
                     : Icons.check_box_outline_blank,
                 onTap: () => onSelect('Repères'),
               ),
               ActionRow(
-                label: 'Magnétisme',
-                hint: session.snapEnabled ? 'Activé' : 'Désactivé',
+                label: strings.t('moreSnap'),
+                hint: session.snapEnabled
+                    ? strings.t('enabled')
+                    : strings.t('disabled'),
                 icon: session.snapEnabled
                     ? Icons.check_box
                     : Icons.check_box_outline_blank,
@@ -794,33 +896,33 @@ class _MorePanel extends StatelessWidget {
               ),
               const Divider(height: 1),
               ActionRow(
-                label: 'Texte et typographie',
-                hint: 'Police, corps, texte sur tracé',
+                label: strings.t('moreText'),
+                hint: strings.t('moreTextHint'),
                 icon: Icons.title,
                 onTap: () => onSelect('Texte'),
               ),
               ActionRow(
-                label: 'Styles de calque',
-                hint: 'Contour, ombre portée, remplissage',
+                label: strings.t('moreStyles'),
+                hint: strings.t('moreStylesHint'),
                 icon: Icons.auto_awesome,
                 onTap: () => onSelect('Styles'),
               ),
               ActionRow(
                 key: const ValueKey('auto-actions-entry'),
-                label: 'Actions automatiques',
-                hint: 'Amélioration, détourage, recadrage, super-résolution',
+                label: strings.t('moreAuto'),
+                hint: strings.t('moreAutoHint'),
                 icon: Icons.auto_fix_high,
                 onTap: () => onSelect('Automatique'),
               ),
               const Divider(height: 1),
               ActionRow(
-                label: 'Préférences',
+                label: strings.t('morePreferences'),
                 icon: Icons.settings_outlined,
                 onTap: () => onSelect('Préférences'),
               ),
               const Divider(height: 1),
               ActionRow(
-                label: 'Fermer le document',
+                label: strings.t('moreCloseDoc'),
                 icon: Icons.close,
                 onTap: () => onSelect('Fermer le document'),
               ),

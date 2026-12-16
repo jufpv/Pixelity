@@ -31,6 +31,17 @@ fn set_number(state: &mut SessionState, owner: &str, id: &str, value: f64) {
     );
 }
 
+fn set_choice(state: &mut SessionState, owner: &str, id: &str, value: &str) {
+    apply(
+        state,
+        SessionCommand::SetChoice {
+            owner_id: owner.to_string(),
+            control_id: id.to_string(),
+            value: value.to_string(),
+        },
+    );
+}
+
 fn new_state(width: u32, height: u32) -> SessionState {
     let mut state = SessionState::seeded();
     apply(
@@ -50,6 +61,18 @@ fn new_state(width: u32, height: u32) -> SessionState {
 
 fn frame_pixels(state: &SessionState) -> Vec<u8> {
     compose_document(&state.document_model()).pixels
+}
+
+fn pixel_at(state: &SessionState, x: usize, y: usize) -> [u8; 4] {
+    let frame = compose_document(&state.document_model());
+    let width = frame.width as usize;
+    let offset = (y * width + x) * 4;
+    [
+        frame.pixels[offset],
+        frame.pixels[offset + 1],
+        frame.pixels[offset + 2],
+        frame.pixels[offset + 3],
+    ]
 }
 
 fn stroke_points(state: &mut SessionState, points: &[(f32, f32)]) {
@@ -125,9 +148,24 @@ fn retouch_gesture(state: &mut SessionState, tool: &str) {
     );
 }
 
+fn history_action(tool: &str) -> &'static str {
+    match tool {
+        "clone" => "Clonage",
+        "repair" => "Réparation",
+        "smudge" => "Estompe",
+        "dodge" => "Éclaircir",
+        "burn" => "Assombrir",
+        "sharpenBrush" => "Netteté",
+        "softenBrush" => "Adoucir",
+        "saturate" => "Saturer",
+        "warp" => "Déformation",
+        _ => panic!("outil inconnu"),
+    }
+}
+
 #[test]
 fn chaque_outil_modifie_les_pixels_et_cree_une_entree_annulable() {
-    for (tool, label, icon) in RETOUCH_TOOLS {
+    for (tool, _catalog_label, icon) in RETOUCH_TOOLS {
         let mut state = patterned_state();
         let baseline = frame_pixels(&state);
         let history_before = state.snapshot().history.len();
@@ -141,7 +179,11 @@ fn chaque_outil_modifie_les_pixels_et_cree_une_entree_annulable() {
             "{tool} doit créer une seule entrée d'historique"
         );
         let entry = snapshot.history.last().expect("entrée d'historique");
-        assert_eq!(entry.label, label, "libellé {tool}");
+        assert_eq!(
+            entry.label,
+            format!("{} — Calque 1", history_action(tool)),
+            "libellé {tool}"
+        );
         assert_eq!(entry.icon, icon, "icône {tool}");
 
         let after = frame_pixels(&state);
@@ -319,8 +361,227 @@ fn commit_en_lot_via_l_acteur_coalesce_en_une_entree() {
     assert_eq!(snapshot.history.len(), history_before + 1);
     assert_eq!(
         snapshot.history.last().expect("entrée").label,
-        "Déformation"
+        "Déformation — Calque 1"
     );
     let after = actor.render_document().expect("rendu final").pixels;
     assert_ne!(after, baseline);
+}
+
+fn set_clone_controls(state: &mut SessionState, size: f64) {
+    apply(state, SessionCommand::SelectTool("clone".to_string()));
+    set_number(state, "tool:clone", "size", size);
+    set_number(state, "tool:clone", "hardness", 1.0);
+    set_number(state, "tool:clone", "spacing", 0.1);
+    set_number(state, "tool:clone", "smoothing", 0.0);
+    set_number(state, "tool:clone", "pressure", 0.0);
+}
+
+#[test]
+fn source_clone_utilisateur_et_persistance_aligned_dans_la_session() {
+    let mut state = new_state(64, 64);
+    // Fond sombre uniforme, puis deux sources et une destination bien distinctes.
+    paint_brush(&mut state, 0xFF202020, 500.0, &[(32.0, 32.0)]);
+    paint_brush(&mut state, 0xFFE03020, 10.0, &[(10.5, 10.5)]);
+    paint_brush(&mut state, 0xFF20D040, 10.0, &[(15.5, 15.5)]);
+    let source_red = pixel_at(&state, 10, 10);
+    let source_green = pixel_at(&state, 15, 15);
+    let background = pixel_at(&state, 40, 40);
+    assert_ne!(source_red, background);
+    assert_ne!(source_green, source_red);
+
+    set_clone_controls(&mut state, 6.0);
+    set_number(&mut state, "tool:clone", "aligned", 1.0);
+    set_number(&mut state, "tool:clone", "sourceX", 10.5);
+    set_number(&mut state, "tool:clone", "sourceY", 10.5);
+
+    // Premier geste : destination (40,40) → source explicite (10,10).
+    stroke_points(&mut state, &[(40.5, 40.5)]);
+    assert_eq!(pixel_at(&state, 40, 40), source_red);
+    assert_eq!(
+        state.snapshot().history.last().expect("entrée").label,
+        "Clonage — Calque 1"
+    );
+
+    // Second geste aligné : le décalage (-30,-30) est conservé, la source
+    // n'est pas ré-ancrée sur la nouvelle destination (45,45) → (15,15).
+    stroke_points(&mut state, &[(45.5, 45.5)]);
+    assert_eq!(pixel_at(&state, 45, 45), source_green);
+    assert_ne!(pixel_at(&state, 45, 45), source_red);
+
+    // aligned = 0 : ré-ancrage sur la nouvelle destination (35,35) → (10,10).
+    set_number(&mut state, "tool:clone", "aligned", 0.0);
+    stroke_points(&mut state, &[(35.5, 35.5)]);
+    assert_eq!(pixel_at(&state, 35, 35), source_red);
+
+    // Redéfinir la source ré-ancre aussi le premier geste aligné.
+    set_number(&mut state, "tool:clone", "aligned", 1.0);
+    set_number(&mut state, "tool:clone", "sourceX", 15.5);
+    set_number(&mut state, "tool:clone", "sourceY", 15.5);
+    stroke_points(&mut state, &[(25.5, 25.5)]);
+    assert_eq!(pixel_at(&state, 25, 25), source_green);
+}
+
+#[test]
+fn sample_all_clone_et_reparation_lisent_le_composite_et_ecrivent_le_calque_actif() {
+    // --- Clone sampleAll ---
+    let mut state = new_state(64, 64);
+    let bottom = state.snapshot().selected_layer.expect("calque bas");
+    paint_brush(&mut state, 0xFF3050A0, 500.0, &[(32.0, 32.0)]);
+    paint_brush(&mut state, 0xFF20D040, 10.0, &[(10.5, 10.5)]);
+    let bottom_spot = pixel_at(&state, 10, 10);
+
+    apply(
+        &mut state,
+        SessionCommand::AddLayer {
+            kind: imagin_core::LayerKind::Raster,
+            name: "Dessus".to_string(),
+        },
+    );
+    let top = state.snapshot().selected_layer.expect("calque haut");
+    paint_brush(&mut state, 0xFFE0C030, 10.0, &[(10.5, 10.5)]);
+    let top_spot = pixel_at(&state, 10, 10);
+    assert_ne!(top_spot, bottom_spot);
+
+    apply(&mut state, SessionCommand::SelectLayer(bottom.clone()));
+    set_clone_controls(&mut state, 6.0);
+    set_number(&mut state, "tool:clone", "aligned", 1.0);
+    set_number(&mut state, "tool:clone", "sourceX", 10.5);
+    set_number(&mut state, "tool:clone", "sourceY", 10.5);
+
+    // sampleAll = 1 : la source est le composite visible (jaune du calque haut).
+    set_number(&mut state, "tool:clone", "sampleAll", 1.0);
+    stroke_points(&mut state, &[(40.5, 40.5)]);
+    assert_eq!(pixel_at(&state, 40, 40), top_spot);
+
+    // Le calque haut n'a pas été modifié en (40,40) : cacher le bas laisse
+    // cette zone transparente.
+    apply(
+        &mut state,
+        SessionCommand::ToggleLayerVisibility(bottom.clone()),
+    );
+    assert_eq!(
+        pixel_at(&state, 40, 40)[3],
+        0,
+        "le calque haut reste intact"
+    );
+    apply(
+        &mut state,
+        SessionCommand::ToggleLayerVisibility(bottom.clone()),
+    );
+    // Le calque actif bas a bien reçu la copie : cacher le haut la révèle.
+    apply(
+        &mut state,
+        SessionCommand::ToggleLayerVisibility(top.clone()),
+    );
+    assert_eq!(pixel_at(&state, 40, 40), top_spot);
+    apply(
+        &mut state,
+        SessionCommand::ToggleLayerVisibility(top.clone()),
+    );
+
+    // sampleAll = 0 : même source explicite, mais lecture du calque actif seul.
+    set_number(&mut state, "tool:clone", "aligned", 0.0);
+    set_number(&mut state, "tool:clone", "sampleAll", 0.0);
+    stroke_points(&mut state, &[(50.5, 50.5)]);
+    apply(
+        &mut state,
+        SessionCommand::ToggleLayerVisibility(top.clone()),
+    );
+    assert_eq!(pixel_at(&state, 50, 50), bottom_spot);
+
+    // --- Réparation sampleAll ---
+    let repair_state = |sample_all: f64| -> ([u8; 4], String) {
+        let mut state = new_state(64, 64);
+        let bottom = state.snapshot().selected_layer.expect("calque bas");
+        paint_brush(&mut state, 0xFF806040, 500.0, &[(32.0, 32.0)]);
+        paint_brush(&mut state, 0xFFE02020, 12.0, &[(32.5, 32.5)]);
+        apply(
+            &mut state,
+            SessionCommand::AddLayer {
+                kind: imagin_core::LayerKind::Raster,
+                name: "Dessus".to_string(),
+            },
+        );
+        let top = state.snapshot().selected_layer.expect("calque haut");
+        paint_brush(&mut state, 0xFF2040E0, 500.0, &[(32.0, 32.0)]);
+        apply(&mut state, SessionCommand::SelectLayer(bottom));
+        apply(&mut state, SessionCommand::SelectTool("repair".to_string()));
+        set_number(&mut state, "tool:repair", "size", 16.0);
+        set_number(&mut state, "tool:repair", "hardness", 1.0);
+        set_number(&mut state, "tool:repair", "spacing", 0.1);
+        set_number(&mut state, "tool:repair", "smoothing", 0.0);
+        set_number(&mut state, "tool:repair", "sampleAll", sample_all);
+        set_choice(&mut state, "tool:repair", "mode", "Réparation");
+        stroke_points(&mut state, &[(32.5, 32.5)]);
+        let label = state
+            .snapshot()
+            .history
+            .last()
+            .expect("entrée réparation")
+            .label
+            .clone();
+        apply(&mut state, SessionCommand::ToggleLayerVisibility(top));
+        (pixel_at(&state, 32, 32), label)
+    };
+
+    let (local_center, local_label) = repair_state(0.0);
+    assert_eq!(local_label, "Réparation — Calque 1");
+    assert!(
+        local_center[0] > local_center[2],
+        "sans sampleAll la réparation lit le calque actif (brun) : {local_center:?}"
+    );
+    assert!(
+        local_center[0] < 200,
+        "l'objet rouge doit avoir disparu : {local_center:?}"
+    );
+    let (composite_center, composite_label) = repair_state(1.0);
+    assert_eq!(composite_label, "Réparation — Calque 1");
+    assert!(
+        composite_center[2] > composite_center[0],
+        "avec sampleAll la réparation lit le composite (bleu) : {composite_center:?}"
+    );
+}
+
+#[test]
+fn modes_reparation_transmis_par_la_session() {
+    // Dégradé horizontal par bandes, avec un petit objet coloré au centre.
+    let mut base = new_state(64, 64);
+    for band in 0..16u32 {
+        let value = 70 + (band * 110) / 15;
+        let color = 0xFF00_0000 | (value << 16) | (value << 8) | value;
+        let points: Vec<(f32, f32)> = (0..17)
+            .map(|i| (band as f32 * 4.0 + 2.0, i as f32 * 4.0))
+            .collect();
+        paint_brush(&mut base, color, 4.0, &points);
+    }
+    paint_brush(&mut base, 0xFFF00A0A, 14.0, &[(32.5, 32.5)]);
+
+    let run = |mode: &str| -> Vec<u8> {
+        let mut state = base.clone();
+        apply(&mut state, SessionCommand::SelectTool("repair".to_string()));
+        set_number(&mut state, "tool:repair", "size", 20.0);
+        set_number(&mut state, "tool:repair", "hardness", 1.0);
+        set_number(&mut state, "tool:repair", "spacing", 0.1);
+        set_number(&mut state, "tool:repair", "smoothing", 0.0);
+        set_number(&mut state, "tool:repair", "sampleAll", 0.0);
+        set_choice(&mut state, "tool:repair", "mode", mode);
+        stroke_points(&mut state, &[(32.5, 32.5)]);
+        assert_eq!(
+            state.snapshot().history.last().expect("entrée").label,
+            "Réparation — Calque 1"
+        );
+        frame_pixels(&state)
+    };
+
+    let standard = run("Réparation");
+    let object = run("Objet");
+    let heal = run("Correcteur");
+    let baseline = frame_pixels(&base);
+    assert_ne!(standard, baseline);
+    assert_ne!(object, baseline);
+    assert_ne!(heal, baseline);
+    assert!(
+        object != standard || heal != standard,
+        "les modes de réparation doivent être transmis depuis session.rs"
+    );
 }

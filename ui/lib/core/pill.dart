@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'theme.dart';
 import 'widgets.dart';
 
 /// Pilule flottante en verre : enveloppe commune des groupes de boutons des
@@ -73,32 +74,43 @@ class PillButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: horizontalPadding,
-        vertical: 1,
-      ),
-      child: Tooltip(
-        message: tooltip,
-        child: Material(
-          color: active ? Colors.white : Colors.transparent,
-          shape: const CircleBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            onLongPress: onLongPress,
-            customBorder: const CircleBorder(),
-            child: SizedBox(
-              width: double.infinity,
-              height: height,
-              child: Center(
-                child: iconBuilder != null
-                    ? iconBuilder!(active ? Colors.black : Colors.white)
-                    : Icon(
-                        icon,
-                        size: 18,
-                        color: active ? Colors.black : Colors.white,
-                      ),
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: onTap != null,
+      selected: active,
+      label: tooltip,
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: horizontalPadding,
+          vertical: 1,
+        ),
+        child: Tooltip(
+          message: tooltip,
+          child: Material(
+            color: active ? Colors.white : Colors.transparent,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onLongPress,
+              canRequestFocus: onTap != null,
+              customBorder: const CircleBorder(),
+              focusColor: Pal.accent.withValues(alpha: 0.48),
+              hoverColor: Colors.white.withValues(alpha: 0.14),
+              child: SizedBox(
+                width: double.infinity,
+                height: height,
+                child: Center(
+                  child: iconBuilder != null
+                      ? iconBuilder!(active ? Colors.black : Colors.white)
+                      : Icon(
+                          icon,
+                          size: 18,
+                          color: active ? Colors.black : Colors.white,
+                        ),
+                ),
               ),
             ),
           ),

@@ -73,6 +73,8 @@ const FINISH_EPSILON: f32 = 0.01;
 const REPAIR_PATCH_RADIUS: i32 = 3;
 /// Nombre d'itérations de propagation/recherche PatchMatch.
 const REPAIR_ITERATIONS: usize = 5;
+/// Nombre de boucles EM (NNF puis vote) de la réparation.
+const REPAIR_EM_ITERATIONS: usize = 2;
 /// Seuil de couverture du masque de réparation.
 const REPAIR_MASK_EPS: f32 = 1.0e-3;
 /// Budget mémoire maximal de la ROI de réparation (16 MP).
@@ -1664,14 +1666,22 @@ struct InpaintResult {
 
 /// Score SSD pondéré par l'alpha entre un patch cible centré en `(px, py)` et
 /// un patch source centré en `(qx, qy)`.
+///
+/// Les tableaux sont élargis de `radius` pixels de chaque côté (bord
+/// transparent, alpha nul) : la boucle interne n'a aucune borne à vérifier et
+/// les pixels hors ROI ont un poids nul, exactement comme l'ancien test de
+/// bornes. `best_score` permet une coupure anticipée sûre : `weight_sum` ne
+/// dépasse jamais `(2·radius+1)²`, donc un total partiel supérieur à
+/// `best_score · (2·radius+1)²` ne peut plus battre le candidat courant.
 #[allow(clippy::too_many_arguments)]
-fn patch_score(
+fn patch_score_padded(
     current: &[[f32; 3]],
     source: &[[f32; 3]],
     alpha: &[f32],
     mask: &[bool],
     rw: usize,
-    rh: usize,
+    pw: usize,
+    pad: i32,
     px: i32,
     py: i32,
     qx: i32,
@@ -1679,46 +1689,51 @@ fn patch_score(
     radius: i32,
     include_mask: bool,
     object_distance: Option<&[u32]>,
+    best_score: f32,
 ) -> f32 {
+    let side = (2 * radius + 1) as usize;
+    let max_weight_sum = (side * side) as f32;
+    let abort_threshold = if best_score.is_finite() {
+        best_score * max_weight_sum + 1.0e-6
+    } else {
+        f32::INFINITY
+    };
     let mut total = 0.0f32;
     let mut weight_sum = 0.0f32;
-    for dy in -radius..=radius {
-        let ty = py + dy;
-        if ty < 0 || ty >= rh as i32 {
-            continue;
-        }
-        let sy = qy + dy;
-        if sy < 0 || sy >= rh as i32 {
-            continue;
-        }
-        for dx in -radius..=radius {
-            let tx = px + dx;
-            if tx < 0 || tx >= rw as i32 {
+    let t_center = (py + pad) as usize * pw + (px + pad) as usize;
+    let s_center = (qy + pad) as usize * pw + (qx + pad) as usize;
+    let r = radius as usize;
+    let mut t_row = t_center - r * pw - r;
+    let mut s_row = s_center - r * pw - r;
+    for _ in 0..side {
+        let mut t_idx = t_row;
+        let mut s_idx = s_row;
+        for _ in 0..side {
+            if !(include_mask || !mask[t_idx]) {
+                t_idx += 1;
+                s_idx += 1;
                 continue;
             }
-            let sx = qx + dx;
-            if sx < 0 || sx >= rw as i32 {
-                continue;
-            }
-            let t_idx = ty as usize * rw + tx as usize;
-            if !include_mask && mask[t_idx] {
-                continue;
-            }
-            let s_idx = sy as usize * rw + sx as usize;
             let alpha_t = alpha[t_idx];
             let alpha_s = alpha[s_idx];
             let weight = alpha_t.min(alpha_s);
-            if weight <= 0.0 {
-                continue;
+            if weight > 0.0 {
+                let ct = current[t_idx];
+                let cs = source[s_idx];
+                let dr = ct[0] * alpha_t - cs[0] * alpha_s;
+                let dg = ct[1] * alpha_t - cs[1] * alpha_s;
+                let db = ct[2] * alpha_t - cs[2] * alpha_s;
+                total += weight * (dr * dr + dg * dg + db * db);
+                weight_sum += weight;
+                if total > abort_threshold {
+                    return f32::INFINITY;
+                }
             }
-            let ct = current[t_idx];
-            let cs = source[s_idx];
-            let dr = ct[0] * alpha_t - cs[0] * alpha_s;
-            let dg = ct[1] * alpha_t - cs[1] * alpha_s;
-            let db = ct[2] * alpha_t - cs[2] * alpha_s;
-            total += weight * (dr * dr + dg * dg + db * db);
-            weight_sum += weight;
+            t_idx += 1;
+            s_idx += 1;
         }
+        t_row += pw;
+        s_row += pw;
     }
     let score = if weight_sum > 1.0e-6 {
         total / weight_sum
@@ -1759,12 +1774,16 @@ fn patchmatch_pass(
     current: &[[f32; 3]],
     source: &[[f32; 3]],
     alpha: &[f32],
+    mask_flat: &[bool],
     mask: &[bool],
     valid_source: &[bool],
     active: &[bool],
+    active_list: &[(i32, i32, usize)],
     offsets: &mut [(i32, i32)],
     rw: usize,
     rh: usize,
+    pw: usize,
+    pad: i32,
     radius: i32,
     search_radius: i32,
     iteration: usize,
@@ -1773,65 +1792,101 @@ fn patchmatch_pass(
     object_distance: Option<&[u32]>,
 ) {
     let forward = iteration % 2 == 0;
-    for row in 0..rh {
-        let y = if forward { row } else { rh - 1 - row } as i32;
-        for column in 0..rw {
-            let x = if forward { column } else { rw - 1 - column } as i32;
-            let idx = y as usize * rw + x as usize;
-            if !active[idx] || (only_known && mask[idx]) {
+    let neighbors: [(i32, i32); 2] = if forward {
+        [(-1, 0), (0, -1)]
+    } else {
+        [(1, 0), (0, 1)]
+    };
+    let mut step = |x: i32, y: i32, idx: usize| {
+        if only_known && mask_flat[idx] {
+            return;
+        }
+        let initial_offset = offsets[idx];
+        let mut best_q = (x + initial_offset.0, y + initial_offset.1);
+        let mut best_score = patch_score_padded(
+            current,
+            source,
+            alpha,
+            mask,
+            rw,
+            pw,
+            pad,
+            x,
+            y,
+            best_q.0,
+            best_q.1,
+            radius,
+            include_mask,
+            object_distance,
+            f32::INFINITY,
+        );
+        // Propagation depuis le voisin gauche/haut (avant) ou droit/bas (arrière).
+        for (nx, ny) in neighbors {
+            let nxp = x + nx;
+            let nyp = y + ny;
+            if nxp < 0 || nyp < 0 || nxp >= rw as i32 || nyp >= rh as i32 {
                 continue;
             }
-            let neighbor_ok = |nidx: usize| -> bool { active[nidx] && !(only_known && mask[nidx]) };
-            let initial_offset = offsets[idx];
-            let mut best_q = (x + initial_offset.0, y + initial_offset.1);
-            let mut best_score = patch_score(
+            let nidx = nyp as usize * rw + nxp as usize;
+            if !active[nidx] || (only_known && mask_flat[nidx]) {
+                continue;
+            }
+            let offset = offsets[nidx];
+            let qx = x + offset.0;
+            let qy = y + offset.1;
+            if qx < 0 || qy < 0 || qx >= rw as i32 || qy >= rh as i32 {
+                continue;
+            }
+            let qidx = qy as usize * rw + qx as usize;
+            if !valid_source[qidx] {
+                continue;
+            }
+            let score = patch_score_padded(
                 current,
                 source,
                 alpha,
                 mask,
                 rw,
-                rh,
+                pw,
+                pad,
                 x,
                 y,
-                best_q.0,
-                best_q.1,
+                qx,
+                qy,
                 radius,
                 include_mask,
                 object_distance,
+                best_score,
             );
-            // Propagation depuis le voisin gauche/haut (avant) ou droit/bas (arrière).
-            let neighbors: [(i32, i32); 2] = if forward {
-                [(-1, 0), (0, -1)]
-            } else {
-                [(1, 0), (0, 1)]
-            };
-            for (nx, ny) in neighbors {
-                let nxp = x + nx;
-                let nyp = y + ny;
-                if nxp < 0 || nyp < 0 || nxp >= rw as i32 || nyp >= rh as i32 {
-                    continue;
-                }
-                let nidx = nyp as usize * rw + nxp as usize;
-                if !neighbor_ok(nidx) {
-                    continue;
-                }
-                let offset = offsets[nidx];
-                let qx = x + offset.0;
-                let qy = y + offset.1;
-                if qx < 0 || qy < 0 || qx >= rw as i32 || qy >= rh as i32 {
-                    continue;
-                }
+            if better_candidate(score, qx, qy, best_score, best_q.0, best_q.1) {
+                best_score = score;
+                best_q = (qx, qy);
+            }
+        }
+        // Recherche aléatoire déterministe à rayon décroissant.
+        let mut r = search_radius.max(1);
+        let mut k = 0u64;
+        while r >= 1 {
+            let h1 = hash_coords(x, y, iteration as u32 + 1, k.wrapping_mul(2));
+            let h2 = hash_coords(x, y, iteration as u32 + 1, k.wrapping_mul(2) + 1);
+            let span = (2 * r + 1) as u64;
+            let ox = (h1 % span) as i32 - r;
+            let oy = (h2 % span) as i32 - r;
+            for sign in [1i32, -1i32] {
+                let qx = (best_q.0 + sign * ox).clamp(0, rw as i32 - 1);
+                let qy = (best_q.1 + sign * oy).clamp(0, rh as i32 - 1);
                 let qidx = qy as usize * rw + qx as usize;
                 if !valid_source[qidx] {
                     continue;
                 }
-                let score = patch_score(
+                let score = patch_score_padded(
                     current,
                     source,
                     alpha,
                     mask,
                     rw,
-                    rh,
+                    pw,
+                    pad,
                     x,
                     y,
                     qx,
@@ -1839,52 +1894,25 @@ fn patchmatch_pass(
                     radius,
                     include_mask,
                     object_distance,
+                    best_score,
                 );
                 if better_candidate(score, qx, qy, best_score, best_q.0, best_q.1) {
                     best_score = score;
                     best_q = (qx, qy);
                 }
             }
-            // Recherche aléatoire déterministe à rayon décroissant.
-            let mut r = search_radius.max(1);
-            let mut k = 0u64;
-            while r >= 1 {
-                let h1 = hash_coords(x, y, iteration as u32 + 1, k.wrapping_mul(2));
-                let h2 = hash_coords(x, y, iteration as u32 + 1, k.wrapping_mul(2) + 1);
-                let span = (2 * r + 1) as u64;
-                let ox = (h1 % span) as i32 - r;
-                let oy = (h2 % span) as i32 - r;
-                for sign in [1i32, -1i32] {
-                    let qx = (best_q.0 + sign * ox).clamp(0, rw as i32 - 1);
-                    let qy = (best_q.1 + sign * oy).clamp(0, rh as i32 - 1);
-                    let qidx = qy as usize * rw + qx as usize;
-                    if !valid_source[qidx] {
-                        continue;
-                    }
-                    let score = patch_score(
-                        current,
-                        source,
-                        alpha,
-                        mask,
-                        rw,
-                        rh,
-                        x,
-                        y,
-                        qx,
-                        qy,
-                        radius,
-                        include_mask,
-                        object_distance,
-                    );
-                    if better_candidate(score, qx, qy, best_score, best_q.0, best_q.1) {
-                        best_score = score;
-                        best_q = (qx, qy);
-                    }
-                }
-                r /= 2;
-                k += 1;
-            }
-            offsets[idx] = (best_q.0 - x, best_q.1 - y);
+            r /= 2;
+            k += 1;
+        }
+        offsets[idx] = (best_q.0 - x, best_q.1 - y);
+    };
+    if forward {
+        for &(x, y, idx) in active_list {
+            step(x, y, idx);
+        }
+    } else {
+        for &(x, y, idx) in active_list.iter().rev() {
+            step(x, y, idx);
         }
     }
 }
@@ -1906,6 +1934,30 @@ fn patchmatch_inpaint(
     object_distance: Option<&[u32]>,
 ) -> InpaintResult {
     let n = rw * rh;
+    let pad = radius as usize;
+    let pw = rw + pad * 2;
+    let ph = rh + pad * 2;
+    let mut source_pad = vec![[0.0f32; 3]; pw * ph];
+    let mut alpha_pad = vec![0.0f32; pw * ph];
+    let mut mask_pad = vec![false; pw * ph];
+    for y in 0..rh {
+        for x in 0..rw {
+            let idx = y * rw + x;
+            let pidx = (y + pad) * pw + (x + pad);
+            source_pad[pidx] = source[idx];
+            alpha_pad[pidx] = alpha[idx];
+            mask_pad[pidx] = mask[idx];
+        }
+    }
+    let mut active_list = Vec::new();
+    for y in 0..rh as i32 {
+        for x in 0..rw as i32 {
+            let idx = y as usize * rw + x as usize;
+            if active[idx] {
+                active_list.push((x, y, idx));
+            }
+        }
+    }
     let mut offsets = vec![(0i32, 0i32); n];
     // Initialisation déterministe : 16 tirages hachés, puis balayage ligne à ligne.
     let interior_w = rw as i32 - 2 * radius;
@@ -1936,20 +1988,24 @@ fn patchmatch_inpaint(
         }
     }
 
-    let mut current = source.to_vec();
+    let mut current = source_pad.clone();
     // Phase initiale : NNF des pixels connus uniquement (le masque ne
     // contribue pas au score).
     for it in 0..REPAIR_ITERATIONS {
         patchmatch_pass(
             &current,
-            source,
-            alpha,
+            &source_pad,
+            &alpha_pad,
             mask,
+            &mask_pad,
             valid_source,
             active,
+            &active_list,
             &mut offsets,
             rw,
             rh,
+            pw,
+            pad as i32,
             radius,
             search_radius,
             it,
@@ -1969,6 +2025,7 @@ fn patchmatch_inpaint(
     }
     let mut pending: Vec<usize> = (0..n).filter(|&i| active[i] && mask[i]).collect();
     let mut guard = 0usize;
+    let mask_stride = pw;
     while !pending.is_empty() && guard < rw * rh + 4 {
         guard += 1;
         let mut next_pending = Vec::new();
@@ -2010,8 +2067,8 @@ fn patchmatch_inpaint(
             match chosen {
                 Some((qx, qy)) => {
                     offsets[idx] = (qx - x, qy - y);
-                    let qidx = qy as usize * rw + qx as usize;
-                    current[idx] = source[qidx];
+                    let pidx = (y as usize + pad) * mask_stride + (x as usize + pad);
+                    current[pidx] = source_pad[(qy as usize + pad) * pw + (qx as usize + pad)];
                     assigned[idx] = true;
                     progressed = true;
                 }
@@ -2026,8 +2083,8 @@ fn patchmatch_inpaint(
                 let qx = first_valid.0;
                 let qy = first_valid.1;
                 offsets[idx] = (qx - x, qy - y);
-                let qidx = qy as usize * rw + qx as usize;
-                current[idx] = source[qidx];
+                let pidx = (y as usize + pad) * mask_stride + (x as usize + pad);
+                current[pidx] = source_pad[(qy as usize + pad) * pw + (qx as usize + pad)];
             }
         }
     }
@@ -2037,18 +2094,24 @@ fn patchmatch_inpaint(
         valid: vec![false; n],
     };
     // Boucles EM : NNF puis vote des patches sources sur les pixels du masque.
-    for em in 0..REPAIR_ITERATIONS {
+    // Deux passes EM suffisent à la convergence pratiquée sur les mires et
+    // divisent par plus de deux le coût de la réparation sur 12 MP.
+    for em in 0..REPAIR_EM_ITERATIONS {
         for it in 0..REPAIR_ITERATIONS {
             patchmatch_pass(
                 &current,
-                source,
-                alpha,
+                &source_pad,
+                &alpha_pad,
                 mask,
+                &mask_pad,
                 valid_source,
                 active,
+                &active_list,
                 &mut offsets,
                 rw,
                 rh,
+                pw,
+                pad as i32,
                 radius,
                 search_radius,
                 em * REPAIR_ITERATIONS + it,
@@ -2057,7 +2120,7 @@ fn patchmatch_inpaint(
                 object_distance,
             );
         }
-        let mut voted: Vec<Option<[f32; 3]>> = vec![None; n];
+        let last_em = em + 1 == REPAIR_EM_ITERATIONS;
         for y in 0..rh as i32 {
             for x in 0..rw as i32 {
                 let idx = y as usize * rw + x as usize;
@@ -2096,23 +2159,21 @@ fn patchmatch_inpaint(
                         count += 1;
                     }
                 }
+                let pidx = (y as usize + pad) * pw + (x as usize + pad);
                 if count > 0 {
                     let inv = 1.0 / count as f32;
                     let color = [sum[0] * inv, sum[1] * inv, sum[2] * inv];
-                    current[idx] = color;
-                    voted[idx] = Some(color);
+                    current[pidx] = color;
+                    if last_em {
+                        result.colors[idx] = color;
+                        result.valid[idx] = true;
+                    }
+                } else if last_em {
+                    // Aucun vote : on conserve l'état précédent pour l'itération
+                    // suivante, sans inventer de couleur.
+                    result.colors[idx] = current[pidx];
+                    result.valid[idx] = false;
                 }
-            }
-        }
-        for idx in 0..n {
-            if let Some(color) = voted[idx] {
-                result.colors[idx] = color;
-                result.valid[idx] = true;
-            } else if mask[idx] {
-                // Aucun vote : on conserve l'état précédent pour l'itération
-                // suivante, sans inventer de couleur.
-                result.colors[idx] = current[idx];
-                result.valid[idx] = false;
             }
         }
     }

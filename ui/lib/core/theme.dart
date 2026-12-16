@@ -14,7 +14,9 @@ abstract final class Pal {
 
   static const text = Color(0xFFE8EAF2);
   static const textDim = Color(0xFF9BA2B5);
-  static const textFaint = Color(0xFF6B7286);
+  // Contraste renforcé (≥ 4,5:1 sur surface et fond) pour les textes
+  // secondaires, y compris en plein soleil / tablette.
+  static const textFaint = Color(0xFF858CA1);
 
   // Panneaux flottants : base translucide, le flou vient de BackdropFilter.
   static const glass = Color(0xFF0F1117);
@@ -77,6 +79,11 @@ ThemeData buildTheme() {
     splashFactory: InkSparkle.splashFactory,
     visualDensity: VisualDensity.compact,
     fontFamily: UiFont.family,
+    // Retour visuel clavier explicite et contraste élevé sur les états
+    // focus/survol, communs à tous les contrôles Material.
+    focusColor: Pal.accent.withValues(alpha: 0.38),
+    hoverColor: Colors.white.withValues(alpha: 0.08),
+    highlightColor: Pal.accent.withValues(alpha: 0.18),
   );
 
   final tt = base.textTheme.apply(
@@ -141,6 +148,23 @@ ThemeData buildTheme() {
       backgroundColor: Pal.surfaceHigh,
       contentTextStyle: TextStyle(color: Pal.text, fontFamily: UiFont.family),
       behavior: SnackBarBehavior.floating,
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: Gaps.l),
+        foregroundColor: Pal.accent,
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 48),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 48),
+      ),
     ),
   );
 }

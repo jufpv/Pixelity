@@ -21,7 +21,7 @@ class ChoicePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChoiceChip(
+    final chip = ChoiceChip(
       label: child ??
           Text(
             label!,
@@ -45,6 +45,12 @@ class ChoicePill extends StatelessWidget {
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       padding: const EdgeInsets.symmetric(horizontal: 6),
     );
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: chip,
+    );
   }
 }
 
@@ -56,6 +62,7 @@ class ChoicePillWrap extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.icons = const {},
+    this.labels = const {},
     this.fontSize = 11,
     this.spacing = Gaps.xs,
   });
@@ -66,6 +73,9 @@ class ChoicePillWrap extends StatelessWidget {
 
   /// Icône facultative affichée avant le libellé de chaque option.
   final Map<String, IconData> icons;
+
+  /// Libellé affiché pour une option (la valeur métier reste l'option).
+  final Map<String, String> labels;
   final double fontSize;
   final double spacing;
 
@@ -82,8 +92,9 @@ class ChoicePillWrap extends StatelessWidget {
 
   Widget _pill(String option) {
     final icon = icons[option];
+    final display = labels[option] ?? option;
     return ChoicePill(
-      label: icon == null ? option : null,
+      label: display,
       selected: option == value,
       fontSize: fontSize,
       onSelected: () => onChanged(option),
@@ -94,7 +105,7 @@ class ChoicePillWrap extends StatelessWidget {
               children: [
                 Icon(icon, size: 14),
                 const SizedBox(width: 4),
-                Text(option),
+                Text(display),
               ],
             ),
     );
@@ -108,6 +119,7 @@ class ChoicePillScroller extends StatelessWidget {
     required this.options,
     required this.value,
     required this.onChanged,
+    this.labels = const {},
     this.fontSize = 11,
     this.height = 32,
     this.padding = const EdgeInsets.symmetric(horizontal: Gaps.m),
@@ -116,6 +128,7 @@ class ChoicePillScroller extends StatelessWidget {
   final List<String> options;
   final String value;
   final ValueChanged<String> onChanged;
+  final Map<String, String> labels;
   final double fontSize;
   final double height;
   final EdgeInsets padding;
@@ -132,7 +145,7 @@ class ChoicePillScroller extends StatelessWidget {
         itemBuilder: (context, i) {
           final option = options[i];
           return ChoicePill(
-            label: option,
+            label: labels[option] ?? option,
             selected: option == value,
             fontSize: fontSize,
             onSelected: () => onChanged(option),

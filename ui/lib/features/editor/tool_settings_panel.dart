@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/models.dart';
@@ -36,7 +37,7 @@ class ToolSettingsPanel extends StatelessWidget {
           actions: [
             IconAction(
               icon: Icons.restart_alt,
-              tooltip: 'Réinitialiser les réglages',
+              tooltip: AppStrings.of(context).t('resetToolSettings'),
               onPressed: options.isEmpty ? null : () => session.resetOwner(owner),
             ),
           ],

@@ -59,7 +59,10 @@ class BottomToolPill extends StatelessWidget {
   Widget build(BuildContext context) {
     if (children.isEmpty) return const SizedBox.shrink();
 
-    final navBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final insets = MediaQuery.viewPaddingOf(context);
+    final navBottom = insets.bottom;
+    final safeLeft = insets.left;
+    final safeRight = insets.right;
     final primary = _pill(
       items: children,
       surfaceKey: const ValueKey('bottom-tool-pill-surface'),
@@ -74,7 +77,12 @@ class BottomToolPill extends StatelessWidget {
           );
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(Gaps.m, 0, Gaps.m, Gaps.m + navBottom),
+      padding: EdgeInsets.fromLTRB(
+        Gaps.m + safeLeft,
+        0,
+        Gaps.m + safeRight,
+        Gaps.m + navBottom,
+      ),
       child: Align(
         alignment: Alignment.bottomCenter,
         child: Column(
