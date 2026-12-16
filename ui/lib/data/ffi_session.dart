@@ -39,6 +39,21 @@ class FfiSession extends ImaginSession {
   late ffi.SessionSnapshotDto _snapshot;
   StreamSubscription<ffi.SessionEventDto>? _subscription;
 
+  /// Canaux séparés : les frames et les transformations live ne doivent pas
+  /// reconstruire tout l'écran (seul le canevas les écoute).
+  final _Signal _frameSignal = _Signal();
+  final _Signal _liveSignal = _Signal();
+
+  /// Vrai entre beginLayerTransform et end/cancel : les événements de
+  /// contenu intermédiaires restent dans le canal live, pas le notifier UI.
+  bool _layerGestureActive = false;
+
+  @override
+  Listenable get canvasFrameListenable => _frameSignal;
+
+  @override
+  Listenable get liveStateListenable => _liveSignal;
+
   /// Dernière frame composée par le cœur (nulle tant qu'aucun viewport n'a été
   /// demandé ou que la session locale est utilisée).
   CanvasFrame? _frame;
@@ -112,7 +127,11 @@ class FfiSession extends ImaginSession {
     // relevé synchrone plus récent a déjà été lu par `flush()`.
     if (event.generation.toInt() < _snapshot.generation.toInt()) return;
     _snapshot = event.snapshot;
-    notifyListeners();
+    if (_layerGestureActive && event.kind == ffi.EventKindDto.content) {
+      _liveSignal.emit();
+    } else {
+      notifyListeners();
+    }
   }
 
   /// Ajoute une action à la file sérialisée.
@@ -170,6 +189,8 @@ class FfiSession extends ImaginSession {
     final subscription = _subscription;
     _subscription = null;
     if (subscription != null) unawaited(subscription.cancel());
+    _frameSignal.dispose();
+    _liveSignal.dispose();
     _handle.shutdown();
     super.dispose();
   }
@@ -1122,7 +1143,7 @@ class FfiSession extends ImaginSession {
           );
           markFramePremultiplied(canvasFrame, frame.premultiplied);
           _frame = canvasFrame;
-          notifyListeners();
+          _frameSignal.emit();
         } catch (error) {
           _lastError = error;
         }
@@ -1511,6 +1532,7 @@ class FfiSession extends ImaginSession {
 
   @override
   void beginLayerTransform(String id) {
+    _layerGestureActive = true;
     _pendingLayerTransform = null;
     unawaited(_enqueue(() => _handle.beginLayerTransform(id: id)));
   }
@@ -1554,13 +1576,21 @@ class FfiSession extends ImaginSession {
         );
       }
       await _handle.endLayerTransform();
+      _layerGestureActive = false;
+      if (!_disposed) _adoptLatestSnapshot();
     }),
   );
 
   @override
   void cancelLayerTransform() {
     _pendingLayerTransform = null;
-    unawaited(_enqueue(() => _handle.cancelLayerTransform()));
+    unawaited(
+      _enqueue(() async {
+        await _handle.cancelLayerTransform();
+        _layerGestureActive = false;
+        if (!_disposed) _adoptLatestSnapshot();
+      }),
+    );
   }
 
   @override
@@ -1765,4 +1795,8 @@ class _PendingLayerTransform {
   final String id;
   final double dx;
   final double dy;
+}
+
+class _Signal extends ChangeNotifier {
+  void emit() => notifyListeners();
 }

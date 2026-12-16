@@ -195,10 +195,35 @@ class _CanvasPaneState extends State<CanvasPane> {
   String? _lastSelectedLayerId;
   VectorData? _lastSelectedVector;
 
+  void _attachSessionListeners(ImaginSession session) {
+    session.addListener(_onSessionChanged);
+    if (!identical(session.canvasFrameListenable, session)) {
+      session.canvasFrameListenable.addListener(_onFrameAvailable);
+    }
+    if (!identical(session.liveStateListenable, session)) {
+      session.liveStateListenable.addListener(_onSessionChanged);
+    }
+  }
+
+  void _detachSessionListeners(ImaginSession session) {
+    session.removeListener(_onSessionChanged);
+    if (!identical(session.canvasFrameListenable, session)) {
+      session.canvasFrameListenable.removeListener(_onFrameAvailable);
+    }
+    if (!identical(session.liveStateListenable, session)) {
+      session.liveStateListenable.removeListener(_onSessionChanged);
+    }
+  }
+
+  void _onFrameAvailable() {
+    if (!mounted) return;
+    _consumeFrame();
+  }
+
   @override
   void initState() {
     super.initState();
-    widget.session.addListener(_onSessionChanged);
+    _attachSessionListeners(widget.session);
     widget.cropValidation?.addListener(_onCropValidationRequested);
     _docId = _docIdOf(widget.session.document);
     _contentSignature = _contentSignatureOf(widget.session);
@@ -223,8 +248,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       widget.cropValidation?.addListener(_onCropValidationRequested);
     }
     if (oldWidget.session != widget.session) {
-      oldWidget.session.removeListener(_onSessionChanged);
-      widget.session.addListener(_onSessionChanged);
+      _detachSessionListeners(oldWidget.session);
+      _attachSessionListeners(widget.session);
       _docId = _docIdOf(widget.session.document);
       _contentSignature = _contentSignatureOf(widget.session);
       _adjustmentState = _adjustmentStateOf(widget.session);
@@ -247,7 +272,7 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   @override
   void dispose() {
-    widget.session.removeListener(_onSessionChanged);
+    _detachSessionListeners(widget.session);
     widget.cropValidation?.removeListener(_onCropValidationRequested);
     _viewportTimer?.cancel();
     _viewportTimer = null;

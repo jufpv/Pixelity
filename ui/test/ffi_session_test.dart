@@ -349,6 +349,70 @@ void main() {
       expect(second.pixels[offset + 3], 255);
     });
 
+    test('frame pacing : frames et transformations live séparées du notifier UI', () async {
+      final frameReceived = Completer<void>();
+      final liveReceived = Completer<void>();
+      final uiAfterEnd = Completer<void>();
+      var uiNotifications = 0;
+      void onUi() {
+        uiNotifications++;
+        if (liveReceived.isCompleted && !uiAfterEnd.isCompleted) {
+          uiAfterEnd.complete();
+        }
+      }
+
+      void onFrame() {
+        if (!frameReceived.isCompleted) frameReceived.complete();
+      }
+
+      void onLive() {
+        if (!liveReceived.isCompleted) liveReceived.complete();
+      }
+
+      session.createDocument(
+        const NewDocumentSpec(
+          name: 'Frame pacing',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      session.addListener(onUi);
+      session.canvasFrameListenable.addListener(onFrame);
+      session.liveStateListenable.addListener(onLive);
+      addTearDown(() {
+        session.removeListener(onUi);
+        session.canvasFrameListenable.removeListener(onFrame);
+        session.liveStateListenable.removeListener(onLive);
+      });
+      await session.requestViewport(
+        const CanvasViewportRequest(
+          x: 0,
+          y: 0,
+          width: 64,
+          height: 64,
+          outWidth: 32,
+          outHeight: 32,
+        ),
+      );
+      await frameReceived.future.timeout(const Duration(seconds: 5));
+      expect(uiNotifications, 0);
+
+      final layer = session.selectedLayer!;
+      session.beginLayerTransform(layer.id);
+      session.updateLayerTransform(layer.id, 12, 6);
+      await liveReceived.future.timeout(const Duration(seconds: 5));
+      expect(uiNotifications, 0, reason: 'pas de rebuild UI pendant le drag');
+      session.endLayerTransform();
+      await uiAfterEnd.future.timeout(const Duration(seconds: 5));
+      expect(uiNotifications, greaterThan(0));
+      final moved = session.layers.firstWhere((item) => item.id == layer.id);
+      expect(moved.transform.e, closeTo(12, 1e-3));
+      expect(moved.transform.f, closeTo(6, 1e-3));
+    });
+
     test('M9 : les mises à jour de déplacement sont coalescées sans perte', () async {
       session.createDocument(
         NewDocumentSpec(
@@ -1218,8 +1282,8 @@ void main() {
         }
       }
 
-      session.addListener(listener);
-      addTearDown(() => session.removeListener(listener));
+      session.canvasFrameListenable.addListener(listener);
+      addTearDown(() => session.canvasFrameListenable.removeListener(listener));
 
       const request = CanvasViewportRequest(
         x: 0,

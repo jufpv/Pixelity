@@ -12,6 +12,12 @@ import 'models.dart';
 /// même surface, les mêmes événements et les mêmes modèles (voir
 /// docs/ARCHITECTURE.md §5–6).
 abstract class ImaginSession extends ChangeNotifier {
+  /// Notifications de frames du viewport (découplées de l'état UI).
+  Listenable get canvasFrameListenable => this;
+
+  /// Notifications d'état intermédiaire pendant un geste (transformations live).
+  Listenable get liveStateListenable => this;
+
   // --- document -----------------------------------------------------------
   ImaginDocument? get document;
   List<ImaginLayer> get layers;

@@ -180,12 +180,14 @@ class _EditorScreenState extends State<EditorScreen> {
           body: Stack(
             children: [
               Positioned.fill(
-                child: ListenableBuilder(
-                  listenable: _zoom,
-                  builder: (context, _) => CanvasPane(
-                    session: session,
-                    zoom: _zoom,
-                    cropValidation: _cropValidation,
+                child: RepaintBoundary(
+                  child: ListenableBuilder(
+                    listenable: _zoom,
+                    builder: (context, _) => CanvasPane(
+                      session: session,
+                      zoom: _zoom,
+                      cropValidation: _cropValidation,
+                    ),
                   ),
                 ),
               ),
