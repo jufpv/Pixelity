@@ -10,9 +10,12 @@
 //! - **capacité non prise en charge** ([`GpuError::UnsupportedFeature`],
 //!   [`GpuError::UnsupportedBlendMode`], [`GpuError::UnsupportedProfile`]) :
 //!   le GPU est fonctionnel mais le document utilise une fonctionnalité qui
-//!   n'a pas encore de pipeline GPU (isolation de groupe, fusion autre que
-//!   Normal/Traversant, texte/vecteur/styles/effets, profil non sRGB).
-//!   L'intégrateur peut alors revenir au rendu CPU pour cette frame.
+//!   n'a pas encore de pipeline GPU : profil non sRGB, masque racine,
+//!   réglages spatiaux (`adjustment-spatial` : clarté, netteté, débruitage,
+//!   débanding, super-résolution locale) ou inversion du canal alpha
+//!   (`adjustment-alpha`). L'intégrateur peut revenir au rendu CPU pour cette
+//!   frame. Les calques texte/vecteur/stylés/effets, les groupes isolés, les
+//!   27 modes de fusion et les réglages ponctuels sont couverts côté GPU.
 
 use std::fmt;
 
@@ -36,7 +39,8 @@ pub enum GpuError {
         /// Identifiant stable de la fonctionnalité (ex. `group-isolation`).
         feature: &'static str,
     },
-    /// Mode de fusion sans pipeline GPU (seuls Normal et Traversant existent).
+    /// Mode de fusion hors catalogue (les 27 modes de `BlendMode::ALL` sont
+    /// couverts par le shader de composition).
     UnsupportedBlendMode {
         /// Identifiant stable du mode (`BlendMode::id`).
         mode: String,

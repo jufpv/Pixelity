@@ -2,44 +2,62 @@
 //!
 //! ## Cycle d'une frame
 //!
-//! 1. **Collecte** : l'arbre de calques est aplati en une liste ordonnée de
-//!    draws (bas → haut), avec opacité cumulée, transformation affine cumulée
-//!    et masque alpha éventuel.
-//! 2. **Textures** : chaque `TileGrid` de contenu/masque est aplatie en RGBA8
-//!    et mise en cache par pointeur d'`Arc` (aucun ré-upload d'un calque
-//!    inchangé).
-//! 3. **Composition** : une passe plein cadre par calque dans une cible
-//!    linéaire prémultipliée (format flottant si l'adaptateur le permet),
-//!    mélange source-over prémultiplié, décodage sRGB et échantillonnage
-//!    exact/bilinéaire identiques au compositeur CPU.
-//! 4. **Résolution** : passage linéaire prémultiplié → `Rgba8UnormSrgb` droit.
-//! 5. **Readback** : copie texture → tampon aligné 256 octets → `Frame`.
+//! 1. **Préparation statique** : les contenus texte/vecteur/stylés/effets sont
+//!    rastérisés et prépassés par [`CpuAssetCache`] (cache par calque, clé sur
+//!    la source, le style, la pile d'effets et les contrôles d'effets). Une
+//!    translation ou un changement d'opacité/masque/fusion/ordre ne
+//!    reconstruit aucun asset.
+//! 2. **Collecte** : l'arbre est aplati en un plan de rendu ordonné (bas →
+//!    haut). Les groupes isolés deviennent des sous-plans ; les calques de
+//!    réglage ponctuels référencent une LUT 3D en cache (précalculée une fois
+//!    par opérateur via `AdjustmentOp::apply_pixel`).
+//! 3. **Textures** : chaque grille de contenu/masque (`Arc<TileGrid>`) est
+//!    uploadée une fois et mise en cache par pointeur d'`Arc`.
+//! 4. **Composition** : passes plein écran ping-pong dans une cible linéaire
+//!    prémultipliée (`Rgba16Float` si l'adaptateur sait y rendre, sinon
+//!    `Rgba8Unorm`). Chaque passe lit le tampon accumulé et écrit la fusion
+//!    complète (les 27 modes sont évalués dans le shader). Les groupes isolés
+//!    composent leurs enfants dans une cible dédiée avant fusion sur le fond.
+//! 5. **Résolution** : linéaire prémultiplié → `Rgba8UnormSrgb` droit.
+//! 6. **Readback** : copie texture → tampon aligné 256 octets → `Frame`.
 //!
-//! ## Périmètre volontairement typé
+//! ## Périmètre GPU actuel
 //!
-//! Sont couverts les calques raster (et tout nœud portant du contenu raster),
-//! les groupes traversants sans isolation, les transformations affines, la vue
-//! de document (recadrage/rotation), l'opacité, les masques alpha, la
-//! viewport et le mode Normal. Les autres cas renvoient une [`GpuError`]
-//! explicite (voir [`GpuError`]) pour que l'intégrateur retombe sur le CPU.
+//! Sont couverts : calques raster, texte, vectoriels, stylés et à effets
+//! (via la préparation CPU mise en cache), groupes isolés (opacité, masque,
+//! mode de fusion), les 27 modes de fusion (séparables et HSL), les calques de
+//! réglage ponctuels (exposition, balance des blancs, niveaux, courbes, HSL,
+//! vibrance, étalonnage `colorBalance`, mélangeur de canaux, monochrome,
+//! remplacement de couleur, inversion RVB, LUT/correspondance neutres),
+//! transformations affines, masques alpha, vue de document, viewport et
+//! profils sRGB.
+//!
+//! Limites restantes (erreur typée `gpu_unsupported`, repli CPU conseillé) :
+//! profils colorimétriques non sRGB, masque racine, réglages spatiaux (clarté,
+//! netteté, débruitage, débanding, super-résolution locale) et inversion du
+//! canal alpha. Voir la documentation du crate.
 
 use std::sync::Arc;
 
+use bytemuck::bytes_of;
 use imagin_app::ports::{
     Frame, PortResult, RenderRequest, Renderer, RendererCapabilities, RendererDiagnostics,
 };
 use imagin_app::session::SessionError;
-use imagin_core::effects::has_active_effects;
 use imagin_core::{
-    Affine, BlendMode, ColorProfile, DocModel, LayerNode, NodeKind, Rect, TileGrid, Viewport,
+    AdjustmentOp, Affine, BlendMode, ColorProfile, DocModel, LayerNode, NodeId, NodeKind, Rect,
+    TileGrid, Viewport,
 };
+use imagin_render_cpu::CpuAssetCache;
 
 use crate::error::GpuError;
+use crate::lut::{AdjustmentLutCache, LUT_SEGMENTS};
 use crate::pipeline::{
-    create_composition_bind_group, create_resolve_bind_group, create_uniform_buffer, GpuPipelines,
-    LayerUniforms,
+    blend_code, create_adjustment_bind_group, create_composition_bind_group,
+    create_group_bind_group, create_resolve_bind_group, create_uniform_buffer, AdjustmentUniforms,
+    GpuPipelines, GroupUniforms, LayerUniforms,
 };
-use crate::texture::{create_dummy_mask, RenderTargets, TextureCache};
+use crate::texture::{create_dummy_mask, OutputTarget, PingPongTargets, TextureCache};
 
 /// Options de création du renderer GPU.
 #[derive(Clone, Debug)]
@@ -95,7 +113,7 @@ impl GpuCapabilities {
     }
 }
 
-/// Rendu GPU headless : composition de calques raster et readback `Frame`.
+/// Rendu GPU headless : composition de calques et readback `Frame`.
 ///
 /// ```no_run
 /// use imagin_app::ports::{RenderRequest, Renderer};
@@ -124,8 +142,11 @@ pub struct GpuRenderer {
     capabilities: GpuCapabilities,
     pipelines: GpuPipelines,
     texture_cache: TextureCache,
+    asset_cache: CpuAssetCache,
+    lut_cache: AdjustmentLutCache,
     dummy_mask_view: wgpu::TextureView,
-    targets: Option<RenderTargets>,
+    targets: Vec<PingPongTargets>,
+    output_target: Option<OutputTarget>,
     readback: Option<(u32, u32, wgpu::Buffer)>,
     last_draw_count: usize,
 }
@@ -159,7 +180,7 @@ impl GpuRenderer {
 
         let info = adapter.get_info();
         let adapter_limits = adapter.limits();
-        let supported_blend_modes = vec![BlendMode::Normal, BlendMode::PassThrough];
+        let supported_blend_modes = BlendMode::ALL.to_vec();
         let half_float_renderable = adapter
             .get_texture_format_features(wgpu::TextureFormat::Rgba16Float)
             .allowed_usages
@@ -204,8 +225,11 @@ impl GpuRenderer {
             capabilities,
             pipelines,
             texture_cache: TextureCache::new(),
+            asset_cache: CpuAssetCache::new(),
+            lut_cache: AdjustmentLutCache::new(),
             dummy_mask_view,
-            targets: None,
+            targets: Vec::new(),
+            output_target: None,
             readback: None,
             last_draw_count: 0,
         })
@@ -219,6 +243,15 @@ impl GpuRenderer {
     /// Nombre de calques effectivement soumis au GPU lors du dernier rendu.
     pub fn last_draw_count(&self) -> usize {
         self.last_draw_count
+    }
+
+    /// Nombre de grilles d'assets (texte/vecteur/styles/effets) rastérisées ou
+    /// prépassées par le cache CPU depuis la création du renderer.
+    ///
+    /// Une translation de calque ne l'incrémente pas : c'est le garant du
+    /// prépass statique par calque.
+    pub fn prepared_asset_builds(&self) -> u64 {
+        self.asset_cache.built_count()
     }
 
     /// Rendu d'une viewport, retournant l'erreur GPU typée sans conversion.
@@ -253,147 +286,56 @@ impl GpuRenderer {
                 height: out_height,
                 max: max_dimension,
             })?;
+        let transparent = || Frame {
+            width: out_width,
+            height: out_height,
+            pixels: vec![0u8; pixel_bytes],
+            revision: document.revision,
+            dirty: dirty.clone(),
+        };
         let visible = viewport.doc_rect().clip(document.width, document.height);
         if visible.is_empty() {
             self.last_draw_count = 0;
-            return Ok(Frame {
-                width: out_width,
-                height: out_height,
-                pixels: vec![0u8; pixel_bytes],
-                revision: document.revision,
-                dirty,
-            });
+            return Ok(transparent());
         }
 
-        let draws = collect_draws(document, viewport)?;
-        self.last_draw_count = draws.len();
-        if draws.is_empty() {
-            return Ok(Frame {
-                width: out_width,
-                height: out_height,
-                pixels: vec![0u8; pixel_bytes],
-                revision: document.revision,
-                dirty,
-            });
+        let plan_result = {
+            let assets = self.asset_cache.prepare(document);
+            collect_plan(document, viewport, assets)
+        };
+        let (nodes, draw_count) = plan_result?;
+        self.last_draw_count = draw_count;
+        if nodes.is_empty() {
+            return Ok(transparent());
         }
 
         self.texture_cache.begin_frame();
-        let mut prepared = Vec::with_capacity(draws.len());
-        for draw in &draws {
-            let content_view = self
-                .texture_cache
-                .get_or_upload(&self.device, &self.queue, &draw.content, max_dimension)?
-                .clone();
-            let mask_view = match &draw.mask {
-                Some(mask) => self
-                    .texture_cache
-                    .get_or_upload(&self.device, &self.queue, mask, max_dimension)?
-                    .clone(),
-                None => self.dummy_mask_view.clone(),
-            };
-            prepared.push((draw.blend, draw.uniforms, content_view, mask_view));
-        }
+        let prepared = prepare_nodes(
+            &nodes,
+            &mut self.texture_cache,
+            &mut self.lut_cache,
+            &self.device,
+            &self.queue,
+            max_dimension,
+            &self.dummy_mask_view,
+        )?;
         self.texture_cache.trim(128);
 
-        let needs_targets = self
-            .targets
-            .as_ref()
-            .is_none_or(|targets| targets.width != out_width || targets.height != out_height);
-        if needs_targets {
-            self.targets = Some(RenderTargets::new(
-                &self.device,
-                out_width,
-                out_height,
-                self.pipelines.intermediate_format,
-            ));
-        }
-        let (intermediate_view, final_view, final_texture) = {
-            let targets = self.targets.as_ref().ok_or(GpuError::UnsupportedFeature {
-                feature: "render-targets",
-            })?;
-            (
-                targets.intermediate_view.clone(),
-                targets.final_view.clone(),
-                targets.final_texture.clone(),
-            )
-        };
-
-        let mut uniform_buffers = Vec::with_capacity(prepared.len());
-        let mut bind_groups = Vec::with_capacity(prepared.len());
-        for (blend, uniforms, content_view, mask_view) in &prepared {
-            // Valide le mode de fusion avant de créer les ressources.
-            let _ = self.pipelines.composition_pipeline(*blend)?;
-            let buffer = create_uniform_buffer(&self.device);
-            self.queue
-                .write_buffer(&buffer, 0, bytemuck::bytes_of(uniforms));
-            let bind_group = create_composition_bind_group(
-                &self.device,
-                &self.pipelines.composition_layout,
-                &buffer,
-                content_view,
-                mask_view,
-            );
-            uniform_buffers.push(buffer);
-            bind_groups.push((*blend, bind_group));
-        }
-
-        let resolve_bind_group = create_resolve_bind_group(
+        let required_depth = max_group_depth(&prepared) + 1;
+        ensure_targets(
+            &mut self.targets,
             &self.device,
-            &self.pipelines.resolve_layout,
-            &intermediate_view,
+            out_width,
+            out_height,
+            self.pipelines.intermediate_format,
+            required_depth,
         );
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("imagin gpu frame"),
-            });
-        {
-            let color_attachment = Some(wgpu::RenderPassColorAttachment {
-                view: &intermediate_view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            });
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("imagin composition pass"),
-                color_attachments: &[color_attachment],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            for (blend, bind_group) in &bind_groups {
-                let pipeline = self.pipelines.composition_pipeline(*blend)?;
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, bind_group, &[]);
-                pass.draw(0..3, 0..1);
-            }
-        }
-        {
-            let color_attachment = Some(wgpu::RenderPassColorAttachment {
-                view: &final_view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            });
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("imagin resolve pass"),
-                color_attachments: &[color_attachment],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&self.pipelines.resolve);
-            pass.set_bind_group(0, &resolve_bind_group, &[]);
-            pass.draw(0..3, 0..1);
+        let output_needs_alloc = self
+            .output_target
+            .as_ref()
+            .is_none_or(|target| target.width != out_width || target.height != out_height);
+        if output_needs_alloc {
+            self.output_target = Some(OutputTarget::new(&self.device, out_width, out_height));
         }
 
         let padded_bytes_per_row = (out_width * 4).div_ceil(256) * 256;
@@ -411,6 +353,17 @@ impl GpuRenderer {
             });
             self.readback = Some((out_width, out_height, buffer));
         }
+
+        let device = &self.device;
+        let queue = &self.queue;
+        let pipelines = &self.pipelines;
+        let targets = &self.targets;
+        let output_target = self
+            .output_target
+            .as_ref()
+            .ok_or(GpuError::UnsupportedFeature {
+                feature: "output-target",
+            })?;
         let readback_buffer = self
             .readback
             .as_ref()
@@ -419,9 +372,40 @@ impl GpuRenderer {
                 feature: "readback-buffer",
             })?;
 
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("imagin gpu frame"),
+        });
+        let mut resources = FrameResources::default();
+        clear_target(&mut encoder, &targets[0].views[0], "imagin clear root");
+        let root_current = encode_nodes(
+            device,
+            queue,
+            pipelines,
+            &mut encoder,
+            targets,
+            0,
+            0,
+            &prepared,
+            &mut resources,
+        );
+        let resolve_bind_group = create_resolve_bind_group(
+            device,
+            &pipelines.resolve_layout,
+            &targets[0].views[root_current],
+        );
+        draw_fullscreen(
+            &mut encoder,
+            &output_target.view,
+            &pipelines.resolve,
+            &resolve_bind_group,
+            "imagin resolve pass",
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+        );
+        resources.bind_groups.push(resolve_bind_group);
+
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture: &final_texture,
+                texture: &output_target.texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
@@ -440,17 +424,16 @@ impl GpuRenderer {
                 depth_or_array_layers: 1,
             },
         );
-        self.queue.submit(std::iter::once(encoder.finish()));
+        queue.submit(std::iter::once(encoder.finish()));
 
         let pixels = readback_frame(
-            &self.device,
+            device,
             &readback_buffer,
             out_width,
             out_height,
             padded_bytes_per_row,
         )?;
-        drop(uniform_buffers);
-        drop(bind_groups);
+        drop(resources);
 
         Ok(Frame {
             width: out_width,
@@ -506,6 +489,201 @@ impl Renderer for GpuRenderer {
     }
 }
 
+#[derive(Default)]
+struct FrameResources {
+    uniform_buffers: Vec<wgpu::Buffer>,
+    bind_groups: Vec<wgpu::BindGroup>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn encode_nodes(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipelines: &GpuPipelines,
+    encoder: &mut wgpu::CommandEncoder,
+    targets: &[PingPongTargets],
+    depth: usize,
+    mut current: usize,
+    nodes: &[PreparedNode],
+    resources: &mut FrameResources,
+) -> usize {
+    for node in nodes {
+        match node {
+            PreparedNode::Layer {
+                uniforms,
+                content_view,
+                mask_view,
+            } => {
+                let output = 1 - current;
+                let uniform = create_uniform_buffer(device, LayerUniforms::SIZE);
+                queue.write_buffer(&uniform, 0, bytes_of(uniforms));
+                let bind_group = create_composition_bind_group(
+                    device,
+                    &pipelines.composition_layout,
+                    &uniform,
+                    &targets[depth].views[current],
+                    content_view,
+                    mask_view,
+                );
+                draw_fullscreen(
+                    encoder,
+                    &targets[depth].views[output],
+                    &pipelines.composition,
+                    &bind_group,
+                    "imagin layer pass",
+                    wgpu::LoadOp::Load,
+                );
+                resources.uniform_buffers.push(uniform);
+                resources.bind_groups.push(bind_group);
+                current = output;
+            }
+            PreparedNode::Adjustment {
+                uniforms,
+                mask_view,
+                lut_view,
+            } => {
+                let output = 1 - current;
+                let uniform = create_uniform_buffer(device, AdjustmentUniforms::SIZE);
+                queue.write_buffer(&uniform, 0, bytes_of(uniforms));
+                let bind_group = create_adjustment_bind_group(
+                    device,
+                    &pipelines.adjustment_layout,
+                    &uniform,
+                    &targets[depth].views[current],
+                    mask_view,
+                    lut_view,
+                );
+                draw_fullscreen(
+                    encoder,
+                    &targets[depth].views[output],
+                    &pipelines.adjustment,
+                    &bind_group,
+                    "imagin adjustment pass",
+                    wgpu::LoadOp::Load,
+                );
+                resources.uniform_buffers.push(uniform);
+                resources.bind_groups.push(bind_group);
+                current = output;
+            }
+            PreparedNode::Group {
+                uniforms,
+                mask_view,
+                children,
+            } => {
+                let inner_depth = depth + 1;
+                clear_target(
+                    encoder,
+                    &targets[inner_depth].views[0],
+                    "imagin clear group",
+                );
+                let inner_current = encode_nodes(
+                    device,
+                    queue,
+                    pipelines,
+                    encoder,
+                    targets,
+                    inner_depth,
+                    0,
+                    children,
+                    resources,
+                );
+                let output = 1 - current;
+                let uniform = create_uniform_buffer(device, GroupUniforms::SIZE);
+                queue.write_buffer(&uniform, 0, bytes_of(uniforms));
+                let bind_group = create_group_bind_group(
+                    device,
+                    &pipelines.group_layout,
+                    &uniform,
+                    &targets[depth].views[current],
+                    &targets[inner_depth].views[inner_current],
+                    mask_view,
+                );
+                draw_fullscreen(
+                    encoder,
+                    &targets[depth].views[output],
+                    &pipelines.group,
+                    &bind_group,
+                    "imagin group pass",
+                    wgpu::LoadOp::Load,
+                );
+                resources.uniform_buffers.push(uniform);
+                resources.bind_groups.push(bind_group);
+                current = output;
+            }
+        }
+    }
+    current
+}
+
+fn clear_target(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, label: &str) {
+    let color_attachment = Some(wgpu::RenderPassColorAttachment {
+        view,
+        depth_slice: None,
+        resolve_target: None,
+        ops: wgpu::Operations {
+            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            store: wgpu::StoreOp::Store,
+        },
+    });
+    let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(label),
+        color_attachments: &[color_attachment],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+}
+
+fn draw_fullscreen(
+    encoder: &mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    pipeline: &wgpu::RenderPipeline,
+    bind_group: &wgpu::BindGroup,
+    label: &str,
+    load: wgpu::LoadOp<wgpu::Color>,
+) {
+    let color_attachment = Some(wgpu::RenderPassColorAttachment {
+        view,
+        depth_slice: None,
+        resolve_target: None,
+        ops: wgpu::Operations {
+            load,
+            store: wgpu::StoreOp::Store,
+        },
+    });
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(label),
+        color_attachments: &[color_attachment],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, bind_group, &[]);
+    pass.draw(0..3, 0..1);
+}
+
+fn ensure_targets(
+    targets: &mut Vec<PingPongTargets>,
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+    required: usize,
+) {
+    let size_changed = targets
+        .first()
+        .is_some_and(|target| target.width != width || target.height != height);
+    if size_changed {
+        targets.clear();
+    }
+    while targets.len() < required {
+        targets.push(PingPongTargets::new(device, width, height, format));
+    }
+}
+
 fn readback_frame(
     device: &wgpu::Device,
     buffer: &wgpu::Buffer,
@@ -552,16 +730,148 @@ fn readback_frame(
     Ok(pixels)
 }
 
-/// Un calque prêt à être dessiné.
-#[derive(Debug)]
+/// Plan de rendu : calque, réglage ou groupe isolé.
+enum RenderNode {
+    /// Calque de contenu (raster, texte, vecteur, stylé, prépassé).
+    Layer(LayerDraw),
+    /// Calque de réglage ponctuel.
+    Adjustment(AdjustmentDraw),
+    /// Groupe isolé (opacité, masque ou fusion non normale).
+    Group(GroupDraw),
+}
+
 struct LayerDraw {
     content: Arc<TileGrid>,
     mask: Option<Arc<TileGrid>>,
-    blend: BlendMode,
     uniforms: LayerUniforms,
 }
 
-fn collect_draws(document: &DocModel, viewport: &Viewport) -> Result<Vec<LayerDraw>, GpuError> {
+struct AdjustmentDraw {
+    op: AdjustmentOp,
+    mask: Option<Arc<TileGrid>>,
+    uniforms: AdjustmentUniforms,
+}
+
+struct GroupDraw {
+    mask: Option<Arc<TileGrid>>,
+    uniforms: GroupUniforms,
+    children: Vec<RenderNode>,
+}
+
+/// Plan prêt pour le GPU (toutes les textures et LUT résolues).
+enum PreparedNode {
+    Layer {
+        uniforms: LayerUniforms,
+        content_view: wgpu::TextureView,
+        mask_view: wgpu::TextureView,
+    },
+    Adjustment {
+        uniforms: AdjustmentUniforms,
+        mask_view: wgpu::TextureView,
+        lut_view: wgpu::TextureView,
+    },
+    Group {
+        uniforms: GroupUniforms,
+        mask_view: wgpu::TextureView,
+        children: Vec<PreparedNode>,
+    },
+}
+
+fn prepare_nodes(
+    nodes: &[RenderNode],
+    texture_cache: &mut TextureCache,
+    lut_cache: &mut AdjustmentLutCache,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    max_dimension: u32,
+    dummy_mask: &wgpu::TextureView,
+) -> Result<Vec<PreparedNode>, GpuError> {
+    let mut prepared = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        match node {
+            RenderNode::Layer(draw) => {
+                let content_view = texture_cache
+                    .get_or_upload(device, queue, &draw.content, max_dimension)?
+                    .clone();
+                let mask_view = match &draw.mask {
+                    Some(mask) => texture_cache
+                        .get_or_upload(device, queue, mask, max_dimension)?
+                        .clone(),
+                    None => dummy_mask.clone(),
+                };
+                prepared.push(PreparedNode::Layer {
+                    uniforms: draw.uniforms,
+                    content_view,
+                    mask_view,
+                });
+            }
+            RenderNode::Adjustment(draw) => {
+                let mask_view = match &draw.mask {
+                    Some(mask) => texture_cache
+                        .get_or_upload(device, queue, mask, max_dimension)?
+                        .clone(),
+                    None => dummy_mask.clone(),
+                };
+                let lut_view = lut_cache.view_for(device, queue, &draw.op)?;
+                prepared.push(PreparedNode::Adjustment {
+                    uniforms: draw.uniforms,
+                    mask_view,
+                    lut_view,
+                });
+            }
+            RenderNode::Group(group) => {
+                let mask_view = match &group.mask {
+                    Some(mask) => texture_cache
+                        .get_or_upload(device, queue, mask, max_dimension)?
+                        .clone(),
+                    None => dummy_mask.clone(),
+                };
+                let children = prepare_nodes(
+                    &group.children,
+                    texture_cache,
+                    lut_cache,
+                    device,
+                    queue,
+                    max_dimension,
+                    dummy_mask,
+                )?;
+                prepared.push(PreparedNode::Group {
+                    uniforms: group.uniforms,
+                    mask_view,
+                    children,
+                });
+            }
+        }
+    }
+    Ok(prepared)
+}
+
+fn max_group_depth(nodes: &[PreparedNode]) -> usize {
+    nodes
+        .iter()
+        .map(|node| match node {
+            PreparedNode::Group { children, .. } => 1 + max_group_depth(children),
+            _ => 0,
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+fn count_draws(nodes: &[RenderNode]) -> usize {
+    nodes
+        .iter()
+        .map(|node| match node {
+            RenderNode::Layer(_) | RenderNode::Adjustment(_) => 1,
+            RenderNode::Group(group) => count_draws(&group.children),
+        })
+        .sum()
+}
+
+fn collect_plan(
+    document: &DocModel,
+    viewport: &Viewport,
+    assets: &std::collections::BTreeMap<NodeId, Arc<TileGrid>>,
+) -> Result<(Vec<RenderNode>, usize), GpuError> {
     if document.profile != ColorProfile::Srgb {
         return Err(GpuError::UnsupportedProfile {
             profile: document.profile.label().to_string(),
@@ -570,7 +880,7 @@ fn collect_draws(document: &DocModel, viewport: &Viewport) -> Result<Vec<LayerDr
     let root = &document.root;
     let root_opacity = root.opacity.clamp(0.0, 1.0);
     if !root.visible || root_opacity <= 0.0 {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), 0));
     }
     if root.mask.is_some() {
         return Err(GpuError::UnsupportedFeature {
@@ -584,14 +894,16 @@ fn collect_draws(document: &DocModel, viewport: &Viewport) -> Result<Vec<LayerDr
         viewport,
         out_to_source,
         clip_source: !document.view.is_identity(),
+        assets,
     };
-    let mut draws = Vec::new();
+    let mut nodes = Vec::new();
     // Ordre de composition : bas de pile d'abord (les enfants sont listés du
     // haut vers le bas dans le panneau, comme le compositeur CPU).
     for child in root.children.iter().rev() {
-        collect_node(child, root_opacity, root.transform, &context, &mut draws)?;
+        collect_node(child, root_opacity, root.transform, &context, &mut nodes)?;
     }
-    Ok(draws)
+    let draws = count_draws(&nodes);
+    Ok((nodes, draws))
 }
 
 struct CollectContext<'a> {
@@ -599,6 +911,7 @@ struct CollectContext<'a> {
     viewport: &'a Viewport,
     out_to_source: Affine,
     clip_source: bool,
+    assets: &'a std::collections::BTreeMap<NodeId, Arc<TileGrid>>,
 }
 
 fn collect_node(
@@ -606,7 +919,7 @@ fn collect_node(
     parent_opacity: f32,
     parent_transform: Affine,
     context: &CollectContext<'_>,
-    draws: &mut Vec<LayerDraw>,
+    nodes: &mut Vec<RenderNode>,
 ) -> Result<(), GpuError> {
     if !node.visible || node.opacity <= 0.0 {
         return Ok(());
@@ -618,40 +931,71 @@ fn collect_node(
     let total_transform = parent_transform * node.transform;
     match node.kind {
         NodeKind::Group => {
-            if !matches!(node.blend, BlendMode::Normal | BlendMode::PassThrough) {
-                return Err(GpuError::UnsupportedBlendMode {
-                    mode: node.blend.id().to_string(),
-                });
-            }
+            let normalized_blend = if node.blend == BlendMode::PassThrough {
+                BlendMode::Normal
+            } else {
+                node.blend
+            };
+            // Même critère d'aplatissement que `imagin_core::render`
+            // (le masque racine est refusé en amont, donc `parent_mask` est
+            // toujours absent ici).
             let flattened = matches!(node.blend, BlendMode::Normal | BlendMode::PassThrough)
-                && node.opacity >= 1.0;
-            if !flattened || node.mask.is_some() {
-                return Err(GpuError::UnsupportedFeature {
-                    feature: "group-isolation",
-                });
+                && node.opacity >= 1.0
+                && node.mask.is_none();
+            if flattened {
+                for child in node.children.iter().rev() {
+                    collect_node(child, opacity, total_transform, context, nodes)?;
+                }
+                return Ok(());
             }
+            if node.mask.as_ref().is_some_and(|mask| mask.is_empty()) {
+                return Ok(());
+            }
+            let inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
+            let combined = inverse * context.document.view;
+            let out_to_mask = output_affine(combined, context.viewport);
+            let exact =
+                context.document.view.is_integer_translation() && inverse.is_integer_translation();
+            let (mask_width, mask_height) = node.mask.as_ref().map_or((0.0, 0.0), |mask| {
+                (mask.width() as f32, mask.height() as f32)
+            });
+            let uniforms = GroupUniforms {
+                mask_row_x: [out_to_mask.a, out_to_mask.c, out_to_mask.e, 0.0],
+                mask_row_y: [out_to_mask.b, out_to_mask.d, out_to_mask.f, 0.0],
+                params: [
+                    mask_width,
+                    mask_height,
+                    opacity,
+                    if exact { 1.0 } else { 0.0 },
+                ],
+                flags: [
+                    if node.mask.is_some() { 1.0 } else { 0.0 },
+                    blend_code(normalized_blend),
+                    0.0,
+                    0.0,
+                ],
+            };
+            let mut children = Vec::new();
             for child in node.children.iter().rev() {
-                collect_node(child, opacity, total_transform, context, draws)?;
+                collect_node(child, 1.0, total_transform, context, &mut children)?;
             }
+            if children.is_empty() {
+                return Ok(());
+            }
+            nodes.push(RenderNode::Group(GroupDraw {
+                mask: node.mask.clone(),
+                uniforms,
+                children,
+            }));
             Ok(())
         }
         NodeKind::Raster | NodeKind::Vector | NodeKind::Text => {
-            if !matches!(node.blend, BlendMode::Normal | BlendMode::PassThrough) {
-                return Err(GpuError::UnsupportedBlendMode {
-                    mode: node.blend.id().to_string(),
-                });
-            }
-            if node.vector.is_some() || node.text.is_some() || node.styles.is_some() {
-                return Err(GpuError::UnsupportedFeature {
-                    feature: "vector-text-styles",
-                });
-            }
-            if has_active_effects(&node.effects) {
-                return Err(GpuError::UnsupportedFeature {
-                    feature: "layer-effects",
-                });
-            }
-            let Some(content) = node.content.tiles() else {
+            let content = context
+                .assets
+                .get(&node.id)
+                .cloned()
+                .or_else(|| node.content.tiles().cloned());
+            let Some(content) = content else {
                 return Ok(());
             };
             if content.is_empty() {
@@ -664,6 +1008,11 @@ fn collect_node(
                     return Ok(());
                 }
             }
+            let normalized_blend = if node.blend == BlendMode::PassThrough {
+                BlendMode::Normal
+            } else {
+                node.blend
+            };
             let inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
             let combined = inverse * context.document.view;
             let exact = combined.is_integer_translation();
@@ -698,24 +1047,60 @@ fn collect_node(
                 flags: [
                     if node.mask.is_some() { 1.0 } else { 0.0 },
                     if context.clip_source { 1.0 } else { 0.0 },
-                    0.0,
+                    blend_code(normalized_blend),
                     0.0,
                 ],
             };
-            draws.push(LayerDraw {
-                content: Arc::clone(content),
+            nodes.push(RenderNode::Layer(LayerDraw {
+                content,
                 mask: node.mask.clone(),
-                blend: node.blend,
                 uniforms,
-            });
+            }));
             Ok(())
         }
         NodeKind::Adjustment => {
-            if node.adjustment.is_some() {
-                return Err(GpuError::UnsupportedFeature {
-                    feature: "adjustment-layers",
-                });
+            let Some(op) = &node.adjustment else {
+                return Ok(());
+            };
+            if op.is_neutral() {
+                return Ok(());
             }
+            if node.mask.as_ref().is_some_and(|mask| mask.is_empty()) {
+                return Ok(());
+            }
+            let inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
+            let combined = inverse * context.document.view;
+            let out_to_mask = output_affine(combined, context.viewport);
+            let exact = combined.is_integer_translation();
+            let (mask_width, mask_height) = node.mask.as_ref().map_or((0.0, 0.0), |mask| {
+                (mask.width() as f32, mask.height() as f32)
+            });
+            let normalized_blend = if node.blend == BlendMode::PassThrough {
+                BlendMode::Normal
+            } else {
+                node.blend
+            };
+            let uniforms = AdjustmentUniforms {
+                mask_row_x: [out_to_mask.a, out_to_mask.c, out_to_mask.e, 0.0],
+                mask_row_y: [out_to_mask.b, out_to_mask.d, out_to_mask.f, 0.0],
+                params: [
+                    mask_width,
+                    mask_height,
+                    opacity,
+                    if exact { 1.0 } else { 0.0 },
+                ],
+                flags: [
+                    if node.mask.is_some() { 1.0 } else { 0.0 },
+                    blend_code(normalized_blend),
+                    LUT_SEGMENTS,
+                    0.0,
+                ],
+            };
+            nodes.push(RenderNode::Adjustment(AdjustmentDraw {
+                op: op.clone(),
+                mask: node.mask.clone(),
+                uniforms,
+            }));
             Ok(())
         }
     }
@@ -768,22 +1153,27 @@ mod tests {
     }
 
     #[test]
-    fn mode_non_normal_est_typé() {
-        let doc = {
-            let mut doc = DocModel::empty(8, 8, 1);
-            let mut child = LayerNode::new("a", NodeKind::Raster, "A");
-            child.blend = BlendMode::Multiply;
-            doc.root.children.push(child);
-            doc
-        };
+    fn tous_les_modes_ont_un_code_distinct() {
+        let mut codes: Vec<f32> = BlendMode::ALL.iter().map(|m| blend_code(*m)).collect();
+        codes.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        codes.dedup();
+        assert_eq!(codes.len(), BlendMode::ALL.len());
+    }
+
+    #[test]
+    fn collecte_accepte_tous_les_modes() {
+        let mut doc = DocModel::empty(8, 8, 1);
+        let mut child = LayerNode::new("a", NodeKind::Raster, "A");
+        child.blend = BlendMode::Multiply;
+        let grid = Arc::new(TileGrid::from_fn(8, 8, |_, _| {
+            imagin_core::Rgba8::rgb(120, 60, 30)
+        }));
+        child.content = imagin_core::LayerContent::Raster(grid);
+        doc.root.children.push(child);
         let viewport = Viewport::fit(8, 8, 8, 8);
-        let error = collect_draws(&doc, &viewport).expect_err("mode non normal");
-        assert_eq!(
-            error,
-            GpuError::UnsupportedBlendMode {
-                mode: "multiply".to_string()
-            }
-        );
-        assert!(error.to_string().contains("multiply"));
+        let assets = std::collections::BTreeMap::new();
+        let (nodes, count) = collect_plan(&doc, &viewport, &assets).expect("plan");
+        assert_eq!(count, 1);
+        assert_eq!(nodes.len(), 1);
     }
 }

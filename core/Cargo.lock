@@ -983,6 +983,7 @@ dependencies = [
  "bytemuck",
  "imagin-app",
  "imagin-core",
+ "imagin-render-cpu",
  "pollster",
  "wgpu",
 ]

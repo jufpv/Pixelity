@@ -1,19 +1,56 @@
-//! Pipelines, layouts de bind groups et uniformes de calque.
+//! Pipelines, layouts de bind groups et uniformes de calque, groupe et réglage.
 //!
-//! Le cache de pipelines est le point d'extension des modes de fusion :
-//! aujourd'hui seul [`BlendMode::Normal`] (et son alias de calque
-//! [`BlendMode::PassThrough`]) est enregistré ; ajouter un mode consiste à
-//! compiler un pipeline de composition avec le même `layout` et la même cible
-//! intermédiaire (fonction de fusion dédiée ou paramètre de shader), puis à
-//! l'insérer dans [`GpuPipelines::composition`].
-
-use std::collections::HashMap;
+//! Trois pipelines de composition partagent la même cible intermédiaire
+//! linéaire prémultipliée et écrivent le résultat complet (la fusion est
+//! calculée dans le shader, sans état de fusion fixe) :
+//!
+//! - [`GpuPipelines::composition`] : un calque (raster, texte, vecteur, stylé
+//!   ou prépassé par effets) échantillonné par affine ;
+//! - [`GpuPipelines::group`] : composition d'un groupe isolé préalablement
+//!   rendu dans sa propre cible ;
+//! - [`GpuPipelines::adjustment`] : calque de réglage ponctuel via LUT 3D.
+//!
+//! Le pipeline de résolution convertit la cible linéaire prémultipliée vers
+//! `Rgba8UnormSrgb` droit.
 
 use bytemuck::{Pod, Zeroable};
 use imagin_core::BlendMode;
 
-use crate::error::GpuError;
-use crate::shaders::{COMPOSITION_WGSL, RESOLVE_WGSL};
+use crate::shaders::{adjustment_wgsl, composition_wgsl, group_wgsl, resolve_wgsl};
+
+/// Code numérique d'un mode de fusion, aligné sur l'ordre de
+/// [`BlendMode::ALL`] et sur le `switch` du shader.
+pub(crate) fn blend_code(mode: BlendMode) -> f32 {
+    match mode {
+        BlendMode::Normal => 0.0,
+        BlendMode::Darken => 1.0,
+        BlendMode::Multiply => 2.0,
+        BlendMode::ColorBurn => 3.0,
+        BlendMode::LinearBurn => 4.0,
+        BlendMode::DarkerColor => 5.0,
+        BlendMode::Lighten => 6.0,
+        BlendMode::Screen => 7.0,
+        BlendMode::ColorDodge => 8.0,
+        BlendMode::LinearDodge => 9.0,
+        BlendMode::LighterColor => 10.0,
+        BlendMode::Overlay => 11.0,
+        BlendMode::SoftLight => 12.0,
+        BlendMode::HardLight => 13.0,
+        BlendMode::VividLight => 14.0,
+        BlendMode::LinearLight => 15.0,
+        BlendMode::PinLight => 16.0,
+        BlendMode::HardMix => 17.0,
+        BlendMode::Difference => 18.0,
+        BlendMode::Exclusion => 19.0,
+        BlendMode::Subtract => 20.0,
+        BlendMode::Divide => 21.0,
+        BlendMode::Hue => 22.0,
+        BlendMode::Saturation => 23.0,
+        BlendMode::Color => 24.0,
+        BlendMode::Luminosity => 25.0,
+        BlendMode::PassThrough => 26.0,
+    }
+}
 
 /// Uniforme d'un calque (7 `vec4`, 112 octets, aligné 16).
 #[repr(C)]
@@ -31,7 +68,7 @@ pub(crate) struct LayerUniforms {
     pub sizes: [f32; 4],
     /// `(largeur source, hauteur source, opacité, exact)`.
     pub source_and_opacity: [f32; 4],
-    /// `(a_masque, clip_source, 0, 0)`.
+    /// `(a_masque, clip_source, code_mode_fusion, 0)`.
     pub flags: [f32; 4],
 }
 
@@ -40,12 +77,58 @@ impl LayerUniforms {
     pub const SIZE: u64 = std::mem::size_of::<Self>() as u64;
 }
 
+/// Uniforme d'un groupe isolé (4 `vec4`, 64 octets).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub(crate) struct GroupUniforms {
+    /// `(a, c, e, 0)` sortie → masque local du groupe.
+    pub mask_row_x: [f32; 4],
+    /// `(b, d, f, 0)` sortie → masque local du groupe.
+    pub mask_row_y: [f32; 4],
+    /// `(largeur masque, hauteur masque, opacité, exact)`.
+    pub params: [f32; 4],
+    /// `(a_masque, code_mode_fusion, 0, 0)`.
+    pub flags: [f32; 4],
+}
+
+impl GroupUniforms {
+    /// Taille en octets transmise au tampon uniforme.
+    pub const SIZE: u64 = std::mem::size_of::<Self>() as u64;
+}
+
+/// Uniforme d'un calque de réglage (4 `vec4`, 64 octets).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub(crate) struct AdjustmentUniforms {
+    /// `(a, c, e, 0)` sortie → masque local du réglage.
+    pub mask_row_x: [f32; 4],
+    /// `(b, d, f, 0)` sortie → masque local du réglage.
+    pub mask_row_y: [f32; 4],
+    /// `(largeur masque, hauteur masque, opacité, exact)`.
+    pub params: [f32; 4],
+    /// `(a_masque, code_mode_fusion, segments_lut, 0)`.
+    pub flags: [f32; 4],
+}
+
+impl AdjustmentUniforms {
+    /// Taille en octets transmise au tampon uniforme.
+    pub const SIZE: u64 = std::mem::size_of::<Self>() as u64;
+}
+
 /// Layouts et pipelines créés une fois par périphérique.
 pub(crate) struct GpuPipelines {
     /// Layout du bind group de composition d'un calque.
     pub composition_layout: wgpu::BindGroupLayout,
-    /// Pipelines de composition indexés par mode de fusion.
-    pub composition: HashMap<BlendMode, wgpu::RenderPipeline>,
+    /// Pipeline de composition d'un calque (tous modes de fusion).
+    pub composition: wgpu::RenderPipeline,
+    /// Layout du bind group de composition d'un groupe isolé.
+    pub group_layout: wgpu::BindGroupLayout,
+    /// Pipeline de composition d'un groupe isolé.
+    pub group: wgpu::RenderPipeline,
+    /// Layout du bind group d'un calque de réglage.
+    pub adjustment_layout: wgpu::BindGroupLayout,
+    /// Pipeline de calque de réglage (LUT 3D).
+    pub adjustment: wgpu::RenderPipeline,
     /// Layout du bind group de résolution finale.
     pub resolve_layout: wgpu::BindGroupLayout,
     /// Pipeline de résolution (linéaire prémultiplié → sRGB droit).
@@ -59,11 +142,19 @@ impl GpuPipelines {
     pub fn new(device: &wgpu::Device, intermediate_format: wgpu::TextureFormat) -> Self {
         let composition_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("imagin composition shader"),
-            source: wgpu::ShaderSource::Wgsl(COMPOSITION_WGSL.into()),
+            source: wgpu::ShaderSource::Wgsl(composition_wgsl().into()),
+        });
+        let group_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("imagin group shader"),
+            source: wgpu::ShaderSource::Wgsl(group_wgsl().into()),
+        });
+        let adjustment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("imagin adjustment shader"),
+            source: wgpu::ShaderSource::Wgsl(adjustment_wgsl().into()),
         });
         let resolve_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("imagin resolve shader"),
-            source: wgpu::ShaderSource::Wgsl(RESOLVE_WGSL.into()),
+            source: wgpu::ShaderSource::Wgsl(resolve_wgsl().into()),
         });
 
         let texture_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
@@ -72,6 +163,16 @@ impl GpuPipelines {
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: false },
                 view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let texture3d_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D3,
                 multisampled: false,
             },
             count: None,
@@ -90,19 +191,54 @@ impl GpuPipelines {
         let composition_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("imagin composition layout"),
-                entries: &[uniform_entry, texture_entry(1), texture_entry(2)],
+                entries: &[
+                    uniform_entry,
+                    texture_entry(1),
+                    texture_entry(2),
+                    texture_entry(3),
+                ],
             });
+        let group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("imagin group layout"),
+            entries: &[
+                uniform_entry,
+                texture_entry(1),
+                texture_entry(2),
+                texture_entry(3),
+            ],
+        });
+        let adjustment_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("imagin adjustment layout"),
+            entries: &[
+                uniform_entry,
+                texture_entry(1),
+                texture_entry(2),
+                texture3d_entry(3),
+            ],
+        });
+        let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("imagin resolve layout"),
+            entries: &[texture_entry(0)],
+        });
+
         let composition_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("imagin composition pipeline layout"),
                 bind_group_layouts: &[Some(&composition_layout)],
                 immediate_size: 0,
             });
-
-        let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("imagin resolve layout"),
-            entries: &[texture_entry(0)],
-        });
+        let group_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("imagin group pipeline layout"),
+                bind_group_layouts: &[Some(&group_layout)],
+                immediate_size: 0,
+            });
+        let adjustment_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("imagin adjustment pipeline layout"),
+                bind_group_layouts: &[Some(&adjustment_layout)],
+                immediate_size: 0,
+            });
         let resolve_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("imagin resolve pipeline layout"),
@@ -110,12 +246,26 @@ impl GpuPipelines {
                 immediate_size: 0,
             });
 
-        let composition = create_composition_pipeline(
+        let composition = create_fullscreen_pipeline(
             device,
             &composition_shader,
             &composition_pipeline_layout,
             intermediate_format,
-            "imagin composition normal",
+            "imagin composition",
+        );
+        let group = create_fullscreen_pipeline(
+            device,
+            &group_shader,
+            &group_pipeline_layout,
+            intermediate_format,
+            "imagin group",
+        );
+        let adjustment = create_fullscreen_pipeline(
+            device,
+            &adjustment_shader,
+            &adjustment_pipeline_layout,
+            intermediate_format,
+            "imagin adjustment",
         );
         let resolve = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("imagin resolve"),
@@ -147,36 +297,21 @@ impl GpuPipelines {
             cache: None,
         });
 
-        let mut map = HashMap::new();
-        map.insert(BlendMode::Normal, composition);
         Self {
             composition_layout,
-            composition: map,
+            composition,
+            group_layout,
+            group,
+            adjustment_layout,
+            adjustment,
             resolve_layout,
             resolve,
             intermediate_format,
         }
     }
-
-    /// Pipeline de composition pour un mode de fusion, ou erreur typée.
-    pub fn composition_pipeline(&self, mode: BlendMode) -> Result<&wgpu::RenderPipeline, GpuError> {
-        let key = match mode {
-            BlendMode::Normal | BlendMode::PassThrough => BlendMode::Normal,
-            other => {
-                return Err(GpuError::UnsupportedBlendMode {
-                    mode: other.id().to_string(),
-                });
-            }
-        };
-        self.composition
-            .get(&key)
-            .ok_or(GpuError::UnsupportedFeature {
-                feature: "blend-mode-pipeline",
-            })
-    }
 }
 
-fn create_composition_pipeline(
+fn create_fullscreen_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
@@ -205,7 +340,7 @@ fn create_composition_pipeline(
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -214,26 +349,67 @@ fn create_composition_pipeline(
     })
 }
 
-/// Construit le tampon uniforme d'un calque.
-pub(crate) fn create_uniform_buffer(device: &wgpu::Device) -> wgpu::Buffer {
+/// Construit un tampon uniforme d'une taille donnée.
+pub(crate) fn create_uniform_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("imagin layer uniform"),
-        size: LayerUniforms::SIZE,
+        label: Some("imagin uniform"),
+        size,
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
 }
 
-/// Crée un bind group de composition pour un calque.
+/// Crée un bind group de composition d'un calque.
 pub(crate) fn create_composition_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform: &wgpu::Buffer,
+    backdrop: &wgpu::TextureView,
+    content: &wgpu::TextureView,
+    mask: &wgpu::TextureView,
+) -> wgpu::BindGroup {
+    create_textured_bind_group(
+        device,
+        layout,
+        "imagin composition bind group",
+        uniform,
+        backdrop,
+        content,
+        mask,
+    )
+}
+
+/// Crée le bind group d'un groupe isolé (fond + cible interne + masque).
+pub(crate) fn create_group_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniform: &wgpu::Buffer,
+    backdrop: &wgpu::TextureView,
+    inner: &wgpu::TextureView,
+    mask: &wgpu::TextureView,
+) -> wgpu::BindGroup {
+    create_textured_bind_group(
+        device,
+        layout,
+        "imagin group bind group",
+        uniform,
+        backdrop,
+        inner,
+        mask,
+    )
+}
+
+fn create_textured_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    label: &str,
+    uniform: &wgpu::Buffer,
+    backdrop: &wgpu::TextureView,
     content: &wgpu::TextureView,
     mask: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("imagin layer bind group"),
+        label: Some(label),
         layout,
         entries: &[
             wgpu::BindGroupEntry {
@@ -242,11 +418,48 @@ pub(crate) fn create_composition_bind_group(
             },
             wgpu::BindGroupEntry {
                 binding: 1,
+                resource: wgpu::BindingResource::TextureView(backdrop),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
                 resource: wgpu::BindingResource::TextureView(content),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(mask),
+            },
+        ],
+    })
+}
+
+/// Crée le bind group d'un calque de réglage (fond + masque + LUT 3D).
+pub(crate) fn create_adjustment_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniform: &wgpu::Buffer,
+    backdrop: &wgpu::TextureView,
+    mask: &wgpu::TextureView,
+    lut: &wgpu::TextureView,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("imagin adjustment bind group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(backdrop),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
                 resource: wgpu::BindingResource::TextureView(mask),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(lut),
             },
         ],
     })

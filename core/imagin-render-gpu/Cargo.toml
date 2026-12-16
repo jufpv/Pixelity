@@ -17,6 +17,7 @@ default = []
 bytemuck = { version = "1.25", features = ["derive"] }
 imagin-app = { workspace = true }
 imagin-core = { workspace = true }
+imagin-render-cpu = { path = "../imagin-render-cpu" }
 pollster = "0.4"
 wgpu = "30.0.2"
 

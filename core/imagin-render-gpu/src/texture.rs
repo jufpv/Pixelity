@@ -192,22 +192,24 @@ fn flatten_grid(grid: &TileGrid) -> Result<Vec<u8>, GpuError> {
     Ok(output)
 }
 
-/// Cibles de rendu d'une taille donnée.
-pub(crate) struct RenderTargets {
+/// Paire de cibles intermédiaires ping-pong (linéaire prémultiplié).
+///
+/// Chaque passe de composition lit une des deux textures (fond accumulé) et
+/// écrit dans l'autre, ce qui permet d'évaluer tous les modes de fusion et les
+/// réglages sans état de fusion fixe ni lecture/écriture simultanée.
+pub(crate) struct PingPongTargets {
     /// Largeur des cibles.
     pub width: u32,
     /// Hauteur des cibles.
     pub height: u32,
-    /// Vue de la cible intermédiaire linéaire prémultipliée.
-    pub intermediate_view: wgpu::TextureView,
-    /// Texture de sortie sRGB (source de la copie de readback).
-    pub final_texture: wgpu::Texture,
-    /// Vue de la texture de sortie.
-    pub final_view: wgpu::TextureView,
+    /// Textures des deux cibles (maintenues vivantes avec leurs vues).
+    pub _textures: [wgpu::Texture; 2],
+    /// Vues des deux cibles.
+    pub views: [wgpu::TextureView; 2],
 }
 
-impl RenderTargets {
-    /// Crée les deux cibles pour une taille de sortie.
+impl PingPongTargets {
+    /// Crée une paire de cibles pour une taille de sortie.
     pub fn new(
         device: &wgpu::Device,
         width: u32,
@@ -219,20 +221,54 @@ impl RenderTargets {
             height,
             depth_or_array_layers: 1,
         };
-        let intermediate = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("imagin intermediate target"),
-            size: extent,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: intermediate_format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let intermediate_view = intermediate.create_view(&wgpu::TextureViewDescriptor::default());
-        let final_texture = device.create_texture(&wgpu::TextureDescriptor {
+        let make_texture = |label: &str| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: intermediate_format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+        };
+        let texture_a = make_texture("imagin intermediate a");
+        let texture_b = make_texture("imagin intermediate b");
+        let view_a = texture_a.create_view(&wgpu::TextureViewDescriptor::default());
+        let view_b = texture_b.create_view(&wgpu::TextureViewDescriptor::default());
+        Self {
+            width,
+            height,
+            _textures: [texture_a, texture_b],
+            views: [view_a, view_b],
+        }
+    }
+}
+
+/// Cible de sortie sRGB (source de la copie de readback).
+pub(crate) struct OutputTarget {
+    /// Largeur de la cible.
+    pub width: u32,
+    /// Hauteur de la cible.
+    pub height: u32,
+    /// Texture de sortie.
+    pub texture: wgpu::Texture,
+    /// Vue de la texture de sortie.
+    pub view: wgpu::TextureView,
+}
+
+impl OutputTarget {
+    /// Crée la cible de sortie pour une taille donnée.
+    pub fn new(device: &wgpu::Device, width: u32, height: u32) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("imagin output target"),
-            size: extent,
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -240,13 +276,12 @@ impl RenderTargets {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let final_view = final_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Self {
             width,
             height,
-            intermediate_view,
-            final_texture,
-            final_view,
+            texture,
+            view,
         }
     }
 }

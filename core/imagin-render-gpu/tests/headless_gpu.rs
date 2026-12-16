@@ -9,10 +9,16 @@
 use std::sync::Arc;
 
 use imagin_app::ports::{RenderRequest, Renderer};
+use std::collections::BTreeSet;
+
+use imagin_app::demo;
 use imagin_core::{
-    compare_images, compose_document, Affine, BlendMode, ContentMap, DocModel, Layer, LayerKind,
-    Rgba8, TileGrid, Viewport,
+    compare_images, compose_document, descriptor, AdjustmentInfo, AdjustmentOp, Affine, BlendMode,
+    ColorProfile, ContentMap, ControlStore, DocModel, DropShadow, EffectInstance, Fill, FillRule,
+    Layer, LayerKind, LayerStyle, PathNode, PathStroke, Rgba8, StrokePosition, StyleStroke,
+    Subpath, TextData, TileGrid, Vec2, VectorData, VectorPath, Viewport,
 };
+use imagin_render_cpu::CpuRenderer;
 use imagin_render_gpu::{GpuError, GpuRenderer};
 
 fn gpu_or_skip() -> Option<GpuRenderer> {
@@ -147,6 +153,75 @@ fn document(width: u32, height: u32, layers: &[Layer], content: &ContentMap) -> 
     DocModel::from_layers(width, height, layers, content, 7)
 }
 
+fn adjustment_op(
+    id: &str,
+    owner_id: &str,
+    configure: impl FnOnce(&mut ControlStore),
+) -> AdjustmentOp {
+    let descriptor = descriptor(id).unwrap_or_else(|| panic!("réglage inconnu : {id}"));
+    let info = AdjustmentInfo::new(
+        descriptor.id,
+        descriptor.name,
+        descriptor.category,
+        descriptor.summary,
+    );
+    let mut controls = ControlStore::new();
+    configure(&mut controls);
+    AdjustmentOp::resolve(&info, owner_id, &controls)
+}
+
+fn adjustment_document(
+    width: u32,
+    height: u32,
+    layers: &[Layer],
+    content: &ContentMap,
+    adjustments: &[(String, AdjustmentOp)],
+    revision: u64,
+) -> DocModel {
+    DocModel::from_layers_with_render(
+        width,
+        height,
+        width,
+        height,
+        Affine::IDENTITY,
+        ColorProfile::Srgb,
+        layers,
+        content,
+        adjustments,
+        revision,
+    )
+}
+
+fn cpu_frame(doc: &DocModel) -> imagin_app::ports::Frame {
+    CpuRenderer::new()
+        .render_document(doc)
+        .expect("frame CPU de référence")
+}
+
+fn rect_path(x: f32, y: f32, width: f32, height: f32) -> VectorPath {
+    VectorPath {
+        subpaths: vec![Subpath {
+            nodes: vec![
+                PathNode::corner(Vec2::new(x, y)),
+                PathNode::corner(Vec2::new(x + width, y)),
+                PathNode::corner(Vec2::new(x + width, y + height)),
+                PathNode::corner(Vec2::new(x, y + height)),
+            ],
+            closed: true,
+        }],
+    }
+}
+
+fn solid_vector(path: VectorPath, color: Rgba8) -> VectorData {
+    VectorData {
+        shape: None,
+        path,
+        fill: Some(Fill::Solid(color)),
+        stroke: None,
+        fill_rule: FillRule::NonZero,
+    }
+}
+
 // --- initialisation / capacités -------------------------------------------
 
 #[test]
@@ -158,7 +233,10 @@ fn initialisation_headless_et_capacites() {
     assert!(capabilities.max_texture_dimension_2d >= 2048);
     assert!(capabilities.supports_blend(BlendMode::Normal));
     assert!(capabilities.supports_blend(BlendMode::PassThrough));
-    assert!(!capabilities.supports_blend(BlendMode::Multiply));
+    assert!(capabilities.supports_blend(BlendMode::Multiply));
+    assert!(capabilities.supports_blend(BlendMode::Hue));
+    assert!(capabilities.supports_blend(BlendMode::Color));
+    assert_eq!(capabilities.blend_modes.len(), BlendMode::ALL.len());
     assert!(capabilities.output_format.contains("RGBA8"));
     assert!(!capabilities.adapter_name.is_empty());
     assert_eq!(imagin_render_gpu::ROLE, "rendu temps réel wgpu");
@@ -364,36 +442,112 @@ fn parite_vue_de_document_recadree() {
 }
 
 #[test]
-fn erreur_typee_pour_mode_de_fusion_non_supporte() {
+fn parite_tous_les_modes_de_fusion() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (48, 40);
+    let backdrop = grid(width, height, |x, y| {
+        if (x / 6 + y / 5) % 2 == 0 {
+            Rgba8::new(40 + (x * 4) as u8, 60 + (y * 4) as u8, 150, 255)
+        } else {
+            Rgba8::new(200, (30 + y * 4) as u8, (40 + x * 3) as u8, 255)
+        }
+    });
+    let foreground = grid(width, height, |x, y| {
+        let alpha = if x < 4 || y < 3 {
+            0
+        } else if (x + y) % 5 == 0 {
+            128
+        } else {
+            220
+        };
+        Rgba8::new(
+            (30 + x * 5) as u8,
+            (20 + y * 5) as u8,
+            (90 + (x ^ y) * 3) as u8,
+            alpha,
+        )
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("fond", Arc::clone(&backdrop));
+    content.set_raster("source", Arc::clone(&foreground));
+    for mode in BlendMode::ALL {
+        let mut layer = raster_layer("source");
+        layer.blend = mode.label().to_string();
+        let layers = [layer, raster_layer("fond")];
+        let doc = document(width, height, &layers, &content);
+        let expected = compose_document(&doc);
+        let actual = renderer
+            .render_document(&doc)
+            .unwrap_or_else(|error| panic!("mode {} : {error}", mode.id()));
+        assert_parity(&expected, &actual, &format!("fusion {}", mode.id()));
+    }
+}
+
+#[test]
+fn erreurs_typees_profil_racine_et_reglage_spatial() {
     let Some(mut renderer) = gpu_or_skip() else {
         return;
     };
     let content_grid = grid(16, 16, |_, _| Rgba8::rgb(120, 80, 200));
     let mut content = ContentMap::new();
     content.set_raster("calque", Arc::clone(&content_grid));
-    let mut layer = raster_layer("calque");
-    layer.blend = BlendMode::Multiply.label().to_string();
-    let doc = document(16, 16, &[layer], &content);
+    let doc = document(16, 16, &[raster_layer("calque")], &content);
     let viewport = Viewport::fit(16, 16, 16, 16);
+    let request = RenderRequest {
+        viewport,
+        dirty: Vec::new(),
+    };
+
+    // Profil non sRGB : erreur typée.
+    let mut p3 = doc.clone();
+    p3.profile = ColorProfile::DisplayP3;
     let error = renderer
-        .try_render_viewport(
-            &doc,
-            &RenderRequest {
-                viewport,
-                dirty: Vec::new(),
-            },
-        )
-        .expect_err("mode non supporté");
+        .try_render_viewport(&p3, &request)
+        .expect_err("profil non sRGB");
+    assert_eq!(error.code(), "gpu_unsupported");
+    assert!(matches!(error, GpuError::UnsupportedProfile { .. }));
+
+    // Masque racine : erreur typée.
+    let mut rooted = doc.clone();
+    rooted.root.mask = Some(grid(16, 16, |_, _| Rgba8::WHITE));
+    let error = renderer
+        .try_render_viewport(&rooted, &request)
+        .expect_err("masque racine");
     assert_eq!(
         error,
-        GpuError::UnsupportedBlendMode {
-            mode: "multiply".to_string()
+        GpuError::UnsupportedFeature {
+            feature: "root-mask"
         }
     );
-    assert_eq!(error.code(), "gpu_unsupported");
 
-    // Via le port Renderer, l'erreur devient une SessionError typée.
-    let port_error = renderer.render_document(&doc).expect_err("port");
+    // Réglage spatial (netteté par défaut non neutre) : erreur typée.
+    let sharpen = adjustment_op("sharpen", "adj:sharp", |_| {});
+    let mut adj_layer = Layer::new("adj", "Netteté", LayerKind::Adjustment);
+    adj_layer.opacity = 1.0;
+    let sharp_doc = DocModel::from_layers_with_render(
+        16,
+        16,
+        16,
+        16,
+        Affine::IDENTITY,
+        ColorProfile::Srgb,
+        &[adj_layer, raster_layer("calque")],
+        &content,
+        &[("adj".to_string(), sharpen)],
+        7,
+    );
+    let error = renderer
+        .try_render_viewport(&sharp_doc, &request)
+        .expect_err("réglage spatial");
+    assert_eq!(
+        error,
+        GpuError::UnsupportedFeature {
+            feature: "adjustment-spatial"
+        }
+    );
+    let port_error = renderer.render_document(&sharp_doc).expect_err("port");
     assert_eq!(port_error.code, "gpu_unsupported");
 }
 
@@ -415,4 +569,392 @@ fn couleur_unie_et_transparence_sans_derive() {
     let frame = renderer.render_document(&doc).expect("rendu GPU");
     assert_eq!(frame_pixel(&frame, 3, 4), Rgba8::new(255, 0, 0, 255));
     assert_eq!(frame_pixel(&frame, 20, 4), Rgba8::TRANSPARENT);
+}
+
+#[test]
+fn parite_groupes_isoles_masque_opacite_et_fusion() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (64, 48);
+    let backdrop = grid(width, height, |x, y| {
+        Rgba8::new((30 + x * 3) as u8, (50 + y * 4) as u8, 120, 255)
+    });
+    let lower = grid(width, height, |x, y| {
+        if x < 6 || y < 5 {
+            Rgba8::TRANSPARENT
+        } else {
+            Rgba8::new(220, (60 + x * 2) as u8, (40 + y * 3) as u8, 190)
+        }
+    });
+    let upper = grid(width, height, |x, y| {
+        if x < 12 || y < 10 {
+            Rgba8::TRANSPARENT
+        } else {
+            Rgba8::new((40 + y * 3) as u8, 200, (80 + x * 2) as u8, 230)
+        }
+    });
+    let mask = grid(width, height, |x, y| {
+        let value = ((x * 255 / width) + ((height - 1 - y) * 128 / height)).min(255) as u8;
+        Rgba8::new(value, value, value, 255)
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("fond", Arc::clone(&backdrop));
+    content.set_raster("bas", Arc::clone(&lower));
+    content.set_raster("haut", Arc::clone(&upper));
+    content.set_mask("grp", Arc::clone(&mask));
+
+    // Cas 1 : groupe Normal avec opacité < 1 (isolation sans masque).
+    let mut group = Layer::new("grp", "Groupe", LayerKind::Group);
+    group.opacity = 0.7;
+    let mut child_lower = raster_layer("bas");
+    child_lower.depth = 1;
+    let mut child_upper = raster_layer("haut");
+    child_upper.depth = 1;
+    child_upper.opacity = 0.8;
+    let layers = [
+        group.clone(),
+        child_upper.clone(),
+        child_lower.clone(),
+        raster_layer("fond"),
+    ];
+    let doc = document(width, height, &layers, &content);
+    let expected = compose_document(&doc);
+    let actual = renderer
+        .render_document(&doc)
+        .expect("groupe isolé opacité");
+    assert_parity(&expected, &actual, "groupe isolé opacité");
+
+    // Cas 2 : groupe en mode Produit avec masque (isolation complète).
+    group.opacity = 1.0;
+    group.blend = BlendMode::Multiply.label().to_string();
+    let layers = [group, child_upper, child_lower, raster_layer("fond")];
+    let doc = document(width, height, &layers, &content);
+    let expected = compose_document(&doc);
+    let actual = renderer
+        .render_document(&doc)
+        .expect("groupe isolé masque+fusion");
+    assert_parity(&expected, &actual, "groupe isolé masque+fusion");
+
+    // Cas 3 : groupe Traversant avec opacité < 1 reste isolé et rend en Normal.
+    let mut traversant = Layer::new("grp", "Groupe", LayerKind::Group);
+    traversant.blend = BlendMode::PassThrough.label().to_string();
+    traversant.opacity = 0.55;
+    let mut child_upper = raster_layer("haut");
+    child_upper.depth = 1;
+    let mut child_lower = raster_layer("bas");
+    child_lower.depth = 1;
+    let layers = [traversant, child_upper, child_lower, raster_layer("fond")];
+    let doc = document(width, height, &layers, &content);
+    let expected = compose_document(&doc);
+    let actual = renderer
+        .render_document(&doc)
+        .expect("groupe traversant isolé");
+    assert_parity(&expected, &actual, "groupe traversant isolé");
+}
+
+#[test]
+fn parite_texte_vecteur_styles_et_effets() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (128, 96);
+    let backdrop = grid(width, height, |x, y| {
+        if (x / 8 + y / 8) % 2 == 0 {
+            Rgba8::rgb(22, 30, 48)
+        } else {
+            Rgba8::rgb(38, 48, 70)
+        }
+    });
+
+    let vector = VectorData {
+        shape: None,
+        path: rect_path(12.0, 14.0, 40.0, 28.0),
+        fill: Some(Fill::Solid(Rgba8::rgb(60, 150, 235))),
+        stroke: Some(PathStroke {
+            color: Rgba8::rgb(250, 220, 60),
+            width: 3.0,
+            cap: imagin_core::LineCap::Round,
+            join: imagin_core::LineJoin::Round,
+            dash: Vec::new(),
+        }),
+        fill_rule: FillRule::NonZero,
+    };
+    let styles = LayerStyle {
+        stroke: Some(StyleStroke {
+            color: Rgba8::rgb(240, 60, 40),
+            width: 4.0,
+            position: StrokePosition::Outside,
+        }),
+        shadows: vec![DropShadow {
+            color: Rgba8::new(0, 0, 0, 170),
+            offset_x: 5.0,
+            offset_y: 4.0,
+            blur: 3.0,
+            spread: 0.0,
+        }],
+        fill: None,
+    };
+    let mut vector_layer = Layer::new("vec", "Forme", LayerKind::Vector)
+        .with_vector(vector)
+        .with_styles(styles)
+        .with_effects(vec![EffectInstance::new("fx-post", "posterize")]);
+
+    let text = TextData {
+        content: "ImagIN".to_string(),
+        font_family: "Inter".to_string(),
+        font_size: 34.0,
+        color: Rgba8::rgb(250, 245, 230),
+        position: Vec2::new(14.0, 54.0),
+        ..TextData::default()
+    };
+    let mut text_layer = Layer::new("txt", "Titre", LayerKind::Text)
+        .with_text(text)
+        .with_effects(vec![EffectInstance::new("fx-sepia", "sepia")]);
+    text_layer.opacity = 0.9;
+
+    // Un calque raster stylé et à effet pour couvrir aussi ce chemin.
+    let raster_styled = Layer::new("ras", "Raster stylé", LayerKind::Raster)
+        .with_styles(LayerStyle {
+            stroke: Some(StyleStroke {
+                color: Rgba8::rgb(120, 255, 180),
+                width: 3.0,
+                position: StrokePosition::Center,
+            }),
+            shadows: Vec::new(),
+            fill: Some(Fill::Solid(Rgba8::new(255, 120, 20, 120))),
+        })
+        .with_effects(vec![EffectInstance::new("fx-gauss", "gaussian")]);
+    vector_layer.opacity = 0.95;
+
+    let mut content = ContentMap::new();
+    content.set_raster("fond", Arc::clone(&backdrop));
+    content.set_raster(
+        "ras",
+        Arc::new(TileGrid::from_fn(128, 96, |x, y| {
+            if (68..108).contains(&x) && (12..44).contains(&y) {
+                Rgba8::rgb(200, 80, 160)
+            } else {
+                Rgba8::TRANSPARENT
+            }
+        })),
+    );
+    let mut controls = ControlStore::new();
+    controls.set_number("effect:fx-post", "levels", 4.0);
+    controls.set_number("effect:fx-gauss", "radius", 2.5);
+    let layers = [
+        raster_styled.clone(),
+        text_layer.clone(),
+        vector_layer.clone(),
+        raster_layer("fond"),
+    ];
+    let mut doc = document(width, height, &layers, &content).with_effect_controls(controls);
+    doc.revision = 21;
+
+    let expected = cpu_frame(&doc);
+    let actual = renderer
+        .render_document(&doc)
+        .expect("rendu GPU texte/vecteur/styles/effets");
+    assert_parity(&expected, &actual, "texte/vecteur/styles/effets");
+}
+
+#[test]
+fn parite_reglage_color_balance_lut() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (96, 80);
+    let mire = grid(width, height, |x, y| {
+        let value = 0.06 + 0.9 * (y as f32 / height as f32);
+        let column = x * 7 / width;
+        let hue = match column {
+            0 => 0.0,
+            1 => 30.0,
+            2 => 60.0,
+            3 => 120.0,
+            4 => 180.0,
+            5 => 240.0,
+            _ => 300.0,
+        };
+        let c = value;
+        let (r, g, b) = hsv_to_rgb(hue, 0.7, c);
+        Rgba8::new(
+            (r * 255.0).round() as u8,
+            (g * 255.0).round() as u8,
+            (b * 255.0).round() as u8,
+            255,
+        )
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("echelle", Arc::clone(&mire));
+    content.set_mask(
+        "adj-sh",
+        Arc::new(TileGrid::from_fn(width, height, |x, y| {
+            let value = ((x * 200 / width) + (y * 55 / height)) as u8;
+            Rgba8::new(value, value, value, 255)
+        })),
+    );
+
+    let mut hi = Layer::new(
+        "adj-hi",
+        "Étalonnage hautes lumières",
+        LayerKind::Adjustment,
+    );
+    hi.opacity = 0.85;
+    let mut sh = Layer::new("adj-sh", "Étalonnage ombres", LayerKind::Adjustment);
+    sh.opacity = 0.7;
+    sh.transform = Affine::translation(2.0, 0.0);
+    let layers = [hi, sh, raster_layer("echelle")];
+    let adjustments = vec![
+        (
+            "adj-hi".to_string(),
+            adjustment_op("colorBalance", "adj:hi", |controls| {
+                controls.set_choice("adj:hi", "range", "Hautes lumières");
+                controls.set_number("adj:hi", "hue", 40.0);
+                controls.set_number("adj:hi", "amount", 0.5);
+                controls.set_number("adj:hi", "preserveLuminosity", 1.0);
+            }),
+        ),
+        (
+            "adj-sh".to_string(),
+            adjustment_op("colorBalance", "adj:sh", |controls| {
+                controls.set_choice("adj:sh", "range", "Ombres");
+                controls.set_number("adj:sh", "hue", 220.0);
+                controls.set_number("adj:sh", "amount", 0.45);
+                controls.set_number("adj:sh", "preserveLuminosity", 1.0);
+            }),
+        ),
+    ];
+    let doc = adjustment_document(width, height, &layers, &content, &adjustments, 31);
+    let expected = compose_document(&doc);
+    let actual = renderer
+        .render_document(&doc)
+        .expect("rendu GPU étalonnage");
+    assert_parity(&expected, &actual, "colorBalance LUT + masque + opacité");
+}
+
+#[test]
+fn parite_demo_painted_hills_sans_repli() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (384, 192);
+    let mut content = ContentMap::new();
+    let mut generated = BTreeSet::new();
+    let produced = demo::ensure_region(
+        &mut content,
+        &mut generated,
+        width,
+        height,
+        imagin_core::Rect::from_size(width, height),
+    );
+    assert!(produced > 0);
+
+    let mut background = raster_layer(demo::BACKGROUND_LAYER);
+    background.name = "Arrière-plan".to_string();
+    let mut foreground = raster_layer(demo::FOREGROUND_LAYER);
+    foreground.name = "Détourage".to_string();
+    let mut grade = Layer::new("l-adjust", "Réglage — Étalonnage", LayerKind::Adjustment);
+    grade.opacity = 0.85;
+    let adjustments = vec![(
+        "l-adjust".to_string(),
+        adjustment_op("colorBalance", "adj:1", |controls| {
+            controls.set_choice("adj:1", "range", "Hautes lumières");
+            controls.set_number("adj:1", "hue", 38.0);
+            controls.set_number("adj:1", "amount", 0.42);
+            controls.set_number("adj:1", "preserveLuminosity", 1.0);
+        }),
+    )];
+    let layers = [grade, foreground, background];
+    let doc = adjustment_document(width, height, &layers, &content, &adjustments, 41);
+    let expected = cpu_frame(&doc);
+    let actual = renderer
+        .render_document(&doc)
+        .expect("Painted Hills doit rester rendu par le GPU");
+    assert_parity(&expected, &actual, "démo Painted Hills + étalonnage");
+}
+
+#[test]
+fn deplacement_de_calque_entre_deux_frames_garde_les_assets_et_les_pixels() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (96, 72);
+    let backdrop = grid(width, height, |_, _| Rgba8::rgb(18, 26, 44));
+    let mut content = ContentMap::new();
+    content.set_raster("fond", Arc::clone(&backdrop));
+
+    let mut shape = Layer::new("forme", "Forme", LayerKind::Vector)
+        .with_vector(solid_vector(
+            rect_path(0.0, 0.0, 16.0, 16.0),
+            Rgba8::rgb(235, 45, 30),
+        ))
+        .with_styles(LayerStyle {
+            stroke: Some(StyleStroke {
+                color: Rgba8::rgb(250, 230, 90),
+                width: 2.0,
+                position: StrokePosition::Inside,
+            }),
+            shadows: Vec::new(),
+            fill: None,
+        });
+    shape.transform = Affine::translation(20.0, 10.0);
+    let make_doc = |transform: Affine, revision: u64| {
+        let mut layer = shape.clone();
+        layer.transform = transform;
+        let layers = [layer, raster_layer("fond")];
+        let mut doc = document(width, height, &layers, &content);
+        doc.revision = revision;
+        doc
+    };
+
+    let doc1 = make_doc(Affine::translation(20.0, 10.0), 51);
+    let frame1 = renderer.render_document(&doc1).expect("frame 1 GPU");
+    let cpu1 = cpu_frame(&doc1);
+    assert_parity(&cpu1, &frame1, "frame 1 avant déplacement");
+    assert_eq!(frame_pixel(&frame1, 28, 18), Rgba8::rgb(235, 45, 30));
+    assert_eq!(frame_pixel(&frame1, 48, 32), Rgba8::rgb(18, 26, 44));
+    let builds_after_first = renderer.prepared_asset_builds();
+    assert!(
+        builds_after_first >= 1,
+        "la forme vectorielle doit avoir été préparée une fois"
+    );
+
+    // Frame 2 : translation de (+16, +12) ; seul l'uniforme change.
+    let doc2 = make_doc(Affine::translation(36.0, 22.0), 52);
+    let frame2 = renderer.render_document(&doc2).expect("frame 2 GPU");
+    let cpu2 = cpu_frame(&doc2);
+    assert_parity(&cpu2, &frame2, "frame 2 après déplacement");
+    assert_eq!(
+        renderer.prepared_asset_builds(),
+        builds_after_first,
+        "une translation ne doit pas relancer la préparation CPU de l'asset"
+    );
+    // Ancien emplacement libéré, nouvel emplacement occupé.
+    assert_eq!(frame_pixel(&frame2, 28, 18), Rgba8::rgb(18, 26, 44));
+    assert_eq!(frame_pixel(&frame2, 48, 32), Rgba8::rgb(235, 45, 30));
+    assert_eq!(frame_pixel(&frame1, 48, 32), Rgba8::rgb(18, 26, 44));
+
+    // Frame 3 : déplacement fractionnaire, parité bilinéaire et cache stable.
+    let doc3 = make_doc(Affine::translation(40.5, 25.25), 53);
+    let frame3 = renderer.render_document(&doc3).expect("frame 3 GPU");
+    let cpu3 = cpu_frame(&doc3);
+    assert_parity(&cpu3, &frame3, "frame 3 déplacement fractionnaire");
+    assert_eq!(renderer.prepared_asset_builds(), builds_after_first);
+}
+
+fn hsv_to_rgb(hue: f32, saturation: f32, value: f32) -> (f32, f32, f32) {
+    let h = hue.rem_euclid(360.0) / 60.0;
+    let c = value * saturation;
+    let x = c * (1.0 - ((h % 2.0) - 1.0).abs());
+    let m = value - c;
+    let (r, g, b) = match h as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    (r + m, g + m, b + m)
 }
