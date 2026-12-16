@@ -15,7 +15,7 @@ use imagin_app::demo;
 use imagin_core::{
     compare_images, compose_document, descriptor, AdjustmentInfo, AdjustmentOp, Affine, BlendMode,
     ColorProfile, ContentMap, ControlStore, DocModel, DropShadow, EffectInstance, Fill, FillRule,
-    Layer, LayerKind, LayerStyle, PathNode, PathStroke, Rgba8, StrokePosition, StyleStroke,
+    Layer, LayerKind, LayerStyle, PathNode, PathStroke, Rect, Rgba8, StrokePosition, StyleStroke,
     Subpath, TextData, TileGrid, Vec2, VectorData, VectorPath, Viewport,
 };
 use imagin_render_cpu::CpuRenderer;
@@ -1084,6 +1084,451 @@ fn cache_sous_calque_deplace_reste_en_parite_et_reduit_les_passes() {
         .expect("frame finale GPU");
     assert_parity(&expected2, &actual3, "frame finale sans cache");
     assert!(!renderer.used_drag_cache());
+}
+
+fn stack_document(
+    width: u32,
+    height: u32,
+    bottom: &Arc<TileGrid>,
+    middle: &Arc<TileGrid>,
+    top: &Arc<TileGrid>,
+    revision: u64,
+) -> DocModel {
+    let mut content = ContentMap::new();
+    content.set_raster("bottom", Arc::clone(bottom));
+    content.set_raster("middle", Arc::clone(middle));
+    content.set_raster("top", Arc::clone(top));
+    let layers = [
+        raster_layer("top"),
+        raster_layer("middle"),
+        raster_layer("bottom"),
+    ];
+    let mut doc = document(width, height, &layers, &content);
+    doc.revision = revision;
+    doc
+}
+
+fn full_request(width: u32, height: u32) -> RenderRequest {
+    RenderRequest {
+        viewport: Viewport::fit(width, height, width, height),
+        dirty: Vec::new(),
+    }
+}
+
+#[test]
+fn cache_prefix_suffix_garde_la_parite_apres_editions_haut_milieu_bas() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let Some(mut uncached) = gpu_or_skip() else {
+        return;
+    };
+    uncached.set_cache_memory_budget(0);
+    let (width, height) = (128, 96);
+    let bottom0 = grid(width, height, |x, y| {
+        Rgba8::new((20 + x * 2) as u8, (30 + y * 2) as u8, 120, 255)
+    });
+    let bottom1 = grid(width, height, |x, y| {
+        Rgba8::new((60 + x) as u8, (10 + y * 3) as u8, 140, 255)
+    });
+    let bottom2 = grid(width, height, |x, y| {
+        Rgba8::new((10 + x * 3) as u8, (80 + y) as u8, 90, 255)
+    });
+    let middle = |variant: u8| {
+        grid(32, 32, move |x, y| {
+            if x < 4 || y < 4 {
+                Rgba8::TRANSPARENT
+            } else {
+                Rgba8::new(
+                    (120 + variant as u32 * 40) as u8,
+                    (40 + y * 3) as u8,
+                    60,
+                    220,
+                )
+            }
+        })
+    };
+    let top = |variant: u8| {
+        grid(28, 28, move |x, y| {
+            if x < 3 || y < 3 {
+                Rgba8::TRANSPARENT
+            } else {
+                Rgba8::new(
+                    220,
+                    (80 + variant as u32 * 60) as u8,
+                    (30 + x * 4) as u8,
+                    200,
+                )
+            }
+        })
+    };
+    let mid0 = middle(0);
+    let mid1 = middle(1);
+    let mid2 = middle(2);
+    let top0 = top(0);
+    let top1 = top(1);
+    let request = full_request(width, height);
+
+    let docs = [
+        stack_document(width, height, &bottom0, &mid0, &top0, 10),
+        stack_document(width, height, &bottom0, &mid0, &top1, 11),
+        stack_document(width, height, &bottom0, &mid1, &top1, 12),
+        stack_document(width, height, &bottom0, &mid2, &top1, 13),
+        stack_document(width, height, &bottom1, &mid2, &top1, 14),
+        stack_document(width, height, &bottom2, &mid2, &top1, 15),
+    ];
+    for (index, doc) in docs.iter().enumerate() {
+        let cached = renderer
+            .render_viewport(doc, &request)
+            .expect("frame GPU avec cache");
+        let fresh = uncached
+            .render_viewport(doc, &request)
+            .expect("frame GPU sans cache");
+        assert_parity(&fresh, &cached, &format!("édition pile frame {index}"));
+        let cpu = CpuRenderer::new()
+            .render_viewport(doc, &request)
+            .expect("frame CPU");
+        assert_parity(&cpu, &cached, &format!("parité CPU frame {index}"));
+        if index >= 1 {
+            assert!(
+                renderer.prefix_cache_hits() > 0,
+                "un préfixe ou le snapshot complet doit être réutilisé"
+            );
+        }
+    }
+    assert!(
+        renderer.prefix_cache_builds() > 0,
+        "des checkpoints de préfixe doivent avoir été construits"
+    );
+    assert!(
+        renderer.suffix_cache_hits() > 0,
+        "le suffixe Normal inchangé doit être réutilisé"
+    );
+    assert!(renderer.cache_bytes() <= renderer.cache_budget_bytes());
+    assert_eq!(uncached.cache_entries(), 0);
+}
+
+#[test]
+fn cache_invalide_par_contexte_vue_viewport_et_profil() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (128, 96);
+    let bottom = grid(width, height, |x, y| {
+        Rgba8::new((30 + x * 2) as u8, (50 + y * 2) as u8, 150, 255)
+    });
+    let middle = grid(32, 32, |x, y| {
+        Rgba8::new((40 + x * 4) as u8, 200, (40 + y * 4) as u8, 230)
+    });
+    let top = grid(24, 24, |x, y| {
+        Rgba8::new(240, (80 + x * 3) as u8, (40 + y * 5) as u8, 180)
+    });
+    let base = stack_document(width, height, &bottom, &middle, &top, 20);
+    let request = full_request(width, height);
+    let cached = renderer.render_viewport(&base, &request).expect("frame 1");
+    let cpu = cpu_frame(&base);
+    assert_parity(&cpu, &cached, "contexte initial");
+    let hits_before = renderer.prefix_cache_hits();
+
+    // Propriété non-calque : transformation de vue du document.
+    let mut view_doc = base.clone();
+    view_doc.view = Affine::translation(7.0, 5.0);
+    view_doc.revision = 21;
+    let cached = renderer
+        .render_viewport(&view_doc, &request)
+        .expect("vue modifiée");
+    assert_parity(&cpu_frame(&view_doc), &cached, "vue de document changée");
+    assert_eq!(
+        renderer.prefix_cache_hits(),
+        hits_before,
+        "un autre contexte de document ne doit pas réutiliser le cache"
+    );
+
+    // Propriété racine (opacité) et révision différente.
+    let mut root_doc = view_doc.clone();
+    root_doc.root.opacity = 0.6;
+    root_doc.revision = 22;
+    let cached = renderer
+        .render_viewport(&root_doc, &request)
+        .expect("propriété racine");
+    assert_parity(&cpu_frame(&root_doc), &cached, "opacité racine changée");
+
+    // Changement de viewport (pan/zoom) : la sortie ne doit pas réutiliser
+    // les textures de l'ancien viewport.
+    let zoom = RenderRequest {
+        viewport: Viewport {
+            x: 10.0,
+            y: 8.0,
+            width: 64.0,
+            height: 48.0,
+            out_width: 64,
+            out_height: 48,
+        },
+        dirty: Vec::new(),
+    };
+    let cached = renderer
+        .render_viewport(&root_doc, &zoom)
+        .expect("viewport changé");
+    let expected = CpuRenderer::new()
+        .render_viewport(&root_doc, &zoom)
+        .expect("viewport CPU");
+    assert_parity(&expected, &cached, "viewport changé");
+
+    // Profil non sRGB : l'erreur typée reste prioritaire sur tout cache.
+    let mut p3 = base.clone();
+    p3.profile = ColorProfile::DisplayP3;
+    let error = renderer
+        .try_render_viewport(&p3, &request)
+        .expect_err("profil non sRGB");
+    assert_eq!(
+        error,
+        GpuError::UnsupportedProfile {
+            profile: "Display P3".to_string()
+        }
+    );
+}
+
+#[test]
+fn cache_incremental_par_chunks_sales_garde_la_parite() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (640, 512);
+    // 640 px de large = 2 chunks de 512 px alignés.
+    let bottom = |left_variant: u8, right_variant: u8| {
+        grid(width, height, move |x, y| {
+            if x < 256 && y < 256 {
+                Rgba8::new(
+                    (40 + left_variant as u32 * 60) as u8,
+                    (80 + y / 2) as u8,
+                    160,
+                    255,
+                )
+            } else if x >= 512 {
+                Rgba8::new(
+                    140,
+                    (30 + right_variant as u32 * 70) as u8,
+                    (90 + y / 3) as u8,
+                    255,
+                )
+            } else {
+                Rgba8::new((20 + x / 4) as u8, (40 + y / 4) as u8, 110, 255)
+            }
+        })
+    };
+    let top = |variant: u8| {
+        grid(180, 120, move |x, y| {
+            if x < 8 || y < 8 {
+                Rgba8::TRANSPARENT
+            } else {
+                Rgba8::new(240, (60 + variant as u32 * 70) as u8, 30, 210)
+            }
+        })
+    };
+    let request = full_request(width, height);
+    let doc0 = stack_document(
+        width,
+        height,
+        &bottom(0, 0),
+        &grid(32, 32, |_, _| Rgba8::TRANSPARENT),
+        &top(0),
+        30,
+    );
+    let first = renderer.render_viewport(&doc0, &request).expect("frame 0");
+    let expected0 = cpu_frame(&doc0);
+    assert_parity(&expected0, &first, "frame initiale plein cadre");
+    assert!(!renderer.last_incremental());
+
+    // Édition du fond uniquement dans le chunk gauche : dirty partiel.
+    let doc1 = stack_document(
+        width,
+        height,
+        &bottom(1, 0),
+        &grid(32, 32, |_, _| Rgba8::TRANSPARENT),
+        &top(0),
+        31,
+    );
+    let partial_left = RenderRequest {
+        viewport: request.viewport,
+        dirty: vec![Rect::new(0, 0, 256, 256)],
+    };
+    let frame1 = renderer
+        .render_viewport(&doc1, &partial_left)
+        .expect("frame 1 partielle gauche");
+    let expected1 = cpu_frame(&doc1);
+    assert_parity(&expected1, &frame1, "partiel chunk gauche");
+    assert!(renderer.last_incremental());
+    assert_eq!(renderer.last_updated_chunks(), 1);
+
+    // Édition du calque haut dans le chunk gauche, dirty partiel à nouveau.
+    let doc2 = stack_document(
+        width,
+        height,
+        &bottom(1, 0),
+        &grid(32, 32, |_, _| Rgba8::TRANSPARENT),
+        &top(1),
+        32,
+    );
+    let frame2 = renderer
+        .render_viewport(&doc2, &partial_left)
+        .expect("frame 2 partielle gauche");
+    let expected2 = cpu_frame(&doc2);
+    assert_parity(&expected2, &frame2, "partiel gauche après édition haut");
+    assert!(renderer.last_incremental());
+    assert_eq!(renderer.last_updated_chunks(), 1);
+    assert_eq!(
+        frame_pixel(&frame2, 520, 64),
+        frame_pixel(&frame1, 520, 64),
+        "le chunk droit non sale doit être conservé"
+    );
+
+    // Édition du fond uniquement dans le chunk droit.
+    let doc3 = stack_document(
+        width,
+        height,
+        &bottom(1, 1),
+        &grid(32, 32, |_, _| Rgba8::TRANSPARENT),
+        &top(1),
+        33,
+    );
+    let partial_right = RenderRequest {
+        viewport: request.viewport,
+        dirty: vec![Rect::new(512, 0, 128, 512)],
+    };
+    let frame3 = renderer
+        .render_viewport(&doc3, &partial_right)
+        .expect("frame 3 partielle droite");
+    let expected3 = cpu_frame(&doc3);
+    assert_parity(&expected3, &frame3, "partiel chunk droit");
+    assert!(renderer.last_incremental());
+    assert_eq!(renderer.last_updated_chunks(), 1);
+    assert_eq!(frame_pixel(&frame3, 64, 64), frame_pixel(&frame2, 64, 64));
+}
+
+#[test]
+fn cache_reutilise_un_snapshot_annule_comme_etat_antérieur() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let Some(mut uncached) = gpu_or_skip() else {
+        return;
+    };
+    uncached.set_cache_memory_budget(0);
+    let (width, height) = (96, 72);
+    let bottom = grid(width, height, |x, y| {
+        Rgba8::new((50 + x * 2) as u8, (70 + y * 2) as u8, 130, 255)
+    });
+    let middle = grid(32, 32, |x, y| {
+        Rgba8::new(200, (60 + x * 4) as u8, (40 + y * 4) as u8, 220)
+    });
+    let top_a = grid(24, 24, |x, y| {
+        Rgba8::new(30, 180, (90 + x * 4 + y * 2) as u8, 190)
+    });
+    let top_b = grid(24, 24, |x, y| {
+        Rgba8::new(220, (40 + x * 5) as u8, (60 + y * 5) as u8, 190)
+    });
+    let request = full_request(width, height);
+    let doc_a = stack_document(width, height, &bottom, &middle, &top_a, 40);
+    let doc_b = stack_document(width, height, &bottom, &middle, &top_b, 41);
+    let mut doc_a_again = doc_a.clone();
+    doc_a_again.revision = 99;
+
+    for (label, doc) in [
+        ("état A", &doc_a),
+        ("état B", &doc_b),
+        ("retour A", &doc_a_again),
+    ] {
+        let cached = renderer.render_viewport(doc, &request).expect("GPU caché");
+        let fresh = uncached
+            .render_viewport(doc, &request)
+            .expect("GPU sans cache");
+        assert_parity(&fresh, &cached, label);
+        assert_parity(&cpu_frame(doc), &cached, label);
+    }
+    let builds_before = renderer.prefix_cache_builds();
+    let hits_before = renderer.prefix_cache_hits();
+    // Rejouer l'état A n'utilise aucun nouveau checkpoint : le précédent est
+    // encore dans le cache LRU et le contexte ignore la révision seule.
+    let cached = renderer
+        .render_viewport(&doc_a_again, &request)
+        .expect("état A rejoué");
+    assert_parity(&cpu_frame(&doc_a_again), &cached, "état A rejoué");
+    assert!(renderer.prefix_cache_hits() > hits_before);
+    assert!(
+        renderer.prefix_cache_builds() <= builds_before,
+        "aucun checkpoint supplémentaire ne doit être construit pour un état déjà en cache"
+    );
+}
+
+#[test]
+fn cache_borne_par_budget_memoire_et_evince_en_lru() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (96, 72);
+    let format = renderer.capabilities().intermediate_format;
+    let bpp = if format == wgpu::TextureFormat::Rgba16Float {
+        8
+    } else {
+        4
+    };
+    let surface_bytes = width as usize * height as usize * bpp;
+    let budget = surface_bytes * 2;
+    renderer.set_cache_memory_budget(budget);
+    assert_eq!(renderer.cache_budget_bytes(), budget);
+
+    let request = full_request(width, height);
+    let top = |variant: u8| {
+        grid(24, 24, move |x, y| {
+            Rgba8::new(
+                240,
+                (40 + variant as u32 * 50) as u8,
+                (30 + x * 4 + y * 2) as u8,
+                220,
+            )
+        })
+    };
+    let bottom = grid(width, height, |x, y| {
+        Rgba8::new((30 + x * 2) as u8, (60 + y * 2) as u8, 120, 255)
+    });
+    let middle = grid(20, 20, |x, y| {
+        Rgba8::new(60, 200, (80 + x * 5 + y * 2) as u8, 200)
+    });
+    let variants = [top(0), top(1), top(2), top(3)];
+    for (index, variant) in variants.iter().enumerate() {
+        let doc = stack_document(width, height, &bottom, &middle, variant, 50 + index as u64);
+        let frame = renderer.render_viewport(&doc, &request).expect("GPU borné");
+        let expected = cpu_frame(&doc);
+        assert_parity(&expected, &frame, &format!("budget LRU frame {index}"));
+        assert!(
+            renderer.cache_bytes() <= budget,
+            "le cache doit rester sous le budget : {} > {}",
+            renderer.cache_bytes(),
+            budget
+        );
+        assert!(
+            renderer.cache_entries() <= 2,
+            "au plus deux surfaces de la taille d'une frame doivent être retenues"
+        );
+    }
+    assert!(
+        renderer.cache_evictions() > 0,
+        "le petit budget doit provoquer des évictions LRU"
+    );
+
+    // Budget nul : aucune entrée retenue mais rendu toujours correct.
+    let evictions_before = renderer.cache_evictions();
+    renderer.set_cache_memory_budget(0);
+    assert_eq!(renderer.cache_entries(), 0);
+    assert_eq!(renderer.cache_bytes(), 0);
+    let doc = stack_document(width, height, &bottom, &middle, &variants[0], 60);
+    let frame = renderer
+        .render_viewport(&doc, &request)
+        .expect("GPU budget 0");
+    assert_parity(&cpu_frame(&doc), &frame, "budget 0");
+    assert_eq!(renderer.cache_entries(), 0);
+    assert_eq!(renderer.cache_bytes(), 0);
+    assert!(renderer.cache_evictions() > evictions_before);
 }
 
 fn hsv_to_rgb(hue: f32, saturation: f32, value: f32) -> (f32, f32, f32) {

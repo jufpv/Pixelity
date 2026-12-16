@@ -156,10 +156,6 @@ pub(crate) struct GpuPipelines {
     /// Pipeline de résolution (linéaire prémultiplié → sRGB droit) pour la
     /// cible headless `Rgba8UnormSrgb`.
     pub resolve: wgpu::RenderPipeline,
-    /// Module et layout conservés pour compiler une variante de résolution
-    /// vers le format de surface (`Bgra8UnormSrgb`/`Rgba8UnormSrgb`).
-    resolve_shader: wgpu::ShaderModule,
-    resolve_pipeline_layout: wgpu::PipelineLayout,
     /// Pipeline de résolution direct vers RGBA8 sRGB prémultiplié
     /// (cible `Rgba8Unorm`, contrat du transport GPU).
     pub resolve_premultiplied: wgpu::RenderPipeline,
@@ -175,6 +171,10 @@ pub(crate) struct GpuPipelines {
     pub display: wgpu::RenderPipeline,
     /// Pipeline d'affichage direct prémultiplié (cible `Rgba8Unorm`).
     pub display_premultiplied: wgpu::RenderPipeline,
+    /// Shader et layout d'affichage conservés pour compiler une variante
+    /// vers le format de surface.
+    display_shader: wgpu::ShaderModule,
+    display_pipeline_layout: wgpu::PipelineLayout,
     /// Sampler linéaire clamp (mips, filtrage bilinéaire/trilinéaire).
     pub sampler_linear: wgpu::Sampler,
     /// Sampler au plus proche clamp (filtrage nearest).
@@ -469,8 +469,6 @@ impl GpuPipelines {
             adjustment,
             resolve_layout,
             resolve,
-            resolve_shader,
-            resolve_pipeline_layout,
             resolve_premultiplied,
             canvas_copy,
             mip_layout,
@@ -478,27 +476,28 @@ impl GpuPipelines {
             display_layout,
             display,
             display_premultiplied,
+            display_shader,
+            display_pipeline_layout,
             sampler_linear,
             sampler_nearest,
             intermediate_format,
         }
     }
 
-    /// Compile (ou recompile) la passe de résolution pour le format de la
-    /// surface de présentation. Les formats attendus sont sRGB
-    /// (`Rgba8UnormSrgb`/`Bgra8UnormSrgb`) afin que l'encodage matériel reste
-    /// identique à celui de la cible headless.
-    pub fn create_surface_resolve_pipeline(
+    /// Compile la passe d'affichage du canevas résident vers le format de la
+    /// surface de présentation (formats sRGB).
+    pub fn create_surface_display_pipeline(
         &self,
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
     ) -> wgpu::RenderPipeline {
-        create_resolve_pipeline(
+        create_entry_pipeline(
             device,
-            &self.resolve_shader,
-            &self.resolve_pipeline_layout,
+            &self.display_shader,
+            &self.display_pipeline_layout,
             format,
-            "imagin resolve surface",
+            "imagin display surface",
+            "display_main",
         )
     }
 }

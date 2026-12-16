@@ -125,7 +125,7 @@ fn caches_sous_et_suffixe_reutilises_pendant_le_drag_puis_invalides() {
     }
     eprintln!("PERF gpu_drag_cache drag_builds=1 suffix_builds=1 frames=6 used_drag_cache=true");
 
-    // Fin de geste : les caches sont abandonnés et aucun n'est reconstruit.
+    // Fin de geste : aucun cache n'est reconstruit pour la frame finale.
     renderer.set_moving_layer(None);
     let doc = document(width, height, &layers_for(33.0), &content);
     let final_frame = renderer
@@ -136,8 +136,8 @@ fn caches_sous_et_suffixe_reutilises_pendant_le_drag_puis_invalides() {
     assert_eq!(renderer.suffix_cache_builds(), 1);
     assert!(final_frame.pixels.iter().any(|byte| *byte != 0));
 
-    // Un nouveau geste repart de caches vides : une nouvelle construction
-    // unique de chaque cache, réutilisée ensuite.
+    // Un nouveau geste réutilise les checkpoints du cache incrémental
+    // persistant (aucune reconstruction tant que le contexte reste valide).
     renderer.set_moving_layer(Some("mobile"));
     for step in 0..2 {
         let offset = 20.0 + step as f32 * 4.0;
@@ -147,8 +147,10 @@ fn caches_sous_et_suffixe_reutilises_pendant_le_drag_puis_invalides() {
             .expect("frame GPU second geste");
         assert!(frame.pixels.iter().any(|byte| *byte != 0));
         assert!(renderer.used_drag_cache());
-        assert_eq!(renderer.drag_cache_builds(), 2);
-        assert_eq!(renderer.suffix_cache_builds(), 2);
+        assert_eq!(renderer.drag_cache_builds(), 1);
+        assert_eq!(renderer.suffix_cache_builds(), 1);
     }
-    eprintln!("PERF gpu_drag_cache second_geste drag_builds=2 suffix_builds=2 frames=2");
+    eprintln!(
+        "PERF gpu_drag_cache second_geste drag_builds=1 suffix_builds=1 frames=2 (checkpoints réutilisés)"
+    );
 }

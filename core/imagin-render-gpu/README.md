@@ -62,14 +62,17 @@ n'est disponible.
   voisinage de pixels (halo) non encore exprimé en shaders.
 - **Inversion du canal alpha** (`feature: "adjustment-alpha"`) : la LUT 3D ne
   transporte que la couleur droite, l'alpha est préservé.
-- **Pas de dirty-rect GPU / composition incrémentale** : `dirty` est renvoyé
-  plein cadre et le readback est complet à chaque frame ; la fluidité repose
-  sur le fait que la frame ne rejoue que des passes GPU (aucune rasterisation
-  ni prépass CPU plein cadre pendant le mouvement). Une zone sale reconstruit
-  tout le canevas résident et toutes les mips (pas de mise à jour partielle
-  par région de mip). Les documents dépassant 4096² pixels retombent sur le
-  chemin sans canevas résident ; pendant un déplacement de calque actif
-  (`set_moving_layer`), les caches de drag/suffixe existants restent utilisés.
+- **Cache incrémental GPU** : checkpoints de préfixe/suffixe (suffixe
+  composable uniquement en modes Normal), clé de contexte exacte
+  (viewport, vue, dimensions source/document, profil, contrôles d'effets,
+  propriétés racine), comparaison par `Arc`/uniformes, LRU borné par budget
+  mémoire (256 Mio par défaut, réglable via `set_cache_memory_budget`), et
+  mises à jour scissorées des chunks sales alignés sur 512 px lorsque
+  `RenderRequest.dirty` est partiel et que le contexte correspond. Le
+  readback reste plein cadre ; un dirty absent ou couvrant toute la sortie
+  rejoue une frame complète. Une zone sale reconstruit le canevas résident et
+  sa chaîne de mips ; les documents > 4096² retombent sur le chemin sans
+  canevas résident.
 - Sur un adaptateur sans rendu `Rgba16Float`, la cible intermédiaire retombe en
   `Rgba8Unorm` (parité perceptuelle, pas bit-exacte).
 
@@ -78,9 +81,12 @@ n'est disponible.
 `tests/headless_gpu.rs` compare le rendu GPU au rendu CPU (métriques ΔE00/SSIM
 et écart canal max) sur : source-over/opacité, masques, transformations,
 viewport/crop, groupes isolés, tous les modes de fusion, texte/vecteur/styles/
-effets, réglages `colorBalance` avec masque/opacité, démo Painted Hills, et un
+effets, réglages `colorBalance` avec masque/opacité, démo Painted Hills, un
 test de déplacement de calque sur deux frames vérifiant pixels, positions et
-absence de reconstruction des assets CPU pendant la translation.
+absence de reconstruction des assets CPU pendant la translation, ainsi que la
+parité cache/sans-cache après éditions haut/milieu/bas, changements de
+contexte/viewport, dirty partiel par chunks, retours à un état antérieur et
+éviction LRU sous budget mémoire.
 `tests/resident_canvas.rs` vérifie le rendu complet par canevas résident et sa
 chaîne de mips, le pan/zoom sans recomposition avec parité CPU, l'invalidation
 sur contenu/dirty/redimensionnement, les filtres, le damier et la rotation.

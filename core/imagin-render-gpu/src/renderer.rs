@@ -18,8 +18,7 @@
 //!    `Rgba8Unorm`). Chaque passe lit le tampon accumulé et écrit la fusion
 //!    complète (les 27 modes sont évalués dans le shader). Les groupes isolés
 //!    composent leurs enfants dans une cible dédiée avant fusion sur le fond.
-//! 5. **Résolution** : linéaire prémultiplié → `Rgba8UnormSrgb` droit, ou
-//!    directement RGBA8 sRGB prémultiplié (`Rgba8Unorm`, option transport FFI).
+//! 5. **Résolution** : linéaire prémultiplié → `Rgba8UnormSrgb` droit.
 //! 6. **Readback** : copie texture → tampon aligné 256 octets → `Frame`.
 //!
 //! ## Périmètre GPU actuel
@@ -47,8 +46,8 @@ use imagin_app::ports::{
 };
 use imagin_app::session::SessionError;
 use imagin_core::{
-    AdjustmentOp, Affine, BlendMode, ColorProfile, DocModel, LayerNode, NodeId, NodeKind, Rect,
-    TileGrid, Viewport,
+    AdjustmentOp, Affine, BlendMode, ColorProfile, ControlStore, DocModel, LayerNode, NodeId,
+    NodeKind, Rect, TileGrid, Viewport,
 };
 use imagin_render_cpu::CpuAssetCache;
 
@@ -65,6 +64,13 @@ use crate::pipeline::{
 };
 use crate::surface::{configure_surface, ProviderWindow};
 use crate::texture::{create_dummy_mask, OutputTarget, PingPongTargets, TextureCache};
+
+/// Taille d'un chunk de sortie (pixels écran) pour l'invalidation
+/// incrémentale et la grille du cache GPU.
+pub const CACHE_CHUNK_SIZE: u32 = 512;
+
+/// Budget mémoire par défaut du cache de checkpoints GPU (256 Mio).
+const DEFAULT_CACHE_BUDGET_BYTES: usize = 256 * 1024 * 1024;
 
 /// Options de création du renderer GPU.
 #[derive(Clone, Debug)]
@@ -160,16 +166,18 @@ pub struct GpuRenderer {
     last_draw_count: usize,
     /// Calque en cours de déplacement Disposition (optimisation des passes).
     moving_layer: Option<NodeId>,
-    /// Cache du composite des calques situés sous le calque déplacé.
-    drag_cache: Option<DragCache>,
-    /// Cache du composite Normal des calques situés au-dessus du calque déplacé.
-    suffix_cache: Option<SuffixCache>,
+    /// Cache borné de checkpoints de préfixe/suffixe alignés sur chunks.
+    cache: RenderCache,
     /// Nombre de constructions du cache de fond pendant un drag (diagnostic).
     drag_cache_builds: u64,
     /// Nombre de constructions du cache supérieur pendant un drag (diagnostic).
     suffix_cache_builds: u64,
     /// Vrai si la dernière frame a réutilisé un cache de la pile.
     last_drag_cache_hit: bool,
+    /// Vrai si la dernière frame a été mise à jour en incrémental par chunks.
+    last_incremental: bool,
+    /// Nombre de chunks mis à jour lors de la dernière frame.
+    last_updated_chunks: usize,
     /// Canevas composite résident (linéaire prémultiplié + mipmaps).
     canvas_cache: CanvasCache,
     /// Vrai si la dernière frame de viewport a été affichée depuis le canevas
@@ -180,8 +188,8 @@ pub struct GpuRenderer {
     premultiplied_output: bool,
     /// Surface de présentation directe optionnelle (Android zéro-copie).
     surface: Option<AttachedSurface>,
-    /// Pipeline de résolution compilé pour le format de surface courant.
-    surface_resolve: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// Pipeline d'affichage compilé pour le format de surface courant.
+    surface_display: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
 }
 
 /// Surface de présentation attachée et sa configuration courante.
@@ -192,59 +200,452 @@ struct AttachedSurface {
     needs_configure: bool,
 }
 
-/// Plan de composition préparé pour une frame (caches, textures, cibles).
-struct PreparedFrame {
-    width: u32,
-    height: u32,
-    revision: u64,
-    dirty: Vec<Rect>,
-    /// `None` : frame entièrement transparente (aucune passe de composition).
-    nodes: Option<FrameNodes>,
+/// Résultat de la préparation du canevas résident pour une frame.
+enum ResidentCanvasState {
+    Ready,
+    Transparent,
+    Legacy,
 }
 
-impl PreparedFrame {
-    fn transparent(width: u32, height: u32, revision: u64, dirty: Vec<Rect>) -> Self {
+/// Contexte exact (non-calque) dont dépend un checkpoint GPU.
+#[derive(Clone, PartialEq)]
+struct CacheContext {
+    output_width: u32,
+    output_height: u32,
+    format: wgpu::TextureFormat,
+    viewport: Viewport,
+    view: Affine,
+    document_width: u32,
+    document_height: u32,
+    source_width: u32,
+    source_height: u32,
+    profile: ColorProfile,
+    effect_controls: ControlStore,
+    root_opacity: f32,
+    root_visible: bool,
+    root_transform: Affine,
+    root_blend: BlendMode,
+}
+
+impl CacheContext {
+    fn new(
+        document: &DocModel,
+        viewport: &Viewport,
+        format: wgpu::TextureFormat,
+        output_width: u32,
+        output_height: u32,
+    ) -> Self {
         Self {
-            width,
-            height,
-            revision,
-            dirty,
-            nodes: None,
+            output_width,
+            output_height,
+            format,
+            viewport: *viewport,
+            view: document.view,
+            document_width: document.width,
+            document_height: document.height,
+            source_width: document.source_width,
+            source_height: document.source_height,
+            profile: document.profile,
+            effect_controls: document.effect_controls.clone(),
+            root_opacity: document.root.opacity,
+            root_visible: document.root.visible,
+            root_transform: document.root.transform,
+            root_blend: document.root.blend,
         }
     }
 }
 
-/// Nœuds préparés et options de cache de déplacement associées.
-struct FrameNodes {
-    nodes: Vec<PreparedNode>,
-    use_drag_cache: bool,
-    use_suffix_cache: bool,
-}
-
-/// Cache du composite des calques Normal situés au-dessus du calque déplacé.
-struct SuffixCache {
-    layer_id: NodeId,
+/// Surface GPU intermédiaire (texture + vue) comptabilisée dans le budget.
+#[derive(Clone)]
+struct CachedSurface {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
     width: u32,
     height: u32,
     format: wgpu::TextureFormat,
-    viewport: Viewport,
-    view: Affine,
-    above: Vec<RenderNode>,
-    targets: Vec<PingPongTargets>,
-    current: usize,
+    bytes: usize,
+    last_used: u64,
 }
 
-/// Cache du composite linéaire prémultiplié des calques sous le calque déplacé.
-struct DragCache {
-    layer_id: NodeId,
+impl CachedSurface {
+    fn new(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+        label: &str,
+    ) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bytes = width as usize * height as usize * texture_format_bytes(format);
+        Self {
+            texture,
+            view,
+            width,
+            height,
+            format,
+            bytes,
+            last_used: 0,
+        }
+    }
+}
+
+fn texture_format_bytes(format: wgpu::TextureFormat) -> usize {
+    match format {
+        wgpu::TextureFormat::Rgba16Float => 8,
+        _ => 4,
+    }
+}
+
+struct PrefixCheckpoint {
+    context: CacheContext,
+    nodes: Vec<RenderNode>,
+    surface: CachedSurface,
+}
+
+struct SuffixCheckpoint {
+    context: CacheContext,
+    nodes: Vec<RenderNode>,
+    surface: CachedSurface,
+}
+
+/// Cache LRU borné en octets de checkpoints de préfixe et de suffixe.
+struct RenderCache {
+    context: Option<CacheContext>,
+    last_nodes: Vec<RenderNode>,
+    prefixes: Vec<PrefixCheckpoint>,
+    suffixes: Vec<SuffixCheckpoint>,
+    budget_bytes: usize,
+    used_bytes: usize,
+    tick: u64,
+    prefix_builds: u64,
+    prefix_hits: u64,
+    suffix_hits: u64,
+    evictions: u64,
+    output_valid: bool,
+    output_context: Option<CacheContext>,
+    transparent_seed: Option<CachedSurface>,
+}
+
+impl RenderCache {
+    fn new() -> Self {
+        Self {
+            context: None,
+            last_nodes: Vec::new(),
+            prefixes: Vec::new(),
+            suffixes: Vec::new(),
+            budget_bytes: DEFAULT_CACHE_BUDGET_BYTES,
+            used_bytes: 0,
+            tick: 0,
+            prefix_builds: 0,
+            prefix_hits: 0,
+            suffix_hits: 0,
+            evictions: 0,
+            output_valid: false,
+            output_context: None,
+            transparent_seed: None,
+        }
+    }
+
+    fn next_tick(&mut self) -> u64 {
+        self.tick = self.tick.saturating_add(1);
+        self.tick
+    }
+
+    fn record_empty(&mut self) {
+        self.context = None;
+        self.last_nodes.clear();
+        self.output_valid = false;
+        self.output_context = None;
+    }
+
+    /// Invalide les checkpoints d'un autre contexte (document, vue, viewport,
+    /// format, contrôles d'effets, propriétés racine).
+    fn invalidate_context(&mut self, context: &CacheContext) {
+        let mut keep = Vec::with_capacity(self.prefixes.len());
+        for entry in self.prefixes.drain(..) {
+            if entry.context == *context {
+                keep.push(entry);
+            } else {
+                self.used_bytes = self.used_bytes.saturating_sub(entry.surface.bytes);
+            }
+        }
+        self.prefixes = keep;
+        let mut keep = Vec::with_capacity(self.suffixes.len());
+        for entry in self.suffixes.drain(..) {
+            if entry.context == *context {
+                keep.push(entry);
+            } else {
+                self.used_bytes = self.used_bytes.saturating_sub(entry.surface.bytes);
+            }
+        }
+        self.suffixes = keep;
+        self.last_nodes.clear();
+        self.output_valid = false;
+        self.output_context = None;
+    }
+
+    fn has_prefix(&self, context: &CacheContext, nodes: &[RenderNode]) -> bool {
+        self.prefixes.iter().any(|entry| {
+            entry.context == *context
+                && entry.nodes.len() == nodes.len()
+                && same_render_nodes(&entry.nodes, nodes)
+        })
+    }
+
+    fn find_prefix_best(
+        &mut self,
+        context: &CacheContext,
+        nodes: &[RenderNode],
+    ) -> Option<(usize, CachedSurface)> {
+        let tick = self.next_tick();
+        let mut best: Option<usize> = None;
+        for (index, entry) in self.prefixes.iter().enumerate() {
+            if entry.context != *context || entry.nodes.len() > nodes.len() {
+                continue;
+            }
+            if best.is_some_and(|current| self.prefixes[current].nodes.len() >= entry.nodes.len()) {
+                continue;
+            }
+            if same_render_nodes(&entry.nodes, &nodes[..entry.nodes.len()]) {
+                best = Some(index);
+            }
+        }
+        let index = best?;
+        self.prefix_hits = self.prefix_hits.saturating_add(1);
+        self.prefixes[index].surface.last_used = tick;
+        let surface = self.prefixes[index].surface.clone();
+        Some((self.prefixes[index].nodes.len(), surface))
+    }
+
+    fn find_prefix_exact(
+        &mut self,
+        context: &CacheContext,
+        nodes: &[RenderNode],
+    ) -> Option<CachedSurface> {
+        let tick = self.next_tick();
+        let index = self.prefixes.iter().position(|entry| {
+            entry.context == *context
+                && entry.nodes.len() == nodes.len()
+                && same_render_nodes(&entry.nodes, nodes)
+        })?;
+        self.prefixes[index].surface.last_used = tick;
+        Some(self.prefixes[index].surface.clone())
+    }
+
+    fn find_suffix(
+        &mut self,
+        context: &CacheContext,
+        nodes: &[RenderNode],
+    ) -> Option<CachedSurface> {
+        let tick = self.next_tick();
+        let index = self.suffixes.iter().position(|entry| {
+            entry.context == *context
+                && entry.nodes.len() == nodes.len()
+                && same_render_nodes(&entry.nodes, nodes)
+        })?;
+        self.suffix_hits = self.suffix_hits.saturating_add(1);
+        self.suffixes[index].surface.last_used = tick;
+        Some(self.suffixes[index].surface.clone())
+    }
+
+    fn insert_prefix(
+        &mut self,
+        context: &CacheContext,
+        nodes: &[RenderNode],
+        mut surface: CachedSurface,
+    ) {
+        surface.last_used = self.next_tick();
+        self.used_bytes = self.used_bytes.saturating_add(surface.bytes);
+        self.prefixes.push(PrefixCheckpoint {
+            context: context.clone(),
+            nodes: nodes.to_vec(),
+            surface,
+        });
+        self.evict();
+    }
+
+    fn insert_suffix(
+        &mut self,
+        context: &CacheContext,
+        nodes: &[RenderNode],
+        mut surface: CachedSurface,
+    ) {
+        surface.last_used = self.next_tick();
+        self.used_bytes = self.used_bytes.saturating_add(surface.bytes);
+        self.suffixes.push(SuffixCheckpoint {
+            context: context.clone(),
+            nodes: nodes.to_vec(),
+            surface,
+        });
+        self.evict();
+    }
+
+    fn set_budget(&mut self, bytes: usize) {
+        self.budget_bytes = bytes;
+        self.evict();
+    }
+
+    fn evict(&mut self) {
+        while self.used_bytes > self.budget_bytes {
+            let prefix_oldest = self
+                .prefixes
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, entry)| entry.surface.last_used)
+                .map(|(index, entry)| (index, entry.surface.last_used));
+            let suffix_oldest = self
+                .suffixes
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, entry)| entry.surface.last_used)
+                .map(|(index, entry)| (index, entry.surface.last_used));
+            let remove_prefix = match (prefix_oldest, suffix_oldest) {
+                (Some((_, prefix_tick)), Some((_, suffix_tick))) => prefix_tick <= suffix_tick,
+                (Some(_), None) => true,
+                (None, Some(_)) => false,
+                (None, None) => break,
+            };
+            if remove_prefix {
+                if let Some((index, _)) = prefix_oldest {
+                    let removed = self.prefixes.swap_remove(index);
+                    self.used_bytes = self.used_bytes.saturating_sub(removed.surface.bytes);
+                    self.evictions = self.evictions.saturating_add(1);
+                }
+            } else if let Some((index, _)) = suffix_oldest {
+                let removed = self.suffixes.swap_remove(index);
+                self.used_bytes = self.used_bytes.saturating_sub(removed.surface.bytes);
+                self.evictions = self.evictions.saturating_add(1);
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn entry_count(&self) -> usize {
+        self.prefixes.len() + self.suffixes.len()
+    }
+
+    fn ensure_transparent_seed(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> CachedSurface {
+        let reusable = self.transparent_seed.as_ref().is_some_and(|seed| {
+            seed.width == width && seed.height == height && seed.format == format
+        });
+        if !reusable {
+            let seed = CachedSurface::new(device, width, height, format, "imagin transparent seed");
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("imagin clear transparent seed"),
+            });
+            clear_target(&mut encoder, &seed.view, "imagin clear transparent seed");
+            queue.submit(std::iter::once(encoder.finish()));
+            self.transparent_seed = Some(seed);
+        }
+        self.transparent_seed
+            .as_ref()
+            .expect("graine transparente")
+            .clone()
+    }
+}
+
+/// Grille de chunks alignée sur [`CACHE_CHUNK_SIZE`] dans l'espace de sortie.
+struct ChunkGrid {
     width: u32,
     height: u32,
-    format: wgpu::TextureFormat,
-    viewport: Viewport,
-    view: Affine,
-    below: Vec<RenderNode>,
-    targets: Vec<PingPongTargets>,
-    current: usize,
+    cols: u32,
+    rows: u32,
+}
+
+impl ChunkGrid {
+    fn new(width: u32, height: u32) -> Self {
+        Self {
+            width,
+            height,
+            cols: width.div_ceil(CACHE_CHUNK_SIZE).max(1),
+            rows: height.div_ceil(CACHE_CHUNK_SIZE).max(1),
+        }
+    }
+
+    fn total(&self) -> usize {
+        self.cols as usize * self.rows as usize
+    }
+
+    /// Rectangles de chunks sales fusionnés par ligne, et nombre de chunks.
+    fn dirty_chunks(&self, dirty: &[Rect]) -> (Vec<Rect>, usize) {
+        let total = self.total();
+        let output = Rect::from_size(self.width, self.height);
+        let mut marked = vec![false; total];
+        for rect in dirty {
+            let clipped = rect.intersection(&output);
+            if clipped.is_empty() {
+                continue;
+            }
+            let cx0 = (clipped.x.max(0) as u32) / CACHE_CHUNK_SIZE;
+            let cy0 = (clipped.y.max(0) as u32) / CACHE_CHUNK_SIZE;
+            let cx1 = ((clipped.right() - 1).max(0) as u32) / CACHE_CHUNK_SIZE;
+            let cy1 = ((clipped.bottom() - 1).max(0) as u32) / CACHE_CHUNK_SIZE;
+            for cy in cy0..=cy1.min(self.rows - 1) {
+                for cx in cx0..=cx1.min(self.cols - 1) {
+                    marked[(cy * self.cols + cx) as usize] = true;
+                }
+            }
+        }
+        let mut count = 0usize;
+        let mut rects = Vec::new();
+        for cy in 0..self.rows {
+            let mut cx = 0u32;
+            while cx < self.cols {
+                if !marked[(cy * self.cols + cx) as usize] {
+                    cx += 1;
+                    continue;
+                }
+                let start = cx;
+                while cx < self.cols && marked[(cy * self.cols + cx) as usize] {
+                    cx += 1;
+                }
+                count += (cx - start) as usize;
+                let x = start * CACHE_CHUNK_SIZE;
+                let y = cy * CACHE_CHUNK_SIZE;
+                let width = (cx * CACHE_CHUNK_SIZE).min(self.width) - x;
+                let height = ((cy + 1) * CACHE_CHUNK_SIZE).min(self.height) - y;
+                rects.push(Rect::new(x as i32, y as i32, width as i32, height as i32));
+            }
+        }
+        if rects.is_empty() {
+            for cy in 0..self.rows {
+                for cx in 0..self.cols {
+                    let x = cx * CACHE_CHUNK_SIZE;
+                    let y = cy * CACHE_CHUNK_SIZE;
+                    let width = (x + CACHE_CHUNK_SIZE).min(self.width) - x;
+                    let height = (y + CACHE_CHUNK_SIZE).min(self.height) - y;
+                    rects.push(Rect::new(x as i32, y as i32, width as i32, height as i32));
+                }
+            }
+            count = total;
+        }
+        (rects, count)
+    }
 }
 
 impl GpuRenderer {
@@ -331,16 +732,17 @@ impl GpuRenderer {
             readback: None,
             last_draw_count: 0,
             moving_layer: None,
-            drag_cache: None,
-            suffix_cache: None,
+            cache: RenderCache::new(),
             drag_cache_builds: 0,
             suffix_cache_builds: 0,
             last_drag_cache_hit: false,
+            last_incremental: false,
+            last_updated_chunks: 0,
             canvas_cache: CanvasCache::new(),
             last_frame_used_canvas_cache: false,
             premultiplied_output: false,
             surface: None,
-            surface_resolve: None,
+            surface_display: None,
         })
     }
 
@@ -379,6 +781,56 @@ impl GpuRenderer {
         self.suffix_cache_builds
     }
 
+    /// Nombre de checkpoints de préfixe construits depuis la création.
+    pub fn prefix_cache_builds(&self) -> u64 {
+        self.cache.prefix_builds
+    }
+
+    /// Nombre de réutilisations d'un checkpoint de préfixe.
+    pub fn prefix_cache_hits(&self) -> u64 {
+        self.cache.prefix_hits
+    }
+
+    /// Nombre de réutilisations d'un composite de suffixe Normal.
+    pub fn suffix_cache_hits(&self) -> u64 {
+        self.cache.suffix_hits
+    }
+
+    /// Nombre d'entrées (préfixes et suffixes) retenues par le cache.
+    pub fn cache_entries(&self) -> usize {
+        self.cache.entry_count()
+    }
+
+    /// Octets GPU actuellement retenus par les checkpoints du cache.
+    pub fn cache_bytes(&self) -> usize {
+        self.cache.used_bytes
+    }
+
+    /// Budget mémoire du cache en octets.
+    pub fn cache_budget_bytes(&self) -> usize {
+        self.cache.budget_bytes
+    }
+
+    /// Ajuste le budget mémoire du cache et évince immédiatement le surplus.
+    pub fn set_cache_memory_budget(&mut self, bytes: usize) {
+        self.cache.set_budget(bytes);
+    }
+
+    /// Nombre total d'évictions LRU effectuées par le cache.
+    pub fn cache_evictions(&self) -> u64 {
+        self.cache.evictions
+    }
+
+    /// Vrai si la dernière frame a mis à jour uniquement des chunks sales.
+    pub fn last_incremental(&self) -> bool {
+        self.last_incremental
+    }
+
+    /// Nombre de chunks écran mis à jour lors de la dernière frame.
+    pub fn last_updated_chunks(&self) -> usize {
+        self.last_updated_chunks
+    }
+
     /// Nombre de constructions du canevas composite résident (diagnostic).
     pub fn canvas_cache_builds(&self) -> u64 {
         self.canvas_cache.builds()
@@ -405,6 +857,163 @@ impl GpuRenderer {
     /// résident (première construction ou réutilisation en un seul passage).
     pub fn last_frame_used_canvas_cache(&self) -> bool {
         self.last_frame_used_canvas_cache
+    }
+
+    /// Prépare (ou réutilise) le canevas résident pour une frame de viewport.
+    fn ensure_resident_canvas(
+        &mut self,
+        document: &DocModel,
+        request: &RenderRequest,
+    ) -> Result<ResidentCanvasState, GpuError> {
+        let viewport = &request.viewport;
+        let (out_width, out_height) = viewport.output_size();
+        let max_dimension = self.capabilities.max_texture_dimension_2d;
+        if out_width > max_dimension || out_height > max_dimension {
+            return Err(GpuError::InvalidDimensions {
+                width: out_width,
+                height: out_height,
+                max: max_dimension,
+            });
+        }
+        let canvas_ok = canvas_eligible(document.width, document.height, max_dimension);
+        if !canvas_ok {
+            self.canvas_cache.invalidate();
+        }
+        if self.moving_layer.is_some() || !canvas_ok {
+            return Ok(ResidentCanvasState::Legacy);
+        }
+        let visible = viewport.doc_rect().clip(document.width, document.height);
+        if visible.is_empty() {
+            self.last_draw_count = 0;
+            return Ok(ResidentCanvasState::Transparent);
+        }
+        let canonical_viewport = Viewport::fit(
+            document.width,
+            document.height,
+            document.width,
+            document.height,
+        );
+        let canonical_plan = {
+            let assets = self.asset_cache.prepare(document);
+            collect_plan(document, &canonical_viewport, assets)
+        };
+        let (nodes, draw_count) = match canonical_plan {
+            Ok(plan) => plan,
+            Err(error) => {
+                self.canvas_cache.invalidate();
+                return Err(error);
+            }
+        };
+        if nodes.is_empty() {
+            self.canvas_cache.invalidate();
+            self.last_draw_count = 0;
+            return Ok(ResidentCanvasState::Transparent);
+        }
+
+        let force_rebuild = !request.dirty.is_empty();
+        let hit = !force_rebuild
+            && self.canvas_cache.matches(
+                document.width,
+                document.height,
+                document.source_width,
+                document.source_height,
+                document.view,
+                document.profile,
+                document.revision,
+                &nodes,
+            );
+        if hit {
+            self.canvas_cache.record_hit();
+            self.last_draw_count = 0;
+            self.last_frame_used_canvas_cache = true;
+            return Ok(ResidentCanvasState::Ready);
+        }
+        let canvas_width = document.width;
+        let canvas_height = document.height;
+        let format = self.pipelines.intermediate_format;
+        let canvas: CachedCanvas = self.canvas_cache.build_canvas(
+            &self.device,
+            canvas_width,
+            canvas_height,
+            format,
+            &self.pipelines,
+        );
+        self.texture_cache.begin_frame();
+        let prepared = prepare_nodes(
+            &nodes,
+            &mut self.texture_cache,
+            &mut self.lut_cache,
+            &self.device,
+            &self.queue,
+            max_dimension,
+            &self.dummy_mask_view,
+        )?;
+        self.texture_cache.trim(128);
+        let required_depth = max_group_depth(&prepared) + 1;
+        ensure_targets(
+            &mut self.targets,
+            &self.device,
+            canvas_width,
+            canvas_height,
+            format,
+            required_depth,
+        );
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("imagin canvas build"),
+            });
+        let mut resources = FrameResources::default();
+        clear_target(
+            &mut encoder,
+            &self.targets[0].views[0],
+            "imagin clear canvas root",
+        );
+        let root_current = encode_nodes(
+            &self.device,
+            &self.queue,
+            &self.pipelines,
+            &mut encoder,
+            &self.targets,
+            0,
+            0,
+            &prepared,
+            &mut resources,
+            None,
+            None,
+        );
+        let copy_bind_group = create_resolve_bind_group(
+            &self.device,
+            &self.pipelines.resolve_layout,
+            &self.targets[0].views[root_current],
+        );
+        draw_fullscreen(
+            &mut encoder,
+            canvas.level_zero_view(),
+            &self.pipelines.canvas_copy,
+            &copy_bind_group,
+            "imagin canvas copy pass",
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+        );
+        resources.bind_groups.push(copy_bind_group);
+        let mip_passes = canvas.encode_mip_chain(&mut encoder, &self.pipelines);
+        self.queue.submit(std::iter::once(encoder.finish()));
+        drop(resources);
+        let metadata = CanvasMetadata {
+            width: canvas_width,
+            height: canvas_height,
+            source_width: document.source_width,
+            source_height: document.source_height,
+            view: document.view,
+            profile: document.profile,
+            revision: document.revision,
+            canonical_nodes: nodes,
+        };
+        self.canvas_cache.store(metadata, canvas);
+        self.canvas_cache.record_build(mip_passes);
+        self.last_draw_count = draw_count;
+        self.last_frame_used_canvas_cache = true;
+        Ok(ResidentCanvasState::Ready)
     }
 
     /// Rendu d'une viewport via le canevas résident et sa passe d'affichage.
@@ -453,164 +1062,21 @@ impl GpuRenderer {
                 height: out_height,
                 max: max_dimension,
             })?;
+        let premultiplied = self.premultiplied_output;
         let transparent = || Frame {
             width: out_width,
             height: out_height,
             pixels: vec![0u8; pixel_bytes],
             revision: document.revision,
             dirty: dirty.clone(),
-            premultiplied: self.premultiplied_output,
+            premultiplied,
         };
-        let canvas_ok = canvas_eligible(document.width, document.height, max_dimension);
-        if !canvas_ok {
-            self.canvas_cache.invalidate();
+        match self.ensure_resident_canvas(document, request)? {
+            ResidentCanvasState::Legacy => self.render_frame(document, viewport, &request.dirty),
+            ResidentCanvasState::Transparent => Ok(transparent()),
+            ResidentCanvasState::Ready => self
+                .display_cached_canvas(document, viewport, out_width, out_height, dirty, options),
         }
-        if self.moving_layer.is_some() || !canvas_ok {
-            return self.render_frame(document, viewport, &request.dirty);
-        }
-        let visible = viewport.doc_rect().clip(document.width, document.height);
-        if visible.is_empty() {
-            self.last_draw_count = 0;
-            self.drag_cache = None;
-            self.suffix_cache = None;
-            return Ok(transparent());
-        }
-
-        let canonical_viewport = Viewport::fit(
-            document.width,
-            document.height,
-            document.width,
-            document.height,
-        );
-        let canonical_plan = {
-            let assets = self.asset_cache.prepare(document);
-            collect_plan(document, &canonical_viewport, assets)
-        };
-        let (nodes, draw_count) = match canonical_plan {
-            Ok(plan) => plan,
-            Err(error) => {
-                self.canvas_cache.invalidate();
-                self.drag_cache = None;
-                self.suffix_cache = None;
-                return Err(error);
-            }
-        };
-        if nodes.is_empty() {
-            self.canvas_cache.invalidate();
-            self.drag_cache = None;
-            self.suffix_cache = None;
-            self.last_draw_count = 0;
-            return Ok(transparent());
-        }
-
-        let force_rebuild = !request.dirty.is_empty();
-        let hit = !force_rebuild
-            && self.canvas_cache.matches(
-                document.width,
-                document.height,
-                document.source_width,
-                document.source_height,
-                document.view,
-                document.profile,
-                document.revision,
-                &nodes,
-            );
-        if hit {
-            self.canvas_cache.record_hit();
-            self.last_draw_count = 0;
-            self.last_frame_used_canvas_cache = true;
-            self.drag_cache = None;
-            self.suffix_cache = None;
-        } else {
-            let canvas_width = document.width;
-            let canvas_height = document.height;
-            let format = self.pipelines.intermediate_format;
-            let canvas: CachedCanvas = self.canvas_cache.build_canvas(
-                &self.device,
-                canvas_width,
-                canvas_height,
-                format,
-                &self.pipelines,
-            );
-            self.texture_cache.begin_frame();
-            let prepared = prepare_nodes(
-                &nodes,
-                &mut self.texture_cache,
-                &mut self.lut_cache,
-                &self.device,
-                &self.queue,
-                max_dimension,
-                &self.dummy_mask_view,
-            )?;
-            self.texture_cache.trim(128);
-            let required_depth = max_group_depth(&prepared) + 1;
-            ensure_targets(
-                &mut self.targets,
-                &self.device,
-                canvas_width,
-                canvas_height,
-                format,
-                required_depth,
-            );
-            let mut encoder = self
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("imagin canvas build"),
-                });
-            let mut resources = FrameResources::default();
-            clear_target(
-                &mut encoder,
-                &self.targets[0].views[0],
-                "imagin clear canvas root",
-            );
-            let root_current = encode_nodes(
-                &self.device,
-                &self.queue,
-                &self.pipelines,
-                &mut encoder,
-                &self.targets,
-                0,
-                0,
-                &prepared,
-                &mut resources,
-                None,
-            );
-            let copy_bind_group = create_resolve_bind_group(
-                &self.device,
-                &self.pipelines.resolve_layout,
-                &self.targets[0].views[root_current],
-            );
-            draw_fullscreen(
-                &mut encoder,
-                canvas.level_zero_view(),
-                &self.pipelines.canvas_copy,
-                &copy_bind_group,
-                "imagin canvas copy pass",
-                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-            );
-            resources.bind_groups.push(copy_bind_group);
-            let mip_passes = canvas.encode_mip_chain(&mut encoder, &self.pipelines);
-            self.queue.submit(std::iter::once(encoder.finish()));
-            drop(resources);
-            let metadata = CanvasMetadata {
-                width: canvas_width,
-                height: canvas_height,
-                source_width: document.source_width,
-                source_height: document.source_height,
-                view: document.view,
-                profile: document.profile,
-                revision: document.revision,
-                canonical_nodes: nodes,
-            };
-            self.canvas_cache.store(metadata, canvas);
-            self.canvas_cache.record_build(mip_passes);
-            self.last_draw_count = draw_count;
-            self.last_frame_used_canvas_cache = true;
-            self.drag_cache = None;
-            self.suffix_cache = None;
-        }
-
-        self.display_cached_canvas(document, viewport, out_width, out_height, dirty, options)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -666,27 +1132,16 @@ impl GpuRenderer {
         let rotation = options.rotation_degrees.to_radians();
         let (sine, cosine) = rotation.sin_cos();
         let filter_code = resolve_display_filter(options.filter, viewport, rotation);
-        let uniforms = DisplayUniforms {
-            sizes: [
-                out_width as f32,
-                out_height as f32,
-                document.width as f32,
-                document.height as f32,
-            ],
-            mapping: [
-                viewport.step_x() as f32,
-                viewport.step_y() as f32,
-                (viewport.x + viewport.width * 0.5) as f32,
-                (viewport.y + viewport.height * 0.5) as f32,
-            ],
-            params: [
-                cosine as f32,
-                sine as f32,
-                filter_code,
-                if options.checkerboard { 1.0 } else { 0.0 },
-            ],
-            checker: [options.checker_size.max(1.0), 0.9, 0.62, 0.0],
-        };
+        let uniforms = display_uniforms(
+            document,
+            viewport,
+            out_width,
+            out_height,
+            options,
+            cosine,
+            sine,
+            filter_code,
+        );
         let uniform = create_uniform_buffer(&self.device, DisplayUniforms::SIZE);
         self.queue.write_buffer(&uniform, 0, bytes_of(&uniforms));
         let bind_group = create_display_bind_group(
@@ -769,424 +1224,6 @@ impl GpuRenderer {
         })
     }
 
-    /// Rendu d'une viewport, retournant l'erreur GPU typée sans conversion.
-    pub fn try_render_viewport(
-        &mut self,
-        document: &DocModel,
-        request: &RenderRequest,
-    ) -> Result<Frame, GpuError> {
-        self.render_frame(document, &request.viewport, &request.dirty)
-    }
-
-    fn prepare_frame(
-        &mut self,
-        document: &DocModel,
-        viewport: &Viewport,
-        doc_dirty: &[Rect],
-    ) -> Result<PreparedFrame, GpuError> {
-        let (out_width, out_height) = viewport.output_size();
-        let max_dimension = self.capabilities.max_texture_dimension_2d;
-        if out_width > max_dimension || out_height > max_dimension {
-            return Err(GpuError::InvalidDimensions {
-                width: out_width,
-                height: out_height,
-                max: max_dimension,
-            });
-        }
-        let dirty = viewport_dirty_rects(viewport, doc_dirty, out_width, out_height);
-        self.last_drag_cache_hit = false;
-        let visible = viewport.doc_rect().clip(document.width, document.height);
-        if visible.is_empty() {
-            self.last_draw_count = 0;
-            self.drag_cache = None;
-            self.suffix_cache = None;
-            return Ok(PreparedFrame::transparent(
-                out_width,
-                out_height,
-                document.revision,
-                dirty,
-            ));
-        }
-
-        let plan_result = {
-            let assets = self.asset_cache.prepare(document);
-            collect_plan(document, viewport, assets)
-        };
-        let (nodes, draw_count) = plan_result?;
-        self.last_draw_count = draw_count;
-        if nodes.is_empty() {
-            self.drag_cache = None;
-            self.suffix_cache = None;
-            return Ok(PreparedFrame::transparent(
-                out_width,
-                out_height,
-                document.revision,
-                dirty,
-            ));
-        }
-
-        self.texture_cache.begin_frame();
-        let moving_index = self
-            .moving_layer
-            .as_deref()
-            .and_then(|id| nodes.iter().position(|node| node.id() == id));
-        let mut use_drag_cache = false;
-        if let Some(index) = moving_index.filter(|index| *index > 0) {
-            let below_nodes = &nodes[..index];
-            let cache_hit = self.drag_cache.as_ref().is_some_and(|cache| {
-                cache.layer_id == nodes[index].id()
-                    && cache.width == out_width
-                    && cache.height == out_height
-                    && cache.format == self.pipelines.intermediate_format
-                    && cache.viewport == *viewport
-                    && cache.view == document.view
-                    && same_render_nodes(&cache.below, below_nodes)
-            });
-            if !cache_hit {
-                let prepared_below = prepare_nodes(
-                    below_nodes,
-                    &mut self.texture_cache,
-                    &mut self.lut_cache,
-                    &self.device,
-                    &self.queue,
-                    max_dimension,
-                    &self.dummy_mask_view,
-                )?;
-                let required_depth = max_group_depth(&prepared_below) + 1;
-                let mut cache_targets = Vec::new();
-                ensure_targets(
-                    &mut cache_targets,
-                    &self.device,
-                    out_width,
-                    out_height,
-                    self.pipelines.intermediate_format,
-                    required_depth,
-                );
-                let mut cache_encoder =
-                    self.device
-                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                            label: Some("imagin drag cache"),
-                        });
-                let mut cache_resources = FrameResources::default();
-                clear_target(
-                    &mut cache_encoder,
-                    &cache_targets[0].views[0],
-                    "imagin clear drag cache",
-                );
-                let current = encode_nodes(
-                    &self.device,
-                    &self.queue,
-                    &self.pipelines,
-                    &mut cache_encoder,
-                    &cache_targets,
-                    0,
-                    0,
-                    &prepared_below,
-                    &mut cache_resources,
-                    None,
-                );
-                self.queue.submit(std::iter::once(cache_encoder.finish()));
-                drop(cache_resources);
-                self.drag_cache_builds = self.drag_cache_builds.saturating_add(1);
-                self.drag_cache = Some(DragCache {
-                    layer_id: nodes[index].id().to_string(),
-                    width: out_width,
-                    height: out_height,
-                    format: self.pipelines.intermediate_format,
-                    viewport: *viewport,
-                    view: document.view,
-                    below: below_nodes.to_vec(),
-                    targets: cache_targets,
-                    current,
-                });
-            }
-            use_drag_cache = true;
-            self.last_drag_cache_hit = true;
-        } else {
-            self.drag_cache = None;
-        }
-        // Les calques au-dessus du calque déplacé sont aussi statiques pendant le
-        // geste : s'ils sont tous en mode Normal (ou groupes isolés Normal), leur
-        // composite est calculé une fois puis réappliqué en une seule passe.
-        let mut use_suffix_cache = false;
-        if let Some(index) = moving_index {
-            let above_nodes = &nodes[index + 1..];
-            let cacheable = !above_nodes.is_empty()
-                && above_nodes.iter().all(RenderNode::cacheable_normal_suffix);
-            if cacheable {
-                let cache_hit = self.suffix_cache.as_ref().is_some_and(|cache| {
-                    cache.layer_id == nodes[index].id()
-                        && cache.width == out_width
-                        && cache.height == out_height
-                        && cache.format == self.pipelines.intermediate_format
-                        && cache.viewport == *viewport
-                        && cache.view == document.view
-                        && same_render_nodes(&cache.above, above_nodes)
-                });
-                if !cache_hit {
-                    let prepared_above = prepare_nodes(
-                        above_nodes,
-                        &mut self.texture_cache,
-                        &mut self.lut_cache,
-                        &self.device,
-                        &self.queue,
-                        max_dimension,
-                        &self.dummy_mask_view,
-                    )?;
-                    let required_depth = max_group_depth(&prepared_above) + 1;
-                    let mut suffix_targets = Vec::new();
-                    ensure_targets(
-                        &mut suffix_targets,
-                        &self.device,
-                        out_width,
-                        out_height,
-                        self.pipelines.intermediate_format,
-                        required_depth,
-                    );
-                    let mut suffix_encoder =
-                        self.device
-                            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                                label: Some("imagin suffix cache"),
-                            });
-                    let mut suffix_resources = FrameResources::default();
-                    clear_target(
-                        &mut suffix_encoder,
-                        &suffix_targets[0].views[0],
-                        "imagin clear suffix cache",
-                    );
-                    let current = encode_nodes(
-                        &self.device,
-                        &self.queue,
-                        &self.pipelines,
-                        &mut suffix_encoder,
-                        &suffix_targets,
-                        0,
-                        0,
-                        &prepared_above,
-                        &mut suffix_resources,
-                        None,
-                    );
-                    self.queue.submit(std::iter::once(suffix_encoder.finish()));
-                    drop(suffix_resources);
-                    self.suffix_cache_builds = self.suffix_cache_builds.saturating_add(1);
-                    self.suffix_cache = Some(SuffixCache {
-                        layer_id: nodes[index].id().to_string(),
-                        width: out_width,
-                        height: out_height,
-                        format: self.pipelines.intermediate_format,
-                        viewport: *viewport,
-                        view: document.view,
-                        above: above_nodes.to_vec(),
-                        targets: suffix_targets,
-                        current,
-                    });
-                }
-                use_suffix_cache = true;
-                self.last_drag_cache_hit = true;
-            } else {
-                self.suffix_cache = None;
-            }
-        } else {
-            self.suffix_cache = None;
-        }
-        let prepared = if let Some(index) = moving_index.filter(|index| *index > 0) {
-            prepare_nodes(
-                &nodes[index..if use_suffix_cache {
-                    index + 1
-                } else {
-                    nodes.len()
-                }],
-                &mut self.texture_cache,
-                &mut self.lut_cache,
-                &self.device,
-                &self.queue,
-                max_dimension,
-                &self.dummy_mask_view,
-            )?
-        } else if let Some(index) = moving_index.filter(|_| use_suffix_cache) {
-            prepare_nodes(
-                &nodes[index..index + 1],
-                &mut self.texture_cache,
-                &mut self.lut_cache,
-                &self.device,
-                &self.queue,
-                max_dimension,
-                &self.dummy_mask_view,
-            )?
-        } else {
-            prepare_nodes(
-                &nodes,
-                &mut self.texture_cache,
-                &mut self.lut_cache,
-                &self.device,
-                &self.queue,
-                max_dimension,
-                &self.dummy_mask_view,
-            )?
-        };
-        self.texture_cache.trim(128);
-        let required_depth = max_group_depth(&prepared) + 1;
-        ensure_targets(
-            &mut self.targets,
-            &self.device,
-            out_width,
-            out_height,
-            self.pipelines.intermediate_format,
-            required_depth,
-        );
-        Ok(PreparedFrame {
-            width: out_width,
-            height: out_height,
-            revision: document.revision,
-            dirty,
-            nodes: Some(FrameNodes {
-                nodes: prepared,
-                use_drag_cache,
-                use_suffix_cache,
-            }),
-        })
-    }
-
-    /// Rend une frame headless et la renvoie par readback (chemin historique,
-    /// utilisé comme repli automatique quand aucune surface n'est attachée ou
-    /// quand la présentation directe échoue).
-    fn render_frame(
-        &mut self,
-        document: &DocModel,
-        viewport: &Viewport,
-        doc_dirty: &[Rect],
-    ) -> Result<Frame, GpuError> {
-        self.last_frame_used_canvas_cache = false;
-        let prepared = self.prepare_frame(document, viewport, doc_dirty)?;
-        let out_width = prepared.width;
-        let out_height = prepared.height;
-        if prepared.nodes.is_none() {
-            let pixel_bytes = (out_width as usize)
-                .checked_mul(out_height as usize)
-                .and_then(|pixels| pixels.checked_mul(4))
-                .ok_or(GpuError::InvalidDimensions {
-                    width: out_width,
-                    height: out_height,
-                    max: self.capabilities.max_texture_dimension_2d,
-                })?;
-            return Ok(Frame {
-                width: out_width,
-                height: out_height,
-                pixels: vec![0u8; pixel_bytes],
-                revision: prepared.revision,
-                dirty: prepared.dirty,
-                premultiplied: self.premultiplied_output,
-            });
-        }
-
-        let output_format = if self.premultiplied_output {
-            wgpu::TextureFormat::Rgba8Unorm
-        } else {
-            wgpu::TextureFormat::Rgba8UnormSrgb
-        };
-        let output_needs_alloc = self.output_target.as_ref().is_none_or(|target| {
-            target.width != out_width
-                || target.height != out_height
-                || target.format != output_format
-        });
-        if output_needs_alloc {
-            self.output_target = Some(OutputTarget::new(
-                &self.device,
-                out_width,
-                out_height,
-                output_format,
-            ));
-        }
-
-        let padded_bytes_per_row = (out_width * 4).div_ceil(256) * 256;
-        let readback_needs_alloc = self
-            .readback
-            .as_ref()
-            .is_none_or(|(width, height, _)| *width != out_width || *height != out_height);
-        if readback_needs_alloc {
-            let size = u64::from(padded_bytes_per_row) * u64::from(out_height);
-            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("imagin readback"),
-                size,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            self.readback = Some((out_width, out_height, buffer));
-        }
-
-        let readback_buffer = self
-            .readback
-            .as_ref()
-            .map(|(_, _, buffer)| buffer.clone())
-            .ok_or(GpuError::UnsupportedFeature {
-                feature: "readback-buffer",
-            })?;
-        let output_target = self
-            .output_target
-            .as_ref()
-            .ok_or(GpuError::UnsupportedFeature {
-                feature: "output-target",
-            })?;
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("imagin gpu frame"),
-            });
-        let resolve_pipeline = if self.premultiplied_output {
-            &self.pipelines.resolve_premultiplied
-        } else {
-            &self.pipelines.resolve
-        };
-        let resources = self.encode_scene(
-            &prepared,
-            &mut encoder,
-            &output_target.view,
-            resolve_pipeline,
-            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-        )?;
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &output_target.texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback_buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded_bytes_per_row),
-                    rows_per_image: Some(out_height),
-                },
-            },
-            wgpu::Extent3d {
-                width: out_width,
-                height: out_height,
-                depth_or_array_layers: 1,
-            },
-        );
-        self.queue.submit(std::iter::once(encoder.finish()));
-
-        let pixels = readback_frame(
-            &self.device,
-            &readback_buffer,
-            out_width,
-            out_height,
-            padded_bytes_per_row,
-        )?;
-        drop(resources);
-
-        Ok(Frame {
-            width: out_width,
-            height: out_height,
-            pixels,
-            revision: prepared.revision,
-            dirty: prepared.dirty,
-            premultiplied: self.premultiplied_output,
-        })
-    }
-
     /// Attache une surface de présentation directe (Android zéro-copie).
     ///
     /// Retourne `Ok(true)` si la surface est créée et configurée, `Ok(false)`
@@ -1220,7 +1257,7 @@ impl GpuRenderer {
         };
         surface.configure(&self.device, &config);
         let format = config.format;
-        self.ensure_surface_resolve(format);
+        self.ensure_surface_display(format);
         self.surface = Some(AttachedSurface {
             surface,
             config,
@@ -1265,22 +1302,22 @@ impl GpuRenderer {
         self.surface.is_some()
     }
 
-    fn ensure_surface_resolve(&mut self, format: wgpu::TextureFormat) {
-        let current = self.surface_resolve.as_ref().map(|(format, _)| *format);
+    fn ensure_surface_display(&mut self, format: wgpu::TextureFormat) {
+        let current = self.surface_display.as_ref().map(|(format, _)| *format);
         if current != Some(format) {
             let pipeline = self
                 .pipelines
-                .create_surface_resolve_pipeline(&self.device, format);
-            self.surface_resolve = Some((format, pipeline));
+                .create_surface_display_pipeline(&self.device, format);
+            self.surface_display = Some((format, pipeline));
         }
     }
 
-    /// Compose et présente directement une frame sur la surface attachée, sans
-    /// aucun readback CPU.
+    /// Présente directement une frame sur la surface attachée en écrivant le
+    /// canevas résident mipmappé dans la texture de swapchain, sans readback.
     ///
-    /// Retourne [`ViewportPresent::Fallback`] si aucune surface n'est attachée
-    /// ou si l'acquisition/la présentation échoue : l'appelant bascule alors
-    /// sur le chemin headless `render_frame`.
+    /// Retourne [`ViewportPresent::Fallback`] si aucune surface n'est attachée,
+    /// si la taille diffère, si un drag actif nécessite le chemin historique
+    /// ou si l'acquisition/la présentation échoue.
     pub fn try_present_viewport(
         &mut self,
         document: &DocModel,
@@ -1299,17 +1336,65 @@ impl GpuRenderer {
         };
         let (out_width, out_height) = request.viewport.output_size();
         if out_width != surface_width || out_height != surface_height {
-            // La passe de résolution écrit pixel à pixel dans la texture de
-            // surface : une taille de viewport différente de la taille
-            // physique de la surface produirait une image tronquée.
             return Ok(ViewportPresent::Fallback {
                 reason: "surface_size_mismatch".to_string(),
             });
         }
-        let prepared = self.prepare_frame(document, &request.viewport, &request.dirty)?;
-        if prepared.nodes.is_some() {
-            self.ensure_surface_resolve(format);
+        if self.moving_layer.is_some() {
+            return Ok(ViewportPresent::Fallback {
+                reason: "drag_active".to_string(),
+            });
         }
+        self.last_frame_used_canvas_cache = false;
+        let state = self.ensure_resident_canvas(document, request)?;
+        if matches!(state, ResidentCanvasState::Legacy) {
+            return Ok(ViewportPresent::Fallback {
+                reason: "resident_canvas_unavailable".to_string(),
+            });
+        }
+        let canvas_view =
+            if matches!(state, ResidentCanvasState::Ready) {
+                self.ensure_surface_display(format);
+                Some(self.canvas_cache.sample_view().cloned().ok_or(
+                    GpuError::UnsupportedFeature {
+                        feature: "resident-canvas",
+                    },
+                )?)
+            } else {
+                None
+            };
+        let uniforms = canvas_view.as_ref().map(|_| {
+            let options = DisplayOptions::default();
+            let rotation = options.rotation_degrees.to_radians();
+            let (sine, cosine) = rotation.sin_cos();
+            let filter = resolve_display_filter(options.filter, &request.viewport, rotation);
+            display_uniforms(
+                document,
+                &request.viewport,
+                out_width,
+                out_height,
+                &options,
+                cosine,
+                sine,
+                filter,
+            )
+        });
+        let uniform = uniforms.map(|values| {
+            let uniform = create_uniform_buffer(&self.device, DisplayUniforms::SIZE);
+            self.queue.write_buffer(&uniform, 0, bytes_of(&values));
+            uniform
+        });
+        let bind_group = match (canvas_view.as_ref(), uniform.as_ref()) {
+            (Some(view), Some(uniform)) => Some(create_display_bind_group(
+                &self.device,
+                &self.pipelines.display_layout,
+                uniform,
+                view,
+                &self.pipelines.sampler_linear,
+                &self.pipelines.sampler_nearest,
+            )),
+            _ => None,
+        };
 
         let mut attempt = 0usize;
         let (surface_texture, suboptimal) = loop {
@@ -1374,27 +1459,28 @@ impl GpuRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("imagin gpu present"),
             });
-        let resources = if prepared.nodes.is_some() {
-            let resolve_pipeline = self
-                .surface_resolve
+        if let Some(bind_group) = bind_group.as_ref() {
+            let pipeline = self
+                .surface_display
                 .as_ref()
                 .map(|(_, pipeline)| pipeline)
                 .ok_or(GpuError::Surface {
-                    detail: "pipeline de résolution de surface absent".to_string(),
+                    detail: "pipeline d'affichage de surface absent".to_string(),
                 })?;
-            self.encode_scene(
-                &prepared,
+            draw_fullscreen(
                 &mut encoder,
                 &view,
-                resolve_pipeline,
+                pipeline,
+                bind_group,
+                "imagin surface display pass",
                 wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-            )?
+            );
         } else {
             clear_target(&mut encoder, &view, "imagin clear surface");
-            FrameResources::default()
-        };
+        }
         self.queue.submit(std::iter::once(encoder.finish()));
-        drop(resources);
+        drop(bind_group);
+        drop(uniform);
         drop(view);
         self.queue.present(surface_texture);
         if suboptimal {
@@ -1403,116 +1489,590 @@ impl GpuRenderer {
             }
         }
         Ok(ViewportPresent::Presented {
-            width: prepared.width,
-            height: prepared.height,
-            revision: prepared.revision,
+            width: out_width,
+            height: out_height,
+            revision: document.revision,
         })
     }
 
-    fn encode_scene(
-        &self,
-        prepared: &PreparedFrame,
-        encoder: &mut wgpu::CommandEncoder,
-        target_view: &wgpu::TextureView,
-        resolve_pipeline: &wgpu::RenderPipeline,
-        resolve_load: wgpu::LoadOp<wgpu::Color>,
-    ) -> Result<FrameResources, GpuError> {
-        let Some(frame_nodes) = prepared.nodes.as_ref() else {
-            return Err(GpuError::UnsupportedFeature {
-                feature: "empty-frame-encode",
+    /// Rendu d'une viewport, retournant l'erreur GPU typée sans conversion.
+    pub fn try_render_viewport(
+        &mut self,
+        document: &DocModel,
+        request: &RenderRequest,
+    ) -> Result<Frame, GpuError> {
+        self.render_frame(document, &request.viewport, &request.dirty)
+    }
+
+    fn render_frame(
+        &mut self,
+        document: &DocModel,
+        viewport: &Viewport,
+        doc_dirty: &[Rect],
+    ) -> Result<Frame, GpuError> {
+        self.last_frame_used_canvas_cache = false;
+        let (out_width, out_height) = viewport.output_size();
+        let max_dimension = self.capabilities.max_texture_dimension_2d;
+        if out_width > max_dimension || out_height > max_dimension {
+            return Err(GpuError::InvalidDimensions {
+                width: out_width,
+                height: out_height,
+                max: max_dimension,
             });
+        }
+        let dirty = viewport_dirty_rects(viewport, doc_dirty, out_width, out_height);
+        self.last_drag_cache_hit = false;
+        self.last_incremental = false;
+        self.last_updated_chunks = 0;
+        let pixel_bytes = (out_width as usize)
+            .checked_mul(out_height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or(GpuError::InvalidDimensions {
+                width: out_width,
+                height: out_height,
+                max: max_dimension,
+            })?;
+        let premultiplied = self.premultiplied_output;
+        let transparent = || Frame {
+            width: out_width,
+            height: out_height,
+            pixels: vec![0u8; pixel_bytes],
+            revision: document.revision,
+            dirty: dirty.clone(),
+            premultiplied,
         };
-        let device = &self.device;
-        let queue = &self.queue;
-        let pipelines = &self.pipelines;
-        let targets = &self.targets;
-        let mut resources = FrameResources::default();
-        let cached_backdrop = if frame_nodes.use_drag_cache {
-            self.drag_cache
-                .as_ref()
-                .map(|cache| &cache.targets[0].views[cache.current])
+        let visible = viewport.doc_rect().clip(document.width, document.height);
+        if visible.is_empty() {
+            self.last_draw_count = 0;
+            self.cache.record_empty();
+            return Ok(transparent());
+        }
+
+        let plan_result = {
+            let assets = self.asset_cache.prepare(document);
+            collect_plan(document, viewport, assets)
+        };
+        let (nodes, draw_count) = plan_result?;
+        self.last_draw_count = draw_count;
+        if nodes.is_empty() {
+            self.cache.record_empty();
+            return Ok(transparent());
+        }
+
+        let format = self.pipelines.intermediate_format;
+        let ctx = CacheContext::new(document, viewport, format, out_width, out_height);
+        self.texture_cache.begin_frame();
+        let grid = ChunkGrid::new(out_width, out_height);
+        let (dirty_rects, dirty_chunk_count) = grid.dirty_chunks(&dirty);
+        let context_matches = self.cache.context.as_ref() == Some(&ctx);
+        if !context_matches {
+            self.cache.invalidate_context(&ctx);
+        }
+        let moving_index = self
+            .moving_layer
+            .as_deref()
+            .and_then(|id| nodes.iter().position(|node| node.id() == id));
+
+        // Préfixe réutilisable : plus long checkpoint dont la séquence de
+        // nœuds correspond exactement à un préfixe de la pile courante.
+        let prefix_match = self.cache.find_prefix_best(&ctx, &nodes);
+        let prefix_len = prefix_match.as_ref().map_or(0, |(len, _)| *len);
+
+        // Suffixe réutilisable : au-dessus du calque déplacé (comportement
+        // historique du drag), ou suffixe inchangé de la frame précédente
+        // lorsqu'il est entièrement composable en Normal.
+        let mut suffix_start = nodes.len();
+        let mut use_suffix = false;
+        let suffix_candidate = if let Some(index) = moving_index {
+            (index + 1 < nodes.len()).then_some(index + 1)
+        } else if context_matches && prefix_len < nodes.len() {
+            let old_nodes = &self.cache.last_nodes;
+            let mut matched = 0usize;
+            while matched < nodes.len() && matched < old_nodes.len() {
+                if same_render_node(
+                    &old_nodes[old_nodes.len() - 1 - matched],
+                    &nodes[nodes.len() - 1 - matched],
+                ) {
+                    matched += 1;
+                } else {
+                    break;
+                }
+            }
+            (matched > 0 && matched < nodes.len()).then_some(nodes.len() - matched)
         } else {
             None
         };
-        let root_current = if let Some(backdrop) = cached_backdrop {
-            encode_nodes(
-                device,
-                queue,
-                pipelines,
-                encoder,
-                targets,
-                0,
-                1,
-                &frame_nodes.nodes,
-                &mut resources,
-                Some(backdrop),
-            )
-        } else {
-            clear_target(encoder, &targets[0].views[0], "imagin clear root");
-            encode_nodes(
-                device,
-                queue,
-                pipelines,
-                encoder,
-                targets,
-                0,
-                0,
-                &frame_nodes.nodes,
-                &mut resources,
-                None,
-            )
-        };
-        let root_current = if frame_nodes.use_suffix_cache {
-            if let Some(suffix) = self.suffix_cache.as_ref() {
-                let output = 1 - root_current;
-                let uniform = create_uniform_buffer(device, GroupUniforms::SIZE);
-                let uniforms = GroupUniforms {
-                    mask_row_x: [0.0; 4],
-                    mask_row_y: [0.0; 4],
-                    params: [0.0, 0.0, 1.0, 1.0],
-                    flags: [0.0, 0.0, 0.0, 0.0],
-                };
-                queue.write_buffer(&uniform, 0, bytes_of(&uniforms));
-                let bind_group = create_group_bind_group(
-                    device,
-                    &pipelines.group_layout,
-                    &uniform,
-                    &targets[0].views[root_current],
-                    &suffix.targets[0].views[suffix.current],
-                    &self.dummy_mask_view,
-                );
-                draw_fullscreen(
-                    encoder,
-                    &targets[0].views[output],
-                    &pipelines.group,
-                    &bind_group,
-                    "imagin suffix pass",
-                    wgpu::LoadOp::Load,
-                );
-                resources.uniform_buffers.push(uniform);
-                resources.bind_groups.push(bind_group);
-                output
+        if let Some(candidate) = suffix_candidate {
+            let start = candidate.max(prefix_len);
+            if start < nodes.len()
+                && nodes[start..]
+                    .iter()
+                    .all(RenderNode::cacheable_normal_suffix)
+            {
+                suffix_start = start;
+                use_suffix = true;
+            }
+        }
+
+        let mut suffix_surface = None;
+        let mut new_suffix = None;
+        if use_suffix {
+            let suffix_nodes = &nodes[suffix_start..];
+            if let Some(surface) = self.cache.find_suffix(&ctx, suffix_nodes) {
+                suffix_surface = Some(surface);
             } else {
-                root_current
+                let surface = build_isolated_surface(
+                    &self.device,
+                    &self.queue,
+                    &self.pipelines,
+                    &mut self.texture_cache,
+                    &mut self.lut_cache,
+                    suffix_nodes,
+                    out_width,
+                    out_height,
+                    max_dimension,
+                    &self.dummy_mask_view,
+                    "imagin suffix cache",
+                )?;
+                self.suffix_cache_builds = self.suffix_cache_builds.saturating_add(1);
+                new_suffix = Some((suffix_nodes.to_vec(), surface.clone()));
+                suffix_surface = Some(surface);
+            }
+        }
+
+        if let Some(index) = moving_index {
+            if index > 0 {
+                if prefix_len < index {
+                    self.drag_cache_builds = self.drag_cache_builds.saturating_add(1);
+                }
+                self.last_drag_cache_hit = true;
+            } else if use_suffix {
+                self.last_drag_cache_hit = true;
+            }
+        }
+
+        let last_nodes = self.cache.last_nodes.clone();
+        let prev_final = if context_matches && !last_nodes.is_empty() {
+            self.cache.find_prefix_exact(&ctx, &last_nodes)
+        } else {
+            None
+        };
+        // Mise à jour partielle par chunks sales uniquement quand un dirty
+        // partiel est fourni et que la frame précédente est réutilisable
+        // dans exactement le même contexte de rendu.
+        let can_partial = !doc_dirty.is_empty()
+            && dirty_chunk_count < grid.total()
+            && context_matches
+            && self.cache.output_valid
+            && self.cache.output_context.as_ref() == Some(&ctx)
+            && prev_final.is_some();
+        let middle_end = if use_suffix {
+            suffix_start
+        } else {
+            nodes.len()
+        };
+        let prepared_middle = prepare_nodes(
+            &nodes[prefix_len..middle_end],
+            &mut self.texture_cache,
+            &mut self.lut_cache,
+            &self.device,
+            &self.queue,
+            max_dimension,
+            &self.dummy_mask_view,
+        )?;
+        self.texture_cache.trim(128);
+
+        let required_depth = max_group_depth(&prepared_middle) + 1;
+        ensure_targets(
+            &mut self.targets,
+            &self.device,
+            out_width,
+            out_height,
+            format,
+            required_depth,
+        );
+        let output_format = if self.premultiplied_output {
+            wgpu::TextureFormat::Rgba8Unorm
+        } else {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        };
+        let output_needs_alloc = self.output_target.as_ref().is_none_or(|target| {
+            target.width != out_width
+                || target.height != out_height
+                || target.format != output_format
+        });
+        if output_needs_alloc {
+            self.output_target = Some(OutputTarget::new(
+                &self.device,
+                out_width,
+                out_height,
+                output_format,
+            ));
+        }
+        let padded_bytes_per_row = (out_width * 4).div_ceil(256) * 256;
+        let readback_needs_alloc = self
+            .readback
+            .as_ref()
+            .is_none_or(|(width, height, _)| *width != out_width || *height != out_height);
+        if readback_needs_alloc {
+            let size = u64::from(padded_bytes_per_row) * u64::from(out_height);
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("imagin readback"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            self.readback = Some((out_width, out_height, buffer));
+        }
+
+        let mut middle_captures: Vec<Option<CachedSurface>> = Vec::new();
+        let mut final_capture: Option<CachedSurface> = None;
+        let mut final_capture_partial: Option<CachedSurface> = None;
+        if can_partial {
+            if !self.cache.has_prefix(&ctx, &nodes) {
+                let surface = CachedSurface::new(
+                    &self.device,
+                    out_width,
+                    out_height,
+                    format,
+                    "imagin incremental final",
+                );
+                self.cache.prefix_builds = self.cache.prefix_builds.saturating_add(1);
+                final_capture_partial = Some(surface);
             }
         } else {
-            root_current
+            for offset in 0..prepared_middle.len() {
+                let boundary = prefix_len + offset + 1;
+                if self.cache.has_prefix(&ctx, &nodes[..boundary]) {
+                    middle_captures.push(None);
+                } else {
+                    let surface = CachedSurface::new(
+                        &self.device,
+                        out_width,
+                        out_height,
+                        format,
+                        "imagin prefix checkpoint",
+                    );
+                    self.cache.prefix_builds = self.cache.prefix_builds.saturating_add(1);
+                    middle_captures.push(Some(surface));
+                }
+            }
+            if use_suffix && !self.cache.has_prefix(&ctx, &nodes) {
+                let surface = CachedSurface::new(
+                    &self.device,
+                    out_width,
+                    out_height,
+                    format,
+                    "imagin prefix final",
+                );
+                self.cache.prefix_builds = self.cache.prefix_builds.saturating_add(1);
+                final_capture = Some(surface);
+            }
+        }
+        let seed_surface = if can_partial && prefix_len == 0 {
+            Some(self.cache.ensure_transparent_seed(
+                &self.device,
+                &self.queue,
+                out_width,
+                out_height,
+                format,
+            ))
+        } else {
+            None
         };
-        let resolve_bind_group = create_resolve_bind_group(
-            device,
-            &pipelines.resolve_layout,
-            &targets[0].views[root_current],
-        );
-        draw_fullscreen(
-            encoder,
-            target_view,
-            resolve_pipeline,
-            &resolve_bind_group,
-            "imagin resolve pass",
-            resolve_load,
-        );
-        resources.bind_groups.push(resolve_bind_group);
-        Ok(resources)
+
+        let readback_buffer = self
+            .readback
+            .as_ref()
+            .map(|(_, _, buffer)| buffer.clone())
+            .ok_or(GpuError::UnsupportedFeature {
+                feature: "readback-buffer",
+            })?;
+        let mut root_current = 0usize;
+        {
+            let device = &self.device;
+            let queue = &self.queue;
+            let pipelines = &self.pipelines;
+            let targets = &self.targets;
+            let output_target =
+                self.output_target
+                    .as_ref()
+                    .ok_or(GpuError::UnsupportedFeature {
+                        feature: "output-target",
+                    })?;
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("imagin gpu frame"),
+            });
+            let mut resources = FrameResources::default();
+
+            if can_partial {
+                let old_final = prev_final.as_ref().expect("frame précédente");
+                let full_extent = wgpu::Extent3d {
+                    width: out_width,
+                    height: out_height,
+                    depth_or_array_layers: 1,
+                };
+                for destination in &targets[0]._textures {
+                    copy_surface_region(
+                        &mut encoder,
+                        &old_final.texture,
+                        destination,
+                        wgpu::Origin3d::ZERO,
+                        full_extent,
+                    );
+                }
+                let seed_texture = if prefix_len > 0 {
+                    &prefix_match.as_ref().expect("préfixe").1.texture
+                } else {
+                    &seed_surface.as_ref().expect("graine transparente").texture
+                };
+                for rect in &dirty_rects {
+                    let origin = wgpu::Origin3d {
+                        x: rect.x.max(0) as u32,
+                        y: rect.y.max(0) as u32,
+                        z: 0,
+                    };
+                    let extent = wgpu::Extent3d {
+                        width: rect.width.max(0) as u32,
+                        height: rect.height.max(0) as u32,
+                        depth_or_array_layers: 1,
+                    };
+                    for destination in &targets[0]._textures {
+                        copy_surface_region(
+                            &mut encoder,
+                            seed_texture,
+                            destination,
+                            origin,
+                            extent,
+                        );
+                    }
+                }
+                for rect in &dirty_rects {
+                    let current = encode_nodes(
+                        device,
+                        queue,
+                        pipelines,
+                        &mut encoder,
+                        targets,
+                        0,
+                        0,
+                        &prepared_middle,
+                        &mut resources,
+                        None,
+                        Some(*rect),
+                    );
+                    let current = if let Some(suffix) = suffix_surface.as_ref() {
+                        draw_suffix_merge(
+                            device,
+                            queue,
+                            pipelines,
+                            &mut encoder,
+                            &targets[0],
+                            current,
+                            &suffix.view,
+                            &self.dummy_mask_view,
+                            &mut resources,
+                            Some(*rect),
+                        )
+                    } else {
+                        current
+                    };
+                    root_current = current;
+                }
+                if let Some(surface) = final_capture_partial.as_ref() {
+                    copy_surface_region(
+                        &mut encoder,
+                        &targets[0]._textures[root_current],
+                        &surface.texture,
+                        wgpu::Origin3d::ZERO,
+                        full_extent,
+                    );
+                }
+                let resolve_bind_group = create_resolve_bind_group(
+                    device,
+                    &pipelines.resolve_layout,
+                    &targets[0].views[root_current],
+                );
+                let resolve_pipeline = if self.premultiplied_output {
+                    &pipelines.resolve_premultiplied
+                } else {
+                    &pipelines.resolve
+                };
+                for rect in &dirty_rects {
+                    draw_fullscreen_with_scissor(
+                        &mut encoder,
+                        &output_target.view,
+                        resolve_pipeline,
+                        &resolve_bind_group,
+                        "imagin resolve incremental",
+                        wgpu::LoadOp::Load,
+                        Some(*rect),
+                    );
+                }
+                resources.bind_groups.push(resolve_bind_group);
+                self.last_incremental = true;
+                self.last_updated_chunks = dirty_chunk_count;
+            } else {
+                let full_extent = wgpu::Extent3d {
+                    width: out_width,
+                    height: out_height,
+                    depth_or_array_layers: 1,
+                };
+                let mut current = 0usize;
+                if prepared_middle.is_empty() {
+                    if let Some((_, prefix)) = prefix_match.as_ref() {
+                        copy_surface_region(
+                            &mut encoder,
+                            &prefix.texture,
+                            &targets[0]._textures[0],
+                            wgpu::Origin3d::ZERO,
+                            full_extent,
+                        );
+                    } else {
+                        clear_target(&mut encoder, &targets[0].views[0], "imagin clear root");
+                    }
+                    current = 0;
+                } else {
+                    if prefix_len == 0 {
+                        clear_target(&mut encoder, &targets[0].views[0], "imagin clear root");
+                    }
+                    for (offset, node) in prepared_middle.iter().enumerate() {
+                        let initial_backdrop = if offset == 0 && prefix_len > 0 {
+                            prefix_match.as_ref().map(|(_, surface)| &surface.view)
+                        } else {
+                            None
+                        };
+                        current = encode_prepared_node(
+                            device,
+                            queue,
+                            pipelines,
+                            &mut encoder,
+                            targets,
+                            0,
+                            current,
+                            node,
+                            &mut resources,
+                            initial_backdrop,
+                            None,
+                        );
+                        if let Some(surface) = middle_captures[offset].as_ref() {
+                            copy_surface_region(
+                                &mut encoder,
+                                &targets[0]._textures[current],
+                                &surface.texture,
+                                wgpu::Origin3d::ZERO,
+                                full_extent,
+                            );
+                        }
+                    }
+                }
+                if let Some(suffix) = suffix_surface.as_ref() {
+                    current = draw_suffix_merge(
+                        device,
+                        queue,
+                        pipelines,
+                        &mut encoder,
+                        &targets[0],
+                        current,
+                        &suffix.view,
+                        &self.dummy_mask_view,
+                        &mut resources,
+                        None,
+                    );
+                    if let Some(surface) = final_capture.as_ref() {
+                        copy_surface_region(
+                            &mut encoder,
+                            &targets[0]._textures[current],
+                            &surface.texture,
+                            wgpu::Origin3d::ZERO,
+                            full_extent,
+                        );
+                    }
+                }
+                root_current = current;
+                let resolve_bind_group = create_resolve_bind_group(
+                    device,
+                    &pipelines.resolve_layout,
+                    &targets[0].views[root_current],
+                );
+                let resolve_pipeline = if self.premultiplied_output {
+                    &pipelines.resolve_premultiplied
+                } else {
+                    &pipelines.resolve
+                };
+                draw_fullscreen(
+                    &mut encoder,
+                    &output_target.view,
+                    resolve_pipeline,
+                    &resolve_bind_group,
+                    "imagin resolve pass",
+                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                );
+                resources.bind_groups.push(resolve_bind_group);
+                self.last_updated_chunks = grid.total();
+            }
+
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &output_target.texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &readback_buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(padded_bytes_per_row),
+                        rows_per_image: Some(out_height),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: out_width,
+                    height: out_height,
+                    depth_or_array_layers: 1,
+                },
+            );
+            queue.submit(std::iter::once(encoder.finish()));
+            drop(resources);
+        }
+
+        if let Some(surface) = final_capture_partial {
+            self.cache.insert_prefix(&ctx, &nodes, surface);
+        }
+        for (offset, capture) in middle_captures.into_iter().enumerate() {
+            if let Some(surface) = capture {
+                let boundary = prefix_len + offset + 1;
+                self.cache.insert_prefix(&ctx, &nodes[..boundary], surface);
+            }
+        }
+        if let Some(surface) = final_capture {
+            self.cache.insert_prefix(&ctx, &nodes, surface);
+        }
+        if let Some((suffix_nodes, surface)) = new_suffix {
+            self.cache.insert_suffix(&ctx, &suffix_nodes, surface);
+        }
+        self.cache.context = Some(ctx.clone());
+        self.cache.last_nodes = nodes.clone();
+        self.cache.output_valid = true;
+        self.cache.output_context = Some(ctx);
+
+        let pixels = readback_frame(
+            &self.device,
+            &readback_buffer,
+            out_width,
+            out_height,
+            padded_bytes_per_row,
+        )?;
+
+        Ok(Frame {
+            width: out_width,
+            height: out_height,
+            pixels,
+            revision: document.revision,
+            dirty,
+            premultiplied: self.premultiplied_output,
+        })
     }
 }
 
@@ -1522,7 +2082,7 @@ impl Renderer for GpuRenderer {
         document: &DocModel,
         request: &RenderRequest,
     ) -> PortResult<Frame> {
-        self.render_viewport_cached(document, request)
+        self.render_frame(document, &request.viewport, &request.dirty)
             .map_err(SessionError::from)
     }
 
@@ -1551,16 +2111,15 @@ impl Renderer for GpuRenderer {
         let next = layer_id.map(str::to_string);
         if self.moving_layer != next {
             self.moving_layer = next;
-            self.drag_cache = None;
-            self.suffix_cache = None;
         }
     }
 
     fn set_premultiplied_output(&mut self, enabled: bool) {
         if self.premultiplied_output != enabled {
             self.premultiplied_output = enabled;
-            // La cible de sortie change de format (Rgba8Unorm vs sRGB).
+            // Format de sortie et cache incrémental (contexte de sortie) changent.
             self.output_target = None;
+            self.cache.record_empty();
         }
     }
 
@@ -1632,121 +2191,156 @@ fn encode_nodes(
     nodes: &[PreparedNode],
     resources: &mut FrameResources,
     initial_backdrop: Option<&wgpu::TextureView>,
+    scissor: Option<Rect>,
 ) -> usize {
     let mut first = true;
     for node in nodes {
-        let backdrop_view = if first && depth == 0 {
-            initial_backdrop.unwrap_or(&targets[depth].views[current])
+        let backdrop_override = if first && depth == 0 {
+            initial_backdrop
         } else {
-            &targets[depth].views[current]
+            None
         };
         first = false;
-        match node {
-            PreparedNode::Layer {
-                uniforms,
-                content_view,
-                mask_view,
-            } => {
-                let output = 1 - current;
-                let uniform = create_uniform_buffer(device, LayerUniforms::SIZE);
-                queue.write_buffer(&uniform, 0, bytes_of(uniforms));
-                let bind_group = create_composition_bind_group(
-                    device,
-                    &pipelines.composition_layout,
-                    &uniform,
-                    backdrop_view,
-                    content_view,
-                    mask_view,
-                );
-                draw_fullscreen(
-                    encoder,
-                    &targets[depth].views[output],
-                    &pipelines.composition,
-                    &bind_group,
-                    "imagin layer pass",
-                    wgpu::LoadOp::Load,
-                );
-                resources.uniform_buffers.push(uniform);
-                resources.bind_groups.push(bind_group);
-                current = output;
-            }
-            PreparedNode::Adjustment {
-                uniforms,
-                mask_view,
-                lut_view,
-            } => {
-                let output = 1 - current;
-                let uniform = create_uniform_buffer(device, AdjustmentUniforms::SIZE);
-                queue.write_buffer(&uniform, 0, bytes_of(uniforms));
-                let bind_group = create_adjustment_bind_group(
-                    device,
-                    &pipelines.adjustment_layout,
-                    &uniform,
-                    backdrop_view,
-                    mask_view,
-                    lut_view,
-                );
-                draw_fullscreen(
-                    encoder,
-                    &targets[depth].views[output],
-                    &pipelines.adjustment,
-                    &bind_group,
-                    "imagin adjustment pass",
-                    wgpu::LoadOp::Load,
-                );
-                resources.uniform_buffers.push(uniform);
-                resources.bind_groups.push(bind_group);
-                current = output;
-            }
-            PreparedNode::Group {
-                uniforms,
-                mask_view,
-                children,
-            } => {
-                let inner_depth = depth + 1;
-                clear_target(
-                    encoder,
-                    &targets[inner_depth].views[0],
-                    "imagin clear group",
-                );
-                let inner_current = encode_nodes(
-                    device,
-                    queue,
-                    pipelines,
-                    encoder,
-                    targets,
-                    inner_depth,
-                    0,
-                    children,
-                    resources,
-                    None,
-                );
-                let output = 1 - current;
-                let uniform = create_uniform_buffer(device, GroupUniforms::SIZE);
-                queue.write_buffer(&uniform, 0, bytes_of(uniforms));
-                let bind_group = create_group_bind_group(
-                    device,
-                    &pipelines.group_layout,
-                    &uniform,
-                    backdrop_view,
-                    &targets[inner_depth].views[inner_current],
-                    mask_view,
-                );
-                draw_fullscreen(
-                    encoder,
-                    &targets[depth].views[output],
-                    &pipelines.group,
-                    &bind_group,
-                    "imagin group pass",
-                    wgpu::LoadOp::Load,
-                );
-                resources.uniform_buffers.push(uniform);
-                resources.bind_groups.push(bind_group);
-                current = output;
-            }
-        }
+        current = encode_prepared_node(
+            device,
+            queue,
+            pipelines,
+            encoder,
+            targets,
+            depth,
+            current,
+            node,
+            resources,
+            backdrop_override,
+            scissor,
+        );
     }
     current
+}
+
+#[allow(clippy::too_many_arguments)]
+fn encode_prepared_node(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipelines: &GpuPipelines,
+    encoder: &mut wgpu::CommandEncoder,
+    targets: &[PingPongTargets],
+    depth: usize,
+    current: usize,
+    node: &PreparedNode,
+    resources: &mut FrameResources,
+    backdrop_override: Option<&wgpu::TextureView>,
+    scissor: Option<Rect>,
+) -> usize {
+    let backdrop_view = backdrop_override.unwrap_or(&targets[depth].views[current]);
+    match node {
+        PreparedNode::Layer {
+            uniforms,
+            content_view,
+            mask_view,
+        } => {
+            let output = 1 - current;
+            let uniform = create_uniform_buffer(device, LayerUniforms::SIZE);
+            queue.write_buffer(&uniform, 0, bytes_of(uniforms));
+            let bind_group = create_composition_bind_group(
+                device,
+                &pipelines.composition_layout,
+                &uniform,
+                backdrop_view,
+                content_view,
+                mask_view,
+            );
+            draw_fullscreen_with_scissor(
+                encoder,
+                &targets[depth].views[output],
+                &pipelines.composition,
+                &bind_group,
+                "imagin layer pass",
+                wgpu::LoadOp::Load,
+                scissor,
+            );
+            resources.uniform_buffers.push(uniform);
+            resources.bind_groups.push(bind_group);
+            output
+        }
+        PreparedNode::Adjustment {
+            uniforms,
+            mask_view,
+            lut_view,
+        } => {
+            let output = 1 - current;
+            let uniform = create_uniform_buffer(device, AdjustmentUniforms::SIZE);
+            queue.write_buffer(&uniform, 0, bytes_of(uniforms));
+            let bind_group = create_adjustment_bind_group(
+                device,
+                &pipelines.adjustment_layout,
+                &uniform,
+                backdrop_view,
+                mask_view,
+                lut_view,
+            );
+            draw_fullscreen_with_scissor(
+                encoder,
+                &targets[depth].views[output],
+                &pipelines.adjustment,
+                &bind_group,
+                "imagin adjustment pass",
+                wgpu::LoadOp::Load,
+                scissor,
+            );
+            resources.uniform_buffers.push(uniform);
+            resources.bind_groups.push(bind_group);
+            output
+        }
+        PreparedNode::Group {
+            uniforms,
+            mask_view,
+            children,
+        } => {
+            let inner_depth = depth + 1;
+            clear_target(
+                encoder,
+                &targets[inner_depth].views[0],
+                "imagin clear group",
+            );
+            let inner_current = encode_nodes(
+                device,
+                queue,
+                pipelines,
+                encoder,
+                targets,
+                inner_depth,
+                0,
+                children,
+                resources,
+                None,
+                scissor,
+            );
+            let output = 1 - current;
+            let uniform = create_uniform_buffer(device, GroupUniforms::SIZE);
+            queue.write_buffer(&uniform, 0, bytes_of(uniforms));
+            let bind_group = create_group_bind_group(
+                device,
+                &pipelines.group_layout,
+                &uniform,
+                backdrop_view,
+                &targets[inner_depth].views[inner_current],
+                mask_view,
+            );
+            draw_fullscreen_with_scissor(
+                encoder,
+                &targets[depth].views[output],
+                &pipelines.group,
+                &bind_group,
+                "imagin group pass",
+                wgpu::LoadOp::Load,
+                scissor,
+            );
+            resources.uniform_buffers.push(uniform);
+            resources.bind_groups.push(bind_group);
+            output
+        }
+    }
 }
 
 fn clear_target(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, label: &str) {
@@ -1777,6 +2371,18 @@ fn draw_fullscreen(
     label: &str,
     load: wgpu::LoadOp<wgpu::Color>,
 ) {
+    draw_fullscreen_with_scissor(encoder, view, pipeline, bind_group, label, load, None);
+}
+
+fn draw_fullscreen_with_scissor(
+    encoder: &mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    pipeline: &wgpu::RenderPipeline,
+    bind_group: &wgpu::BindGroup,
+    label: &str,
+    load: wgpu::LoadOp<wgpu::Color>,
+    scissor: Option<Rect>,
+) {
     let color_attachment = Some(wgpu::RenderPassColorAttachment {
         view,
         depth_slice: None,
@@ -1795,8 +2401,163 @@ fn draw_fullscreen(
         multiview_mask: None,
     });
     pass.set_pipeline(pipeline);
+    if let Some(rect) = scissor {
+        if rect.width > 0 && rect.height > 0 {
+            pass.set_scissor_rect(
+                rect.x.max(0) as u32,
+                rect.y.max(0) as u32,
+                rect.width as u32,
+                rect.height as u32,
+            );
+        }
+    }
     pass.set_bind_group(0, bind_group, &[]);
     pass.draw(0..3, 0..1);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_suffix_merge(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipelines: &GpuPipelines,
+    encoder: &mut wgpu::CommandEncoder,
+    targets: &PingPongTargets,
+    current: usize,
+    suffix_view: &wgpu::TextureView,
+    dummy_mask_view: &wgpu::TextureView,
+    resources: &mut FrameResources,
+    scissor: Option<Rect>,
+) -> usize {
+    let output = 1 - current;
+    let uniform = create_uniform_buffer(device, GroupUniforms::SIZE);
+    let uniforms = GroupUniforms {
+        mask_row_x: [0.0; 4],
+        mask_row_y: [0.0; 4],
+        params: [0.0, 0.0, 1.0, 1.0],
+        flags: [0.0, 0.0, 0.0, 0.0],
+    };
+    queue.write_buffer(&uniform, 0, bytes_of(&uniforms));
+    let bind_group = create_group_bind_group(
+        device,
+        &pipelines.group_layout,
+        &uniform,
+        &targets.views[current],
+        suffix_view,
+        dummy_mask_view,
+    );
+    draw_fullscreen_with_scissor(
+        encoder,
+        &targets.views[output],
+        &pipelines.group,
+        &bind_group,
+        "imagin suffix pass",
+        wgpu::LoadOp::Load,
+        scissor,
+    );
+    resources.uniform_buffers.push(uniform);
+    resources.bind_groups.push(bind_group);
+    output
+}
+
+fn copy_surface_region(
+    encoder: &mut wgpu::CommandEncoder,
+    source: &wgpu::Texture,
+    destination: &wgpu::Texture,
+    origin: wgpu::Origin3d,
+    extent: wgpu::Extent3d,
+) {
+    encoder.copy_texture_to_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: source,
+            mip_level: 0,
+            origin,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyTextureInfo {
+            texture: destination,
+            mip_level: 0,
+            origin,
+            aspect: wgpu::TextureAspect::All,
+        },
+        extent,
+    );
+}
+
+/// Compose une suite de nœuds isolée sur transparence dans une surface aux
+/// dimensions de sortie données.
+#[allow(clippy::too_many_arguments)]
+fn build_isolated_surface(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipelines: &GpuPipelines,
+    texture_cache: &mut TextureCache,
+    lut_cache: &mut AdjustmentLutCache,
+    nodes: &[RenderNode],
+    width: u32,
+    height: u32,
+    max_dimension: u32,
+    dummy_mask_view: &wgpu::TextureView,
+    label: &str,
+) -> Result<CachedSurface, GpuError> {
+    let prepared = prepare_nodes(
+        nodes,
+        texture_cache,
+        lut_cache,
+        device,
+        queue,
+        max_dimension,
+        dummy_mask_view,
+    )?;
+    let required_depth = max_group_depth(&prepared) + 1;
+    let mut targets = Vec::new();
+    ensure_targets(
+        &mut targets,
+        device,
+        width,
+        height,
+        pipelines.intermediate_format,
+        required_depth,
+    );
+    let surface = CachedSurface::new(device, width, height, pipelines.intermediate_format, label);
+    let mut encoder =
+        device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
+    let mut resources = FrameResources::default();
+    clear_target(&mut encoder, &targets[0].views[0], label);
+    let current = encode_nodes(
+        device,
+        queue,
+        pipelines,
+        &mut encoder,
+        &targets,
+        0,
+        0,
+        &prepared,
+        &mut resources,
+        None,
+        None,
+    );
+    encoder.copy_texture_to_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &targets[0]._textures[current],
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyTextureInfo {
+            texture: &surface.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    queue.submit(std::iter::once(encoder.finish()));
+    drop(resources);
+    Ok(surface)
 }
 
 fn ensure_targets(
@@ -1860,11 +2621,8 @@ fn same_optional_tiles(a: &Option<Arc<TileGrid>>, b: &Option<Arc<TileGrid>>) -> 
     }
 }
 
-pub(crate) fn same_render_nodes(left: &[RenderNode], right: &[RenderNode]) -> bool {
-    if left.len() != right.len() {
-        return false;
-    }
-    left.iter().zip(right).all(|(a, b)| match (a, b) {
+fn same_render_node(left: &RenderNode, right: &RenderNode) -> bool {
+    match (left, right) {
         (RenderNode::Layer(a), RenderNode::Layer(b)) => {
             Arc::ptr_eq(&a.content, &b.content)
                 && same_optional_tiles(&a.mask, &b.mask)
@@ -1879,7 +2637,14 @@ pub(crate) fn same_render_nodes(left: &[RenderNode], right: &[RenderNode]) -> bo
                 && same_render_nodes(&a.children, &b.children)
         }
         _ => false,
-    })
+    }
+}
+
+pub(crate) fn same_render_nodes(left: &[RenderNode], right: &[RenderNode]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    left.iter().zip(right).all(|(a, b)| same_render_node(a, b))
 }
 
 fn readback_frame(
@@ -2331,6 +3096,41 @@ fn collect_node(
             }));
             Ok(())
         }
+    }
+}
+
+/// Uniformes de la passe d'affichage du canevas résident.
+#[allow(clippy::too_many_arguments)]
+fn display_uniforms(
+    document: &DocModel,
+    viewport: &Viewport,
+    out_width: u32,
+    out_height: u32,
+    options: &DisplayOptions,
+    cosine: f64,
+    sine: f64,
+    filter_code: f32,
+) -> DisplayUniforms {
+    DisplayUniforms {
+        sizes: [
+            out_width as f32,
+            out_height as f32,
+            document.width as f32,
+            document.height as f32,
+        ],
+        mapping: [
+            viewport.step_x() as f32,
+            viewport.step_y() as f32,
+            (viewport.x + viewport.width * 0.5) as f32,
+            (viewport.y + viewport.height * 0.5) as f32,
+        ],
+        params: [
+            cosine as f32,
+            sine as f32,
+            filter_code,
+            if options.checkerboard { 1.0 } else { 0.0 },
+        ],
+        checker: [options.checker_size.max(1.0), 0.9, 0.62, 0.0],
     }
 }
 

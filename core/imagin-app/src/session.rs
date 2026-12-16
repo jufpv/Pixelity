@@ -832,18 +832,23 @@ impl SessionState {
                 Ok(EventKind::Layers)
             }
             C::ToggleLayerVisibility(id) => {
-                let Some(layer) = self.layer_mut(&id) else {
+                if self.layer_index(&id).is_none() {
                     return Ok(EventKind::Layers);
+                }
+                let old_bounds = self.layer_world_bounds(&id);
+                let (visible, name) = {
+                    let layer = self.layer_mut(&id).expect("calque vérifié");
+                    layer.visible = !layer.visible;
+                    (layer.visible, layer.name.clone())
                 };
-                layer.visible = !layer.visible;
-                let visible = layer.visible;
                 let label = format!(
                     "{} — {}",
                     if visible { "Afficher" } else { "Masquer" },
-                    layer.name
+                    name
                 );
                 let was_selected = self.selected_layer.as_deref() == Some(id.as_str());
-                self.push_history(label, "visibility");
+                let region = self.layer_change_region(&id, old_bounds);
+                self.push_history_region(label, "visibility", region);
                 // Masquer le calque sélectionné ne doit pas laisser la
                 // peinture sans cible : bascule sur un calque visible et
                 // peignable s'il en existe un.
@@ -882,25 +887,39 @@ impl SessionState {
                 Ok(EventKind::Layers)
             }
             C::SetLayerOpacity { id, value } => {
-                if let Some(layer) = self.layer_mut(&id) {
-                    layer.opacity = value.clamp(0.0, 1.0);
-                    self.touch();
+                if self.layer_index(&id).is_some() {
+                    let old_bounds = self.layer_world_bounds(&id);
+                    if let Some(layer) = self.layer_mut(&id) {
+                        layer.opacity = value.clamp(0.0, 1.0);
+                    }
+                    let region = self.layer_change_region(&id, old_bounds);
+                    self.touch_region(region);
                 }
                 Ok(EventKind::Layers)
             }
             C::SetLayerBlend { id, mode } => {
                 // Comme M1 : un calque inexistant n'écrit rien, pas même une
                 // entrée d'historique.
-                if let Some(layer) = self.layer_mut(&id) {
-                    layer.blend = mode.clone();
-                    self.push_history(format!("Mode de fusion — {mode}"), "layers_outlined");
+                if self.layer_index(&id).is_some() {
+                    let old_bounds = self.layer_world_bounds(&id);
+                    if let Some(layer) = self.layer_mut(&id) {
+                        layer.blend = mode.clone();
+                    }
+                    let region = self.layer_change_region(&id, old_bounds);
+                    self.push_history_region(
+                        format!("Mode de fusion — {mode}"),
+                        "layers_outlined",
+                        region,
+                    );
                 }
                 Ok(EventKind::Layers)
             }
             C::RenameLayer { id, name } => {
-                if let Some(layer) = self.layer_mut(&id) {
-                    layer.name = name.clone();
-                    self.push_history(format!("Renommer — {name}"), "edit_outlined");
+                if self.layer_index(&id).is_some() {
+                    if let Some(layer) = self.layer_mut(&id) {
+                        layer.name = name.clone();
+                    }
+                    self.push_history_metadata(format!("Renommer — {name}"), "edit_outlined");
                 }
                 Ok(EventKind::Layers)
             }
@@ -921,16 +940,25 @@ impl SessionState {
                 Ok(EventKind::Layers)
             }
             C::AddMask(id) => {
-                if let Some(layer) = self.layer_mut(&id) {
-                    layer.has_mask = true;
-                    let name = layer.name.clone();
+                if self.layer_index(&id).is_some() {
+                    let old_bounds = self.layer_world_bounds(&id);
+                    let name = {
+                        let layer = self.layer_mut(&id).expect("calque vérifié");
+                        layer.has_mask = true;
+                        layer.name.clone()
+                    };
                     if self.content.mask(&id).is_none() {
                         let width = self.source_width;
                         let height = self.source_height;
                         let mask = Arc::new(TileGrid::from_fn(width, height, |_, _| Rgba8::WHITE));
                         self.content.set_mask(id.clone(), mask);
                     }
-                    self.push_history(format!("Ajouter un masque — {name}"), "masks_outlined");
+                    let region = self.layer_change_region(&id, old_bounds);
+                    self.push_history_region(
+                        format!("Ajouter un masque — {name}"),
+                        "masks_outlined",
+                        region,
+                    );
                 }
                 Ok(EventKind::Layers)
             }
@@ -1193,10 +1221,12 @@ impl SessionState {
                 }
                 self.controls.set_number(&owner_id, &control_id, value);
                 if owner_id.starts_with("effect:") {
-                    self.touch();
+                    let region = self.effect_owner_region(&owner_id);
+                    self.touch_region(region);
                     self.record_effect_control_history(&owner_id);
                 } else if owner_id.starts_with("adj:") {
-                    self.touch();
+                    let region = self.adjustment_owner_region(&owner_id);
+                    self.touch_region(region);
                 } else {
                     self.mark_document_dirty();
                 }
@@ -1209,10 +1239,12 @@ impl SessionState {
             } => {
                 self.controls.set_choice(&owner_id, &control_id, value);
                 if owner_id.starts_with("effect:") {
-                    self.touch();
+                    let region = self.effect_owner_region(&owner_id);
+                    self.touch_region(region);
                     self.record_effect_control_history(&owner_id);
                 } else if owner_id.starts_with("adj:") {
-                    self.touch();
+                    let region = self.adjustment_owner_region(&owner_id);
+                    self.touch_region(region);
                 } else {
                     self.mark_document_dirty();
                 }
@@ -1228,9 +1260,15 @@ impl SessionState {
                     .any(|(key, _)| key.starts_with(&format!("{owner_id}/")));
                 self.controls.reset_owner(&owner_id);
                 if had_entries && owner_id.starts_with("effect:") {
-                    self.push_history(format!("Réinitialiser l'effet — {owner_id}"), "restart_alt");
+                    let region = self.effect_owner_region(&owner_id);
+                    self.push_history_region(
+                        format!("Réinitialiser l'effet — {owner_id}"),
+                        "restart_alt",
+                        region,
+                    );
                 } else if had_entries && owner_id.starts_with("adj:") {
-                    self.touch();
+                    let region = self.adjustment_owner_region(&owner_id);
+                    self.touch_region(region);
                 }
                 Ok(EventKind::Controls)
             }
@@ -1258,8 +1296,9 @@ impl SessionState {
                 Ok(EventKind::Document)
             }
             C::RemoveAdjustment(instance_id) => {
+                let region = self.adjustment_owner_region(&format!("adj:{instance_id}"));
                 if self.remove_adjustment(&instance_id) {
-                    self.touch();
+                    self.touch_region(region);
                 }
                 Ok(EventKind::Adjustments)
             }
@@ -1277,7 +1316,8 @@ impl SessionState {
                     changed = true;
                 }
                 if changed {
-                    self.touch();
+                    let region = self.adjustment_owner_region(&format!("adj:{instance_id}"));
+                    self.touch_region(region);
                 }
                 Ok(EventKind::Adjustments)
             }
@@ -1340,7 +1380,7 @@ impl SessionState {
                 Ok(EventKind::History)
             }
             C::PushHistory { label, icon } => {
-                self.push_history(label, &icon);
+                self.push_history_metadata(label, &icon);
                 Ok(EventKind::History)
             }
             C::SetAutosave(value) => {
@@ -1653,15 +1693,15 @@ impl SessionState {
     /// Boîte englobante visible d'un calque (et de ses descendants pour un
     /// groupe) dans le repère source du document, transformations comprises.
     ///
-    /// Sert à calculer la dirty-rect d'un déplacement de calque sans diff
-    /// pixel par pixel. Un calque de réglage peut modifier tout le document :
-    /// sa zone sale est alors le canevas complet.
+    /// Sert à calculer la dirty-rect d'une édition locale sans diff pixel par
+    /// pixel. Un calque de réglage sans masque peut modifier tout le document :
+    /// sa zone sale est alors le canevas complet ; avec un masque, la zone
+    /// couverte par le masque suffit.
     fn layer_world_bounds(&self, layer_id: &str) -> Rect {
         let Some(start) = self.layer_index(layer_id) else {
             return Rect::empty();
         };
         let root_depth = self.layers[start].depth;
-        let full_source = Rect::from_size(self.source_width, self.source_height);
         let mut bounds = Rect::empty();
         let mut index = start;
         while index < self.layers.len() {
@@ -1671,7 +1711,9 @@ impl SessionState {
             }
             if layer.visible && layer.opacity > 0.0 {
                 match layer.kind {
-                    LayerKind::Adjustment => return full_source,
+                    LayerKind::Adjustment => {
+                        bounds = bounds.union(&self.adjustment_world_bounds(layer));
+                    }
                     LayerKind::Raster | LayerKind::Vector | LayerKind::Text => {
                         let local = self.layer_bounds_at(&self.layers, index);
                         if !local.is_empty() {
@@ -1697,9 +1739,107 @@ impl SessionState {
         }
     }
 
-    fn touch_layer_change(&mut self, layer_id: &str, old_bounds: Rect) {
+    /// Zone d'effet d'un calque de réglage : le masque transformé s'il existe,
+    /// sinon tout le canevas source.
+    fn adjustment_world_bounds(&self, layer: &Layer) -> Rect {
+        if let Some(mask) = self.content.mask(&layer.id) {
+            if !mask.is_empty() {
+                let local = mask.content_rect();
+                if !local.is_empty() {
+                    let world = self.layer_world_transform(&layer.id);
+                    return world.transform_rect(local);
+                }
+            }
+        }
+        Rect::from_size(self.source_width, self.source_height)
+    }
+
+    fn full_source_bounds(&self) -> Rect {
+        Rect::from_size(self.source_width, self.source_height)
+    }
+
+    /// Région sale d'un calque, ou canevas complet si ses bornes ne sont pas
+    /// connues (calque raster sans contenu chargé par exemple).
+    fn layer_region_or_full(&self, layer_id: &str) -> Rect {
+        let bounds = self.layer_world_bounds(layer_id);
+        if bounds.is_empty() {
+            self.full_source_bounds()
+        } else {
+            bounds
+        }
+    }
+
+    /// Région sale d'un changement de calque : ancienne ∪ nouvelle emprise,
+    /// avec repli plein canevas si aucune borne n'est calculable.
+    fn layer_change_region(&self, layer_id: &str, old_bounds: Rect) -> Rect {
         let new_bounds = self.layer_world_bounds(layer_id);
-        self.touch_region(old_bounds.union(&new_bounds));
+        let union = old_bounds.union(&new_bounds);
+        if union.is_empty() {
+            self.full_source_bounds()
+        } else {
+            union
+        }
+    }
+
+    fn touch_layer_change(&mut self, layer_id: &str, old_bounds: Rect) {
+        let region = self.layer_change_region(layer_id, old_bounds);
+        self.touch_region(region);
+    }
+
+    /// Empile une entrée d'historique en ne salissant que `source_rect`.
+    fn push_history_region(&mut self, label: impl Into<String>, icon: &str, source_rect: Rect) {
+        self.touch_region(source_rect);
+        self.push_history_entry(HistoryEntry::new(label, icon));
+    }
+
+    /// Empile une entrée d'historique sans invalidation de rendu (métadonnées).
+    fn push_history_metadata(&mut self, label: impl Into<String>, icon: &str) {
+        self.push_history_entry(HistoryEntry::new(label, icon));
+    }
+
+    /// Région affectée par les contrôles d'une instance d'effet : union des
+    /// calques qui portent cette instance.
+    fn effect_owner_region(&self, owner_id: &str) -> Rect {
+        let mut region = Rect::empty();
+        let mut found = false;
+        for layer in &self.layers {
+            if layer
+                .effects
+                .iter()
+                .any(|effect| effect.owner_id() == owner_id)
+            {
+                found = true;
+                region = region.union(&self.layer_region_or_full(&layer.id));
+            }
+        }
+        if !found || region.is_empty() {
+            self.full_source_bounds()
+        } else {
+            expand_source_rect(region, 32)
+        }
+    }
+
+    /// Région affectée par une instance de réglage (canvases masqués ou tout
+    /// le document pour un réglage global).
+    fn adjustment_owner_region(&self, owner_id: &str) -> Rect {
+        let Some(instance) = owner_id.strip_prefix("adj:") else {
+            return self.full_source_bounds();
+        };
+        let mut region = Rect::empty();
+        let mut found = false;
+        for layer in &self.layers {
+            if layer.kind == LayerKind::Adjustment
+                && layer.adjustment_instance.as_deref() == Some(instance)
+            {
+                found = true;
+                region = region.union(&self.layer_region_or_full(&layer.id));
+            }
+        }
+        if !found || region.is_empty() {
+            self.full_source_bounds()
+        } else {
+            region
+        }
     }
 
     /// Convertit un point de sortie (coordonnées document/affichage) vers le
@@ -1786,7 +1926,9 @@ impl SessionState {
         }
     }
 
-    fn restore(&mut self, state: HistoryState) {
+    /// Applique un état d'historique sans toucher aux zones sales ; l'appelant
+    /// choisit la région à invalider (`restore` salit tout le canevas).
+    fn restore_state(&mut self, state: HistoryState) {
         self.layers = state.layers;
         self.applied = state.applied;
         self.controls = state.controls;
@@ -1804,6 +1946,10 @@ impl SessionState {
             document.color_space = state.document_color_space;
         }
         self.sync_document_size();
+    }
+
+    fn restore(&mut self, state: HistoryState) {
+        self.restore_state(state);
         self.touch();
     }
 
@@ -2184,15 +2330,23 @@ impl SessionState {
         let Some(mask) = self.selection.as_deref().map(|mask| Arc::new(mask.clone())) else {
             return;
         };
-        let Some(layer) = self.layer_mut(layer_id) else {
+        if self.layer_index(layer_id).is_none() {
             return;
+        }
+        let old_bounds = self.layer_world_bounds(layer_id);
+        let name = {
+            let Some(layer) = self.layer_mut(layer_id) else {
+                return;
+            };
+            layer.has_mask = true;
+            layer.name.clone()
         };
-        layer.has_mask = true;
-        let name = layer.name.clone();
         self.content.set_mask(layer_id.to_string(), mask);
-        self.push_history(
+        let region = self.layer_change_region(layer_id, old_bounds);
+        self.push_history_region(
             format!("Masque depuis la sélection — {name}"),
             "masks_outlined",
+            region,
         );
     }
 
@@ -2570,12 +2724,15 @@ impl SessionState {
         };
         if let (true, Some(gid)) = (active.history_started, active.gesture_id) {
             if self.history.cancel_gesture(gid) {
+                let old_bounds = self.layer_world_bounds(&active.layer_id);
                 if let Some(state) = self.history.current().cloned() {
-                    self.restore(state);
+                    self.restore_state(state);
                 } else {
-                    self.content.set_raster(active.layer_id, active.base);
-                    self.touch();
+                    self.content
+                        .set_raster(active.layer_id.clone(), active.base);
                 }
+                let region = self.layer_change_region(&active.layer_id, old_bounds);
+                self.touch_region(region);
             }
         }
     }
@@ -2980,14 +3137,17 @@ impl SessionState {
             feather,
             sample_all,
         };
+        let old_bounds = self.layer_world_bounds(layer_id);
         let mask = background_mask_with_options(&input_grid, width, height, options);
         self.content.set_mask(layer_id.to_string(), Arc::new(mask));
         if let Some(layer) = self.layer_mut(layer_id) {
             layer.has_mask = true;
         }
-        self.push_history(
+        let region = self.layer_change_region(layer_id, old_bounds);
+        self.push_history_region(
             format!("Suppression de fond — {layer_name}"),
             "masks_outlined",
+            region,
         );
         Ok(())
     }
@@ -3213,6 +3373,10 @@ impl SessionState {
             })
             .map(|layer| (layer.id.clone(), layer.transform))
             .collect();
+        let mut old_region = Rect::empty();
+        for (layer_id, _) in &targets {
+            old_region = old_region.union(&self.layer_world_bounds(layer_id));
+        }
         for (layer_id, transform) in targets {
             let inverse = transform.inverse().unwrap_or(Affine::IDENTITY);
             let local_box = inverse.transform_rect(source_rect);
@@ -3250,7 +3414,21 @@ impl SessionState {
             self.mask_clips.insert(layer_id, clip);
         }
         self.content_version += 1;
-        self.push_history("Recadrer les calques", "crop");
+        let mut new_region = old_region;
+        for layer in &self.layers {
+            if matches!(
+                layer.kind,
+                LayerKind::Raster | LayerKind::Vector | LayerKind::Text
+            ) {
+                new_region = new_region.union(&self.layer_world_bounds(&layer.id));
+            }
+        }
+        let region = if new_region.is_empty() {
+            self.full_source_bounds()
+        } else {
+            new_region
+        };
+        self.push_history_region("Recadrer les calques", "crop", region);
     }
 
     fn layer_center(&self, id: &str) -> Option<(f32, f32)> {
@@ -3287,15 +3465,22 @@ impl SessionState {
         if !finite {
             return;
         }
-        let Some(layer) = self.layer_mut(id) else {
-            return;
-        };
-        if layer.transform == transform {
+        if self.layer_index(id).is_none() {
             return;
         }
-        layer.transform = transform;
-        let name = layer.name.clone();
-        self.push_history(format!("Transformer — {name}"), "open_with");
+        let old_bounds = self.layer_world_bounds(id);
+        let name = {
+            let Some(layer) = self.layer_mut(id) else {
+                return;
+            };
+            if layer.transform == transform {
+                return;
+            }
+            layer.transform = transform;
+            layer.name.clone()
+        };
+        let region = self.layer_change_region(id, old_bounds);
+        self.push_history_region(format!("Transformer — {name}"), "open_with", region);
     }
 
     fn begin_layer_transform(&mut self, id: &str) {
@@ -3394,14 +3579,18 @@ impl SessionState {
         };
         if active.history_started {
             if let Some(gid) = active.gesture_id {
+                let old_bounds = self.layer_world_bounds(&active.layer_id);
                 if self.history.cancel_gesture(gid) {
                     if let Some(state) = self.history.current().cloned() {
-                        self.restore(state);
+                        self.restore_state(state);
+                        let region = self.layer_change_region(&active.layer_id, old_bounds);
+                        self.touch_region(region);
                     } else {
                         if let Some(layer) = self.layer_mut(&active.layer_id) {
                             layer.transform = active.base;
                         }
-                        self.touch();
+                        let region = self.layer_change_region(&active.layer_id, old_bounds);
+                        self.touch_region(region);
                     }
                 }
             }
@@ -3415,37 +3604,48 @@ impl SessionState {
             return;
         }
         let (sdx, sdy) = self.output_delta_to_source(dx, dy);
-        let Some(layer) = self.layer_mut(id) else {
-            return;
-        };
-        let next = Affine::translation(sdx, sdy) * layer.transform;
-        if next == layer.transform {
+        if self.layer_index(id).is_none() {
             return;
         }
-        layer.transform = next;
-        let name = layer.name.clone();
-        self.push_history(format!("Déplacer — {name}"), "open_with");
+        let old_bounds = self.layer_world_bounds(id);
+        let name = {
+            let Some(layer) = self.layer_mut(id) else {
+                return;
+            };
+            let next = Affine::translation(sdx, sdy) * layer.transform;
+            if next == layer.transform {
+                return;
+            }
+            layer.transform = next;
+            layer.name.clone()
+        };
+        let region = self.layer_change_region(id, old_bounds);
+        self.push_history_region(format!("Déplacer — {name}"), "open_with", region);
     }
 
     fn flip_layer(&mut self, id: &str, horizontal: bool) {
         let Some((cx, cy)) = self.layer_center(id) else {
             return;
         };
-        let Some(layer) = self.layer_mut(id) else {
-            return;
+        let old_bounds = self.layer_world_bounds(id);
+        let name = {
+            let Some(layer) = self.layer_mut(id) else {
+                return;
+            };
+            let next = Affine::flip(horizontal, !horizontal, cx, cy) * layer.transform;
+            if next == layer.transform {
+                return;
+            }
+            layer.transform = next;
+            layer.name.clone()
         };
-        let next = Affine::flip(horizontal, !horizontal, cx, cy) * layer.transform;
-        if next == layer.transform {
-            return;
-        }
-        layer.transform = next;
-        let name = layer.name.clone();
         let label = if horizontal {
             "Miroir horizontal"
         } else {
             "Miroir vertical"
         };
-        self.push_history(format!("{label} — {name}"), "flip");
+        let region = self.layer_change_region(id, old_bounds);
+        self.push_history_region(format!("{label} — {name}"), "flip", region);
     }
 
     fn rotate_layer(&mut self, id: &str, degrees: f32) {
@@ -3455,30 +3655,43 @@ impl SessionState {
         let Some((cx, cy)) = self.layer_center(id) else {
             return;
         };
-        let Some(layer) = self.layer_mut(id) else {
-            return;
+        let old_bounds = self.layer_world_bounds(id);
+        let name = {
+            let Some(layer) = self.layer_mut(id) else {
+                return;
+            };
+            let next =
+                Affine::around(cx, cy, Affine::rotation(degrees.to_radians())) * layer.transform;
+            if next == layer.transform {
+                return;
+            }
+            layer.transform = next;
+            layer.name.clone()
         };
-        let next = Affine::around(cx, cy, Affine::rotation(degrees.to_radians())) * layer.transform;
-        if next == layer.transform {
-            return;
-        }
-        layer.transform = next;
-        let name = layer.name.clone();
-        self.push_history(format!("Rotation — {name}"), "rotate_90_degrees_cw");
+        let region = self.layer_change_region(id, old_bounds);
+        self.push_history_region(format!("Rotation — {name}"), "rotate_90_degrees_cw", region);
     }
 
     fn reset_layer_transform(&mut self, id: &str) {
-        let Some(layer) = self.layer_mut(id) else {
-            return;
-        };
-        if layer.transform == Affine::IDENTITY {
+        if self.layer_index(id).is_none() {
             return;
         }
-        layer.transform = Affine::IDENTITY;
-        let name = layer.name.clone();
-        self.push_history(
+        let old_bounds = self.layer_world_bounds(id);
+        let name = {
+            let Some(layer) = self.layer_mut(id) else {
+                return;
+            };
+            if layer.transform == Affine::IDENTITY {
+                return;
+            }
+            layer.transform = Affine::IDENTITY;
+            layer.name.clone()
+        };
+        let region = self.layer_change_region(id, old_bounds);
+        self.push_history_region(
             format!("Réinitialiser la transformation — {name}"),
             "restart_alt",
+            region,
         );
     }
 
@@ -3552,7 +3765,8 @@ impl SessionState {
         self.layers[index]
             .effects
             .push(EffectInstance::new(instance_id, effect_id));
-        self.push_history(format!("Effet — {effect_id}"), "auto_awesome");
+        let region = expand_source_rect(self.layer_region_or_full(layer_id), 32);
+        self.push_history_region(format!("Effet — {effect_id}"), "auto_awesome", region);
         Ok(())
     }
 
@@ -3567,9 +3781,11 @@ impl SessionState {
             layer.effects.remove(position)
         };
         self.controls.reset_owner(&removed.owner_id());
-        self.push_history(
+        let region = expand_source_rect(self.layer_region_or_full(layer_id), 32);
+        self.push_history_region(
             format!("Supprimer l'effet — {}", removed.effect_id),
             "delete_outline",
+            region,
         );
     }
 
@@ -3590,7 +3806,8 @@ impl SessionState {
         } else {
             format!("Désactiver l'effet — {effect_id}")
         };
-        self.push_history(label, "auto_awesome");
+        let region = expand_source_rect(self.layer_region_or_full(layer_id), 32);
+        self.push_history_region(label, "auto_awesome", region);
     }
 
     fn move_effect(&mut self, layer_id: &str, instance_id: &str, delta: i32) {
@@ -3614,7 +3831,12 @@ impl SessionState {
             layer.effects.insert(target, effect);
             effect_id
         };
-        self.push_history(format!("Réorganiser l'effet — {moved}"), "swap_vert");
+        let region = expand_source_rect(self.layer_region_or_full(layer_id), 32);
+        self.push_history_region(
+            format!("Réorganiser l'effet — {moved}"),
+            "swap_vert",
+            region,
+        );
     }
 
     fn rasterize_effects(&mut self, layer_id: &str) {
@@ -3626,6 +3848,7 @@ impl SessionState {
         }
         let effects = self.layers[index].effects.clone();
         let name = self.layers[index].name.clone();
+        let old_bounds = self.layer_world_bounds(layer_id);
         let base = self
             .content
             .tiles(layer_id)
@@ -3644,7 +3867,12 @@ impl SessionState {
             self.controls.reset_owner(&effect.owner_id());
         }
         self.layers[index].effects.clear();
-        self.push_history(format!("Rastériser les effets — {name}"), "auto_awesome");
+        let region = expand_source_rect(self.layer_change_region(layer_id, old_bounds), 32);
+        self.push_history_region(
+            format!("Rastériser les effets — {name}"),
+            "auto_awesome",
+            region,
+        );
     }
 
     fn create_document(&mut self, spec: NewDocumentSpec) {
@@ -3811,8 +4039,9 @@ impl SessionState {
             .with_vector(data);
         // Les nouveaux calques arrivent toujours au premier plan (haut de pile).
         self.layers.insert(0, layer);
-        self.selected_layer = Some(id);
-        self.push_history(format!("Forme — {layer_name}"), "category_outlined");
+        self.selected_layer = Some(id.clone());
+        let region = self.layer_region_or_full(&id);
+        self.push_history_region(format!("Forme — {layer_name}"), "category_outlined", region);
     }
 
     fn update_vector_layer(&mut self, id: &str, data: VectorData) {
@@ -3827,13 +4056,15 @@ impl SessionState {
         } else {
             format!("Tracé · {} sous-tracé(s)", data.path.subpaths.len())
         };
+        let old_bounds = self.layer_world_bounds(id);
         let name = {
             let layer = &mut self.layers[index];
             layer.vector = Some(data);
             layer.subtitle = Some(subtitle);
             layer.name.clone()
         };
-        self.push_history(format!("Modifier le tracé — {name}"), "timeline");
+        let region = self.layer_change_region(id, old_bounds);
+        self.push_history_region(format!("Modifier le tracé — {name}"), "timeline", region);
     }
 
     fn boolean_vector_layers(
@@ -3857,6 +4088,9 @@ impl SessionState {
         {
             return;
         }
+        let old_bounds = self
+            .layer_world_bounds(base_id)
+            .union(&self.layer_world_bounds(other_id));
         let mut data = self.layers[base_index].vector.clone().unwrap_or_default();
         data.shape = None;
         data.path = result;
@@ -3871,7 +4105,14 @@ impl SessionState {
             "exclude" => "Exclusion",
             _ => "Union",
         };
-        self.push_history(format!("{label} — {base_name}"), "join_full");
+        let new_bounds = self.layer_world_bounds(base_id);
+        let region = old_bounds.union(&new_bounds);
+        let region = if region.is_empty() {
+            self.full_source_bounds()
+        } else {
+            region
+        };
+        self.push_history_region(format!("{label} — {base_name}"), "join_full", region);
     }
 
     fn text_snippet_name(content: &str) -> Option<String> {
@@ -3905,8 +4146,9 @@ impl SessionState {
             .with_subtitle(subtitle)
             .with_text(data);
         self.layers.insert(0, layer);
-        self.selected_layer = Some(id);
-        self.push_history(history_label, "title");
+        self.selected_layer = Some(id.clone());
+        let region = self.layer_region_or_full(&id);
+        self.push_history_region(history_label, "title", region);
     }
 
     fn update_text_layer(&mut self, id: &str, data: TextData) {
@@ -3918,6 +4160,7 @@ impl SessionState {
         }
         let subtitle = Self::text_subtitle(&data);
         let new_name = Self::text_snippet_name(&data.content);
+        let old_bounds = self.layer_world_bounds(id);
         let name = {
             let layer = &mut self.layers[index];
             layer.text = Some(data);
@@ -3927,7 +4170,12 @@ impl SessionState {
             }
             layer.name.clone()
         };
-        self.push_history(format!("Modifier le texte — {name}"), "edit_outlined");
+        let region = self.layer_change_region(id, old_bounds);
+        self.push_history_region(
+            format!("Modifier le texte — {name}"),
+            "edit_outlined",
+            region,
+        );
     }
 
     fn convert_text_to_vector(&mut self, id: &str, path: VectorPath) {
@@ -3938,6 +4186,7 @@ impl SessionState {
             return;
         }
         let old_name = self.layers[index].name.clone();
+        let old_bounds = self.layer_world_bounds(id);
         let text = self.layers[index].text.clone().unwrap_or_default();
         let new_name = if old_name.starts_with("Contour — ") {
             old_name.clone()
@@ -3960,7 +4209,12 @@ impl SessionState {
             layer.text = None;
         }
         self.selected_layer = Some(id.to_string());
-        self.push_history(format!("Convertir en contour — {old_name}"), "gesture");
+        let region = self.layer_change_region(id, old_bounds);
+        self.push_history_region(
+            format!("Convertir en contour — {old_name}"),
+            "gesture",
+            region,
+        );
     }
 
     fn set_layer_style(&mut self, id: &str, style: Option<LayerStyle>) {
@@ -3971,16 +4225,27 @@ impl SessionState {
             style.stroke.is_some() || !style.shadows.is_empty() || style.fill.is_some()
         });
         let name = self.layers[index].name.clone();
+        let old_margin = layer_style_extent(self.layers[index].styles.as_ref());
+        let old_bounds = expand_source_rect(self.layer_world_bounds(id), old_margin);
         self.layers[index].styles = normalized;
-        self.push_history(format!("Style de calque — {name}"), "auto_awesome");
+        let new_margin = layer_style_extent(self.layers[index].styles.as_ref());
+        let new_bounds = expand_source_rect(self.layer_world_bounds(id), new_margin);
+        let region = old_bounds.union(&new_bounds);
+        let region = if region.is_empty() {
+            self.full_source_bounds()
+        } else {
+            region
+        };
+        self.push_history_region(format!("Style de calque — {name}"), "auto_awesome", region);
     }
 
     fn add_layer(&mut self, kind: LayerKind, name: &str) {
         let id = self.next_layer_id();
         let label = format!("{name} {}", self.layers.len() + 1);
         self.layers.insert(0, Layer::new(id.clone(), label, kind));
-        self.selected_layer = Some(id);
-        self.push_history("Nouveau calque", "add");
+        self.selected_layer = Some(id.clone());
+        let region = self.layer_region_or_full(&id);
+        self.push_history_region("Nouveau calque", "add", region);
     }
 
     fn duplicate_layer(&mut self, id: &str) {
@@ -4035,8 +4300,9 @@ impl SessionState {
             self.content.set_mask(copy_id.clone(), mask);
         }
         self.layers.insert(index, copy);
-        self.selected_layer = Some(copy_id);
-        self.push_history(format!("Dupliquer — {original_name}"), "copy");
+        self.selected_layer = Some(copy_id.clone());
+        let region = self.layer_region_or_full(&copy_id);
+        self.push_history_region(format!("Dupliquer — {original_name}"), "copy", region);
     }
 
     fn delete_layer(&mut self, id: &str) {
@@ -4046,6 +4312,7 @@ impl SessionState {
         let Some(index) = self.layer_index(id) else {
             return;
         };
+        let old_bounds = self.layer_world_bounds(id);
         let removed = self.layers.remove(index);
         let effect_owners: Vec<String> = removed
             .effects
@@ -4064,15 +4331,25 @@ impl SessionState {
         if self.selected_layer.as_deref() == Some(id) {
             self.selected_layer = self.layers.first().map(|layer| layer.id.clone());
         }
-        self.push_history(format!("Supprimer — {}", removed.name), "delete_outline");
+        let region = if old_bounds.is_empty() {
+            self.full_source_bounds()
+        } else {
+            old_bounds
+        };
+        self.push_history_region(
+            format!("Supprimer — {}", removed.name),
+            "delete_outline",
+            region,
+        );
     }
 
     fn add_group(&mut self, name: &str) {
         let id = self.next_layer_id();
         self.layers
             .insert(0, Layer::new(id.clone(), name, LayerKind::Group));
-        self.selected_layer = Some(id);
-        self.push_history("Nouveau groupe", "create_new_folder_outlined");
+        self.selected_layer = Some(id.clone());
+        let region = self.layer_region_or_full(&id);
+        self.push_history_region("Nouveau groupe", "create_new_folder_outlined", region);
     }
 
     fn move_layer(&mut self, id: &str, delta: i32) {
@@ -4083,10 +4360,19 @@ impl SessionState {
         if target == index {
             return;
         }
+        let low = index.min(target);
+        let high = index.max(target);
+        let mut region = Rect::empty();
+        for layer in &self.layers[low..=high] {
+            region = region.union(&self.layer_world_bounds(&layer.id));
+        }
+        if region.is_empty() {
+            region = self.full_source_bounds();
+        }
         let layer = self.layers.remove(index);
         let name = layer.name.clone();
         self.layers.insert(target, layer);
-        self.push_history(format!("Réorganiser — {name}"), "swap_vert");
+        self.push_history_region(format!("Réorganiser — {name}"), "swap_vert", region);
     }
 
     fn insert_adjustment(&mut self, info: AdjustmentInfo) -> String {
@@ -4185,6 +4471,42 @@ impl SessionState {
         }
         removed |= had_controls;
         removed
+    }
+}
+
+/// Marge visuelle ajoutée par les contours et ombres d'un style de calque.
+fn layer_style_extent(style: Option<&LayerStyle>) -> i32 {
+    let Some(style) = style else {
+        return 0;
+    };
+    let mut margin = 0.0f32;
+    if let Some(stroke) = &style.stroke {
+        margin = margin.max(stroke.width.abs());
+    }
+    for shadow in &style.shadows {
+        let reach = shadow.offset_x.abs().max(shadow.offset_y.abs())
+            + shadow.spread.abs()
+            + shadow.blur.abs() * 2.0;
+        margin = margin.max(reach);
+    }
+    if margin.is_finite() {
+        margin.ceil() as i32
+    } else {
+        0
+    }
+}
+
+/// Étend une région source d'une marge (effets à halo, ombres de style).
+fn expand_source_rect(rect: Rect, margin: i32) -> Rect {
+    if rect.is_empty() || margin <= 0 {
+        rect
+    } else {
+        Rect::new(
+            rect.x - margin,
+            rect.y - margin,
+            rect.width + margin * 2,
+            rect.height + margin * 2,
+        )
     }
 }
 
@@ -4735,5 +5057,307 @@ mod tests {
         assert_eq!(mask.get(120, 50).r, 0);
         state.apply(SessionCommand::Undo).unwrap();
         assert!(state.content.mask("l-bg").is_none());
+    }
+    fn dirty_raster_state_with(offset: (f32, f32)) -> (SessionState, String) {
+        let mut state = SessionState::seeded();
+        state
+            .apply(SessionCommand::CreateDocument(NewDocumentSpec {
+                name: "Dirty".into(),
+                width: 200,
+                height: 200,
+                resolution: 72.0,
+                color_space: "sRGB".into(),
+                bit_depth: 8,
+                background: "Transparent".into(),
+            }))
+            .unwrap();
+        let id = state.snapshot().layers[0].id.clone();
+        let grid = TileGrid::from_fn(64, 64, |x, y| {
+            let in_vertical = (8..32).contains(&x) && (8..56).contains(&y);
+            let in_horizontal = (8..56).contains(&x) && (8..32).contains(&y);
+            if in_vertical || in_horizontal {
+                Rgba8::new(220, 40, 30, 255)
+            } else {
+                Rgba8::TRANSPARENT
+            }
+        });
+        state.content.set_raster(id.clone(), Arc::new(grid));
+        state.layers[0].transform = Affine::translation(offset.0, offset.1);
+        state
+            .apply(SessionCommand::PushHistory {
+                label: "Base".into(),
+                icon: "circle".into(),
+            })
+            .unwrap();
+        state.take_dirty();
+        (state, id)
+    }
+
+    fn dirty_raster_state() -> (SessionState, String) {
+        dirty_raster_state_with((50.0, 50.0))
+    }
+
+    fn dirty_pixel(state: &SessionState, x: u32, y: u32) -> Rgba8 {
+        let frame = compose_document(&state.document_model());
+        let offset = ((y as usize) * frame.width as usize + x as usize) * 4;
+        Rgba8::new(
+            frame.pixels[offset],
+            frame.pixels[offset + 1],
+            frame.pixels[offset + 2],
+            frame.pixels[offset + 3],
+        )
+    }
+
+    fn local_dirty(dirty: &[Rect], canvas: i64, context: &str) -> Rect {
+        assert_eq!(dirty.len(), 1, "{context} : {dirty:?}");
+        let rect = dirty[0];
+        assert!(rect.width > 0 && rect.height > 0, "{context} : {rect:?}");
+        assert!(
+            rect.area() < canvas / 2,
+            "{context} : dirty-rect non locale {rect:?}"
+        );
+        rect
+    }
+
+    #[test]
+    fn transformations_ont_des_dirty_rects_locales_et_pixels_exacts() {
+        let canvas = 200 * 200;
+
+        // SetLayerTransform : translation absolue (90, 80).
+        let (mut state, id) = dirty_raster_state();
+        assert_eq!(dirty_pixel(&state, 65, 70), Rgba8::new(220, 40, 30, 255));
+        state
+            .apply(SessionCommand::SetLayerTransform {
+                id: id.clone(),
+                transform: Affine::translation(90.0, 80.0),
+            })
+            .unwrap();
+        local_dirty(&state.take_dirty(), canvas, "set_layer_transform");
+        assert_eq!(dirty_pixel(&state, 65, 70).a, 0);
+        assert_eq!(dirty_pixel(&state, 105, 100), Rgba8::new(220, 40, 30, 255));
+
+        // TranslateLayer : (+20, +10) par rapport à l'état courant.
+        let (mut state, id) = dirty_raster_state();
+        state
+            .apply(SessionCommand::TranslateLayer {
+                id: id.clone(),
+                dx: 20.0,
+                dy: 10.0,
+            })
+            .unwrap();
+        local_dirty(&state.take_dirty(), canvas, "translate_layer");
+        assert_eq!(dirty_pixel(&state, 65, 70).a, 0);
+        assert_eq!(dirty_pixel(&state, 85, 80), Rgba8::new(220, 40, 30, 255));
+
+        // FlipLayer : miroir horizontal autour du centre.
+        let (mut state, id) = dirty_raster_state();
+        state
+            .apply(SessionCommand::FlipLayer {
+                id: id.clone(),
+                horizontal: true,
+            })
+            .unwrap();
+        let rect = local_dirty(&state.take_dirty(), canvas, "flip_layer");
+        assert_eq!(rect, Rect::new(49, 49, 66, 66));
+        assert_eq!(dirty_pixel(&state, 65, 95).a, 0);
+        assert_eq!(dirty_pixel(&state, 99, 95), Rgba8::new(220, 40, 30, 255));
+
+        // RotateLayer : 90° autour du centre.
+        let (mut state, id) = dirty_raster_state();
+        state
+            .apply(SessionCommand::RotateLayer {
+                id: id.clone(),
+                degrees: 90.0,
+            })
+            .unwrap();
+        local_dirty(&state.take_dirty(), canvas, "rotate_layer");
+        assert_eq!(dirty_pixel(&state, 65, 95).a, 0);
+        assert_eq!(dirty_pixel(&state, 95, 95), Rgba8::new(220, 40, 30, 255));
+    }
+
+    #[test]
+    fn reset_et_annulation_de_transformation_restent_locales() {
+        let canvas = 200 * 200;
+        let (mut state, id) = dirty_raster_state_with((10.0, 10.0));
+        state
+            .apply(SessionCommand::SetLayerTransform {
+                id: id.clone(),
+                transform: Affine::translation(50.0, 50.0),
+            })
+            .unwrap();
+        state.take_dirty();
+        state
+            .apply(SessionCommand::ResetLayerTransform { id: id.clone() })
+            .unwrap();
+        local_dirty(&state.take_dirty(), canvas, "reset_layer_transform");
+        assert_eq!(dirty_pixel(&state, 25, 30), Rgba8::new(220, 40, 30, 255));
+        assert_eq!(dirty_pixel(&state, 65, 70).a, 0);
+
+        let (mut state, id) = dirty_raster_state();
+        let history_len = state.snapshot().history.len();
+        state
+            .apply(SessionCommand::BeginLayerTransform { id: id.clone() })
+            .unwrap();
+        state
+            .apply(SessionCommand::UpdateLayerTransform {
+                id: id.clone(),
+                dx: 30.0,
+                dy: 15.0,
+            })
+            .unwrap();
+        local_dirty(&state.take_dirty(), canvas, "update_layer_transform");
+        state.take_dirty();
+        state.apply(SessionCommand::CancelLayerTransform).unwrap();
+        local_dirty(&state.take_dirty(), canvas, "cancel_layer_transform");
+        assert_eq!(dirty_pixel(&state, 65, 70), Rgba8::new(220, 40, 30, 255));
+        assert_eq!(dirty_pixel(&state, 95, 85).a, 0);
+        assert_eq!(state.snapshot().history.len(), history_len);
+    }
+
+    #[test]
+    fn transformation_sous_recadrage_garde_une_dirty_locale_en_sortie() {
+        let (mut state, id) = dirty_raster_state();
+        state
+            .apply(SessionCommand::ApplyCrop {
+                x: 20.0,
+                y: 10.0,
+                width: 160,
+                height: 160,
+                angle_degrees: 0.0,
+            })
+            .unwrap();
+        state.take_dirty();
+        state
+            .apply(SessionCommand::TranslateLayer {
+                id,
+                dx: 10.0,
+                dy: 5.0,
+            })
+            .unwrap();
+        let dirty = state.take_dirty();
+        let rect = local_dirty(&dirty, 160 * 160, "transform sous recadrage");
+        assert!(rect.x + rect.width <= 160 && rect.y + rect.height <= 160);
+        let frame = compose_document(&state.document_model());
+        assert_eq!((frame.width, frame.height), (160, 160));
+        let pixel = |x: u32, y: u32| {
+            let offset = ((y as usize) * frame.width as usize + x as usize) * 4;
+            Rgba8::new(
+                frame.pixels[offset],
+                frame.pixels[offset + 1],
+                frame.pixels[offset + 2],
+                frame.pixels[offset + 3],
+            )
+        };
+        // Source (65, 70) → sortie (45, 60) libérée ; (75, 75) → sortie (55, 65).
+        assert_eq!(pixel(45, 60).a, 0);
+        assert_eq!(pixel(55, 65), Rgba8::new(220, 40, 30, 255));
+    }
+
+    #[test]
+    fn opacite_fusion_visibilite_ordre_effets_et_reglages_sales_locale() {
+        let canvas = 200 * 200;
+        let (mut state, id) = dirty_raster_state();
+        state
+            .apply(SessionCommand::SetLayerOpacity {
+                id: id.clone(),
+                value: 0.5,
+            })
+            .unwrap();
+        local_dirty(&state.take_dirty(), canvas, "opacité");
+        let pixel = dirty_pixel(&state, 65, 70);
+        assert!(
+            pixel.a > 100 && pixel.a < 160,
+            "alpha attendu ~128 : {pixel:?}"
+        );
+
+        state
+            .apply(SessionCommand::SetLayerBlend {
+                id: id.clone(),
+                mode: "Produit".into(),
+            })
+            .unwrap();
+        local_dirty(&state.take_dirty(), canvas, "mode de fusion");
+
+        state
+            .apply(SessionCommand::ToggleLayerVisibility(id.clone()))
+            .unwrap();
+        local_dirty(&state.take_dirty(), canvas, "visibilité");
+        assert_eq!(dirty_pixel(&state, 65, 70).a, 0);
+        state
+            .apply(SessionCommand::ToggleLayerVisibility(id.clone()))
+            .unwrap();
+        local_dirty(&state.take_dirty(), canvas, "réaffichage");
+
+        // Ordre : union des calques dont l'empilement change, pas plein cadre.
+        let path = VectorPath {
+            subpaths: vec![imagin_core::Subpath {
+                nodes: [(10.0, 10.0), (25.0, 10.0), (25.0, 25.0), (10.0, 25.0)]
+                    .iter()
+                    .map(|&(x, y)| PathNode::corner(Vec2::new(x, y)))
+                    .collect(),
+                closed: true,
+            }],
+        };
+        state
+            .apply(SessionCommand::AddVectorLayer {
+                data: VectorData {
+                    shape: None,
+                    path,
+                    fill: Some(Fill::Solid(Rgba8::new(30, 80, 220, 255))),
+                    stroke: None,
+                    fill_rule: FillRule::NonZero,
+                },
+                name: Some("Petit".into()),
+            })
+            .unwrap();
+        state.take_dirty();
+        let index = state.layer_index(&id).expect("forme");
+        state
+            .apply(SessionCommand::MoveLayer {
+                id: id.clone(),
+                delta: -(index as i32),
+            })
+            .unwrap();
+        local_dirty(&state.take_dirty(), canvas, "ordre des calques");
+
+        let (mut state, id) = dirty_raster_state();
+        state
+            .apply(SessionCommand::AddEffect {
+                layer_id: id.clone(),
+                effect_id: "posterize".into(),
+            })
+            .unwrap();
+        local_dirty(&state.take_dirty(), canvas, "ajout d'effet");
+        let instance = state
+            .snapshot()
+            .layers
+            .into_iter()
+            .find(|layer| layer.id == id)
+            .and_then(|layer| layer.effects.last().cloned())
+            .expect("instance d'effet");
+        state
+            .apply(SessionCommand::SetNumber {
+                owner_id: format!("effect:{}", instance.id),
+                control_id: "levels".into(),
+                value: 4.0,
+            })
+            .unwrap();
+        local_dirty(&state.take_dirty(), canvas, "contrôle d'effet");
+
+        // Un réglage global reste plein canevas : il peut modifier tout le
+        // document situé sous lui.
+        let (mut state, _) = dirty_raster_state();
+        state
+            .apply(SessionCommand::ApplyAdjustment(AdjustmentInfo::new(
+                "exposure",
+                "Exposition",
+                "Lumière et couleur",
+                "Luminosité globale",
+            )))
+            .unwrap();
+        let dirty = state.take_dirty();
+        assert_eq!(dirty.len(), 1);
+        assert_eq!(dirty[0], Rect::from_size(200, 200));
+        assert!(dirty[0].covers(&Rect::from_size(200, 200)));
     }
 }

@@ -27,20 +27,23 @@
 //!   (`Rgba16Float` si l'adaptateur sait y rendre, sinon `Rgba8Unorm`).
 //! - **Viewport** : [`imagin_core::Viewport`] (pan/zoom) et
 //!   `DocModel::view` (recadrage/redressement) sont appliqués dans le shader
-//!   de composition ; `dirty` est toujours renvoyé plein cadre (pas de
-//!   composition incrémentale GPU à ce jalon).
+//!   de composition.
 //! - **Canevas résident et mipmaps** : [`GpuRenderer::render_viewport_cached`]
 //!   compose le document une fois à sa résolution dans une texture linéaire
 //!   prémultipliée résidente avec chaîne de mipmaps GPU, puis sert les frames
 //!   suivantes (pan/zoom/rotation, [`DisplayOptions`]) en une seule passe
 //!   d'affichage : filtrage nearest/bilinéaire/trilinéaire ([`DisplayFilter`])
-//!   et damier de transparence optionnel. Le port `Renderer::render_viewport`
-//!   passe par ce chemin ; `render_document`, `try_render_viewport` et
-//!   l'export restent sur le chemin composition/readback historique.
-//!   Un changement de contenu, de révision, de vue, de profil ou une zone sale
-//!   reconstruit le canevas et toute sa chaîne de mips ; les compteurs
-//!   `canvas_cache_builds`, `canvas_cache_hits`, `canvas_mip_updates` et
-//!   `canvas_cache_drops` exposent le diagnostic.
+//!   et damier de transparence optionnel. Les changements de caméra sans
+//!   dirty-rect passent par ce chemin ; `render_document`, `try_render_viewport`
+//!   et l'export restent sur le chemin composition/readback historique.
+//! - **Cache incrémental** : checkpoints de préfixe/suffixe bornés en mémoire
+//!   (LRU), comparaison structurelle par pointeurs `Arc` et uniformes,
+//!   grille de chunks alignée sur [`CACHE_CHUNK_SIZE`] (512 px) et mises à
+//!   jour scissorées des seuls chunks sales quand le contexte et la frame
+//!   précédente sont réutilisables. Le readback reste plein cadre.
+//! - **Présentation directe** : [`GpuRenderer::render_viewport_cached`] peut
+//!   être présenté sur une `wgpu::Surface` Android zéro-copie via
+//!   `present_viewport` (sans readback) ; le chemin headless reste le repli.
 //!
 //! ## Prépass statique et fluidité des déplacements
 //!
@@ -73,14 +76,12 @@
 //!   netteté, débruitage, débanding, super-résolution locale — ils nécessitent
 //!   un voisinage de pixels (halo) et ne sont pas encore exprimés en shaders ;
 //! - **inversion du canal alpha** (`feature: "adjustment-alpha"`) : la LUT 3D
-//!   ne transporte que la couleur droite, l'alpha est préservé par contrat ;
-//! - **dirty-rect / composition incrémentale GPU** : le readback est plein
-//!   cadre à chaque frame, la fluidité vient du fait que seuls des quads
-//!   plein écran GPU sont rejoués (aucune rasterisation ni prépass CPU). Une
-//!   zone sale non vide reconstruit tout le canevas résident et régénère la
-//!   chaîne complète de mips (pas encore de mise à jour partielle par région
-//!   de mip). Les documents dépassant 4096² pixels ou la dimension maximale
-//!   de texture retombent sur le chemin historique sans canevas résident.
+//!   ne transporte que la couleur droite, l'alpha est préservé par contrat.
+//!
+//! Le readback reste plein cadre ; la composition incrémentale évite les
+//! passes de composition et de résolution hors des chunks sales. Une zone sale
+//! reconstruit le canevas résident et sa chaîne de mips ; les documents
+//! dépassant 4096² pixels retombent sur le chemin historique sans canevas.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -96,7 +97,7 @@ mod texture;
 
 pub use canvas_cache::{DisplayFilter, DisplayOptions};
 pub use error::GpuError;
-pub use renderer::{GpuCapabilities, GpuOptions, GpuRenderer};
+pub use renderer::{GpuCapabilities, GpuOptions, GpuRenderer, CACHE_CHUNK_SIZE};
 pub use surface::{GpuViewportSurfaceTarget, ViewportSurfaceProvider};
 
 /// Réexport de `wgpu` pour construire [`GpuOptions`] sans dépendance directe.
