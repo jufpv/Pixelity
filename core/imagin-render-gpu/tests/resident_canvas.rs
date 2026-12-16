@@ -495,3 +495,173 @@ fn damier_rotation_et_filtres_d_affichage() {
     assert_eq!(renderer.canvas_cache_builds(), 1);
     assert_eq!(renderer.canvas_cache_hits(), 2 + 4);
 }
+
+#[test]
+fn mise_a_jour_partielle_par_tuiles_et_mips_garde_la_parite() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let Some(mut reference) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (640, 512);
+    let make_grid = |variant: u8| {
+        grid(width, height, move |x, y| {
+            let left = x < 64 && y < 64;
+            if left && variant == 1 {
+                Rgba8::new(250, 40, 40, 255)
+            } else {
+                Rgba8::new(
+                    (30 + x / 3) as u8,
+                    (40 + y / 2) as u8,
+                    (90 + ((x + y) % 64) * 2) as u8,
+                    255,
+                )
+            }
+        })
+    };
+    let make_doc = |variant: u8, revision: u64| {
+        let mut content = ContentMap::new();
+        content.set_raster("fond", make_grid(variant));
+        document(width, height, &[raster_layer("fond")], &content, revision)
+    };
+    let request = RenderRequest {
+        viewport: Viewport::fit(width, height, width, height),
+        dirty: Vec::new(),
+    };
+    let doc0 = make_doc(0, 70);
+    let frame0 = renderer
+        .render_viewport_cached(&doc0, &request)
+        .expect("canevas initial");
+    assert_parity(&cpu_viewport(&doc0, &request), &frame0, "initial");
+    assert_eq!(renderer.canvas_cache_builds(), 1);
+    assert_eq!(renderer.canvas_partial_updates(), 0);
+    let mips_after_initial = renderer.canvas_mip_updates();
+
+    // Modification localisée dans le chunk gauche (64×64 < chunk 512) :
+    // seuls les chunks/mips concernés sont mis à jour, sans reconstruction.
+    let doc1 = make_doc(1, 71);
+    let dirty_request = RenderRequest {
+        viewport: request.viewport,
+        dirty: vec![imagin_core::Rect::new(0, 0, 64, 64)],
+    };
+    let frame1 = renderer
+        .render_viewport_cached(&doc1, &dirty_request)
+        .expect("mise à jour partielle");
+    assert_parity(
+        &cpu_viewport(&doc1, &request),
+        &frame1,
+        "partiel tuile gauche",
+    );
+    assert_eq!(
+        renderer.canvas_cache_builds(),
+        1,
+        "la mise à jour partielle ne doit pas reconstruire le canevas"
+    );
+    assert_eq!(renderer.canvas_partial_updates(), 1);
+    assert!(
+        renderer.canvas_mip_updates() > mips_after_initial,
+        "les mips touchées doivent être régénérées"
+    );
+    assert_eq!(frame_pixel(&frame1, 8, 8), Rgba8::new(250, 40, 40, 255));
+    assert_eq!(
+        frame_pixel(&frame1, 520, 64),
+        frame_pixel(&frame0, 520, 64),
+        "le chunk droit non sale doit rester intact"
+    );
+
+    // Une frame caméra sans dirty réutilise ensuite le canevas mis à jour.
+    let hits_before = renderer.canvas_cache_hits();
+    let frame1_hit = renderer
+        .render_viewport_cached(&doc1, &request)
+        .expect("hit après partiel");
+    assert_parity(
+        &cpu_viewport(&doc1, &request),
+        &frame1_hit,
+        "hit après partiel",
+    );
+    assert_eq!(renderer.canvas_cache_hits(), hits_before + 1);
+    assert_eq!(renderer.canvas_cache_builds(), 1);
+
+    // Zoom arrière (mips niveau 1) : comparer à un canevas reconstruit à neuf
+    // sur le même document avec le même filtre trilinéaire.
+    let zoom = RenderRequest {
+        viewport: Viewport {
+            x: 0.0,
+            y: 0.0,
+            width: width as f32 as f64,
+            height: height as f32 as f64,
+            out_width: width / 2,
+            out_height: height / 2,
+        },
+        dirty: Vec::new(),
+    };
+    let options = DisplayOptions {
+        filter: DisplayFilter::Trilinear,
+        ..DisplayOptions::default()
+    };
+    let partial_zoom = renderer
+        .render_viewport_cached_with_options(&doc1, &zoom, &options)
+        .expect("zoom mips partielles");
+    let fresh_zoom = reference
+        .render_viewport_cached_with_options(&doc1, &zoom, &options)
+        .expect("zoom mips complètes");
+    let mut max_diff = 0i32;
+    for (a, b) in partial_zoom.pixels.iter().zip(fresh_zoom.pixels.iter()) {
+        max_diff = max_diff.max((*a as i32 - *b as i32).abs());
+    }
+    assert!(
+        max_diff <= 2,
+        "les mips partielles doivent rester équivalentes au canevas complet (écart max {max_diff})"
+    );
+
+    // Pendant un drag actif, une dirty-rect partielle met aussi à jour le
+    // canevas par tuiles/mips (pas de reconstruction complète).
+    renderer.set_moving_layer(Some("fond"));
+    let doc_drag = make_doc(0, 73);
+    let drag_request = RenderRequest {
+        viewport: request.viewport,
+        dirty: vec![imagin_core::Rect::new(0, 0, 64, 64)],
+    };
+    let drag_frame = renderer
+        .render_viewport_cached(&doc_drag, &drag_request)
+        .expect("drag partiel canevas");
+    assert_parity(
+        &cpu_viewport(&doc_drag, &request),
+        &drag_frame,
+        "drag partiel canevas",
+    );
+    assert_eq!(renderer.canvas_cache_builds(), 1);
+    assert_eq!(renderer.canvas_partial_updates(), 2);
+    renderer.set_moving_layer(None);
+    let hit_after_drag = renderer
+        .render_viewport_cached(&doc_drag, &request)
+        .expect("hit après drag");
+    assert_parity(
+        &cpu_viewport(&doc_drag, &request),
+        &hit_after_drag,
+        "hit après drag",
+    );
+    assert_eq!(renderer.canvas_cache_builds(), 1);
+
+    // Dirty couvrant tout le canevas : retour à une reconstruction complète.
+    let full_dirty = RenderRequest {
+        viewport: request.viewport,
+        dirty: vec![imagin_core::Rect::new(0, 0, width as i32, height as i32)],
+    };
+    let doc2 = make_doc(0, 72);
+    let frame2 = renderer
+        .render_viewport_cached(&doc2, &full_dirty)
+        .expect("dirty plein canevas");
+    assert_parity(
+        &cpu_viewport(&doc2, &request),
+        &frame2,
+        "dirty plein canevas",
+    );
+    assert_eq!(
+        renderer.canvas_cache_builds(),
+        2,
+        "un dirty plein canevas reconstruit entièrement"
+    );
+    assert_eq!(renderer.canvas_partial_updates(), 2);
+}

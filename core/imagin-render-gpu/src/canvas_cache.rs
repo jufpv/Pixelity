@@ -9,7 +9,7 @@
 //! ce budget n'entre pas en cache et le renderer retombe sur le chemin de
 //! composition/readback historique.
 
-use imagin_core::{Affine, ColorProfile};
+use imagin_core::{Affine, ColorProfile, Rect};
 
 use crate::pipeline::{create_mip_bind_group, GpuPipelines};
 use crate::renderer::{same_render_nodes, RenderNode};
@@ -77,10 +77,14 @@ pub(crate) fn canvas_eligible(width: u32, height: u32, max_dimension: u32) -> bo
 
 /// Texture du canevas composite et sa chaîne de mipmaps pré-liée.
 pub(crate) struct CachedCanvas {
+    /// Largeur du niveau 0.
+    width: u32,
+    /// Hauteur du niveau 0.
+    height: u32,
     /// Nombre de niveaux de mip (au moins 1).
     pub mip_levels: u32,
     /// Texture maintenue vivante avec ses vues.
-    _texture: wgpu::Texture,
+    texture: wgpu::Texture,
     /// Vue sur toute la chaîne (échantillonnage de la passe d'affichage).
     pub sample_view: wgpu::TextureView,
     /// Vues mono-niveau, indexées par niveau de mip.
@@ -110,7 +114,9 @@ impl CachedCanvas {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let sample_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -138,8 +144,10 @@ impl CachedCanvas {
             ));
         }
         Self {
+            width,
+            height,
             mip_levels,
-            _texture: texture,
+            texture,
             sample_view,
             mip_views,
             mip_bind_groups,
@@ -149,6 +157,11 @@ impl CachedCanvas {
     /// Vue cible du niveau 0 (destination de la copie du composite).
     pub fn level_zero_view(&self) -> &wgpu::TextureView {
         &self.mip_views[0]
+    }
+
+    /// Texture du canevas (copies de régions vers/depuis le niveau 0).
+    pub fn texture(&self) -> &wgpu::Texture {
+        &self.texture
     }
 
     /// Encode la génération complète de la chaîne de mipmaps (niveaux 1..n).
@@ -185,6 +198,101 @@ impl CachedCanvas {
         }
         passes
     }
+
+    /// Régénère seulement les régions de la chaîne de mipmaps touchées par
+    /// les rectangles sales du niveau 0 (coordonnées pixels du canevas).
+    ///
+    /// Chaque niveau est réduit par deux et élargi d'un texel pour couvrir le
+    /// voisinage bilinéaire ; les pixels hors des régions sales restent intacts
+    /// (`LoadOp::Load` + scissor). Retourne le nombre de passes mip encodées.
+    pub fn encode_mip_update(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        pipelines: &GpuPipelines,
+        dirty_level_zero: &[Rect],
+    ) -> u32 {
+        let mut rects: Vec<Rect> = dirty_level_zero
+            .iter()
+            .filter_map(|rect| {
+                let clipped = rect.clip(self.width, self.height);
+                (!clipped.is_empty()).then_some(clipped)
+            })
+            .collect();
+        if rects.is_empty() {
+            return 0;
+        }
+        let mut passes = 0;
+        for level in 1..self.mip_levels as usize {
+            let level_width = (self.width >> level).max(1);
+            let level_height = (self.height >> level).max(1);
+            let level_rects: Vec<Rect> = rects
+                .iter()
+                .filter_map(|rect| reduce_dirty_rect(*rect, level_width, level_height))
+                .collect();
+            if level_rects.is_empty() {
+                break;
+            }
+            let color_attachment = Some(wgpu::RenderPassColorAttachment {
+                view: &self.mip_views[level],
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("imagin mip partial pass"),
+                color_attachments: &[color_attachment],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&pipelines.mip);
+            pass.set_bind_group(0, &self.mip_bind_groups[level - 1], &[]);
+            for rect in &level_rects {
+                pass.set_scissor_rect(
+                    rect.x as u32,
+                    rect.y as u32,
+                    rect.width as u32,
+                    rect.height as u32,
+                );
+                pass.draw(0..3, 0..1);
+            }
+            passes += 1;
+            rects = level_rects;
+        }
+        passes
+    }
+}
+
+/// Réduit un rectangle sale d'un niveau de mip au niveau suivant, avec une
+/// marge d'un texel pour couvrir le filtrage bilinéaire au bord.
+fn reduce_dirty_rect(rect: Rect, width: u32, height: u32) -> Option<Rect> {
+    if rect.is_empty() || width == 0 || height == 0 {
+        return None;
+    }
+    let x0 = rect.x.max(0) as u32;
+    let y0 = rect.y.max(0) as u32;
+    let x1 = rect.right().max(0) as u32;
+    let y1 = rect.bottom().max(0) as u32;
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let dx0 = (x0 / 2).saturating_sub(1).min(width);
+    let dy0 = (y0 / 2).saturating_sub(1).min(height);
+    let dx1 = x1.div_ceil(2).saturating_add(1).min(width);
+    let dy1 = y1.div_ceil(2).saturating_add(1).min(height);
+    if dx1 <= dx0 || dy1 <= dy0 {
+        return None;
+    }
+    Some(Rect::new(
+        dx0 as i32,
+        dy0 as i32,
+        (dx1 - dx0) as i32,
+        (dy1 - dy0) as i32,
+    ))
 }
 
 /// Métadonnées d'identité d'un canevas résident.
@@ -242,6 +350,7 @@ struct CachedEntry {
 pub(crate) struct CanvasCache {
     entry: Option<CachedEntry>,
     builds: u64,
+    partials: u64,
     hits: u64,
     mip_updates: u64,
     drops: u64,
@@ -253,6 +362,7 @@ impl CanvasCache {
         Self {
             entry: None,
             builds: 0,
+            partials: 0,
             hits: 0,
             mip_updates: 0,
             drops: 0,
@@ -284,6 +394,60 @@ impl CanvasCache {
                 canonical_nodes,
             )
         })
+    }
+
+    /// Vrai si le canevas résident a la même identité documentaire que la
+    /// demande (dimensions, source, vue, profil) et peut être mis à jour par
+    /// tuiles/mips sur dirty-rect.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compatible_identity(
+        &self,
+        width: u32,
+        height: u32,
+        source_width: u32,
+        source_height: u32,
+        view: Affine,
+        profile: ColorProfile,
+    ) -> bool {
+        self.entry.as_ref().is_some_and(|entry| {
+            entry.metadata.width == width
+                && entry.metadata.height == height
+                && entry.metadata.source_width == source_width
+                && entry.metadata.source_height == source_height
+                && entry.metadata.view == view
+                && entry.metadata.profile == profile
+        })
+    }
+
+    /// Retire temporairement l'entrée compatible pour une mise à jour
+    /// partielle ; l'appelant la restitue via [`Self::store_updated`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn take_compatible(
+        &mut self,
+        width: u32,
+        height: u32,
+        source_width: u32,
+        source_height: u32,
+        view: Affine,
+        profile: ColorProfile,
+    ) -> Option<(CanvasMetadata, CachedCanvas)> {
+        if !self.compatible_identity(width, height, source_width, source_height, view, profile) {
+            return None;
+        }
+        let entry = self.entry.take()?;
+        Some((entry.metadata, entry.canvas))
+    }
+
+    /// Restitue une entrée après une mise à jour partielle sans compter de
+    /// suppression.
+    pub fn store_updated(&mut self, metadata: CanvasMetadata, canvas: CachedCanvas) {
+        self.entry = Some(CachedEntry { metadata, canvas });
+    }
+
+    /// Enregistre une mise à jour partielle (statistiques).
+    pub fn record_partial_update(&mut self, mip_passes: u32) {
+        self.partials = self.partials.saturating_add(1);
+        self.mip_updates = self.mip_updates.saturating_add(u64::from(mip_passes));
     }
 
     /// Enregistre un hit (affichage sans recomposition).
@@ -336,6 +500,11 @@ impl CanvasCache {
     /// Nombre de constructions du canevas résident.
     pub fn builds(&self) -> u64 {
         self.builds
+    }
+
+    /// Nombre de mises à jour partielles par tuiles/mips.
+    pub fn partial_updates(&self) -> u64 {
+        self.partials
     }
 
     /// Nombre de réutilisations sans recomposition.

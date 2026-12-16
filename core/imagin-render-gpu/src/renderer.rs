@@ -850,6 +850,11 @@ impl GpuRenderer {
         self.canvas_cache.mip_updates()
     }
 
+    /// Nombre de mises à jour partielles par tuiles/mips du canevas résident.
+    pub fn canvas_partial_updates(&self) -> u64 {
+        self.canvas_cache.partial_updates()
+    }
+
     /// Nombre d'entrées du canevas résident abandonnées (changement de
     /// document, de taille ou erreur de rendu).
     pub fn canvas_cache_drops(&self) -> u64 {
@@ -860,6 +865,100 @@ impl GpuRenderer {
     /// résident (première construction ou réutilisation en un seul passage).
     pub fn last_frame_used_canvas_cache(&self) -> bool {
         self.last_frame_used_canvas_cache
+    }
+
+    /// Met à jour seulement les chunks sales du canevas résident et les
+    /// régions correspondantes de la chaîne de mips.
+    fn apply_partial_canvas_update(
+        &mut self,
+        document: &DocModel,
+        canvas: &CachedCanvas,
+        nodes: &[RenderNode],
+        chunks: &[Rect],
+    ) -> Result<u32, GpuError> {
+        let format = self.pipelines.intermediate_format;
+        let max_dimension = self.capabilities.max_texture_dimension_2d;
+        self.texture_cache.begin_frame();
+        let prepared = prepare_nodes(
+            nodes,
+            &mut self.texture_cache,
+            &mut self.lut_cache,
+            &self.device,
+            &self.queue,
+            max_dimension,
+            &self.dummy_mask_view,
+        )?;
+        self.texture_cache.trim(128);
+        let required_depth = max_group_depth(&prepared) + 1;
+        ensure_targets(
+            &mut self.targets,
+            &self.device,
+            document.width,
+            document.height,
+            format,
+            required_depth,
+        );
+        let seed = self.cache.ensure_transparent_seed(
+            &self.device,
+            &self.queue,
+            document.width,
+            document.height,
+            format,
+        );
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("imagin canvas partial update"),
+            });
+        let mut resources = FrameResources::default();
+        for chunk in chunks {
+            let clipped = chunk.clip(document.width, document.height);
+            if clipped.is_empty() {
+                continue;
+            }
+            let origin = wgpu::Origin3d {
+                x: clipped.x.max(0) as u32,
+                y: clipped.y.max(0) as u32,
+                z: 0,
+            };
+            let extent = wgpu::Extent3d {
+                width: clipped.width as u32,
+                height: clipped.height as u32,
+                depth_or_array_layers: 1,
+            };
+            copy_surface_region(
+                &mut encoder,
+                &seed.texture,
+                &self.targets[0]._textures[0],
+                origin,
+                extent,
+            );
+            let current = encode_nodes(
+                &self.device,
+                &self.queue,
+                &self.pipelines,
+                &mut encoder,
+                &self.targets,
+                0,
+                0,
+                &prepared,
+                &mut resources,
+                None,
+                Some(clipped),
+            );
+            copy_surface_region(
+                &mut encoder,
+                &self.targets[0]._textures[current],
+                canvas.texture(),
+                origin,
+                extent,
+            );
+        }
+        let mip_passes = canvas.encode_mip_update(&mut encoder, &self.pipelines, chunks);
+        self.queue.submit(std::iter::once(encoder.finish()));
+        drop(resources);
+        drop(seed);
+        Ok(mip_passes)
     }
 
     /// Prépare (ou réutilise) le canevas résident pour une frame de viewport.
@@ -881,8 +980,11 @@ impl GpuRenderer {
         let canvas_ok = canvas_eligible(document.width, document.height, max_dimension);
         if !canvas_ok {
             self.canvas_cache.invalidate();
+            return Ok(ResidentCanvasState::Legacy);
         }
-        if self.moving_layer.is_some() || !canvas_ok {
+        // Pendant un drag sans dirty-rect exploitable, le chemin composition
+        // directe avec checkpoints reste préféré au canevas document.
+        if self.moving_layer.is_some() && request.dirty.is_empty() {
             return Ok(ResidentCanvasState::Legacy);
         }
         let visible = viewport.doc_rect().clip(document.width, document.height);
@@ -913,8 +1015,7 @@ impl GpuRenderer {
             return Ok(ResidentCanvasState::Transparent);
         }
 
-        let force_rebuild = !request.dirty.is_empty();
-        let hit = !force_rebuild
+        let hit = request.dirty.is_empty()
             && self.canvas_cache.matches(
                 document.width,
                 document.height,
@@ -930,6 +1031,57 @@ impl GpuRenderer {
             self.last_draw_count = 0;
             self.last_frame_used_canvas_cache = true;
             return Ok(ResidentCanvasState::Ready);
+        }
+        // Mise à jour par tuiles/mips si un canevas compatible existe et que
+        // la zone sale ne couvre pas tout le canevas.
+        if !request.dirty.is_empty() {
+            let dirty_doc: Vec<Rect> = request
+                .dirty
+                .iter()
+                .map(|rect| rect.clip(document.width, document.height))
+                .filter(|rect| !rect.is_empty())
+                .collect();
+            if !dirty_doc.is_empty() {
+                let grid = ChunkGrid::new(document.width, document.height);
+                let (chunks, chunk_count) = grid.dirty_chunks(&dirty_doc);
+                if !chunks.is_empty() && chunk_count < grid.total() {
+                    if let Some((old_metadata, canvas)) = self.canvas_cache.take_compatible(
+                        document.width,
+                        document.height,
+                        document.source_width,
+                        document.source_height,
+                        document.view,
+                        document.profile,
+                    ) {
+                        match self.apply_partial_canvas_update(document, &canvas, &nodes, &chunks) {
+                            Ok(mip_passes) => {
+                                let metadata = CanvasMetadata {
+                                    width: old_metadata.width,
+                                    height: old_metadata.height,
+                                    source_width: old_metadata.source_width,
+                                    source_height: old_metadata.source_height,
+                                    view: old_metadata.view,
+                                    profile: old_metadata.profile,
+                                    revision: document.revision,
+                                    canonical_nodes: nodes,
+                                };
+                                self.canvas_cache.store_updated(metadata, canvas);
+                                self.canvas_cache.record_partial_update(mip_passes);
+                                self.last_draw_count = draw_count;
+                                self.last_frame_used_canvas_cache = true;
+                                return Ok(ResidentCanvasState::Ready);
+                            }
+                            Err(error) => {
+                                self.canvas_cache.store_updated(old_metadata, canvas);
+                                return Err(error);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if self.moving_layer.is_some() {
+            return Ok(ResidentCanvasState::Legacy);
         }
         let canvas_width = document.width;
         let canvas_height = document.height;
@@ -1686,9 +1838,7 @@ impl GpuRenderer {
         }
         self.last_frame_used_canvas_cache = false;
 
-        let use_resident = self.moving_layer.is_none()
-            && request.dirty.is_empty()
-            && canvas_eligible(document.width, document.height, max_dimension);
+        let use_resident = canvas_eligible(document.width, document.height, max_dimension);
         let resident_state = if use_resident {
             self.ensure_resident_canvas(document, request)?
         } else {

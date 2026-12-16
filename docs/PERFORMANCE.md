@@ -43,12 +43,13 @@ coûteuses :
    live et d'écran ; le canevas n'entraîne plus de reconstruction de `EditorScreen`
    pendant un déplacement.
 
-Les lots **surface Android zéro-copie**, **canevas résident mipmappé**, **compositeur
+Les lots **surface Android zéro-copie**, **canevas résident tuilé/mipmappé**, **compositeur
 incrémental par chunks**, **cadencement de frame (latest-wins)** et **transport de repli
 prémultiplié sans copie** sont intégrés et couverts par des tests hôtes. Le drag et les
 éditions composent désormais directement dans la surface native (sans readback) avec les
-checkpoints de préfixe/suffixe. Restent la validation matérielle Fold 8, les mises à jour
-partielles tuiles/mips du canevas résident et l'instrumentation input-to-photon ; voir §4.
+checkpoints de préfixe/suffixe ; le canevas résident met à jour uniquement les chunks
+sales (512 px) et les régions correspondantes des mips. Restent la validation matérielle
+Fold 8 et l'instrumentation input-to-photon ; voir §4.
 
 ---
 
@@ -155,9 +156,9 @@ FallbackRenderer (imagin-ffi)
 - En **repli readback**, chaque frame GPU copie encore la cible complète (le transport
   FFI réduit ensuite aux patches) ; le chemin zéro-copie évite ce readback quand la
   surface est disponible.
-- Le canevas résident mipmappé n'a pas encore de **mise à jour partielle par tuiles/mips** :
-  une zone sale après édition déclenche une reconstruction complète du canevas et des mips
-  à la frame suivante.
+- Le canevas résident met à jour les chunks sales et leurs mips (`encode_mip_update`,
+  marge bilinéaire d'un texel par niveau) ; un dirty couvrant tout le canevas ou un
+  changement de dimensions/vue/profil reconstruit encore entièrement.
 - Les dirty-rects restent fusionnées en une boîte englobante avant découpage en chunks ;
   undo/redo global et certains réglages invalident tout le canevas.
 - Aucune mesure Android réelle (Fold 8) ni de stabilité 8 h n'a encore été exécutée dans
