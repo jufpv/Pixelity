@@ -18,6 +18,16 @@ imagin-color = { path = "../imagin-color" }
 imagin-core = { workspace = true }
 imagin-io = { path = "../imagin-io" }
 imagin-render-cpu = { path = "../imagin-render-cpu" }
+# Chemin GPU M9 : dépendance optionnelle, activée uniquement par la feature
+# `gpu` (désactivée par défaut pour que le worktree compile sans la branche
+# `m9-gpu-core`). Voir docs/M9-GPU.md.
+imagin-render-gpu = { path = "../imagin-render-gpu", optional = true }
+
+[features]
+default = []
+# Active le renderer wgpu (imagin-render-gpu::GpuRenderer) avec repli CPU
+# automatique. Nécessite la fusion de la branche `m9-gpu-core`.
+gpu = ["dep:imagin-render-gpu"]
 
 # Le crate hérite des lints du workspace, sauf `unsafe_code` : le module généré
 # par flutter_rust_bridge contient des blocs `unsafe`. On les confine à

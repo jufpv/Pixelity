@@ -13,7 +13,9 @@ use imagin_core::{CoreError, ExportResult, ExportSettings, Histogram, Rect};
 
 use crate::archive::SessionArchive;
 use crate::command::{EventKind, SessionCommand};
-use crate::ports::{DocumentJournal, Frame, NullRenderer, RenderRequest, Renderer};
+use crate::ports::{
+    DocumentJournal, Frame, NullRenderer, RenderRequest, Renderer, RendererDiagnostics,
+};
 use crate::session::{SessionError, SessionEvent, SessionSnapshot, SessionState};
 
 enum ActorRequest {
@@ -47,6 +49,9 @@ enum ActorRequest {
     },
     FlushJournal {
         reply: Sender<Result<(), SessionError>>,
+    },
+    RendererDiagnostics {
+        reply: Sender<RendererDiagnostics>,
     },
     Shutdown,
 }
@@ -392,6 +397,17 @@ impl SessionActor {
         response.recv().map_err(|_| session_closed())?
     }
 
+    /// Lit le diagnostic du renderer de session (backend actif, repli GPU/CPU,
+    /// capacités) sans bloquer le thread de rendu au-delà de l'aller-retour de
+    /// canal. Utilisé par le pont FFI pour renseigner `SessionSnapshotDto`.
+    pub fn renderer_diagnostics(&self) -> Result<RendererDiagnostics, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::RendererDiagnostics { reply })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())
+    }
+
     /// Demande un export (simulé en M2).
     pub fn export(&self, settings: ExportSettings) -> Result<ExportResult, SessionError> {
         let (reply, response) = mpsc::channel();
@@ -562,6 +578,9 @@ fn run<F>(
                         worker.flush();
                     }
                     let _ = reply.send(Ok(()));
+                }
+                ActorRequest::RendererDiagnostics { reply } => {
+                    let _ = reply.send(renderer.diagnostics());
                 }
                 ActorRequest::Shutdown => {
                     if let Some(mut worker) = journal.take() {
@@ -751,6 +770,19 @@ mod tests {
         assert_eq!(blue, luma);
         // Document transparent : aucun pixel compté.
         assert_eq!(red, 0);
+        actor.shutdown();
+    }
+
+    #[test]
+    fn diagnostic_du_renderer_lisible_via_l_acteur() {
+        let (mut actor, _events) = actor();
+        let diagnostics = actor.renderer_diagnostics().expect("diagnostic");
+        assert_eq!(
+            diagnostics.active_backend,
+            crate::ports::RendererBackend::Null
+        );
+        assert!(!diagnostics.gpu_available);
+        assert!(!diagnostics.fallback_active);
         actor.shutdown();
     }
 

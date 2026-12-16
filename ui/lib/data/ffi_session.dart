@@ -52,6 +52,30 @@ class FfiSession extends ImaginSession {
   Object? get lastError => _lastError;
 
   @override
+  RendererDiagnostics get rendererDiagnostics => _mapRendererDiagnostics(
+    _handle.rendererDiagnostics(),
+  );
+
+  static RendererDiagnostics _mapRendererDiagnostics(
+    ffi.RendererDiagnosticsDto dto,
+  ) => RendererDiagnostics(
+    activeBackend: dto.activeBackend,
+    preference: dto.preference,
+    gpuFeatureEnabled: dto.gpuFeatureEnabled,
+    gpuPlatformSupported: dto.gpuPlatformSupported,
+    gpuAvailable: dto.gpuAvailable,
+    gpuAttempted: dto.gpuAttempted,
+    fallbackActive: dto.fallbackActive,
+    fallbackReason: dto.fallbackReason,
+    adapterName: dto.adapterName,
+    deviceBackend: dto.deviceBackend,
+    maxTextureDimension2D: dto.maxTextureDimension2D,
+    supportsCompute: dto.supportsCompute,
+    supportsExternalSurface: dto.supportsExternalSurface,
+    zeroCopyAvailable: dto.zeroCopyAvailable,
+  );
+
+  @override
   bool get usesRustCore => true;
 
   /// Dernier instantané connu (utile aux diagnostics et aux tests).

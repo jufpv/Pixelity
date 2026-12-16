@@ -209,6 +209,41 @@ void main() {
       expect(session.preview.isNeutral, mock.preview.isNeutral);
     });
 
+    test('M9 : diagnostic renderer exposé et repli CPU fonctionnel', () async {
+      final diagnostics = session.rendererDiagnostics;
+      expect(diagnostics.activeBackend, anyOf('cpu', 'gpu'));
+      expect(diagnostics.gpuAvailable, diagnostics.isGpu);
+      expect(session.usesGpuRenderer, diagnostics.isGpu);
+      expect(session.snapshot.renderer.activeBackend, diagnostics.activeBackend);
+      expect(session.snapshot.renderer.preference, diagnostics.preference);
+
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Rendu M9',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      await session.requestViewport(
+        const CanvasViewportRequest(
+          x: 0,
+          y: 0,
+          width: 64,
+          height: 64,
+          outWidth: 32,
+          outHeight: 32,
+        ),
+      );
+      expect(session.canvasFrame?.isValid, isTrue);
+      final after = session.rendererDiagnostics;
+      expect(after.activeBackend, anyOf('cpu', 'gpu'));
+      if (!after.isGpu) {
+        expect(after.gpuAvailable, isFalse);
+      }
+    });
+
     test('masquer le fond sélectionné laisse un calque peignable', () async {
       session.openRecent(session.recents[2]);
       await session.flush();

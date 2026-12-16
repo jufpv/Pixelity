@@ -8,6 +8,7 @@
 #![warn(missing_docs)]
 
 pub mod api;
+pub mod renderer;
 
 // Code produit par `flutter_rust_bridge_codegen` : il contient des blocs
 // `unsafe` et des `unimplemented!` internes au pont. Ne pas modifier à la main.

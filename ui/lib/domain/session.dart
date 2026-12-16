@@ -152,6 +152,13 @@ abstract class ImaginSession extends ChangeNotifier {
   /// ne doit en dépendre.
   bool get usesRustCore => false;
 
+  /// Diagnostic du moteur de rendu (M9) : backend actif (CPU/GPU), repli
+  /// automatique, raison et capacités. Par défaut, CPU sans GPU compilé.
+  RendererDiagnostics get rendererDiagnostics => const RendererDiagnostics();
+
+  /// Vrai si le viewport est rendu par le backend GPU actif.
+  bool get usesGpuRenderer => rendererDiagnostics.isGpu;
+
   /// Dernière frame composée par le cœur (M3), nulle pour le double local ou
   /// tant que la première frame n'est pas arrivée.
   CanvasFrame? get canvasFrame => null;
@@ -366,6 +373,89 @@ abstract class ImaginSession extends ChangeNotifier {
 
   /// Rastérise (aplatit) la pile d'effets d'un calque de façon annulable.
   void rasterizeEffects(String layerId) {}
+}
+
+/// Diagnostic du moteur de rendu exposé à l'interface et aux tests (M9).
+///
+/// Le CPU reste la vérité de l'export et du document ; `activeBackend == 'gpu'`
+/// signifie uniquement que le viewport interactif utilise le chemin GPU.
+class RendererDiagnostics {
+  const RendererDiagnostics({
+    this.activeBackend = 'cpu',
+    this.preference = 'auto',
+    this.gpuFeatureEnabled = false,
+    this.gpuPlatformSupported = false,
+    this.gpuAvailable = false,
+    this.gpuAttempted = false,
+    this.fallbackActive = false,
+    this.fallbackReason,
+    this.adapterName,
+    this.deviceBackend,
+    this.maxTextureDimension2D = 0,
+    this.supportsCompute = false,
+    this.supportsExternalSurface = false,
+    this.zeroCopyAvailable = false,
+  });
+
+  /// Backend actif : `cpu`, `gpu` ou `null`.
+  final String activeBackend;
+
+  /// Préférence résolue : `auto`, `cpu` ou `gpu`.
+  final String preference;
+
+  /// La feature Cargo `gpu` est compilée dans la bibliothèque native.
+  final bool gpuFeatureEnabled;
+
+  /// La plateforme cible supporte un backend GPU natif.
+  final bool gpuPlatformSupported;
+
+  /// Un renderer GPU est initialisé et actif.
+  final bool gpuAvailable;
+
+  /// Une tentative d'initialisation GPU a été effectuée.
+  final bool gpuAttempted;
+
+  /// Le CPU est actif alors que le GPU était demandé ou attendu.
+  final bool fallbackActive;
+
+  /// Raison stable du repli ou de l'indisponibilité GPU.
+  final String? fallbackReason;
+
+  /// Adaptateur GPU (diagnostic).
+  final String? adapterName;
+
+  /// Backend graphique (`metal`, `vulkan`…).
+  final String? deviceBackend;
+
+  /// Dimension maximale de texture 2D (`0` si inconnue).
+  final int maxTextureDimension2D;
+
+  /// Passe compute disponible.
+  final bool supportsCompute;
+
+  /// Surface externe zéro-copie (Android) disponible.
+  final bool supportsExternalSurface;
+
+  /// Chemin zéro-copie Android activé sur cette plateforme.
+  final bool zeroCopyAvailable;
+
+  /// Vrai si le viewport est rendu par le GPU.
+  bool get isGpu => activeBackend == 'gpu';
+
+  /// Résumé court et affichable dans les préférences/diagnostics.
+  String get summary {
+    if (isGpu) {
+      final device = deviceBackend ?? adapterName;
+      return device == null
+          ? 'GPU (viewport) · CPU (export)'
+          : 'GPU $device (viewport) · CPU (export)';
+    }
+    if (fallbackActive && fallbackReason != null) {
+      return 'CPU · repli GPU ($fallbackReason)';
+    }
+    if (preference == 'cpu') return 'CPU (forcé) · CPU (export)';
+    return 'CPU · CPU (export)';
+  }
 }
 
 /// Point flottant en coordonnées document.

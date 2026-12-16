@@ -7,24 +7,25 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use imagin_app::ports::{DocumentJournal, RenderRequest};
+use imagin_app::ports::{DocumentJournal, RenderRequest, RendererDiagnostics};
 use imagin_app::{SessionActor, SessionArchive, SessionCommand, SessionSnapshot, SessionState};
 use imagin_core::{
     BooleanOp, ColorProfile, ContentMap, ControlStore, Document, ExportSettings, Layer, LayerKind,
     Rect, Rgba8, TileGrid, VectorData,
 };
 use imagin_io::{DecodedImage, EncodeOptions, ImageFormat, WalJournal};
-use imagin_render_cpu::CpuRenderer;
 
 use crate::frb_generated::StreamSink;
+use crate::renderer::RendererConfig;
 
 #[cfg(test)]
 use super::dto::EventKindDto;
 use super::dto::{
     AdjustmentInfoDto, ControlChoiceDto, ControlNumberDto, ExportFileDto, ExportResultDto,
     ExportSettingsDto, FrameDto, HistogramDto, ImaginError, LayerKindDto, LayerStyleDto,
-    NewDocumentSpecDto, PointDto, RecentDocumentDto, RectDto, SessionEventDto, SessionSnapshotDto,
-    TextDataDto, TransformDto, VectorDataDto, ViewportRequestDto,
+    NewDocumentSpecDto, PointDto, RecentDocumentDto, RectDto, RendererDiagnosticsDto,
+    SessionEventDto, SessionSnapshotDto, TextDataDto, TransformDto, VectorDataDto,
+    ViewportRequestDto,
 };
 
 type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
@@ -43,6 +44,10 @@ pub struct SessionHandle {
     latest: Arc<Mutex<SessionSnapshot>>,
     /// Répertoire de stockage et d'autosave configuré par Dart (M6).
     storage_dir: Mutex<Option<PathBuf>>,
+    /// Diagnostic vivant du renderer (partagé avec le wrapper de repli, M9).
+    renderer_diagnostics: Arc<Mutex<RendererDiagnostics>>,
+    /// Configuration de sélection du renderer résolue au démarrage (M9).
+    renderer_config: RendererConfig,
 }
 
 impl SessionHandle {
@@ -75,24 +80,30 @@ impl SessionHandle {
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///
-/// L'acteur possède un [`CpuRenderer`] réel : le viewport est composé sur le
-/// thread de session, jamais sur le thread UI. Le puits d'événements est vide
-/// tant que Dart n'a pas créé le flux avec [`SessionHandle::listen`] ; les
-/// commandes restent applicables entre-temps.
+/// L'acteur possède un renderer CPU réel, toujours conservé comme vérité
+/// document/export et repli du chemin GPU optionnel (M9) : le viewport est
+/// composé sur le thread de session, jamais sur le thread UI. Le puits
+/// d'événements est vide tant que Dart n'a pas créé le flux avec
+/// [`SessionHandle::listen`] ; les commandes restent applicables entre-temps.
 pub fn create_session() -> Result<SessionHandle, ImaginError> {
     let sink: SharedSink = Arc::new(Mutex::new(None));
     let actor_sink = Arc::clone(&sink);
-    let actor = SessionActor::spawn_with_renderer(
-        SessionState::seeded(),
-        Box::new(CpuRenderer::new()),
-        move |event| {
-            if let Ok(guard) = actor_sink.lock() {
-                if let Some(sink) = guard.as_ref() {
-                    let _ = sink.add(event.into());
-                }
+    let crate::renderer::SelectedRenderer {
+        renderer,
+        diagnostics: renderer_diagnostics,
+        config: renderer_config,
+    } = crate::renderer::create_production_renderer();
+    let event_diagnostics = Arc::clone(&renderer_diagnostics);
+    let event_config = renderer_config.clone();
+    let actor = SessionActor::spawn_with_renderer(SessionState::seeded(), renderer, move |event| {
+        if let Ok(guard) = actor_sink.lock() {
+            if let Some(sink) = guard.as_ref() {
+                let mut dto: SessionEventDto = event.into();
+                dto.snapshot.renderer = renderer_dto(&event_diagnostics, &event_config);
+                let _ = sink.add(dto);
             }
-        },
-    )
+        }
+    })
     .map_err(ImaginError::from)?;
     let latest = actor.snapshot_cache();
     Ok(SessionHandle {
@@ -100,7 +111,19 @@ pub fn create_session() -> Result<SessionHandle, ImaginError> {
         sink,
         latest,
         storage_dir: Mutex::new(None),
+        renderer_diagnostics,
+        renderer_config,
     })
+}
+
+fn renderer_dto(
+    diagnostics: &Arc<Mutex<RendererDiagnostics>>,
+    config: &RendererConfig,
+) -> RendererDiagnosticsDto {
+    let guard = diagnostics
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    super::mapping::renderer_diagnostics_dto(&guard, config)
 }
 
 impl SessionHandle {
@@ -120,13 +143,26 @@ impl SessionHandle {
     }
 
     /// Dernier instantané publié par l'acteur.
+    ///
+    /// Le diagnostic du renderer (M9) est relu à chaud sur le handle pour
+    /// refléter un repli GPU → CPU survenu pendant un rendu de viewport.
     #[flutter_rust_bridge::frb(sync)]
     pub fn snapshot(&self) -> SessionSnapshotDto {
-        self.latest
+        let snapshot = self
+            .latest
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
-            .into()
+            .clone();
+        let mut dto: SessionSnapshotDto = snapshot.into();
+        dto.renderer = self.renderer_diagnostics();
+        dto
+    }
+
+    /// Diagnostic du moteur de rendu (M9) : backend actif, tentative/repli
+    /// GPU, raison stable, adaptateur et capacités.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn renderer_diagnostics(&self) -> RendererDiagnosticsDto {
+        renderer_dto(&self.renderer_diagnostics, &self.renderer_config)
     }
 
     /// Demande un export réel et retourne uniquement le libellé et les
@@ -1426,6 +1462,8 @@ mod tests {
                 sink: Arc::new(Mutex::new(None)),
                 latest,
                 storage_dir: Mutex::new(None),
+                renderer_diagnostics: Arc::new(Mutex::new(RendererDiagnostics::cpu())),
+                renderer_config: RendererConfig::cpu_only(),
             },
             rx,
         )
@@ -2009,6 +2047,54 @@ mod tests {
             .request_viewport(viewport_32())
             .expect_err("session fermée");
         assert_eq!(error.code, "session_closed");
+    }
+
+    #[test]
+    fn m9_diagnostic_renderer_dans_instantane_et_repli_cpu() {
+        let handle = create_session().expect("session");
+        let snapshot = handle.snapshot();
+        let diagnostics = snapshot.renderer.clone();
+        assert_eq!(diagnostics, handle.renderer_diagnostics());
+        assert_eq!(
+            diagnostics.gpu_feature_enabled,
+            cfg!(feature = "gpu"),
+            "le diagnostic doit refléter la feature compilée"
+        );
+        if cfg!(feature = "gpu") {
+            assert!(
+                diagnostics.active_backend == "gpu" || diagnostics.active_backend == "cpu",
+                "backend inattendu : {}",
+                diagnostics.active_backend
+            );
+            if diagnostics.active_backend == "cpu" && diagnostics.preference != "cpu" {
+                assert!(diagnostics.fallback_active);
+                assert!(diagnostics.fallback_reason.is_some());
+            }
+        } else {
+            assert_eq!(diagnostics.active_backend, "cpu");
+            assert!(!diagnostics.gpu_available);
+            assert!(!diagnostics.gpu_attempted);
+            if diagnostics.preference != "cpu" {
+                assert!(diagnostics.fallback_active);
+                assert_eq!(
+                    diagnostics.fallback_reason.as_deref(),
+                    Some("gpu_feature_disabled")
+                );
+            }
+        }
+
+        // Le repli CPU reste strictement fonctionnel pour le viewport et
+        // l'export : aucune session en erreur faute de GPU.
+        small_document(&handle, "Repli CPU", 32, 32);
+        let frame = handle.request_viewport(viewport_32()).expect("frame CPU");
+        assert_eq!((frame.width, frame.height), (32, 32));
+        let event = handle.snapshot();
+        assert_eq!(event.renderer.active_backend, "cpu");
+        let file = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export CPU");
+        assert_eq!((file.width, file.height), (32, 32));
+        handle.shutdown();
     }
 
     #[test]

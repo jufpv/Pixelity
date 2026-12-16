@@ -187,7 +187,9 @@ class SettingsScreen extends StatelessWidget {
                               ),
                             ),
                             SectionTitle(l10n.t('sectionAbout')),
-                            _AboutCard(),
+                            _AboutCard(
+                              diagnostics: session.rendererDiagnostics,
+                            ),
                             const SizedBox(height: Gaps.m),
                             Padding(
                               padding: const EdgeInsets.symmetric(
@@ -258,6 +260,10 @@ class _Header extends StatelessWidget {
 }
 
 class _AboutCard extends StatelessWidget {
+  const _AboutCard({required this.diagnostics});
+
+  final RendererDiagnostics diagnostics;
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -304,6 +310,7 @@ class _AboutCard extends StatelessWidget {
           ),
           const Divider(height: Gaps.l),
           const InfoRow('Moteur', 'Rust · wgpu · tiny-skia · lcms2 · cosmic-text', fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),
+          InfoRow('Rendu', diagnostics.summary, fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),
           const InfoRow('Interface', 'Flutter 3.50 · Material 3', fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),
           const InfoRow('Palette et typographie', 'créations originales du projet', fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),
           const InfoRow('Licence', 'à définir (voir docs/PLAN.md, décision D3)', fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),

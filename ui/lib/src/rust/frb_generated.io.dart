@@ -329,6 +329,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RectDto dco_decode_rect_dto(dynamic raw);
 
   @protected
+  RendererDiagnosticsDto dco_decode_renderer_diagnostics_dto(dynamic raw);
+
+  @protected
   SelectionInfoDto dco_decode_selection_info_dto(dynamic raw);
 
   @protected
@@ -753,6 +756,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RectDto sse_decode_rect_dto(SseDeserializer deserializer);
+
+  @protected
+  RendererDiagnosticsDto sse_decode_renderer_diagnostics_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SelectionInfoDto sse_decode_selection_info_dto(SseDeserializer deserializer);
@@ -1276,6 +1284,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_rect_dto(RectDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_renderer_diagnostics_dto(
+    RendererDiagnosticsDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_selection_info_dto(

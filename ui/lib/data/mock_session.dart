@@ -164,6 +164,12 @@ class MockSession extends ImaginSession {
   ImaginDocument? get document => _document;
 
   @override
+  RendererDiagnostics get rendererDiagnostics => const RendererDiagnostics(
+    preference: 'cpu',
+    fallbackReason: 'mock_session',
+  );
+
+  @override
   List<ImaginLayer> get layers => List.unmodifiable(_layers);
 
   @override

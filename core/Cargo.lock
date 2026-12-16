@@ -939,6 +939,7 @@ dependencies = [
  "imagin-core",
  "imagin-io",
  "imagin-render-cpu",
+ "imagin-render-gpu",
 ]
 
 [[package]]

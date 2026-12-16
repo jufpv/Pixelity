@@ -8,14 +8,15 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive`, `crop_partial_frame`, `dispatch`, `find_vector_data`, `no_document`, `session_closed`
+// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive`, `crop_partial_frame`, `dispatch`, `find_vector_data`, `no_document`, `renderer_dto`, `session_closed`
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///
-/// L'acteur possède un [`CpuRenderer`] réel : le viewport est composé sur le
-/// thread de session, jamais sur le thread UI. Le puits d'événements est vide
-/// tant que Dart n'a pas créé le flux avec [`SessionHandle::listen`] ; les
-/// commandes restent applicables entre-temps.
+/// L'acteur possède un renderer CPU réel, toujours conservé comme vérité
+/// document/export et repli du chemin GPU optionnel (M9) : le viewport est
+/// composé sur le thread de session, jamais sur le thread UI. Le puits
+/// d'événements est vide tant que Dart n'a pas créé le flux avec
+/// [`SessionHandle::listen`] ; les commandes restent applicables entre-temps.
 Future<SessionHandle> createSession() =>
     RustLib.instance.api.crateApiEngineCreateSession();
 
@@ -265,6 +266,10 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Renomme un calque.
   Future<void> renameLayer({required String id, required String name});
 
+  /// Diagnostic du moteur de rendu (M9) : backend actif, tentative/repli
+  /// GPU, raison stable, adaptateur et capacités.
+  RendererDiagnosticsDto rendererDiagnostics();
+
   /// Calcule l'histogramme de l'image composée courante.
   ///
   /// Bloquant sur le thread de travail FFI comme l'export ; les commandes
@@ -413,6 +418,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   void shutdown();
 
   /// Dernier instantané publié par l'acteur.
+  ///
+  /// Le diagnostic du renderer (M9) est relu à chaud sur le handle pour
+  /// refléter un repli GPU → CPU survenu pendant un rendu de viewport.
   SessionSnapshotDto snapshot();
 
   /// Super-résolution classique (AIM-01) du document courant.

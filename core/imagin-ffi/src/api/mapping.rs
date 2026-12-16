@@ -3,7 +3,7 @@
 //! Le mapping est volontairement exhaustif et sans effet de bord : il est testé
 //! champ par champ dans ce module.
 
-use imagin_app::ports::Frame;
+use imagin_app::ports::{Frame, RendererDiagnostics};
 use imagin_app::{
     ControlChoice, ControlEntry, ControlNumber, CropInfo, PointF, Preferences, SelectionInfo,
     SessionError, SessionEvent, SessionSnapshot,
@@ -22,10 +22,35 @@ use super::dto::{
     ExportResultDto, ExportSettingsDto, FillDto, FrameDto, GradientStopDto, HistogramDto,
     HistoryEntryDto, ImaginError, LayerDto, LayerKindDto, LayerStyleDto, NewDocumentSpecDto,
     PathNodeDto, PathStrokeDto, PointDto, PreferencesDto, PreviewDto, RecentDocumentDto, RectDto,
-    SelectionInfoDto, SessionEventDto, SessionSnapshotDto, ShapeGeometryDto, StyleStrokeDto,
-    SubpathDto, TextDataDto, TransformDto, Vec2Dto, VectorDataDto, VectorPathDto,
-    ViewportRequestDto,
+    RendererDiagnosticsDto, SelectionInfoDto, SessionEventDto, SessionSnapshotDto,
+    ShapeGeometryDto, StyleStrokeDto, SubpathDto, TextDataDto, TransformDto, Vec2Dto,
+    VectorDataDto, VectorPathDto, ViewportRequestDto,
 };
+
+/// Construit le DTO de diagnostic renderer à partir du diagnostic vivant et de
+/// la configuration de sélection résolue.
+pub(crate) fn renderer_diagnostics_dto(
+    diagnostics: &RendererDiagnostics,
+    config: &crate::renderer::RendererConfig,
+) -> RendererDiagnosticsDto {
+    RendererDiagnosticsDto {
+        active_backend: diagnostics.active_backend.as_str().to_string(),
+        preference: config.preference.as_str().to_string(),
+        gpu_feature_enabled: config.gpu_feature_enabled,
+        gpu_platform_supported: config.gpu_platform_supported,
+        gpu_available: diagnostics.gpu_available,
+        gpu_attempted: diagnostics.gpu_attempted,
+        fallback_active: diagnostics.fallback_active,
+        fallback_reason: diagnostics.fallback_reason.clone(),
+        adapter_name: diagnostics.adapter_name.clone(),
+        device_backend: diagnostics.device_backend.clone(),
+        max_texture_dimension_2d: diagnostics.capabilities.max_texture_dimension_2d,
+        supports_compute: diagnostics.capabilities.supports_compute,
+        supports_external_surface: diagnostics.capabilities.supports_external_surface,
+        zero_copy_available: cfg!(target_os = "android")
+            && diagnostics.capabilities.supports_external_surface,
+    }
+}
 
 impl From<LayerKind> for LayerKindDto {
     fn from(kind: LayerKind) -> Self {
@@ -742,6 +767,7 @@ impl From<SessionSnapshot> for SessionSnapshotDto {
             selection: snapshot.selection.map(Into::into),
             crop: snapshot.crop.map(Into::into),
             preview_bypass: snapshot.preview_bypass,
+            renderer: RendererDiagnosticsDto::default(),
         }
     }
 }

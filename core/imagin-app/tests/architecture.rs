@@ -174,7 +174,8 @@ fn le_pont_ne_depend_que_du_domaine_des_cas_d_usage_des_adaptateurs_et_de_frb() 
                 "imagin-color",
                 "imagin-core",
                 "imagin-io",
-                "imagin-render-cpu"
+                "imagin-render-cpu",
+                "imagin-render-gpu"
             ]
             .contains(&dependency.as_str()),
             "imagin-ffi ne doit pas dépendre de {dependency} : {dependencies:?}"

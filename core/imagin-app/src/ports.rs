@@ -47,6 +47,122 @@ pub struct RenderRequest {
     pub dirty: Vec<Rect>,
 }
 
+/// Backend actif d'un renderer (diagnostic M9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RendererBackend {
+    /// Renderer neutre de test (frame transparente).
+    Null,
+    /// Renderer CPU déterministe (vérité export/document, repli sûr).
+    Cpu,
+    /// Renderer GPU temps réel (viewport interactif).
+    Gpu,
+}
+
+impl RendererBackend {
+    /// Libellé stable exposé aux diagnostics et au pont FFI.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Null => "null",
+            Self::Cpu => "cpu",
+            Self::Gpu => "gpu",
+        }
+    }
+}
+
+/// Capacités déclarées par l'adaptateur de rendu (diagnostic M9).
+///
+/// Toutes les valeurs ont un défaut sûr : un adaptateur qui ne les expose pas
+/// reste utilisable (mode CPU, aucune surface externe).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RendererCapabilities {
+    /// Dimension maximale d'une texture 2D, en pixels (`0` si inconnue).
+    pub max_texture_dimension_2d: u32,
+    /// Passe compute disponible.
+    pub supports_compute: bool,
+    /// Présentation vers une surface externe (Android zéro-copie) disponible.
+    pub supports_external_surface: bool,
+}
+
+/// Diagnostic du moteur de rendu courant (M9).
+///
+/// Cet état est rétrocompatible : les renderers existants qui n'implémentent
+/// pas [`Renderer::diagnostics`] sont décrits comme un renderer CPU sans
+/// capacités déclarées. Le wrapper de repli de l'application le met à jour à
+/// chaud lorsqu'une erreur GPU force le passage au CPU.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RendererDiagnostics {
+    /// Backend réellement utilisé pour le rendu.
+    pub active_backend: RendererBackend,
+    /// Vrai si un renderer GPU est initialisé et actif.
+    pub gpu_available: bool,
+    /// Vrai si une tentative d'initialisation GPU a été effectuée.
+    pub gpu_attempted: bool,
+    /// Vrai si le CPU est actif alors que le GPU était demandé ou attendu.
+    pub fallback_active: bool,
+    /// Raison du repli ou de l'indisponibilité GPU (stable, affichable).
+    pub fallback_reason: Option<String>,
+    /// Nom de l'adaptateur GPU (diagnostic, si exposé).
+    pub adapter_name: Option<String>,
+    /// Backend graphique (`metal`, `vulkan`…, si exposé).
+    pub device_backend: Option<String>,
+    /// Capacités déclarées.
+    pub capabilities: RendererCapabilities,
+}
+
+impl RendererDiagnostics {
+    /// Diagnostic par défaut d'un renderer CPU sans GPU.
+    pub fn cpu() -> Self {
+        Self {
+            active_backend: RendererBackend::Cpu,
+            gpu_available: false,
+            gpu_attempted: false,
+            fallback_active: false,
+            fallback_reason: None,
+            adapter_name: None,
+            device_backend: None,
+            capabilities: RendererCapabilities::default(),
+        }
+    }
+
+    /// Diagnostic d'un renderer GPU initialisé et actif.
+    pub fn gpu(
+        adapter_name: Option<String>,
+        device_backend: Option<String>,
+        capabilities: RendererCapabilities,
+    ) -> Self {
+        Self {
+            active_backend: RendererBackend::Gpu,
+            gpu_available: true,
+            gpu_attempted: true,
+            fallback_active: false,
+            fallback_reason: None,
+            adapter_name,
+            device_backend,
+            capabilities,
+        }
+    }
+
+    /// Diagnostic d'un repli CPU : GPU tenté puis indisponible ou en échec.
+    pub fn cpu_fallback(reason: impl Into<String>, gpu_attempted: bool) -> Self {
+        Self {
+            active_backend: RendererBackend::Cpu,
+            gpu_available: false,
+            gpu_attempted,
+            fallback_active: true,
+            fallback_reason: Some(reason.into()),
+            adapter_name: None,
+            device_backend: None,
+            capabilities: RendererCapabilities::default(),
+        }
+    }
+
+    /// Applique une raison de repli sans changer le backend déjà actif.
+    pub fn with_fallback_reason(mut self, reason: impl Into<String>) -> Self {
+        self.fallback_reason = Some(reason.into());
+        self
+    }
+}
+
 /// Rendu de composition.
 ///
 /// Le renderer est possédé par le thread de session : `&mut self` autorise un
@@ -73,6 +189,16 @@ pub trait Renderer: Send {
             dirty: vec![Rect::from_size(frame.width, frame.height)],
         })
     }
+
+    /// Diagnostic du renderer (M9).
+    ///
+    /// Méthode fournie par défaut pour rester rétrocompatible avec les
+    /// adaptateurs existants : un renderer sans diagnostic détaillé est décrit
+    /// comme CPU sans capacités déclarées. Le renderer GPU et le wrapper de
+    /// repli la surchargent pour exposer le backend réel et les capacités.
+    fn diagnostics(&self) -> RendererDiagnostics {
+        RendererDiagnostics::cpu()
+    }
 }
 
 /// Renderer neutre : renvoie une frame transparente.
@@ -97,6 +223,72 @@ impl Renderer for NullRenderer {
             dirty: vec![Rect::from_size(width, height)],
         })
     }
+
+    fn diagnostics(&self) -> RendererDiagnostics {
+        RendererDiagnostics {
+            active_backend: RendererBackend::Null,
+            ..RendererDiagnostics::cpu()
+        }
+    }
+}
+
+/// Type de surface Android utilisable pour le chemin zéro-copie (M9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExternalSurfaceKind {
+    /// `SurfaceTexture` enregistrée via `TextureRegistry` Flutter.
+    SurfaceTexture,
+    /// `ImageReader` fournissant un `Image`/`HardwareBuffer` importable.
+    ImageReader,
+    /// `AHardwareBuffer`/`NativeWindow` externe (`VK_KHR_android_surface`).
+    HardwareBuffer,
+}
+
+impl ExternalSurfaceKind {
+    /// Libellé stable pour le diagnostic et le pont Dart/Kotlin.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SurfaceTexture => "surface_texture",
+            Self::ImageReader => "image_reader",
+            Self::HardwareBuffer => "hardware_buffer",
+        }
+    }
+}
+
+/// Descripteur d'une surface externe enregistrée côté plateforme.
+///
+/// Le chemin zéro-copie M9 (Android `SurfaceTexture`/`ImageReader` via
+/// `TextureRegistry`, import Vulkan externe) transmet ce descripteur au moteur
+/// GPU. Toute plateforme ou build sans support renvoie une erreur typée et
+/// l'application reste sur le chemin de copie CPU/Flutter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExternalSurfaceDescriptor {
+    /// Identifiant de texture Flutter (`TextureRegistry`).
+    pub texture_id: i64,
+    /// Largeur de la surface en pixels.
+    pub width: u32,
+    /// Hauteur de la surface en pixels.
+    pub height: u32,
+    /// Type de surface enregistrée.
+    pub kind: ExternalSurfaceKind,
+    /// Import Vulkan externe (`VK_ANDROID_external_memory_android_hardware_buffer`)
+    /// déclaré disponible.
+    pub vulkan_external_memory: bool,
+}
+
+/// Port de présentation zéro-copie du viewport (M9, Android d'abord).
+///
+/// L'implémentation complète (JNI/NDK + wgpu Vulkan externe) n'est pas
+/// testable sur hôte : seuls le squelette Kotlin/Dart et les capacités de
+/// diagnostic sont livrés ici. Le CPU reste la vérité export/document.
+pub trait ZeroCopySurface: Send {
+    /// Décrit la surface enregistrée et ses capacités.
+    fn descriptor(&self) -> ExternalSurfaceDescriptor;
+    /// Attache la surface au moteur de rendu (import externe ou copie GPU).
+    fn attach(&mut self) -> PortResult<()>;
+    /// Présente la frame composée et demande la trame Flutter suivante.
+    fn present(&mut self, frame_sequence: u64) -> PortResult<()>;
+    /// Détache et libère la surface.
+    fn detach(&mut self) -> PortResult<()>;
 }
 
 /// Profil ICC opaque.

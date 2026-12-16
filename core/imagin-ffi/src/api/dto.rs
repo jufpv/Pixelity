@@ -491,6 +491,60 @@ pub struct ControlEntryDto {
     pub choice: Option<String>,
 }
 
+/// Diagnostic du moteur de rendu exposé à Dart (M9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RendererDiagnosticsDto {
+    /// Backend actif : `cpu`, `gpu` ou `null`.
+    pub active_backend: String,
+    /// Préférence résolue : `auto`, `cpu` ou `gpu`.
+    pub preference: String,
+    /// La feature Cargo `gpu` est compilée dans la bibliothèque native.
+    pub gpu_feature_enabled: bool,
+    /// La plateforme cible supporte un backend GPU natif.
+    pub gpu_platform_supported: bool,
+    /// Un renderer GPU est initialisé et actif.
+    pub gpu_available: bool,
+    /// Une tentative d'initialisation GPU a été effectuée.
+    pub gpu_attempted: bool,
+    /// Le CPU est actif alors que le GPU était demandé ou attendu.
+    pub fallback_active: bool,
+    /// Raison stable du repli ou de l'indisponibilité GPU.
+    pub fallback_reason: Option<String>,
+    /// Adaptateur GPU (diagnostic).
+    pub adapter_name: Option<String>,
+    /// Backend graphique (`metal`, `vulkan`…).
+    pub device_backend: Option<String>,
+    /// Dimension maximale de texture 2D (`0` si inconnue).
+    pub max_texture_dimension_2d: u32,
+    /// Passe compute disponible.
+    pub supports_compute: bool,
+    /// Surface externe zéro-copie (Android) disponible.
+    pub supports_external_surface: bool,
+    /// Chemin zéro-copie Android activé sur cette plateforme.
+    pub zero_copy_available: bool,
+}
+
+impl Default for RendererDiagnosticsDto {
+    fn default() -> Self {
+        Self {
+            active_backend: "cpu".to_string(),
+            preference: "auto".to_string(),
+            gpu_feature_enabled: false,
+            gpu_platform_supported: false,
+            gpu_available: false,
+            gpu_attempted: false,
+            fallback_active: false,
+            fallback_reason: None,
+            adapter_name: None,
+            device_backend: None,
+            max_texture_dimension_2d: 0,
+            supports_compute: false,
+            supports_external_surface: false,
+            zero_copy_available: false,
+        }
+    }
+}
+
 /// Instantané complet et immuable de la session.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionSnapshotDto {
@@ -542,6 +596,8 @@ pub struct SessionSnapshotDto {
     pub crop: Option<CropInfoDto>,
     /// Vrai si l'aperçu contourne les réglages (avant/après M5).
     pub preview_bypass: bool,
+    /// Diagnostic du moteur de rendu de la session (M9).
+    pub renderer: RendererDiagnosticsDto,
 }
 
 /// Événement diffusé après application d'un lot de commandes.

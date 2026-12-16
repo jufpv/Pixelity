@@ -99,6 +99,10 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        // Chemin zéro-copie M9 : squelette de registre de surfaces. Désactivé
+        // tant que le hook Vulkan externe n'est pas validé sur appareil.
+        flutterEngine.plugins.add(ZeroCopyTexturePlugin())
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {

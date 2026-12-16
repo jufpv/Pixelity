@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Métadonnées d'un réglage.
 class AdjustmentInfoDto {
@@ -1247,6 +1247,108 @@ class RectDto {
           height == other.height;
 }
 
+/// Diagnostic du moteur de rendu exposé à Dart (M9).
+class RendererDiagnosticsDto {
+  /// Backend actif : `cpu`, `gpu` ou `null`.
+  final String activeBackend;
+
+  /// Préférence résolue : `auto`, `cpu` ou `gpu`.
+  final String preference;
+
+  /// La feature Cargo `gpu` est compilée dans la bibliothèque native.
+  final bool gpuFeatureEnabled;
+
+  /// La plateforme cible supporte un backend GPU natif.
+  final bool gpuPlatformSupported;
+
+  /// Un renderer GPU est initialisé et actif.
+  final bool gpuAvailable;
+
+  /// Une tentative d'initialisation GPU a été effectuée.
+  final bool gpuAttempted;
+
+  /// Le CPU est actif alors que le GPU était demandé ou attendu.
+  final bool fallbackActive;
+
+  /// Raison stable du repli ou de l'indisponibilité GPU.
+  final String? fallbackReason;
+
+  /// Adaptateur GPU (diagnostic).
+  final String? adapterName;
+
+  /// Backend graphique (`metal`, `vulkan`…).
+  final String? deviceBackend;
+
+  /// Dimension maximale de texture 2D (`0` si inconnue).
+  final int maxTextureDimension2D;
+
+  /// Passe compute disponible.
+  final bool supportsCompute;
+
+  /// Surface externe zéro-copie (Android) disponible.
+  final bool supportsExternalSurface;
+
+  /// Chemin zéro-copie Android activé sur cette plateforme.
+  final bool zeroCopyAvailable;
+
+  const RendererDiagnosticsDto({
+    required this.activeBackend,
+    required this.preference,
+    required this.gpuFeatureEnabled,
+    required this.gpuPlatformSupported,
+    required this.gpuAvailable,
+    required this.gpuAttempted,
+    required this.fallbackActive,
+    this.fallbackReason,
+    this.adapterName,
+    this.deviceBackend,
+    required this.maxTextureDimension2D,
+    required this.supportsCompute,
+    required this.supportsExternalSurface,
+    required this.zeroCopyAvailable,
+  });
+
+  static Future<RendererDiagnosticsDto> default_() =>
+      RustLib.instance.api.crateApiDtoRendererDiagnosticsDtoDefault();
+
+  @override
+  int get hashCode =>
+      activeBackend.hashCode ^
+      preference.hashCode ^
+      gpuFeatureEnabled.hashCode ^
+      gpuPlatformSupported.hashCode ^
+      gpuAvailable.hashCode ^
+      gpuAttempted.hashCode ^
+      fallbackActive.hashCode ^
+      fallbackReason.hashCode ^
+      adapterName.hashCode ^
+      deviceBackend.hashCode ^
+      maxTextureDimension2D.hashCode ^
+      supportsCompute.hashCode ^
+      supportsExternalSurface.hashCode ^
+      zeroCopyAvailable.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RendererDiagnosticsDto &&
+          runtimeType == other.runtimeType &&
+          activeBackend == other.activeBackend &&
+          preference == other.preference &&
+          gpuFeatureEnabled == other.gpuFeatureEnabled &&
+          gpuPlatformSupported == other.gpuPlatformSupported &&
+          gpuAvailable == other.gpuAvailable &&
+          gpuAttempted == other.gpuAttempted &&
+          fallbackActive == other.fallbackActive &&
+          fallbackReason == other.fallbackReason &&
+          adapterName == other.adapterName &&
+          deviceBackend == other.deviceBackend &&
+          maxTextureDimension2D == other.maxTextureDimension2D &&
+          supportsCompute == other.supportsCompute &&
+          supportsExternalSurface == other.supportsExternalSurface &&
+          zeroCopyAvailable == other.zeroCopyAvailable;
+}
+
 /// Résumé de la sélection active.
 class SelectionInfoDto {
   /// Boîte englobante de la sélection.
@@ -1373,6 +1475,9 @@ class SessionSnapshotDto {
   /// Vrai si l'aperçu contourne les réglages (avant/après M5).
   final bool previewBypass;
 
+  /// Diagnostic du moteur de rendu de la session (M9).
+  final RendererDiagnosticsDto renderer;
+
   const SessionSnapshotDto({
     required this.generation,
     this.document,
@@ -1398,6 +1503,7 @@ class SessionSnapshotDto {
     this.selection,
     this.crop,
     required this.previewBypass,
+    required this.renderer,
   });
 
   @override
@@ -1425,7 +1531,8 @@ class SessionSnapshotDto {
       renderRevision.hashCode ^
       selection.hashCode ^
       crop.hashCode ^
-      previewBypass.hashCode;
+      previewBypass.hashCode ^
+      renderer.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1455,7 +1562,8 @@ class SessionSnapshotDto {
           renderRevision == other.renderRevision &&
           selection == other.selection &&
           crop == other.crop &&
-          previewBypass == other.previewBypass;
+          previewBypass == other.previewBypass &&
+          renderer == other.renderer;
 }
 
 /// Géométrie d'une forme prête à l'emploi (M7).
