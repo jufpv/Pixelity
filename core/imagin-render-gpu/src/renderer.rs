@@ -51,12 +51,16 @@ use imagin_core::{
 };
 use imagin_render_cpu::CpuAssetCache;
 
+use crate::canvas_cache::{
+    canvas_eligible, CachedCanvas, CanvasCache, CanvasMetadata, DisplayFilter, DisplayOptions,
+};
 use crate::error::GpuError;
 use crate::lut::{AdjustmentLutCache, LUT_SEGMENTS};
 use crate::pipeline::{
     blend_code, create_adjustment_bind_group, create_composition_bind_group,
-    create_group_bind_group, create_resolve_bind_group, create_uniform_buffer, AdjustmentUniforms,
-    GpuPipelines, GroupUniforms, LayerUniforms,
+    create_display_bind_group, create_group_bind_group, create_resolve_bind_group,
+    create_uniform_buffer, AdjustmentUniforms, DisplayUniforms, GpuPipelines, GroupUniforms,
+    LayerUniforms,
 };
 use crate::surface::{configure_surface, ProviderWindow};
 use crate::texture::{create_dummy_mask, OutputTarget, PingPongTargets, TextureCache};
@@ -165,6 +169,11 @@ pub struct GpuRenderer {
     suffix_cache_builds: u64,
     /// Vrai si la dernière frame a réutilisé un cache de la pile.
     last_drag_cache_hit: bool,
+    /// Canevas composite résident (linéaire prémultiplié + mipmaps).
+    canvas_cache: CanvasCache,
+    /// Vrai si la dernière frame de viewport a été affichée depuis le canevas
+    /// résident (construction ou hit).
+    last_frame_used_canvas_cache: bool,
     /// Surface de présentation directe optionnelle (Android zéro-copie).
     surface: Option<AttachedSurface>,
     /// Pipeline de résolution compilé pour le format de surface courant.
@@ -323,6 +332,8 @@ impl GpuRenderer {
             drag_cache_builds: 0,
             suffix_cache_builds: 0,
             last_drag_cache_hit: false,
+            canvas_cache: CanvasCache::new(),
+            last_frame_used_canvas_cache: false,
             surface: None,
             surface_resolve: None,
         })
@@ -361,6 +372,378 @@ impl GpuRenderer {
     /// Nombre de constructions du cache supérieur (diagnostic/tests).
     pub fn suffix_cache_builds(&self) -> u64 {
         self.suffix_cache_builds
+    }
+
+    /// Nombre de constructions du canevas composite résident (diagnostic).
+    pub fn canvas_cache_builds(&self) -> u64 {
+        self.canvas_cache.builds()
+    }
+
+    /// Nombre de frames de viewport servies sans recomposition depuis le
+    /// canevas résident (diagnostic/tests).
+    pub fn canvas_cache_hits(&self) -> u64 {
+        self.canvas_cache.hits()
+    }
+
+    /// Nombre de niveaux de mip générés sur GPU (diagnostic/tests).
+    pub fn canvas_mip_updates(&self) -> u64 {
+        self.canvas_cache.mip_updates()
+    }
+
+    /// Nombre d'entrées du canevas résident abandonnées (changement de
+    /// document, de taille ou erreur de rendu).
+    pub fn canvas_cache_drops(&self) -> u64 {
+        self.canvas_cache.drops()
+    }
+
+    /// Vrai si la dernière frame de viewport a été affichée depuis le canevas
+    /// résident (première construction ou réutilisation en un seul passage).
+    pub fn last_frame_used_canvas_cache(&self) -> bool {
+        self.last_frame_used_canvas_cache
+    }
+
+    /// Rendu d'une viewport via le canevas résident et sa passe d'affichage.
+    ///
+    /// Si le document tient dans le budget mémoire du canevas, la première
+    /// frame compose le document à sa résolution puis génère la chaîne de
+    /// mipmaps ; les frames suivantes qui ne changent que la caméra
+    /// (x/y/largeur/hauteur/output) ne rejouent qu'une passe d'affichage.
+    /// Un changement de contenu, de révision, de vue, de profil ou une zone
+    /// sale non vide reconstruit le canevas. Un document hors budget ou un
+    /// déplacement de calque actif retombe sur le chemin historique.
+    pub fn render_viewport_cached(
+        &mut self,
+        document: &DocModel,
+        request: &RenderRequest,
+    ) -> Result<Frame, GpuError> {
+        self.render_viewport_cached_with_options(document, request, &DisplayOptions::default())
+    }
+
+    /// Variante de [`Self::render_viewport_cached`] avec contrôle du filtre
+    /// d'échantillonnage, de la rotation de vue et du damier de transparence.
+    pub fn render_viewport_cached_with_options(
+        &mut self,
+        document: &DocModel,
+        request: &RenderRequest,
+        options: &DisplayOptions,
+    ) -> Result<Frame, GpuError> {
+        self.last_drag_cache_hit = false;
+        self.last_frame_used_canvas_cache = false;
+        let viewport = &request.viewport;
+        let (out_width, out_height) = viewport.output_size();
+        let max_dimension = self.capabilities.max_texture_dimension_2d;
+        if out_width > max_dimension || out_height > max_dimension {
+            return Err(GpuError::InvalidDimensions {
+                width: out_width,
+                height: out_height,
+                max: max_dimension,
+            });
+        }
+        let dirty = viewport_dirty_rects(viewport, &request.dirty, out_width, out_height);
+        let pixel_bytes = (out_width as usize)
+            .checked_mul(out_height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or(GpuError::InvalidDimensions {
+                width: out_width,
+                height: out_height,
+                max: max_dimension,
+            })?;
+        let transparent = || Frame {
+            width: out_width,
+            height: out_height,
+            pixels: vec![0u8; pixel_bytes],
+            revision: document.revision,
+            dirty: dirty.clone(),
+        };
+        let canvas_ok = canvas_eligible(document.width, document.height, max_dimension);
+        if !canvas_ok {
+            self.canvas_cache.invalidate();
+        }
+        if self.moving_layer.is_some() || !canvas_ok {
+            return self.render_frame(document, viewport, &request.dirty);
+        }
+        let visible = viewport.doc_rect().clip(document.width, document.height);
+        if visible.is_empty() {
+            self.last_draw_count = 0;
+            self.drag_cache = None;
+            self.suffix_cache = None;
+            return Ok(transparent());
+        }
+
+        let canonical_viewport = Viewport::fit(
+            document.width,
+            document.height,
+            document.width,
+            document.height,
+        );
+        let canonical_plan = {
+            let assets = self.asset_cache.prepare(document);
+            collect_plan(document, &canonical_viewport, assets)
+        };
+        let (nodes, draw_count) = match canonical_plan {
+            Ok(plan) => plan,
+            Err(error) => {
+                self.canvas_cache.invalidate();
+                self.drag_cache = None;
+                self.suffix_cache = None;
+                return Err(error);
+            }
+        };
+        if nodes.is_empty() {
+            self.canvas_cache.invalidate();
+            self.drag_cache = None;
+            self.suffix_cache = None;
+            self.last_draw_count = 0;
+            return Ok(transparent());
+        }
+
+        let force_rebuild = !request.dirty.is_empty();
+        let hit = !force_rebuild
+            && self.canvas_cache.matches(
+                document.width,
+                document.height,
+                document.source_width,
+                document.source_height,
+                document.view,
+                document.profile,
+                document.revision,
+                &nodes,
+            );
+        if hit {
+            self.canvas_cache.record_hit();
+            self.last_draw_count = 0;
+            self.last_frame_used_canvas_cache = true;
+            self.drag_cache = None;
+            self.suffix_cache = None;
+        } else {
+            let canvas_width = document.width;
+            let canvas_height = document.height;
+            let format = self.pipelines.intermediate_format;
+            let canvas: CachedCanvas = self.canvas_cache.build_canvas(
+                &self.device,
+                canvas_width,
+                canvas_height,
+                format,
+                &self.pipelines,
+            );
+            self.texture_cache.begin_frame();
+            let prepared = prepare_nodes(
+                &nodes,
+                &mut self.texture_cache,
+                &mut self.lut_cache,
+                &self.device,
+                &self.queue,
+                max_dimension,
+                &self.dummy_mask_view,
+            )?;
+            self.texture_cache.trim(128);
+            let required_depth = max_group_depth(&prepared) + 1;
+            ensure_targets(
+                &mut self.targets,
+                &self.device,
+                canvas_width,
+                canvas_height,
+                format,
+                required_depth,
+            );
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("imagin canvas build"),
+                });
+            let mut resources = FrameResources::default();
+            clear_target(
+                &mut encoder,
+                &self.targets[0].views[0],
+                "imagin clear canvas root",
+            );
+            let root_current = encode_nodes(
+                &self.device,
+                &self.queue,
+                &self.pipelines,
+                &mut encoder,
+                &self.targets,
+                0,
+                0,
+                &prepared,
+                &mut resources,
+                None,
+            );
+            let copy_bind_group = create_resolve_bind_group(
+                &self.device,
+                &self.pipelines.resolve_layout,
+                &self.targets[0].views[root_current],
+            );
+            draw_fullscreen(
+                &mut encoder,
+                canvas.level_zero_view(),
+                &self.pipelines.canvas_copy,
+                &copy_bind_group,
+                "imagin canvas copy pass",
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            );
+            resources.bind_groups.push(copy_bind_group);
+            let mip_passes = canvas.encode_mip_chain(&mut encoder, &self.pipelines);
+            self.queue.submit(std::iter::once(encoder.finish()));
+            drop(resources);
+            let metadata = CanvasMetadata {
+                width: canvas_width,
+                height: canvas_height,
+                source_width: document.source_width,
+                source_height: document.source_height,
+                view: document.view,
+                profile: document.profile,
+                revision: document.revision,
+                canonical_nodes: nodes,
+            };
+            self.canvas_cache.store(metadata, canvas);
+            self.canvas_cache.record_build(mip_passes);
+            self.last_draw_count = draw_count;
+            self.last_frame_used_canvas_cache = true;
+            self.drag_cache = None;
+            self.suffix_cache = None;
+        }
+
+        self.display_cached_canvas(document, viewport, out_width, out_height, dirty, options)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn display_cached_canvas(
+        &mut self,
+        document: &DocModel,
+        viewport: &Viewport,
+        out_width: u32,
+        out_height: u32,
+        dirty: Vec<Rect>,
+        options: &DisplayOptions,
+    ) -> Result<Frame, GpuError> {
+        let canvas_view =
+            self.canvas_cache
+                .sample_view()
+                .cloned()
+                .ok_or(GpuError::UnsupportedFeature {
+                    feature: "resident-canvas",
+                })?;
+        let output_needs_alloc = self
+            .output_target
+            .as_ref()
+            .is_none_or(|target| target.width != out_width || target.height != out_height);
+        if output_needs_alloc {
+            self.output_target = Some(OutputTarget::new(&self.device, out_width, out_height));
+        }
+        let padded_bytes_per_row = (out_width * 4).div_ceil(256) * 256;
+        let readback_needs_alloc = self
+            .readback
+            .as_ref()
+            .is_none_or(|(width, height, _)| *width != out_width || *height != out_height);
+        if readback_needs_alloc {
+            let size = u64::from(padded_bytes_per_row) * u64::from(out_height);
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("imagin readback"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            self.readback = Some((out_width, out_height, buffer));
+        }
+        let rotation = options.rotation_degrees.to_radians();
+        let (sine, cosine) = rotation.sin_cos();
+        let filter_code = resolve_display_filter(options.filter, viewport, rotation);
+        let uniforms = DisplayUniforms {
+            sizes: [
+                out_width as f32,
+                out_height as f32,
+                document.width as f32,
+                document.height as f32,
+            ],
+            mapping: [
+                viewport.step_x() as f32,
+                viewport.step_y() as f32,
+                (viewport.x + viewport.width * 0.5) as f32,
+                (viewport.y + viewport.height * 0.5) as f32,
+            ],
+            params: [
+                cosine as f32,
+                sine as f32,
+                filter_code,
+                if options.checkerboard { 1.0 } else { 0.0 },
+            ],
+            checker: [options.checker_size.max(1.0), 0.9, 0.62, 0.0],
+        };
+        let uniform = create_uniform_buffer(&self.device, DisplayUniforms::SIZE);
+        self.queue.write_buffer(&uniform, 0, bytes_of(&uniforms));
+        let bind_group = create_display_bind_group(
+            &self.device,
+            &self.pipelines.display_layout,
+            &uniform,
+            &canvas_view,
+            &self.pipelines.sampler_linear,
+            &self.pipelines.sampler_nearest,
+        );
+        let output_target = self
+            .output_target
+            .as_ref()
+            .ok_or(GpuError::UnsupportedFeature {
+                feature: "output-target",
+            })?;
+        let readback_buffer = self
+            .readback
+            .as_ref()
+            .map(|(_, _, buffer)| buffer.clone())
+            .ok_or(GpuError::UnsupportedFeature {
+                feature: "readback-buffer",
+            })?;
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("imagin cached viewport frame"),
+            });
+        draw_fullscreen(
+            &mut encoder,
+            &output_target.view,
+            &self.pipelines.display,
+            &bind_group,
+            "imagin display pass",
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+        );
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &output_target.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback_buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_bytes_per_row),
+                    rows_per_image: Some(out_height),
+                },
+            },
+            wgpu::Extent3d {
+                width: out_width,
+                height: out_height,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.queue.submit(std::iter::once(encoder.finish()));
+        let pixels = readback_frame(
+            &self.device,
+            &readback_buffer,
+            out_width,
+            out_height,
+            padded_bytes_per_row,
+        )?;
+        drop(uniform);
+        drop(bind_group);
+        Ok(Frame {
+            width: out_width,
+            height: out_height,
+            pixels,
+            revision: document.revision,
+            dirty,
+        })
     }
 
     /// Rendu d'une viewport, retournant l'erreur GPU typée sans conversion.
@@ -650,6 +1033,7 @@ impl GpuRenderer {
         viewport: &Viewport,
         doc_dirty: &[Rect],
     ) -> Result<Frame, GpuError> {
+        self.last_frame_used_canvas_cache = false;
         let prepared = self.prepare_frame(document, viewport, doc_dirty)?;
         let out_width = prepared.width;
         let out_height = prepared.height;
@@ -1097,7 +1481,7 @@ impl Renderer for GpuRenderer {
         document: &DocModel,
         request: &RenderRequest,
     ) -> PortResult<Frame> {
-        self.render_frame(document, &request.viewport, &request.dirty)
+        self.render_viewport_cached(document, request)
             .map_err(SessionError::from)
     }
 
@@ -1426,7 +1810,7 @@ fn same_optional_tiles(a: &Option<Arc<TileGrid>>, b: &Option<Arc<TileGrid>>) -> 
     }
 }
 
-fn same_render_nodes(left: &[RenderNode], right: &[RenderNode]) -> bool {
+pub(crate) fn same_render_nodes(left: &[RenderNode], right: &[RenderNode]) -> bool {
     if left.len() != right.len() {
         return false;
     }
@@ -1496,7 +1880,7 @@ fn readback_frame(
 
 /// Plan de rendu : calque, réglage ou groupe isolé.
 #[derive(Clone)]
-enum RenderNode {
+pub(crate) enum RenderNode {
     /// Calque de contenu (raster, texte, vecteur, stylé, prépassé).
     Layer(LayerDraw),
     /// Calque de réglage ponctuel.
@@ -1506,7 +1890,7 @@ enum RenderNode {
 }
 
 #[derive(Clone)]
-struct LayerDraw {
+pub(crate) struct LayerDraw {
     id: NodeId,
     content: Arc<TileGrid>,
     mask: Option<Arc<TileGrid>>,
@@ -1514,7 +1898,7 @@ struct LayerDraw {
 }
 
 #[derive(Clone)]
-struct AdjustmentDraw {
+pub(crate) struct AdjustmentDraw {
     id: NodeId,
     op: AdjustmentOp,
     mask: Option<Arc<TileGrid>>,
@@ -1522,7 +1906,7 @@ struct AdjustmentDraw {
 }
 
 #[derive(Clone)]
-struct GroupDraw {
+pub(crate) struct GroupDraw {
     id: NodeId,
     mask: Option<Arc<TileGrid>>,
     uniforms: GroupUniforms,
@@ -1897,6 +2281,29 @@ fn collect_node(
             }));
             Ok(())
         }
+    }
+}
+
+/// Code de filtre transmis au shader d'affichage (0 nearest, 1 bilinéaire,
+/// 2 trilinéaire). `Auto` choisit nearest pour un pan 1:1 entier sans
+/// rotation, trilinéaire sinon.
+fn resolve_display_filter(filter: DisplayFilter, viewport: &Viewport, rotation: f64) -> f32 {
+    match filter {
+        DisplayFilter::Auto => {
+            let exact = rotation == 0.0
+                && viewport.step_x() == 1.0
+                && viewport.step_y() == 1.0
+                && viewport.x.fract() == 0.0
+                && viewport.y.fract() == 0.0;
+            if exact {
+                0.0
+            } else {
+                2.0
+            }
+        }
+        DisplayFilter::Nearest => 0.0,
+        DisplayFilter::Bilinear => 1.0,
+        DisplayFilter::Trilinear => 2.0,
     }
 }
 

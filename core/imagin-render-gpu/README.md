@@ -23,6 +23,16 @@ n'est disponible.
 - **Composition ping-pong GPU** : chaque calque/groupe/réglage est une passe
   plein écran lit-fond → écrit-cible en linéaire prémultiplié
   (`Rgba16Float`, repli `Rgba8Unorm`), puis résolution sRGB et readback.
+- **Canevas résident mipmappé** : `render_viewport_cached` (utilisé par
+  `Renderer::render_viewport`) compose le document une fois à sa résolution
+  dans une texture résidente linéaire prémultipliée avec chaîne de mipmaps
+  GPU. Les changements de caméra (pan/zoom/rotation) ne rejouent qu'une passe
+  d'affichage échantillonnant le canevas (`DisplayFilter` nearest/bilinéaire/
+  trilinéaire, damier optionnel), sans recomposer les calques. Toute
+  modification de contenu/révision/vue/profil ou zone sale reconstruit le
+  canevas et ses mips. Compteurs : `canvas_cache_builds`, `canvas_cache_hits`,
+  `canvas_mip_updates`, `canvas_cache_drops`. `render_document` et
+  `try_render_viewport` gardent le chemin composition/readback historique.
 
 ## Couvert
 
@@ -55,7 +65,11 @@ n'est disponible.
 - **Pas de dirty-rect GPU / composition incrémentale** : `dirty` est renvoyé
   plein cadre et le readback est complet à chaque frame ; la fluidité repose
   sur le fait que la frame ne rejoue que des passes GPU (aucune rasterisation
-  ni prépass CPU plein cadre pendant le mouvement).
+  ni prépass CPU plein cadre pendant le mouvement). Une zone sale reconstruit
+  tout le canevas résident et toutes les mips (pas de mise à jour partielle
+  par région de mip). Les documents dépassant 4096² pixels retombent sur le
+  chemin sans canevas résident ; pendant un déplacement de calque actif
+  (`set_moving_layer`), les caches de drag/suffixe existants restent utilisés.
 - Sur un adaptateur sans rendu `Rgba16Float`, la cible intermédiaire retombe en
   `Rgba8Unorm` (parité perceptuelle, pas bit-exacte).
 
@@ -67,4 +81,7 @@ viewport/crop, groupes isolés, tous les modes de fusion, texte/vecteur/styles/
 effets, réglages `colorBalance` avec masque/opacité, démo Painted Hills, et un
 test de déplacement de calque sur deux frames vérifiant pixels, positions et
 absence de reconstruction des assets CPU pendant la translation.
+`tests/resident_canvas.rs` vérifie le rendu complet par canevas résident et sa
+chaîne de mips, le pan/zoom sans recomposition avec parité CPU, l'invalidation
+sur contenu/dirty/redimensionnement, les filtres, le damier et la rotation.
 Les tests affichent un saut réussi si aucun adaptateur GPU headless n'existe.

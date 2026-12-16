@@ -29,6 +29,18 @@
 //!   `DocModel::view` (recadrage/redressement) sont appliqués dans le shader
 //!   de composition ; `dirty` est toujours renvoyé plein cadre (pas de
 //!   composition incrémentale GPU à ce jalon).
+//! - **Canevas résident et mipmaps** : [`GpuRenderer::render_viewport_cached`]
+//!   compose le document une fois à sa résolution dans une texture linéaire
+//!   prémultipliée résidente avec chaîne de mipmaps GPU, puis sert les frames
+//!   suivantes (pan/zoom/rotation, [`DisplayOptions`]) en une seule passe
+//!   d'affichage : filtrage nearest/bilinéaire/trilinéaire ([`DisplayFilter`])
+//!   et damier de transparence optionnel. Le port `Renderer::render_viewport`
+//!   passe par ce chemin ; `render_document`, `try_render_viewport` et
+//!   l'export restent sur le chemin composition/readback historique.
+//!   Un changement de contenu, de révision, de vue, de profil ou une zone sale
+//!   reconstruit le canevas et toute sa chaîne de mips ; les compteurs
+//!   `canvas_cache_builds`, `canvas_cache_hits`, `canvas_mip_updates` et
+//!   `canvas_cache_drops` exposent le diagnostic.
 //!
 //! ## Prépass statique et fluidité des déplacements
 //!
@@ -64,11 +76,16 @@
 //!   ne transporte que la couleur droite, l'alpha est préservé par contrat ;
 //! - **dirty-rect / composition incrémentale GPU** : le readback est plein
 //!   cadre à chaque frame, la fluidité vient du fait que seuls des quads
-//!   plein écran GPU sont rejoués (aucune rasterisation ni prépass CPU).
+//!   plein écran GPU sont rejoués (aucune rasterisation ni prépass CPU). Une
+//!   zone sale non vide reconstruit tout le canevas résident et régénère la
+//!   chaîne complète de mips (pas encore de mise à jour partielle par région
+//!   de mip). Les documents dépassant 4096² pixels ou la dimension maximale
+//!   de texture retombent sur le chemin historique sans canevas résident.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod canvas_cache;
 mod error;
 mod lut;
 mod pipeline;
@@ -77,6 +94,7 @@ mod shaders;
 mod surface;
 mod texture;
 
+pub use canvas_cache::{DisplayFilter, DisplayOptions};
 pub use error::GpuError;
 pub use renderer::{GpuCapabilities, GpuOptions, GpuRenderer};
 pub use surface::{GpuViewportSurfaceTarget, ViewportSurfaceProvider};

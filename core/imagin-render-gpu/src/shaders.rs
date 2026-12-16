@@ -673,3 +673,117 @@ pub(crate) fn adjustment_wgsl() -> String {
 pub(crate) fn resolve_wgsl() -> String {
     format!("{BLEND_WGSL}\n{RESOLVE_BODY}")
 }
+
+const CANVAS_COPY_BODY: &str = r#"
+@group(0) @binding(0) var source_tex: texture_2d<f32>;
+
+@fragment
+fn copy_main(in: VertexOut) -> @location(0) vec4<f32> {
+    let coordinate = vec2<i32>(i32(floor(in.position.x)), i32(floor(in.position.y)));
+    return textureLoad(source_tex, coordinate, 0);
+}
+"#;
+
+const MIP_BODY: &str = r#"
+@group(0) @binding(0) var previous_mip: texture_2d<f32>;
+@group(0) @binding(1) var linear_sampler: sampler;
+
+@fragment
+fn mip_main(in: VertexOut) -> @location(0) vec4<f32> {
+    let source_size = vec2<f32>(textureDimensions(previous_mip));
+    let destination_size = max(floor(source_size * 0.5), vec2<f32>(1.0));
+    let uv = in.position.xy / destination_size;
+    return textureSampleLevel(previous_mip, linear_sampler, uv, 0.0);
+}
+"#;
+
+const DISPLAY_BODY: &str = r#"
+struct Display {
+    sizes: vec4<f32>,
+    mapping: vec4<f32>,
+    params: vec4<f32>,
+    checker: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> display: Display;
+@group(0) @binding(1) var canvas_tex: texture_2d<f32>;
+@group(0) @binding(2) var linear_sampler: sampler;
+@group(0) @binding(3) var nearest_sampler: sampler;
+
+fn checker_color(pixel: vec2<f32>) -> vec3<f32> {
+    let cell_size = max(display.checker.x, 1.0);
+    let cell = vec2<i32>(i32(floor(pixel.x / cell_size)), i32(floor(pixel.y / cell_size)));
+    if (((cell.x + cell.y) & 1) == 1) {
+        return vec3<f32>(display.checker.z);
+    }
+    return vec3<f32>(display.checker.y);
+}
+
+@fragment
+fn display_main(in: VertexOut) -> @location(0) vec4<f32> {
+    let output_size = display.sizes.xy;
+    let canvas_size = display.sizes.zw;
+    let pixel = in.position.xy;
+    let offset = pixel - output_size * 0.5;
+    let cosine = display.params.x;
+    let sine = display.params.y;
+    // Rotation inverse autour du centre de la vue pour retrouver le document.
+    let rotated = vec2<f32>(
+        offset.x * cosine + offset.y * sine,
+        -offset.x * sine + offset.y * cosine,
+    );
+    let doc = display.mapping.zw + vec2<f32>(
+        rotated.x * display.mapping.x,
+        rotated.y * display.mapping.y,
+    );
+    let inside = doc.x >= 0.0 && doc.y >= 0.0 && doc.x < canvas_size.x && doc.y < canvas_size.y;
+    let checker_enabled = display.params.w > 0.5;
+
+    if (!inside) {
+        if (checker_enabled) {
+            return vec4<f32>(checker_color(pixel), 1.0);
+        }
+        return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    }
+
+    let uv = doc / canvas_size;
+    let filter_code = i32(round(display.params.z));
+    var sample: vec4<f32>;
+    if (filter_code == 0) {
+        sample = textureSampleLevel(canvas_tex, nearest_sampler, uv, 0.0);
+    } else if (filter_code == 1) {
+        sample = textureSampleLevel(canvas_tex, linear_sampler, uv, 0.0);
+    } else {
+        let scale = max(display.mapping.x, display.mapping.y);
+        let lod = max(log2(max(scale, 1.0)), 0.0);
+        sample = textureSampleLevel(canvas_tex, linear_sampler, uv, lod);
+    }
+
+    if (checker_enabled) {
+        let backdrop = checker_color(pixel);
+        let alpha = sample.a + (1.0 - sample.a);
+        let rgb = sample.rgb + backdrop * (1.0 - sample.a);
+        return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(alpha)), clamp(alpha, 0.0, 1.0));
+    }
+    if (sample.a <= 0.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    }
+    let straight = clamp(sample.rgb / sample.a, vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec4<f32>(straight, clamp(sample.a, 0.0, 1.0));
+}
+"#;
+
+/// Source WGSL de la copie de la cible composée vers le niveau 0 du canevas.
+pub(crate) fn canvas_copy_wgsl() -> String {
+    format!("{BLEND_WGSL}\n{CANVAS_COPY_BODY}")
+}
+
+/// Source WGSL de la génération d'un niveau de mip par réduction linéaire.
+pub(crate) fn mip_wgsl() -> String {
+    format!("{BLEND_WGSL}\n{MIP_BODY}")
+}
+
+/// Source WGSL de la passe d'affichage du canevas mipmappé.
+pub(crate) fn display_wgsl() -> String {
+    format!("{BLEND_WGSL}\n{DISPLAY_BODY}")
+}

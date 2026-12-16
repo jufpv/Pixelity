@@ -16,7 +16,10 @@
 use bytemuck::{Pod, Zeroable};
 use imagin_core::BlendMode;
 
-use crate::shaders::{adjustment_wgsl, composition_wgsl, group_wgsl, resolve_wgsl};
+use crate::shaders::{
+    adjustment_wgsl, canvas_copy_wgsl, composition_wgsl, display_wgsl, group_wgsl, mip_wgsl,
+    resolve_wgsl,
+};
 
 /// Code numérique d'un mode de fusion, aligné sur l'ordre de
 /// [`BlendMode::ALL`] et sur le `switch` du shader.
@@ -115,6 +118,25 @@ impl AdjustmentUniforms {
     pub const SIZE: u64 = std::mem::size_of::<Self>() as u64;
 }
 
+/// Uniforme de la passe d'affichage du canevas résident (4 `vec4`, 64 octets).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub(crate) struct DisplayUniforms {
+    /// `(largeur sortie, hauteur sortie, largeur canevas, hauteur canevas)`.
+    pub sizes: [f32; 4],
+    /// `(pas_x, pas_y, centre_document_x, centre_document_y)`.
+    pub mapping: [f32; 4],
+    /// `(cosinus, sinus, code_filtre, damier_actif)`.
+    pub params: [f32; 4],
+    /// `(taille_case, gris_clair, gris_fonce, 0)`.
+    pub checker: [f32; 4],
+}
+
+impl DisplayUniforms {
+    /// Taille en octets transmise au tampon uniforme.
+    pub const SIZE: u64 = std::mem::size_of::<Self>() as u64;
+}
+
 /// Layouts et pipelines créés une fois par périphérique.
 pub(crate) struct GpuPipelines {
     /// Layout du bind group de composition d'un calque.
@@ -129,7 +151,7 @@ pub(crate) struct GpuPipelines {
     pub adjustment_layout: wgpu::BindGroupLayout,
     /// Pipeline de calque de réglage (LUT 3D).
     pub adjustment: wgpu::RenderPipeline,
-    /// Layout du bind group de résolution finale.
+    /// Layout du bind group de résolution finale (et de la copie canevas).
     pub resolve_layout: wgpu::BindGroupLayout,
     /// Pipeline de résolution (linéaire prémultiplié → sRGB droit) pour la
     /// cible headless `Rgba8UnormSrgb`.
@@ -138,6 +160,20 @@ pub(crate) struct GpuPipelines {
     /// vers le format de surface (`Bgra8UnormSrgb`/`Rgba8UnormSrgb`).
     resolve_shader: wgpu::ShaderModule,
     resolve_pipeline_layout: wgpu::PipelineLayout,
+    /// Pipeline de copie linéaire prémultipliée vers le niveau 0 du canevas.
+    pub canvas_copy: wgpu::RenderPipeline,
+    /// Layout du bind group de génération de mip.
+    pub mip_layout: wgpu::BindGroupLayout,
+    /// Pipeline de réduction mip (niveau n → n+1).
+    pub mip: wgpu::RenderPipeline,
+    /// Layout du bind group d'affichage du canevas mipmappé.
+    pub display_layout: wgpu::BindGroupLayout,
+    /// Pipeline d'affichage (canevas mipmappé → cible sRGB, damier, rotation).
+    pub display: wgpu::RenderPipeline,
+    /// Sampler linéaire clamp (mips, filtrage bilinéaire/trilinéaire).
+    pub sampler_linear: wgpu::Sampler,
+    /// Sampler au plus proche clamp (filtrage nearest).
+    pub sampler_nearest: wgpu::Sampler,
     /// Format de la cible intermédiaire effectivement retenu.
     pub intermediate_format: wgpu::TextureFormat,
 }
@@ -161,6 +197,18 @@ impl GpuPipelines {
             label: Some("imagin resolve shader"),
             source: wgpu::ShaderSource::Wgsl(resolve_wgsl().into()),
         });
+        let canvas_copy_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("imagin canvas copy shader"),
+            source: wgpu::ShaderSource::Wgsl(canvas_copy_wgsl().into()),
+        });
+        let mip_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("imagin mip shader"),
+            source: wgpu::ShaderSource::Wgsl(mip_wgsl().into()),
+        });
+        let display_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("imagin display shader"),
+            source: wgpu::ShaderSource::Wgsl(display_wgsl().into()),
+        });
 
         let texture_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
@@ -172,6 +220,23 @@ impl GpuPipelines {
             },
             count: None,
         };
+        let filterable_texture_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let sampler_entry =
+            |binding: u32, binding_type: wgpu::SamplerBindingType| wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(binding_type),
+                count: None,
+            };
         let texture3d_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -225,6 +290,22 @@ impl GpuPipelines {
             label: Some("imagin resolve layout"),
             entries: &[texture_entry(0)],
         });
+        let mip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("imagin mip layout"),
+            entries: &[
+                filterable_texture_entry(0),
+                sampler_entry(1, wgpu::SamplerBindingType::Filtering),
+            ],
+        });
+        let display_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("imagin display layout"),
+            entries: &[
+                uniform_entry,
+                filterable_texture_entry(1),
+                sampler_entry(2, wgpu::SamplerBindingType::Filtering),
+                sampler_entry(3, wgpu::SamplerBindingType::NonFiltering),
+            ],
+        });
 
         let composition_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -248,6 +329,17 @@ impl GpuPipelines {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("imagin resolve pipeline layout"),
                 bind_group_layouts: &[Some(&resolve_layout)],
+                immediate_size: 0,
+            });
+        let mip_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("imagin mip pipeline layout"),
+            bind_group_layouts: &[Some(&mip_layout)],
+            immediate_size: 0,
+        });
+        let display_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("imagin display pipeline layout"),
+                bind_group_layouts: &[Some(&display_layout)],
                 immediate_size: 0,
             });
 
@@ -280,6 +372,51 @@ impl GpuPipelines {
             "imagin resolve",
         );
 
+        let canvas_copy = create_entry_pipeline(
+            device,
+            &canvas_copy_shader,
+            &resolve_pipeline_layout,
+            intermediate_format,
+            "imagin canvas copy",
+            "copy_main",
+        );
+        let mip = create_entry_pipeline(
+            device,
+            &mip_shader,
+            &mip_pipeline_layout,
+            intermediate_format,
+            "imagin mip",
+            "mip_main",
+        );
+        let display = create_entry_pipeline(
+            device,
+            &display_shader,
+            &display_pipeline_layout,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            "imagin display",
+            "display_main",
+        );
+        let sampler_linear = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("imagin linear sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let sampler_nearest = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("imagin nearest sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+
         Self {
             composition_layout,
             composition,
@@ -291,6 +428,13 @@ impl GpuPipelines {
             resolve,
             resolve_shader,
             resolve_pipeline_layout,
+            canvas_copy,
+            mip_layout,
+            mip,
+            display_layout,
+            display,
+            sampler_linear,
+            sampler_nearest,
             intermediate_format,
         }
     }
@@ -378,6 +522,45 @@ fn create_fullscreen_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+fn create_entry_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    label: &str,
+    fragment_entry: &str,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fragment_entry),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
@@ -519,5 +702,62 @@ pub(crate) fn create_resolve_bind_group(
             binding: 0,
             resource: wgpu::BindingResource::TextureView(source),
         }],
+    })
+}
+
+/// Crée le bind group d'une réduction mip (niveau source + sampler linéaire).
+pub(crate) fn create_mip_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    source: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("imagin mip bind group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(source),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+/// Crée le bind group de la passe d'affichage du canevas.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn create_display_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniform: &wgpu::Buffer,
+    canvas: &wgpu::TextureView,
+    linear_sampler: &wgpu::Sampler,
+    nearest_sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("imagin display bind group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(canvas),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(linear_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::Sampler(nearest_sampler),
+            },
+        ],
     })
 }
