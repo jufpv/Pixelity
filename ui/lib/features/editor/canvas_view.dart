@@ -59,12 +59,14 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// Plus grand côté d'une frame demandée au cœur, en pixels écran.
   static const int _maxFrameSide = 2048;
 
-  /// Plafond réduit pendant un geste de dessin : la frame est rééchantillonnée
-  /// plus vite, puis une frame pleine résolution est demandée au relâchement.
+  /// Plafond réduit pendant un geste interactif (trait ou déplacement de
+  /// calque Disposition) : la frame est rééchantillonnée plus vite, puis une
+  /// frame pleine résolution est demandée au relâchement.
   static const int _maxStrokeFrameSide = 1024;
 
-  /// Budget de pixels de la frame de travail pendant un trait : le coût reste
-  /// borné même sur écran très défini ou à fort zoom.
+  /// Budget de pixels de la frame de travail pendant un trait ou un
+  /// déplacement de calque : le coût GPU/readback/transfert reste borné même
+  /// sur écran très défini ou à fort zoom.
   static const double _maxStrokeFramePixels = 320000;
 
   Offset _pan = Offset.zero;
@@ -585,7 +587,11 @@ class _CanvasPaneState extends State<CanvasPane> {
             (_isBrushTool(session) || _isRetouchTool(session));
         final delay = strokeDelay
             ? _strokeDebounce
-            : (rustQuick && settingsChanged ? _adjustmentDebounce : _viewportDebounce);
+            : (rustQuick && _arrangeLiveMove
+                  ? Duration.zero
+                  : (rustQuick && settingsChanged
+                        ? _adjustmentDebounce
+                        : _viewportDebounce));
         _scheduleFrameRequest(geometry, delay: delay);
       }
     }
@@ -794,6 +800,16 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
   }
 
+  /// Vrai pendant le déplacement d'un calque avec Disposition.
+  bool get _arrangeLiveMove =>
+      _pointerTool == 'arrange' &&
+      _arrangeStart != null &&
+      _arrangeDelta != Offset.zero;
+
+  /// Vrai pendant un geste qui produit des frames de travail réduites :
+  /// trait/retouche ou déplacement de calque Disposition en cours.
+  bool get _workingFrameActive => _strokeActive || _arrangeLiveMove;
+
   /// Géométrie de la fenêtre visible, en coordonnées document et en pixels
   /// écran. Renvoie `null` si le document ou la vue est dégénéré.
   _ViewportGeometry? _geometryFor({
@@ -824,10 +840,12 @@ class _CanvasPaneState extends State<CanvasPane> {
     // pendant un pan/zoom, la portion qui entre à l'écran est déjà affichée
     // sans attendre la frame suivante. La marge vaut 100 % de la zone visible
     // de chaque côté (jusqu'à 3× la zone visible, plafonné à [_maxFrameSide]).
-    // Pendant un trait, on ne pan/zoom pas : on ne demande que la zone visible
-    // et on plafonne la résolution de travail à [_maxStrokeFrameSide].
-    final overscan = _strokeActive ? 0.0 : _overscanFraction;
-    final maxSide = _strokeActive ? _maxStrokeFrameSide : _maxFrameSide;
+    // Pendant un trait ou un déplacement Disposition, on ne pan/zoom pas :
+    // on ne demande que la zone visible et on plafonne la résolution de
+    // travail à [_maxStrokeFrameSide] / [_maxStrokeFramePixels].
+    final working = _workingFrameActive;
+    final overscan = working ? 0.0 : _overscanFraction;
+    final maxSide = working ? _maxStrokeFrameSide : _maxFrameSide;
     final marginX = (right - left) * overscan;
     final marginY = (bottom - top) * overscan;
     final requestLeft = math.max(0.0, left - marginX);
@@ -851,7 +869,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         : 1.0;
     var outWidth = (requestRight - requestLeft) * ratio;
     var outHeight = (requestBottom - requestTop) * ratio;
-    if (_strokeActive) {
+    if (working) {
       final pixels = outWidth * outHeight;
       if (pixels > _maxStrokeFramePixels) {
         final scale = math.sqrt(_maxStrokeFramePixels / pixels);
@@ -888,7 +906,10 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _scheduleFrameRequest(_ViewportGeometry geometry, {Duration? delay}) {
     final key = geometry.keyWith(_frameRevision);
     final effectiveDelay =
-        delay ?? (_contentChanged ? _adjustmentDebounce : _viewportDebounce);
+        delay ??
+        (_contentChanged
+            ? (_arrangeLiveMove ? Duration.zero : _adjustmentDebounce)
+            : _viewportDebounce);
     // Même demande déjà programmée : on la garde (l'indicateur de contenu
     // décidera de l'envoyer), sans repousser l'anti-rebond. Un changement de
     // contenu peut en revanche raccourcir un anti-rebond de pan/zoom en cours.

@@ -594,6 +594,44 @@ void main() {
     expect(math.max(restored.outWidth, restored.outHeight), greaterThan(1024));
   });
 
+  testWidgets(
+    'un déplacement Disposition plafonne la frame de travail puis restaure la pleine résolution',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 600);
+      addTearDown(tester.view.reset);
+
+      final session = _RustFrameSession(null);
+      addTearDown(session.dispose);
+      final zoom = CanvasZoom()..setFactor(4);
+      await _pumpCanvas(tester, session, zoom: zoom);
+      await tester.pump();
+      expect(session.requests, isNotEmpty);
+      final initial = session.requests.last;
+      expect(math.max(initial.outWidth, initial.outHeight), greaterThan(1024));
+      session.selectTool('arrange');
+      await tester.pump();
+
+      final gesture = await tester.startGesture(const Offset(400, 300));
+      await tester.pump();
+      await gesture.moveBy(const Offset(20, 10));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      final working = session.requests.last;
+      expect(math.max(working.outWidth, working.outHeight), lessThanOrEqualTo(1024));
+      expect(
+        working.outWidth * working.outHeight,
+        lessThanOrEqualTo(320000),
+      );
+
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      final restored = session.requests.last;
+      expect(math.max(restored.outWidth, restored.outHeight), greaterThan(1024));
+    },
+  );
+
   testWidgets('une frame partielle est décodée en patch superposé à la base', (
     tester,
   ) async {
