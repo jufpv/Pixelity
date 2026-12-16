@@ -25,7 +25,9 @@
 
 use std::sync::Arc;
 
-use imagin_app::ports::{Frame, PortResult, RenderRequest, Renderer};
+use imagin_app::ports::{
+    Frame, PortResult, RenderRequest, Renderer, RendererCapabilities, RendererDiagnostics,
+};
 use imagin_app::session::SessionError;
 use imagin_core::effects::has_active_effects;
 use imagin_core::{
@@ -488,6 +490,19 @@ impl Renderer for GpuRenderer {
         );
         self.render_frame(document, &viewport)
             .map_err(SessionError::from)
+    }
+
+    fn diagnostics(&self) -> RendererDiagnostics {
+        let backend = format!("{:?}", self.capabilities.backend).to_lowercase();
+        RendererDiagnostics::gpu(
+            Some(self.capabilities.adapter_name.clone()),
+            Some(backend),
+            RendererCapabilities {
+                max_texture_dimension_2d: self.capabilities.max_texture_dimension_2d,
+                supports_compute: false,
+                supports_external_surface: false,
+            },
+        )
     }
 }
 

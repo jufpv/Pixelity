@@ -86,13 +86,19 @@ impl SessionHandle {
 /// d'événements est vide tant que Dart n'a pas créé le flux avec
 /// [`SessionHandle::listen`] ; les commandes restent applicables entre-temps.
 pub fn create_session() -> Result<SessionHandle, ImaginError> {
+    create_session_with_renderer(crate::renderer::create_production_renderer())
+}
+
+fn create_session_with_renderer(
+    selected: crate::renderer::SelectedRenderer,
+) -> Result<SessionHandle, ImaginError> {
     let sink: SharedSink = Arc::new(Mutex::new(None));
     let actor_sink = Arc::clone(&sink);
     let crate::renderer::SelectedRenderer {
         renderer,
         diagnostics: renderer_diagnostics,
         config: renderer_config,
-    } = crate::renderer::create_production_renderer();
+    } = selected;
     let event_diagnostics = Arc::clone(&renderer_diagnostics);
     let event_config = renderer_config.clone();
     let actor = SessionActor::spawn_with_renderer(SessionState::seeded(), renderer, move |event| {
@@ -1469,6 +1475,15 @@ mod tests {
         )
     }
 
+    fn create_cpu_session() -> Result<SessionHandle, ImaginError> {
+        let selected = crate::renderer::select_renderer(
+            &RendererConfig::cpu_only(),
+            Box::new(imagin_render_cpu::CpuRenderer::new()),
+            None,
+        );
+        create_session_with_renderer(selected)
+    }
+
     #[test]
     fn graine_identique_a_m1() {
         let handle = create_session().expect("session");
@@ -1696,7 +1711,7 @@ mod tests {
 
     #[test]
     fn frame_partielle_ne_transfere_que_la_zone_modifiee() {
-        let handle = create_session().expect("session");
+        let handle = create_cpu_session().expect("session");
         small_document(&handle, "Partiel", 256, 256);
         let viewport = ViewportRequestDto {
             x: 0.0,
@@ -2089,7 +2104,10 @@ mod tests {
         let frame = handle.request_viewport(viewport_32()).expect("frame CPU");
         assert_eq!((frame.width, frame.height), (32, 32));
         let event = handle.snapshot();
-        assert_eq!(event.renderer.active_backend, "cpu");
+        assert_eq!(
+            event.renderer.active_backend, diagnostics.active_backend,
+            "le backend rendu ne doit pas changer après une frame simple"
+        );
         let file = handle
             .export_document_bytes(export_settings("png", 1.0, "sRGB"))
             .expect("export CPU");

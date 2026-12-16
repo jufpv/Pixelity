@@ -1,11 +1,13 @@
 # ImagIN — Intégration GPU M9 (P9) : sélection, repli CPU et chemin zéro-copie
 
 - **Jalon** : M9 (étape P9/M9)
-- **Branche d'intégration** : `m9-gpu-integration`
-- **Branche moteur GPU associée (non modifiée ici)** : `m9-gpu-core`
+- **Branches fusionnées sur `main`** : `m9-gpu-core` (moteur `wgpu`) et `m9-gpu-integration`
+  (sélection/repli, diagnostic, squelette zéro-copie).
 - **Portée** : brancher le chemin GPU dans l'application avec un repli CPU sûr, exposer le diagnostic
-  à Dart et préparer l'interface zéro-copie Android. Le worktree compile **sans** la branche
-  `m9-gpu-core` : la dépendance GPU est optionnelle et la feature `gpu` est désactivée par défaut.
+  à Dart et préparer l'interface zéro-copie Android. La dépendance GPU reste optionnelle et la
+  feature `gpu` est désactivée par défaut tant que la parité complète des opérateurs et la
+  validation Android ne sont pas acquises ; `cargo test -p imagin-ffi --features gpu` et le
+  moteur headless sont validés sur hôte.
 
 ## 1. Invariants
 
@@ -143,10 +145,10 @@ Côté Dart (`lib/domain/session.dart`) :
   `fallbackReason: 'mock_session'`) ;
 - l'écran Préférences → À propos affiche un résumé `Rendu` (`diagnostics.summary`).
 
-## 5. Activation lorsque `m9-gpu-core` est fusionnée
+## 5. Activation de la feature `gpu` (moteur fusionné)
 
-1. Fusionner/rebaser `m9-gpu-core` (uniquement `core/imagin-render-gpu/**`) dans la branche
-   d'intégration. Aucun conflit attendu : l'intégration ne modifie pas ce crate.
+1. Le moteur `imagin-render-gpu` est fusionné dans `main` et expose `GpuRenderer` ainsi que
+   `Renderer::diagnostics()` (adaptateur, backend et capacités).
 2. Vérifier la compilation du crate GPU puis de la feature :
 
    ```bash
@@ -166,7 +168,7 @@ Côté Dart (`lib/domain/session.dart`) :
    }
    ```
 
-4. Pour activer le GPU dans l'application :
+4. Pour activer le GPU dans l'application (feature encore opt-in) :
    - **hôte / tests FFI** : `cargo build -p imagin-ffi --features gpu`, ou
      `IMAGIN_FFI_LIB=...` pointant vers la bibliothèque compilée avec la feature ;
    - **Android / desktop via cargokit** : cargokit vendorisé ne transmet pas de `--features` ;
@@ -176,9 +178,9 @@ Côté Dart (`lib/domain/session.dart`) :
    - **forçage diagnostic** : `IMAGIN_RENDERER=cpu` ou `IMAGIN_DISABLE_GPU=1` pour vérifier le
      repli ; `IMAGIN_RENDERER=gpu` pour exiger une tentative GPU (échec → repli CPU tracé).
 
-5. Critères de sortie M9 GPU : le test de cohérence CPU/GPU ΔE00 ≤ 1,0 (ADR-0002) doit être
-   fourni par la branche moteur ; tant qu'il n'est pas vert, laisser la feature désactivée par
-   défaut et le CPU comme vérité unique.
+5. Critères de sortie M9 GPU : les tests de parité headless couvrent les cas raster simples
+   (ΔE00 moyen ≤ 1,5, max ≤ 4,0, SSIM ≥ 0,995) ; le seuil ADR strict ΔE00 ≤ 1,0 sur les 20
+   documents et la validation Android restent à compléter avant d'activer `gpu` par défaut.
 
 ## 6. Chemin zéro-copie Android (squelette, non testable sur hôte)
 
