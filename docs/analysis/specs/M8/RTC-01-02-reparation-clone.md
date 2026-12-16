@@ -1,6 +1,6 @@
 # RTC-01 / RTC-02 — Réparation et tampon de clonage
 
-- Statut : spécifié — implémentation partielle (audit 2026-12-16)
+- Statut : spécifié — cœur PatchMatch/clone étendu vérifié ; transmission session/UI source-aligned-sampleAll incomplète (audit 2026-12-16, base bc51d9a)
 - Domaine : retouche
 - Cible : V1
 - Jalon : M8
@@ -185,74 +185,81 @@ tuiles concernées. Toutes les égalités de score sont départagées par l'ordr
       produisent des tuiles identiques octet pour octet ; aucun recours à l'horloge, à un RNG
       global ou à un ordre de hachage non ordonné.
       **Vérifié** : `determinisme_et_base_immuable_pour_tous_les_outils`,
-      `repair_deterministe_rogne_par_la_selection_et_alpha_preserve`), base immuable et
-      couverture max/cadence (`cadre_pointeur_et_couverture_maximale_sans_double_effet`).
+      `reparation_patchmatch_sur_degrade_sans_residu_ni_couture`,
+      `repair_deterministe_rogne_par_la_selection_et_alpha_preserve`,
+      `cadre_pointeur_et_couverture_maximale_sans_double_effet`.
 - [ ] Réparation sur mires synthétiques : un disque/rectangle coloré posé sur un dégradé ou une
       texture périodique est remplacé par une zone sans résidu de la couleur d'origine, avec
       continuité de bord (écart moyen sur un anneau de 4 px autour de `M` ≤ 2 % de la dynamique
       locale) et conservation exacte des pixels hors `M`.
-      **Reste** : seul un bouchage de carré coloré par anneau est testé
-      (`repair_bouche_un_trou_avec_l_anneau_et_preserve_alpha`) ; pas de mesure de continuité
-      ≤ 2 % sur dégradé/texture, pas de conservation exacte des pixels hors `M ∩ sélection`
-      mesurée sur mire texturée.
+      **Partiel** : `reparation_patchmatch_sur_degrade_sans_residu_ni_couture` vérifie absence
+      de résidu rouge au centre, alpha conservé, écart centre/voisin ≤ 40 niveaux, pixels hors
+      empreinte strictement inchangés sur dégradé 96×96. **Reste** : pas de mesure chiffrée
+      « écart moyen anneau 4 px ≤ 2 % » ni de mire à texture périodique.
 - [ ] Modes : `Objet` privilégie le fond lointain sur un objet entouré d'un anneau de fond
       homogène ; `Correcteur` raccorde la luminance moyenne au bord (écart de luminance moyenne
       bord/zone ≤ 2 %) sans créer de teinte parasite.
-      **Non livré** : l'implémentation réelle utilise 16 décalages candidats fixes et un anneau
-      SSD (pas de PatchMatch/pyramide/vote) ; `repair_mode` est résolu depuis le catalogue mais
-      **ignoré** par le moteur, donc `Objet` et `Correcteur` sont sans effet distinct.
+      **Partiel vérifié** : `reparation_modes_objet_et_correcteur` montre `Objet` ≠
+      `Réparation` (ROI élargie + pénalité de distance, fond lointain privilégié) et
+      `Correcteur` sans teinte magenta (écart canaux ≤ 12) et proche du fond (≤ 25 niveaux) ;
+      modes implémentés dans le cœur et transmis par `session.rs` (`repair_mode`). **Reste** :
+      seuil exact 2 % non mesuré, pas de golden.
 - [ ] Clone : `aligned = 1` conserve le même vecteur source pendant tout le trait ; `aligned = 0`
       ré-ancre au trait suivant ; `hardness` produit un bord net à 1 et progressif à 0 ;
       `sampleAll` échantillonne bien le composite visible sans modifier les autres calques ;
       `size` et les stamps couvrent exactement un disque de rayon `size/2` ; alpha correct sur
       calque transparent.
-      **Partiel** : `hardness`, alpha/couleur sur transparent, source transparente ignorée et
-      couverture max sont testés ; **`aligned` et `sampleAll` sont inertes** dans `retouch.rs`
-      et il n'y a pas de choix explicite de source (décalage automatique fixé au début du
-      trait, à droite par défaut). Pas de test `aligned = 0`.
+      **Partiel** : cœur vérifié par `clone_source_utilisateur_et_semantique_aligned`
+      (`CloneSource::Delta`/`Point`, vecteur constant, `aligned=true` conservé sur nouveaux
+      gestes de la même instance, `aligned=false` ré-ancré, source hors document sans effet),
+      `clone_et_reparation_sample_all_lisent_le_composite_sans_le_modifier` (composite lu en
+      lecture seule) et tests alpha/hardness. **Reste** : `session.rs` ne transmet ni
+      `.with_clone_source(...)` ni `.with_sample_source(...)` et recrée `RetouchStroke` à chaque
+      geste : source explicite, `aligned` inter-gestes et `sampleAll` ne sont pas effectifs
+      depuis l'UI/FFI ; pas de sélection de source UI ; pas de test session associé.
 - [ ] Pixels hors masque/empreinte inchangés (comparaison exacte) ; seules les tuiles touchées
       sont invalidées ; une seule entrée d'historique par trait/réparation ; undo/redo exacts ;
       refus sur calque verrouillé.
-      **Partiel vérifié** : hors rayon/empreinte inchangé, sélection rognante, une seule entrée
-      d'historique, undo/redo exacts, refus calque verrouillé/masqué/non raster et annulation
-      sans trace sont testés côté moteur et session (`m8_retouch.rs` ×20,
-      `imagin-app/tests/m8_retouch.rs` ×4) ; l'invalidation ciblée des tuiles n'est pas
-      mesurée séparément.
+      **Partiel vérifié** : hors empreinte/rayon inchangé, sélection rognante, une entrée,
+      undo/redo exacts, annulation sans trace, refus calque verrouillé/masqué/non raster testés
+      (cœur ×26, session ×4) ; invalidation ciblée des tuiles non mesurée séparément.
 - [ ] Performance : réparation d'une zone ≤ 256×256 sur un document 12 MP ≤ 2 s sur appareil
       cible (hors décodage/encodage), clone d'un trait ≤ 16 ms de mise à jour par frame de
       gesture et < 2 s pour un trait complet 12 MP ; budget ROI respecté sans dépassement
       mémoire.
-      **Partiel** : benchmark hôte d'un trait horizontal de 2 000 px sur 12 MP : clone 26,6 ms
-      et repair 27,4 ms (médianes, mesures antérieures au commit de tête) ; réparation
-      256×256, latence par frame ≤ 16 ms, appareil Android et budget ROI non mesurés (pas de
-      ROI/PatchMatch à borner dans l'implémentation actuelle).
+      **Non tenu dans la campagne** : `retouche/repair` **3 591 ms** médiane (> 2 000 ms) pour un
+      trait de 2 000 px sur 12 MP (campagne du 2026-12-16 pendant la réécriture de
+      `retouch.rs`), `clone` 26,8 ms (OK) ; garde ROI 16 MP testée (`reparation_sans_candidat_
+      conserve_les_pixels_et_garde_16mp`). **Reste** : optimiser PatchMatch, mesurer zone
+      256×256, frame ≤ 16 ms, appareil Android ; confirmer le chiffre sur le commit stable.
 - [x] Aucune dépendance ML/ONNX dans le chemin de build ou d'exécution M8 ; aucun golden ni
       asset propriétaire ; libellés génériques sans marque.
-      **Vérifié** : aucune dépendance ML ajoutée, tests sur mires synthétiques uniquement,
-      libellés génériques alignés sur le catalogue interne.
+      **Vérifié** : aucune dépendance ML ajoutée, mires synthétiques uniquement, libellés
+      génériques alignés sur le catalogue.
 
-## Écarts constatés lors de l'audit (2026-12-16)
+## Écarts constatés lors de l'audit (2026-12-16, base `bc51d9a`)
 
-> Portée : commit de tête `a57ce0c`. L'arbre de travail non committé observé en fin d'audit
-> contenait une réécriture en cours de `retouch.rs` (PatchMatch 7×7/5 itérations/ROI 16 MP/
-> modes, `CloneSource`, `aligned`/`sampleAll`) non testée ni validée par cet audit ; si elle
-> est finalisée et commitée, ces écarts et critères devront être réévalués.
-
-- **Réparation** : dans le commit `a57ce0c`, le code (`RetouchKind::Repair` dans `core/imagin-core/src/retouch.rs`)
-  n'est pas un PatchMatch : `build_repair_plan` évalue 16 décalages fixes (8 directions ×
-  2 distances `≥ 2·radius`), score un anneau de 16 points par SSD RVB et recopie le meilleur
-  décalage (repli : moyenne des pixels opaques de l'anneau). Pas de patch 7×7, pas
-  d'itérations/pyramide, pas de ROI ni de garde-fou 16 MP, pas de vote de patchs, pas de
-  correction harmonique. `repair_mode` et `sample_all` sont résolus dans `RetouchSettings`
-  mais jamais lus par le moteur.
-- **Clone** : pas de source choisie par l'utilisateur ; `compute_clone_offset` impose un
-  vecteur automatique `distance = max(8, round(size))` (droite, sinon gauche/haut/bas) fixé au
-  `begin`. `aligned` et `sample_all` ne sont pas lus non plus.
-- **Profil radial** : `falloff(distance, hardness)` utilise un cœur plein (`hardness`, défaut
-  session 0,5) puis un smoothstep, et non le profil doux fixe de la fiche ; `pressure_scale`
-  (`pressure_sensitivity` par défaut 0,6) module taille et couverture.
-- **Tests** : 20 tests moteur `m8_retouch.rs` et 4 tests session `imagin-app/tests/m8_retouch.rs`
-  verts ; détail des preuves dans `docs/M8.md` §3 et §4.3.
+- **Réparation** : le cœur implémente désormais un **PatchMatch local déterministe** (patch
+  7×7 `REPAIR_PATCH_RADIUS=3`, 5 itérations, propagation + recherche hachée, vote par
+  moyenne de patchs, modes `Objet`/`Réparation`/`Correcteur` avec séparation haute/basse
+  fréquence et diffusion harmonique, garde ROI `REPAIR_MAX_PIXELS = 16 MP`, aucun candidat =
+  pixels d'origine conservés). Tests dédiés : dégradé sans résidu/couture, modes Objet/
+  Correcteur, garde 16 MP/transparent/masque plein. `repair_mode` est transmis par
+  `session.rs`. **Limite** : performance 3 591 ms sur 12 MP dans la campagne (voir
+  `docs/benchmarks/M8-cpu.md`), seuils chiffrés de la fiche (2 %) non mesurés exactement.
+- **Clone** : cœur étendu avec `CloneSource::{Delta, Point}`, `with_clone_source`,
+  `with_sample_source`, sémantique `aligned` vraie (conservation/ré-ancrage du décalage sur
+  la même instance de `RetouchStroke`) et `sample_all` (clone et réparation lisent le
+  composite fourni en lecture seule). **Limite d'intégration** : `session.rs` construit
+  toujours `RetouchStroke::new(...)` sans source ni tampon composite et crée une nouvelle
+  instance par geste ; depuis l'UI/FFI la source reste automatique, `aligned` n'a pas d'effet
+  inter-gestes et `sampleAll` retombe sur le calque actif. Aucun contrôle UI de sélection de
+  source.
+- **Profil radial/pression** : `falloff(distance, hardness)` avec défaut session `hardness`
+  0,5 et `pressure_scale` (profil un peu plus dur que le profil doux fixe théorique).
+- **Vérifications** : `core/tests/m8_retouch.rs` 26 tests, `imagin-app/tests/m8_retouch.rs`
+  4 tests, Flutter `m8_retouch_test.dart` 9 + `m8_retouch_tools_test.dart` 2. Voir
+  `docs/M8.md` §3–§4.2.
 
 ## Différences assumées
 
@@ -290,4 +297,4 @@ tuiles concernées. Toutes les égalités de score sont départagées par l'ordr
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
 | 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-01-02-reparation-clone.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/retouch.rs` (socle M8). |
-| 2026-12-16 | Audit | Implémentation partielle vérifiée localement | `core/imagin-core/src/retouch.rs`, `core/imagin-core/tests/m8_retouch.rs` (20 tests verts), `core/imagin-app/tests/m8_retouch.rs` (4 tests verts), `docs/M8.md` §3–§4.3. Écarts : pas de PatchMatch ni de modes, clone sans source explicite, `aligned`/`sampleAll` inertes ; performance 12 MP hôte mesurée pour un trait (clone 26,6 ms / repair 27,4 ms) mais campagne antérieure au commit de tête et incomplète pour la zone 256×256/frame. |
+| 2026-12-16 | Audit après fusion (`bc51d9a`) | Cœur PatchMatch/clone source/aligned/sampleAll vérifié ; session non câblée pour source/aligned/sampleAll ; réparation > 2 s en campagne | `m8_retouch.rs` 26 verts, `imagin-app/tests/m8_retouch.rs` 4 verts, Flutter retouche 11 verts ; `docs/benchmarks/M8-cpu.md` (repair 3 591 ms, clone 26,8 ms, smudge 19,1 ms, warp 59,4 ms) ; `docs/M8.md` §3–§4.2. |

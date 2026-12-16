@@ -1,6 +1,6 @@
 # RTC-05 / RTC-07 — Estompe (smudge) et déformation locale (warp / reshape)
 
-- Statut : spécifié — implémentation vérifiée localement, avec écarts de profil/sémantique (audit 2026-12-16)
+- Statut : spécifié — implémentation vérifiée localement, avec écarts de profil/sémantique (audit 2026-12-16, base bc51d9a)
 - Domaine : retouche
 - Cible : V2
 - Jalon : M8
@@ -202,31 +202,33 @@ tuiles 256² intersectant l'empreinte sont invalidées.
 - [ ] Performance : smudge d'un trait ≤ 2 s sur 12 MP (mise à jour par frame de geste fluide
       sur les tuiles visibles) ; warp d'un trait ≤ 2 s sur 12 MP, application unique bornée à
       l'emprise ; aucun calcul d'image en Flutter.
-      **Partiel** : benchmark hôte d'un trait de 2 000 px : smudge 91,3 ms, warp 211,8 ms
-      (médianes, campagne antérieure au commit de tête) ; mode `Tourner` (trigonométrie par
+      **Partiel** : benchmark hôte d'un trait de 2 000 px sur 12 MP : smudge **19,1 ms**,
+      warp **59,4 ms** (médianes, campagne du 2026-12-16) ; mode `Tourner` (trigonométrie par
       pixel), grands pinceaux, frame interactive et Android non mesurés. Aucun calcul d'image
       en Dart (gestes streamés au cœur).
 - [x] Aucune dépendance ML ; aucun libellé de marque ; options UI conformes au catalogue.
       **Vérifié** : aucune dépendance ML ; `ui/test/m8_retouch_tools_test.dart` couvre les
       contrôles de smudge et warp (dont les 5 modes) ; libellés génériques.
 
-## Écarts constatés lors de l'audit (2026-12-16)
+## Écarts constatés lors de l'audit (2026-12-16, base `bc51d9a`)
 
 - **Smudge** : `finger = true` initialise le tampon porté avec la couleur d'avant-plan puis le
-  met à jour par `T ← lerp(T, S, 0,25·strength)` à chaque touche ; le dépôt utilise
-  `strength·couverture·sélection·pressure_scale` (poids borné) en mélange prémultiplié. Ce
-  n'est donc pas un dépôt pur de la couleur d'avant-plan ; le test sur calque transparent
-  vérifie seulement qu'un pixel teinté rouge/alpha est produit. `finger = false` prélève le
-  calque cible courant (`sample_grid_linear` sur `target`, pas sur la base) et étale aussi
-  l'alpha.
+  met à jour par `T ← lerp(T, S, 0,25·strength)` ; le dépôt utilise
+  `strength·couverture·sélection·pressure_scale` en mélange prémultiplié. Ce n'est pas un
+  dépôt pur de couleur d'avant-plan ; `finger = false` prélève le calque cible courant et
+  étale aussi l'alpha (tests transparent/bande).
 - **Warp** : conforme au principe du champ accumulé puis appliqué une fois au `finish`
   (2 itérations de mapping inverse, bilinéaire prémultiplié, hors bornes transparent), 5 modes
   testés ; le profil passe par `falloff` avec `hardness` (défaut session 0,5) et
-  `pressure_scale`, d'où un cœur plus dur que le profil doux de la fiche.
+  `pressure_scale`.
 - **Historique/undo** : vérifié côté session et acteur (une entrée par geste, libellés
   « Estompe »/« Déformation », undo/redo exacts, cancel sans trace, refus calque
   verrouillé/masqué/non raster, lot acteur coalescé). Pas de test d'invalidation de tuiles.
-- Détail : `docs/M8.md` §3, §4.3, §4.6.
+- **Performance** : campagne du 2026-12-16 : smudge 19,1 ms et warp 59,4 ms pour un trait de
+  2 000 px sur 12 MP (hôte) ; mode `Tourner`, grands pinceaux, frame interactive et Android
+  non mesurés.
+- **Vérifications** : `core/tests/m8_retouch.rs` 26, `imagin-app/tests/m8_retouch.rs` 4,
+  Flutter retouche 11. Voir `docs/M8.md` §3, §4.2, §4.6.
 
 ## Différences assumées
 
@@ -260,4 +262,4 @@ tuiles 256² intersectant l'empreinte sont invalidées.
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
 | 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-05-07-estompe-deformation.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/retouch.rs` (socle M8). |
-| 2026-12-16 | Audit | Implémentation vérifiée localement avec écarts de profil/sémantique | `core/imagin-core/tests/m8_retouch.rs` (20 verts), `core/imagin-app/tests/m8_retouch.rs` (4 verts), `ui/test/m8_retouch_test.dart` (9 verts), `ui/test/m8_retouch_tools_test.dart` (2 verts) ; benchmark hôte smudge 91,3 ms / warp 211,8 ms pour un trait 2 000 px sur 12 MP (antérieur au commit de tête) ; mode `Tourner` et frame non mesurés. Voir `docs/M8.md` §3, §4.3, §4.6. |
+| 2026-12-16 | Audit après fusion (`bc51d9a`) | Déterminisme/modes warp/alpha/historique vérifiés ; benchmark hôte smudge 19,1 ms / warp 59,4 ms (trait 2 000 px, 12 MP) ; Tourner/frame/Android non mesurés | `m8_retouch.rs` 26 verts, `imagin-app/tests/m8_retouch.rs` 4 verts, Flutter retouche 11 verts, `docs/benchmarks/M8-cpu.md` ; voir `docs/M8.md` §3, §4.2, §4.6. |

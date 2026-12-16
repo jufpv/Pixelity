@@ -115,31 +115,31 @@ Chaque ligne est une **capacité à parité**, pas une UI à copier.
 
 | ID | Fonction | Source | Cible | Prio | Notes |
 |---|---|---|---|---|---|
-| EFF-01 | Flous (gaussien, mouvement, radial, zoom, bokeh…) | G:blur | Android | V1 | M8 partiel : 6 noyaux purs (gaussien/mouvement/radial/zoom/bokeh/objectif) + panneau UI ; formules divergentes des fiches, pas de pile non destructive, bokeh > 2 s en 12 MP hôte |
-| EFF-02 | Distorsions | G:distortion | Android | V2 | M8 partiel : 6 noyaux purs (bosselage/contraction/tourbillon/verre/ondulation/déplacement identité sans carte) ; formules divergentes des fiches, `displace` sans carte uniquement, pas de pile |
-| EFF-03 | Netteté (effet) | G:sharpen-effect | Android | V1 | M8 partiel : `unsharp`/`edges` purs testés ; implémentation différente de la fiche (par canal, boîte), pas de pile |
-| EFF-04 | Effets de couleur | G:effect-categories | Android | V2 | M8 partiel : vintage/crossProcess/bleach/sepia purs testés ; formules divergentes des fiches, pas de pile |
-| EFF-05 | Tuilage | G:effect-categories | Android | V2 | M8 partiel : tile/kaleidoscope/offset purs testés ; pas de pile |
-| EFF-06 | Stylisation | G:effect-categories | Android | V2 | M8 partiel : posterize/comic/oil/crystallize purs testés ; `oil` 15 % de marge budget hôte, pas de pile |
-| EFF-07 | Demi-teintes | G:effect-categories | Android | V2 | M8 partiel : halftoneDots/halftoneLines purs testés ; pas de pile |
-| EFF-08 | Générateurs (bruit, nuages) | G:effect-categories | Android | V2 | M8 partiel : clouds (seed) / noise (graine par instance) purs testés ; pas de pile |
-| EFF-09 | Remplissages (couleur, dégradé, motif) | G:fill | Android | V1 | M8 : porté par les outils/calques de remplissage-dégradé existants ; pas d'effet `fill` ajouté, motif/presets non livrés en M8 |
-| EFF-10 | Presets d'effets | O | Android | V2 | Non livré en M8 (aucun preset propre défini/sérialisé) |
-| EFF-11 | Empilement non destructif d'effets | G:effects | Android | V1 | **Non intégré en M8** : pas d'instances/pile dans le document, pas de commande/FFI/`.imgn`, pas d'undo/cache/halo/rastérisation ; le panneau Effets n'applique pas réellement d'effet |
+| EFF-01 | Flous (gaussien, mouvement, radial, zoom, bokeh…) | G:blur | Android | V1 | M8 intégré : 6 noyaux linéaires prémultipliés alignés + API tuilée halo + pile non destructive/UI ; 12 MP hôte `gaussian` 376 ms, `bokeh` 960 ms, `twirl` 105 ms ; prépass plein buffer (tiled non branché renderer), pas de golden PNG/Android |
+| EFF-02 | Distorsions | G:distortion | Android | V2 | M8 intégré : 6 noyaux alignés + pile/UI ; `displace` = identité documentée sans carte (pas de carte fournie), pas de golden PNG/Android |
+| EFF-03 | Netteté (effet) | G:sharpen-effect | Android | V1 | M8 intégré : `unsharp`/`edges` alignés, pile non destructive/UI, halo testé ; pas de golden PNG/Android |
+| EFF-04 | Effets de couleur | G:effect-categories | Android | V2 | M8 intégré : vintage/crossProcess/bleach/sepia alignés + pile/UI ; pas de golden PNG/Android |
+| EFF-05 | Tuilage | G:effect-categories | Android | V2 | M8 intégré : tile/kaleidoscope/offset + pile/UI ; halo global `None` (plein buffer dans le prépass), pas de golden PNG |
+| EFF-06 | Stylisation | G:effect-categories | Android | V2 | M8 intégré : posterize/comic/oil/crystallize alignés + pile/UI ; `oil` 324 ms en 12 MP hôte (sommes glissantes), rayons extrêmes non mesurés |
+| EFF-07 | Demi-teintes | G:effect-categories | Android | V2 | M8 intégré : halftoneDots/halftoneLines + pile/UI ; pas de golden PNG/Android |
+| EFF-08 | Générateurs (bruit, nuages) | G:effect-categories | Android | V2 | M8 intégré : clouds (seed) / noise (graine par instance, 12 uniformes) + pile/UI ; pas de golden PNG |
+| EFF-09 | Remplissages (couleur, dégradé, motif) | G:fill | Android | V1 | M8 : porté par les outils/calques de remplissage-dégradé existants ; pas d'effet `fill` ajouté ni motif/preset de remplissage M8 |
+| EFF-10 | Presets d'effets | O | Android | V2 | M8 : 8 presets propres mono-effet dans le catalogue + UI détail (appliqués au brouillon de contrôles) ; pas de presets multi-effets, ni d'entrée d'historique « Preset — <nom> », ni presets utilisateur |
+| EFF-11 | Empilement non destructif d'effets | G:effects | Android | V1 | M8 intégré Rust+FFI+Dart+UI : instances par calque, prépass avant opacité/masque/transformation/fusion, commandes ajout/toggle/move/remove/rasterize, contrôles par instance, undo/redo coalescé, `.imgn`/WAL, cache assets renderer, panneau pile ; rastérisation raster seulement, prépass plein buffer (`apply_effect_tiled` non branché renderer) |
 
 ## 7. Retouche
 
 | ID | Fonction | Source | Cible | Prio | Notes |
 |---|---|---|---|---|---|
-| RTC-01 | Réparation (suppression d'objet) | G:repair | Android | V1 | M8 partiel : outil UI/session/cœur avec historique/undo/verrouillage ; **pas de PatchMatch** (16 décalages fixes + anneau), modes Objet/Correcteur inertes, pas de golden |
-| RTC-02 | Tampon de clonage | G:repair | Android | V1 | M8 partiel : outil UI/session/cœur, couverture max/alpha, historique/undo/verrouillage ; décalage source **automatique** (pas de choix utilisateur), `aligned`/`sampleAll` inertes |
-| RTC-03 | Éclaircir / assombrir au pinceau | G:lighten-darken | Android | V1 | M8 : outil UI/session/cœur, ±2 EV et plages tonales testées, alpha conservé, une entrée/undo ; profil radial avec hardness/pression, perf de ces brosses non mesurée |
-| RTC-04 | Netteté / adoucir au pinceau | G:sharpen-soften | Android | V1 | M8 : outil UI/session/cœur, flou gaussien local + clamp 3×3 testés, alpha conservé, une entrée/undo ; perf non mesurée |
-| RTC-05 | Estompe (smudge) | G:smudge | Android | V2 | M8 : outil UI/session/cœur, tampon porté prémultiplié + `finger` par mélange avant-plan/testé, warp différé non concerné ; 91 ms hôte trait 2 000 px, mode Tourner/frame non mesurés |
-| RTC-06 | Saturation / désaturation au pinceau | G:saturation-brush | Android | V1 | M8 : augmentation locale de saturation (pas de désaturation dans le catalogue), formule/chroma/gris testés, alpha conservé, une entrée/undo |
-| RTC-07 | Déformation locale (warp / reshape) | G:reshape, G:warp | Android | V2 | M8 : outil UI/session/cœur, 5 modes testés, champ accumulé appliqué en fin de geste, alpha prémultiplié ; 212 ms hôte trait 2 000 px, Tourner/grands pinceaux non mesurés |
-| RTC-08 | Débruitage | G:denoise | Android | V1 | M8 partiel : `denoise_rtc08_grid` 3×3 (Rapide) et `denoise_grid` 3×3 RVB séparés + flou boîte M5 ; **pas de Qualité 5×5 ni de repli IA locale** conformes à la fiche ; pas d'intégration pile/UI M8 |
-| RTC-09 | Débanding | G:deband | Android | V2 | M8 partiel : `deband_grid` boîte 5×5 + tramage triangulaire (sans Sobel/preserveDetail) et M5 tramage uniforme ; **divergent de la fiche**, pas d'intégration pile/UI M8 |
+| RTC-01 | Réparation (suppression d'objet) | G:repair | Android | V1 | M8 : cœur PatchMatch 7×7/5 itérations + modes Objet/Réparation/Correcteur + garde 16 MP, outil UI/session/undo/verrouillage ; `repair` 3 591 ms > 2 s dans la campagne 12 MP (à confirmer/optimiser), seuils 2 % non mesurés, pas de golden/Android |
+| RTC-02 | Tampon de clonage | G:repair | Android | V1 | M8 : cœur `CloneSource::Delta/Point`, `aligned`, `sampleAll` (composite lecture seule) testés + outil UI/session/undo ; **non transmis par `session.rs`** (source auto, nouvelle instance/geste, pas de choix source UI) |
+| RTC-03 | Éclaircir / assombrir au pinceau | G:lighten-darken | Android | V1 | M8 : outil UI/session/cœur, ±2 EV/plages tonales/alpha/undo testés ; profil radial hardness+pression ; perf de ces brosses non mesurée |
+| RTC-04 | Netteté / adoucir au pinceau | G:sharpen-soften | Android | V1 | M8 : outil UI/session/cœur, flou gaussien local + clamp 3×3/alpha/undo testés ; profil hardness+pression ; perf non mesurée |
+| RTC-05 | Estompe (smudge) | G:smudge | Android | V2 | M8 : outil UI/session/cœur, tampon porté prémultiplié + `finger` par mélange avant-plan testé ; 19,1 ms hôte trait 2 000 px ; frame/Android non mesurés |
+| RTC-06 | Saturation / désaturation au pinceau | G:saturation-brush | Android | V1 | M8 : augmentation locale de saturation uniquement (pas de désaturation au catalogue), formule/chroma/gris/alpha/undo testés ; perf non mesurée |
+| RTC-07 | Déformation locale (warp / reshape) | G:reshape, G:warp | Android | V2 | M8 : outil UI/session/cœur, 5 modes testés, champ accumulé appliqué en fin de geste, alpha prémultiplié ; 59,4 ms hôte trait 2 000 px ; Tourner/grands pinceaux/Android non mesurés |
+| RTC-08 | Débruitage | G:denoise | Android | V1 | M8 : réglage M5 réécrit bilatéral linéaire (Rapide 3×3, Qualité/IA locale 5×5, YCbCr, detail, alpha) testé ; `IA locale == Qualité` ; `tile_halo`/`apply_buffer_at` définis mais **non branchés dans render.rs** (coutures tuiles possibles) ; benchmark mesure l'ancien `denoise_grid` |
+| RTC-09 | Débanding | G:deband | Android | V2 | M8 : réglage M5 réécrit Sobel+3×3+TPDF splitmix64/canal sur coordonnées globales, `preserveDetail`, alpha/déterminisme testés ; halo 1 testé manuellement mais **non branché dans render.rs** ; benchmark mesure l'ancien `deband_grid` |
 | RTC-10 | Décontamination des couleurs | G:decontaminate | Android | V2 | Hors lot M8 (V2) |
 
 ## 8. Peinture
@@ -188,11 +188,11 @@ Chaque ligne est une **capacité à parité**, pas une UI à copier.
 
 | ID | Fonction | Source | Cible | Prio | Notes |
 |---|---|---|---|---|---|
-| AIM-01 | Super résolution | G:super-resolution | Android | V2 | M8 partiel : noyau Lanczos-3 pur testé (facteurs, garde-fou 100 MP, serveur refusé, `face` sans effet) ; pas de commande/UI dans `a57ce0c` (intégration en cours), pas de mesure Lanczos 12 MP ; ONNX < 30 Mo optionnel en M11 |
-| AIM-02 | Suppression de fond automatique | G:remove-background | Android | V1 | M8 partiel : noyau `background_mask` OKLab/k-means/géodésique testé (masque doux, déterminisme, garde-fous) ; pas d'intégration en masque de calque UI/undo dans `a57ce0c` |
-| AIM-03 | Amélioration automatique (couleur) | G:auto-enhance | Android | V1 | M8 partiel : `analyze_auto_enhance` retourne des paramètres bornés testés ; pas d'application via réglages M5 ni historique/UI dans `a57ce0c` (intégration en cours) |
+| AIM-01 | Super résolution | G:super-resolution | Android | V2 | M8 intégré session/FFI/Dart/UI : Lanczos-3, facteurs ×1,5..×4, débruitage, `face` no-op, serveur refusé, garde 100 MP, undo/redo exact, document/calques raster/masques/sélection/vecteurs/textes/styles/crop ; grille dense (mémoire), pas de mesure Lanczos 12 MP/Android ; ONNX optionnel M11 |
+| AIM-02 | Suppression de fond automatique | G:remove-background | Android | V1 | M8 intégré session/FFI/UI : masque de calque doux éditable/annulable, refus verrouillé/non raster, `sampleAll` composite, pixels sources intacts ; garde-fous conservateurs, pas de matting cheveux/ML (M11) ni golden/Android |
+| AIM-03 | Amélioration automatique (couleur) | G:auto-enhance | Android | V1 | M8 intégré session/FFI/UI : analyse déterministe + calques de réglage M5 non destructifs (whiteBalance/exposure/levels/vibrance), une entrée, undo/redo ; pas de mesure du rendu cible ni golden/Android |
 | AIM-04 | Correspondance de couleurs entre images | G:color-match | Android | V2 | transfert statistique ; hors lot M8 |
-| AIM-05 | Recadrage et redressement automatiques | G:auto-crop | Android | V1 | M8 partiel : détection Sobel/Hough ±0,5° testée, rognage/rectangle inscrit/ratios testés ; pas d'application crop affine/undo/UI dans `a57ce0c` (intégration en cours) |
+| AIM-05 | Recadrage et redressement automatiques | G:auto-crop | Android | V1 | M8 intégré session/FFI/UI : détection Sobel/Hough (±0,5° testé), rognage bords uniformes/rectangle inscrit/ratios, crop affine non destructif composé + undo ; pas de sémantique de scène, pas de mesure 12 MP/Android |
 | AIM-06 | Génération d'image par description | G:generative-image | — | HORS | dépendance externe |
 | AIM-07 | Modification générative | G:generative-modify | — | HORS | |
 | AIM-08 | Formes génératives | G:generative-shapes | — | HORS | |
@@ -254,15 +254,23 @@ Chaque ligne est une **capacité à parité**, pas une UI à copier.
 > groupe ne sont pas appliqués. Voir `docs/PARITY.md` (48 / 141 validées au
 > jalon M7) et `docs/M7.md`.
 
-> **M8 (audit 2026-12-16)** : retouche classique et effets **partiels / en cours** — noyaux
-> purs `retouch`/`auto_retouch`/`effects` livrés et testés (75 tests Rust ciblés, 24 tests
-> Flutter M8), 9 outils de retouche branchés UI/session/cœur avec undo/redo/verrouillage ;
-> pile d'effets non destructive non intégrée (EFF-11), actions automatiques sans UI/commande
-> dans `a57ce0c` (AIM-01/02/03/05 en cours d'intégration), RTC-08/09 et formules d'effets
-> divergentes des fiches, réparation sans PatchMatch, clone sans source explicite,
-> `effet/bokeh` > 2 s sur hôte 12 MP, pas de golden PNG ni validation Android. Aucune nouvelle
-> fonction M8 n'est comptée comme validée à parité : total maintenu à 48 / 141. Voir
-> [`docs/M8.md`](M8.md) et [`docs/clean-room/JOURNAL-M8.md`](clean-room/JOURNAL-M8.md) §7.
+> **M8 (audit après fusion `bc51d9a`, 2026-12-16)** : pile d'effets non destructive
+> intégrée Rust+FFI+Dart+UI (31 effets linéaires alignés + API tuilée testée ≤ 1 niveau,
+> prépass avant opacité/masque/fusion, commandes/historique/undo/coalescence, `.imgn`/WAL,
+> cache assets renderer, panneau pile + presets EFF-10 mono-effet) ; actions automatiques
+> AIM-01/02/03/05 intégrées session/FFI/Dart/UI (amélioration par réglages M5, détourage par
+> masque, recadrage affine non destructif, super-résolution Lanczos-3 garde 100 MP/serveur
+> refusé) ; debruiter/débander/super-résolution M5 réécrits conformes ; retouche cœur
+> PatchMatch/modes et clone source/aligned/sampleAll. Limites restantes : halo
+> `tile_halo`/`apply_buffer_at` **non branché dans `render.rs`**, retouche source/aligned/
+> sampleAll **non transmise par `session.rs`**, `repair` 3 591 ms > 2 s dans la campagne,
+> prépass effets plein buffer (`apply_effect_tiled` non branché renderer), rastérisation
+> raster seulement, presets mono-effet, `displace` sans carte, bokeh 959 ms/oil 324 ms OK
+> hôte mais défauts seuls, brosses dodge/burn/sharpen/soften/saturate non mesurées, pas de
+> golden PNG/Android. Aucune nouvelle fonction M8 comptée validée à parité complète :
+> total maintenu à 48 / 141. Tests : 124 Rust ciblés M8 (697 workspace) et 39 Flutter M8
+> (247 + 6 ignorés), `flutter analyze` vert. Voir [`docs/M8.md`](M8.md) et
+> [`docs/clean-room/JOURNAL-M8.md`](clean-room/JOURNAL-M8.md) §8.
 
 > **D1** : la cible est la **couverture totale** hors `HORS`. Les priorités expriment un **ordre
 > d'implémentation**, pas un abandon : toute ligne `V1`/`V2` est intégrée à un jalon de `docs/PLAN.md`.

@@ -1,6 +1,6 @@
 # RTC-08 / RTC-09 — Débruitage et débanding (classiques déterministes)
 
-- Statut : spécifié — noyaux partiels livrés, intégration et formules non alignées (audit 2026-12-16)
+- Statut : spécifié — opérateurs M5 réécrits conformes et testés isolément ; contrat halo non branché dans render.rs (audit 2026-12-16, base bc51d9a)
 - Domaine : retouche
 - Cible : V1 (RTC-08) / V2 (RTC-09)
 - Jalon : M8
@@ -169,80 +169,98 @@ composition.
 
 ## Critères d'acceptation
 
-- [ ] Identité exacte (goldens pixel-exacts) à paramètres neutres pour `denoise` et `deband` ;
+- [x] Identité exacte (goldens pixel-exacts) à paramètres neutres pour `denoise` et `deband` ;
       alpha strictement inchangé pour tous les pixels.
-      **Partiel** : déterminisme et conservation de l'alpha testés
-      (`debruitage_deterministe_et_reduit_le_bruit`,
-      `debanding_deterministe_et_conserve_alpha`) ; pas de golden neutre pixel-exact ni de
-      test d'identité exacte pour les deux opérateurs.
+      **Vérifié** : `denoise_neutre_si_luminance_et_chroma_nuls`,
+      `denoise_alpha_determinisme_et_cas_limites` (alpha conservé, pixels transparents
+      intacts), `deband_neutre_quantifie_alpha_et_deterministe` (strength 0 = identité exacte,
+      alpha conservé, déterminisme) ; comparaisons exactes de buffers (pas de PNG).
 - [ ] Débruitage sur mire bruitée synthétique (bruit gaussien déterministe ajouté à un aplat
       et à un dégradé) : l'écart-type du bruit diminue de façon monotone avec `luminance` et
       `chroma`, sans décaler la moyenne de luminance ; sur une mire à contour net, le contraste
       du contour est mieux conservé à `detail = 1` qu'à `detail = 0`.
-      **Reste** : un test de réduction du bruit existe pour `denoise_rtc08_grid`, pas de
-      monotonie chiffrée selon `luminance`/`chroma`/`detail`, ni de mesure sur dégradé/bords.
-- [ ] `engine = Rapide` et `Qualité` : `Qualité` réduit au moins autant le bruit que `Rapide`
+      **Partiel vérifié** (`denoise_bilateral_reduit_le_bruit_et_suit_les_controles`,
+      `denoise_detail_preserve_les_contours`) : décroissance monotone de l'écart-type luminance
+      et de la variance chroma pour 0→1, moyenne de luminance stable à ±0,02 sur aplat bruité,
+      contraste de contour mieux préservé à `detail=1` (0,05 ± 0,01). **Reste** : pas de mire
+      dégradée bruitée ni de golden PNG.
+- [x] `engine = Rapide` et `Qualité` : `Qualité` réduit au moins autant le bruit que `Rapide`
       sur la mire ; `IA locale` produit exactement le même résultat que `Qualité` en M8 (golden
       d'égalité), aucune dépendance ONNX/ML.
-      **Non livré** : `denoise_rtc08_grid` n'implémente que le rayon 1 (`Rapide`) ; aucun
-      paramètre `engine` ni variante 5×5 `Qualité`/`IA locale` dans `auto_retouch`. L'opérateur
-      M5 `apply_denoise_spatial` ignore aussi le moteur et fait un flou boîte (rayon 1 ou 2
-      selon un seuil de force). Aucune dépendance ONNX/ML ajoutée.
+      **Vérifié** : `denoise_moteurs_rapide_qualite_ia_locale` (Rapide rayon 1, Qualité rayon 2
+      `σ_s=1,8`, `IA locale == Qualité` exactement, moteur inconnu → Rapide, Qualité ≤ Rapide en
+      écart-type) ; aucune dépendance ML.
 - [ ] Débanding : sur un dégradé 8 bits quantifié présentant des bandes visibles, `strength`
       croissant réduit la longueur des paliers/la visibilité des bandes (mesure de gradient
       local lissé ou écart-type des marches) ; `preserveDetail` élevé laisse les contours nets
       intacts ; le tramage est reproductible octet pour octet entre deux exécutions et
       indépendant de l'ordre des tuiles.
-      **Reste** : le déterminisme octet et la conservation de l'alpha sont testés ; la
-      réduction des bandes, l'effet de `preserveDetail` (absent de `deband_grid`) et
-      l'indépendance vis-à-vis des tuiles ne sont ni implémentés conformément à la fiche ni
-      mesurés. Voir l'écart de formule ci-dessous.
+      **Partiel vérifié** (`deband_tpd_lisse_les_bandes_et_preserve_les_contours`) : tramage
+      TPDF borné à ±2 niveaux sur aplat (attendu ~1,5/255), hachages indépendants par canal,
+      contour intact à `preserveDetail=1` (< 1/255) vs lissé à 0, déterminisme ;
+      `deband_tuiles_avec_halo_et_coordonnees_document` vérifie l'égalité tuile+halo/origine
+      et plein buffer. **Reste** : pas de mesure chiffrée de longueur de paliers sur dégradé
+      quantifié, pas de test de stabilité d'ordre des tuiles au-delà du halo manuel.
 - [ ] Aucune couture entre tuiles 256² pour `denoise` et `deband` (golden multi-tuiles comparé
       au rendu plein buffer, différence ≤ 1 niveau sur les bords de tuile ou pixel-exact selon
       le halo) ; résultat identique en preview et en rendu final.
-      **Non livré** : les fonctions pures travaillent en plein tampon dense sans découpage en
-      tuiles dans `auto_retouch` ; pas de golden multi-tuiles ni de test preview/final.
-      (L'arbre de travail non committé contient un travail en cours sur les halos des
-      opérateurs M5 `adjustments.rs`, non validé ici.)
+      **Bloqué par l'intégration** : les opérateurs exposent `tile_halo()` (denoise 1/2, deband
+      1) et `apply_buffer_at(origin)`, et le test manuel `deband_tuiles_avec_halo_et_
+      coordonnees_document` passe ; mais `render.rs` appelle toujours
+      `op.apply_buffer(..., TILE_SIZE, TILE_SIZE)` par tuile sans tampon étendu ni origine :
+      **coutures/TPDF local possibles dans le rendu multi-tuiles réel**, pas de test renderer
+      ni preview/final.
 - [ ] Non-destructif : activation/désactivation et undo/redo restaurent exactement le rendu et
       les paramètres ; une modification de masque/opacité de calque de réglage est prise en
       compte.
-      **Reste** : `denoise`/`deband` restent des opérateurs M5 ; aucune intégration à la pile
-      d'effets M8 (non livrée) ni test M8 dédié d'activation/désactivation/undo avec masque.
+      **Reste** : opérateurs M5 (calques de réglage) avec `is_neutral` et buffers ; aucun test
+      M8 dédié d'activation/désactivation/undo avec masque/opacité pour denoise/deband (les
+      mécanismes M5 existants ne sont pas rejoués ici).
 - [ ] Performance : `denoise` et `deband` sur 12 MP ≤ 2 s sur appareil cible (budget M8) ;
       slider en preview ≥ 30 fps sur viewport visible ; tests unitaires et goldens internes
       déterministes ; aucun calcul d'image en Flutter.
-      **Partiel** : benchmark hôte 12 MP des variantes simplifiées `denoise_grid` (437 ms) et
-      `deband_grid` (207 ms), campagne antérieure au commit de tête ; preview 30 fps, Android
-      et forme conforme aux fiches non mesurés. Aucun calcul d'image en Dart.
+      **Partiel** : les chiffres du benchmark (`denoise_grid` 437 ms, `deband_grid` 205 ms)
+      portent sur les anciennes fonctions utilitaires de `auto_retouch.rs`, **pas** sur les
+      opérateurs M5 réécrits (`adjustments.rs`) qui ne sont pas mesurés en 12 MP ; preview
+      30 fps et Android non mesurés ; aucun calcul d'image en Dart.
 - [x] Aucun libellé de marque ; aucun asset/modèle propriétaire.
       **Vérifié** : aucune dépendance ML/modèle/asset ajouté ; tests sur mires synthétiques.
 
-## Écarts constatés lors de l'audit (2026-12-16)
+## Écarts constatés lors de l'audit (2026-12-16, base `bc51d9a`)
 
-- **Trois familles d'implémentations coexistent** et aucune ne couvre la fiche complète :
-  1. `auto_retouch::denoise_rtc08_grid(grid, w, h, luminance, chroma, detail)` : filtre
-     bilatéral **rayon 1 (3×3)** en luminance/Cb/Cr avec `σ_s = 1`, `σ_rY =
-     max(0,02, 0,08·(1 − 0,85·detail))`, `σ_rC = max(0,03, 0,15·(1 − 0,6·detail))` ; alpha
-     conservé ; pas de rayon 2 ni de moteur. C'est le débruitage utilisé par
-     `super_resolution_grid` (`luminance 0,15`, `chroma 0,20`, `detail 0,7`).
-  2. `auto_retouch::denoise_grid(grid, w, h, strength)` : filtre bilatéral 3×3 **RVB** avec
-     poids spatial `[4,2,1]` (centre/axial/diagonal), `σ = 0,04 + 0,12·strength`, mélange
-     `0,8·strength` ; c'est ce cas qui est mesuré dans `M8-cpu.md`.
-  3. `adjustments::apply_denoise_spatial` (M5) : flou boîte déterministe en linéaire, rayon 1
-     ou 2 selon `max(luminance, chroma) > 0,6`, forces réduites par
-     `1 − 0,75·detail` ; le choix `engine` (`Rapide`/`Qualité`/`IA locale`) est ignoré.
-- **Débanding** : `auto_retouch::deband_grid(grid, w, h, strength)` = flou boîte séparable
-  rayon 2 (5×5) mélangé à `0,75·strength` puis tramage triangulaire déterministe haché
-  `(x, y, canal)` d'amplitude `0,6·strength` en unités 8 bits ; pas de Sobel, pas de
-  `preserveDetail`, pas de quantification TPDF `1,5/255`. `adjustments::apply_deband_spatial`
-  (M5) = flou boîte 5×5 mélangé à `strength·(1 − 0,5·preserveDetail)` puis tramage **uniforme**
-  `±strength·(1 − preserveDetail)·0,5/255` en linéaire. Aucune des deux ne suit la formule de
-  la fiche (carte de platitude Sobel, lissage 3×3, TPDF `1,5/255·strength·w_g`/canal).
-- **Tests** : `debruitage_deterministe_et_reduit_le_bruit` et
-  `debanding_deterministe_et_conserve_alpha` sont verts ; aucun golden, aucune mesure de
-  réduction de bandes/contours, aucune couture multi-tuiles.
-- Détail : `docs/M8.md` §3, §4.4 et §4.7.
+- **Opérateurs M5 réécrits conformément à la fiche** (`core/imagin-core/src/adjustments.rs`) :
+  - `denoise` : filtre bilatéral linéaire en luminance/opposants Rec. 709 ; `Rapide` rayon 1
+    (`σ_s = 1,0`), `Qualité` et `IA locale` rayon 2 (`σ_s = 1,8`), `σ_rY =
+    clamp(0,08·(1 − 0,85·detail), 0,02, 0,25)`, `σ_rC =
+    clamp(0,15·(1 − 0,6·detail), 0,03, 0,35)`, mélange `luminance`/`chroma`, alpha conservé,
+    pixels transparents ignorés ; moteur inconnu → `Rapide`.
+  - `deband` : luminance encodée sRGB, Sobel 3×3 de platitude, `w_g = 1 − smoothstep(g/seuil)`
+    avec `seuil = clamp(0,04 + 0,08·(1 − preserveDetail), 0,01, 0,2)`, lissage gaussien 3×3
+    `[1,2,1]` pondéré `λ = 0,25·strength·w_g`, **TPDF splitmix64** par canal
+    (`u1 + u2 − 1`, amplitude `strength·1,5/255·w_g`) haché sur les coordonnées **globales**
+    `origin + (x, y)` fournies par `apply_buffer_at`, quantification 8 bits, alpha conservé.
+  - `superResolution` : local non neutre (`is_neutral` vrai seulement pour `Serveur`) ;
+    `apply_buffer_at` applique en place le prétraitement (débruitage léger optionnel +
+    renforcement de luminance borné) sans changement de dimensions ; le moteur complet
+    Lanczos-3/garde-fous est délégué à `apply_super_resolution`/`super_resolution_grid` ;
+    `Serveur` = identité dans le réglage et refus `ServerUnavailable` à la délégation.
+- **Contrat halo** : `AdjustmentOp::tile_halo()` renvoie 1/2 pour denoise (`Rapide`/`Qualité`),
+  1 pour deband, 16/2 pour clarity, rayon borné 1..32 pour sharpen, 2 pour superResolution ;
+  `apply_buffer_at(buffer, w, h, origin_x, origin_y)` est testé manuellement sur `deband`
+  (tuile intérieure 16×12 + halo 1, origine (7,5), égalité exacte au plein buffer).
+- **Limite critique non branchée** : `render.rs` (calques `NodeKind::Adjustment`) appelle
+  encore `op.apply_buffer(&mut adjusted, TILE_SIZE, TILE_SIZE)` sur chaque tuile locale, sans
+  étendre de `tile_halo()` ni appeler `apply_buffer_at`. Les tests `m8_adjustments` ne passent
+  pas par le renderer. En rendu multi-tuiles, les calques de réglage spatiaux peuvent donc
+  produire des coutures et un tramage `deband` répété par tuile.
+- **Utilitaires historiques conservés** : `auto_retouch::denoise_grid` (bilatéral RVB 3×3) et
+  `deband_grid` (boîte 5×5 + tramage triangulaire) restent présents et testés
+  (`m8_auto_retouch.rs`), et sont les seuls mesurés par `m8_bench` (`auto/denoise_grid`,
+  `auto/deband_grid`) ; `denoise_rtc08_grid` (bilatéral 3×3 YCbCr) reste utilisé par
+  `super_resolution_grid`. À ne pas confondre avec les opérateurs M5 réécrits.
+- **Vérifications** : `m8_adjustments.rs` 10 tests verts ; `imagin-core/tests/adjustments.rs`
+  24 tests (M5) verts ; `m8_auto_retouch.rs` 16 verts ; aucun golden PNG. Voir `docs/M8.md`
+  §3, §4.1, §4.5, §4.6.
 
 ## Différences assumées
 
@@ -276,4 +294,4 @@ composition.
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
 | 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-08-09-debruitage-debanding.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/adjustments.rs` (opérateurs M5 existants à aligner/valider en M8), `core/imagin-core/src/retouch.rs` (socle M8). |
-| 2026-12-16 | Audit | Noyaux partiels, formules non alignées, intégration non livrée | `core/imagin-core/tests/m8_auto_retouch.rs` (16 tests verts, dont débruitage/débanding déterminisme+alpha), `auto_retouch.rs` (`denoise_grid`, `deband_grid`, `denoise_rtc08_grid`), `adjustments.rs` (M5) ; trois implémentations divergentes, pas de `Qualité`/rayon 2/`IA locale` côté RTC-08 ni de TPDF/Sobel/`preserveDetail` côté RTC-09 ; benchmark hôte `denoise_grid` 437 ms / `deband_grid` 207 ms (antérieur au commit de tête). Voir `docs/M8.md` §3, §4.4, §4.7. |
+| 2026-12-16 | Audit après fusion (`bc51d9a`) | Opérateurs M5 réécrits conformes (denoise bilatéral Rapide/Qualité/IA locale, deband Sobel+TPDF global, superResolution non neutre) ; contrat halo testé manuellement mais non branché dans render.rs | `m8_adjustments.rs` 10 verts, `adjustments.rs` 24 verts, `m8_auto_retouch.rs` 16 verts ; limites : rendu multi-tuiles des calques de réglage sans halo/origine, utilitaires legacy encore mesurés par le benchmark, pas de golden PNG. Voir `docs/M8.md` §3, §4.1, §4.5, §4.6. |

@@ -1,7 +1,7 @@
 # Journal de preuves clean-room — M8 « Retouche classique et effets »
 
-- **Date** : 2026-12-15 (audit d'état ajouté le 2026-12-16)
-- **Jalon** : M8 (implémentation partielle / en cours après audit du 2026-12-16)
+- **Date** : 2026-12-15 (premier audit 2026-12-16 sur `a57ce0c` ; second audit après fusion dans `main`, base `bc51d9a`)
+- **Jalon** : M8 (intégré de bout en bout sur hôte au commit `bc51d9a`, limites ciblées restantes)
 - **Périmètre** : réparation/clone (PatchMatch classique), brosses de retouche
   (éclaircir/assombrir, netteté/adoucir, saturation), estompe, warp/reshape, débruitage et
   débandage classiques, actions automatiques (super-résolution classique, détourage, amélioration
@@ -228,7 +228,7 @@ l'[ADR-0033](../adr/0033-retouche-classique-m8-et-effets.md).
 | 2026-12-15 | Lot limité aux fichiers possédés : `docs/analysis/specs/M8/*`, `docs/adr/0033-*.md`, `docs/adr/README.md`, `docs/clean-room/JOURNAL-M8.md` | conforme |
 | 2026-12-16 | Audit d'état — tests locaux ciblés M8 et documentation sincère | conforme (voir §7) |
 
-## 7. Audit d'état du 2026-12-16 (documentation seulement)
+## 7. Premier audit d'état du 2026-12-16 sur `a57ce0c` (historique, avant fusion)
 
 - **Base auditée** : commit `a57ce0c` + modifications non committées de l'arbre de travail
   observées pendant l'audit (`effects_panel.dart`/test UI du panneau ; intégration en cours
@@ -284,3 +284,87 @@ l'[ADR-0033](../adr/0033-retouche-classique-m8-et-effets.md).
   uniquement pour les points réellement vérifiés, avec reste explicite ; `PARITY.md`,
   `FEATURES.md` et `README.md` alignés sur l'état partiel (aucune nouvelle fonction M8
   comptée comme validée à parité).
+
+
+## 8. Second audit d'état après fusion dans `main` — base `bc51d9a` (2026-12-16)
+
+- **Périmètre** : documentation seulement (aucun code/test modifié). Commits fusionnés :
+  `a2d9b3e` (actions automatiques, réglages et moteur d'effets linéaire), `fb0f26a` (pile
+  d'effets non destructive Rust), `bc51d9a` (pile d'effets Dart/MockSession/UI). Le §7
+  ci-dessus conserve l'état antérieur à la fusion comme historique.
+- **Tests exécutés sur `bc51d9a`** :
+  - `cargo test --workspace` : **697 réussis**, 0 échec ;
+  - tests Rust dédiés M8 : **124 verts** — `imagin-core` : `m8_effects` 36, `m8_effects_stack`
+    4, `m8_adjustments` 10, `m8_retouch` 26, `m8_auto_retouch` 16, `m8_catalog_parity` 5
+    (97) ; `imagin-app` : `m8_auto_actions` 9, `m8_effects_stack` 6, `m8_retouch` 4 (19) ;
+    `imagin-io/m8_effects` 3 ; `imagin-render-cpu/m8_effects` 3 ; `imagin-ffi` 2 tests M8
+    (sur 50 tests lib) ;
+  - Flutter : `flutter test` **247 réussis, 6 captures ignorées** (dont 39 tests M8 :
+    `m8_effects_stack_test.dart` 9, `m8_auto_actions_test.dart` 6, `m8_effects_panel_test.dart`
+    10, `m8_retouch_test.dart` 9, `m8_retouch_tools_test.dart` 2,
+    `m8_catalog_parity_test.dart` 3) ; `flutter analyze` : aucun problème.
+  - Benchmark `docs/benchmarks/M8-cpu.md` du 2026-12-16 (non relancé pendant l'audit) :
+    effets remesurés à 5 passes (`gaussian` 375,8 ms, `bokeh` **959,5 ms**, `twirl` 104,7 ms,
+    `oil` **324,3 ms**) ; campagne complète retouche/auto : `retouche/repair` **3 591 ms >
+    2 000 ms** (instantané pendant la réécriture de `retouch.rs`, à confirmer), clone 26,8,
+    smudge 19,1, warp 59,4 ms ; `denoise_grid` 437,3, `deband_grid` 204,9,
+    `background_mask` 472,3, `upscale_nearest` 127,6, `upscale_bilinear` 902,3 ms.
+- **Vérifié comme livré/intégré** :
+  - moteur d'effets 31 effets en linéaire prémultiplié, formules alignées, API tuilée avec
+    halo (`effect_halo`, `apply_effect_tile`, `apply_effect_tiled`) testée sur les 31 effets
+    (≤ 1 niveau), optimisations bokeh (lignes balayées) et huile (sommes glissantes) ;
+  - pile d'effets non destructive : `EffectInstance` sur calque, prépass avant opacité/masque/
+    transformation/fusion, commandes session `AddEffect`/`RemoveEffect`/`ToggleEffect`/
+    `MoveEffect`/`RasterizeEffects`, contrôles `effect:<instance_id>`, historique/undo/redo et
+    coalescence, duplication/suppression, rastérisation raster réversible, `.imgn` (champ
+    optionnel rétrocompatible) et WAL, FFI + Dart + MockSession + panneau Effets (pile visible,
+    activation/réordonnancement/suppression/rastérisation, effet inconnu signalé, presets
+    EFF-10 propres mono-effet dans le détail), cache d'assets renderer par pile+contrôles+
+    contenu/styles et tests renderer/cache/multi-tuiles ;
+  - actions automatiques AIM-01/02/03/05 intégrées session (`AutoEnhance`, `RemoveBackground`,
+    `AutoCrop`, `SuperResolution`), FFI/Dart/UI (`AutoActionsPanel` via menu Plus) :
+    AIM-03 réglages M5 non destructifs une entrée ; AIM-02 masque doux annulable avec refus
+    verrouillé/non raster et `sample_all` ; AIM-05 crop affine non destructif composé ;
+    AIM-01 agrandissement document/calques raster/masques/sélection/vecteurs/textes/styles/
+    crop, garde 100 MP, serveur refusé, undo/redo exacts ;
+  - réglages M5 réécrits : `denoise` bilatéral linéaire Rapide 3×3 / Qualité+IA locale 5×5 ;
+    `deband` Sobel + lissage 3×3 + TPDF splitmix64 par canal sur coordonnées globales ;
+    `superResolution` local non neutre (prétraitement en place + délégation Lanczos-3 via
+    `apply_super_resolution`) ; contrat `tile_halo()`/`apply_buffer_at(origin)` exposé et testé
+    manuellement (10 tests `m8_adjustments`) ;
+  - retouche cœur : PatchMatch 7×7/5 itérations/modes `Objet`/`Réparation`/`Correcteur`/garde
+    16 MP, `CloneSource::{Delta,Point}`, `with_clone_source`/`with_sample_source`, sémantique
+    `aligned` et `sample_all` (26 tests cœur) ; 9 outils session/UI avec historique/undo/
+    verrouillage.
+- **Limites restantes explicites (non livré ou non vérifié)** :
+  - **halo non branché dans `render.rs`** : `NodeKind::Adjustment` appelle toujours
+    `op.apply_buffer(..., TILE_SIZE, TILE_SIZE)` sur la tuile locale, sans tampon étendu
+    `tile_halo()` ni `apply_buffer_at`/origine document ; coutures et TPDF local possibles pour
+    les calques de réglage spatiaux en multi-tuiles, aucun test renderer pour ces cas ;
+  - **retouche avancée non transmise depuis `session.rs`** : `RetouchStroke::new(...)` sans
+    `.with_clone_source(...)` ni `.with_sample_source(...)`, nouvelle instance par geste ⇒
+    source explicite, `aligned` inter-gestes et `sampleAll` inactifs depuis UI/FFI ; pas de
+    choix de source UI ; `repair_mode` transmis ;
+  - **performance** : `retouche/repair` 3 591 ms > 2 s dans la campagne complète (à
+    confirmer/optimiser) ; brosses dodge/burn/sharpen/soften/saturate absentes du benchmark ;
+    rayons extrêmes, piles longues, Lanczos-3/×1,5/×3/×4, mode `Tourner`, preview 30 fps non
+    mesurés ; hôte M4 mono-thread uniquement, aucun Android, pas de `--bench` CI ;
+  - **mémoire/rendu effets** : prépass plein buffer `apply_effect_stack` par calque dans le
+    renderer/`render.rs` (l'API `apply_effect_tiled` n'y est pas branchée) ; RSS ≈ 646 Mio
+    `gaussian`, ≈ 463 Mio `bokeh`/`twirl`/`oil`, 692 Mio `deband_grid` ; remappings globaux
+    `tile`/`kaleidoscope`/`offset` sans halo fini ;
+  - **effets** : `RasterizeEffects` n'agit que sur les calques raster ; presets EFF-10
+    mono-effet appliqués au brouillon (pas multi-effets ni entrée « Preset — <nom> ») ;
+    `displace` sans carte de déplacement ; EFF-09 inchangé (outils existants) ; pas de goldens
+    PNG ni validation perceptuelle SSIM/ΔE00 ;
+  - **auto/réglages** : `face` ignoré, moteur serveur refusé, qualité classique sans ML ;
+    super-résolution en grille dense (pic mémoire potentiel ×4, garde 100 MP), pas de mesure
+    12 MP du Lanczos-3 ni de la détection/analyse ; `background_mask`/`denoise_grid`/
+    `deband_grid` du benchmark restent les fonctions pures/legacy (les opérateurs M5 réécrits
+    ne sont pas mesurés en 12 MP) ; pas de matting cheveux ; pas de TalkBack/Android ;
+  - **profil radial retouche** : `falloff(hardness)` (défaut session 0,5) + pression, toujours
+    différent du profil doux fixe de la fiche ; ADR-0033 indique encore « 8 catégories » (9
+    réelles) ; `M8-cpu.md` garde une note obsolète sur `upscale_grid` sans Lanczos.
+- **Docs mises à jour par ce second audit** : `docs/M8.md` (réécrit), ce journal (§8),
+  les 6 fiches `docs/analysis/specs/M8/*`, `docs/PARITY.md`, `docs/FEATURES.md` (M8),
+  `README.md` (M8), `docs/benchmarks/M8-cpu.md` (corrections de notes ciblées).

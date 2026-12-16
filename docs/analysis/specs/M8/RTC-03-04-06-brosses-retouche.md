@@ -1,6 +1,6 @@
 # RTC-03 / RTC-04 / RTC-06 — Brosses de retouche : éclaircir/assombrir, netteté/adoucir, saturation
 
-- Statut : spécifié — implémentation vérifiée localement, avec écarts de profil (audit 2026-12-16)
+- Statut : spécifié — implémentation vérifiée localement, avec écarts de profil (audit 2026-12-16, base bc51d9a)
 - Domaine : retouche
 - Cible : V1
 - Jalon : M8
@@ -188,23 +188,27 @@ Commun à toutes les brosses (défini par nous, déterministe) :
       `ui/test/m8_retouch_tools_test.dart` (accès rail + tous les contrôles des 9 outils) ;
       libellés génériques.
 
-## Écarts constatés lors de l'audit (2026-12-16)
+## Écarts constatés lors de l'audit (2026-12-16, base `bc51d9a`)
 
-- Les formules photométriques (esquive/brûlage, saturation, netteté/adoucissement) sont
-  conformes à la fiche et couvertes par des tests à valeurs attendues calculées explicitement.
+- Les formules photométriques (esquive/brûlage ±2 EV + masques tonaux, saturation par
+  étirement du chroma, netteté/adoucissement par flou gaussien borné 3×3) sont conformes à la
+  fiche et couvertes par des tests à valeurs attendues calculées explicitement ; les tests
+  complémentaires `pression_et_plages_tonales_complementaires` couvrent brûlage Ombres et
+  pression sur le clone.
 - **Profil radial** : `falloff(distance, hardness)` utilise un cœur plein de rayon
-  `hardness·R` (défaut session 0,5, car `build_retouch_settings` lit `hardness` avec défaut
-  0,5 pour tous les outils) puis un smoothstep, au lieu du profil doux fixe
-  `(1 − smoothstep)^0,75` sans contrôle `hardness`. La pression (`pressure_sensitivity` par
-  défaut 0,6) réduit aussi le rayon et la couverture (`pression_reduit_taille_et_effet`).
-- `spacing` (défaut 0,10, borné `[0,02, 0,25]`), `smoothing` et `pressure` sont des
-  paramètres internes résolus depuis `tool:<id>` avec défauts 0,10 / 0,2 / 0,6, alignés sur
-  les constantes internes vérifiées par `m8_catalog_parity.rs`.
+  `hardness·R` (défaut session `hardness` 0,5 pour tous les outils) puis un smoothstep, au lieu
+  du profil doux fixe `(1 − smoothstep)^0,75` sans contrôle `hardness`. La pression
+  (`pressure_sensitivity` défaut 0,6) réduit aussi rayon et couverture.
+- `spacing` (défaut 0,10, borné `[0,02, 0,25]`), `smoothing` (0,2) et `pressure` (0,6) sont
+  résolus depuis `tool:<id>` et alignés sur les constantes internes vérifiées par
+  `m8_catalog_parity.rs`.
 - Les contrôles catalogue des 5 brosses sont exposés et persistés dans `ControlStore` ; les
   tests UI vérifient leur présence, pas un parcours Android/TalkBack.
-- Détail des preuves : `docs/M8.md` §3 et §4.3 ; `core/imagin-core/tests/m8_retouch.rs` (20
-  tests), `core/imagin-app/tests/m8_retouch.rs` (4 tests), `ui/test/m8_retouch_test.dart` (9
-  tests), `ui/test/m8_retouch_tools_test.dart` (2 tests).
+- **Performance** : ces 5 brosses ne figurent toujours pas dans `m8_bench` (seuls clone/
+  repair/smudge/warp sont mesurés) ; aucune mesure frame ≤ 16 ms ni Android.
+- **Vérifications** : `core/tests/m8_retouch.rs` 26 (dont `pression_et_plages_tonales_
+  complementaires`), `imagin-app/tests/m8_retouch.rs` 4, Flutter retouche 11 tests. Voir
+  `docs/M8.md` §3–§4.2.
 
 ## Différences assumées
 
@@ -236,4 +240,4 @@ Commun à toutes les brosses (défini par nous, déterministe) :
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
 | 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-03-04-06-brosses-retouche.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/retouch.rs` (socle M8). |
-| 2026-12-16 | Audit | Implémentation vérifiée localement avec écarts de profil | `core/imagin-core/tests/m8_retouch.rs` (20 tests verts), `core/imagin-app/tests/m8_retouch.rs` (4 verts), `ui/test/m8_retouch_tools_test.dart` (2 verts) ; identité/alpha/saturation/historique/verrouillage vérifiés ; profil radial à `hardness` 0,5 + pression, pas de mesure de performance de ces brosses. Voir `docs/M8.md` §3, §4.3, §4.6. |
+| 2026-12-16 | Audit après fusion (`bc51d9a`) | Formules/identité/alpha/saturation/historique/verrouillage vérifiés ; profil hardness+pression ; perf de ces brosses non mesurée | `m8_retouch.rs` 26 verts, `imagin-app/tests/m8_retouch.rs` 4 verts, Flutter retouche 11 verts ; voir `docs/M8.md` §3, §4.2, §4.6. |

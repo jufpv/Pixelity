@@ -1,6 +1,6 @@
 # EFF-01 à EFF-11 — Effets non destructifs et pile d'effets
 
-- Statut : spécifié — moteur pur livré et testé, pile non destructive non intégrée, formules divergentes (audit 2026-12-16)
+- Statut : spécifié — implémenté et intégré Rust+FFI+Dart+UI (pile non destructive, presets UI) ; limites ciblées (audit 2026-12-16, base bc51d9a)
 - Domaine : effets
 - Cible : V1 (EFF-01, EFF-03, EFF-09, EFF-11) / V2 (EFF-02, EFF-04 à EFF-08, EFF-10)
 - Jalon : M8
@@ -208,99 +208,97 @@ selon le cas) dans le même repère document. Le centre normalisé est `(cx·w, 
 
 - [x] Alignement catalogue : les 31 identifiants d'effets et leurs contrôles/plages/défauts/
   choix correspondent exactement à `ui/lib/domain/catalog.dart` (test de parité Rust/Dart).
-  **Vérifié** : `m8_catalog_parity.rs` (5 tests, dont contrôle/plage/défaut/choix et
-  comportement par défaut = valeurs explicites) et `m8_catalog_parity_test.dart` (3 tests).
+  **Vérifié** : `m8_catalog_parity.rs` (5 tests) et `m8_catalog_parity_test.dart` (3 tests).
 - [ ] Goldens synthétiques par effet (au moins un par catégorie, et un par effet pour les
   flous/distorsions/couleur/stylisation/demi-teintes/générateurs) produits par notre moteur,
   sur mires et documents libres ; identité pixel-exacte aux valeurs neutres listées ; alpha
   inchangé pour tous les effets non générateurs ; aucun NaN/infini.
-  **Partiel** : 31 **empreintes FNV-1a 64 bits** sur mire 16×16
-  (`goldens_synthetiques_des_31_effets`), identité pixel-exacte aux valeurs neutres
-  (`identite_pixel_exacte_aux_valeurs_neutres`), bornes/non-NaN sur contrôles extrêmes,
-  alpha préservé pour les effets ponctuels testés. **Reste** : aucun golden PNG/image,
-  aucune validation perceptuelle ; les flous/distorsions peuvent propager l'alpha sur les
-  pixels transparents (comportement documenté du module, différent de « alpha inchangé
-  pour tous les effets non générateurs »).
-- [ ] Déterminisme : deux rendus identiques → pixels identiques octet pour octet ; rendu par
+  **Partiel** : 31 empreintes FNV-1a 64 bits (mire 16×16), identités neutres exactes, bornes
+  et alpha ponctuel testés, et tests de linéarité prémultipliée/postérisation sRGB/bokeh/bruit
+  ajoutés (`m8_effects.rs`, 36 tests). **Reste** : ce ne sont pas des goldens PNG/image ni une
+  validation perceptuelle ; les flous/distorsions propagent l'alpha sur pixels transparents
+  (comportement documenté, différent de « alpha inchangé pour tous les non-générateurs »).
+- [x] Déterminisme : deux rendus identiques → pixels identiques octet pour octet ; rendu par
   tuiles avec halo identique au rendu plein buffer (≤ 1 niveau d'écart sur les bords de tuile
   ou pixel-exact) ; `clouds`/`noise` reproductibles avec la même graine ; aucun appel au temps,
   RNG global ou réseau.
-  **Partiel** : déterminisme octet, graines `clouds.seed`/`noise` par instance et absence
-  d'horloge/RNG global/réseau testés ; **aucun rendu par tuiles ni halo** (évaluation en
-  tampon plein), donc pas de golden multi-tuiles.
-- [ ] Non destructif : ajout/modification/désactivation/réordonnancement/suppression d'effets
+  **Vérifié** : `rendu_tuile_avec_halo_identique_au_plein_buffer` (les 31 effets, tuiles 24 px,
+  écart max ≤ 1, assemblage unitaire identique), `effect_halo` classé ponctuel/halo fini/global
+  (`None` pour tile/kaleidoscope/offset), graines `clouds.seed`/`noise` par instance,
+  déterminisme octet, aucun temps/RNG global/réseau.
+- [x] Non destructif : ajout/modification/désactivation/réordonnancement/suppression d'effets
   ne modifie jamais les tuiles sources ; undo/redo restaure exactement la pile et le rendu ;
   la pile est sérialisée/relue à l'identique dans `.imgn` (params + ordre + enabled) ; un
   glissement de slider est coalescé en une entrée d'historique.
-  **Non livré** : aucun type de pile/instance d'effet, aucune commande de session, aucune
-  sérialisation `.imgn` d'effets, aucun undo/redo de pile ni coalescence de curseur.
-- [ ] Empilement : deux effets non commutatifs (ex. `posterize` puis `gaussian` vs l'inverse)
+  **Vérifié** : `m8_effects_stack.rs` (app ×6 : ajout/ordre/toggle/remove/undo/redo, tuiles
+  sources intactes, duplication/suppression, glissement coalescé, archive+effet inconnu) ;
+  `imagin-io/tests/m8_effects.rs` (×3 : `.imgn` aller-retour ordre/enabled/contrôles, ancien
+  manifeste sans `effects`, WAL).
+- [x] Empilement : deux effets non commutatifs (ex. `posterize` puis `gaussian` vs l'inverse)
   produisent des résultats distincts conformes à l'ordre ; effet désactivé = identité exacte ;
   opacité/masque/mode de fusion du calque s'appliquent après les effets ; cache invalidé
   correctement (même révision → même résultat, changement de contrôle → recalcul des tuiles
   touchées).
-  **Non livré** : pas d'empilement évalué, pas de notion d'instance désactivée, pas de
-  cache par révision ni de tests d'ordre non commutatif à travers une pile ; le panneau
-  Effets ajoute seulement un libellé d'historique « Effet — <nom> ».
+  **Vérifié** : `core/tests/m8_effects_stack.rs` (×4 ordre, disabled/inconnu identité,
+  contrôles par instance, effets avant opacité/masque/transformation/fusion) et
+  `render-cpu/tests/m8_effects.rs` (×3 : ordre/désactivation/masque, cache contrôles/révision,
+  multi-tuiles). Le cache est un cache d'assets par calque + cache LRU de tuiles composées
+  (pas de cache incrémental par tuile d'effet).
 - [ ] Performance : effet ciblé sur 12 MP ≤ 2 s sur appareil cible (flous/distorsions inclus
   avec noyaux bornés) ; preview ≥ 30 fps sur viewport visible pour un slider (tuiles visibles
   uniquement) ; aucun calcul d'image en Flutter ; buffer mémoire borné (pas d'explosion pour
   rayon 200 px ou pile longue).
-  **Non atteint / non mesuré** : campagne hôte (antérieure au commit de tête) : 12 cas sur
-  13 sous 2 s mais **`bokeh` ≈ 2 029 ms > 2 000 ms** ; `oil` 1 696 ms (marge 15 %, coût
-  O(r²)) ; `gaussian` 277 ms, `twirl` 229 ms ; défauts seuls, mono-thread, pas de preview
-  tuilé ni de mesure Android ; mémoire pleine image `f32` ≈ 829 Mio (`gaussian`) / 692 Mio
-  (`deband`) sur 12 MP.
+  **Partiel** : hôte Apple M4, 12 MP, défauts, 5 passes : `gaussian` 375,8 ms, `bokeh`
+  **959,5 ms** (marge 52 %, contre ≈ 2 029 ms avant), `twirl` 104,7 ms, `oil` 324,3 ms (marge
+  84 %). **Reste** : preview 30 fps et Android non mesurés, rayons extrêmes/piles longues non
+  mesurés, rendu prépass plein buffer (RSS ≈ 646 Mio `gaussian`, ≈ 463 Mio `bokeh`/`twirl`/
+  `oil`) malgré l'API tuilée disponible non branchée dans le renderer.
 - [ ] `displace` sans carte = identité ; avec carte = déplacement conforme au signe/échelle ;
   `clouds`/`noise` sans seed explicite respectent la graine fixe par instance ; `lens`/`oil`
   (présents au catalogue au-delà des 29 effets de la liste initiale) sont couverts.
-  **Partiel vérifié** : `displace` sans carte = identité documentée ; graine de `noise`
-  dérivée de l'instance et `clouds.seed` testées ; `lens` et `oil` implémentés et testés.
-  **Reste** : aucun chemin de carte pour `displace` (identité uniquement).
-- [ ] Aucun preset, asset, motif ou libellé propriétaire ; presets propres définis par nous ;
+  **Partiel vérifié** : `displace` sans carte = identité documentée ; `clouds.seed` et `noise`
+  par instance testés ; `lens`/`oil` implémentés et testés. **Reste** : aucun chemin de carte
+  pour `displace` (identité uniquement, pas de test avec carte).
+- [x] Aucun preset, asset, motif ou libellé propriétaire ; presets propres définis par nous ;
   aucun modèle/ONNX ; tests UI widget des panneaux d'effets verts, `flutter analyze` sans
   avertissement.
-  **Partiel vérifié** : aucun asset/preset/modèle propriétaire ni ONNX ; aucune dépendance
-  ML ; `ui/test/m8_effects_panel_test.dart` (10 tests) et `m8_catalog_parity_test.dart`
-  (3 tests) verts ; `flutter analyze` sans problème. **Reste** : EFF-10 presets non livrés ;
-  le panneau n'applique pas réellement d'effet.
+  **Vérifié** : 8 presets propres mono-effet dans `ui/lib/domain/catalog.dart` (validés par
+  `m8_effects_stack_test.dart`), aucun asset/modèle/ONNX/propriétaire, tests UI Effets verts
+  (10 + 9 tests), `flutter analyze` sans problème. **Limite** : presets mono-effet appliqués
+  au brouillon de contrôles (pas multi-effets ni d'entrée « Preset — <nom> »).
 
-## Écarts constatés lors de l'audit (2026-12-16)
+## Écarts constatés lors de l'audit (2026-12-16, base `bc51d9a`)
 
-- **Pile non destructive non intégrée** : `effects.rs` expose uniquement
-  `apply_effect`/`apply_effect_defaults` sur une grille ; aucun `EffectInstance`, aucune pile
-  de calque, aucune persistance `.imgn`, aucun cache par révision, aucun halo/tuilage, aucun
-  parallélisme `rayon`. Le panneau Effets (`effects_panel.dart`) édite des contrôles et ajoute
-  un libellé d'historique sur « Appliquer » sans consommer le moteur d'effets.
-- **Formules** : plusieurs implémentations diffèrent des formules de référence ci-dessus
-  (identifiants/contrôles/plages/défauts restent alignés) :
-  - `gaussian` : toujours flou boîte par passes (`Brouillon` 1, `Normale` 2, `Haute` 3) au lieu
-    de gaussien exact tronqué 3σ/4σ ; `motion` : `clamp(ceil(distance)+1, 2, 129)` au lieu de
-    `min(64, ceil(distance))` ; `radial` : 12 échantillons en **rotation** angulaire
-    (`amount·0,5°`) au lieu de projection radiale ; `zoom` : 12 échantillons à échelle
-    centrée `1 + t·amount/100` au lieu de 16 à `1 − amount/100·t` ;
-  - `bokeh` : grille 9×9 (81 points) dans le polygone, sans anti-aliasing de bord ;
-    `lens` : 48 échantillons spirale d'or, poids des hautes lumières `luma > 0,5` ;
-  - `bump` : amplitude `amount·0,01·scale·0,5` et `cos_x·sin_y`/`sin_x·cos_y` ; `pinch` :
-    rayon 0,5·diagonale et `t^(2^amount)` ; `twirl` : `angle·t²` sans smoothstep ; `glass` :
-    déplacement `±2·refraction` px ; `ripple` : déplacement radial concentrique ;
-  - `unsharp` : par canal, flou boîte 2 passes (`σ = radius/2`), sans clamp local 3×3 ;
-    `edges` : différence de flou boîte (`amount·0,02`) au lieu de Sobel ;
-  - `vintage`/`crossProcess`/`bleach`/`sepia` : mélanges, contrastes, matrices et amplitudes
-    différents (sépia par matrice standard mélangée, par ex.) ;
-  - `displace` : identité sans carte, aucun chemin de carte ;
-  - `clouds` : fBm 5 octaves ; `noise` : somme de 4 hachages, amplitude `amount·0,5` ;
-  - espace de travail : `Buffer` = sRGB **droit** (non linéaire, non prémultiplié) pour
-    l'ensemble des effets, avec échantillonnage bilinéaire prémultiplié local aux flous et
-    distorsions, et non un espace de travail linéaire prémultiplié global comme indiqué dans
-    certaines formules.
-- **Tests** : `m8_effects.rs` (30 tests verts) couvre les 31 empreintes, l'identité neutre,
-  le déterminisme, les bornes et l'alpha ; `m8_catalog_parity.rs` (5) aligne le catalogue ;
-  Flutter `m8_effects_panel_test.dart` (10) et `m8_catalog_parity_test.dart` (3) verts.
-  Aucun golden PNG, aucun test multi-tuiles/empilement, aucun cas `displace` avec carte.
-- **Performance/mémoire** : voir `docs/benchmarks/M8-cpu.md` (bokeh > 2 s, oil 15 % de marge,
-  tampons pleins non tuilés, campagne antérieure au commit de tête) et `docs/M8.md` §4.1,
-  §4.5, §4.7.
+- **Moteur et formules alignés** : `effects.rs` travaille désormais en tampon linéaire
+  prémultiplié `f32` (quantifications sRGB encodé pour postérisation/demi-teintes), formules
+  alignées sur cette fiche : gaussien exact tronqué 3σ/4σ en `Normale`/`Haute`, `Brouillon` en
+  2 passes boîte ; bokeh polygonal anti-aliasé (2 sous-lignes, préfixes de lignes) ; huile
+  Kuwahara par sommes glissantes ; radial/zoom/twirl/glass/ripple conformes ; bruit gaussien
+  par somme de 12 uniformes ; etc. Les anciens écarts de formules de l'audit précédent sont
+  résolus.
+- **Pile non destructive intégrée** (Rust+FFI+Dart+UI) : `EffectInstance` sur calque,
+  prépass `prepare_effect_assets`/`apply_effect_stack` avant opacité/masque/transformation/
+  fusion, commandes `AddEffect`/`RemoveEffect`/`ToggleEffect`/`MoveEffect`/`RasterizeEffects`,
+  contrôles par instance `effect:<instance_id>`, historique/undo/redo et coalescence, `.imgn`
+  (champ optionnel) et WAL, FFI + bindings Dart, panneau Effets avec pile visible/actions et
+  presets EFF-10 UI, cache d'assets renderer (`AssetKey` pile+contrôles+contenu/styles).
+- **Limites restantes** :
+  - `apply_effect_tiled`/`apply_effect_tile` sont testés (≤ 1 niveau sur 31 effets) mais le
+    renderer/`render.rs` utilise le prépass **plein buffer** `apply_effect_stack` par calque ;
+    les remappings globaux `tile`/`kaleidoscope`/`offset` (`effect_halo = None`) retombent sur
+    le plein buffer. Mémoire/temps du prépass non tuilé, pas de cache par tuile d'effet.
+  - Presets EFF-10 : 8 presets propres mono-effet appliqués aux contrôles du brouillon ; pas de
+    presets multi-effets ni d'entrée d'historique « Preset — <nom> ».
+  - `RasterizeEffects` n'agit que sur les calques raster (no-op sur vector/text).
+  - `displace` sans carte uniquement (pas de carte fournie) ; EFF-09 remplissages inchangés
+    (outils/calques existants, pas de motif/preset M8).
+  - Pas de goldens PNG ni validation perceptuelle ; perf 12 MP hôte défauts uniquement
+    (`bokeh` 959,5 ms, `oil` 324,3 ms ; voir `docs/benchmarks/M8-cpu.md`).
+- **Vérifications** : `m8_effects.rs` 36, `core/tests/m8_effects_stack.rs` 4,
+  `imagin-app/tests/m8_effects_stack.rs` 6, `imagin-io/tests/m8_effects.rs` 3,
+  `imagin-render-cpu/tests/m8_effects.rs` 3, `m8_catalog_parity.rs` 5, Flutter M8 39 (dont
+  `m8_effects_stack_test.dart` 9 et `m8_effects_panel_test.dart` 10), FFI M8 1 test pile.
+  Voir `docs/M8.md` §3–§4.
 
 ## Différences assumées
 
@@ -342,4 +340,4 @@ selon le cas) dans le même repère document. Le centre normalisé est `(cx·w, 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
 | 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/EFF-01-11-effets.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/effects.rs` (socle M8 en cours), `ui/lib/domain/catalog.dart` (31 descripteurs). |
-| 2026-12-16 | Audit | Moteur pur et catalogue alignés et testés ; pile non intégrée, formules divergentes, bokeh > 2 s | `core/imagin-core/tests/m8_effects.rs` (30 verts), `m8_catalog_parity.rs` (5 verts), `ui/test/m8_effects_panel_test.dart` (10 verts), `ui/test/m8_catalog_parity_test.dart` (3 verts), `flutter analyze` vert ; `docs/benchmarks/M8-cpu.md` (campagne antérieure au commit de tête : bokeh ≈ 2 029 ms, oil 1 696 ms, gaussian 277 ms, twirl 229 ms) ; `docs/M8.md` §3, §4.1, §4.5, §4.7, §4.8. |
+| 2026-12-16 | Audit après fusion (`bc51d9a`) | Moteur/API tuilée, pile Rust+FFI+Dart+UI, archive/WAL et cache renderer vérifiés ; formules alignées ; bokeh 959,5 ms / oil 324,3 ms | `m8_effects.rs` 36, `m8_effects_stack.rs` (core 4 + app 6), `imagin-io/m8_effects.rs` 3, `render-cpu/m8_effects.rs` 3, Flutter `m8_effects_stack_test.dart` 9 + `m8_effects_panel_test.dart` 10 + parité 3, `cargo test --workspace` 697 verts, `flutter test` 247 verts, `flutter analyze` vert ; limites : prépass plein buffer non branché sur `apply_effect_tiled`, presets mono-effet, `displace` sans carte, pas de golden PNG. Voir `docs/M8.md` §3–§4. |

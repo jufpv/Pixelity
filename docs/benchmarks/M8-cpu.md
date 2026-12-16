@@ -1,6 +1,6 @@
 # M8 — performances CPU : effets, retouche et actions automatiques 12 MP
 
-- **Date** : 2026-12-16
+- **Date** : 2026-12-16 (rapport audité après fusion dans `main`, base `bc51d9a` ; chiffres non relancés lors de l'audit documentaire)
 - **Machine** : Apple M4, 10 cœurs, macOS 27.0.1 (26A434), `rustc 1.100.1`
 - **Base mesurée** : arbre de travail M8 du 2026-12-16 après finalisation du
   moteur d'effets (tampon linéaire prémultiplié `f32`, formules EFF-01-11, API
@@ -172,8 +172,9 @@ hôte sont inclus dans le RSS.
   tampon source étendu de la tuile + halo (et les petits tampons de lignes pour
   `bokeh`/`oil`), ce qui borne la mémoire du rendu par tuiles ; les tests
   multi-tuiles comparent les 31 effets au plein buffer (≤ 1 niveau d'écart).
-- **Débanding** : `box_blur_rgb` alloue aussi des tampons denses `f32`
-  (pondérés alpha + horizontal + sortie) et atteint ≈ **692 Mio**.
+- **Débanding (utilitaire legacy `deband_grid`)** : `box_blur_rgb` alloue aussi des
+  tampons denses `f32` (pondérés alpha + horizontal + sortie) et atteint
+  ≈ **692 Mio** ; l'opérateur M5 réécrit n'est pas mesuré ici.
 - **Détourage / débruitage** : copies denses `Rgba8` (48 Mo) + grille de
   sortie (48 Mio), soit ≈ 130–197 Mio.
 - **Agrandissement ×2** : sortie 48 MP = 768 tuiles = **192 Mio** de tuiles,
@@ -196,13 +197,13 @@ hôte sont inclus dans le RSS.
   oil 20, bokeh 100, warp 500 px) et les facteurs ×1,5/×3/×4 ne sont pas
   mesurés. `bokeh` reste linéaire en `2·rayon+1` lignes de noyau ; `oil` est
   O(1) par pixel par quadrant mais sa fenêtre mémoire de lignes est
-  `O((2r+1)·largeur)`. `upscale_grid` n'implémente pour l'instant que
-  `Nearest`/`Bilinear` (pas de Lanczos-3 dans ce module) et ×2 seulement a été
-  mesuré.
+  `O((2r+1)·largeur)`. `upscale_grid` dispose désormais des modes `Nearest`/`Bilinear`/`Lanczos`, mais
+  seuls ×2 `Nearest`/`Bilinear` sont mesurés ici ; `super_resolution_grid`
+  (Lanczos-3 + renforcement, garde-fous) et `upscale_lanczos` ne sont pas mesurés.
 - **Retouche** : scénario = un trait horizontal de 2 000 px de long sur une
-  seule zone ; la régression observée sur `retouche/repair` pendant la campagne
-  complète vient de modifications concurrentes de `retouch.rs`, hors périmètre
-  de cette finalisation effets.
+  seule zone ; la régression observée sur `retouche/repair` (3 591 ms) pendant la
+  campagne complète est antérieure à la stabilisation du commit `bc51d9a` et
+  doit être re-mesurée/optimisée (hors périmètre de cette finalisation effets).
 - **Mémoire** : le rendu plein buffer des effets alloue des tampons pleine
   image `f32` (≈ 646 Mio pour `gaussian` à 12 MP) ; le rendu tuilé avec halo
   est disponible dans `effects.rs` pour borner cette empreinte côté rendu.
