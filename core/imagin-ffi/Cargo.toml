@@ -28,7 +28,11 @@ imagin-render-gpu = { path = "../imagin-render-gpu", optional = true }
 # Chemin zéro-copie Android uniquement : le build hôte n'embarque ni JNI ni NDK.
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
-ndk-sys = { version = "0.6", features = ["nativewindow"] }
+# `ANativeWindow_fromSurface`/`acquire`/`release` sont exportés par
+# `libandroid` (déjà lié par ndk-sys) depuis l'API 24 ; la feature
+# `nativewindow` de ndk-sys imposerait `-lnativewindow`, absent du sysroot
+# API 24 (armv7/x86 cassent le lien). On garde donc le lien `libandroid`.
+ndk-sys = "0.6"
 
 [features]
 default = ["gpu"]
