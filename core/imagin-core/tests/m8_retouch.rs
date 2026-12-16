@@ -1397,3 +1397,356 @@ fn pression_et_plages_tonales_complementaires() {
     assert_ne!(high_target.get(39, 32), source.get(39, 32));
     assert_eq!(low_target.get(39, 32), source.get(39, 32));
 }
+
+fn slow_path_points() -> Vec<PointerSample> {
+    let mut points = Vec::new();
+    for index in 0..180 {
+        let t = index as f32;
+        points.push(PointerSample {
+            x: 240.0 + t * 0.14,
+            y: 48.0 + (t * 0.05).sin() * 2.0,
+            pressure: if index % 3 == 0 { 0.7 } else { 1.0 },
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+        });
+    }
+    points
+}
+
+fn sparse_base() -> TileGrid {
+    // Tuile 0 opaque et texturée, tuile 1 entièrement transparente (absente).
+    TileGrid::from_fn(320, 96, |x, y| {
+        if x < 256 {
+            let v = (x * 37 + y * 91 + x * y * 13) % 256;
+            Rgba8::rgb(
+                v as u8,
+                ((v * 3 + x * 17) % 256) as u8,
+                ((v * 7 + y * 23) % 256) as u8,
+            )
+        } else {
+            Rgba8::TRANSPARENT
+        }
+    })
+}
+
+#[test]
+fn apercu_vivant_retouche_resultat_final_identique_sans_tuiles_vides() {
+    let base = sparse_base();
+    let points = slow_path_points();
+    let kinds = [
+        RetouchKind::Dodge,
+        RetouchKind::Burn,
+        RetouchKind::Saturate,
+        RetouchKind::Sharpen,
+        RetouchKind::Soften,
+        RetouchKind::Clone,
+        RetouchKind::Smudge,
+    ];
+    for kind in kinds {
+        let mut s = settings(kind);
+        s.size = 14.0;
+        s.hardness = 0.6;
+        s.strength = 0.75;
+        s.exposure = 0.65;
+        s.spacing = 0.25;
+        s.smoothing = 0.12;
+        s.pressure_sensitivity = 0.4;
+        if kind == RetouchKind::Smudge {
+            s.finger = true;
+        }
+        let make = |live: bool| {
+            let mut target = base.clone();
+            let mut stroke = RetouchStroke::new(320, 96, s.clone(), Rgba8::rgb(40, 180, 220), None)
+                .with_live_preview(live);
+            if kind == RetouchKind::Clone {
+                stroke = stroke.with_clone_source_delta(-16, 3);
+            }
+            let mut dirty = stroke.begin(points[0], &base, &mut target);
+            for point in &points[1..] {
+                dirty = dirty.union(&stroke.update(*point, &base, &mut target));
+            }
+            dirty = dirty.union(&stroke.finish(&base, &mut target));
+            (target, stroke.dabs(), dirty)
+        };
+        let (plain_target, plain_dabs, _) = make(false);
+        let (live_target, live_dabs, _) = make(true);
+        assert_eq!(live_target, plain_target, "sortie finale ({kind:?})");
+        assert_eq!(live_dabs, plain_dabs, "nombre de touches ({kind:?})");
+        assert_eq!(
+            live_target.tile_count(),
+            plain_target.tile_count(),
+            "tuiles finales ({kind:?})"
+        );
+        assert!(live_dabs > 2, "plusieurs touches attendues ({kind:?})");
+        for tile_x in 0..2 {
+            for tile_y in 0..1 {
+                let id = imagin_core::tile::TileId::new(tile_x, tile_y);
+                if let Some(tile) = live_target.tile(id) {
+                    assert!(!tile.is_empty(), "tuile vide résiduelle ({kind:?})");
+                }
+            }
+        }
+        assert_eq!(base, sparse_base(), "base immuable ({kind:?})");
+    }
+}
+
+#[test]
+fn apercu_vivant_retouche_restaure_et_evite_les_tuiles_d_apercu() {
+    let base = textured_base(96, 96);
+    let kinds = [
+        RetouchKind::Dodge,
+        RetouchKind::Burn,
+        RetouchKind::Saturate,
+        RetouchKind::Sharpen,
+        RetouchKind::Soften,
+        RetouchKind::Clone,
+        RetouchKind::Smudge,
+    ];
+    let tiny = [sample(40.0, 40.0), sample(40.05, 40.05), sample(40.1, 40.1)];
+    for kind in kinds {
+        let mut s = settings(kind);
+        s.size = 12.0;
+        s.hardness = 0.6;
+        s.strength = 0.7;
+        s.exposure = 0.7;
+        s.spacing = 0.25;
+        s.smoothing = 0.0;
+        s.pressure_sensitivity = 0.0;
+
+        let mut plain_target = base.clone();
+        let mut plain = RetouchStroke::new(96, 96, s.clone(), Rgba8::WHITE, None);
+        plain.begin(tiny[0], &base, &mut plain_target);
+        let mut dirty_plain = Rect::empty();
+        for point in &tiny[1..] {
+            dirty_plain = dirty_plain.union(&plain.update(*point, &base, &mut plain_target));
+        }
+        assert!(
+            dirty_plain.is_empty(),
+            "sans aperçu, doit rester vide ({kind:?})"
+        );
+        assert_eq!(plain.dabs(), 1);
+
+        let mut preview_target = base.clone();
+        let mut preview =
+            RetouchStroke::new(96, 96, s.clone(), Rgba8::WHITE, None).with_live_preview(true);
+        preview.begin(tiny[0], &base, &mut preview_target);
+        let mut dirty_preview = Rect::empty();
+        for point in &tiny[1..] {
+            dirty_preview =
+                dirty_preview.union(&preview.update(*point, &base, &mut preview_target));
+        }
+        assert!(
+            !dirty_preview.is_empty(),
+            "aperçu vivant non vide attendu ({kind:?})"
+        );
+        assert_eq!(
+            preview.dabs(),
+            1,
+            "l'aperçu ne compte pas de touche ({kind:?})"
+        );
+        assert_ne!(
+            preview_target, plain_target,
+            "la cible doit différer tant que l'aperçu est visible ({kind:?})"
+        );
+
+        // Déplacement exactement égal à deux pas (spacing × taille = 3 px ×
+        // 2) : l'aperçu est restauré puis deux touches committées sont posées,
+        // sans aperçu résiduel. Le résultat coïncide avec le trait sans aperçu.
+        let target_point = sample(46.0, 40.0);
+        let update_preview = preview.update(target_point, &base, &mut preview_target);
+        let update_plain = plain.update(target_point, &base, &mut plain_target);
+        assert!(!update_preview.is_empty());
+        assert!(!update_plain.is_empty());
+        assert_eq!(
+            preview.dabs(),
+            3,
+            "deux touches committées en plus ({kind:?})"
+        );
+        assert_eq!(plain.dabs(), preview.dabs());
+        assert_eq!(
+            preview_target, plain_target,
+            "restauration exacte avant touche committée ({kind:?})"
+        );
+        let finish_preview = preview.finish(&base, &mut preview_target);
+        let finish_plain = plain.finish(&base, &mut plain_target);
+        assert!(finish_preview.is_empty(), "{kind:?}");
+        assert!(finish_plain.is_empty(), "{kind:?}");
+        assert_eq!(preview_target, plain_target);
+    }
+
+    // Tuile d'aperçu créée dans une zone transparente (absente de la base) :
+    // elle doit être retirée à la restauration.
+    let base = sparse_base();
+    let mut s = settings(RetouchKind::Clone);
+    s.size = 8.0;
+    s.hardness = 1.0;
+    s.spacing = 0.25;
+    s.smoothing = 0.0;
+    s.pressure_sensitivity = 0.0;
+    let mut target = base.clone();
+    let mut stroke = RetouchStroke::new(320, 96, s, Rgba8::WHITE, None)
+        .with_clone_source_delta(-20, 0)
+        .with_live_preview(true);
+    stroke.begin(sample(252.0, 48.0), &base, &mut target);
+    let baseline = target.clone();
+    let baseline_tiles = baseline.tile_count();
+    // Micro-déplacement : l'aperçu centré à 252.6 déborde dans la tuile 1 absente.
+    let dirty = stroke.update(sample(252.6, 48.0), &base, &mut target);
+    assert!(!dirty.is_empty());
+    assert!(target.tile_count() > baseline_tiles);
+    // Retour exact sur la dernière touche : l'aperçu est restauré et retiré.
+    let restored = stroke.update(sample(252.0, 48.0), &base, &mut target);
+    assert!(!restored.is_empty());
+    assert_eq!(target, baseline);
+    assert_eq!(target.tile_count(), baseline_tiles);
+}
+
+#[test]
+fn apercu_vivant_desactive_comportement_inchange() {
+    let base = textured_base(96, 96);
+    let mut s = settings(RetouchKind::Saturate);
+    s.size = 12.0;
+    s.hardness = 0.6;
+    s.spacing = 0.25;
+    s.smoothing = 0.0;
+    let points = [sample(40.0, 40.0), sample(40.1, 40.1), sample(52.0, 44.0)];
+    let run = |live: bool| {
+        let mut target = base.clone();
+        let mut stroke =
+            RetouchStroke::new(96, 96, s.clone(), Rgba8::WHITE, None).with_live_preview(live);
+        let mut rects = Vec::new();
+        rects.push(stroke.begin(points[0], &base, &mut target));
+        for point in &points[1..] {
+            rects.push(stroke.update(*point, &base, &mut target));
+        }
+        rects.push(stroke.finish(&base, &mut target));
+        (target, stroke.dabs(), rects)
+    };
+    let default_run = run(false);
+    let mut target = base.clone();
+    let mut stroke = RetouchStroke::new(96, 96, s, Rgba8::WHITE, None);
+    let mut manual = Vec::new();
+    manual.push(stroke.begin(points[0], &base, &mut target));
+    for point in &points[1..] {
+        manual.push(stroke.update(*point, &base, &mut target));
+    }
+    manual.push(stroke.finish(&base, &mut target));
+    assert_eq!(default_run.0, target);
+    assert_eq!(default_run.1, stroke.dabs());
+    assert_eq!(default_run.2, manual);
+}
+
+#[test]
+fn apercu_vivant_selection_et_clone_sample_all_identiques() {
+    let base = textured_base(128, 128);
+    let selection = Arc::new(TileGrid::from_fn(128, 128, |x, y| {
+        let value = ((x * 3 + y * 5) % 256) as u8;
+        Rgba8::new(value, 0, 0, 255)
+    }));
+    let composite = Arc::new(TileGrid::from_fn(128, 128, |x, y| {
+        Rgba8::new(
+            ((x * 5 + 40) % 256) as u8,
+            ((y * 7 + 80) % 256) as u8,
+            ((x + y) * 2 % 256) as u8,
+            255,
+        )
+    }));
+    let mut points = Vec::new();
+    for index in 0..140 {
+        let t = index as f32;
+        points.push(PointerSample {
+            x: 34.0 + t * 0.17,
+            y: 42.0 + (t * 0.04).cos() * 3.0,
+            pressure: if index % 4 == 0 { 0.6 } else { 1.0 },
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+        });
+    }
+    for kind in [
+        RetouchKind::Saturate,
+        RetouchKind::Clone,
+        RetouchKind::Smudge,
+    ] {
+        let mut s = settings(kind);
+        s.size = 16.0;
+        s.hardness = 0.5;
+        s.strength = 0.8;
+        s.exposure = 0.7;
+        s.spacing = 0.25;
+        s.smoothing = 0.1;
+        s.pressure_sensitivity = 0.3;
+        s.sample_all = true;
+        let run = |live: bool| {
+            let mut target = base.clone();
+            let mut stroke = RetouchStroke::new(
+                128,
+                128,
+                s.clone(),
+                Rgba8::rgb(210, 60, 30),
+                Some(selection.clone()),
+            )
+            .with_sample_source(composite.clone())
+            .with_live_preview(live);
+            if kind == RetouchKind::Clone {
+                stroke = stroke.with_clone_source_delta(18, -7);
+            }
+            let mut dirty = stroke.begin(points[0], &base, &mut target);
+            for point in &points[1..] {
+                dirty = dirty.union(&stroke.update(*point, &base, &mut target));
+            }
+            dirty = dirty.union(&stroke.finish(&base, &mut target));
+            (target, stroke.dabs(), dirty)
+        };
+        let (plain_target, plain_dabs, _) = run(false);
+        let (live_target, live_dabs, _) = run(true);
+        assert_eq!(live_target, plain_target, "sélection/composite ({kind:?})");
+        assert_eq!(live_dabs, plain_dabs, "{kind:?}");
+        assert_eq!(live_target.tile_count(), plain_target.tile_count());
+    }
+}
+
+#[test]
+fn apercu_vivant_deformation_et_reparation_inchanges() {
+    let base = textured_base(96, 96);
+    let points = [
+        sample(40.0, 40.0),
+        sample(40.15, 40.1),
+        sample(44.0, 43.0),
+        sample(52.0, 47.0),
+    ];
+    for kind in [RetouchKind::Warp, RetouchKind::Repair] {
+        let mut s = settings(kind);
+        s.size = 20.0;
+        s.hardness = 0.5;
+        s.strength = 0.8;
+        s.spacing = 0.25;
+        s.smoothing = 0.0;
+        s.warp_mode = "Pousser".to_string();
+        s.repair_mode = "Réparation".to_string();
+        let mut plain_target = base.clone();
+        let mut plain = RetouchStroke::new(96, 96, s.clone(), Rgba8::WHITE, None);
+        let mut live_target = base.clone();
+        let mut live =
+            RetouchStroke::new(96, 96, s.clone(), Rgba8::WHITE, None).with_live_preview(true);
+        let mut dirty_plain = plain.begin(points[0], &base, &mut plain_target);
+        let mut dirty_live = live.begin(points[0], &base, &mut live_target);
+        assert_eq!(live_target, base, "cible inchangée au début ({kind:?})");
+        for point in &points[1..] {
+            dirty_plain = dirty_plain.union(&plain.update(*point, &base, &mut plain_target));
+            dirty_live = dirty_live.union(&live.update(*point, &base, &mut live_target));
+            // Aucun aperçu n'écrit pour ces deux outils.
+            assert_eq!(live_target, plain_target, "{kind:?}");
+        }
+        dirty_plain = dirty_plain.union(&plain.finish(&base, &mut plain_target));
+        dirty_live = dirty_live.union(&live.finish(&base, &mut live_target));
+        assert_eq!(live_target, plain_target, "sortie finale ({kind:?})");
+        assert_eq!(live.dabs(), plain.dabs(), "touches ({kind:?})");
+        assert_eq!(dirty_live, dirty_plain, "rectangles sales ({kind:?})");
+        assert_eq!(
+            live_target.tile_count(),
+            plain_target.tile_count(),
+            "tuiles ({kind:?})"
+        );
+        assert!(!dirty_live.is_empty(), "{kind:?} doit modifier la cible");
+    }
+}

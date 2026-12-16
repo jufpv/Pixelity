@@ -824,6 +824,31 @@ pub(crate) fn mip_wgsl() -> String {
     format!("{BLEND_WGSL}\n{MIP_BODY}")
 }
 
+const CHECKER_BODY: &str = r#"
+struct CheckerUniforms {
+    params: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> checker: CheckerUniforms;
+
+@fragment
+fn checker_main(in: VertexOut) -> @location(0) vec4<f32> {
+    let cell_size = max(checker.params.x, 1.0);
+    let cell = vec2<i32>(
+        i32(floor(in.position.x / cell_size)),
+        i32(floor(in.position.y / cell_size)),
+    );
+    let odd = ((cell.x + cell.y) & 1) == 1;
+    let value = select(checker.params.y, checker.params.z, odd);
+    return vec4<f32>(value, value, value, 1.0);
+}
+"#;
+
+/// Source WGSL de la passe de damier seule (document vide).
+pub(crate) fn checker_wgsl() -> String {
+    format!("{BLEND_WGSL}\n{CHECKER_BODY}")
+}
+
 /// Source WGSL de la passe d'affichage du canevas mipmappé.
 pub(crate) fn display_wgsl() -> String {
     format!("{BLEND_WGSL}\n{DISPLAY_BODY}")

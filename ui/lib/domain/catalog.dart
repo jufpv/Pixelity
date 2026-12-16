@@ -1090,27 +1090,6 @@ const List<BrushSpec> brushes = [
 
 const List<String> brushFamilies = ['Général', 'Dessin', 'Peinture', 'Airbrush', 'Effets', 'Formes', 'Gomme'];
 
-const List<ShapeSpec> shapes = [
-  ShapeSpec('Rectangle', Icons.crop_square),
-  ShapeSpec('Rectangle arrondi', Icons.rounded_corner),
-  ShapeSpec('Ellipse', Icons.circle_outlined),
-  ShapeSpec('Polygone', Icons.hexagon_outlined),
-  ShapeSpec('Étoile', Icons.star_outline),
-  ShapeSpec('Triangle', Icons.change_history),
-  ShapeSpec('Cœur', Icons.favorite_outline),
-  ShapeSpec('Flèche', Icons.arrow_forward),
-  ShapeSpec('Ligne', Icons.horizontal_rule),
-  ShapeSpec('Anneau', Icons.donut_large),
-  ShapeSpec('Arc', Icons.data_usage),
-  ShapeSpec('Vague', Icons.waves),
-  ShapeSpec('Bulle', Icons.chat_bubble_outline),
-  ShapeSpec('Engrenage', Icons.settings_outlined),
-  ShapeSpec('Croix', Icons.add),
-  ShapeSpec('Goutte', Icons.opacity),
-  ShapeSpec('Pétale', Icons.spa_outlined),
-  ShapeSpec('Blob', Icons.blur_on),
-];
-
 const List<DocumentPreset> documentPresets = [
   DocumentPreset('Photo 12 Mpx', 4032, 3024, 72, 'Photo'),
   DocumentPreset('Photo 24 Mpx', 6000, 4000, 72, 'Photo'),

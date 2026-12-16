@@ -94,9 +94,10 @@ impl HasWindowHandle for ProviderWindow {
 /// Choisit le format sRGB de surface parmi `Rgba8UnormSrgb` et
 /// `Bgra8UnormSrgb` selon les capacités exposées par l'adaptateur.
 ///
-/// La passe de résolution écrit des couleurs linéaires droites dans une cible
-/// sRGB : le format doit donc être sRGB pour que l'encodage matériel reste
-/// identique au chemin headless (`Rgba8UnormSrgb`).
+/// La passe d'affichage (canevas résident ou cible composée Legacy) et la
+/// passe de damier écrivent dans une cible sRGB : le format doit donc être
+/// sRGB pour que l'encodage matériel reste identique au chemin headless
+/// (`Rgba8UnormSrgb`/`Rgba8Unorm` prémultiplié).
 pub(crate) fn select_surface_format(formats: &[TextureFormat]) -> Option<TextureFormat> {
     [TextureFormat::Rgba8UnormSrgb, TextureFormat::Bgra8UnormSrgb]
         .into_iter()
@@ -129,7 +130,9 @@ pub(crate) fn select_alpha_mode(modes: &[wgpu::CompositeAlphaMode]) -> wgpu::Com
 /// Construit la configuration de surface pour une taille physique donnée.
 ///
 /// Retourne `None` si aucun format sRGB `Rgba8UnormSrgb`/`Bgra8UnormSrgb`
-/// n'est disponible : l'appelant garde alors le chemin headless.
+/// n'est disponible : l'appelant laisse alors la surface désactivée (le chemin
+/// headless reste disponible côté hôte ; en mode strict Android, l'absence de
+/// surface valide remonte une erreur typée).
 pub(crate) fn configure_surface(
     capabilities: &wgpu::SurfaceCapabilities,
     width: u32,

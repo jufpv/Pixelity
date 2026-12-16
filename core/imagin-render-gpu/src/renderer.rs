@@ -11,8 +11,11 @@
 //!    haut). Les groupes isolés deviennent des sous-plans ; les calques de
 //!    réglage ponctuels référencent une LUT 3D en cache (précalculée une fois
 //!    par opérateur via `AdjustmentOp::apply_pixel`).
-//! 3. **Textures** : chaque grille de contenu/masque (`Arc<TileGrid>`) est
-//!    uploadée une fois et mise en cache par pointeur d'`Arc`.
+//! 3. **Textures** : chaque contenu/masque (`Arc<TileGrid>`) est résident dans
+//!    une texture GPU indexée par l'identité stable du nœud et son slot
+//!    (contenu/masque). Une nouvelle grille pour la même identité ne
+//!    ré-uploade que les tuiles dont le pointeur `Arc<Tile>` a changé, ou
+//!    efface les tuiles retirées (rectangles 256×256).
 //! 4. **Composition** : passes plein écran ping-pong dans une cible linéaire
 //!    prémultipliée (`Rgba16Float` si l'adaptateur sait y rendre, sinon
 //!    `Rgba8Unorm`). Chaque passe lit le tampon accumulé et écrit la fusion
@@ -32,11 +35,26 @@
 //! transformations affines, masques alpha, vue de document, viewport et
 //! profils sRGB.
 //!
-//! Limites restantes (erreur typée `gpu_unsupported`, repli CPU conseillé) :
-//! profils colorimétriques non sRGB, masque racine, réglages spatiaux (clarté,
+//! Limites restantes (erreur typée `gpu_unsupported`) : profils
+//! colorimétriques non sRGB, masque racine, réglages spatiaux (clarté,
 //! netteté, débruitage, débanding, super-résolution locale) et inversion du
-//! canal alpha. Voir la documentation du crate.
+//! canal alpha. Côté hôte l'intégrateur peut retomber sur le rendu CPU pour
+//! cette frame ; sur Android en mode strict zéro-copie, l'erreur typée remonte
+//! sans repli CPU et le renderer GPU reste actif. Voir la documentation du
+//! crate.
+//!
+//! ## Présentation directe
+//!
+//! Sur Android, la surface native est présentée sans readback
+//! ([`GpuRenderer::try_present_viewport`]) : le canevas résident mipmappé est
+//! affiché par le pipeline d'affichage (damier de transparence compris) ; les
+//! frames Legacy (drag, édition, document hors budget) composent directement
+//! dans la surface puis affichent la cible composée via le même pipeline
+//! d'affichage avec damier, tandis qu'un document vide/transparent passe par le
+//! pipeline de damier dédié. Une panique de construction du canevas résident
+//! est rattrapée et bascule sur cette composition directe Legacy.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use bytemuck::bytes_of;
@@ -46,8 +64,8 @@ use imagin_app::ports::{
 };
 use imagin_app::session::SessionError;
 use imagin_core::{
-    AdjustmentOp, Affine, BlendMode, ColorProfile, ControlStore, DocModel, LayerNode, NodeId,
-    NodeKind, Rect, TileGrid, Viewport,
+    AdjustmentOp, Affine, BlendMode, ColorProfile, ControlStore, ControlValue, DocModel,
+    LayerContent, LayerNode, NodeId, NodeKind, Rect, TileGrid, Viewport,
 };
 use imagin_render_cpu::CpuAssetCache;
 
@@ -59,11 +77,11 @@ use crate::lut::{AdjustmentLutCache, LUT_SEGMENTS};
 use crate::pipeline::{
     blend_code, create_adjustment_bind_group, create_composition_bind_group,
     create_display_bind_group, create_group_bind_group, create_resolve_bind_group,
-    create_uniform_buffer, AdjustmentUniforms, DisplayUniforms, GpuPipelines, GroupUniforms,
-    LayerUniforms,
+    create_uniform_buffer, AdjustmentUniforms, CheckerUniforms, DisplayUniforms, GpuPipelines,
+    GroupUniforms, LayerUniforms,
 };
 use crate::surface::{configure_surface, ProviderWindow};
-use crate::texture::{create_dummy_mask, OutputTarget, PingPongTargets, TextureCache};
+use crate::texture::{create_dummy_mask, OutputTarget, PingPongTargets, TextureCache, TextureSlot};
 
 /// Taille d'un chunk de sortie (pixels écran) pour l'invalidation
 /// incrémentale et la grille du cache GPU.
@@ -71,6 +89,17 @@ pub const CACHE_CHUNK_SIZE: u32 = 512;
 
 /// Budget mémoire par défaut du cache de checkpoints GPU (256 Mio).
 const DEFAULT_CACHE_BUDGET_BYTES: usize = 256 * 1024 * 1024;
+
+/// Nombre maximal de textures de calques/masques résidentes (LRU + budget
+/// mémoire interne au cache de textures).
+const MAX_RESIDENT_LAYER_TEXTURES: usize = 32;
+
+/// Taille de case du damier de surface (composition directe et document vide).
+const SURFACE_CHECKER_SIZE: f32 = 24.0;
+/// Gris clair linéaire du damier de transparence.
+const CHECKER_LIGHT: f32 = 0.9;
+/// Gris foncé linéaire du damier de transparence.
+const CHECKER_DARK: f32 = 0.62;
 
 /// Options de création du renderer GPU.
 #[derive(Clone, Debug)]
@@ -126,7 +155,7 @@ impl GpuCapabilities {
     }
 }
 
-/// Rendu GPU headless : composition de calques et readback `Frame`.
+/// Rendu GPU headless (readback `Frame`) et présentation directe sur surface.
 ///
 /// ```no_run
 /// use imagin_app::ports::{RenderRequest, Renderer};
@@ -190,8 +219,28 @@ pub struct GpuRenderer {
     surface: Option<AttachedSurface>,
     /// Pipeline d'affichage compilé pour le format de surface courant.
     surface_display: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
-    /// Pipeline de résolution de composition compilé pour le format de surface.
-    surface_resolve: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// Pipeline de damier seul compilé pour le format de surface.
+    surface_checker: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// Ressources persistantes de la passe d'affichage (tampon uniforme et
+    /// bind group) liées à la vue du canevas résident courant.
+    display_resources: Option<DisplayResources>,
+    /// Nombre de frames présentées directement depuis le canevas résident.
+    present_cache_hits: u64,
+    /// Nombre de frames de viewport servies par le chemin rapide sans
+    /// reconstruction du plan canonique ni préparation d'assets.
+    present_fast_plan_skips: u64,
+    /// Nombre de créations du bind group d'affichage.
+    display_bind_group_builds: u64,
+    /// Nombre de réutilisations du bind group d'affichage courant.
+    display_bind_group_reuses: u64,
+}
+
+/// Ressources de la passe d'affichage réutilisées tant que la vue du canevas
+/// résident ne change pas (mise à jour des uniformes par `write_buffer`).
+struct DisplayResources {
+    canvas_id: u64,
+    uniform: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
 }
 
 /// Surface de présentation attachée et sa configuration courante.
@@ -436,17 +485,18 @@ impl RenderCache {
         Some((self.prefixes[index].nodes.len(), surface))
     }
 
-    fn find_prefix_exact(
-        &mut self,
-        context: &CacheContext,
-        nodes: &[RenderNode],
-    ) -> Option<CachedSurface> {
+    /// Checkpoint de préfixe correspondant exactement au dernier plan mis en
+    /// cache, sans cloner `last_nodes`.
+    fn find_last_prefix_exact(&mut self, context: &CacheContext) -> Option<CachedSurface> {
         let tick = self.next_tick();
-        let index = self.prefixes.iter().position(|entry| {
-            entry.context == *context
-                && entry.nodes.len() == nodes.len()
-                && same_render_nodes(&entry.nodes, nodes)
-        })?;
+        let index = {
+            let last_nodes = &self.last_nodes;
+            self.prefixes.iter().position(|entry| {
+                entry.context == *context
+                    && entry.nodes.len() == last_nodes.len()
+                    && same_render_nodes(&entry.nodes, last_nodes)
+            })?
+        };
         self.prefixes[index].surface.last_used = tick;
         Some(self.prefixes[index].surface.clone())
     }
@@ -745,7 +795,12 @@ impl GpuRenderer {
             premultiplied_output: false,
             surface: None,
             surface_display: None,
-            surface_resolve: None,
+            surface_checker: None,
+            display_resources: None,
+            present_cache_hits: 0,
+            present_fast_plan_skips: 0,
+            display_bind_group_builds: 0,
+            display_bind_group_reuses: 0,
         })
     }
 
@@ -757,6 +812,30 @@ impl GpuRenderer {
     /// Nombre de calques effectivement soumis au GPU lors du dernier rendu.
     pub fn last_draw_count(&self) -> usize {
         self.last_draw_count
+    }
+
+    /// Nombre d'allocations/updates complets de textures de calques ou masques
+    /// depuis la création du renderer (diagnostic/tests).
+    pub fn texture_full_uploads(&self) -> u64 {
+        self.texture_cache.full_uploads()
+    }
+
+    /// Nombre de rectangles de tuiles mis à jour ou effacés de façon
+    /// incrémentale dans les textures résidentes depuis la création.
+    pub fn texture_incremental_updates(&self) -> u64 {
+        self.texture_cache.incremental_updates()
+    }
+
+    /// Total d'octets CPU→GPU écrits dans les textures de calques/masques
+    /// depuis la création (diagnostic/tests).
+    pub fn texture_uploaded_bytes(&self) -> u64 {
+        self.texture_cache.uploaded_bytes()
+    }
+
+    /// Nombre de textures de calques/masques actuellement retenues par le
+    /// cache résident.
+    pub fn texture_cache_entries(&self) -> usize {
+        self.texture_cache.len()
     }
 
     /// Nombre de grilles d'assets (texte/vecteur/styles/effets) rastérisées ou
@@ -867,14 +946,153 @@ impl GpuRenderer {
         self.last_frame_used_canvas_cache
     }
 
+    /// Nombre de frames présentées directement sur la surface depuis le
+    /// canevas résident (diagnostic/tests).
+    pub fn present_cache_hits(&self) -> u64 {
+        self.present_cache_hits
+    }
+
+    /// Nombre de frames de viewport ayant emprunté le chemin rapide sans
+    /// préparation d'assets ni reconstruction du plan canonique
+    /// (diagnostic/tests).
+    pub fn present_fast_plan_skips(&self) -> u64 {
+        self.present_fast_plan_skips
+    }
+
+    /// Alias de [`Self::present_fast_plan_skips`] pour le chemin headless.
+    pub fn canvas_fast_plan_skips(&self) -> u64 {
+        self.present_fast_plan_skips
+    }
+
+    /// Nombre de créations du bind group d'affichage (tampon uniforme +
+    /// échantillonnage du canevas résident), diagnostic/tests.
+    pub fn display_bind_group_builds(&self) -> u64 {
+        self.display_bind_group_builds
+    }
+
+    /// Nombre de réutilisations du bind group d'affichage courant.
+    pub fn display_bind_group_reuses(&self) -> u64 {
+        self.display_bind_group_reuses
+    }
+
+    /// Invalide le canevas résident courant et libère le bind group
+    /// d'affichage qui référence son ancienne texture.
+    fn invalidate_resident_canvas(&mut self) {
+        self.canvas_cache.invalidate();
+        self.display_resources = None;
+    }
+
+    /// Prépare (ou réutilise) le tampon uniforme et le bind group de la passe
+    /// d'affichage pour la vue du canevas résident courant.
+    ///
+    /// Le bind group n'est recréé que lorsque la texture du canevas change
+    /// (nouvelle construction) ; les changements de caméra/filtre/damier
+    /// réécrivent seulement les uniformes via `write_buffer`.
+    fn ensure_display_resources(&mut self, canvas_id: u64) -> Result<(), GpuError> {
+        if self
+            .display_resources
+            .as_ref()
+            .is_some_and(|resources| resources.canvas_id == canvas_id)
+        {
+            self.display_bind_group_reuses = self.display_bind_group_reuses.saturating_add(1);
+            return Ok(());
+        }
+        let canvas_view =
+            self.canvas_cache
+                .sample_view()
+                .cloned()
+                .ok_or(GpuError::UnsupportedFeature {
+                    feature: "resident-canvas",
+                })?;
+        let uniform = create_uniform_buffer(&self.device, DisplayUniforms::SIZE);
+        let bind_group = create_display_bind_group(
+            &self.device,
+            &self.pipelines.display_layout,
+            &uniform,
+            &canvas_view,
+            &self.pipelines.sampler_linear,
+            &self.pipelines.sampler_nearest,
+        );
+        self.display_resources = Some(DisplayResources {
+            canvas_id,
+            uniform,
+            bind_group,
+        });
+        self.display_bind_group_builds = self.display_bind_group_builds.saturating_add(1);
+        Ok(())
+    }
+
+    /// Alloue (ou réutilise) la cible de sortie et le tampon de readback pour
+    /// une frame headless, et retourne le pas de ligne aligné sur 256 octets.
+    fn ensure_output_targets(
+        &mut self,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> u32 {
+        let output_needs_alloc = self.output_target.as_ref().is_none_or(|target| {
+            target.width != width || target.height != height || target.format != format
+        });
+        if output_needs_alloc {
+            self.output_target = Some(OutputTarget::new(&self.device, width, height, format));
+        }
+        let padded_bytes_per_row = (width * 4).div_ceil(256) * 256;
+        let readback_needs_alloc =
+            self.readback
+                .as_ref()
+                .is_none_or(|(current_width, current_height, _)| {
+                    *current_width != width || *current_height != height
+                });
+        if readback_needs_alloc {
+            let size = u64::from(padded_bytes_per_row) * u64::from(height);
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("imagin readback"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            self.readback = Some((width, height, buffer));
+        }
+        padded_bytes_per_row
+    }
+
+    /// Écrit les uniformes d'affichage pour la vue du canevas résident courant.
+    #[allow(clippy::too_many_arguments)]
+    fn write_display_uniforms(
+        &self,
+        document: &DocModel,
+        viewport: &Viewport,
+        out_width: u32,
+        out_height: u32,
+        options: &DisplayOptions,
+        rotation: f64,
+    ) -> Result<(), GpuError> {
+        let (sine, cosine) = rotation.sin_cos();
+        let filter = resolve_display_filter(options.filter, viewport, rotation);
+        let uniforms = display_uniforms(
+            document, viewport, out_width, out_height, options, cosine, sine, filter,
+        );
+        let display_resources =
+            self.display_resources
+                .as_ref()
+                .ok_or(GpuError::UnsupportedFeature {
+                    feature: "display-resources",
+                })?;
+        self.queue
+            .write_buffer(&display_resources.uniform, 0, bytes_of(&uniforms));
+        Ok(())
+    }
+
     /// Met à jour seulement les chunks sales du canevas résident et les
-    /// régions correspondantes de la chaîne de mips.
+    /// régions correspondantes de la chaîne de mips, jusqu'au niveau
+    /// `max_mip_level` requis par l'affichage courant.
     fn apply_partial_canvas_update(
         &mut self,
         document: &DocModel,
-        canvas: &CachedCanvas,
+        canvas: &mut CachedCanvas,
         nodes: &[RenderNode],
         chunks: &[Rect],
+        max_mip_level: u32,
     ) -> Result<u32, GpuError> {
         let format = self.pipelines.intermediate_format;
         let max_dimension = self.capabilities.max_texture_dimension_2d;
@@ -888,7 +1106,7 @@ impl GpuRenderer {
             max_dimension,
             &self.dummy_mask_view,
         )?;
-        self.texture_cache.trim(128);
+        self.texture_cache.trim(MAX_RESIDENT_LAYER_TEXTURES);
         let required_depth = max_group_depth(&prepared) + 1;
         ensure_targets(
             &mut self.targets,
@@ -954,11 +1172,35 @@ impl GpuRenderer {
                 extent,
             );
         }
-        let mip_passes = canvas.encode_mip_update(&mut encoder, &self.pipelines, chunks);
+        let mip_passes =
+            canvas.encode_mip_update(&mut encoder, &self.pipelines, chunks, max_mip_level);
         self.queue.submit(std::iter::once(encoder.finish()));
         drop(resources);
         drop(seed);
         Ok(mip_passes)
+    }
+
+    /// Régénère paresseusement les niveaux de mip devenus nécessaires à
+    /// l'affichage courant (zoom arrière ou changement de filtre) sans
+    /// recomposer le canevas ni ses chunks.
+    fn flush_pending_canvas_mips(&mut self, max_mip_level: u32) -> u32 {
+        let Some(canvas) = self.canvas_cache.entry_canvas_mut() else {
+            return 0;
+        };
+        if !canvas.has_pending_mips_up_to(max_mip_level) {
+            return 0;
+        }
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("imagin canvas lazy mips"),
+            });
+        let passes = canvas.encode_mip_update(&mut encoder, &self.pipelines, &[], max_mip_level);
+        if passes > 0 {
+            self.queue.submit(std::iter::once(encoder.finish()));
+            self.canvas_cache.record_mip_updates(passes);
+        }
+        passes
     }
 
     /// Prépare (ou réutilise) le canevas résident pour une frame de viewport.
@@ -966,6 +1208,7 @@ impl GpuRenderer {
         &mut self,
         document: &DocModel,
         request: &RenderRequest,
+        max_mip_level: u32,
     ) -> Result<ResidentCanvasState, GpuError> {
         let viewport = &request.viewport;
         let (out_width, out_height) = viewport.output_size();
@@ -979,12 +1222,30 @@ impl GpuRenderer {
         }
         let canvas_ok = canvas_eligible(document.width, document.height, max_dimension);
         if !canvas_ok {
-            self.canvas_cache.invalidate();
+            self.invalidate_resident_canvas();
             return Ok(ResidentCanvasState::Legacy);
         }
         // Pendant un drag sans dirty-rect exploitable, le chemin composition
         // directe avec checkpoints reste préféré au canevas document.
         if self.moving_layer.is_some() && request.dirty.is_empty() {
+            // Si le canevas résident ne correspond pas déjà à l'état courant
+            // (par ex. après une frame de drag composée sans mise à jour du
+            // canevas), l'invalider pour éviter une mise à jour partielle sur
+            // une base périmée.
+            let inspection = inspect_document(document);
+            let matches = self.canvas_cache.matches_fast(
+                document.width,
+                document.height,
+                document.source_width,
+                document.source_height,
+                document.view,
+                document.profile,
+                document.revision,
+                inspection.signature,
+            );
+            if !matches {
+                self.invalidate_resident_canvas();
+            }
             return Ok(ResidentCanvasState::Legacy);
         }
         let visible = viewport.doc_rect().clip(document.width, document.height);
@@ -992,25 +1253,56 @@ impl GpuRenderer {
             self.last_draw_count = 0;
             return Ok(ResidentCanvasState::Transparent);
         }
+        let inspection = inspect_document(document);
+        // Chemin rapide caméra seule : si la révision, l'identité
+        // documentaire et l'empreinte structurelle (pointeurs de grilles et
+        // propriétés de rendu inclus) correspondent au canevas résident, on
+        // saute la préparation d'assets et la reconstruction du plan
+        // canonique. Les mips paresseux éventuels restent rattrapés.
+        if request.dirty.is_empty()
+            && self.canvas_cache.matches_fast(
+                document.width,
+                document.height,
+                document.source_width,
+                document.source_height,
+                document.view,
+                document.profile,
+                document.revision,
+                inspection.signature,
+            )
+        {
+            self.flush_pending_canvas_mips(max_mip_level);
+            self.canvas_cache.record_hit();
+            self.last_draw_count = 0;
+            self.last_frame_used_canvas_cache = true;
+            self.present_fast_plan_skips = self.present_fast_plan_skips.saturating_add(1);
+            return Ok(ResidentCanvasState::Ready);
+        }
         let canonical_viewport = Viewport::fit(
             document.width,
             document.height,
             document.width,
             document.height,
         );
-        let canonical_plan = {
+        let canonical_plan = if inspection.needs_asset_cache {
             let assets = self.asset_cache.prepare(document);
             collect_plan(document, &canonical_viewport, assets)
+        } else {
+            // Aucun nœud ne produit d'asset préparé : la carte vide donne
+            // exactement le même plan que `asset_cache.prepare`, sans allouer
+            // ni cloner les clés du cache CPU.
+            let assets = std::collections::BTreeMap::new();
+            collect_plan(document, &canonical_viewport, &assets)
         };
         let (nodes, draw_count) = match canonical_plan {
             Ok(plan) => plan,
             Err(error) => {
-                self.canvas_cache.invalidate();
+                self.invalidate_resident_canvas();
                 return Err(error);
             }
         };
         if nodes.is_empty() {
-            self.canvas_cache.invalidate();
+            self.invalidate_resident_canvas();
             self.last_draw_count = 0;
             return Ok(ResidentCanvasState::Transparent);
         }
@@ -1027,6 +1319,7 @@ impl GpuRenderer {
                 &nodes,
             );
         if hit {
+            self.flush_pending_canvas_mips(max_mip_level);
             self.canvas_cache.record_hit();
             self.last_draw_count = 0;
             self.last_frame_used_canvas_cache = true;
@@ -1045,7 +1338,7 @@ impl GpuRenderer {
                 let grid = ChunkGrid::new(document.width, document.height);
                 let (chunks, chunk_count) = grid.dirty_chunks(&dirty_doc);
                 if !chunks.is_empty() && chunk_count < grid.total() {
-                    if let Some((old_metadata, canvas)) = self.canvas_cache.take_compatible(
+                    if let Some((old_metadata, mut canvas)) = self.canvas_cache.take_compatible(
                         document.width,
                         document.height,
                         document.source_width,
@@ -1053,7 +1346,13 @@ impl GpuRenderer {
                         document.view,
                         document.profile,
                     ) {
-                        match self.apply_partial_canvas_update(document, &canvas, &nodes, &chunks) {
+                        match self.apply_partial_canvas_update(
+                            document,
+                            &mut canvas,
+                            &nodes,
+                            &chunks,
+                            max_mip_level,
+                        ) {
                             Ok(mip_passes) => {
                                 let metadata = CanvasMetadata {
                                     width: old_metadata.width,
@@ -1064,6 +1363,7 @@ impl GpuRenderer {
                                     profile: old_metadata.profile,
                                     revision: document.revision,
                                     canonical_nodes: nodes,
+                                    document_signature: inspection.signature,
                                 };
                                 self.canvas_cache.store_updated(metadata, canvas);
                                 self.canvas_cache.record_partial_update(mip_passes);
@@ -1081,12 +1381,20 @@ impl GpuRenderer {
             }
         }
         if self.moving_layer.is_some() {
+            // Le rendu de cette frame passera par la composition directe (sans
+            // mettre à jour le canevas résident) : invalider le canevas pour
+            // qu'un pas suivant avec dirty partielle ne le mette pas à jour à
+            // partir d'un état périmé (fantômes de calques/quadrillage).
+            self.invalidate_resident_canvas();
             return Ok(ResidentCanvasState::Legacy);
         }
+        // Libère l'ancien canevas et son bind group avant d'allouer le nouveau
+        // (évite de doubler le pic mémoire GPU au changement de document).
+        self.invalidate_resident_canvas();
         let canvas_width = document.width;
         let canvas_height = document.height;
         let format = self.pipelines.intermediate_format;
-        let canvas: CachedCanvas = self.canvas_cache.build_canvas(
+        let mut canvas: CachedCanvas = self.canvas_cache.build_canvas(
             &self.device,
             canvas_width,
             canvas_height,
@@ -1103,7 +1411,7 @@ impl GpuRenderer {
             max_dimension,
             &self.dummy_mask_view,
         )?;
-        self.texture_cache.trim(128);
+        self.texture_cache.trim(MAX_RESIDENT_LAYER_TEXTURES);
         let required_depth = max_group_depth(&prepared) + 1;
         ensure_targets(
             &mut self.targets,
@@ -1163,6 +1471,7 @@ impl GpuRenderer {
             profile: document.profile,
             revision: document.revision,
             canonical_nodes: nodes,
+            document_signature: inspection.signature,
         };
         self.canvas_cache.store(metadata, canvas);
         self.canvas_cache.record_build(mip_passes);
@@ -1179,7 +1488,8 @@ impl GpuRenderer {
     /// (x/y/largeur/hauteur/output) ne rejouent qu'une passe d'affichage.
     /// Un changement de contenu, de révision, de vue, de profil ou une zone
     /// sale non vide reconstruit le canevas. Un document hors budget ou un
-    /// déplacement de calque actif retombe sur le chemin historique.
+    /// déplacement de calque actif retombe sur la composition/readback (ou la
+    /// composition directe Legacy en présentation surface).
     pub fn render_viewport_cached(
         &mut self,
         document: &DocModel,
@@ -1209,6 +1519,8 @@ impl GpuRenderer {
             });
         }
         let dirty = viewport_dirty_rects(viewport, &request.dirty, out_width, out_height);
+        let rotation = options.rotation_degrees.to_radians();
+        let max_mip_level = required_mip_level(options.filter, viewport, rotation);
         let pixel_bytes = (out_width as usize)
             .checked_mul(out_height as usize)
             .and_then(|pixels| pixels.checked_mul(4))
@@ -1226,7 +1538,7 @@ impl GpuRenderer {
             dirty: dirty.clone(),
             premultiplied,
         };
-        match self.ensure_resident_canvas(document, request)? {
+        match self.ensure_resident_canvas(document, request, max_mip_level)? {
             ResidentCanvasState::Legacy => self.render_frame(document, viewport, &request.dirty),
             ResidentCanvasState::Transparent => Ok(transparent()),
             ResidentCanvasState::Ready => self
@@ -1244,82 +1556,45 @@ impl GpuRenderer {
         dirty: Vec<Rect>,
         options: &DisplayOptions,
     ) -> Result<Frame, GpuError> {
-        let canvas_view =
-            self.canvas_cache
-                .sample_view()
-                .cloned()
-                .ok_or(GpuError::UnsupportedFeature {
-                    feature: "resident-canvas",
-                })?;
+        let canvas_id = self
+            .canvas_cache
+            .sample_view_id()
+            .ok_or(GpuError::UnsupportedFeature {
+                feature: "resident-canvas",
+            })?;
         let display_format = if self.premultiplied_output {
             wgpu::TextureFormat::Rgba8Unorm
         } else {
             wgpu::TextureFormat::Rgba8UnormSrgb
         };
-        let output_needs_alloc = self.output_target.as_ref().is_none_or(|target| {
-            target.width != out_width
-                || target.height != out_height
-                || target.format != display_format
-        });
-        if output_needs_alloc {
-            self.output_target = Some(OutputTarget::new(
-                &self.device,
-                out_width,
-                out_height,
-                display_format,
-            ));
-        }
-        let padded_bytes_per_row = (out_width * 4).div_ceil(256) * 256;
-        let readback_needs_alloc = self
-            .readback
-            .as_ref()
-            .is_none_or(|(width, height, _)| *width != out_width || *height != out_height);
-        if readback_needs_alloc {
-            let size = u64::from(padded_bytes_per_row) * u64::from(out_height);
-            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("imagin readback"),
-                size,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            self.readback = Some((out_width, out_height, buffer));
-        }
-        let rotation = options.rotation_degrees.to_radians();
-        let (sine, cosine) = rotation.sin_cos();
-        let filter_code = resolve_display_filter(options.filter, viewport, rotation);
-        let uniforms = display_uniforms(
+        let padded_bytes_per_row =
+            self.ensure_output_targets(out_width, out_height, display_format);
+        self.ensure_display_resources(canvas_id)?;
+        self.write_display_uniforms(
             document,
             viewport,
             out_width,
             out_height,
             options,
-            cosine,
-            sine,
-            filter_code,
-        );
-        let uniform = create_uniform_buffer(&self.device, DisplayUniforms::SIZE);
-        self.queue.write_buffer(&uniform, 0, bytes_of(&uniforms));
-        let bind_group = create_display_bind_group(
-            &self.device,
-            &self.pipelines.display_layout,
-            &uniform,
-            &canvas_view,
-            &self.pipelines.sampler_linear,
-            &self.pipelines.sampler_nearest,
-        );
+            options.rotation_degrees.to_radians(),
+        )?;
+        let display_resources =
+            self.display_resources
+                .as_ref()
+                .ok_or(GpuError::UnsupportedFeature {
+                    feature: "display-resources",
+                })?;
         let output_target = self
             .output_target
             .as_ref()
             .ok_or(GpuError::UnsupportedFeature {
                 feature: "output-target",
             })?;
-        let readback_buffer = self
-            .readback
-            .as_ref()
-            .map(|(_, _, buffer)| buffer.clone())
-            .ok_or(GpuError::UnsupportedFeature {
+        let readback_buffer = self.readback.as_ref().map(|(_, _, buffer)| buffer).ok_or(
+            GpuError::UnsupportedFeature {
                 feature: "readback-buffer",
-            })?;
+            },
+        )?;
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1334,7 +1609,7 @@ impl GpuRenderer {
             &mut encoder,
             &output_target.view,
             display_pipeline,
-            &bind_group,
+            &display_resources.bind_group,
             "imagin display pass",
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
         );
@@ -1346,7 +1621,7 @@ impl GpuRenderer {
                 aspect: wgpu::TextureAspect::All,
             },
             wgpu::TexelCopyBufferInfo {
-                buffer: &readback_buffer,
+                buffer: readback_buffer,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(padded_bytes_per_row),
@@ -1362,13 +1637,11 @@ impl GpuRenderer {
         self.queue.submit(std::iter::once(encoder.finish()));
         let pixels = readback_frame(
             &self.device,
-            &readback_buffer,
+            readback_buffer,
             out_width,
             out_height,
             padded_bytes_per_row,
         )?;
-        drop(uniform);
-        drop(bind_group);
         Ok(Frame {
             width: out_width,
             height: out_height,
@@ -1413,7 +1686,6 @@ impl GpuRenderer {
         surface.configure(&self.device, &config);
         let format = config.format;
         self.ensure_surface_display(format);
-        self.ensure_surface_resolve(format);
         self.surface = Some(AttachedSurface {
             surface,
             config,
@@ -1459,36 +1731,77 @@ impl GpuRenderer {
     }
 
     fn ensure_surface_display(&mut self, format: wgpu::TextureFormat) {
-        let current = self.surface_display.as_ref().map(|(format, _)| *format);
-        if current != Some(format) {
-            let pipeline = self
-                .pipelines
-                .create_surface_display_pipeline(&self.device, format);
-            self.surface_display = Some((format, pipeline));
-        }
+        ensure_surface_pipeline(
+            &mut self.surface_display,
+            &self.device,
+            &self.pipelines,
+            format,
+            GpuPipelines::create_surface_display_pipeline,
+        );
     }
 
-    fn ensure_surface_resolve(&mut self, format: wgpu::TextureFormat) {
-        let current = self.surface_resolve.as_ref().map(|(format, _)| *format);
-        if current != Some(format) {
-            let pipeline = self
-                .pipelines
-                .create_surface_resolve_pipeline(&self.device, format);
-            self.surface_resolve = Some((format, pipeline));
-        }
+    fn ensure_surface_checker(&mut self, format: wgpu::TextureFormat) {
+        ensure_surface_pipeline(
+            &mut self.surface_checker,
+            &self.device,
+            &self.pipelines,
+            format,
+            GpuPipelines::create_surface_checker_pipeline,
+        );
+    }
+
+    /// Affiche uniquement le damier de transparence sur la surface (document
+    /// vide ou transparent), via le pipeline de damier dédié, cohérent avec la
+    /// passe d'affichage du canevas.
+    fn draw_surface_empty_checkerboard(
+        &self,
+        target_view: &wgpu::TextureView,
+        checker_pipeline: &wgpu::RenderPipeline,
+    ) {
+        let uniform = create_uniform_buffer(&self.device, CheckerUniforms::SIZE);
+        let uniforms = CheckerUniforms {
+            params: [SURFACE_CHECKER_SIZE, CHECKER_LIGHT, CHECKER_DARK, 0.0],
+        };
+        self.queue.write_buffer(&uniform, 0, bytes_of(&uniforms));
+        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("imagin checker bind group"),
+            layout: &self.pipelines.checker_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            }],
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("imagin surface checkerboard"),
+            });
+        draw_fullscreen(
+            &mut encoder,
+            target_view,
+            checker_pipeline,
+            &bind_group,
+            "imagin checkerboard pass",
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+        );
+        self.queue.submit(std::iter::once(encoder.finish()));
+        drop(bind_group);
+        drop(uniform);
     }
 
     /// Compose directement la pile de calques dans la texture de surface, sans
     /// readback. Utilise les checkpoints de préfixe/suffixe du compositor
     /// incrémental : les calques inchangés ne sont pas recomposés pendant un
-    /// drag ou une édition, et seuls les calques modifiés + résolution sont
-    /// rejoués.
+    /// drag ou une édition, et seuls les calques modifiés puis la passe
+    /// d'affichage (damier compris) sont rejoués. Un document vide/transparent
+    /// affiche le damier via le pipeline dédié.
     fn render_composition_to_surface(
         &mut self,
         document: &DocModel,
         request: &RenderRequest,
         target_view: &wgpu::TextureView,
-        resolve_pipeline: &wgpu::RenderPipeline,
+        display_pipeline: &wgpu::RenderPipeline,
+        checker_pipeline: &wgpu::RenderPipeline,
     ) -> Result<(u32, u32), GpuError> {
         self.last_frame_used_canvas_cache = false;
         let viewport = &request.viewport;
@@ -1507,32 +1820,16 @@ impl GpuRenderer {
 
         let visible = viewport.doc_rect().clip(document.width, document.height);
         if visible.is_empty() {
-            let mut encoder = self
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("imagin clear surface empty"),
-                });
-            clear_target(&mut encoder, target_view, "imagin clear surface empty");
-            self.queue.submit(std::iter::once(encoder.finish()));
+            self.draw_surface_empty_checkerboard(target_view, checker_pipeline);
             self.last_draw_count = 0;
             self.cache.record_empty();
             return Ok((out_width, out_height));
         }
 
-        let plan_result = {
-            let assets = self.asset_cache.prepare(document);
-            collect_plan(document, viewport, assets)
-        };
-        let (nodes, draw_count) = plan_result?;
+        let (nodes, draw_count) = collect_document_plan(document, viewport, &mut self.asset_cache)?;
         self.last_draw_count = draw_count;
         if nodes.is_empty() {
-            let mut encoder = self
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("imagin clear surface empty"),
-                });
-            clear_target(&mut encoder, target_view, "imagin clear surface empty");
-            self.queue.submit(std::iter::once(encoder.finish()));
+            self.draw_surface_empty_checkerboard(target_view, checker_pipeline);
             self.cache.record_empty();
             return Ok((out_width, out_height));
         }
@@ -1634,7 +1931,7 @@ impl GpuRenderer {
             max_dimension,
             &self.dummy_mask_view,
         )?;
-        self.texture_cache.trim(128);
+        self.texture_cache.trim(MAX_RESIDENT_LAYER_TEXTURES);
         let required_depth = max_group_depth(&prepared_middle) + 1;
         ensure_targets(
             &mut self.targets,
@@ -1645,7 +1942,8 @@ impl GpuRenderer {
             required_depth,
         );
 
-        let mut middle_captures: Vec<Option<CachedSurface>> = Vec::new();
+        let mut middle_captures: Vec<Option<CachedSurface>> =
+            Vec::with_capacity(prepared_middle.len());
         for offset in 0..prepared_middle.len() {
             let boundary = prefix_len + offset + 1;
             if self.cache.has_prefix(&ctx, &nodes[..boundary]) {
@@ -1760,20 +2058,19 @@ impl GpuRenderer {
                     );
                 }
             }
-            let resolve_bind_group = create_resolve_bind_group(
-                device,
-                &pipelines.resolve_layout,
-                &targets[0].views[current],
-            );
-            draw_fullscreen(
+            let uniforms =
+                composition_display_uniforms(out_width, out_height, out_width, out_height);
+            draw_composition_display(
                 &mut encoder,
+                device,
+                queue,
+                pipelines,
+                display_pipeline,
                 target_view,
-                resolve_pipeline,
-                &resolve_bind_group,
-                "imagin surface resolve pass",
-                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                &targets[0].views[current],
+                &uniforms,
+                &mut resources,
             );
-            resources.bind_groups.push(resolve_bind_group);
             queue.submit(std::iter::once(encoder.finish()));
             drop(resources);
         }
@@ -1790,8 +2087,8 @@ impl GpuRenderer {
         if let Some((suffix_nodes, surface)) = new_suffix {
             self.cache.insert_suffix(&ctx, &suffix_nodes, surface);
         }
-        self.cache.context = Some(ctx.clone());
-        self.cache.last_nodes = nodes.clone();
+        self.cache.context = Some(ctx);
+        self.cache.last_nodes = nodes;
         // La sortie directe surface n'alimente pas la cible intermédiaire
         // persistante du chemin readback incrémental.
         self.cache.output_valid = false;
@@ -1805,7 +2102,11 @@ impl GpuRenderer {
     /// Les frames sans dirty-rect ni drag actif utilisent le canevas résident
     /// mipmappé (une passe d'affichage). Les frames de drag, d'édition ou les
     /// documents hors budget canevas composent directement la pile avec les
-    /// checkpoints incrémentaux dans la texture de surface.
+    /// checkpoints incrémentaux dans la texture de surface, puis affichent la
+    /// cible composée via le pipeline d'affichage avec damier ; un document
+    /// vide/transparent utilise le pipeline de damier dédié. Une panique de
+    /// construction du canevas résident est rattrapée et bascule sur cette
+    /// composition directe Legacy.
     pub fn try_present_viewport(
         &mut self,
         document: &DocModel,
@@ -1838,9 +2139,34 @@ impl GpuRenderer {
         }
         self.last_frame_used_canvas_cache = false;
 
+        let present_options = DisplayOptions {
+            // La surface Android est opaque : le damier est composé dans
+            // le shader pour représenter la transparence du document.
+            checkerboard: true,
+            checker_size: 24.0,
+            ..DisplayOptions::default()
+        };
+        let present_rotation = present_options.rotation_degrees.to_radians();
+        let max_mip_level =
+            required_mip_level(present_options.filter, &request.viewport, present_rotation);
         let use_resident = canvas_eligible(document.width, document.height, max_dimension);
         let resident_state = if use_resident {
-            self.ensure_resident_canvas(document, request)?
+            // Une erreur de validation/allocation pendant la construction du
+            // canevas résident ne doit pas condamner toute la session : on
+            // libère le canevas et on retombe sur la composition directe.
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.ensure_resident_canvas(document, request, max_mip_level)
+            })) {
+                Ok(Ok(state)) => state,
+                Ok(Err(error)) => {
+                    self.invalidate_resident_canvas();
+                    return Err(error);
+                }
+                Err(_) => {
+                    self.invalidate_resident_canvas();
+                    ResidentCanvasState::Legacy
+                }
+            }
         } else {
             ResidentCanvasState::Legacy
         };
@@ -1906,41 +2232,27 @@ impl GpuRenderer {
         match resident_state {
             ResidentCanvasState::Ready if use_resident => {
                 self.ensure_surface_display(format);
-                let canvas_view = self.canvas_cache.sample_view().cloned().ok_or(
-                    GpuError::UnsupportedFeature {
-                        feature: "resident-canvas",
-                    },
-                )?;
-                let options = DisplayOptions {
-                    // La surface Android est opaque : le damier est composé dans
-                    // le shader pour représenter la transparence du document.
-                    checkerboard: true,
-                    checker_size: 24.0,
-                    ..DisplayOptions::default()
-                };
-                let rotation = options.rotation_degrees.to_radians();
-                let (sine, cosine) = rotation.sin_cos();
-                let filter = resolve_display_filter(options.filter, &request.viewport, rotation);
-                let uniforms = display_uniforms(
+                let canvas_id =
+                    self.canvas_cache
+                        .sample_view_id()
+                        .ok_or(GpuError::UnsupportedFeature {
+                            feature: "resident-canvas",
+                        })?;
+                self.ensure_display_resources(canvas_id)?;
+                self.write_display_uniforms(
                     document,
                     &request.viewport,
                     out_width,
                     out_height,
-                    &options,
-                    cosine,
-                    sine,
-                    filter,
-                );
-                let uniform = create_uniform_buffer(&self.device, DisplayUniforms::SIZE);
-                self.queue.write_buffer(&uniform, 0, bytes_of(&uniforms));
-                let bind_group = create_display_bind_group(
-                    &self.device,
-                    &self.pipelines.display_layout,
-                    &uniform,
-                    &canvas_view,
-                    &self.pipelines.sampler_linear,
-                    &self.pipelines.sampler_nearest,
-                );
+                    &present_options,
+                    present_rotation,
+                )?;
+                let display_resources =
+                    self.display_resources
+                        .as_ref()
+                        .ok_or(GpuError::UnsupportedFeature {
+                            feature: "display-resources",
+                        })?;
                 let display_pipeline = self
                     .surface_display
                     .as_ref()
@@ -1957,31 +2269,38 @@ impl GpuRenderer {
                     &mut encoder,
                     &view,
                     display_pipeline,
-                    &bind_group,
+                    &display_resources.bind_group,
                     "imagin surface display pass",
                     wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                 );
                 self.queue.submit(std::iter::once(encoder.finish()));
-                drop(bind_group);
-                drop(uniform);
+                self.present_cache_hits = self.present_cache_hits.saturating_add(1);
             }
             ResidentCanvasState::Transparent if use_resident => {
-                let mut encoder =
-                    self.device
-                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                            label: Some("imagin gpu present"),
-                        });
-                clear_target(&mut encoder, &view, "imagin clear surface");
-                self.queue.submit(std::iter::once(encoder.finish()));
+                self.ensure_surface_checker(format);
+                let pipeline = self
+                    .surface_checker
+                    .as_ref()
+                    .map(|(_, pipeline)| pipeline)
+                    .ok_or(GpuError::Surface {
+                        detail: "pipeline de damier de surface absent".to_string(),
+                    })?;
+                self.draw_surface_empty_checkerboard(&view, pipeline);
             }
             _ => {
-                self.ensure_surface_resolve(format);
-                let (_, pipeline) = self.surface_resolve.take().ok_or(GpuError::Surface {
-                    detail: "pipeline de résolution de surface absent".to_string(),
+                self.ensure_surface_display(format);
+                self.ensure_surface_checker(format);
+                let display = self.surface_display.take().ok_or(GpuError::Surface {
+                    detail: "pipeline d'affichage de surface absent".to_string(),
                 })?;
-                let outcome =
-                    self.render_composition_to_surface(document, request, &view, &pipeline);
-                self.surface_resolve = Some((format, pipeline));
+                let checker = self.surface_checker.take().ok_or(GpuError::Surface {
+                    detail: "pipeline de damier de surface absent".to_string(),
+                })?;
+                let outcome = self.render_composition_to_surface(
+                    document, request, &view, &display.1, &checker.1,
+                );
+                self.surface_display = Some(display);
+                self.surface_checker = Some(checker);
                 outcome?;
             }
         }
@@ -2053,11 +2372,7 @@ impl GpuRenderer {
             return Ok(transparent());
         }
 
-        let plan_result = {
-            let assets = self.asset_cache.prepare(document);
-            collect_plan(document, viewport, assets)
-        };
-        let (nodes, draw_count) = plan_result?;
+        let (nodes, draw_count) = collect_document_plan(document, viewport, &mut self.asset_cache)?;
         self.last_draw_count = draw_count;
         if nodes.is_empty() {
             self.cache.record_empty();
@@ -2156,9 +2471,8 @@ impl GpuRenderer {
             }
         }
 
-        let last_nodes = self.cache.last_nodes.clone();
-        let prev_final = if context_matches && !last_nodes.is_empty() {
-            self.cache.find_prefix_exact(&ctx, &last_nodes)
+        let prev_final = if context_matches && !self.cache.last_nodes.is_empty() {
+            self.cache.find_last_prefix_exact(&ctx)
         } else {
             None
         };
@@ -2185,7 +2499,7 @@ impl GpuRenderer {
             max_dimension,
             &self.dummy_mask_view,
         )?;
-        self.texture_cache.trim(128);
+        self.texture_cache.trim(MAX_RESIDENT_LAYER_TEXTURES);
 
         let required_depth = max_group_depth(&prepared_middle) + 1;
         ensure_targets(
@@ -2201,36 +2515,10 @@ impl GpuRenderer {
         } else {
             wgpu::TextureFormat::Rgba8UnormSrgb
         };
-        let output_needs_alloc = self.output_target.as_ref().is_none_or(|target| {
-            target.width != out_width
-                || target.height != out_height
-                || target.format != output_format
-        });
-        if output_needs_alloc {
-            self.output_target = Some(OutputTarget::new(
-                &self.device,
-                out_width,
-                out_height,
-                output_format,
-            ));
-        }
-        let padded_bytes_per_row = (out_width * 4).div_ceil(256) * 256;
-        let readback_needs_alloc = self
-            .readback
-            .as_ref()
-            .is_none_or(|(width, height, _)| *width != out_width || *height != out_height);
-        if readback_needs_alloc {
-            let size = u64::from(padded_bytes_per_row) * u64::from(out_height);
-            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("imagin readback"),
-                size,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            self.readback = Some((out_width, out_height, buffer));
-        }
+        let padded_bytes_per_row = self.ensure_output_targets(out_width, out_height, output_format);
 
-        let mut middle_captures: Vec<Option<CachedSurface>> = Vec::new();
+        let mut middle_captures: Vec<Option<CachedSurface>> =
+            Vec::with_capacity(prepared_middle.len());
         let mut final_capture: Option<CachedSurface> = None;
         let mut final_capture_partial: Option<CachedSurface> = None;
         if can_partial {
@@ -2558,7 +2846,7 @@ impl GpuRenderer {
             self.cache.insert_suffix(&ctx, &suffix_nodes, surface);
         }
         self.cache.context = Some(ctx.clone());
-        self.cache.last_nodes = nodes.clone();
+        self.cache.last_nodes = nodes;
         self.cache.output_valid = true;
         self.cache.output_context = Some(ctx);
 
@@ -3286,11 +3574,25 @@ fn prepare_nodes(
         match node {
             RenderNode::Layer(draw) => {
                 let content_view = texture_cache
-                    .get_or_upload(device, queue, &draw.content, max_dimension)?
+                    .get_or_upload(
+                        device,
+                        queue,
+                        &draw.id,
+                        TextureSlot::Content,
+                        &draw.content,
+                        max_dimension,
+                    )?
                     .clone();
                 let mask_view = match &draw.mask {
                     Some(mask) => texture_cache
-                        .get_or_upload(device, queue, mask, max_dimension)?
+                        .get_or_upload(
+                            device,
+                            queue,
+                            &draw.id,
+                            TextureSlot::Mask,
+                            mask,
+                            max_dimension,
+                        )?
                         .clone(),
                     None => dummy_mask.clone(),
                 };
@@ -3303,7 +3605,14 @@ fn prepare_nodes(
             RenderNode::Adjustment(draw) => {
                 let mask_view = match &draw.mask {
                     Some(mask) => texture_cache
-                        .get_or_upload(device, queue, mask, max_dimension)?
+                        .get_or_upload(
+                            device,
+                            queue,
+                            &draw.id,
+                            TextureSlot::Mask,
+                            mask,
+                            max_dimension,
+                        )?
                         .clone(),
                     None => dummy_mask.clone(),
                 };
@@ -3317,7 +3626,14 @@ fn prepare_nodes(
             RenderNode::Group(group) => {
                 let mask_view = match &group.mask {
                     Some(mask) => texture_cache
-                        .get_or_upload(device, queue, mask, max_dimension)?
+                        .get_or_upload(
+                            device,
+                            queue,
+                            &group.id,
+                            TextureSlot::Mask,
+                            mask,
+                            max_dimension,
+                        )?
                         .clone(),
                     None => dummy_mask.clone(),
                 };
@@ -3360,6 +3676,252 @@ fn count_draws(nodes: &[RenderNode]) -> usize {
             RenderNode::Group(group) => count_draws(&group.children),
         })
         .sum()
+}
+
+/// Empreinte structurelle rapide d'un document pour valider un hit du canevas
+/// résident sans reconstruire son plan canonique.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DocumentSignature {
+    first: u64,
+    second: u64,
+}
+
+struct SignatureHasher {
+    first: u64,
+    second: u64,
+}
+
+impl SignatureHasher {
+    fn new() -> Self {
+        Self {
+            first: 0x243f_6a88_85a3_08d3,
+            second: 0x1319_8a2e_0370_7344,
+        }
+    }
+
+    fn mix_u64(&mut self, value: u64) {
+        self.first = self
+            .first
+            .wrapping_add(value)
+            .wrapping_add(0x9e37_79b9_7f4a_7c15);
+        self.first = (self.first ^ (self.first >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        self.first = (self.first ^ (self.first >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        self.first ^= self.first >> 31;
+        self.second = (self.second.rotate_left(17) ^ self.first.rotate_left(7))
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            .wrapping_add(value);
+    }
+
+    fn mix_u32(&mut self, value: u32) {
+        self.mix_u64(u64::from(value));
+    }
+
+    fn mix_u8(&mut self, value: u8) {
+        self.mix_u64(u64::from(value));
+    }
+
+    fn mix_bool(&mut self, value: bool) {
+        self.mix_u8(u8::from(value));
+    }
+
+    fn mix_f32(&mut self, value: f32) {
+        self.mix_u32(value.to_bits());
+    }
+
+    fn mix_ptr(&mut self, value: usize) {
+        self.mix_u64(value as u64);
+    }
+
+    fn mix_affine(&mut self, affine: Affine) {
+        self.mix_f32(affine.a);
+        self.mix_f32(affine.b);
+        self.mix_f32(affine.c);
+        self.mix_f32(affine.d);
+        self.mix_f32(affine.e);
+        self.mix_f32(affine.f);
+    }
+
+    fn mix_bytes(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut buffer = [0u8; 8];
+            buffer[..chunk.len()].copy_from_slice(chunk);
+            self.mix_u64(u64::from_le_bytes(buffer));
+        }
+        self.mix_u64(bytes.len() as u64);
+    }
+
+    fn mix_str(&mut self, value: &str) {
+        self.mix_bytes(value.as_bytes());
+    }
+
+    fn finish(mut self) -> DocumentSignature {
+        self.mix_u64(0xa409_3822_299f_31d0);
+        DocumentSignature {
+            first: self.first,
+            second: self.second,
+        }
+    }
+}
+
+struct SignatureWriter<'a> {
+    hasher: &'a mut SignatureHasher,
+}
+
+impl std::fmt::Write for SignatureWriter<'_> {
+    fn write_str(&mut self, value: &str) -> std::fmt::Result {
+        self.hasher.mix_str(value);
+        Ok(())
+    }
+}
+
+fn mix_debug<T: std::fmt::Debug>(hasher: &mut SignatureHasher, value: &T) {
+    let mut writer = SignatureWriter { hasher };
+    let _ = write!(&mut writer, "{value:?}");
+}
+
+fn mix_profile(hasher: &mut SignatureHasher, profile: ColorProfile) {
+    hasher.mix_u8(match profile {
+        ColorProfile::Srgb => 0,
+        ColorProfile::DisplayP3 => 1,
+        ColorProfile::AdobeRgb => 2,
+        ColorProfile::ProPhotoRgb => 3,
+        ColorProfile::Gray => 4,
+    });
+}
+
+fn hash_node_signature(hasher: &mut SignatureHasher, node: &LayerNode) {
+    hasher.mix_str(&node.id);
+    hasher.mix_u8(match node.kind {
+        NodeKind::Raster => 0,
+        NodeKind::Group => 1,
+        NodeKind::Text => 2,
+        NodeKind::Vector => 3,
+        NodeKind::Adjustment => 4,
+    });
+    hasher.mix_bool(node.visible);
+    hasher.mix_f32(node.opacity);
+    hasher.mix_f32(blend_code(node.blend));
+    hasher.mix_affine(node.transform);
+    match &node.content {
+        LayerContent::Empty => hasher.mix_u8(0),
+        LayerContent::Raster(grid) => {
+            hasher.mix_u8(1);
+            hasher.mix_ptr(Arc::as_ptr(grid) as *const () as usize);
+            hasher.mix_u32(grid.width());
+            hasher.mix_u32(grid.height());
+        }
+    }
+    match &node.mask {
+        None => hasher.mix_u8(0),
+        Some(mask) => {
+            hasher.mix_u8(1);
+            hasher.mix_ptr(Arc::as_ptr(mask) as *const () as usize);
+            hasher.mix_u32(mask.width());
+            hasher.mix_u32(mask.height());
+        }
+    }
+    match &node.adjustment {
+        None => hasher.mix_u8(0),
+        Some(op) => {
+            hasher.mix_u8(1);
+            hasher.mix_str(&op.id);
+            hasher.mix_bool(op.is_neutral());
+            mix_debug(hasher, op);
+        }
+    }
+    match &node.vector {
+        None => hasher.mix_u8(0),
+        Some(vector) => {
+            hasher.mix_u8(1);
+            mix_debug(hasher, vector);
+        }
+    }
+    match &node.text {
+        None => hasher.mix_u8(0),
+        Some(text) => {
+            hasher.mix_u8(1);
+            mix_debug(hasher, text);
+        }
+    }
+    match &node.styles {
+        None => hasher.mix_u8(0),
+        Some(styles) => {
+            hasher.mix_u8(1);
+            mix_debug(hasher, styles);
+        }
+    }
+    hasher.mix_u64(node.effects.len() as u64);
+    for effect in &node.effects {
+        hasher.mix_str(&effect.id);
+        hasher.mix_str(&effect.effect_id);
+        hasher.mix_bool(effect.enabled);
+    }
+    hasher.mix_u64(node.children.len() as u64);
+    for child in &node.children {
+        hash_node_signature(hasher, child);
+    }
+}
+
+fn node_uses_assets(node: &LayerNode) -> bool {
+    let active_effects = node.effects.iter().any(|effect| effect.enabled);
+    let own = match node.kind {
+        NodeKind::Vector => node.vector.is_some(),
+        NodeKind::Text => node.text.is_some(),
+        NodeKind::Raster => node.styles.is_some() || active_effects,
+        NodeKind::Group | NodeKind::Adjustment => false,
+    };
+    own || node.children.iter().any(node_uses_assets)
+}
+
+struct DocumentInspection {
+    signature: DocumentSignature,
+    needs_asset_cache: bool,
+}
+
+fn inspect_document(document: &DocModel) -> DocumentInspection {
+    let mut hasher = SignatureHasher::new();
+    hasher.mix_u64(document.revision);
+    hasher.mix_u32(document.width);
+    hasher.mix_u32(document.height);
+    hasher.mix_u32(document.source_width);
+    hasher.mix_u32(document.source_height);
+    hasher.mix_affine(document.view);
+    mix_profile(&mut hasher, document.profile);
+    hasher.mix_u64(document.effect_controls.len() as u64);
+    for (key, value) in document.effect_controls.entries() {
+        hasher.mix_str(key);
+        match value {
+            ControlValue::Number(number) => {
+                hasher.mix_u8(0);
+                hasher.mix_u64(number.to_bits());
+            }
+            ControlValue::Choice(choice) => {
+                hasher.mix_u8(1);
+                hasher.mix_str(choice);
+            }
+        }
+    }
+    hash_node_signature(&mut hasher, &document.root);
+    DocumentInspection {
+        signature: hasher.finish(),
+        needs_asset_cache: node_uses_assets(&document.root),
+    }
+}
+
+/// Collecte le plan de rendu en évitant la préparation du cache CPU (et ses
+/// clones de clés/assets) pour les documents sans contenu à préparer.
+fn collect_document_plan(
+    document: &DocModel,
+    viewport: &Viewport,
+    asset_cache: &mut CpuAssetCache,
+) -> Result<(Vec<RenderNode>, usize), GpuError> {
+    if node_uses_assets(&document.root) {
+        let assets = asset_cache.prepare(document);
+        collect_plan(document, viewport, assets)
+    } else {
+        let assets = std::collections::BTreeMap::new();
+        collect_plan(document, viewport, &assets)
+    }
 }
 
 fn collect_plan(
@@ -3604,6 +4166,19 @@ fn collect_node(
     }
 }
 
+/// Compile ou réutilise un pipeline de surface pour le format courant.
+fn ensure_surface_pipeline(
+    slot: &mut Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    device: &wgpu::Device,
+    pipelines: &GpuPipelines,
+    format: wgpu::TextureFormat,
+    create: fn(&GpuPipelines, &wgpu::Device, wgpu::TextureFormat) -> wgpu::RenderPipeline,
+) {
+    if slot.as_ref().map(|(current, _)| *current) != Some(format) {
+        *slot = Some((format, create(pipelines, device, format)));
+    }
+}
+
 /// Uniformes de la passe d'affichage du canevas résident.
 #[allow(clippy::too_many_arguments)]
 fn display_uniforms(
@@ -3635,8 +4210,69 @@ fn display_uniforms(
             filter_code,
             if options.checkerboard { 1.0 } else { 0.0 },
         ],
-        checker: [options.checker_size.max(1.0), 0.9, 0.62, 0.0],
+        checker: [
+            options.checker_size.max(1.0),
+            CHECKER_LIGHT,
+            CHECKER_DARK,
+            0.0,
+        ],
     }
+}
+
+/// Uniformes pour afficher une cible composée à l'identique sur la surface :
+/// échantillonnage nearest 1:1, damier activé sous les pixels transparents
+/// (cohérent avec la passe d'affichage du canevas résident).
+fn composition_display_uniforms(
+    out_width: u32,
+    out_height: u32,
+    source_width: u32,
+    source_height: u32,
+) -> DisplayUniforms {
+    DisplayUniforms {
+        sizes: [
+            out_width as f32,
+            out_height as f32,
+            source_width as f32,
+            source_height as f32,
+        ],
+        mapping: [1.0, 1.0, out_width as f32 * 0.5, out_height as f32 * 0.5],
+        params: [1.0, 0.0, 0.0, 1.0],
+        checker: [SURFACE_CHECKER_SIZE, CHECKER_LIGHT, CHECKER_DARK, 0.0],
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_composition_display(
+    encoder: &mut wgpu::CommandEncoder,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipelines: &GpuPipelines,
+    display_pipeline: &wgpu::RenderPipeline,
+    target_view: &wgpu::TextureView,
+    source_view: &wgpu::TextureView,
+    uniforms: &DisplayUniforms,
+    resources: &mut FrameResources,
+) {
+    let uniform = create_uniform_buffer(device, DisplayUniforms::SIZE);
+    queue.write_buffer(&uniform, 0, bytes_of(uniforms));
+    let bind_group = create_display_bind_group(
+        device,
+        &pipelines.display_layout,
+        &uniform,
+        source_view,
+        &pipelines.sampler_linear,
+        &pipelines.sampler_nearest,
+    );
+    draw_fullscreen(
+        encoder,
+        target_view,
+        display_pipeline,
+        &bind_group,
+        "imagin composition display pass",
+        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+    );
+    resources.uniform_buffers.push(uniform);
+    resources.bind_groups.push(bind_group);
 }
 
 /// Code de filtre transmis au shader d'affichage (0 nearest, 1 bilinéaire,
@@ -3660,6 +4296,27 @@ fn resolve_display_filter(filter: DisplayFilter, viewport: &Viewport, rotation: 
         DisplayFilter::Bilinear => 1.0,
         DisplayFilter::Trilinear => 2.0,
     }
+}
+
+/// Dernier niveau de mip à rafraîchir pour l'affichage courant.
+///
+/// Nearest et bilinéaire échantillonnent toujours le niveau 0 : aucun mip
+/// n'est nécessaire. Trilinéaire échantillonne les niveaux `floor(lod)` et
+/// `ceil(lod)` avec `lod = max(log2(step_max), 0)` ; on ajoute un niveau de
+/// marge pour absorber l'arrondi flottant du calcul GPU du LOD, puis on borne
+/// au dernier niveau de la chaîne dans [`CachedCanvas::encode_mip_update`].
+fn required_mip_level(filter: DisplayFilter, viewport: &Viewport, rotation: f64) -> u32 {
+    let code = resolve_display_filter(filter, viewport, rotation).round() as i32;
+    if code < 2 {
+        return 0;
+    }
+    let scale = viewport.step_x().max(viewport.step_y()).max(1.0);
+    let lod = scale.log2().max(0.0);
+    if lod <= 0.0 {
+        return 0;
+    }
+    let sampled = lod.ceil() as u32;
+    sampled.saturating_add(1)
 }
 
 /// Affine pixel de sortie (centre de pixel inclus) → repère cible.
@@ -3709,6 +4366,37 @@ mod tests {
     }
 
     #[test]
+    fn niveau_de_mip_requis_selon_filtre_et_zoom() {
+        let exact = Viewport::fit(100, 80, 100, 80);
+        assert_eq!(required_mip_level(DisplayFilter::Auto, &exact, 0.0), 0);
+        assert_eq!(required_mip_level(DisplayFilter::Nearest, &exact, 0.0), 0);
+        assert_eq!(required_mip_level(DisplayFilter::Bilinear, &exact, 0.0), 0);
+        assert_eq!(required_mip_level(DisplayFilter::Trilinear, &exact, 0.0), 0);
+        let zoom2 = Viewport {
+            width: 100.0,
+            height: 80.0,
+            out_width: 50,
+            out_height: 40,
+            ..exact
+        };
+        // lod = 1 → niveaux 0..1 échantillonnés, marge +1 → cible 2.
+        assert_eq!(required_mip_level(DisplayFilter::Auto, &zoom2, 0.0), 2);
+        assert_eq!(required_mip_level(DisplayFilter::Trilinear, &zoom2, 0.0), 2);
+        assert_eq!(required_mip_level(DisplayFilter::Bilinear, &zoom2, 0.0), 0);
+        assert_eq!(required_mip_level(DisplayFilter::Nearest, &zoom2, 0.0), 0);
+        // Rotation en 1:1 : Auto passe en trilinéaire mais lod = 0.
+        assert_eq!(required_mip_level(DisplayFilter::Auto, &exact, 0.5), 0);
+        let zoom4 = Viewport {
+            width: 100.0,
+            height: 80.0,
+            out_width: 25,
+            out_height: 20,
+            ..exact
+        };
+        assert_eq!(required_mip_level(DisplayFilter::Trilinear, &zoom4, 0.0), 3);
+    }
+
+    #[test]
     fn dirty_rect_convertie_depuis_le_document() {
         let viewport = Viewport {
             x: 10.0,
@@ -3734,6 +4422,301 @@ mod tests {
         codes.sort_by(|a, b| a.partial_cmp(b).unwrap());
         codes.dedup();
         assert_eq!(codes.len(), BlendMode::ALL.len());
+    }
+
+    #[test]
+    fn composition_display_affiche_le_damier_et_les_pixels_1_1() {
+        let Ok(renderer) = GpuRenderer::new() else {
+            return;
+        };
+        let width = 48u32;
+        let height = 48u32;
+        let source = renderer.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("test composition source"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let mut bytes = vec![0u8; (width * height * 4) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                let offset = ((y * width + x) * 4) as usize;
+                if x == 0 && y == 0 {
+                    // Rouge linéaire opaque.
+                    bytes[offset..offset + 4].copy_from_slice(&[255, 0, 0, 255]);
+                } else if y == 0 && (x == 1 || x >= 24) {
+                    // Transparent : le damier doit apparaître.
+                    bytes[offset..offset + 4].copy_from_slice(&[0, 0, 0, 0]);
+                } else {
+                    // Mire linéaire 1:1 (rouge variable, vert variable, alpha 1).
+                    bytes[offset] = ((x * 255) / (width - 1)) as u8;
+                    bytes[offset + 1] = ((y * 255) / (height - 1)) as u8;
+                    bytes[offset + 2] = 128;
+                    bytes[offset + 3] = 255;
+                }
+            }
+        }
+        renderer.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &source,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let source_view = source.create_view(&wgpu::TextureViewDescriptor::default());
+        let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("test composition target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let uniforms = composition_display_uniforms(width, height, width, height);
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("test composition display"),
+            });
+        let mut resources = FrameResources::default();
+        draw_composition_display(
+            &mut encoder,
+            &renderer.device,
+            &renderer.queue,
+            &renderer.pipelines,
+            &renderer.pipelines.display,
+            &target_view,
+            &source_view,
+            &uniforms,
+            &mut resources,
+        );
+        let padded = (width * 4).div_ceil(256) * 256;
+        let readback = renderer.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("test composition readback"),
+            size: u64::from(padded) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &target,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        renderer.queue.submit(std::iter::once(encoder.finish()));
+        drop(resources);
+        let pixels =
+            readback_frame(&renderer.device, &readback, width, height, padded).expect("readback");
+        let pixel = |x: u32, y: u32| -> [u8; 4] {
+            let offset = ((y * width + x) * 4) as usize;
+            [
+                pixels[offset],
+                pixels[offset + 1],
+                pixels[offset + 2],
+                pixels[offset + 3],
+            ]
+        };
+        let srgb = |linear: f32| -> u8 {
+            let encoded = if linear <= 0.0031308 {
+                linear * 12.92
+            } else {
+                1.055 * linear.powf(1.0 / 2.4) - 0.055
+            };
+            (encoded.clamp(0.0, 1.0) * 255.0).round() as u8
+        };
+        // Pixel (0,0) rouge linéaire opaque sans décalage.
+        assert_eq!(pixel(0, 0), [255, 0, 0, 255]);
+        // Pixel transparent : damier clair (case paire) × 0.9 linéaire.
+        let light = srgb(0.9);
+        let dark = srgb(0.62);
+        assert_eq!(pixel(1, 0), [light, light, light, 255]);
+        // Case (1,0) du damier : sombre.
+        assert_eq!(pixel(25, 0), [dark, dark, dark, 255]);
+        // Mire linéaire échantillonnée à l'identique (pas de demi-texel).
+        let mid = pixel(24, 24);
+        let exp_r = srgb(24.0 / 47.0);
+        let exp_g = srgb(24.0 / 47.0);
+        let exp_b = srgb(128.0 / 255.0);
+        for (actual, expected) in mid[..3].iter().zip([exp_r, exp_g, exp_b]) {
+            assert!(
+                (*actual as i32 - expected as i32).abs() <= 2,
+                "pixel central {mid:?} != attendu ({exp_r},{exp_g},{exp_b})"
+            );
+        }
+        assert_eq!(mid[3], 255);
+
+        // Variante document vide : damier seul via le pipeline d'affichage de
+        // surface, sans échantillonnage de contenu.
+        let checker_pipeline = renderer
+            .pipelines
+            .create_surface_checker_pipeline(&renderer.device, wgpu::TextureFormat::Rgba8UnormSrgb);
+        renderer.draw_surface_empty_checkerboard(&target_view, &checker_pipeline);
+        let readback2 = renderer.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("test empty checkerboard readback"),
+            size: u64::from(padded) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("test empty checkerboard copy"),
+            });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &target,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback2,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        renderer.queue.submit(std::iter::once(encoder.finish()));
+        let empty = readback_frame(&renderer.device, &readback2, width, height, padded)
+            .expect("readback damier vide");
+        let empty_pixel = |x: u32, y: u32| -> [u8; 4] {
+            let offset = ((y * width + x) * 4) as usize;
+            [
+                empty[offset],
+                empty[offset + 1],
+                empty[offset + 2],
+                empty[offset + 3],
+            ]
+        };
+        assert_eq!(empty_pixel(0, 0), [light, light, light, 255]);
+        assert_eq!(empty_pixel(25, 0), [dark, dark, dark, 255]);
+        assert_eq!(empty_pixel(47, 47), [light, light, light, 255]);
+    }
+
+    #[test]
+    fn composition_display_bgra_surface_et_document_vide() {
+        let Ok(renderer) = GpuRenderer::new() else {
+            return;
+        };
+        let format = wgpu::TextureFormat::Bgra8UnormSrgb;
+        let pipeline = renderer
+            .pipelines
+            .create_surface_checker_pipeline(&renderer.device, format);
+        let (width, height) = (64u32, 48u32);
+        let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("test bgra target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        renderer.draw_surface_empty_checkerboard(&view, &pipeline);
+        // Une erreur de validation wgpu aurait paniqué dans submit ; on vérifie
+        // aussi que la cible contient bien le damier alterné.
+        let padded = (width * 4).div_ceil(256) * 256;
+        let buffer = renderer.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("test bgra readback"),
+            size: u64::from(padded) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("test bgra copy"),
+            });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &target,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        renderer.queue.submit(std::iter::once(encoder.finish()));
+        let pixels =
+            readback_frame(&renderer.device, &buffer, width, height, padded).expect("readback");
+        let first = [pixels[0], pixels[1], pixels[2], pixels[3]];
+        let dark_offset = 25 * 4;
+        let dark = [
+            pixels[dark_offset],
+            pixels[dark_offset + 1],
+            pixels[dark_offset + 2],
+            pixels[dark_offset + 3],
+        ];
+        assert_eq!(first[3], 255);
+        assert_eq!(dark[3], 255);
+        assert_ne!(&first[0..3], &dark[0..3]);
     }
 
     #[test]

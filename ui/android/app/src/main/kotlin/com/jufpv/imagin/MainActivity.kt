@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.system.Os
+import android.util.Log
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -104,23 +105,28 @@ class MainActivity : FlutterActivity() {
         //       --es imagin_renderer cpu
         // `Os.setenv` est une API publique Android ; le cœur Rust lit
         // `IMAGIN_RENDERER` à la création de session (auto/cpu/gpu).
-        // Le même mécanisme permet de désactiver le zéro-copie pour un essai
-        // encadré (`--ez imagin_zero_copy false`) ; il est actif par défaut et
-        // retombe sur le readback si le pont natif fait défaut.
+        // Le zéro-copie est obligatoire en production : l'extra
+        // `imagin_zero_copy=false` est ignoré (journalisé) et le plugin est
+        // toujours construit en mode strict.
         runCatching {
             val renderer = intent?.getStringExtra(EXTRA_RENDERER)?.trim()
             if (!renderer.isNullOrEmpty()) {
                 Os.setenv("IMAGIN_RENDERER", renderer, true)
             }
+            if (intent?.hasExtra(ZeroCopyTexturePlugin.EXTRA_ZERO_COPY) == true) {
+                Log.w(
+                    "MainActivity",
+                    "extra ${ZeroCopyTexturePlugin.EXTRA_ZERO_COPY} ignoré : " +
+                        "la présentation zéro-copie GPU est obligatoire",
+                )
+            }
         }
-        val zeroCopyEnabled =
-            intent?.getBooleanExtra(ZeroCopyTexturePlugin.EXTRA_ZERO_COPY, true) ?: true
 
         super.configureFlutterEngine(flutterEngine)
 
-        // Chemin zéro-copie M9 : surfaces SurfaceProducer enregistrées auprès
-        // du pont JNI Rust ; repli readback géré côté plugin/Dart.
-        flutterEngine.plugins.add(ZeroCopyTexturePlugin(zeroCopyEnabled))
+        // Chemin zéro-copie strict : surfaces SurfaceProducer enregistrées
+        // auprès du pont JNI Rust, sans repli readback silencieux.
+        flutterEngine.plugins.add(ZeroCopyTexturePlugin())
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->

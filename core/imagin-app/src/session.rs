@@ -295,6 +295,10 @@ struct ActiveStroke {
     target: TileGrid,
     stroke: StrokeEngine,
     history_started: bool,
+    /// État courant du geste pas encore reporté dans l'entrée d'historique :
+    /// la reconstruction complète de `HistoryState` est différée au prochain
+    /// échantillon non-peinture ou à la fin du geste.
+    history_pending: bool,
     gesture_id: Option<u64>,
     label: String,
     icon: String,
@@ -309,6 +313,7 @@ struct ActiveTransform {
     layer_id: String,
     base: Affine,
     history_started: bool,
+    history_pending: bool,
     gesture_id: Option<u64>,
     label: String,
     icon: String,
@@ -654,12 +659,6 @@ impl SessionState {
     /// position, de sa taille de police et de ses lignes ; un groupe par
     /// l'union des bornes de ses enfants. Les bornes restent dans le repère
     /// local du calque ; sa transformation est appliquée au rendu.
-    fn layer_bounds_for_all(&self, layers: &[Layer]) -> Vec<Rect> {
-        (0..layers.len())
-            .map(|index| self.layer_bounds_at(layers, index))
-            .collect()
-    }
-
     fn layer_bounds_at(&self, layers: &[Layer], index: usize) -> Rect {
         let Some(layer) = layers.get(index) else {
             return Rect::empty();
@@ -720,9 +719,18 @@ impl SessionState {
     /// courant ; un calque vide a une taille nulle.
     pub fn snapshot(&self) -> SessionSnapshot {
         let mut layers = self.layers.clone();
-        let bounds = self.layer_bounds_for_all(&self.layers);
-        for (layer, rect) in layers.iter_mut().zip(bounds) {
-            layer.bounds = rect;
+        for (index, layer) in layers.iter_mut().enumerate() {
+            layer.bounds = self.layer_bounds_at(&self.layers, index);
+        }
+        let mut controls = Vec::with_capacity(self.controls.len());
+        for (key, value) in self.controls.entries() {
+            if let Some((owner_id, control_id)) = key.split_once('/') {
+                controls.push(ControlEntry {
+                    owner_id: owner_id.to_string(),
+                    control_id: control_id.to_string(),
+                    value: value.clone(),
+                });
+            }
         }
         SessionSnapshot {
             generation: self.generation,
@@ -744,18 +752,7 @@ impl SessionState {
             preview: Preview::derive(&self.applied, &self.controls),
             preferences: self.preferences.clone(),
             undo_depth: self.history.depth(),
-            controls: self
-                .controls
-                .entries()
-                .filter_map(|(key, value)| {
-                    let (owner_id, control_id) = key.split_once('/')?;
-                    Some(ControlEntry {
-                        owner_id: owner_id.to_string(),
-                        control_id: control_id.to_string(),
-                        value: value.clone(),
-                    })
-                })
-                .collect(),
+            controls,
             render_revision: self.render_revision,
             selection: self.selection_info(),
             crop: self.crop.map(|crop| CropInfo {
@@ -778,6 +775,25 @@ impl SessionState {
 
     fn apply_inner(&mut self, command: SessionCommand) -> Result<EventKind, SessionError> {
         use SessionCommand as C;
+        // Les états de geste différés doivent être reportés avant toute
+        // commande qui pourrait lire ou modifier l'historique. Les commandes
+        // de peinture/déplacement eux-mêmes gèrent leur report à la fin du
+        // geste (ou l'abandonnent à l'annulation).
+        if !matches!(
+            &command,
+            C::BeginStroke { .. } | C::UpdateStroke { .. } | C::EndStroke | C::CancelStroke
+        ) {
+            self.flush_stroke_history();
+        }
+        if !matches!(
+            &command,
+            C::BeginLayerTransform { .. }
+                | C::UpdateLayerTransform { .. }
+                | C::EndLayerTransform
+                | C::CancelLayerTransform
+        ) {
+            self.flush_transform_history();
+        }
         let is_effect_control = matches!(
             &command,
             C::SetNumber { owner_id, .. } | C::SetChoice { owner_id, .. }
@@ -1978,6 +1994,55 @@ impl SessionState {
         state.content.byte_len()
     }
 
+    /// Reporte l'état courant du trait dans l'entrée d'historique de son geste.
+    ///
+    /// Les mises à jour successives d'un même trait marquent seulement le
+    /// geste comme en attente : une seule reconstruction de `HistoryState` est
+    /// faite au moment où l'état devient observable (nouvelle commande, fin de
+    /// geste, annulation de branche future).
+    fn flush_pending_history(&mut self, pending: bool, started: bool, gesture_id: Option<u64>) {
+        if !pending || !started {
+            return;
+        }
+        let Some(gesture_id) = gesture_id else {
+            return;
+        };
+        let state = self.history_state();
+        let delta = self.delta_bytes_previous(&state);
+        self.history.update_gesture(gesture_id, state, delta);
+    }
+
+    fn flush_stroke_history(&mut self) {
+        let Some(active) = self.active_stroke.as_ref() else {
+            return;
+        };
+        if !active.history_pending {
+            return;
+        }
+        let started = active.history_started;
+        let gesture_id = active.gesture_id;
+        self.flush_pending_history(true, started, gesture_id);
+        if let Some(active) = self.active_stroke.as_mut() {
+            active.history_pending = false;
+        }
+    }
+
+    /// Reporte l'état courant d'un déplacement de calque dans l'historique.
+    fn flush_transform_history(&mut self) {
+        let Some(active) = self.active_transform.as_ref() else {
+            return;
+        };
+        if !active.history_pending {
+            return;
+        }
+        let started = active.history_started;
+        let gesture_id = active.gesture_id;
+        self.flush_pending_history(true, started, gesture_id);
+        if let Some(active) = self.active_transform.as_mut() {
+            active.history_pending = false;
+        }
+    }
+
     fn push_history(&mut self, label: impl Into<String>, icon: &str) {
         self.touch();
         self.push_history_entry(HistoryEntry::new(label, icon));
@@ -2605,7 +2670,8 @@ impl SessionState {
                 let aligned = settings.aligned;
                 let sample_all = settings.sample_all;
                 let mut retouch =
-                    RetouchStroke::new(width, height, settings, color, self.selection.clone());
+                    RetouchStroke::new(width, height, settings, color, self.selection.clone())
+                        .with_live_preview(true);
                 if sample_all {
                     retouch = retouch.with_sample_source(self.retouch_sample_source());
                 }
@@ -2627,13 +2693,10 @@ impl SessionState {
                 }
                 StrokeEngine::Retouch(Box::new(retouch))
             }
-            PreparedStroke::Paint(settings) => StrokeEngine::Paint(PaintStroke::new(
-                width,
-                height,
-                settings,
-                color,
-                self.selection.clone(),
-            )),
+            PreparedStroke::Paint(settings) => StrokeEngine::Paint(
+                PaintStroke::new(width, height, settings, color, self.selection.clone())
+                    .with_live_preview(true),
+            ),
         };
         let sample = PointerSample {
             x: sx,
@@ -2649,6 +2712,7 @@ impl SessionState {
             target,
             stroke,
             history_started: false,
+            history_pending: false,
             gesture_id: None,
             label,
             icon,
@@ -2658,14 +2722,12 @@ impl SessionState {
     }
 
     fn update_stroke(&mut self, x: f32, y: f32, pressure: f32, tilt_x: f32, tilt_y: f32) {
-        let Some(layer_id) = self
-            .active_stroke
-            .as_ref()
-            .map(|active| active.layer_id.clone())
-        else {
-            return;
+        let (sx, sy) = {
+            let Some(active) = self.active_stroke.as_ref() else {
+                return;
+            };
+            self.output_to_layer_point(&active.layer_id, x, y)
         };
-        let (sx, sy) = self.output_to_layer_point(&layer_id, x, y);
         let sample = PointerSample {
             x: sx,
             y: sy,
@@ -2696,6 +2758,7 @@ impl SessionState {
         if !dirty.is_empty() {
             self.commit_stroke_dirty(dirty);
         }
+        self.flush_stroke_history();
         let clone_state = self.active_stroke.as_ref().and_then(|active| {
             active
                 .clone_aligned
@@ -2748,8 +2811,6 @@ impl SessionState {
         let target = active.target.clone();
         let started = active.history_started;
         let gesture_id = active.gesture_id;
-        let label = active.label.clone();
-        let icon = active.icon.clone();
         let world = self.layer_world_transform(&layer_id);
         let source_dirty = if world.is_identity() {
             dirty
@@ -2759,6 +2820,10 @@ impl SessionState {
         self.content.set_raster(layer_id, Arc::new(target));
         self.touch_region(source_dirty);
         if !started {
+            let (label, icon) = match self.active_stroke.as_ref() {
+                Some(active) => (active.label.clone(), active.icon.clone()),
+                None => return,
+            };
             let state = self.history_state();
             let delta = self.delta_bytes(&state);
             self.gesture_seq += 1;
@@ -2767,12 +2832,15 @@ impl SessionState {
                 .begin_gesture(gid, HistoryEntry::new(label, icon), state, delta);
             if let Some(active) = self.active_stroke.as_mut() {
                 active.history_started = true;
+                active.history_pending = false;
                 active.gesture_id = Some(gid);
             }
-        } else if let Some(gid) = gesture_id {
-            let state = self.history_state();
-            let delta = self.delta_bytes_previous(&state);
-            self.history.update_gesture(gid, state, delta);
+        } else if gesture_id.is_some() {
+            if let Some(active) = self.active_stroke.as_mut() {
+                if active.history_started {
+                    active.history_pending = true;
+                }
+            }
         }
     }
 
@@ -3501,6 +3569,7 @@ impl SessionState {
             layer_id: id.to_string(),
             base,
             history_started: false,
+            history_pending: false,
             gesture_id: None,
             label,
             icon: "open_with".to_string(),
@@ -3536,36 +3605,39 @@ impl SessionState {
             layer.transform = next;
         }
         self.touch_layer_change(id, old_bounds);
-        let (started, gesture_id, label, icon) = {
+        let (started, gesture_id) = {
             let Some(active) = self.active_transform.as_ref() else {
                 return;
             };
-            (
-                active.history_started,
-                active.gesture_id,
-                active.label.clone(),
-                active.icon.clone(),
-            )
+            (active.history_started, active.gesture_id)
         };
         if !started {
+            let (label, icon) = match self.active_transform.as_ref() {
+                Some(active) => (active.label.clone(), active.icon.clone()),
+                None => return,
+            };
             let state = self.history_state();
             let delta = self.delta_bytes(&state);
             self.gesture_seq += 1;
             let gid = self.gesture_seq;
             self.history
-                .begin_gesture(gid, HistoryEntry::new(label, &icon), state, delta);
+                .begin_gesture(gid, HistoryEntry::new(label, icon), state, delta);
             if let Some(active) = self.active_transform.as_mut() {
                 active.history_started = true;
+                active.history_pending = false;
                 active.gesture_id = Some(gid);
             }
-        } else if let Some(gid) = gesture_id {
-            let state = self.history_state();
-            let delta = self.delta_bytes_previous(&state);
-            self.history.update_gesture(gid, state, delta);
+        } else if gesture_id.is_some() {
+            if let Some(active) = self.active_transform.as_mut() {
+                if active.history_started {
+                    active.history_pending = true;
+                }
+            }
         }
     }
 
     fn end_layer_transform(&mut self) {
+        self.flush_transform_history();
         if let Some(active) = self.active_transform.take() {
             if active.history_started {
                 self.history.end_gesture();
@@ -3726,17 +3798,24 @@ impl SessionState {
         if !matches_instance {
             return;
         }
-        let state = self.history_state();
-        let delta = self.delta_bytes(&state);
-        if let Some((gesture_id, active_owner)) = self.effect_control_gesture.clone() {
-            if active_owner == owner_id
-                && self
-                    .history
-                    .update_gesture(gesture_id, state.clone(), delta)
-            {
+        let active_gesture = self
+            .effect_control_gesture
+            .as_ref()
+            .and_then(|(gid, owner)| {
+                (owner == owner_id
+                    && self.history.gesture() == Some(*gid)
+                    && self.history.current().is_some())
+                .then_some(*gid)
+            });
+        if let Some(gesture_id) = active_gesture {
+            let state = self.history_state();
+            let delta = self.delta_bytes(&state);
+            if self.history.update_gesture(gesture_id, state, delta) {
                 return;
             }
         }
+        let state = self.history_state();
+        let delta = self.delta_bytes(&state);
         self.gesture_seq += 1;
         let gesture_id = self.gesture_seq;
         self.history.begin_gesture(
@@ -5359,5 +5438,141 @@ mod tests {
         assert_eq!(dirty.len(), 1);
         assert_eq!(dirty[0], Rect::from_size(200, 200));
         assert!(dirty[0].covers(&Rect::from_size(200, 200)));
+    }
+
+    fn transparent_brush_state() -> SessionState {
+        let mut state = SessionState::seeded();
+        state
+            .apply(SessionCommand::CreateDocument(NewDocumentSpec {
+                name: "Trait".into(),
+                width: 64,
+                height: 64,
+                resolution: 72.0,
+                color_space: "sRGB".into(),
+                bit_depth: 8,
+                background: "Transparent".into(),
+            }))
+            .unwrap();
+        for (control_id, value) in [
+            ("color", 0xFF204080u32 as f64),
+            ("size", 10.0),
+            ("hardness", 1.0),
+            ("opacity", 1.0),
+            ("flow", 1.0),
+            ("smoothing", 0.0),
+            ("spacing", 0.1),
+        ] {
+            state
+                .apply(SessionCommand::SetNumber {
+                    owner_id: "tool:brush".into(),
+                    control_id: control_id.into(),
+                    value,
+                })
+                .unwrap();
+        }
+        state.take_dirty();
+        state
+    }
+
+    fn frame_pixel(state: &SessionState, x: usize, y: usize) -> Rgba8 {
+        let frame = compose_document(&state.document_model());
+        let width = frame.width as usize;
+        let offset = (y * width + x) * 4;
+        Rgba8::new(
+            frame.pixels[offset],
+            frame.pixels[offset + 1],
+            frame.pixels[offset + 2],
+            frame.pixels[offset + 3],
+        )
+    }
+
+    #[test]
+    fn trait_multiple_conserve_annulation_retablissement_et_revision() {
+        let mut state = transparent_brush_state();
+        let before_history = state.snapshot().history.len();
+        let before_revision = state.render_revision();
+
+        state
+            .apply(SessionCommand::BeginStroke {
+                x: 10.0,
+                y: 20.0,
+                pressure: 1.0,
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+            })
+            .unwrap();
+        let mut revision = state.render_revision();
+        assert!(revision > before_revision);
+        assert_eq!(state.snapshot().history.len(), before_history + 1);
+
+        for x in [16.0, 24.0, 32.0, 40.0] {
+            state
+                .apply(SessionCommand::UpdateStroke {
+                    x,
+                    y: 20.0,
+                    pressure: 1.0,
+                    tilt_x: 0.0,
+                    tilt_y: 0.0,
+                })
+                .unwrap();
+            let next_revision = state.render_revision();
+            assert!(next_revision > revision);
+            revision = next_revision;
+        }
+        state.apply(SessionCommand::EndStroke).unwrap();
+
+        let snapshot = state.snapshot();
+        assert_eq!(snapshot.history.len(), before_history + 1);
+        assert_eq!(snapshot.history.last().unwrap().label, "Pinceau");
+        assert_eq!(snapshot.render_revision, state.render_revision());
+        let painted = Rgba8::new(0x20, 0x40, 0x80, 255);
+        assert_eq!(frame_pixel(&state, 10, 20), painted);
+        assert_eq!(frame_pixel(&state, 24, 20), painted);
+        assert_eq!(frame_pixel(&state, 40, 20), painted);
+
+        let revision_before_undo = state.render_revision();
+        state.apply(SessionCommand::Undo).unwrap();
+        assert!(state.render_revision() > revision_before_undo);
+        assert_eq!(frame_pixel(&state, 24, 20), Rgba8::TRANSPARENT);
+        assert_eq!(state.snapshot().history_index, before_history as i64 - 1);
+
+        state.apply(SessionCommand::Redo).unwrap();
+        assert_eq!(frame_pixel(&state, 40, 20), painted);
+        assert_eq!(state.snapshot().history.last().unwrap().label, "Pinceau");
+    }
+
+    #[test]
+    fn annulation_en_cours_de_trait_reporte_l_etat_final_du_geste() {
+        let mut state = transparent_brush_state();
+        state
+            .apply(SessionCommand::BeginStroke {
+                x: 10.0,
+                y: 20.0,
+                pressure: 1.0,
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+            })
+            .unwrap();
+        for x in [24.0, 40.0] {
+            state
+                .apply(SessionCommand::UpdateStroke {
+                    x,
+                    y: 20.0,
+                    pressure: 1.0,
+                    tilt_x: 0.0,
+                    tilt_y: 0.0,
+                })
+                .unwrap();
+        }
+
+        // Annuler sans EndStroke : l'état différé doit avoir été reporté avant
+        // l'annulation pour que Rétablir restaure aussi la dernière mise à jour.
+        state.apply(SessionCommand::Undo).unwrap();
+        assert_eq!(frame_pixel(&state, 40, 20), Rgba8::TRANSPARENT);
+        state.apply(SessionCommand::Redo).unwrap();
+        assert_eq!(
+            frame_pixel(&state, 40, 20),
+            Rgba8::new(0x20, 0x40, 0x80, 255)
+        );
     }
 }

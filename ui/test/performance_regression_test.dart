@@ -79,6 +79,71 @@ class _DragFrameSession extends _RecordingFrameSession {
   }
 }
 
+/// Session légère sans FFI qui reproduit le routage des gestes de FfiSession :
+/// les échantillons de contenu passent par le canal live, seule la fin (ou
+/// l'annulation) notifie le notifier UI.
+class _LiveStrokeFrameSession extends _RecordingFrameSession {
+  final ChangeNotifier _live = ChangeNotifier();
+  int _strokeRevision = 0;
+  bool _gestureActive = false;
+
+  @override
+  Listenable get liveStateListenable => _live;
+
+  @override
+  int get contentRevision => _strokeRevision;
+
+  void _emitContent() {
+    _strokeRevision++;
+    if (_gestureActive) {
+      _live.notifyListeners();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void beginStroke({
+    required double x,
+    required double y,
+    double pressure = 1,
+    double tiltX = 0,
+    double tiltY = 0,
+  }) {
+    _gestureActive = true;
+    _emitContent();
+  }
+
+  @override
+  void updateStroke({
+    required double x,
+    required double y,
+    double pressure = 1,
+    double tiltX = 0,
+    double tiltY = 0,
+  }) => _emitContent();
+
+  @override
+  void endStroke() {
+    _gestureActive = false;
+    _strokeRevision++;
+    pushHistory('Pinceau', Icons.brush);
+  }
+
+  @override
+  void cancelStroke() {
+    _gestureActive = false;
+    _strokeRevision++;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _live.dispose();
+    super.dispose();
+  }
+}
+
 Future<void> _pumpCanvas(
   WidgetTester tester,
   ImaginSession session, {
@@ -170,6 +235,78 @@ void main() {
           'PERF drag_frame working=${working.outWidth}x${working.outHeight} '
           'bytes=${workingPixels * 4} restored=${restored.outWidth}x${restored.outHeight}',
         );
+      },
+    );
+  });
+
+  group('garde-fous perf — geste interactif (hors FFI)', () {
+    testWidgets(
+      'trait : canal live seul pendant begin/update, rebuild UI à endStroke',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(400, 300);
+        addTearDown(tester.view.reset);
+
+        final session = _LiveStrokeFrameSession();
+        addTearDown(session.dispose);
+        session.selectTool('brush');
+
+        var screenBuilds = 0;
+        var liveNotifications = 0;
+        var uiNotifications = 0;
+        session.liveStateListenable.addListener(() => liveNotifications++);
+        session.addListener(() => uiNotifications++);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ListenableBuilder(
+                listenable: session,
+                builder: (context, _) {
+                  screenBuilds++;
+                  return CanvasPane(session: session, zoom: CanvasZoom());
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        final buildsBefore = screenBuilds;
+        final requestsBefore = session.requests.length;
+        final uiBefore = uiNotifications;
+
+        session.beginStroke(x: 20, y: 20);
+        await tester.pump();
+        for (var i = 1; i <= 5; i++) {
+          session.updateStroke(x: 20.0 + i * 4, y: 20);
+          await tester.pump();
+        }
+        await tester.pump(const Duration(milliseconds: 30));
+
+        expect(liveNotifications, greaterThan(0));
+        expect(
+          uiNotifications,
+          uiBefore,
+          reason: 'aucune notification UI pendant le trait',
+        );
+        expect(
+          screenBuilds,
+          buildsBefore,
+          reason: 'l\'écran ne se reconstruit pas pendant le trait',
+        );
+        expect(
+          session.requests.length,
+          greaterThan(requestsBefore),
+          reason:
+              'le canevas continue de demander des frames via le canal live',
+        );
+        expect(session.contentRevision, greaterThan(0));
+
+        session.endStroke();
+        await tester.pump();
+        expect(uiNotifications, greaterThan(uiBefore));
+        expect(screenBuilds, greaterThan(buildsBefore));
+        expect(session.history.last.label, 'Pinceau');
       },
     );
   });
@@ -437,6 +574,207 @@ void main() {
         debugPrint(
           'PERF frame_pacing ui_before_end=0 frame=$frameNotifications '
           'live=$liveNotifications ui_after_end=$uiNotifications',
+        );
+      },
+    );
+
+    test('frame pacing : trait pinceau — live seul pendant le geste, UI à endStroke', () async {
+      if (libraryPath == null) {
+        markTestSkipped(skipReason!);
+        return;
+      }
+      final session = await FfiSession.create();
+      addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(
+          name: 'Perf stroke pacing',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      session.selectTool('brush');
+      session.setNumber('tool:brush', 'color', 0xFFFF0000);
+      for (final entry in {
+        'size': 8.0,
+        'opacity': 1.0,
+        'flow': 1.0,
+        'hardness': 1.0,
+        'smoothing': 0.0,
+      }.entries) {
+        session.setNumber('tool:brush', entry.key, entry.value);
+      }
+      await session.flush();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      var uiNotifications = 0;
+      var frameNotifications = 0;
+      var liveNotifications = 0;
+      final frameSignal = Completer<void>();
+      final liveSignal = Completer<void>();
+      final uiAfterEnd = Completer<void>();
+
+      void onUi() {
+        uiNotifications++;
+        if (liveSignal.isCompleted && !uiAfterEnd.isCompleted) {
+          uiAfterEnd.complete();
+        }
+      }
+
+      void onFrame() {
+        frameNotifications++;
+        if (!frameSignal.isCompleted) frameSignal.complete();
+      }
+
+      void onLive() {
+        liveNotifications++;
+        if (!liveSignal.isCompleted) liveSignal.complete();
+      }
+
+      session.addListener(onUi);
+      session.canvasFrameListenable.addListener(onFrame);
+      session.liveStateListenable.addListener(onLive);
+      addTearDown(() {
+        session.removeListener(onUi);
+        session.canvasFrameListenable.removeListener(onFrame);
+        session.liveStateListenable.removeListener(onLive);
+      });
+
+      const viewport = CanvasViewportRequest(
+        x: 0,
+        y: 0,
+        width: 64,
+        height: 64,
+        outWidth: 64,
+        outHeight: 64,
+      );
+      await session.requestViewport(viewport);
+      await frameSignal.future.timeout(const Duration(seconds: 5));
+      expect(uiNotifications, 0, reason: 'une frame ne rebuild pas l\'écran');
+      final framesBefore = frameNotifications;
+      final revisionBefore = session.contentRevision;
+      final historyBefore = session.history.length;
+
+      session.beginStroke(x: 16, y: 32);
+      for (var i = 1; i <= 8; i++) {
+        session.updateStroke(x: 16.0 + i * 4, y: 32);
+      }
+      await liveSignal.future.timeout(const Duration(seconds: 5));
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+
+      expect(liveNotifications, greaterThan(0));
+      expect(
+        uiNotifications,
+        0,
+        reason: 'aucun rebuild UI pendant le trait (canal live seul)',
+      );
+      expect(session.contentRevision, greaterThan(revisionBefore));
+
+      // Les frames continuent d'être demandées et composées pendant le trait.
+      await session.requestViewport(viewport);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(
+        frameNotifications,
+        greaterThan(framesBefore),
+        reason: 'les frames live continuent pendant le geste',
+      );
+      expect(session.canvasFrame?.isValid, isTrue);
+      expect(uiNotifications, 0);
+
+      session.endStroke();
+      await uiAfterEnd.future.timeout(const Duration(seconds: 5));
+      expect(uiNotifications, greaterThan(0));
+      expect(session.history.last.label, 'Pinceau');
+      expect(session.history.length, historyBefore + 1);
+      debugPrint(
+        'PERF stroke_pacing ui_before_end=0 frame=$frameNotifications '
+        'live=$liveNotifications ui_after_end=$uiNotifications',
+      );
+    });
+
+    test(
+      'frame pacing : trait annulé — UI notifiée et canal geste réinitialisé',
+      () async {
+        if (libraryPath == null) {
+          markTestSkipped(skipReason!);
+          return;
+        }
+        final session = await FfiSession.create();
+        addTearDown(session.dispose);
+        session.createDocument(
+          const NewDocumentSpec(
+            name: 'Perf stroke cancel',
+            width: 64,
+            height: 64,
+            background: 'Transparent',
+          ),
+        );
+        session.selectTool('brush');
+        session.setNumber('tool:brush', 'color', 0xFFFF0000);
+        for (final entry in {
+          'size': 8.0,
+          'opacity': 1.0,
+          'flow': 1.0,
+          'hardness': 1.0,
+          'smoothing': 0.0,
+        }.entries) {
+          session.setNumber('tool:brush', entry.key, entry.value);
+        }
+        await session.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        var uiNotifications = 0;
+        var liveNotifications = 0;
+        Completer<void>? pendingUi;
+        final liveSignal = Completer<void>();
+
+        void onUi() {
+          uiNotifications++;
+          final pending = pendingUi;
+          if (pending != null && !pending.isCompleted) pending.complete();
+        }
+
+        void onLive() {
+          liveNotifications++;
+          if (!liveSignal.isCompleted) liveSignal.complete();
+        }
+
+        Future<void> waitUiAfter(void Function() action) {
+          final completer = Completer<void>();
+          pendingUi = completer;
+          action();
+          return completer.future.timeout(const Duration(seconds: 5));
+        }
+
+        session.addListener(onUi);
+        session.liveStateListenable.addListener(onLive);
+        addTearDown(() {
+          session.removeListener(onUi);
+          session.liveStateListenable.removeListener(onLive);
+        });
+
+        session.beginStroke(x: 16, y: 32);
+        for (var i = 1; i <= 4; i++) {
+          session.updateStroke(x: 16.0 + i * 4, y: 32);
+        }
+        await liveSignal.future.timeout(const Duration(seconds: 5));
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(liveNotifications, greaterThan(0));
+        expect(uiNotifications, 0);
+
+        await waitUiAfter(session.cancelStroke);
+        final afterCancel = uiNotifications;
+        expect(afterCancel, greaterThan(0));
+
+        // Après annulation, un contenu hors geste redevient une notification UI
+        // (le drapeau de geste ne reste pas bloqué).
+        await waitUiAfter(
+          () => session.translateLayer(session.selectedLayer!.id, 1, 0),
+        );
+        expect(uiNotifications, greaterThan(afterCancel));
+        debugPrint(
+          'PERF stroke_cancel ui_before_cancel=0 '
+          'ui_after_cancel=$afterCancel ui_after_translate=$uiNotifications',
         );
       },
     );

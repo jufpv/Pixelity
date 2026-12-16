@@ -17,7 +17,7 @@ use std::sync::Arc;
 use crate::blend::{composite, BlendMode};
 use crate::color::{linear_to_srgb_u8, srgb_u8_to_linear, LinRgba, Rgba8};
 use crate::geom::Rect;
-use crate::tile::{TileGrid, TileId, TILE_PIXELS, TILE_SIZE};
+use crate::tile::{read_rgba, write_rgba, TileGrid, TileId, TILE_PIXELS, TILE_SIZE};
 
 /// Borne des coordonnées manipulées (évite tout débordement entier).
 const COORD_LIMIT: f32 = 1.0e7;
@@ -85,6 +85,22 @@ pub struct PointerSample {
     pub tilt_y: f32,
 }
 
+/// Géométrie et paramètres résolus d'une touche à une position donnée.
+struct DabGeometry {
+    hardness: f32,
+    opacity: f32,
+    flow: f32,
+    erase: bool,
+    blend: BlendMode,
+    color: Rgba8,
+    pressure_scale: f32,
+    axis_x: f32,
+    axis_y: f32,
+    radius_x: f32,
+    radius_y: f32,
+    area: Rect,
+}
+
 /// État d'un trait de pinceau ou de gomme (une instance par geste).
 #[derive(Clone, Debug)]
 pub struct PaintStroke {
@@ -94,12 +110,15 @@ pub struct PaintStroke {
     color: Rgba8,
     selection: Option<Arc<TileGrid>>,
     accum: BTreeMap<TileId, Vec<f32>>,
+    writes: Vec<(u32, u32, Rgba8)>,
     started: bool,
     smoothed: (f32, f32),
     last_dab: (f32, f32),
     last_pressure: f32,
     last_tilt: (f32, f32),
     dabs: u32,
+    live_preview: bool,
+    preview_dirty: Rect,
 }
 
 impl PaintStroke {
@@ -123,13 +142,29 @@ impl PaintStroke {
             color,
             selection,
             accum: BTreeMap::new(),
+            writes: Vec::new(),
             started: false,
             smoothed: (0.0, 0.0),
             last_dab: (0.0, 0.0),
             last_pressure: 1.0,
             last_tilt: (0.0, 0.0),
             dabs: 0,
+            live_preview: false,
+            preview_dirty: Rect::empty(),
         }
+    }
+
+    /// Active l'aperçu vivant de la touche courante pendant le trait.
+    ///
+    /// À fort zoom, les échantillons du pointeur avancent de moins que
+    /// l'espacement entre touches : sans aperçu, la frame ne changerait
+    /// qu'à chaque nouvelle touche (25 Hz ou moins). L'aperçu dessine la
+    /// touche provisoire à la position lissée courante sans modifier
+    /// l'accumulation ni le résultat final du trait ; la touche suivante
+    /// restaure puis redessine exactement la zone d'aperçu.
+    pub fn with_live_preview(mut self, enabled: bool) -> Self {
+        self.live_preview = enabled;
+        self
     }
 
     /// Démarre le trait : tamponne la touche initiale et renvoie le rectangle
@@ -142,6 +177,7 @@ impl PaintStroke {
             return Rect::empty();
         };
         self.started = true;
+        self.preview_dirty = Rect::empty();
         self.smoothed = position;
         self.last_dab = position;
         self.last_pressure = normalize_pressure(sample.pressure);
@@ -182,6 +218,11 @@ impl PaintStroke {
         let spacing = sanitize_spacing(self.settings.spacing);
         let step = (spacing * self.settings.size).max(MIN_SPACING);
         let mut dirty = Rect::empty();
+        if self.live_preview && !self.preview_dirty.is_empty() {
+            let restored = self.restore_preview(base, target);
+            self.preview_dirty = Rect::empty();
+            dirty = dirty.union(&restored);
+        }
         loop {
             let delta_x = self.smoothed.0 - self.last_dab.0;
             let delta_y = self.smoothed.1 - self.last_dab.1;
@@ -196,6 +237,24 @@ impl PaintStroke {
             let dab_dirty = self.stamp_dab(dab_position, pressure, tilt, base, target);
             dirty = dirty.union(&dab_dirty);
         }
+        if self.live_preview {
+            let delta_x = self.smoothed.0 - self.last_dab.0;
+            let delta_y = self.smoothed.1 - self.last_dab.1;
+            let distance = (delta_x * delta_x + delta_y * delta_y).sqrt();
+            if distance.is_finite() && distance > FINISH_EPSILON {
+                let preview = self.stamp_preview(
+                    self.smoothed,
+                    self.last_pressure,
+                    self.last_tilt,
+                    base,
+                    target,
+                );
+                if !preview.is_empty() {
+                    self.preview_dirty = preview;
+                    dirty = dirty.union(&preview);
+                }
+            }
+        }
         dirty
     }
 
@@ -205,6 +264,11 @@ impl PaintStroke {
         if !self.started {
             return Rect::empty();
         }
+        let mut dirty = Rect::empty();
+        if self.live_preview && !self.preview_dirty.is_empty() {
+            dirty = dirty.union(&self.restore_preview(base, target));
+            self.preview_dirty = Rect::empty();
+        }
         let delta_x = self.smoothed.0 - self.last_dab.0;
         let delta_y = self.smoothed.1 - self.last_dab.1;
         let distance = (delta_x * delta_x + delta_y * delta_y).sqrt();
@@ -213,11 +277,12 @@ impl PaintStroke {
             self.last_dab = position;
             let pressure = self.last_pressure;
             let tilt = self.last_tilt;
-            self.stamp_dab(position, pressure, tilt, base, target)
+            let dab_dirty = self.stamp_dab(position, pressure, tilt, base, target);
+            dirty = dirty.union(&dab_dirty);
         } else {
             self.last_dab = self.smoothed;
-            Rect::empty()
         }
+        dirty
     }
 
     /// Nombre de touches tamponnées (diagnostic et tests).
@@ -225,22 +290,91 @@ impl PaintStroke {
         self.dabs
     }
 
-    fn stamp_dab(
-        &mut self,
+    /// Restaure la zone d'aperçu à l'état committé (base + accumulation).
+    fn restore_preview(&self, base: &TileGrid, target: &mut TileGrid) -> Rect {
+        let dirty = self.preview_dirty;
+        if dirty.is_empty() {
+            return Rect::empty();
+        }
+        let canvas = Rect::from_size(self.width, self.height);
+        let area = dirty.intersection(&canvas);
+        if area.is_empty() {
+            return Rect::empty();
+        }
+        let erase = self.settings.erase;
+        let opacity = self.settings.opacity;
+        let blend = self.settings.blend;
+        let paint_source = PaintSource::new(self.color);
+        let first_column = area.x as u32 / TILE_SIZE;
+        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
+        let first_row = area.y as u32 / TILE_SIZE;
+        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let mut bounds = DirtyBounds::default();
+        for row in first_row..=last_row {
+            for column in first_column..=last_column {
+                let id = TileId::new(column, row);
+                let tile_rect = id.rect();
+                let sub = area.intersection(&tile_rect);
+                if sub.is_empty() {
+                    continue;
+                }
+                let base_tile = base.tile(id).map(|tile| tile.as_bytes());
+                let accum_tile = self.accum.get(&id).map(|tile| tile.as_slice());
+                if base_tile.is_none() && accum_tile.is_none() {
+                    // Aucun pixel committé dans cette tuile : l'aperçu a pu la
+                    // créer, on la retire pour ne pas laisser de tuile vide.
+                    if target.tile(id).is_some() {
+                        target.remove_tile(id);
+                        bounds.include(sub.x, sub.y);
+                        bounds.include(sub.right() - 1, sub.bottom() - 1);
+                    }
+                    continue;
+                }
+                let Some(tile) = target.tile_mut(id) else {
+                    continue;
+                };
+                let bytes = tile.as_bytes_mut();
+                for y in sub.y..sub.bottom() {
+                    let local_y = (y - tile_rect.y) as u32;
+                    let row_index = (local_y * TILE_SIZE) as usize;
+                    let row_offset = row_index * 4;
+                    for x in sub.x..sub.right() {
+                        let local_x = (x - tile_rect.x) as u32;
+                        let index = row_index + local_x as usize;
+                        let offset = row_offset + local_x as usize * 4;
+                        let accumulated = accum_tile.map_or(0.0, |values| values[index]);
+                        let base_pixel = match base_tile {
+                            Some(base_bytes) => read_rgba(base_bytes, offset),
+                            None => Rgba8::TRANSPARENT,
+                        };
+                        let alpha_trait = accumulated * opacity;
+                        let next_pixel =
+                            apply_paint(base_pixel, &paint_source, alpha_trait, erase, blend);
+                        let current_pixel = read_rgba(bytes, offset);
+                        if next_pixel != current_pixel {
+                            bounds.include(x, y);
+                            write_rgba(bytes, offset, next_pixel);
+                        }
+                    }
+                }
+            }
+        }
+        bounds.to_rect()
+    }
+
+    /// Géométrie et paramètres communs d'une touche à une position donnée.
+    fn dab_geometry(
+        &self,
         position: (f32, f32),
         pressure: f32,
         tilt: (f32, f32),
-        base: &TileGrid,
-        target: &mut TileGrid,
-    ) -> Rect {
-        self.dabs = self.dabs.saturating_add(1);
+    ) -> Option<DabGeometry> {
         if self.width == 0 || self.height == 0 {
-            return Rect::empty();
+            return None;
         }
         if !position.0.is_finite() || !position.1.is_finite() {
-            return Rect::empty();
+            return None;
         }
-
         let hardness = self.settings.hardness;
         let opacity = self.settings.opacity;
         let flow = self.settings.flow;
@@ -249,16 +383,14 @@ impl PaintStroke {
         let tilt_sensitivity = self.settings.tilt_sensitivity;
         let color = self.color;
         if opacity <= 0.0 || flow <= 0.0 || (!erase && color.a == 0) {
-            return Rect::empty();
+            return None;
         }
-
         let pressure_scale = 1.0 - self.settings.pressure_sensitivity
             + self.settings.pressure_sensitivity * pressure;
         let radius = self.settings.size * 0.5 * pressure_scale;
         if !radius.is_finite() || radius <= 0.0 {
-            return Rect::empty();
+            return None;
         }
-
         let (magnitude, axis) = tilt_axis(tilt.0, tilt.1);
         let stretch = if tilt_sensitivity > 0.0 && magnitude > 0.0 {
             1.0 + magnitude * tilt_sensitivity * 1.5
@@ -274,7 +406,6 @@ impl PaintStroke {
         let half_y = ((radius_x * axis_y) * (radius_x * axis_y)
             + (radius_y * axis_x) * (radius_y * axis_x))
             .sqrt();
-
         let x0 = clamp_coord((position.0 - half_x - 1.0).floor());
         let y0 = clamp_coord((position.1 - half_y - 1.0).floor());
         let x1 = clamp_coord((position.0 + half_x + 1.0).ceil());
@@ -283,10 +414,163 @@ impl PaintStroke {
         let canvas = Rect::from_size(self.width, self.height);
         let area = bounding.intersection(&canvas);
         if area.is_empty() {
-            return Rect::empty();
+            return None;
         }
+        Some(DabGeometry {
+            hardness,
+            opacity,
+            flow,
+            erase,
+            blend,
+            color,
+            pressure_scale,
+            axis_x,
+            axis_y,
+            radius_x,
+            radius_y,
+            area,
+        })
+    }
 
-        let selection = self.selection.clone();
+    /// Dessine une touche provisoire non accumulée à la position courante.
+    fn stamp_preview(
+        &self,
+        position: (f32, f32),
+        pressure: f32,
+        tilt: (f32, f32),
+        base: &TileGrid,
+        target: &mut TileGrid,
+    ) -> Rect {
+        let Some(geometry) = self.dab_geometry(position, pressure, tilt) else {
+            return Rect::empty();
+        };
+        let DabGeometry {
+            hardness,
+            opacity,
+            flow,
+            erase,
+            blend,
+            color,
+            pressure_scale,
+            axis_x,
+            axis_y,
+            radius_x,
+            radius_y,
+            area,
+        } = geometry;
+        let selection = self.selection.as_deref();
+        let paint_source = PaintSource::new(color);
+        let first_column = area.x as u32 / TILE_SIZE;
+        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
+        let first_row = area.y as u32 / TILE_SIZE;
+        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let mut bounds = DirtyBounds::default();
+        for row in first_row..=last_row {
+            for column in first_column..=last_column {
+                let id = TileId::new(column, row);
+                let tile_rect = id.rect();
+                let sub = area.intersection(&tile_rect);
+                if sub.is_empty() {
+                    continue;
+                }
+                let selection_tile = match selection {
+                    Some(mask) => match mask.tile(id) {
+                        Some(tile) => Some(tile.as_bytes()),
+                        None => continue,
+                    },
+                    None => None,
+                };
+                let base_tile = base.tile(id).map(|tile| tile.as_bytes());
+                let accum_tile = self.accum.get(&id).map(|tile| tile.as_slice());
+                let Some(tile) = target.tile_mut(id) else {
+                    continue;
+                };
+                let bytes = tile.as_bytes_mut();
+                for y in sub.y..sub.bottom() {
+                    let local_y = (y - tile_rect.y) as u32;
+                    let py = y as f32 + 0.5 - position.1;
+                    let row_index = (local_y * TILE_SIZE) as usize;
+                    let row_offset = row_index * 4;
+                    for x in sub.x..sub.right() {
+                        let local_x = (x - tile_rect.x) as u32;
+                        let index = row_index + local_x as usize;
+                        let offset = row_offset + local_x as usize * 4;
+                        let selection_coverage = match selection_tile {
+                            Some(mask) => {
+                                let value = mask[offset];
+                                if value == 0 {
+                                    continue;
+                                }
+                                value as f32 * (1.0 / 255.0)
+                            }
+                            None => 1.0,
+                        };
+                        let px = x as f32 + 0.5 - position.0;
+                        let along = px * axis_x + py * axis_y;
+                        let across = -px * axis_y + py * axis_x;
+                        let nx = along / radius_x;
+                        let ny = across / radius_y;
+                        let distance = (nx * nx + ny * ny).sqrt();
+                        let coverage = falloff(distance, hardness);
+                        if coverage <= 0.0 {
+                            continue;
+                        }
+                        let increment = coverage * selection_coverage * flow * pressure_scale;
+                        if increment <= 0.0 {
+                            continue;
+                        }
+                        let previous = accum_tile.map_or(0.0, |values| values[index]);
+                        let accumulated = (previous + increment * (1.0 - previous)).clamp(0.0, 1.0);
+                        let alpha_trait = accumulated * opacity;
+                        if alpha_trait <= 0.0 {
+                            continue;
+                        }
+                        let base_pixel = match base_tile {
+                            Some(base_bytes) => read_rgba(base_bytes, offset),
+                            None => Rgba8::TRANSPARENT,
+                        };
+                        let next_pixel =
+                            apply_paint(base_pixel, &paint_source, alpha_trait, erase, blend);
+                        let current_pixel = read_rgba(bytes, offset);
+                        if next_pixel != current_pixel {
+                            bounds.include(x, y);
+                            write_rgba(bytes, offset, next_pixel);
+                        }
+                    }
+                }
+            }
+        }
+        bounds.to_rect()
+    }
+
+    fn stamp_dab(
+        &mut self,
+        position: (f32, f32),
+        pressure: f32,
+        tilt: (f32, f32),
+        base: &TileGrid,
+        target: &mut TileGrid,
+    ) -> Rect {
+        self.dabs = self.dabs.saturating_add(1);
+        let Some(geometry) = self.dab_geometry(position, pressure, tilt) else {
+            return Rect::empty();
+        };
+        let DabGeometry {
+            hardness,
+            opacity,
+            flow,
+            erase,
+            blend,
+            color,
+            pressure_scale,
+            axis_x,
+            axis_y,
+            radius_x,
+            radius_y,
+            area,
+        } = geometry;
+        let selection = self.selection.as_deref();
+        let paint_source = PaintSource::new(color);
         let first_column = area.x as u32 / TILE_SIZE;
         let last_column = (area.right() - 1) as u32 / TILE_SIZE;
         let first_row = area.y as u32 / TILE_SIZE;
@@ -301,16 +585,38 @@ impl PaintStroke {
                 if sub.is_empty() {
                     continue;
                 }
-                let selection_tile = match &selection {
+                let selection_tile = match selection {
                     Some(mask) => match mask.tile(id) {
-                        Some(tile) => Some(tile.clone()),
+                        Some(tile) => Some(tile.as_bytes()),
                         None => continue,
                     },
                     None => None,
                 };
-                let base_tile = base.tile(id);
-                let old_target = target.tile(id).cloned();
-                let mut writes: Vec<(u32, u32, Rgba8)> = Vec::new();
+                let base_tile = base.tile(id).map(|tile| tile.as_bytes());
+                let in_grid = id.x < target.tile_columns() && id.y < target.tile_rows();
+                let unique_tile = in_grid
+                    && target
+                        .tile(id)
+                        .is_some_and(|tile| Arc::strong_count(tile) == 1);
+                let old_target = if unique_tile {
+                    None
+                } else {
+                    target.tile(id).cloned()
+                };
+                let mut direct_bytes = if unique_tile {
+                    Some(
+                        target
+                            .tile_mut(id)
+                            .expect("tuile dans la grille")
+                            .as_bytes_mut(),
+                    )
+                } else {
+                    None
+                };
+                let old_bytes = old_target.as_deref().map(|tile| tile.as_bytes());
+                let writes = &mut self.writes;
+                writes.clear();
+                let mut tile_changed = false;
                 {
                     let accum_tile = self
                         .accum
@@ -320,11 +626,14 @@ impl PaintStroke {
                         let local_y = (y - tile_rect.y) as u32;
                         let py = y as f32 + 0.5 - position.1;
                         let row_index = (local_y * TILE_SIZE) as usize;
+                        let row_offset = row_index * 4;
                         for x in sub.x..sub.right() {
                             let local_x = (x - tile_rect.x) as u32;
-                            let selection_coverage = match &selection_tile {
+                            let index = row_index + local_x as usize;
+                            let offset = row_offset + local_x as usize * 4;
+                            let selection_coverage = match selection_tile {
                                 Some(mask) => {
-                                    let value = mask.get(local_x, local_y).r;
+                                    let value = mask[offset];
                                     if value == 0 {
                                         continue;
                                     }
@@ -346,7 +655,6 @@ impl PaintStroke {
                             if increment <= 0.0 {
                                 continue;
                             }
-                            let index = row_index + local_x as usize;
                             let previous = accum_tile[index];
                             let accumulated =
                                 (previous + increment * (1.0 - previous)).clamp(0.0, 1.0);
@@ -356,29 +664,37 @@ impl PaintStroke {
                                 continue;
                             }
                             let base_pixel = match base_tile {
-                                Some(tile) => tile.get(local_x, local_y),
+                                Some(bytes) => read_rgba(bytes, offset),
                                 None => Rgba8::TRANSPARENT,
                             };
-                            let next_pixel = if erase {
-                                erase_pixel(base_pixel, alpha_trait)
+                            let next_pixel =
+                                apply_paint(base_pixel, &paint_source, alpha_trait, erase, blend);
+                            let current_pixel = if let Some(bytes) = direct_bytes.as_deref() {
+                                read_rgba(bytes, offset)
+                            } else if let Some(bytes) = old_bytes {
+                                read_rgba(bytes, offset)
                             } else {
-                                paint_pixel(base_pixel, color, alpha_trait, blend)
-                            };
-                            let current_pixel = match &old_target {
-                                Some(tile) => tile.get(local_x, local_y),
-                                None => Rgba8::TRANSPARENT,
+                                Rgba8::TRANSPARENT
                             };
                             if next_pixel != current_pixel {
-                                writes.push((local_x, local_y, next_pixel));
                                 bounds.include(x, y);
+                                tile_changed = true;
+                                if let Some(bytes) = direct_bytes.as_deref_mut() {
+                                    write_rgba(bytes, offset, next_pixel);
+                                } else {
+                                    writes.push((local_x, local_y, next_pixel));
+                                }
                             }
                         }
                     }
                 }
-                if !writes.is_empty() {
+                if !unique_tile && tile_changed {
+                    drop(old_target);
                     if let Some(tile) = target.tile_mut(id) {
-                        for (local_x, local_y, pixel) in writes {
-                            tile.set(local_x, local_y, pixel);
+                        let bytes = tile.as_bytes_mut();
+                        for &(local_x, local_y, pixel) in writes.iter() {
+                            let offset = ((local_y * TILE_SIZE + local_x) as usize) * 4;
+                            write_rgba(bytes, offset, pixel);
                         }
                     }
                 }
@@ -408,13 +724,56 @@ fn falloff(distance: f32, hardness: f32) -> f32 {
     1.0 - smooth
 }
 
+/// Invariants de couleur précalculés une fois par touche.
+#[derive(Clone, Copy)]
+struct PaintSource {
+    color: Rgba8,
+    alpha_unit: f32,
+    linear: [f32; 3],
+    opaque: LinRgba,
+}
+
+impl PaintSource {
+    fn new(color: Rgba8) -> Self {
+        let linear = [
+            srgb_u8_to_linear(color.r),
+            srgb_u8_to_linear(color.g),
+            srgb_u8_to_linear(color.b),
+        ];
+        let opaque = Rgba8::new(color.r, color.g, color.b, 255).to_linear_premultiplied();
+        Self {
+            color,
+            alpha_unit: color.a as f32 / 255.0,
+            linear,
+            opaque,
+        }
+    }
+}
+
+/// Applique l'effet d'une touche (peinture ou gomme) à un pixel de base.
+fn apply_paint(
+    base: Rgba8,
+    source: &PaintSource,
+    alpha_trait: f32,
+    erase: bool,
+    blend: BlendMode,
+) -> Rgba8 {
+    if alpha_trait <= 0.0 {
+        base
+    } else if erase {
+        erase_pixel(base, alpha_trait)
+    } else {
+        paint_pixel(base, source, alpha_trait, blend)
+    }
+}
+
 /// Compose la peinture sur un pixel de base avec le mode demandé.
-fn paint_pixel(base: Rgba8, color: Rgba8, alpha_trait: f32, mode: BlendMode) -> Rgba8 {
+fn paint_pixel(base: Rgba8, source: &PaintSource, alpha_trait: f32, mode: BlendMode) -> Rgba8 {
     let alpha_trait = alpha_trait.clamp(0.0, 1.0);
-    if alpha_trait <= 0.0 || color.a == 0 {
+    if alpha_trait <= 0.0 || source.color.a == 0 {
         return base;
     }
-    let source_alpha = (color.a as f32 / 255.0) * alpha_trait;
+    let source_alpha = source.alpha_unit * alpha_trait;
     if source_alpha <= 0.0 {
         return base;
     }
@@ -423,39 +782,37 @@ fn paint_pixel(base: Rgba8, color: Rgba8, alpha_trait: f32, mode: BlendMode) -> 
         if alpha == 0 {
             return Rgba8::TRANSPARENT;
         }
-        return Rgba8::new(color.r, color.g, color.b, alpha);
+        return Rgba8::new(source.color.r, source.color.g, source.color.b, alpha);
     }
     if source_alpha >= 1.0 {
         if mode == BlendMode::Normal {
-            return Rgba8::new(color.r, color.g, color.b, 255);
+            return Rgba8::new(source.color.r, source.color.g, source.color.b, 255);
         }
-        let source = Rgba8::new(color.r, color.g, color.b, 255).to_linear_premultiplied();
         return Rgba8::from_linear_premultiplied(composite(
             base.to_linear_premultiplied(),
-            source,
+            source.opaque,
             mode,
         ));
     }
     if mode == BlendMode::Normal && base.a == 255 {
         let inverse = 1.0 - source_alpha;
-        let mix = |backdrop: u8, source: u8| -> u8 {
-            linear_to_srgb_u8(
-                srgb_u8_to_linear(backdrop) * inverse + srgb_u8_to_linear(source) * source_alpha,
-            )
+        let linear = source.linear;
+        let mix = |backdrop: u8, source_linear: f32| -> u8 {
+            linear_to_srgb_u8(srgb_u8_to_linear(backdrop) * inverse + source_linear * source_alpha)
         };
         return Rgba8::new(
-            mix(base.r, color.r),
-            mix(base.g, color.g),
-            mix(base.b, color.b),
+            mix(base.r, linear[0]),
+            mix(base.g, linear[1]),
+            mix(base.b, linear[2]),
             255,
         );
     }
-    let source = LinRgba::from_straight(
-        srgb_u8_to_linear(color.r),
-        srgb_u8_to_linear(color.g),
-        srgb_u8_to_linear(color.b),
-        source_alpha,
-    );
+    let source = LinRgba {
+        r: source.linear[0] * source_alpha,
+        g: source.linear[1] * source_alpha,
+        b: source.linear[2] * source_alpha,
+        a: source_alpha,
+    };
     let backdrop = base.to_linear_premultiplied();
     Rgba8::from_linear_premultiplied(composite(backdrop, source, mode))
 }
@@ -1189,5 +1546,133 @@ mod tests {
         assert!(dirty.right() <= 2048 && dirty.bottom() <= 2048);
         assert!(target.get(100, 100).a > 0);
         assert_eq!(base.tile_count(), 0);
+    }
+
+    #[test]
+    fn apercu_vivant_rend_les_micro_deplacements_sans_changer_le_final() {
+        let settings = BrushSettings {
+            size: 40.0,
+            hardness: 0.7,
+            opacity: 1.0,
+            flow: 0.8,
+            spacing: 0.08,
+            pressure_sensitivity: 0.0,
+            smoothing: 0.2,
+            tilt_sensitivity: 0.0,
+            blend: BlendMode::Normal,
+            erase: false,
+        };
+        let color = Rgba8::rgb(30, 90, 200);
+        let base = TileGrid::from_fn(80, 80, |x, y| {
+            if x > 50 && y > 50 {
+                Rgba8::rgb(120, 120, 120)
+            } else {
+                Rgba8::TRANSPARENT
+            }
+        });
+
+        // Micro-déplacement inférieur à l'espacement : sans aperçu, aucune
+        // touche n'est tamponnée et le retour est vide ; avec aperçu, la zone
+        // courante est peinte et signalée sale.
+        let tiny = [
+            sample(20.0, 20.0),
+            sample(20.1, 20.1),
+            sample(20.2, 20.2),
+            sample(20.3, 20.3),
+        ];
+        let mut target_plain = base.clone();
+        let mut plain = PaintStroke::new(80, 80, settings.clone(), color, None);
+        plain.begin(tiny[0], &base, &mut target_plain);
+        let mut dirty_plain = Rect::empty();
+        for point in &tiny[1..] {
+            dirty_plain = dirty_plain.union(&plain.update(*point, &base, &mut target_plain));
+        }
+        assert!(dirty_plain.is_empty());
+        assert_eq!(plain.dabs(), 1);
+
+        let mut target_preview = base.clone();
+        let mut preview =
+            PaintStroke::new(80, 80, settings.clone(), color, None).with_live_preview(true);
+        preview.begin(tiny[0], &base, &mut target_preview);
+        let mut dirty_preview = Rect::empty();
+        for point in &tiny[1..] {
+            dirty_preview =
+                dirty_preview.union(&preview.update(*point, &base, &mut target_preview));
+        }
+        assert!(!dirty_preview.is_empty());
+        assert_eq!(preview.dabs(), 1);
+        // Un pixel sur le trajet lissé courant est bien visible en aperçu.
+        assert!(target_preview.get(20, 20).a > 0);
+
+        // Sur un chemin lent complet, l'aperçu ne change ni le résultat final
+        // ni le nombre de touches committées.
+        let mut points = Vec::new();
+        for index in 0..160 {
+            let t = index as f32;
+            points.push(PointerSample {
+                x: 18.0 + t * 0.12,
+                y: 22.0 + t * 0.07,
+                pressure: 1.0,
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+            });
+        }
+        let run = |live: bool| {
+            let mut target = base.clone();
+            let mut stroke =
+                PaintStroke::new(80, 80, settings.clone(), color, None).with_live_preview(live);
+            let mut dirty = stroke.begin(points[0], &base, &mut target);
+            for point in &points[1..] {
+                dirty = dirty.union(&stroke.update(*point, &base, &mut target));
+            }
+            dirty = dirty.union(&stroke.finish(&base, &mut target));
+            (target, stroke.dabs(), dirty)
+        };
+        let (final_plain, dabs_plain, _) = run(false);
+        let (final_preview, dabs_preview, dirty_preview_final) = run(true);
+        assert_eq!(final_plain, final_preview);
+        assert_eq!(dabs_plain, dabs_preview);
+        assert_eq!(final_plain.tile_count(), final_preview.tile_count());
+        assert!(!dirty_preview_final.is_empty());
+    }
+
+    #[test]
+    fn apercu_vivant_gomme_et_selection_restaurent_la_base() {
+        let settings = BrushSettings {
+            erase: true,
+            size: 30.0,
+            hardness: 0.8,
+            opacity: 1.0,
+            flow: 1.0,
+            spacing: 0.2,
+            pressure_sensitivity: 0.0,
+            smoothing: 0.0,
+            tilt_sensitivity: 0.0,
+            blend: BlendMode::Normal,
+        };
+        let base = TileGrid::from_fn(64, 64, |_, _| Rgba8::rgb(200, 40, 20));
+        let points = [sample(16.0, 16.0), sample(16.2, 16.0), sample(16.4, 16.0)];
+        let mut target = base.clone();
+        let mut stroke = PaintStroke::new(64, 64, settings.clone(), Rgba8::TRANSPARENT, None)
+            .with_live_preview(true);
+        let mut dirty = stroke.begin(points[0], &base, &mut target);
+        for point in &points[1..] {
+            dirty = dirty.union(&stroke.update(*point, &base, &mut target));
+        }
+        assert!(!dirty.is_empty());
+        assert!(target.get(16, 16).a < base.get(16, 16).a);
+        // Annulation de l'aperçu courant avant la fin : le finish committé
+        // redonne exactement le résultat sans aperçu.
+        let mut target_plain = base.clone();
+        let mut plain = PaintStroke::new(64, 64, settings, Rgba8::TRANSPARENT, None);
+        let mut dirty_plain = plain.begin(points[0], &base, &mut target_plain);
+        for point in &points[1..] {
+            dirty_plain = dirty_plain.union(&plain.update(*point, &base, &mut target_plain));
+        }
+        let finish = stroke.finish(&base, &mut target);
+        let finish_plain = plain.finish(&base, &mut target_plain);
+        assert_eq!(target, target_plain);
+        assert_eq!(stroke.dabs(), plain.dabs());
+        assert!(!finish.is_empty() || !finish_plain.is_empty());
     }
 }

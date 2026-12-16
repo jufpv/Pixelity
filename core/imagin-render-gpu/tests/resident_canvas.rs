@@ -559,9 +559,10 @@ fn mise_a_jour_partielle_par_tuiles_et_mips_garde_la_parite() {
         "la mise à jour partielle ne doit pas reconstruire le canevas"
     );
     assert_eq!(renderer.canvas_partial_updates(), 1);
-    assert!(
-        renderer.canvas_mip_updates() > mips_after_initial,
-        "les mips touchées doivent être régénérées"
+    assert_eq!(
+        renderer.canvas_mip_updates(),
+        mips_after_initial,
+        "en 1:1 nearest, la mise à jour partielle ne régénère aucun mip (différée)"
     );
     assert_eq!(frame_pixel(&frame1, 8, 8), Rgba8::new(250, 40, 40, 255));
     assert_eq!(
@@ -570,8 +571,11 @@ fn mise_a_jour_partielle_par_tuiles_et_mips_garde_la_parite() {
         "le chunk droit non sale doit rester intact"
     );
 
-    // Une frame caméra sans dirty réutilise ensuite le canevas mis à jour.
+    // Une frame caméra sans dirty réutilise ensuite le canevas mis à jour,
+    // par le chemin rapide et sans recréer le bind group d'affichage.
     let hits_before = renderer.canvas_cache_hits();
+    let fast_skips_before = renderer.canvas_fast_plan_skips();
+    let bind_group_builds_before = renderer.display_bind_group_builds();
     let frame1_hit = renderer
         .render_viewport_cached(&doc1, &request)
         .expect("hit après partiel");
@@ -581,6 +585,11 @@ fn mise_a_jour_partielle_par_tuiles_et_mips_garde_la_parite() {
         "hit après partiel",
     );
     assert_eq!(renderer.canvas_cache_hits(), hits_before + 1);
+    assert_eq!(renderer.canvas_fast_plan_skips(), fast_skips_before + 1);
+    assert_eq!(
+        renderer.display_bind_group_builds(),
+        bind_group_builds_before
+    );
     assert_eq!(renderer.canvas_cache_builds(), 1);
 
     // Zoom arrière (mips niveau 1) : comparer à un canevas reconstruit à neuf
@@ -603,6 +612,10 @@ fn mise_a_jour_partielle_par_tuiles_et_mips_garde_la_parite() {
     let partial_zoom = renderer
         .render_viewport_cached_with_options(&doc1, &zoom, &options)
         .expect("zoom mips partielles");
+    assert!(
+        renderer.canvas_mip_updates() > mips_after_initial,
+        "le zoom arrière régénère paresseusement les mips requis"
+    );
     let fresh_zoom = reference
         .render_viewport_cached_with_options(&doc1, &zoom, &options)
         .expect("zoom mips complètes");

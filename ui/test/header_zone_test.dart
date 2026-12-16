@@ -27,9 +27,7 @@ void main() {
             ),
             const Align(
               alignment: Alignment.topCenter,
-              child: HeaderZone(
-                child: SizedBox(width: 430, height: 60),
-              ),
+              child: HeaderZone(child: SizedBox(width: 430, height: 60)),
             ),
           ],
         ),
@@ -124,5 +122,22 @@ void main() {
     await tester.tapAt(const Offset(300, 30));
     await tester.pump();
     expect(backgroundTaps, 1);
+  });
+
+  testWidgets('les pilules conservent le flou d\'arrière-plan', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: const Center(child: Pill(child: SizedBox(width: 38, height: 38))),
+      ),
+    );
+
+    expect(
+      find.descendant(
+        of: find.byType(Pill),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsOneWidget,
+    );
   });
 }

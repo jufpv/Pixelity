@@ -61,6 +61,26 @@ impl TileId {
     }
 }
 
+/// Lecture d'un pixel RGBA dans un tampon de tuile à l'offset donné.
+#[inline]
+pub(crate) fn read_rgba(bytes: &[u8], offset: usize) -> Rgba8 {
+    Rgba8::new(
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
+    )
+}
+
+/// Écriture d'un pixel RGBA dans un tampon de tuile à l'offset donné.
+#[inline]
+pub(crate) fn write_rgba(bytes: &mut [u8], offset: usize, pixel: Rgba8) {
+    bytes[offset] = pixel.r;
+    bytes[offset + 1] = pixel.g;
+    bytes[offset + 2] = pixel.b;
+    bytes[offset + 3] = pixel.a;
+}
+
 /// Tuile RGBA8 pleine (256 × 256).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tile {

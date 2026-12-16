@@ -29,19 +29,26 @@
 Le pipeline interactif actuel est déjà structuré pour éviter les régressions les plus
 coûteuses :
 
-1. **Rendu** : le CPU Rust reste la vérité (document, export, archive, goldens) ; le
-   viewport interactif utilise `wgpu` (GPU) avec repli CPU automatique et diagnostic
-   `RendererDiagnostics`.
+1. **Rendu** : le CPU Rust reste la vérité hors affichage (document, export, archive,
+   goldens). Sur **Android**, l'affichage est **strictement GPU + zéro-copie** : si le
+   GPU/Vulkan ou la surface zéro-copie manque, l'application affiche un écran bloquant
+   explicite au démarrage ou dans le canevas, sans jamais basculer en readback/CPU.
+   Le repli CPU/readback n'est conservé que pour l'hôte (tests, macOS, `MockSession`).
 2. **Transport** : le pont FFI ne renvoie une frame complète que pour établir une base
    (ou si le changement couvre ≥ 50 % de la frame) ; sinon il transmet un **patch** dont
-   la taille est exactement `largeur × hauteur × 4` de la dirty-rect cumulée.
+   la taille est exactement `largeur × hauteur × 4` de la dirty-rect cumulée. Ce chemin
+   ne sert plus qu'à l'hôte/aux tests : sur Android, la frame est présentée directement
+   dans la surface native (`present_viewport`).
 3. **Drag Disposition** : les frames de travail sont plafonnées à **512 px de côté et
    262 144 px** (au plus **1 Mio** en RGBA8), puis la pleine résolution est restaurée au
-   relâchement. Les calques sous le calque déplacé et, lorsqu'ils sont tous en mode
-   Normal, les calques au-dessus sont mis en cache pour la durée du geste.
+   relâchement sur le transport readback hôte. Les calques sous le calque déplacé et,
+   lorsqu'ils sont tous en mode Normal, les calques au-dessus sont mis en cache pour la
+   durée du geste.
 4. **Frame pacing** : `FfiSession` sépare les notifications de frame, de transformation
    live et d'écran ; le canevas n'entraîne plus de reconstruction de `EditorScreen`
-   pendant un déplacement.
+   pendant un déplacement. En zéro-copie, le pipeline Dart `latest-wins` double tampon
+   n'empile qu'une présentation en vol et ne réveille Flutter que par
+   `surface.present()`.
 
 Les lots **surface Android zéro-copie**, **canevas résident tuilé/mipmappé**, **compositeur
 incrémental par chunks**, **cadencement de frame (latest-wins)** et **transport de repli
@@ -59,22 +66,31 @@ Fold 8 et l'instrumentation input-to-photon ; voir §4.
 
 ```
 Flutter (CanvasPane, FfiSession)
-        │ commandes typées + requestViewport
+        │ commandes typées
+        ├─ Android strict : presentViewport + surface native zéro-copie
+        └─ hôte/tests : requestViewport (FrameDto readback)
         ▼
 SessionHandle (imagin-ffi) ── file de commandes / acteur de session
         │ snapshot immuable + dirty-rects (SessionState::take_dirty)
         ▼
 FallbackRenderer (imagin-ffi)
-        ├─ GPU : GpuRenderer (wgpu/Vulkan/Metal) — viewport seul
-        └─ CPU : CpuRenderer (imagin-render-cpu) — vérité, repli, document/export
+        ├─ GPU : GpuRenderer (wgpu/Vulkan/Metal) — viewport + surface directe
+        └─ CPU : CpuRenderer (imagin-render-cpu) — vérité document/export ; repli hôte uniquement
 ```
 
 - **Sélection runtime** : `IMAGIN_RENDERER=auto|cpu|gpu` (ou `IMAGIN_DISABLE_GPU`) ;
   la préférence est résolue à la création de session. `Default = ["gpu"]` dans
   `imagin-ffi` ; un build CPU seul reste possible par `--no-default-features`.
-- **Repli** : toute indisponibilité ou erreur de rendu GPU (`gpu_feature_disabled`,
-  `gpu_platform_unsupported`, `gpu_init_failed`, erreur/panique de frame) bascule le
-  viewport sur le CPU et met à jour le diagnostic (`fallback_active`, `fallback_reason`).
+- **Mode strict Android** : `createAppSession` vérifie backend GPU actif, feature GPU,
+  absence de fallback, surface externe, flag zéro-copy et plugin Kotlin natif
+  (`evaluateStrictGpuReadiness`). Tout échec produit `StartupFailureSession` + écran
+  bloquant. Dans `FallbackRenderer` (`cfg(target_os = "android")`), `render_viewport`,
+  `present_viewport`, `attach_viewport_surface` et `resize_viewport_surface` renvoient
+  des erreurs typées (`gpu_required`, `gpu_present_failed`, `surface_attach_failed`, …)
+  au lieu de basculer sur le CPU. Un build CPU forcé (`imagin_renderer=cpu`) est donc
+  refusé explicitement au démarrage.
+- **Hôte/desktop** : le repli CPU historique reste actif pour les tests, les goldens et
+  le développement macOS.
 - **Périmètre GPU** : calques raster, masques, transformations affines, groupes isolés,
   texte/vecteur/styles/effets prépassés, modes de fusion, LUT de réglages ponctuels.
   Les profils non sRGB, certains réglages spatiaux et le masque racine forcent encore un
@@ -139,30 +155,105 @@ FallbackRenderer (imagin-ffi)
 
 - Kotlin : `ZeroCopyTexturePlugin` (`TextureRegistry.SurfaceProducer`,
   `createSurface`/`resize`/`present`/`releaseSurface`, canal
-  `com.jufpv.imagin/zero_copy`), activé par défaut avec repli propre (`createSurface -> null`) ;
+  `com.jufpv.imagin/zero_copy`), toujours activé en mode strict (l'extra
+  `imagin_zero_copy=false` est ignoré et journalisé) ; `System.loadLibrary("imagin_ffi")`
+  est chargé dans le plugin pour résoudre les méthodes JNI ; `capabilities` expose
+  `nativeLibraryLoaded` ; un échec de création retourne `null` et alimente l'écran
+  bloquant strict ;
 - Dart : `CanvasPane` crée la surface native, l'attache au renderer GPU, affiche
-  `Texture(textureId)` quand une frame est présentée et retombe sur l'image readback sinon ;
+  `Texture(textureId)` quand une frame est présentée, et en mode strict (`requiresDirectViewport`)
+  n'appelle jamais `requestViewport`/`decodeImageFromPixels` : en cas d'échec de surface
+  ou de présentation, il affiche `_DirectViewportError` (« Rendu GPU zéro-copie
+  indisponible ») et tente une seule recréation. Le `surfaceId == 0` (premier ID
+  Flutter) est accepté ;
 - Rust : JNI/NDK confiné à `core/imagin-ffi/src/android_surface.rs` (ADR-0035),
   `wgpu::Surface` dans `imagin-render-gpu/src/surface.rs`, formats sRGB, `Fifo`/`AutoVsync`,
   `desired_maximum_frame_latency = 2` ;
-- présentation : canevas résident mipmappé pour pan/zoom sans dirty-rect ; composition
-  directe dans la surface avec checkpoints incrémentaux pour drag/éditions/documents hors
-  budget ; une présentation latest-wins en vol côté Dart ;
-- repli automatique : surface absente/perdue/occluse, erreur d'acquisition ou JNI
-  indisponible → `request_viewport` + `FrameDto`.
+- présentation : canevas résident mipmappé pour pan/zoom sans dirty-rect, avec chemin
+  rapide « caméra seule » (signature structurelle du document + réutilisation des
+  ressources d'affichage persistantes) ; composition directe dans la surface avec
+  checkpoints incrémentaux pour drag/éditions/documents hors budget ; une présentation
+  latest-wins en vol côté Dart ;
+- **ancre de pan/zoom** : la destination Flutter de la texture directe reste calculée
+  depuis la géométrie du **dernier viewport réellement présenté** (`_directFrameGeometry`)
+  et la transformation d'affichage courante ; la texture n'est plus étirée dans la
+  nouvelle zone visible avant l'arrivée de la frame suivante. Le damier Flutter est
+  désactivé en mode direct (le shader GPU le compose déjà) ;
+- **aperçu vivant des gestes** : `PaintStroke` et `RetouchStroke` dessinent une touche
+  provisoire exacte à la position lissée courante dès chaque échantillon pointeur, sans
+  modifier l'accumulation ni le résultat final. À fort zoom (où le déplacement pointeur
+  est inférieur à l'espacement des touches), chaque mouvement déclenche donc une frame
+  directe (~115–120 fps) au lieu d'attendre la touche suivante (~25 fps à 200 %) ;
+- **mode strict** : aucune surface attachée/erreur GPU/JNI → erreur typée côté Rust et
+  blocage explicite côté Dart ; le repli `request_viewport` + `FrameDto` n'existe plus
+  sur Android (conservé hôte/tests).
 
 ### 2.5 Limites connues du pipeline actuel
 
-- En **repli readback**, chaque frame GPU copie encore la cible complète (le transport
-  FFI réduit ensuite aux patches) ; le chemin zéro-copie évite ce readback quand la
-  surface est disponible.
+- Le **repli readback** (`request_viewport` + copie GPU complète) n'est plus utilisé
+  sur Android ; il subsiste sur l'hôte et dans les tests.
 - Le canevas résident met à jour les chunks sales et leurs mips (`encode_mip_update`,
   marge bilinéaire d'un texel par niveau) ; un dirty couvrant tout le canevas ou un
-  changement de dimensions/vue/profil reconstruit encore entièrement.
+  changement de dimensions/vue/profil reconstruit encore entièrement. Le chemin rapide
+  caméra seule évite préparation d'assets et plan canonique lorsque seule la vue change.
 - Les dirty-rects restent fusionnées en une boîte englobante avant découpage en chunks ;
   undo/redo global et certains réglages invalident tout le canevas.
-- Aucune mesure Android réelle (Fold 8) ni de stabilité 8 h n'a encore été exécutée dans
-  ce dépôt.
+- Les outils `Warp` et `Repair` n'ont pas d'aperçu vivant : leur résultat n'est appliqué
+  qu'à la fin du geste (comportement documenté).
+- Mesures Fold 8 réelles et résultats détaillés : voir
+  [`docs/benchmarks/FOLD8.md`](benchmarks/FOLD8.md). La stabilité 8 h n'a pas encore été
+  exécutée dans ce dépôt.
+
+---
+
+## 2.6 Validation matérielle Fold 8 (2026-12-16, `0.8.76+127`)
+
+APK release arm64 `dist/imagin-0.8.76+127-arm64-v8a-release.apk` (SHA-256
+`2c641490c9e7460dcf959df4f09c31b2b14c32bdac25c99bb69888e6e07b6f5a`), Fold 8
+`SM-F971B`, Android 17, Adreno 840 / Vulkan, 120 Hz. Détail complet et
+protocole : [`docs/benchmarks/FOLD8.md`](benchmarks/FOLD8.md).
+
+- Renderer : `backend=gpu fallback=false zero_copy=true`, 0 erreur
+  JNI/zéro-copie ; le plugin natif est réellement chargé (`surfaceId=0` accepté).
+- **Trait pinceau** (2 s, 3 passes) : 106,6 / 115,1 / 114,1 fps ; 89–98 % des
+  intervalles `present2present` ≤ 9 ms (buckets 8 ms), 0 frame perdue. À 200 %
+  et 400 %, 115 fps et 112 fps après ajout de l'aperçu vivant exact (contre
+  ~25 fps à 200 % avant correctif).
+- **Pan** (outil Main, 2 s, 3 passes, dont 200 %) : 114,0–114,3 fps ; 99,6 %
+  des intervalles ≤ 9 ms, 0 frame perdue ; pas de déformation de la texture
+  directe pendant le déplacement (ancre au dernier viewport présenté).
+- **Sauts de zoom** 50/100/200 % : 38–39 frames, 92 % des intervalles ≤ 9 ms
+  (le reste après stabilisation), aucune erreur.
+- **Mode strict** : `--es imagin_renderer cpu` → écran bloquant
+  « Démarrage impossible » (`backend=cpu ...`), aucun repli CPU/readback.
+- **Mémoire** : PSS 1407,5 MiB, RSS 1490,6 MiB.
+- **Retouche** : clonage sur contenu à l'échelle ajustée 104,2 fps ; à 200 %
+  73,4 fps (Warp/Repair restent appliqués en fin de geste).
+- **Correctif 0.8.77+128 — déplacement de calque (Disposition)** : lorsqu'un
+  drag forçaît la composition directe (`Legacy`) après un saut dont la
+  dirty-rect couvrait tous les chunks, le canevas résident restait à l'ancien
+  état ; un pas suivant avec dirty partielle le mettait à jour depuis cette
+  base périmée (fragments de calque et damier incohérents). Le canevas résident
+  est désormais invalidé dès qu'une frame Legacy est composée sans le mettre à
+  jour, et la composition directe affiche le même damier que la passe
+  d'affichage du canevas résident. Couvert par
+  `core/imagin-render-gpu/tests/drag_layer_regression.rs` et le test shader
+  `composition_display_affiche_le_damier_et_les_pixels_1_1`.
+- **Correctif 0.8.78+129 — erreur « support direct absent » après import/création** :
+  une erreur de présentation/attache GPU en mode strict détruisait le renderer
+  GPU (`mark_fallback`) et faisait ensuite croire à l'absence de support direct.
+  En mode strict, le renderer GPU reste désormais actif pour permettre une
+  nouvelle tentative ; une panne de construction du canevas résident bascule sur
+  la composition directe sans condamner la session (et l'ancien canevas est
+  libéré avant d'en allouer un nouveau). Le damier des documents vides utilise
+  une passe dédiée sans liaison de texture factice. Couvert par les tests
+  `composition_display_bgra_surface_et_document_vide` et
+  `imported_photo_4032x3024_renders_ready_display`.
+- Limites connues GPU inchangées (profils non sRGB, masque racine, réglages
+  spatiaux, inversion alpha) : en mode strict elles remontent une erreur
+  typée/écran bloquant avec bouton Réessayer, sans repli CPU ; le canevas
+  retente automatiquement après un changement de document. La stabilité 8 h
+  reste à exécuter.
 
 ---
 
@@ -486,9 +577,11 @@ reason=- adapter=<…> device=<vulkan|metal|…> zero_copy=false (…)
 ```
 
 Le même résumé est visible dans **Préférences → À propos → Rendu** et dans
-`logcat`. Si `backend=cpu` avec `preference=gpu`/`auto`, lire `fallback_reason` pour
-distinguer feature désactivée, adaptateur absent et erreur runtime. Le zéro-copie est activé par défaut ; pour
-le désactiver et forcer le repli readback : `--ez imagin_zero_copy false`.
+`logcat`. Si `backend=cpu` avec `preference=gpu`/`auto` sur l'hôte, lire `fallback_reason`
+pour distinguer feature désactivée, adaptateur absent et erreur runtime. Sur Android,
+`backend=cpu` (par exemple `imagin_renderer=cpu`) est refusé par l'écran bloquant strict.
+Le zéro-copie est obligatoire : l'extra `--ez imagin_zero_copy false` est ignoré et
+journalisé.
 
 ### 5.3 Script existant `tools/android_metrics.sh`
 

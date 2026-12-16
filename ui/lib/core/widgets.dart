@@ -7,12 +7,11 @@ import 'format.dart';
 import 'l10n.dart';
 import 'theme.dart';
 
-
 /// Surface flottante : flou d'arrière-plan, teinte sombre, liseré clair et ombre.
 ///
 /// Reprend le principe des panneaux flottants de l'application de référence :
 /// le canevas reste visible et réactif derrière les panneaux.
-/// Coût : un `BackdropFilter` par panneau ouvert ; il est retiré quand le
+/// Coût : un `BackdropFilter` par panneau ouvert; il est retiré quand le
 /// panneau est fermé (voir docs/adr/0009-panneaux-flottants.md).
 class GlassPanel extends StatelessWidget {
   const GlassPanel({
@@ -86,7 +85,11 @@ class _GlassLayer extends StatelessWidget {
     if (sigma <= 0) return content;
 
     return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
+      filter: ImageFilter.blur(
+        sigmaX: sigma,
+        sigmaY: sigma,
+        tileMode: TileMode.clamp,
+      ),
       child: content,
     );
   }
@@ -105,7 +108,10 @@ class HeaderZone extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
-    return Padding(padding: EdgeInsets.only(top: top), child: child);
+    return Padding(
+      padding: EdgeInsets.only(top: top),
+      child: child,
+    );
   }
 }
 
@@ -148,7 +154,8 @@ class PanelHeader extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 1),
                     child: Text(
                       subtitle!,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(fontSize: 11),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -186,10 +193,8 @@ class SectionTitle extends StatelessWidget {
           Expanded(
             child: Text(
               text.toUpperCase(),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: Pal.textFaint,
-                    letterSpacing: 0.8,
-                  ),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: Pal.textFaint, letterSpacing: 0.8),
             ),
           ),
           ?trailing,
@@ -303,13 +308,14 @@ class InfoCard extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(fontSize: 11.5, color: Pal.textDim, height: 1.35),
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: Pal.textDim,
+                height: 1.35,
+              ),
             ),
           ),
-          if (trailing != null) ...[
-            const SizedBox(width: Gaps.s),
-            trailing!,
-          ],
+          if (trailing != null) ...[const SizedBox(width: Gaps.s), trailing!],
         ],
       ),
     );
@@ -318,7 +324,11 @@ class InfoCard extends StatelessWidget {
 
 /// Champ de recherche compact, style commun aux panneaux.
 class PanelSearchField extends StatelessWidget {
-  const PanelSearchField({super.key, required this.hint, required this.onChanged});
+  const PanelSearchField({
+    super.key,
+    required this.hint,
+    required this.onChanged,
+  });
 
   final String hint;
   final ValueChanged<String> onChanged;
@@ -338,7 +348,10 @@ class PanelSearchField extends StatelessWidget {
           filled: true,
           fillColor: Pal.surfaceAlt,
           contentPadding: const EdgeInsets.symmetric(vertical: 10),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.s), borderSide: BorderSide.none),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(Radii.s),
+            borderSide: BorderSide.none,
+          ),
         ),
       ),
     );
@@ -373,9 +386,17 @@ class InfoRow extends StatelessWidget {
         children: [
           SizedBox(
             width: labelWidth,
-            child: Text(label, style: TextStyle(fontSize: fontSize, color: labelColor)),
+            child: Text(
+              label,
+              style: TextStyle(fontSize: fontSize, color: labelColor),
+            ),
           ),
-          Expanded(child: Text(value, style: TextStyle(fontSize: fontSize, color: valueColor))),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(fontSize: fontSize, color: valueColor),
+            ),
+          ),
         ],
       ),
     );
@@ -406,14 +427,17 @@ class SliderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final modified = defaultValue != null && (value - defaultValue!).abs() > 1e-9;
+    final modified =
+        defaultValue != null && (value - defaultValue!).abs() > 1e-9;
     return Padding(
       padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.xs, Gaps.m, Gaps.xs),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           InkWell(
-            onDoubleTap: defaultValue == null ? null : () => onChanged(defaultValue!),
+            onDoubleTap: defaultValue == null
+                ? null
+                : () => onChanged(defaultValue!),
             borderRadius: BorderRadius.circular(Radii.s),
             child: Row(
               children: [
@@ -421,9 +445,9 @@ class SliderRow extends StatelessWidget {
                   child: Text(
                     label,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: modified ? Pal.text : Pal.textDim,
-                          fontWeight: modified ? FontWeight.w600 : FontWeight.w500,
-                        ),
+                      color: modified ? Pal.text : Pal.textDim,
+                      fontWeight: modified ? FontWeight.w600 : FontWeight.w500,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -445,7 +469,9 @@ class SliderRow extends StatelessWidget {
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackHeight: 3,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5),
+                thumbShape: const RoundSliderThumbShape(
+                  enabledThumbRadius: 6.5,
+                ),
               ),
               child: Slider(
                 value: value.clamp(min, max),
@@ -501,9 +527,7 @@ class ToggleRow extends StatelessWidget {
                       if (hint != null)
                         Text(
                           hint!,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
+                          style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(fontSize: 11),
                         ),
                     ],
@@ -547,7 +571,11 @@ class ChoiceRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Pal.textDim)),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: Pal.textDim),
+          ),
           const SizedBox(height: 6),
           ChoicePillWrap(
             options: options,
@@ -614,9 +642,7 @@ class ColorRow extends StatelessWidget {
                       if (subtitle != null)
                         Text(
                           subtitle!,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
+                          style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(fontSize: 11),
                         ),
                     ],
@@ -640,7 +666,13 @@ class ColorRow extends StatelessWidget {
 }
 
 class ActionRow extends StatelessWidget {
-  const ActionRow({super.key, required this.label, required this.icon, required this.onTap, this.hint});
+  const ActionRow({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.hint,
+  });
 
   final String label;
   final IconData icon;
@@ -673,19 +705,13 @@ class ActionRow extends StatelessWidget {
                       if (hint != null)
                         Text(
                           hint!,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
+                          style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(fontSize: 11),
                         ),
                     ],
                   ),
                 ),
-                const Icon(
-                  Icons.chevron_right,
-                  size: 16,
-                  color: Pal.textFaint,
-                ),
+                const Icon(Icons.chevron_right, size: 16, color: Pal.textFaint),
               ],
             ),
           ),
@@ -711,7 +737,12 @@ class BadgeTag extends StatelessWidget {
       ),
       child: Text(
         text,
-        style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 0.3, color: color),
+        style: TextStyle(
+          fontSize: 9,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.3,
+          color: color,
+        ),
       ),
     );
   }
@@ -737,7 +768,12 @@ class SheetGrabber extends StatelessWidget {
 }
 
 class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required this.icon, required this.title, this.message});
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.message,
+  });
 
   final IconData icon;
   final String title;
@@ -753,7 +789,11 @@ class EmptyState extends StatelessWidget {
           children: [
             Icon(icon, size: 34, color: Pal.textFaint),
             const SizedBox(height: Gaps.m),
-            Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleSmall),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
             if (message != null) ...[
               const SizedBox(height: Gaps.xs),
               Text(
@@ -821,7 +861,13 @@ class PanelApplyBar extends StatelessWidget {
 }
 
 class PrimaryButton extends StatelessWidget {
-  const PrimaryButton({super.key, required this.label, required this.onPressed, this.icon, this.expanded = false});
+  const PrimaryButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.expanded = false,
+  });
 
   final String label;
   final VoidCallback? onPressed;
@@ -840,9 +886,18 @@ class PrimaryButton extends StatelessWidget {
         minimumSize: const Size(0, 48),
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.padded,
-        padding: const EdgeInsets.symmetric(horizontal: Gaps.l, vertical: Gaps.m),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.m)),
-        textStyle: const TextStyle(fontFamily: UiFont.family, fontSize: 13.5, fontWeight: FontWeight.w600),
+        padding: const EdgeInsets.symmetric(
+          horizontal: Gaps.l,
+          vertical: Gaps.m,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Radii.m),
+        ),
+        textStyle: const TextStyle(
+          fontFamily: UiFont.family,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
     return expanded ? SizedBox(width: double.infinity, child: child) : child;
@@ -850,7 +905,12 @@ class PrimaryButton extends StatelessWidget {
 }
 
 class SecondaryButton extends StatelessWidget {
-  const SecondaryButton({super.key, required this.label, required this.onPressed, this.icon});
+  const SecondaryButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+  });
 
   final String label;
   final VoidCallback? onPressed;
@@ -868,9 +928,18 @@ class SecondaryButton extends StatelessWidget {
         minimumSize: const Size(0, 48),
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.padded,
-        padding: const EdgeInsets.symmetric(horizontal: Gaps.l, vertical: Gaps.m),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.m)),
-        textStyle: const TextStyle(fontFamily: UiFont.family, fontSize: 13, fontWeight: FontWeight.w600),
+        padding: const EdgeInsets.symmetric(
+          horizontal: Gaps.l,
+          vertical: Gaps.m,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Radii.m),
+        ),
+        textStyle: const TextStyle(
+          fontFamily: UiFont.family,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -884,7 +953,9 @@ void showToast(BuildContext context, String message) {
         content: Text(message),
         duration: const Duration(seconds: 3),
         margin: const EdgeInsets.all(Gaps.m),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.m)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Radii.m),
+        ),
       ),
     );
 }

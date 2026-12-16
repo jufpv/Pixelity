@@ -16,8 +16,6 @@ class CanvasZoom extends ChangeNotifier {
   /// Pourcentage réel, borné à l'affichage (1–1600 %).
   int get percent => (_fitScale > 0 ? (scale * 100).round() : 100).clamp(1, 1600);
 
-  bool get isFit => (_factor - 1).abs() < 0.001;
-
   void setFit(double fit) {
     if (fit <= 0 || (fit - _fitScale).abs() < 0.000001) return;
     _fitScale = fit;

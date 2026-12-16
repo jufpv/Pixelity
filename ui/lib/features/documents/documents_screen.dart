@@ -22,7 +22,7 @@ const List<String> _templateNames = [
   'Présentation',
 ];
 
-class DocumentsScreen extends StatelessWidget {
+class DocumentsScreen extends StatefulWidget {
   const DocumentsScreen({
     super.key,
     required this.session,
@@ -35,9 +35,46 @@ class DocumentsScreen extends StatelessWidget {
   final bool recovered;
 
   @override
+  State<DocumentsScreen> createState() => _DocumentsScreenState();
+}
+
+class _DocumentsScreenState extends State<DocumentsScreen> {
+  ImaginSession get session => widget.session;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.addListener(_onSessionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant DocumentsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.removeListener(_onSessionChanged);
+      widget.session.addListener(_onSessionChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.session.removeListener(_onSessionChanged);
+    super.dispose();
+  }
+
+  /// L'accueil ne se met à jour que lorsqu'il est la route visible ; l'éditeur
+  /// et les préférences le rafraîchissent à leur retour.
+  void _onSessionChanged() {
+    if (!mounted) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
     final recents = session.recents;
     final l10n = AppStrings.forLanguage(session.language);
+    final recovered = widget.recovered;
 
     return AppStringsScope(
       strings: l10n,
@@ -57,6 +94,7 @@ class DocumentsScreen extends StatelessWidget {
                           session: session,
                           strings: l10n,
                           onSearch: () => _openSearch(context),
+                          onPreferences: () => _openSettings(context),
                         ),
                       ),
                       if (recovered)
@@ -150,9 +188,7 @@ class DocumentsScreen extends StatelessWidget {
                             children: [
                               Text(
                                 l10n.t('templates'),
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleMedium,
+                                style: Theme.of(context).textTheme.titleMedium,
                               ),
                               const SizedBox(height: Gaps.s),
                               SizedBox(
@@ -226,20 +262,25 @@ class DocumentsScreen extends StatelessWidget {
     );
   }
 
-  void _openEditor(BuildContext context) {
-    Navigator.of(context).push(
+  Future<void> _openEditor(BuildContext context) async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => EditorScreen(session: session)),
     );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openSettings(BuildContext context) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => SettingsScreen(session: session)),
+    );
+    if (mounted) setState(() {});
   }
 
   Future<void> _openSearch(BuildContext context) async {
     final l10n = AppStrings.forLanguage(session.language);
     final selected = await showDialog<RecentDocument>(
       context: context,
-      builder: (_) => _SearchDialog(
-        recents: session.recents,
-        strings: l10n,
-      ),
+      builder: (_) => _SearchDialog(recents: session.recents, strings: l10n),
     );
     if (selected == null || !context.mounted) return;
     session.openRecent(selected);
@@ -264,10 +305,7 @@ class DocumentsScreen extends StatelessWidget {
     );
     if (!context.mounted) return;
     if (!opened) {
-      showToast(
-        context,
-        l10n.format('importFailed', {'name': picked.name}),
-      );
+      showToast(context, l10n.format('importFailed', {'name': picked.name}));
       return;
     }
     showToast(context, l10n.format('imported', {'name': picked.name}));
@@ -336,9 +374,7 @@ class _SearchDialogState extends State<_SearchDialog> {
                   children: [
                     for (final recent in results)
                       ListTile(
-                        key: ValueKey(
-                          'documents-search-result-${recent.name}',
-                        ),
+                        key: ValueKey('documents-search-result-${recent.name}'),
                         dense: true,
                         leading: const Icon(Icons.image_outlined, size: 18),
                         title: Text(
@@ -372,10 +408,7 @@ class _RecoveredBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       key: const ValueKey('recovered-banner'),
-      padding: const EdgeInsets.symmetric(
-        horizontal: Gaps.m,
-        vertical: Gaps.s,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: Gaps.m, vertical: Gaps.s),
       decoration: BoxDecoration(
         color: Pal.good.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(Radii.m),
@@ -399,9 +432,7 @@ class _RecoveredBanner extends StatelessWidget {
                 ),
                 Text(
                   strings.t('recoveredMessage'),
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
+                  style: Theme.of(context).textTheme.bodySmall
                       ?.copyWith(fontSize: 10.5),
                 ),
               ],
@@ -418,10 +449,12 @@ class _Header extends StatelessWidget {
     required this.session,
     required this.strings,
     required this.onSearch,
+    required this.onPreferences,
   });
   final ImaginSession session;
   final AppStrings strings;
   final VoidCallback onSearch;
+  final VoidCallback onPreferences;
 
   @override
   Widget build(BuildContext context) {
@@ -472,11 +505,7 @@ class _Header extends StatelessWidget {
           IconAction(
             icon: Icons.tune,
             tooltip: strings.t('preferences'),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => SettingsScreen(session: session),
-              ),
-            ),
+            onPressed: onPreferences,
           ),
         ],
       ),

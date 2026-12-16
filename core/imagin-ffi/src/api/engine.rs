@@ -284,6 +284,20 @@ impl SessionHandle {
         renderer_dto(&self.renderer_diagnostics, &self.renderer_config)
     }
 
+    /// Lit uniquement la génération du dernier instantané publié.
+    ///
+    /// Évite de cloner tout l'instantané (calques, contrôles, historique) sur
+    /// les chemins chauds `request_viewport`/`present_viewport`. L'acteur met
+    /// à jour `latest` avant de répondre à une commande ; lu sous le verrou
+    /// `actor` (ou pour le repli sans surface), le numéro reflète donc le même
+    /// état que l'acteur.
+    fn latest_generation(&self) -> u64 {
+        self.latest
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .generation
+    }
+
     /// Demande un export réel et retourne uniquement le libellé et les
     /// dimensions (compatibilité avec le contrat 0.5.0).
     pub fn export(&self, settings: ExportSettingsDto) -> Result<ExportResultDto, ImaginError> {
@@ -545,7 +559,9 @@ impl SessionHandle {
         let frame = actor
             .render_viewport(render_request)
             .map_err(ImaginError::from)?;
-        let generation = actor.snapshot().generation;
+        // Le rendu ne modifie pas la génération de session : lire directement
+        // le cache `latest` évite un clone complet d'instantané par frame.
+        let generation = self.latest_generation();
         let mut dto = FrameDto::from(frame);
         dto.generation = generation;
         let gpu_active = self
@@ -590,9 +606,10 @@ impl SessionHandle {
     /// Attache une surface native Android déjà enregistrée côté JNI
     /// (`nativeRegisterSurface`) pour la présentation zéro-copie.
     ///
-    /// Retourne `Ok(false)` si la surface est inconnue, si la plateforme ne
-    /// l'expose pas (hôte) ou si le renderer GPU ne peut pas la configurer :
-    /// le client reste alors sur `request_viewport`.
+    /// Retourne `Ok(false)` sur hôte si la surface est inconnue ou si le
+    /// renderer GPU ne peut pas la configurer. Sur Android (mode strict
+    /// zéro-copie), toute indisponibilité renvoie une erreur typée explicite
+    /// afin que Dart affiche un diagnostic au lieu de retomber sur le readback.
     pub fn attach_viewport_surface(
         &self,
         surface_id: u64,
@@ -600,12 +617,34 @@ impl SessionHandle {
         height: u32,
     ) -> Result<bool, ImaginError> {
         let Some(target) = viewport_surface_target(surface_id) else {
+            if cfg!(target_os = "android") {
+                return Err(ImaginError {
+                    code: "surface_unavailable".to_string(),
+                    message: "Surface native zéro-copie introuvable ou non enregistrée."
+                        .to_string(),
+                    detail: Some(format!(
+                        "surface_id={surface_id} ; vérifier nativeRegisterSurface/JNI \
+                         ({})",
+                        crate::renderer::RENDERER_BUILD_MARKER
+                    )),
+                });
+            }
             return Ok(false);
         };
         let (width, height) = if width == 0 || height == 0 {
             match registered_surface_size(surface_id) {
                 Some(size) => size,
-                None => return Ok(false),
+                None => {
+                    if cfg!(target_os = "android") {
+                        return Err(ImaginError {
+                            code: "surface_dimensions_unavailable".to_string(),
+                            message: "Dimensions de la surface zéro-copie introuvables."
+                                .to_string(),
+                            detail: Some(format!("surface_id={surface_id}")),
+                        });
+                    }
+                    return Ok(false);
+                }
             }
         } else {
             (width, height)
@@ -692,9 +731,12 @@ impl SessionHandle {
     /// surface attachée, sans copie de pixels.
     ///
     /// Retourne un signal léger `ViewportPresentDto`. Si `presented` est faux
-    /// (aucune surface, erreur transitoire, repli GPU…), le client appelle
-    /// `request_viewport` comme avant. En cas de redimensionnement natif
-    /// enregistré via JNI, la surface est reconfigurée avant la présentation.
+    /// sur hôte (aucune surface, erreur transitoire, repli GPU…), le client
+    /// appelle `request_viewport` comme avant. Sur Android (mode strict
+    /// zéro-copie), une erreur GPU remonte en `ImaginError` typée et aucune
+    /// surface attachée produit un signal explicite `surface_not_attached`.
+    /// En cas de redimensionnement natif enregistré via JNI, la surface est
+    /// reconfigurée avant la présentation.
     pub fn present_viewport(
         &self,
         request: ViewportRequestDto,
@@ -704,11 +746,7 @@ impl SessionHandle {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
         else {
-            let generation = self
-                .latest
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .generation;
+            let generation = self.latest_generation();
             return Ok(ViewportPresentDto {
                 presented: false,
                 width: 0,
@@ -757,7 +795,9 @@ impl SessionHandle {
             let present = actor
                 .present_viewport(render_request)
                 .map_err(ImaginError::from)?;
-            let generation = actor.snapshot().generation;
+            // La présentation directe ne change pas la génération : évite le
+            // clone plein de `SessionSnapshot` par frame présentée.
+            let generation = self.latest_generation();
             (present, generation)
         };
         Ok(match present {
@@ -801,17 +841,19 @@ impl SessionHandle {
             .viewport_cache
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let compatible = cache.as_ref().is_some_and(|previous| {
-            previous.viewport == key
-                && previous.width == dto.width
-                && previous.height == dto.height
-                && previous.premultiplied == dto.premultiplied
-        });
-        let region = if compatible {
-            let previous = cache.as_ref().expect("cache compatible");
-            previous.dirty.union(&renderer_dirty).intersection(&full)
-        } else {
-            full
+        let (compatible, region) = match cache.as_ref() {
+            Some(previous)
+                if previous.viewport == key
+                    && previous.width == dto.width
+                    && previous.height == dto.height
+                    && previous.premultiplied == dto.premultiplied =>
+            {
+                (
+                    true,
+                    previous.dirty.union(&renderer_dirty).intersection(&full),
+                )
+            }
+            _ => (false, full),
         };
         if compatible && !region.is_empty() && region.area() * 2 < full.area() {
             // Crop en place : les lignes sources sont toujours après les
@@ -826,6 +868,8 @@ impl SessionHandle {
                 if let Some(previous) = cache.as_mut() {
                     previous.dirty = region;
                 }
+                // Libère le verrou du cache avant celui des statistiques.
+                drop(cache);
                 let mut stats = self
                     .viewport_transport
                     .lock()
@@ -847,6 +891,7 @@ impl SessionHandle {
             premultiplied: dto.premultiplied,
             dirty: Rect::empty(),
         });
+        drop(cache);
         let mut stats = self
             .viewport_transport
             .lock()
@@ -2038,6 +2083,60 @@ mod tests {
         ];
         assert_eq!(dirty_bounds(&rects, 8, 8), Some(Rect::new(2, 1, 2, 2)));
         assert_eq!(dirty_bounds(&[], 8, 8), None);
+    }
+
+    #[test]
+    fn crop_en_place_conserve_les_pixels_de_la_region_sans_reallouer() {
+        let (width, height) = (5usize, 4usize);
+        let mut pixels: Vec<u8> = (0..(width * height))
+            .flat_map(|index| [index as u8, 0, 0, 255])
+            .collect();
+        let capacity = pixels.capacity();
+        let region = Rect::new(1, 1, 3, 2);
+        let cropped_len =
+            crop_pixels_to_region_in_place(&mut pixels, width, height, region).expect("crop");
+        assert_eq!(cropped_len, 3 * 2 * 4);
+        assert_eq!(pixels.len(), cropped_len);
+        assert_eq!(pixels.capacity(), capacity, "aucune réallocation en place");
+        let expected: Vec<u8> = [6usize, 7, 8, 11, 12, 13]
+            .into_iter()
+            .flat_map(|index| [index as u8, 0, 0, 255])
+            .collect();
+        assert_eq!(pixels, expected);
+
+        // Région hors bornes : refus sans modifier le tampon.
+        let intact = pixels.clone();
+        assert_eq!(
+            crop_pixels_to_region_in_place(&mut pixels, width, height, Rect::new(3, 0, 3, 1)),
+            None
+        );
+        assert_eq!(pixels, intact);
+    }
+
+    #[test]
+    fn generation_frame_et_presentation_suit_les_commandes() {
+        let handle = create_cpu_session().expect("session");
+        small_document(&handle, "Génération", 32, 32);
+        let generation = handle.snapshot().generation;
+        let frame = handle.request_viewport(viewport_32()).expect("frame");
+        assert_eq!(frame.generation, generation);
+
+        handle.toggle_rulers().expect("règles");
+        let generation = handle.snapshot().generation;
+        assert!(generation > 0);
+        let present = handle
+            .present_viewport(viewport_32())
+            .expect("signal sans surface");
+        assert!(!present.presented);
+        assert_eq!(present.generation, generation);
+        let frame = handle.request_viewport(viewport_32()).expect("frame");
+        assert_eq!(frame.generation, generation);
+
+        handle.toggle_grid().expect("grille");
+        let generation = handle.snapshot().generation;
+        let frame = handle.request_viewport(viewport_32()).expect("frame");
+        assert_eq!(frame.generation, generation);
+        handle.shutdown();
     }
 
     #[test]
@@ -3958,6 +4057,7 @@ mod tests {
             width: 32,
             height: 32,
         });
+        let generation = handle.snapshot().generation;
         let present = handle
             .present_viewport(viewport_32())
             .expect("signal présenté");
@@ -3965,6 +4065,7 @@ mod tests {
         assert_eq!(present.width, 32);
         assert_eq!(present.height, 32);
         assert!(present.revision > 0);
+        assert_eq!(present.generation, generation);
         assert!(present.fallback_reason.is_none());
         handle.shutdown();
     }

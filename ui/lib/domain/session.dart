@@ -15,7 +15,8 @@ abstract class ImaginSession extends ChangeNotifier {
   /// Notifications de frames du viewport (découplées de l'état UI).
   Listenable get canvasFrameListenable => this;
 
-  /// Notifications d'état intermédiaire pendant un geste (transformations live).
+  /// Notifications d'état intermédiaire pendant un geste interactif (trait,
+  /// gomme, retouche ou transformation live) sans reconstruction de l'écran.
   Listenable get liveStateListenable => this;
 
   // --- document -----------------------------------------------------------
@@ -165,9 +166,22 @@ abstract class ImaginSession extends ChangeNotifier {
   /// Vrai si le viewport est rendu par le backend GPU actif.
   bool get usesGpuRenderer => rendererDiagnostics.isGpu;
 
+  /// Vrai si la session exige le chemin GPU zéro-copie direct et interdit
+  /// tout repli readback/CPU pour le viewport (mode strict Android).
+  ///
+  /// Faux sur les hôtes de test et les plateformes desktop, où le transport
+  /// readback reste autorisé.
+  bool get requiresDirectViewport => false;
+
   /// Vrai si la session peut présenter le viewport sur une surface native
   /// zéro-copie (GPU Android avec surface attachée).
   bool get supportsDirectViewport => false;
+
+  /// Échec de démarrage bloquant, non nul quand la session n'a pas pu être
+  /// ouverte dans les conditions requises (GPU/zéro-copie indisponibles).
+  /// L'application affiche alors un écran d'erreur dédié et ne doit jamais
+  /// utiliser cette session comme repli fonctionnel.
+  StartupFailure? get startupFailure => null;
 
   /// Dernière frame composée par le cœur (M3), nulle pour le double local ou
   /// tant que la première frame n'est pas arrivée.
@@ -181,7 +195,8 @@ abstract class ImaginSession extends ChangeNotifier {
 
   /// Attache une surface native zéro-copie au renderer de la session.
   ///
-  /// Retourne `false` (repli readback) si indisponible ou non GPU.
+  /// Retourne `false` si indisponible ou non GPU (hors mode strict, le canevas
+  /// conserve alors le transport readback).
   Future<bool> attachViewportSurface({
     required int surfaceId,
     required int width,
@@ -200,7 +215,7 @@ abstract class ImaginSession extends ChangeNotifier {
   /// Présente directement une frame sur la surface native si possible.
   ///
   /// Retourne `true` si la frame a été écrite et présentée sans readback ;
-  /// `false` demande le repli [requestViewport].
+  /// `false` demande le repli [requestViewport] hors mode strict.
   Future<bool> presentViewport(CanvasViewportRequest request) async => false;
 
   // --- outils M4 (sélection, peinture, recadrage, transformation) ---------
@@ -407,6 +422,32 @@ abstract class ImaginSession extends ChangeNotifier {
 
   /// Rastérise (aplatit) la pile d'effets d'un calque de façon annulable.
   void rasterizeEffects(String layerId) {}
+}
+
+/// Description d'un démarrage refusé (strict GPU zéro-copie).
+class StartupFailure {
+  const StartupFailure({
+    required this.title,
+    required this.message,
+    required this.reason,
+    this.detail,
+  });
+
+  /// Titre court affiché sur l'écran bloquant.
+  final String title;
+
+  /// Explication principale destinée à l'utilisateur.
+  final String message;
+
+  /// Raison synthétique stable (diagnostics, journal).
+  final String reason;
+
+  /// Détail technique optionnel (diagnostics renderer/plugin, exception).
+  final String? detail;
+
+  @override
+  String toString() =>
+      'StartupFailure($reason${detail == null ? '' : ' : $detail'})';
 }
 
 /// Diagnostic du moteur de rendu exposé à l'interface et aux tests (M9).

@@ -7,9 +7,15 @@
 //!   reste la vérité pour l'export, l'archive, l'histogramme et le document ;
 //! - le GPU (`imagin_render_gpu::GpuRenderer`, derrière la feature optionnelle
 //!   `gpu`) ne sert que le **viewport interactif** ;
-//! - toute indisponibilité ou erreur GPU (feature absente, plateforme non
-//!   supportée, initialisation en échec, panique, erreur de rendu) bascule sur
-//!   le CPU sans jamais faire échouer la session ;
+//! - sur les plateformes desktop/hôte, toute indisponibilité ou erreur GPU
+//!   (feature absente, plateforme non supportée, initialisation en échec,
+//!   panique, erreur de rendu) bascule sur le CPU sans faire échouer la
+//!   session ;
+//! - sur Android (`cfg(target_os = "android")`), le viewport est en **mode
+//!   strict zéro-copie** : aucune erreur GPU ni indisponibilité ne retombe
+//!   silencieusement sur le CPU. `render_viewport`/`present_viewport` (et la
+//!   surface) renvoient une erreur typée explicite. Le CPU reste la vérité
+//!   document/export/histogramme ;
 //! - le diagnostic (backend actif, repli, raison, adaptateur, capacités) est
 //!   partagé et relu à chaud par le pont FFI et l'instantané.
 
@@ -20,6 +26,7 @@ use imagin_app::ports::{
     Frame, PortResult, RenderRequest, Renderer, RendererCapabilities, RendererDiagnostics,
     ViewportPresent, ViewportSurfaceTarget,
 };
+use imagin_app::SessionError;
 use imagin_core::DocModel;
 use imagin_render_cpu::CpuRenderer;
 
@@ -43,11 +50,13 @@ pub const DISABLE_GPU_ENV: &str = "IMAGIN_DISABLE_GPU";
 /// Préférence de sélection demandée à l'exécution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RendererPreference {
-    /// Tente le GPU puis retombe sur le CPU.
+    /// Tente le GPU puis retombe sur le CPU (sur hôte ; en mode strict Android,
+    /// une indisponibilité GPU produit une erreur typée au viewport).
     Auto,
     /// Force le CPU (aucune tentative GPU).
     Cpu,
-    /// Demande explicitement le GPU ; un échec retombe quand même sur le CPU.
+    /// Demande explicitement le GPU ; un échec retombe quand même sur le CPU
+    /// sur hôte (en mode strict Android, erreur typée au viewport).
     Gpu,
 }
 
@@ -163,7 +172,7 @@ pub type GpuRendererFactory = Box<dyn FnOnce() -> Result<GpuRendererInit, String
 pub struct SelectedRenderer {
     /// Renderer effectif (wrapper avec repli CPU intégré).
     pub renderer: Box<dyn Renderer>,
-    /// Diagnostic vivant, mis à jour si le GPU échoue au rendu.
+    /// Diagnostic vivant, mis à jour si le GPU échoue au rendu (repli hôte).
     pub diagnostics: Arc<Mutex<RendererDiagnostics>>,
     /// Configuration de sélection résolue.
     pub config: RendererConfig,
@@ -186,10 +195,16 @@ impl SelectedRenderer {
 
 /// Wrapper de rendu : GPU pour le viewport quand disponible, CPU en repli et
 /// **toujours** pour le document (export, archive, histogramme).
+///
+/// Quand `strict_viewport` est vrai (Android), toute défaillance du viewport
+/// GPU renvoie une [`SessionError`] typée au lieu de basculer sur le CPU ; sur
+/// une erreur de frame ou de présentation, le renderer GPU reste en place pour
+/// permettre une nouvelle tentative.
 pub struct FallbackRenderer {
     cpu: Box<dyn Renderer>,
     gpu: Option<Box<dyn Renderer>>,
     diagnostics: Arc<Mutex<RendererDiagnostics>>,
+    strict_viewport: bool,
 }
 
 impl FallbackRenderer {
@@ -197,11 +212,13 @@ impl FallbackRenderer {
         cpu: Box<dyn Renderer>,
         gpu: Option<Box<dyn Renderer>>,
         diagnostics: Arc<Mutex<RendererDiagnostics>>,
+        strict_viewport: bool,
     ) -> Self {
         Self {
             cpu,
             gpu,
             diagnostics,
+            strict_viewport,
         }
     }
 
@@ -212,6 +229,60 @@ impl FallbackRenderer {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         *guard = RendererDiagnostics::cpu_fallback(reason, true);
+    }
+
+    /// Construit une erreur typée explicite pour le mode strict Android.
+    fn strict_error(
+        &self,
+        code: &str,
+        message: impl Into<String>,
+        reason: impl Into<String>,
+    ) -> SessionError {
+        let guard = self
+            .diagnostics
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let diagnostic = format!(
+            "backend={} gpu_feature_compiled={} gpu_available={} fallback={} raison={}",
+            guard.active_backend.as_str(),
+            cfg!(feature = "gpu"),
+            guard.gpu_available,
+            guard.fallback_active,
+            guard.fallback_reason.as_deref().unwrap_or("-"),
+        );
+        drop(guard);
+        SessionError {
+            code: code.to_string(),
+            message: message.into(),
+            detail: Some(format!("{} · {}", reason.into(), diagnostic)),
+        }
+    }
+
+    /// Raison courante d'indisponibilité GPU (diagnostic ou défaut stable).
+    fn gpu_unavailable_reason(&self) -> String {
+        let guard = self
+            .diagnostics
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.fallback_reason.clone().unwrap_or_else(|| {
+            if guard.active_backend == imagin_app::ports::RendererBackend::Gpu {
+                "gpu_non_initialise".to_string()
+            } else {
+                format!("backend_{}", guard.active_backend.as_str())
+            }
+        })
+    }
+
+    fn strict_viewport_unavailable_error(&self, context: &str) -> SessionError {
+        let reason = self.gpu_unavailable_reason();
+        self.strict_error(
+            "gpu_required",
+            format!(
+                "Mode zéro-copie strict : {context} exige un renderer GPU actif, \
+                 repli CPU interdit."
+            ),
+            format!("gpu_indisponible ({reason})"),
+        )
     }
 }
 
@@ -228,15 +299,32 @@ impl Renderer for FallbackRenderer {
             match outcome {
                 Ok(Ok(frame)) => return Ok(frame),
                 Ok(Err(error)) => {
-                    self.mark_fallback(format!(
-                        "runtime_error: {} ({})",
-                        error.code, error.message
-                    ));
+                    let reason = format!("runtime_error: {} ({})", error.code, error.message);
+                    if self.strict_viewport {
+                        return Err(self.strict_error(
+                            "gpu_viewport_failed",
+                            "Rendu GPU du viewport impossible : repli CPU interdit \
+                             en mode zéro-copie strict.",
+                            reason,
+                        ));
+                    }
+                    self.mark_fallback(reason);
                 }
                 Err(_) => {
+                    if self.strict_viewport {
+                        return Err(self.strict_error(
+                            "gpu_viewport_failed",
+                            "Rendu GPU du viewport paniqué : repli CPU interdit \
+                             en mode zéro-copie strict.",
+                            "runtime_panic",
+                        ));
+                    }
                     self.mark_fallback("runtime_panic".to_string());
                 }
             }
+        }
+        if self.strict_viewport {
+            return Err(self.strict_viewport_unavailable_error("render_viewport"));
         }
         self.cpu.render_viewport(document, request)
     }
@@ -261,17 +349,46 @@ impl Renderer for FallbackRenderer {
         height: u32,
     ) -> PortResult<bool> {
         let Some(gpu) = self.gpu.as_mut() else {
+            if self.strict_viewport {
+                return Err(self.strict_viewport_unavailable_error("attach_viewport_surface"));
+            }
             return Ok(false);
         };
         let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
             gpu.attach_viewport_surface(target, width, height)
         }));
         match outcome {
-            Ok(Ok(attached)) => Ok(attached),
-            // Échec d'attache non fatal : le GPU reste actif pour le chemin
-            // headless de repli (`request_viewport`).
-            Ok(Err(_)) => Ok(false),
+            Ok(Ok(true)) => Ok(true),
+            Ok(Ok(false)) => {
+                if self.strict_viewport {
+                    return Err(self.strict_error(
+                        "surface_attach_failed",
+                        "La surface zéro-copie a été refusée par le renderer GPU.",
+                        "adaptateur_gpu_a_refuse_la_surface",
+                    ));
+                }
+                Ok(false)
+            }
+            // Échec d'attache non fatal sur hôte : le GPU reste actif pour le
+            // chemin headless de repli (`request_viewport`).
+            Ok(Err(error)) => {
+                if self.strict_viewport {
+                    return Err(self.strict_error(
+                        "surface_attach_failed",
+                        "Attachement de la surface zéro-copie impossible en mode strict.",
+                        format!("attach_error: {} ({})", error.code, error.message),
+                    ));
+                }
+                Ok(false)
+            }
             Err(_) => {
+                if self.strict_viewport {
+                    return Err(self.strict_error(
+                        "surface_attach_failed",
+                        "Attachement de la surface zéro-copie paniqué en mode strict.",
+                        "surface_attach_panic",
+                    ));
+                }
                 self.mark_fallback("surface_attach_panic".to_string());
                 Ok(false)
             }
@@ -280,15 +397,44 @@ impl Renderer for FallbackRenderer {
 
     fn resize_viewport_surface(&mut self, width: u32, height: u32) -> PortResult<bool> {
         let Some(gpu) = self.gpu.as_mut() else {
+            if self.strict_viewport {
+                return Err(self.strict_viewport_unavailable_error("resize_viewport_surface"));
+            }
             return Ok(false);
         };
         let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
             gpu.resize_viewport_surface(width, height)
         }));
         match outcome {
-            Ok(Ok(resized)) => Ok(resized),
-            Ok(Err(_)) => Ok(false),
+            Ok(Ok(true)) => Ok(true),
+            Ok(Ok(false)) => {
+                if self.strict_viewport {
+                    return Err(self.strict_error(
+                        "surface_resize_failed",
+                        "Redimensionnement de la surface zéro-copie refusé en mode strict.",
+                        "adaptateur_gpu_a_refuse_le_redimensionnement",
+                    ));
+                }
+                Ok(false)
+            }
+            Ok(Err(error)) => {
+                if self.strict_viewport {
+                    return Err(self.strict_error(
+                        "surface_resize_failed",
+                        "Redimensionnement de la surface zéro-copie impossible en mode strict.",
+                        format!("resize_error: {} ({})", error.code, error.message),
+                    ));
+                }
+                Ok(false)
+            }
             Err(_) => {
+                if self.strict_viewport {
+                    return Err(self.strict_error(
+                        "surface_resize_failed",
+                        "Redimensionnement de la surface zéro-copie paniqué en mode strict.",
+                        "surface_resize_panic",
+                    ));
+                }
                 self.mark_fallback("surface_resize_panic".to_string());
                 Ok(false)
             }
@@ -320,16 +466,35 @@ impl Renderer for FallbackRenderer {
                 Ok(Ok(present)) => return Ok(present),
                 Ok(Err(error)) => {
                     let reason = format!("present_error: {} ({})", error.code, error.message);
+                    if self.strict_viewport {
+                        return Err(self.strict_error(
+                            "gpu_present_failed",
+                            "Présentation GPU du viewport impossible : repli interdit \
+                             en mode zéro-copie strict.",
+                            reason,
+                        ));
+                    }
                     self.mark_fallback(reason.clone());
                     return Ok(ViewportPresent::Fallback { reason });
                 }
                 Err(_) => {
+                    if self.strict_viewport {
+                        return Err(self.strict_error(
+                            "gpu_present_failed",
+                            "Présentation GPU du viewport paniquée : repli interdit \
+                             en mode zéro-copie strict.",
+                            "present_panic",
+                        ));
+                    }
                     self.mark_fallback("present_panic".to_string());
                     return Ok(ViewportPresent::Fallback {
                         reason: "present_panic".to_string(),
                     });
                 }
             }
+        }
+        if self.strict_viewport {
+            return Err(self.strict_viewport_unavailable_error("present_viewport"));
         }
         Ok(ViewportPresent::Fallback {
             reason: "gpu_unavailable".to_string(),
@@ -361,9 +526,10 @@ fn cpu_selection(
     cpu: Box<dyn Renderer>,
     diagnostics: RendererDiagnostics,
     config: RendererConfig,
+    strict_viewport: bool,
 ) -> SelectedRenderer {
     let diagnostics = Arc::new(Mutex::new(diagnostics));
-    let renderer = FallbackRenderer::new(cpu, None, Arc::clone(&diagnostics));
+    let renderer = FallbackRenderer::new(cpu, None, Arc::clone(&diagnostics), strict_viewport);
     SelectedRenderer {
         renderer: Box::new(renderer),
         diagnostics,
@@ -371,19 +537,37 @@ fn cpu_selection(
     }
 }
 
-/// Sélectionne le renderer selon la configuration, avec repli CPU sûr.
+/// Sélectionne le renderer selon la configuration, avec repli CPU sûr sur
+/// hôte/desktop et mode strict zéro-copie sur Android.
 ///
-/// `cpu` est toujours consommé et conservé (vérité document + repli). Le GPU
+/// `cpu` est toujours consommé et conservé (vérité document/export). Le GPU
 /// n'est tenté que si la feature est compilée, la plateforme supportée et la
 /// préférence n'est pas `cpu`. Toute panique ou erreur d'initialisation GPU
-/// est convertie en diagnostic de repli.
+/// est convertie en diagnostic de repli. En mode strict Android, ce diagnostic
+/// rend ensuite les appels viewport explicites en erreur (`gpu_required`).
 pub fn select_renderer(
     config: &RendererConfig,
     cpu: Box<dyn Renderer>,
     gpu_factory: Option<GpuRendererFactory>,
 ) -> SelectedRenderer {
+    select_renderer_with_strict(config, cpu, gpu_factory, cfg!(target_os = "android"))
+}
+
+/// Variante testable de [`select_renderer`] pilotant explicitement le mode
+/// strict (utilisée par les tests hôte pour vérifier le comportement Android).
+pub(crate) fn select_renderer_with_strict(
+    config: &RendererConfig,
+    cpu: Box<dyn Renderer>,
+    gpu_factory: Option<GpuRendererFactory>,
+    strict_viewport: bool,
+) -> SelectedRenderer {
     if config.preference == RendererPreference::Cpu {
-        return cpu_selection(cpu, RendererDiagnostics::cpu(), config.clone());
+        return cpu_selection(
+            cpu,
+            RendererDiagnostics::cpu(),
+            config.clone(),
+            strict_viewport,
+        );
     }
 
     if !config.gpu_feature_enabled {
@@ -391,6 +575,7 @@ pub fn select_renderer(
             cpu,
             RendererDiagnostics::cpu_fallback("gpu_feature_disabled", false),
             config.clone(),
+            strict_viewport,
         );
     }
     if !config.gpu_platform_supported {
@@ -398,6 +583,7 @@ pub fn select_renderer(
             cpu,
             RendererDiagnostics::cpu_fallback("gpu_platform_unsupported", false),
             config.clone(),
+            strict_viewport,
         );
     }
     let Some(factory) = gpu_factory else {
@@ -405,6 +591,7 @@ pub fn select_renderer(
             cpu,
             RendererDiagnostics::cpu_fallback("gpu_factory_unavailable", false),
             config.clone(),
+            strict_viewport,
         );
     };
 
@@ -416,8 +603,12 @@ pub fn select_renderer(
                 init.device_backend,
                 init.capabilities,
             )));
-            let renderer =
-                FallbackRenderer::new(cpu, Some(init.renderer), Arc::clone(&diagnostics));
+            let renderer = FallbackRenderer::new(
+                cpu,
+                Some(init.renderer),
+                Arc::clone(&diagnostics),
+                strict_viewport,
+            );
             SelectedRenderer {
                 renderer: Box::new(renderer),
                 diagnostics,
@@ -428,11 +619,13 @@ pub fn select_renderer(
             cpu,
             RendererDiagnostics::cpu_fallback(format!("gpu_init_failed: {reason}"), true),
             config.clone(),
+            strict_viewport,
         ),
         Err(_) => cpu_selection(
             cpu,
             RendererDiagnostics::cpu_fallback("gpu_init_panic", true),
             config.clone(),
+            strict_viewport,
         ),
     }
 }
@@ -865,5 +1058,149 @@ mod tests {
             .expect("frame headless GPU");
         assert_eq!(frame.pixels[0], 0xAA);
         assert_eq!(renderer.diagnostics().active_backend, RendererBackend::Gpu);
+    }
+
+    #[test]
+    fn mode_strict_erreur_gpu_renvoie_une_erreur_typee_sans_repli_cpu() {
+        let gpu = MockRenderer::failing(0xAA);
+        let selected = select_renderer_with_strict(
+            &config(RendererPreference::Auto, true, true),
+            Box::new(MockRenderer::new(0xCC)),
+            Some(Box::new(move || {
+                Ok(GpuRendererInit {
+                    renderer: Box::new(gpu),
+                    adapter_name: Some("Mock GPU".to_string()),
+                    device_backend: Some("vulkan".to_string()),
+                    capabilities: RendererCapabilities::default(),
+                })
+            })),
+            true,
+        );
+        let mut renderer = selected.renderer;
+        let document = model();
+        let error = renderer
+            .render_viewport(&document, &request())
+            .expect_err("aucun repli CPU en mode strict");
+        assert_eq!(error.code, "gpu_viewport_failed");
+        assert!(error
+            .detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("runtime_error")));
+        let diagnostic = renderer.diagnostics();
+        // En mode strict, une erreur de frame ne détruit pas le renderer GPU
+        // (sinon toute nouvelle tentative signalerait à tort un support absent).
+        assert_eq!(diagnostic.active_backend, RendererBackend::Gpu);
+        assert!(!diagnostic.fallback_active);
+        // Le document/export reste servi par le CPU (vérité document).
+        let full = renderer
+            .render_document(&document)
+            .expect("document CPU conservé");
+        assert_eq!(full.pixels[0], 0xCC);
+        // La frame suivante signale toujours une erreur GPU typée, sans repli.
+        let second = renderer
+            .render_viewport(&document, &request())
+            .expect_err("GPU toujours requis après échec");
+        assert_eq!(second.code, "gpu_viewport_failed");
+    }
+
+    #[test]
+    fn mode_strict_gpu_indisponible_refuse_viewport_et_surface() {
+        let selected = select_renderer_with_strict(
+            &config(RendererPreference::Auto, true, true),
+            Box::new(MockRenderer::new(0xCC)),
+            Some(Box::new(|| Err("NoAdapter".to_string()))),
+            true,
+        );
+        let mut renderer = selected.renderer;
+        let document = model();
+        let error = renderer
+            .render_viewport(&document, &request())
+            .expect_err("viewport GPU requis");
+        assert_eq!(error.code, "gpu_required");
+        assert!(error
+            .detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("gpu_init_failed")));
+        let present_error = renderer
+            .present_viewport(&document, &request())
+            .expect_err("présentation GPU requise");
+        assert_eq!(present_error.code, "gpu_required");
+        let attach_error = renderer
+            .attach_viewport_surface(Box::new(DummySurfaceTarget), 32, 32)
+            .expect_err("surface zéro-copie requise");
+        assert_eq!(attach_error.code, "gpu_required");
+        // Vérité document toujours disponible via le CPU.
+        let full = renderer.render_document(&document).expect("document CPU");
+        assert_eq!(full.pixels[0], 0xCC);
+    }
+
+    #[test]
+    fn mode_strict_surface_refusee_renvoie_une_erreur_explicite() {
+        let selected = select_renderer_with_strict(
+            &config(RendererPreference::Auto, true, true),
+            Box::new(MockRenderer::new(0xCC)),
+            Some(Box::new(|| gpu_init(0xAA))),
+            true,
+        );
+        let mut renderer = selected.renderer;
+        let error = renderer
+            .attach_viewport_surface(Box::new(DummySurfaceTarget), 32, 32)
+            .expect_err("attache refusée en mode strict");
+        assert_eq!(error.code, "surface_attach_failed");
+        // Le GPU reste actif pour une nouvelle tentative d'attache.
+        assert_eq!(renderer.diagnostics().active_backend, RendererBackend::Gpu);
+        let frame = renderer
+            .render_viewport(&model(), &request())
+            .expect("viewport GPU toujours actif");
+        assert_eq!(frame.pixels[0], 0xAA);
+    }
+
+    #[test]
+    fn mode_strict_erreur_presentation_renvoie_une_erreur_typee() {
+        struct PresentFailingRenderer;
+        impl Renderer for PresentFailingRenderer {
+            fn render_viewport(
+                &mut self,
+                _document: &DocModel,
+                _request: &RenderRequest,
+            ) -> PortResult<Frame> {
+                unreachable!("non utilisé")
+            }
+            fn render_document(&mut self, _document: &DocModel) -> PortResult<Frame> {
+                unreachable!("non utilisé")
+            }
+            fn present_viewport(
+                &mut self,
+                _document: &DocModel,
+                _request: &RenderRequest,
+            ) -> PortResult<ViewportPresent> {
+                Err(SessionError::new("present_failed", "swapchain perdue"))
+            }
+        }
+        let selected = select_renderer_with_strict(
+            &config(RendererPreference::Auto, true, true),
+            Box::new(MockRenderer::new(0xCC)),
+            Some(Box::new(|| {
+                Ok(GpuRendererInit {
+                    renderer: Box::new(PresentFailingRenderer),
+                    adapter_name: Some("Mock GPU".to_string()),
+                    device_backend: Some("vulkan".to_string()),
+                    capabilities: RendererCapabilities::default(),
+                })
+            })),
+            true,
+        );
+        let mut renderer = selected.renderer;
+        let error = renderer
+            .present_viewport(&model(), &request())
+            .expect_err("erreur de présentation explicite");
+        assert_eq!(error.code, "gpu_present_failed");
+        assert!(error
+            .detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("present_error")));
+        // Le GPU reste actif pour permettre une nouvelle tentative de surface.
+        assert_eq!(renderer.diagnostics().active_backend, RendererBackend::Gpu);
+        assert!(!renderer.diagnostics().fallback_active);
     }
 }

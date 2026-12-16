@@ -2,9 +2,10 @@
 //!
 //! Adaptateur GPU de M9 : il implémente le port
 //! [`imagin_app::ports::Renderer`] au-dessus de `wgpu` (Vulkan, Metal, GLES en
-//! repli, DX12). Le rendu headless (readback) reste le chemin par défaut ; une
-//! surface de présentation optionnelle permet la présentation zéro-copie
-//! Android sans lecture CPU des pixels.
+//! repli, DX12). Le rendu headless (readback) reste le chemin par défaut côté
+//! hôte (tests, macOS, export) ; sur Android, une surface de présentation
+//! optionnelle porte la présentation zéro-copie sans lecture CPU des pixels,
+//! utilisée strictement en mode strict (aucun repli CPU/readback).
 //!
 //! ## API d'intégration
 //!
@@ -14,10 +15,11 @@
 //! - **Indisponibilité GPU** : si aucun adaptateur n'est trouvé ou si la
 //!   création du périphérique échoue, l'erreur est
 //!   [`GpuError::NoAdapter`] / [`GpuError::DeviceRequest`] et
-//!   [`GpuError::is_unavailable`] vaut `true`. L'intégrateur peut alors
-//!   retomber sur `imagin_render_cpu::CpuRenderer` ou `NullRenderer`.
-//!   Via le port `Renderer`, ces erreurs deviennent des `SessionError` de code
-//!   `gpu_unavailable`.
+//!   [`GpuError::is_unavailable`] vaut `true`. Côté hôte, l'intégrateur peut
+//!   alors retomber sur `imagin_render_cpu::CpuRenderer` ou `NullRenderer` ;
+//!   sur Android en mode strict zéro-copie, le repli CPU est interdit et
+//!   l'erreur typée remonte jusqu'à l'interface. Via le port `Renderer`, ces
+//!   erreurs deviennent des `SessionError` de code `gpu_unavailable`.
 //! - **Capacités** : [`GpuRenderer::capabilities`] expose le backend,
 //!   l'adaptateur, la dimension maximale de texture, le format intermédiaire et
 //!   les modes de fusion disponibles (les 27 du catalogue).
@@ -43,7 +45,13 @@
 //!   précédente sont réutilisables. Le readback reste plein cadre.
 //! - **Présentation directe** : [`GpuRenderer::render_viewport_cached`] peut
 //!   être présenté sur une `wgpu::Surface` Android zéro-copie via
-//!   `present_viewport` (sans readback) ; le chemin headless reste le repli.
+//!   `present_viewport` (sans readback) ; le chemin headless reste le repli
+//!   côté hôte uniquement. Sur Android strict, une erreur GPU reste typée et
+//!   le renderer GPU conservé (aucun repli CPU). Les frames de composition
+//!   directe Legacy affichent la cible composée via le pipeline d'affichage
+//!   partagé (damier de transparence compris) et les documents vides/transparents
+//!   via un pipeline de damier dédié ; une panique de construction du canevas
+//!   résident bascule sur cette composition directe Legacy.
 //!
 //! ## Prépass statique et fluidité des déplacements
 //!
@@ -64,10 +72,11 @@
 //! `whiteBalance`, `levels`, `curves`, `hsl`, `vibrance`, `colorBalance`
 //! / Étalonnage, `channelMixer`, `monochrome`, `colorReplace`, `invert` RVB),
 //! transformations affines, opacité, masques alpha, vue de document,
-//! viewport/crop et cache de textures par `Arc<TileGrid>`.
+//! viewport/crop et cache résident de textures par nœud/slot avec mises à jour
+//! incrémentales par tuiles 256×256.
 //!
-//! Non pris en charge (erreur typée [`GpuError`] `gpu_unsupported`, repli CPU
-//! conseillé), documentés précisément :
+//! Non pris en charge (erreur typée [`GpuError`] `gpu_unsupported` ; repli CPU
+//! possible côté hôte, interdit en mode strict Android), documentés précisément :
 //!
 //! - **profils colorimétriques non sRGB** (`UnsupportedProfile`) : les shaders
 //!   composent en linéaire sRGB ;
@@ -80,8 +89,14 @@
 //!
 //! Le readback reste plein cadre ; la composition incrémentale évite les
 //! passes de composition et de résolution hors des chunks sales. Une zone sale
-//! reconstruit le canevas résident et sa chaîne de mips ; les documents
-//! dépassant 4096² pixels retombent sur le chemin historique sans canevas.
+//! met à jour le canevas résident par chunks et ne régénère que les niveaux de
+//! mips réellement échantillonnés par l'affichage courant ; les niveaux plus
+//! profonds restent marqués sales et sont rattrapés paresseusement lors d'un
+//! zoom arrière ou d'un changement de filtre. Les documents dépassant 4096²
+//! pixels (ou la dimension maximale de l'adaptateur) retombent sur le chemin
+//! historique sans canevas ; en présentation surface, cette voie Legacy
+//! compose directement dans la surface et affiche le résultat via le pipeline
+//! d'affichage avec damier.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

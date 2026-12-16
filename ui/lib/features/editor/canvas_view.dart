@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
@@ -79,6 +81,22 @@ class _CanvasPaneState extends State<CanvasPane> {
   Offset _pan = Offset.zero;
   double _lastGestureScale = 1;
 
+  /// Vrai pendant une mise à jour de pincement qui va elle-même déclencher le
+  /// rebuild : l'écouteur de zoom évite alors un `setState` redondant.
+  bool _pinchUpdating = false;
+
+  /// Dernier facteur de zoom construit, pour ignorer les notifications qui ne
+  /// changent pas l'échelle affichée (ex. publication de `fitScale`).
+  double? _builtZoomFactor;
+
+  /// Fit dont la publication post-frame est déjà programmée.
+  double? _scheduledFit;
+
+  /// Géométrie différée pendant un pincement : aucune demande de viewport
+  /// n'est envoyée tant que les doigts sont posés, pour ne pas reconfigurer
+  /// la surface native sous le geste.
+  _ViewportGeometry? _pinchDeferredGeometry;
+
   /// Image RGBA décodée de la dernière frame fournie par le cœur (M3).
   ///
   /// Nulle tant qu'aucune frame n'est arrivée : l'illustration procédurale
@@ -94,8 +112,6 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   /// Région (en pixels de la frame) couverte par [_framePatchImage].
   Rect? _framePatchPixelRect;
-
-  /// Union des régions partielles accumulées depuis [_frameImage].
 
   /// Vrai tant qu'un décodage plein cadre est en vol (aucun patch possible
   /// avant qu'il ne devienne la nouvelle image de base).
@@ -117,19 +133,43 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// Numéro du décodage courant : les réponses obsolètes sont ignorées.
   int _decodeSerial = 0;
 
-  /// Surface native zéro-copie active (Android) ; `null` → transport readback.
+  /// Surface native zéro-copie active (Android) ; `null` → aucun chemin
+  /// direct actif (transport readback hors mode strict).
   ZeroCopyCanvasSurface? _directSurface;
   bool _directSurfacePending = false;
   bool _directSurfaceAttempted = false;
 
   /// Vrai si la dernière frame a été présentée sur la surface native ; sinon
-  /// l'image readback reste affichée (repli si présentation indisponible).
+  /// l'image readback reste affichée hors mode strict (ou l'écran d'erreur
+  /// strict est affiché si la surface est indisponible).
   bool _directFramePresented = false;
+
+  /// Géométrie de la dernière frame présentée sur la surface native.
+  ///
+  /// Sa destination reste ancrée à ce viewport jusqu'à la présentation
+  /// suivante : pendant un pan/zoom, la texture ne peut pas être étirée dans
+  /// la nouvelle zone visible avant que Rust ait composé la frame correspondante.
+  _ViewportGeometry? _directFrameGeometry;
+
+  /// Géométrie de la frame directe rendue, en attente de `surface.present()`.
+  _ViewportGeometry? _stagedDirectGeometry;
+
+  /// Mode strict (Android) : erreur bloquante quand la surface zéro-copie est
+  /// indisponible. Aucun repli readback n'est alors autorisé.
+  bool _directUnavailable = false;
+  String _directFailureReason = 'présentation directe refusée';
+
+  /// Nombre de tentatives de recréation de la surface directe en mode strict.
+  int _directRecoveryAttempts = 0;
 
   /// Une seule présentation directe en vol ; les demandes suivantes sont
   /// écrasées (latest-wins) et rejouées dès la fin de la présentation courante.
   bool _directPresentInFlight = false;
   _ViewportGeometry? _queuedDirectGeometry;
+
+  /// Réveille la boucle de rendu direct dès qu'une géométrie plus récente
+  /// arrive pendant l'affichage d'une frame Flutter (pipeline double tampon).
+  Completer<void>? _directGeometrySignal;
 
   /// Identité du document (nom, taille, graine) et empreinte du contenu.
   String? _docId;
@@ -156,6 +196,12 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// Vrai quand un callback de vsync est déjà armé pour envoyer la demande.
   /// Un seul envoi de frame au maximum par frame Flutter.
   bool _frameDispatchScheduled = false;
+
+  /// Vrai quand un dispatch direct (hors scène Flutter) est déjà planifié.
+  /// En présentation directe, on ne réveille pas Flutter pour exécuter le
+  /// post-frame : la frame Rust est présentée puis `scheduleFrame` réveille
+  /// Flutter une seule fois pour afficher la nouvelle texture.
+  bool _directDispatchScheduled = false;
 
   /// Vrai quand le contenu a changé sans que la géométrie bouge : la prochaine
   /// demande doit alors partir même si la clé existe déjà.
@@ -248,29 +294,62 @@ class _CanvasPaneState extends State<CanvasPane> {
     _consumeFrame();
   }
 
+  bool get _requiresDirectViewport => widget.session.requiresDirectViewport;
+
+  void _onZoomChanged() {
+    if (!mounted || _pinchUpdating) return;
+    if (_builtZoomFactor == widget.zoom.factor) return;
+    setState(() {});
+  }
+
+  /// Reconstruit sans erreur si un `setState` survient pendant la phase de
+  /// construction (le champ concerné est déjà à jour pour la frame en cours).
+  void _rebuildIfMounted() {
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+      return;
+    }
+    setState(() {});
+  }
+
+  /// Réinitialise les caches d'état dérivés de [session].
+  void _adoptSessionState(ImaginSession session) {
+    _docId = _docIdOf(session.document);
+    _contentSignature = _contentSignatureOf(session);
+    _adjustmentState = _adjustmentStateOf(session);
+    _lastContentRevision = session.contentRevision;
+    _lastToolId = session.activeToolId;
+    _lastArrangeSelectionActive = _arrangeSelectionActive(session);
+    _lastSelectedLayerId = session.selectedLayer?.id;
+    _lastSelectedVector = session.selectedLayer?.vector;
+    _lastCropRatio = session.activeToolId == 'crop'
+        ? _optionChoice(session, 'ratio', 'Libre')
+        : null;
+    _cropFrame = _initialCropFrame(session);
+    _clearCropDraft();
+  }
+
   @override
   void initState() {
     super.initState();
+    widget.zoom.addListener(_onZoomChanged);
     _attachSessionListeners(widget.session);
     widget.cropValidation?.addListener(_onCropValidationRequested);
-    _docId = _docIdOf(widget.session.document);
-    _contentSignature = _contentSignatureOf(widget.session);
-    _adjustmentState = _adjustmentStateOf(widget.session);
-    _lastContentRevision = widget.session.contentRevision;
-    _lastToolId = widget.session.activeToolId;
-    _lastArrangeSelectionActive = _arrangeSelectionActive(widget.session);
-    _lastSelectedLayerId = widget.session.selectedLayer?.id;
-    _lastSelectedVector = widget.session.selectedLayer?.vector;
-    _lastCropRatio = widget.session.activeToolId == 'crop'
-        ? _optionChoice(widget.session, 'ratio', 'Libre')
-        : null;
-    _cropFrame = _initialCropFrame(widget.session);
+    _adoptSessionState(widget.session);
     _consumeFrame();
   }
 
   @override
   void didUpdateWidget(CanvasPane oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.zoom != widget.zoom) {
+      oldWidget.zoom.removeListener(_onZoomChanged);
+      widget.zoom.addListener(_onZoomChanged);
+    }
     if (oldWidget.cropValidation != widget.cropValidation) {
       oldWidget.cropValidation?.removeListener(_onCropValidationRequested);
       widget.cropValidation?.addListener(_onCropValidationRequested);
@@ -278,23 +357,12 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (oldWidget.session != widget.session) {
       unawaited(_releaseDirectSurface(notify: false));
       _directSurfaceAttempted = false;
+      _directUnavailable = false;
+      _directRecoveryAttempts = 0;
+      _pinchDeferredGeometry = null;
       _detachSessionListeners(oldWidget.session);
       _attachSessionListeners(widget.session);
-      _docId = _docIdOf(widget.session.document);
-      _contentSignature = _contentSignatureOf(widget.session);
-      _adjustmentState = _adjustmentStateOf(widget.session);
-      _lastContentRevision = widget.session.contentRevision;
-      _lastToolId = widget.session.activeToolId;
-      _lastArrangeSelectionActive = _arrangeSelectionActive(widget.session);
-      _lastSelectedLayerId = widget.session.selectedLayer?.id;
-      _lastSelectedVector = widget.session.selectedLayer?.vector;
-      _lastCropRatio = widget.session.activeToolId == 'crop'
-          ? _optionChoice(widget.session, 'ratio', 'Libre')
-          : null;
-      _cropFrame = _initialCropFrame(widget.session);
-      _cropDragHandle = null;
-      _cropDragStartRect = null;
-      _cropDragStartDoc = null;
+      _adoptSessionState(widget.session);
       _discardFrame();
       _consumeFrame();
     }
@@ -302,12 +370,14 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   @override
   void dispose() {
+    widget.zoom.removeListener(_onZoomChanged);
     _detachSessionListeners(widget.session);
     widget.cropValidation?.removeListener(_onCropValidationRequested);
     _viewportTimer?.cancel();
     _viewportTimer = null;
     _pendingGeometry = null;
     _pendingKey = null;
+    _pinchDeferredGeometry = null;
     _queuedFrame = null;
     // Invalide les décodages en vol et libère l'image affichée.
     _decodeSerial++;
@@ -324,11 +394,35 @@ class _CanvasPaneState extends State<CanvasPane> {
     super.dispose();
   }
 
+  /// Efface l'état de présentation de la frame directe.
+  void _clearDirectFrameState() {
+    _directFramePresented = false;
+    _directFrameGeometry = null;
+    _stagedDirectGeometry = null;
+  }
+
+  /// Masque la frame directe présentée en reconstruisant si nécessaire.
+  void _hideDirectFrame() {
+    if (!mounted || !_directFramePresented) return;
+    setState(() {
+      _directFramePresented = false;
+      _directFrameGeometry = null;
+    });
+  }
+
+  /// Oublie les demandes directes en attente pour forcer une nouvelle trame.
+  void _clearPendingDirectRequests() {
+    _lastRequestedKey = null;
+    _pendingKey = null;
+    _pendingGeometry = null;
+    _queuedDirectGeometry = null;
+  }
+
   /// Libère la surface native zéro-copie et détache le renderer.
   Future<void> _releaseDirectSurface({bool notify = true}) async {
     final surface = _directSurface;
     _directSurface = null;
-    _directFramePresented = false;
+    _clearDirectFrameState();
     _queuedDirectGeometry = null;
     if (surface == null) return;
     try {
@@ -340,27 +434,80 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (notify && mounted) setState(() {});
   }
 
+  /// Signale l'indisponibilité du chemin direct en mode strict et planifie
+  /// une unique tentative de recréation de la surface.
+  void _markDirectUnavailable(String reason, {bool allowRetry = true}) {
+    if (!_requiresDirectViewport) return;
+    debugPrint('Rendu GPU zéro-copie indisponible : $reason');
+    final changed = !_directUnavailable || _directFailureReason != reason;
+    _directUnavailable = true;
+    _directFailureReason = reason;
+    _clearDirectFrameState();
+    if (allowRetry && _directRecoveryAttempts < 1) {
+      _directRecoveryAttempts++;
+      _directSurfaceAttempted = false;
+      _clearPendingDirectRequests();
+    }
+    if (changed) _rebuildIfMounted();
+  }
+
+  /// Relance manuellement l'attache/la présentation directe après une erreur
+  /// stricte (par exemple après avoir retiré un réglage non pris en charge).
+  void _retryDirectViewport() {
+    if (!mounted || !_requiresDirectViewport) return;
+    if (!_directSurfacePending) {
+      _directSurfaceAttempted = false;
+    }
+    _directRecoveryAttempts = 0;
+    _clearPendingDirectRequests();
+    _directFailureReason = 'présentation directe refusée';
+    setState(() {});
+  }
+
   /// Tente d'attacher une surface native zéro-copie au renderer GPU.
   Future<void> _maybeAttachDirectSurface(_ViewportGeometry? geometry) async {
     if (geometry == null ||
         _directSurface != null ||
         _directSurfacePending ||
-        _directSurfaceAttempted ||
-        !widget.session.supportsDirectViewport) {
+        _directSurfaceAttempted) {
+      return;
+    }
+    if (!widget.session.supportsDirectViewport) {
+      _directSurfaceAttempted = true;
+      if (_requiresDirectViewport && !_directUnavailable) {
+        _markDirectUnavailable('support direct absent', allowRetry: false);
+      }
       return;
     }
     final session = widget.session;
+    final strict = session.requiresDirectViewport;
     _directSurfaceAttempted = true;
     _directSurfacePending = true;
+    ZeroCopyCanvasSurface? allocated;
+    Future<void> releaseAllocated() async {
+      final surface = allocated;
+      allocated = null;
+      if (surface == null) return;
+      try {
+        await surface.release();
+      } catch (_) {}
+    }
+
     try {
       final surface = await PlatformZeroCopySurface.instance
           .createCanvasSurface(
             width: geometry.outWidth,
             height: geometry.outHeight,
           );
-      if (surface == null) return;
+      if (surface == null) {
+        if (strict && mounted && widget.session == session) {
+          _markDirectUnavailable('création de surface impossible');
+        }
+        return;
+      }
+      allocated = surface;
       if (!mounted || widget.session != session) {
-        await surface.release();
+        await releaseAllocated();
         return;
       }
       final attached = await session.attachViewportSurface(
@@ -369,23 +516,36 @@ class _CanvasPaneState extends State<CanvasPane> {
         height: surface.height,
       );
       if (!attached) {
-        await surface.release();
+        await releaseAllocated();
+        if (strict && mounted && widget.session == session) {
+          _markDirectUnavailable('attachement de surface refusé');
+        }
         return;
       }
       if (!mounted || widget.session != session) {
         await session.detachViewportSurface();
-        await surface.release();
+        await releaseAllocated();
         return;
       }
       _directSurface = surface;
-      _directFramePresented = false;
+      allocated = null;
+      _clearDirectFrameState();
+      final hadError = _directUnavailable;
+      _directUnavailable = false;
       // Force une demande immédiate : la première frame sortira en zéro-copie.
       _lastRequestedKey = null;
       _contentChanged = true;
-      final pending = _pendingGeometry ?? geometry;
+      final deferred = _queuedDirectGeometry;
+      _queuedDirectGeometry = null;
+      final pending = deferred ?? _pendingGeometry ?? geometry;
+      if (hadError && mounted) _rebuildIfMounted();
       _scheduleFrameRequest(pending, delay: Duration.zero);
     } catch (error) {
       debugPrint('Surface zéro-copie indisponible : $error');
+      await releaseAllocated();
+      if (strict && mounted && widget.session == session) {
+        _markDirectUnavailable('exception : $error');
+      }
     } finally {
       _directSurfacePending = false;
     }
@@ -401,159 +561,232 @@ class _CanvasPaneState extends State<CanvasPane> {
 
     final preview = session.preview;
 
-    return LayoutBuilder(builder: (context, constraints) {
-      final rulerOffset = session.showRulers ? _ruler : 0.0;
-      // La zone visible couvre tout l'écran, barre de navigation système
-      // comprise : la frame et le cadrage incluent donc cette bande.
-      final viewport = Size(
-        math.max(1, constraints.maxWidth - rulerOffset),
-        math.max(1, constraints.maxHeight - rulerOffset),
-      );
-      final fit = math.max(
-        0.0001,
-        math.min((viewport.width - 56) / doc.width, (viewport.height - 56) / doc.height),
-      );
-      // Le fit est publié pour l'indicateur de zoom de l'en-tête.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.zoom.setFit(fit);
-      });
-      final display = fit * widget.zoom.factor;
-      final canvasSize = Size(doc.width * display, doc.height * display);
-      final origin = Offset(
-        (viewport.width - canvasSize.width) / 2 + _pan.dx,
-        (viewport.height - canvasSize.height) / 2 + _pan.dy,
-      );
-
-      // M3 : demande au cœur la fenêtre visible, en coordonnées document.
-      _displayOrigin = origin;
-      _displayScale = display;
-      _viewportSize = Size(constraints.maxWidth, constraints.maxHeight);
-
-      final geometry = _geometryFor(
-        doc: doc,
-        origin: origin,
-        display: display,
-        canvasSize: canvasSize,
-        viewport: viewport,
-        devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-      );
-      _currentGeometry = geometry;
-      if (geometry != null) {
-        unawaited(_maybeAttachDirectSurface(geometry));
-        _scheduleFrameRequest(geometry);
-      }
-
-      // La frame couvre uniquement la portion visible du document (pas les
-      // marges hors canevas). Sa destination est calculée depuis la fenêtre
-      // réellement demandée pour CETTE frame : si la vue a bougé depuis, la
-      // frame reste collée au document au lieu d'être étirée dans la nouvelle
-      // zone visible (déformation au débordement).
-      final directTextureId =
-          _directSurface != null && _directFramePresented && !_directSurface!.isReleased
-              ? _directSurface!.textureId
-              : null;
-      final frameViewport =
-          directTextureId != null ? null : _displayedFrame?.viewport;
-      final frameRect = frameViewport != null
-          ? Rect.fromLTWH(
-              frameViewport.x * display,
-              frameViewport.y * display,
-              frameViewport.width * display,
-              frameViewport.height * display,
-            )
-          : (geometry == null
-              ? Rect.zero
-              : Rect.fromLTWH(
-                  geometry.x * display,
-                  geometry.y * display,
-                  geometry.width * display,
-                  geometry.height * display,
-                ));
-
-      return Stack(
-        children: [
-          Positioned.fill(
-            child: _buildGestureLayer(
-              session: session,
-              doc: doc,
-              preview: preview,
-              frameRect: frameRect,
-              directTextureId: directTextureId,
-              origin: origin,
-              canvasSize: canvasSize,
-              viewport: viewport,
-            ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final rulerOffset = session.showRulers ? _ruler : 0.0;
+        // La zone visible couvre tout l'écran, barre de navigation système
+        // comprise : la frame et le cadrage incluent donc cette bande.
+        final viewport = Size(
+          math.max(1, constraints.maxWidth - rulerOffset),
+          math.max(1, constraints.maxHeight - rulerOffset),
+        );
+        final fit = math.max(
+          0.0001,
+          math.min(
+            (viewport.width - 56) / doc.width,
+            (viewport.height - 56) / doc.height,
           ),
-          if (session.showRulers) ...[
-            Positioned(
-              top: 0,
-              left: rulerOffset,
-              right: 0,
-              height: _ruler,
-              child: CustomPaint(painter: _RulerPainter(horizontal: true, origin: origin, scale: display, docLength: doc.width)),
+        );
+        // Le fit est publié pour l'indicateur de zoom de l'en-tête, une seule
+        // fois pour une valeur donnée (pas de callbacks empilés par tick).
+        if (widget.zoom.fitScale <= 0 ||
+            (widget.zoom.fitScale - fit).abs() >= 0.000001) {
+          if (_scheduledFit == null ||
+              (_scheduledFit! - fit).abs() >= 0.000001) {
+            _scheduledFit = fit;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              _scheduledFit = null;
+              if (widget.zoom.fitScale <= 0 ||
+                  (widget.zoom.fitScale - fit).abs() >= 0.000001) {
+                widget.zoom.setFit(fit);
+              }
+            });
+          }
+        } else {
+          _scheduledFit = null;
+        }
+        final zoomFactor = widget.zoom.factor;
+        _builtZoomFactor = zoomFactor;
+        final display = fit * zoomFactor;
+        final canvasSize = Size(doc.width * display, doc.height * display);
+        final origin = Offset(
+          (viewport.width - canvasSize.width) / 2 + _pan.dx,
+          (viewport.height - canvasSize.height) / 2 + _pan.dy,
+        );
+
+        // M3 : demande au cœur la fenêtre visible, en coordonnées document.
+        _displayOrigin = origin;
+        _displayScale = display;
+        _viewportSize = Size(constraints.maxWidth, constraints.maxHeight);
+
+        final geometry = _geometryFor(
+          doc: doc,
+          origin: origin,
+          display: display,
+          canvasSize: canvasSize,
+          viewport: viewport,
+          devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+        );
+        _currentGeometry = geometry;
+        if (geometry != null) {
+          if (_pinching) {
+            // Pincement actif : on garde la dernière géométrie pour la demande
+            // post-geste, sans attacher/dimensionner de surface native.
+            _pinchDeferredGeometry = geometry;
+          } else {
+            if (_directSurface == null &&
+                !_directSurfacePending &&
+                !_directSurfaceAttempted) {
+              unawaited(_maybeAttachDirectSurface(geometry));
+            }
+            if (!_requiresDirectViewport || !_directUnavailable) {
+              _scheduleFrameRequest(geometry);
+            }
+          }
+        }
+
+        if (_requiresDirectViewport && _directUnavailable) {
+          return _DirectViewportError(
+            reason: _directFailureReason,
+            onRetry: _retryDirectViewport,
+          );
+        }
+
+        // La frame couvre uniquement la portion visible du document (pas les
+        // marges hors canevas). Sa destination est calculée depuis la fenêtre
+        // réellement affichée (frame readback ou dernière frame directe
+        // présentée) : si la vue a bougé depuis, la frame reste collée au
+        // document au lieu d'être étirée dans la nouvelle zone visible
+        // (déformation au débordement).
+        final directTextureId = _directPresentationActive && _directFramePresented
+            ? _directSurface!.textureId
+            : null;
+        final frameViewport = directTextureId != null
+            ? null
+            : _displayedFrame?.viewport;
+        final frameRect = directTextureId != null
+            ? _frameRectForGeometry(_directFrameGeometry ?? geometry, display)
+            : (frameViewport != null
+                  ? Rect.fromLTWH(
+                      frameViewport.x * display,
+                      frameViewport.y * display,
+                      frameViewport.width * display,
+                      frameViewport.height * display,
+                    )
+                  : _frameRectForGeometry(geometry, display));
+
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: _buildGestureLayer(
+                session: session,
+                doc: doc,
+                preview: preview,
+                frameRect: frameRect,
+                directTextureId: directTextureId,
+                origin: origin,
+                canvasSize: canvasSize,
+                viewport: viewport,
+              ),
             ),
-            Positioned(
-              top: rulerOffset,
-              left: 0,
-              width: _ruler,
-              height: viewport.height,
-              child: CustomPaint(painter: _RulerPainter(horizontal: false, origin: origin, scale: display, docLength: doc.height)),
-            ),
-            Positioned(
-              top: 0,
-              left: 0,
-              width: _ruler,
-              height: _ruler,
-              child: Container(color: Pal.surface, child: const Icon(Icons.straighten, size: 12, color: Pal.textFaint)),
-            ),
-          ],
-          if (session.previewBypass)
-            Positioned(
-              top: rulerOffset + Gaps.m,
-              left: rulerOffset + Gaps.m,
-              child: IgnorePointer(
-                child: Semantics(
-                  liveRegion: true,
-                  label: 'Aperçu avant réglages actif',
-                  child: Container(
-                    key: const ValueKey('canvas-before-badge'),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Pal.surfaceHigh.withValues(alpha: 0.92),
-                      borderRadius: BorderRadius.circular(Radii.pill),
-                      border: Border.all(color: Pal.warn.withValues(alpha: 0.8)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.35),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.visibility_outlined, size: 14, color: Pal.warn),
-                        SizedBox(width: 5),
-                        Text(
-                          'Avant',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: Pal.warn,
-                          ),
-                        ),
-                      ],
+            if (session.showRulers) ...[
+              Positioned(
+                top: 0,
+                left: rulerOffset,
+                right: 0,
+                height: _ruler,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _RulerPainter(
+                      horizontal: true,
+                      origin: origin,
+                      scale: display,
+                      docLength: doc.width,
                     ),
                   ),
                 ),
               ),
-            ),
-          if (session.activeToolId == 'pen' && _penDraft.isNotEmpty)
-            _buildPenOverlayButtons(session),
-        ],
-      );
-    });
+              Positioned(
+                top: rulerOffset,
+                left: 0,
+                width: _ruler,
+                height: viewport.height,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _RulerPainter(
+                      horizontal: false,
+                      origin: origin,
+                      scale: display,
+                      docLength: doc.height,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 0,
+                left: 0,
+                width: _ruler,
+                height: _ruler,
+                child: RepaintBoundary(
+                  child: Container(
+                    color: Pal.surface,
+                    child: const Icon(
+                      Icons.straighten,
+                      size: 12,
+                      color: Pal.textFaint,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (session.previewBypass)
+              Positioned(
+                top: rulerOffset + Gaps.m,
+                left: rulerOffset + Gaps.m,
+                child: IgnorePointer(
+                  child: Semantics(
+                    liveRegion: true,
+                    label: 'Aperçu avant réglages actif',
+                    child: Container(
+                      key: const ValueKey('canvas-before-badge'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Pal.surfaceHigh.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(Radii.pill),
+                        border: Border.all(
+                          color: Pal.warn.withValues(alpha: 0.8),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.35),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.visibility_outlined,
+                            size: 14,
+                            color: Pal.warn,
+                          ),
+                          SizedBox(width: 5),
+                          Text(
+                            'Avant',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Pal.warn,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (session.activeToolId == 'pen' && _penDraft.isNotEmpty)
+              _buildPenOverlayButtons(session),
+          ],
+        );
+      },
+    );
   }
 
   Widget _buildPenOverlayButtons(ImaginSession session) {
@@ -584,6 +817,31 @@ class _CanvasPaneState extends State<CanvasPane> {
     );
   }
 
+  static Rect _frameRectForGeometry(
+    _ViewportGeometry? geometry,
+    double display,
+  ) {
+    if (geometry == null) return Rect.zero;
+    return Rect.fromLTWH(
+      geometry.x * display,
+      geometry.y * display,
+      geometry.width * display,
+      geometry.height * display,
+    );
+  }
+
+  static bool _sameGeometryViewport(
+    _ViewportGeometry? a,
+    _ViewportGeometry? b,
+  ) {
+    if (a == null || b == null) return false;
+    return a.docId == b.docId &&
+        a.x == b.x &&
+        a.y == b.y &&
+        a.width == b.width &&
+        a.height == b.height;
+  }
+
   // --- frames du cœur (M3) -------------------------------------------------
 
   /// Identité stable du document : un nouveau document invalide la frame.
@@ -593,11 +851,19 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   static String _adjustmentStateOf(ImaginSession session) {
+    final ui =
+        '${session.document?.colorSpace ?? ''}|'
+        '${session.previewBypass ? 1 : 0}';
+    // Pour le cœur Rust, render_revision est la révision visuelle
+    // autoritative : inutile de mapper toute la pile de réglages à chaque
+    // échantillon de geste. Les états d'interface (profil, avant/après)
+    // restent suivis pour les reconstructions qui ne dépendent pas d'une
+    // frame (badge « Avant », repli procédural des doubles de test).
+    if (session.usesRustCore) return ui;
     final applied = session.appliedAdjustments
         .map((a) => '${a.instanceId}:${a.spec.id}:${a.enabled ? 1 : 0}')
         .join(',');
-    return '${session.document?.colorSpace ?? ''}|'
-        '${session.previewBypass ? 1 : 0}|$applied';
+    return '$ui|$applied';
   }
 
   /// Empreinte des données qui modifient le rendu : dimensions effectives,
@@ -608,6 +874,14 @@ class _CanvasPaneState extends State<CanvasPane> {
   String _contentSignatureOf(ImaginSession session) {
     final doc = session.document;
     if (doc == null) return '';
+    if (session.usesRustCore) {
+      // Le cœur Rust incrémente render_revision pour les calques (contenu,
+      // visibilité, opacité, fusion, ordre, masques, transformations) et les
+      // réglages : pas besoin de mapper tous les DTO de calques en Dart à
+      // chaque échantillon live.
+      return '${doc.width}x${doc.height}:${session.contentRevision}:'
+          '${_adjustmentStateOf(session)}';
+    }
     final layers = session.layers
         .map(
           (layer) =>
@@ -663,7 +937,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
     final selectedLayer = session.selectedLayer;
     final selectedVector = selectedLayer?.vector;
-    final selectionChanged = selectedLayer?.id != _lastSelectedLayerId ||
+    final selectionChanged =
+        selectedLayer?.id != _lastSelectedLayerId ||
         !identical(selectedVector, _lastSelectedVector);
     if (toolId == 'nodes' && selectionChanged) {
       if (selectedLayer?.id != _lastSelectedLayerId) {
@@ -686,19 +961,9 @@ class _CanvasPaneState extends State<CanvasPane> {
 
     if (docId != _docId) {
       // Nouveau document : la frame précédente n'a plus de sens.
-      _docId = docId;
-      _contentSignature = _contentSignatureOf(session);
-      _adjustmentState = _adjustmentStateOf(session);
-      _lastContentRevision = session.contentRevision;
+      _adoptSessionState(session);
       _discardFrame();
       _consumeFrame();
-      _lastCropRatio = toolId == 'crop'
-          ? _optionChoice(session, 'ratio', 'Libre')
-          : null;
-      _cropFrame = _initialCropFrame(session);
-      _cropDragHandle = null;
-      _cropDragStartRect = null;
-      _cropDragStartDoc = null;
       if (mounted) setState(() {});
       return;
     }
@@ -710,26 +975,41 @@ class _CanvasPaneState extends State<CanvasPane> {
       _contentSignature = signature;
       final adjustmentState = _adjustmentStateOf(session);
       final adjustmentChanged = adjustmentState != _adjustmentState;
-      final settingsChanged = adjustmentChanged ||
-          session.contentRevision != _lastContentRevision;
+      final settingsChanged =
+          adjustmentChanged || session.contentRevision != _lastContentRevision;
       _adjustmentState = adjustmentState;
       _lastContentRevision = session.contentRevision;
       if (adjustmentChanged && mounted) setState(() {});
       // Le contenu a changé : la frame courante ne satisfait plus la vue.
       _lastRequestedKey = null;
       _contentChanged = true;
+      if (_requiresDirectViewport && _directUnavailable && !_pinching) {
+        // L'état du document a changé (ex. annulation d'un réglage non pris
+        // en charge) : on retente l'attache directe une fois, sans quitter
+        // l'écran d'erreur tant que la présentation n'a pas réussi.
+        _directSurfaceAttempted = false;
+        _directRecoveryAttempts = 0;
+        _rebuildIfMounted();
+      }
       final geometry = _currentGeometry;
-      if (geometry != null) {
+      if (geometry != null &&
+          !(_requiresDirectViewport && _directUnavailable)) {
+        final directActive = _directPresentationActive;
         final rustQuick = session.usesRustCore && !_panning && !_pinching;
-        final strokeDelay = rustQuick &&
-            (_isBrushTool(session) || _isRetouchTool(session));
-        final delay = strokeDelay
-            ? _strokeDebounce
-            : (rustQuick && _arrangeLiveMove
-                  ? Duration.zero
-                  : (rustQuick && settingsChanged
-                        ? _adjustmentDebounce
-                        : _viewportDebounce));
+        final strokeDelay =
+            rustQuick && (_isBrushTool(session) || _isRetouchTool(session));
+        // En présentation directe zéro-copie, la frame Rust est déjà sur le
+        // GPU et `presentViewport` coalesce latest-wins : inutile d'attendre
+        // un anti-rebond de 16 ms. Le chemin readback garde ses délais.
+        final delay = directActive
+            ? Duration.zero
+            : (strokeDelay
+                  ? _strokeDebounce
+                  : (rustQuick && _arrangeLiveMove
+                        ? Duration.zero
+                        : (rustQuick && settingsChanged
+                              ? _adjustmentDebounce
+                              : _viewportDebounce)));
         _scheduleFrameRequest(geometry, delay: delay);
       }
     }
@@ -737,6 +1017,8 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   /// Décode la dernière frame publiée si elle est plus récente que l'affichée.
   void _consumeFrame() {
+    // Mode strict : le readback/décodage CPU est interdit.
+    if (_requiresDirectViewport) return;
     final frame = widget.session.canvasFrame;
     if (frame == null || !frame.isValid) return;
     if (identical(frame, _displayedFrame) || identical(frame, _queuedFrame)) {
@@ -783,6 +1065,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     String docId,
     _ViewportGeometry? requested,
   ) {
+    if (_requiresDirectViewport) return;
     final serial = ++_decodeSerial;
     final premultiplied = isFramePremultiplied(frame);
     final region = frame.updatedRegion;
@@ -900,7 +1183,9 @@ class _CanvasPaneState extends State<CanvasPane> {
       WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
     }
     if (previousPatch != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => previousPatch.dispose());
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => previousPatch.dispose(),
+      );
     }
   }
 
@@ -919,7 +1204,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     });
     _syncRequestedKey(frame, requested);
     if (previousPatch != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => previousPatch.dispose());
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => previousPatch.dispose(),
+      );
     }
   }
 
@@ -928,6 +1215,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _viewportTimer = null;
     _pendingKey = null;
     _pendingGeometry = null;
+    _pinchDeferredGeometry = null;
     _pendingDelay = Duration.zero;
     _lastRequestedKey = null;
     _lastRequestedGeometry = null;
@@ -994,8 +1282,15 @@ class _CanvasPaneState extends State<CanvasPane> {
     // Pendant un trait ou un déplacement Disposition, on ne pan/zoom pas :
     // on ne demande que la zone visible et on plafonne la résolution de
     // travail à [_maxStrokeFrameSide] / [_maxStrokeFramePixels].
-    final working = _workingFrameActive;
-    final drag = !_strokeActive && _arrangeLiveMove;
+    // En présentation directe zéro-copie, la frame est peinte sur une surface
+    // native attachée : changer ses dimensions reconfigure le swapchain wgpu
+    // (`SurfaceProducer.setSize`) à chaque début/fin de geste. Les plafonds de
+    // frame de travail sont réservés au transport readback/CPU ; avec une
+    // surface directe active, la géométrie reste donc stable pendant les
+    // gestes (seuls un vrai changement de viewport/rotation la fait varier).
+    final directActive = _directPresentationActive;
+    final working = !directActive && _workingFrameActive;
+    final drag = !directActive && !_strokeActive && _arrangeLiveMove;
     final overscan = working ? 0.0 : _overscanFraction;
     final maxSide = drag
         ? _maxDragFrameSide
@@ -1058,24 +1353,38 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// regroupées par anti-rebond pour ne pas saturer le pont FFI. Un contenu
   /// modifié (déplacement de calque, réglage, trait) garde l'anti-rebond
   /// court même si une frame précédente se termine pendant le geste.
+  bool get _directPresentationActive =>
+      _directSurface != null && !_directSurface!.isReleased;
+
   void _scheduleFrameRequest(_ViewportGeometry geometry, {Duration? delay}) {
+    if (_pinching) {
+      // Aucune requête pendant un pincement actif : la texture déjà présentée
+      // reste ancrée au document et la surface native n'est pas redimensionnée.
+      _pinchDeferredGeometry = geometry;
+      return;
+    }
     final key = geometry.keyWith(_frameRevision);
     final effectiveDelay =
         delay ??
         (_contentChanged
             ? (_arrangeLiveMove ? Duration.zero : _adjustmentDebounce)
             : _viewportDebounce);
+    final directActive = _directPresentationActive;
     // Même demande déjà programmée : on la garde (l'indicateur de contenu
     // décidera de l'envoyer), sans repousser l'anti-rebond. Un changement de
     // contenu peut en revanche raccourcir un anti-rebond de pan/zoom en cours.
     if (key == _pendingKey) {
       _pendingGeometry = geometry;
-      if (_frameDispatchScheduled) return;
+      if (_frameDispatchScheduled || _directDispatchScheduled) return;
       if (effectiveDelay == Duration.zero) {
         _viewportTimer?.cancel();
         _viewportTimer = null;
         _pendingDelay = Duration.zero;
-        _scheduleFrameDispatch();
+        if (directActive) {
+          _scheduleDirectFrameDispatch();
+        } else {
+          _scheduleFrameDispatch();
+        }
       } else if (_viewportTimer != null && effectiveDelay < _pendingDelay) {
         _viewportTimer!.cancel();
         _viewportTimer = null;
@@ -1092,10 +1401,14 @@ class _CanvasPaneState extends State<CanvasPane> {
     _viewportTimer = null;
 
     if (_lastRequestedGeometry == null || effectiveDelay == Duration.zero) {
-      // Première demande et drag Disposition (délai nul) : envoi au prochain
-      // callback de vsync, ce qui garantit un dispatch même si un timer zéro
-      // n'est pas pompé dans les tests widget, tout en restant hors du build.
-      _scheduleFrameDispatch();
+      // Première demande et délai nul : envoi au prochain callback de vsync
+      // (ou directement en surface native, sans réveiller Flutter pour un
+      // callback post-frame inutile), toujours hors du build.
+      if (directActive) {
+        _scheduleDirectFrameDispatch();
+      } else {
+        _scheduleFrameDispatch();
+      }
     } else {
       _armViewportTimer(effectiveDelay);
     }
@@ -1106,7 +1419,24 @@ class _CanvasPaneState extends State<CanvasPane> {
     _viewportTimer = Timer(delay, () {
       _viewportTimer = null;
       if (!mounted) return;
-      _scheduleFrameDispatch();
+      if (_directPresentationActive) {
+        _scheduleDirectFrameDispatch();
+      } else {
+        _scheduleFrameDispatch();
+      }
+    });
+  }
+
+  /// Dispatch direct : la demande FFI part dans un microtask (hors build),
+  /// sans provoquer une frame Flutter vide. La frame Flutter suivante est
+  /// réveillée uniquement par `surface.present()` une fois Rust présenté.
+  void _scheduleDirectFrameDispatch() {
+    if (_directDispatchScheduled) return;
+    _directDispatchScheduled = true;
+    scheduleMicrotask(() {
+      _directDispatchScheduled = false;
+      if (!mounted) return;
+      _dispatchFrameRequest();
     });
   }
 
@@ -1141,6 +1471,10 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (!mounted || geometry == null) return;
     _pendingGeometry = null;
     _pendingKey = null;
+    if (_pinching) {
+      _pinchDeferredGeometry = geometry;
+      return;
+    }
     // Une frame reçue entre-temps a déjà satisfait cette géométrie.
     if (!_contentChanged && key != null && key == _lastRequestedKey) return;
     _contentChanged = false;
@@ -1149,9 +1483,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     unawaited(_requestFrame(geometry));
   }
 
-  /// Présente une frame sur la surface native (redimensionnement si besoin).
+  /// Rend une frame dans la surface native (redimensionnement si besoin).
   /// Retourne `false` si le chemin direct est indisponible pour cette frame.
-  Future<bool> _presentDirectFrame(_ViewportGeometry geometry) async {
+  Future<bool> _renderDirectFrame(_ViewportGeometry geometry) async {
     final surface = _directSurface;
     if (surface == null || surface.isReleased) return false;
     var ready = true;
@@ -1173,62 +1507,183 @@ class _CanvasPaneState extends State<CanvasPane> {
       return false;
     }
     if (!mounted || !identical(_directSurface, surface)) return false;
-    final presented = await widget.session.presentViewport(
-      geometry.toRequest(),
-    );
-    if (!presented || !mounted || !identical(_directSurface, surface)) {
-      return false;
+    var presented = false;
+    try {
+      presented = await widget.session.presentViewport(geometry.toRequest());
+    } catch (error) {
+      debugPrint('Présentation directe échouée : $error');
+      presented = false;
     }
+    final ok = presented && mounted && identical(_directSurface, surface);
+    if (ok) {
+      // Mémorisée ici : la destination de la texture suit cette géométrie dès
+      // que Flutter la présente, sans attendre un rebuild de session.
+      _stagedDirectGeometry = geometry;
+    }
+    return ok;
+  }
+
+  /// Demande à Flutter d'afficher la frame qui vient d'être rendue dans la
+  /// surface native, puis attend la fin de cette frame Flutter (consommation
+  /// de la texture) avant d'en afficher une autre.
+  Future<void> _displayDirectFrame() async {
+    final surface = _directSurface;
+    if (surface == null || surface.isReleased) return;
+    final staged = _stagedDirectGeometry;
+    final needsRebuild =
+        !_directFramePresented ||
+        (staged != null &&
+            !_sameGeometryViewport(_directFrameGeometry, staged));
     try {
       await surface.present();
     } catch (error) {
       debugPrint('Présentation de la texture native ignorée : $error');
     }
-    if (!_directFramePresented && mounted) {
+    if (!mounted || !identical(_directSurface, surface) || surface.isReleased) {
+      return;
+    }
+    if (staged != null) _directFrameGeometry = staged;
+    if (needsRebuild) {
       setState(() => _directFramePresented = true);
     }
-    return true;
+    final binding = SchedulerBinding.instance;
+    if (binding.hasScheduledFrame) {
+      await binding.endOfFrame;
+    }
+  }
+
+  /// Boucle de présentation directe en pipeline double tampon : pendant que
+  /// Flutter affiche la frame N, Rust compose déjà la frame N+1 dans le tampon
+  /// suivant, puis `surface.present()` réveille Flutter pour la frame suivante.
+  /// Évite à la fois la frame Flutter vide du post-frame et le blocage FIFO du
+  /// swapchain quand plusieurs présentations seraient empilées.
+  Future<void> _drainDirectFrames(_ViewportGeometry initial) async {
+    _directPresentInFlight = true;
+    Future<void>? displayFuture;
+    _ViewportGeometry? next = initial;
+    try {
+      while (mounted) {
+        final surface = _directSurface;
+        if (surface == null || surface.isReleased) {
+          if (displayFuture != null) {
+            await displayFuture;
+            displayFuture = null;
+          }
+          final pending = _queuedDirectGeometry ?? next;
+          _queuedDirectGeometry = null;
+          if (_requiresDirectViewport) {
+            if (_directSurface != null) {
+              await _releaseDirectSurface(notify: false);
+            }
+            if (mounted) _markDirectUnavailable('surface directe indisponible');
+            break;
+          }
+          if (pending != null && mounted) {
+            _hideDirectFrame();
+            await widget.session.requestViewport(pending.toRequest());
+            if (mounted) _consumeFrame();
+          }
+          break;
+        }
+        if (next == null) {
+          next = _queuedDirectGeometry;
+          _queuedDirectGeometry = null;
+          if (next == null) {
+            if (displayFuture == null) break;
+            final signal = Completer<void>();
+            _directGeometrySignal = signal;
+            await Future.any<void>([displayFuture, signal.future]);
+            if (identical(_directGeometrySignal, signal)) {
+              _directGeometrySignal = null;
+            }
+            next = _queuedDirectGeometry;
+            _queuedDirectGeometry = null;
+            if (next == null) {
+              await displayFuture;
+              displayFuture = null;
+              continue;
+            }
+          }
+        }
+        final current = next;
+        next = null;
+        final rendered = await _renderDirectFrame(current);
+        if (!rendered) {
+          if (displayFuture != null) {
+            await displayFuture;
+            displayFuture = null;
+          }
+          _hideDirectFrame();
+          _stagedDirectGeometry = null;
+          if (_requiresDirectViewport) {
+            if (_directPresentationActive) {
+              await _releaseDirectSurface(notify: false);
+            }
+            if (mounted) _markDirectUnavailable('présentation directe refusée');
+            break;
+          }
+          await widget.session.requestViewport(current.toRequest());
+          if (mounted) _consumeFrame();
+          continue;
+        }
+        // Ne pas empiler surface.present() avant que la frame Flutter
+        // précédente ait consommé sa texture.
+        if (displayFuture != null) {
+          await displayFuture;
+          displayFuture = null;
+        }
+        if (!mounted || !_directPresentationActive) {
+          next ??= current;
+          continue;
+        }
+        displayFuture = _displayDirectFrame();
+        next = _queuedDirectGeometry;
+        _queuedDirectGeometry = null;
+      }
+    } finally {
+      if (displayFuture != null) {
+        try {
+          await displayFuture;
+        } catch (_) {}
+      }
+      _directGeometrySignal = null;
+      _directPresentInFlight = false;
+    }
+    // Une géométrie a pu arriver pendant l'attente finale de la frame.
+    final pending = _queuedDirectGeometry;
+    _queuedDirectGeometry = null;
+    if (pending != null && mounted) {
+      await _requestFrame(pending);
+    }
   }
 
   Future<void> _requestFrame(_ViewportGeometry geometry) async {
     try {
-      if (_directSurface != null && !_directSurface!.isReleased) {
+      if (_directPresentationActive) {
         if (_directPresentInFlight) {
           // Latest-wins : une seule présentation directe en vol.
           _queuedDirectGeometry = geometry;
+          final signal = _directGeometrySignal;
+          if (signal != null && !signal.isCompleted) signal.complete();
           return;
         }
-        _directPresentInFlight = true;
-        try {
-          _ViewportGeometry? current = geometry;
-          while (current != null && mounted && _directSurface != null) {
-            final presented = await _presentDirectFrame(current);
-            if (!presented) {
-              if (_directFramePresented && mounted) {
-                setState(() => _directFramePresented = false);
-              }
-              await widget.session.requestViewport(current.toRequest());
-              if (mounted) _consumeFrame();
-            }
-            current = _queuedDirectGeometry;
-            _queuedDirectGeometry = null;
-          }
-        } finally {
-          _directPresentInFlight = false;
-        }
-        // Si la surface a été perdue pendant la boucle, la dernière géométrie
-        // en attente repart en readback.
-        final pending = _queuedDirectGeometry;
-        _queuedDirectGeometry = null;
-        if (pending != null && mounted && _directSurface == null) {
-          await widget.session.requestViewport(pending.toRequest());
-          if (mounted) _consumeFrame();
-        }
+        await _drainDirectFrames(geometry);
         return;
       }
-      if (_directFramePresented && mounted) {
-        setState(() => _directFramePresented = false);
+      if (_requiresDirectViewport) {
+        if (_directSurfacePending) {
+          // Attache en cours : la géométrie sera demandée dès son succès.
+          _queuedDirectGeometry = geometry;
+          return;
+        }
+        if (_directSurface != null) {
+          await _releaseDirectSurface(notify: false);
+        }
+        _hideDirectFrame();
+        if (mounted) _markDirectUnavailable('surface directe non attachée');
+        return;
       }
+      _hideDirectFrame();
       await widget.session.requestViewport(geometry.toRequest());
     } catch (error) {
       debugPrint('Demande de viewport ignorée : $error');
@@ -1311,9 +1766,14 @@ class _CanvasPaneState extends State<CanvasPane> {
     return value.isEmpty ? fallback : value;
   }
 
-  static bool _isM7Tool(String tool) =>
-      const {'shape', 'pen', 'freePen', 'nodes', 'text', 'pathText'}
-          .contains(tool);
+  static bool _isM7Tool(String tool) => const {
+    'shape',
+    'pen',
+    'freePen',
+    'nodes',
+    'text',
+    'pathText',
+  }.contains(tool);
 
   /// Couleur définie par l'outil actif pour le contrôle [id].
   int _colorOption(
@@ -1385,9 +1845,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _finishPen(ImaginSession session, {required bool closed}) {
     final nodes = List<PathNodeData>.of(_penDraft);
     if (nodes.length < 2) return;
-    final path = VectorPathData([
-      SubpathData(nodes: nodes, closed: closed),
-    ]);
+    final path = VectorPathData([SubpathData(nodes: nodes, closed: closed)]);
     final style = _penStyle(session, freehand: false);
     session.addVectorLayer(
       VectorData(path: path, fill: style.fill, stroke: style.stroke),
@@ -1477,7 +1935,7 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   void _handlePathTextTap(ImaginSession session, Offset point) {
     ImaginLayer? target;
-    final hitMargin = 4.0 / math.max(_displayScale, 1e-6);
+    final hitMargin = 4.0 / _safeDisplayScale;
     for (final layer in session.layers) {
       if (layer.kind != LayerKind.vector || layer.vector == null) continue;
       final path = buildVectorPath(layer.vector!);
@@ -1536,7 +1994,7 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   /// Calque visible non verrouillé le plus haut sous [point] (document).
   ImaginLayer? _hitTestArrangeLayer(ImaginSession session, Offset point) {
-    final tolerance = 6 / math.max(_displayScale, 1e-6);
+    final tolerance = 6 / _safeDisplayScale;
     for (final layer in session.layers) {
       if (!layer.visible || layer.locked) continue;
       final bounds = _layerContentBounds(session, layer);
@@ -1548,16 +2006,13 @@ class _CanvasPaneState extends State<CanvasPane> {
     return null;
   }
 
-  _ArrangeHandle? _hitTestArrangeHandle(
-    ImaginSession session,
-    Offset point,
-  ) {
+  _ArrangeHandle? _hitTestArrangeHandle(ImaginSession session, Offset point) {
     final layer = session.selectedLayer;
     if (layer == null || layer.locked || !layer.visible) return null;
     final bounds = _layerContentBounds(session, layer);
     if (bounds == null) return null;
     final transform = layer.transform;
-    final scale = math.max(_displayScale, 1e-6);
+    final scale = _safeDisplayScale;
     final tolerance = 20 / scale;
     final rotationTolerance = 15 / scale;
     final topLeft = transform.applyPoint(bounds.topLeft);
@@ -1594,17 +2049,15 @@ class _CanvasPaneState extends State<CanvasPane> {
     return null;
   }
 
-  LayerTransform _composeTransform(
-    LayerTransform left,
-    LayerTransform right,
-  ) => LayerTransform(
-    a: left.a * right.a + left.c * right.b,
-    b: left.b * right.a + left.d * right.b,
-    c: left.a * right.c + left.c * right.d,
-    d: left.b * right.c + left.d * right.d,
-    e: left.a * right.e + left.c * right.f + left.e,
-    f: left.b * right.e + left.d * right.f + left.f,
-  );
+  LayerTransform _composeTransform(LayerTransform left, LayerTransform right) =>
+      LayerTransform(
+        a: left.a * right.a + left.c * right.b,
+        b: left.b * right.a + left.d * right.b,
+        c: left.a * right.c + left.c * right.d,
+        d: left.b * right.c + left.d * right.d,
+        e: left.a * right.e + left.c * right.f + left.e,
+        f: left.b * right.e + left.d * right.f + left.f,
+      );
 
   LayerTransform? _arrangeTransformForPoint(Offset point) {
     final handle = _arrangeHandle;
@@ -1650,7 +2103,8 @@ class _CanvasPaneState extends State<CanvasPane> {
 
     late final Offset handleLocal;
     late final Offset anchorLocal;
-    final isCorner = handle == _ArrangeHandle.topLeft ||
+    final isCorner =
+        handle == _ArrangeHandle.topLeft ||
         handle == _ArrangeHandle.topRight ||
         handle == _ArrangeHandle.bottomRight ||
         handle == _ArrangeHandle.bottomLeft;
@@ -1703,17 +2157,15 @@ class _CanvasPaneState extends State<CanvasPane> {
         handle == _ArrangeHandle.right) {
       final denominator = handleLocal.dx - anchorLocal.dx;
       if (denominator.abs() <= 1e-9) return null;
-      scaleX =
-          ((localPoint.dx - anchorLocal.dx) / denominator)
-              .clamp(0.02, 100.0)
-              .toDouble();
+      scaleX = ((localPoint.dx - anchorLocal.dx) / denominator)
+          .clamp(0.02, 100.0)
+          .toDouble();
     } else {
       final denominator = handleLocal.dy - anchorLocal.dy;
       if (denominator.abs() <= 1e-9) return null;
-      scaleY =
-          ((localPoint.dy - anchorLocal.dy) / denominator)
-              .clamp(0.02, 100.0)
-              .toDouble();
+      scaleY = ((localPoint.dy - anchorLocal.dy) / denominator)
+          .clamp(0.02, 100.0)
+          .toDouble();
     }
     final localScale = LayerTransform(
       a: scaleX,
@@ -1723,6 +2175,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     );
     return _composeTransform(startTransform, localScale);
   }
+
+  double get _safeDisplayScale => math.max(_displayScale, 1e-6);
 
   Offset _toDoc(Offset local) => Offset(
     (local.dx - _displayOrigin.dx) / _displayScale,
@@ -1791,10 +2245,12 @@ class _CanvasPaneState extends State<CanvasPane> {
       width = height * ratio;
     }
     final center = source.center;
-    final left =
-        (center.dx - width / 2).clamp(full.left, full.right - width).toDouble();
-    final top =
-        (center.dy - height / 2).clamp(full.top, full.bottom - height).toDouble();
+    final left = (center.dx - width / 2)
+        .clamp(full.left, full.right - width)
+        .toDouble();
+    final top = (center.dy - height / 2)
+        .clamp(full.top, full.bottom - height)
+        .toDouble();
     return Rect.fromLTWH(left, top, width, height);
   }
 
@@ -1812,7 +2268,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   _CropHandle? _hitCropHandle(Rect frame, Offset point) {
-    final tolerance = 18 / math.max(_displayScale, 1e-6);
+    final tolerance = 18 / _safeDisplayScale;
     final corners = <(_CropHandle, Offset)>[
       (_CropHandle.topLeft, frame.topLeft),
       (_CropHandle.topRight, frame.topRight),
@@ -1905,8 +2361,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         handle == _CropHandle.bottomLeft ||
         handle == _CropHandle.bottomRight;
 
-    final isCorner =
-        (leftSide() || rightSide()) && (topSide() || bottomSide());
+    final isCorner = (leftSide() || rightSide()) && (topSide() || bottomSide());
     final anchorX = leftSide()
         ? start.right
         : (rightSide() ? start.left : start.center.dx);
@@ -2000,10 +2455,14 @@ class _CanvasPaneState extends State<CanvasPane> {
     return Rect.fromLTRB(left, top, right, bottom);
   }
 
-  void _finishCropDrag() {
+  void _clearCropDraft() {
     _cropDragHandle = null;
     _cropDragStartRect = null;
     _cropDragStartDoc = null;
+  }
+
+  void _finishCropDrag() {
+    _clearCropDraft();
     _pointerTool = '';
   }
 
@@ -2018,12 +2477,14 @@ class _CanvasPaneState extends State<CanvasPane> {
     final frame = _cropFrame;
     final doc = session.document;
     final full = _fullCropRect(doc);
-    _cropDragHandle = null;
-    _cropDragStartRect = null;
-    _cropDragStartDoc = null;
+    _clearCropDraft();
     _pointerTool = '';
-    if (frame != null && full != null && frame.width >= 1 && frame.height >= 1) {
-      final differs = (frame.left - full.left).abs() >= 0.01 ||
+    if (frame != null &&
+        full != null &&
+        frame.width >= 1 &&
+        frame.height >= 1) {
+      final differs =
+          (frame.left - full.left).abs() >= 0.01 ||
           (frame.top - full.top).abs() >= 0.01 ||
           (frame.right - full.right).abs() >= 0.01 ||
           (frame.bottom - full.bottom).abs() >= 0.01;
@@ -2067,62 +2528,100 @@ class _CanvasPaneState extends State<CanvasPane> {
         origin.dy <= -shadowMargin &&
         origin.dx + canvasSize.width >= viewport.width + shadowMargin &&
         origin.dy + canvasSize.height >= viewport.height + shadowMargin;
-    final overlay = IgnorePointer(
-      child: CustomPaint(
-        key: const ValueKey('canvas-overlay'),
-        painter: _OverlayPainter(
-          showGrid: session.showGrid,
-          showGuides: session.showGuides,
-          legacySelection: !session.usesRustCore,
-          selection: session.selection,
-          draftRect: _draftRect(),
-          cropFrame: session.activeToolId == 'crop'
-              ? (_cropFrame ?? _fullCropRect(doc))
-              : null,
-          brushCursor: session.usesRustCore &&
-                  session.brushCursor &&
-                  (_isBrushTool(session) || _isRetouchTool(session))
-              ? _hoverDoc
-              : null,
-          brushRadiusDoc: _optionNumber(session, 'size', 40) / 2,
-          brushTilt: _hoverTilt,
-          brushTiltSensitivity: session.activeToolId == 'erase' ||
-                  _isRetouchTool(session)
-              ? 0
-              : _optionNumber(session, 'tilt', 0.5),
-          docWidth: doc.width.toDouble(),
-          docHeight: doc.height.toDouble(),
-          handles: session.activeToolId == 'arrange' &&
-              !_arrangeSelectionActive(session) &&
-              selectedLayer != null &&
-              !selectedLayer.locked &&
-              selectedBounds != null,
-          handleBounds: selectedBounds,
-          handleTransform:
-              session.activeToolId == 'arrange' &&
-                  _arrangePreviewTransform != null
-              ? _arrangePreviewTransform!
-              : (selectedLayer?.transform ?? LayerTransform.identity),
-          shapeDraft: _shapeDraftPreview(session),
-          penDraftNodes:
-              _penDraft.isEmpty ? null : List<PathNodeData>.of(_penDraft),
-          freePenDraft:
-              _freePenDraft.isEmpty ? null : List<Offset>.of(_freePenDraft),
-          nodeEditing: session.activeToolId == 'nodes',
-          nodeVector: session.activeToolId == 'nodes'
-              ? (_nodesDraft ?? _selectedVector(session))
-              : null,
-          nodeTransform: selectedLayer?.transform ?? LayerTransform.identity,
-          showNodeHandles: _optionBool(session, 'showHandles', true),
-          selectedNode: selectedNodeRef.value,
-          accent: Pal.accent,
-        ),
-      ),
-    );
+    final draftRect = _draftRect();
+    final cropFrame = session.activeToolId == 'crop'
+        ? (_cropFrame ?? _fullCropRect(doc))
+        : null;
+    final brushCursor =
+        session.usesRustCore &&
+            session.brushCursor &&
+            (_isBrushTool(session) || _isRetouchTool(session))
+        ? _hoverDoc
+        : null;
+    final handles =
+        session.activeToolId == 'arrange' &&
+        !_arrangeSelectionActive(session) &&
+        selectedLayer != null &&
+        !selectedLayer.locked &&
+        selectedBounds != null;
+    final shapeDraft = _shapeDraftPreview(session);
+    final penDraftNodes = _penDraft.isEmpty
+        ? null
+        : List<PathNodeData>.of(_penDraft);
+    final freePenDraft = _freePenDraft.isEmpty
+        ? null
+        : List<Offset>.of(_freePenDraft);
+    final nodeEditing = session.activeToolId == 'nodes';
+    final nodeVector = nodeEditing
+        ? (_nodesDraft ?? _selectedVector(session))
+        : null;
+    final legacySelection = !session.usesRustCore;
+    final selection = session.selection;
+    // N'instancie l'overlay que s'il a réellement quelque chose à peindre : à
+    // fort zoom son CustomPaint couvre tout le document et son relayout/repaint
+    // à chaque tick de pincement coûte cher pour un contenu vide.
+    final overlayNeeded =
+        session.showGrid ||
+        session.showGuides ||
+        legacySelection ||
+        selection != null ||
+        draftRect != null ||
+        cropFrame != null ||
+        brushCursor != null ||
+        (handles && !selectedBounds.isEmpty) ||
+        shapeDraft != null ||
+        (penDraftNodes != null && penDraftNodes.isNotEmpty) ||
+        (freePenDraft != null && freePenDraft.length >= 2) ||
+        (nodeEditing && nodeVector != null);
+    final Widget? overlay = overlayNeeded
+        ? IgnorePointer(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                key: const ValueKey('canvas-overlay'),
+                painter: _OverlayPainter(
+                  showGrid: session.showGrid,
+                  showGuides: session.showGuides,
+                  legacySelection: legacySelection,
+                  selection: selection,
+                  draftRect: draftRect,
+                  cropFrame: cropFrame,
+                  brushCursor: brushCursor,
+                  brushRadiusDoc: _optionNumber(session, 'size', 40) / 2,
+                  brushTilt: _hoverTilt,
+                  brushTiltSensitivity:
+                      session.activeToolId == 'erase' || _isRetouchTool(session)
+                      ? 0
+                      : _optionNumber(session, 'tilt', 0.5),
+                  docWidth: doc.width.toDouble(),
+                  docHeight: doc.height.toDouble(),
+                  handles: handles,
+                  handleBounds: selectedBounds,
+                  handleTransform:
+                      session.activeToolId == 'arrange' &&
+                          _arrangePreviewTransform != null
+                      ? _arrangePreviewTransform!
+                      : (selectedLayer?.transform ?? LayerTransform.identity),
+                  shapeDraft: shapeDraft,
+                  penDraftNodes: penDraftNodes,
+                  freePenDraft: freePenDraft,
+                  nodeEditing: nodeEditing,
+                  nodeVector: nodeVector,
+                  nodeTransform:
+                      selectedLayer?.transform ?? LayerTransform.identity,
+                  showNodeHandles: _optionBool(session, 'showHandles', true),
+                  selectedNode: selectedNodeRef.value,
+                  accent: Pal.accent,
+                ),
+              ),
+            ),
+          )
+        : null;
     final surface = ClipRect(
       child: Stack(
         children: [
-          const Positioned.fill(child: _CanvasBackdrop()),
+          const Positioned.fill(
+            child: RepaintBoundary(child: _CanvasBackdrop()),
+          ),
           Positioned(
             left: origin.dx,
             top: origin.dy,
@@ -2143,13 +2642,14 @@ class _CanvasPaneState extends State<CanvasPane> {
           // L'overlay (cadre et poignées Disposition, sélections, aperçus) vit
           // hors du ClipRect du document afin de rester visible même quand le
           // calque ou son cadre déborde de l'espace de travail.
-          Positioned(
-            left: origin.dx,
-            top: origin.dy,
-            width: canvasSize.width,
-            height: canvasSize.height,
-            child: overlay,
-          ),
+          if (overlay != null)
+            Positioned(
+              left: origin.dx,
+              top: origin.dy,
+              width: canvasSize.width,
+              height: canvasSize.height,
+              child: overlay,
+            ),
         ],
       ),
     );
@@ -2160,19 +2660,27 @@ class _CanvasPaneState extends State<CanvasPane> {
         onScaleStart: (_) => _lastGestureScale = 1,
         onScaleUpdate: (details) {
           final before = widget.zoom.factor;
-          widget.zoom.zoomBy(details.scale / _lastGestureScale);
+          _pinchUpdating = true;
+          try {
+            widget.zoom.zoomBy(details.scale / _lastGestureScale);
+          } finally {
+            _pinchUpdating = false;
+          }
           _lastGestureScale = details.scale;
-          final applied = before == 0 ? 1.0 : widget.zoom.factor / before;
-          final center = Offset(viewport.width / 2, viewport.height / 2);
-          setState(() {
-            _pan = panAfterZoom(
-              pan: _pan,
-              focal: details.localFocalPoint,
-              center: center,
-              ratio: applied,
-              delta: details.focalPointDelta,
-            );
-          });
+          final after = widget.zoom.factor;
+          final applied = before == 0 ? 1.0 : after / before;
+          if (after != before || details.focalPointDelta != Offset.zero) {
+            final center = Offset(viewport.width / 2, viewport.height / 2);
+            setState(() {
+              _pan = panAfterZoom(
+                pan: _pan,
+                focal: details.localFocalPoint,
+                center: center,
+                ratio: applied,
+                delta: details.focalPointDelta,
+              );
+            });
+          }
         },
         onDoubleTap: () {
           setState(() => _pan = Offset.zero);
@@ -2195,6 +2703,10 @@ class _CanvasPaneState extends State<CanvasPane> {
         onPointerCancel: (event) => _onPointerUp(event, cancelled: true),
         onPointerHover: (event) {
           final active = widget.session;
+          // Le curseur pinceau n'existe que sur le chemin cœur Rust ; s'il est
+          // désactivé, le survol n'a aucun effet visuel et ne doit pas
+          // reconstruire le canevas à chaque événement.
+          if (!active.usesRustCore || !active.brushCursor) return;
           if (!_isBrushTool(active) && !_isRetouchTool(active)) return;
           final doc = active.document;
           if (doc == null) return;
@@ -2257,12 +2769,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     );
   }
 
-  void _clearToolDrafts() {
-    _draftStart = null;
-    _draftCurrent = null;
-    _cropDragHandle = null;
-    _cropDragStartRect = null;
-    _cropDragStartDoc = null;
+  void _clearArrangeGesture() {
     _arrangeStart = null;
     _arrangeLayerId = null;
     _arrangeDelta = Offset.zero;
@@ -2270,6 +2777,13 @@ class _CanvasPaneState extends State<CanvasPane> {
     _arrangeStartBounds = null;
     _arrangeStartTransform = LayerTransform.identity;
     _arrangePreviewTransform = null;
+  }
+
+  void _clearToolDrafts() {
+    _draftStart = null;
+    _draftCurrent = null;
+    _clearCropDraft();
+    _clearArrangeGesture();
     _shapeDraftStart = null;
     _shapeDraftCurrent = null;
     _penDraft = [];
@@ -2337,35 +2851,28 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   void _startPinch() {
-    final points = _pointers.values.take(2).toList();
-    if (points.length < 2) return;
-    _pinchLastDistance = (points[0] - points[1]).distance;
-    _pinchLastFocal = (points[0] + points[1]) / 2;
+    final iterator = _pointers.values.iterator;
+    if (!iterator.moveNext()) return;
+    final first = iterator.current;
+    if (!iterator.moveNext()) return;
+    final second = iterator.current;
+    _pinchLastDistance = (first - second).distance;
+    _pinchLastFocal = (first + second) / 2;
+    // Gèle toute demande de viewport en attente (pan précédent compris) jusqu'à
+    // la fin du pincement : pas de timer qui se déclencherait sous les doigts.
+    _viewportTimer?.cancel();
+    _viewportTimer = null;
+    _pendingGeometry = null;
+    _pendingKey = null;
+    _pendingDelay = Duration.zero;
+    _pinchDeferredGeometry = null;
   }
 
   void _startToolPointer(PointerDownEvent event, ImaginDocument doc) {
     final session = widget.session;
     final tool = session.activeToolId;
     final point = _toDoc(event.localPosition);
-    if (_isBrushTool(session)) {
-      _pointerTool = 'stroke';
-      _strokeActive = true;
-      _hoverDoc = point;
-      final pressure = _pressureOf(event);
-      final tiltX = _tiltXOf(event);
-      final tiltY = _tiltYOf(event);
-      _hoverTilt = Offset(tiltX, tiltY);
-      session.beginStroke(
-        x: point.dx,
-        y: point.dy,
-        pressure: pressure,
-        tiltX: tiltX,
-        tiltY: tiltY,
-      );
-      if (mounted) setState(() {});
-      return;
-    }
-    if (_isRetouchTool(session)) {
+    if (_isBrushTool(session) || _isRetouchTool(session)) {
       _pointerTool = 'stroke';
       _strokeActive = true;
       _hoverDoc = point;
@@ -2388,9 +2895,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (tool == 'crop') {
       final frame = _cropFrame ?? _fullCropRect(doc);
       final clamped = _clampDoc(point, doc);
-      final handle = frame == null
-          ? null
-          : _hitCropHandle(frame, clamped);
+      final handle = frame == null ? null : _hitCropHandle(frame, clamped);
       if (frame == null || handle == null) return;
       _cropFrame = frame;
       _pointerTool = 'crop';
@@ -2467,7 +2972,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       _penPendingClose = false;
       if (_penDraft.length >= 2) {
         final first = _penDraft.first.point;
-        final closeRadius = 12 / math.max(_displayScale, 1e-6);
+        final closeRadius = 12 / _safeDisplayScale;
         if ((Offset(first.x, first.y) - clamped).distance <= closeRadius) {
           _penPendingClose = true;
           if (mounted) setState(() {});
@@ -2520,7 +3025,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final data = _nodesDraft ?? layer.vector;
     if (data == null) return null;
     final transform = layer.transform;
-    final scale = math.max(_displayScale, 1e-6);
+    final scale = _safeDisplayScale;
     final anchorRadius = 14 / scale;
     final handleRadius = 12 / scale;
     final showHandles = _optionBool(session, 'showHandles', true);
@@ -2591,7 +3096,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final base = Offset(node.point.x, node.point.y);
     final delta = current - base;
     final nodes = List<PathNodeData>.of(_penDraft);
-    if (delta.distance >= 0.25 / math.max(_displayScale, 1e-6)) {
+    if (delta.distance >= 0.25 / _safeDisplayScale) {
       nodes[index] = PathNodeData(
         point: node.point,
         inHandle: VectorPointData(-delta.dx, -delta.dy),
@@ -2612,8 +3117,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final source = _nodesDraft ?? _selectedVector(session);
     if (source == null) return;
     final layer = session.selectedLayer;
-    final localPoint =
-        (layer?.transform.inversePoint(point)) ?? point;
+    final localPoint = (layer?.transform.inversePoint(point)) ?? point;
     final subpaths = source.path.subpaths;
     if (hit.ref.subpathIndex < 0 || hit.ref.subpathIndex >= subpaths.length) {
       return;
@@ -2638,8 +3142,9 @@ class _CanvasPaneState extends State<CanvasPane> {
         localPoint.dy - node.point.y,
       );
       if (hit.kind == _NodeHitKind.outHandle) {
-        final opposite =
-            node.smooth ? VectorPointData(-delta.x, -delta.y) : node.inHandle;
+        final opposite = node.smooth
+            ? VectorPointData(-delta.x, -delta.y)
+            : node.inHandle;
         updatedNode = PathNodeData(
           point: node.point,
           inHandle: opposite,
@@ -2647,8 +3152,9 @@ class _CanvasPaneState extends State<CanvasPane> {
           smooth: node.smooth,
         );
       } else {
-        final opposite =
-            node.smooth ? VectorPointData(-delta.x, -delta.y) : node.outHandle;
+        final opposite = node.smooth
+            ? VectorPointData(-delta.x, -delta.y)
+            : node.outHandle;
         updatedNode = PathNodeData(
           point: node.point,
           inHandle: delta,
@@ -2664,9 +3170,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       nodes: nodes,
       closed: subpath.closed,
     );
-    final updated = source.copyWith(
-      path: VectorPathData(updatedSubpaths),
-    );
+    final updated = source.copyWith(path: VectorPathData(updatedSubpaths));
     _nodesDraft = updated;
     if (mounted) setState(() {});
     session.updateVectorLayer(layerId, updated);
@@ -2692,8 +3196,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       final existingOut = node.outHandle;
       final existingIn = node.inHandle;
       if (existingOut != null || existingIn != null) {
-        out = existingOut ??
-            VectorPointData(-(existingIn!.x), -(existingIn.y));
+        out = existingOut ?? VectorPointData(-(existingIn!.x), -(existingIn.y));
         inn = VectorPointData(-out.x, -out.y);
       } else {
         VectorPointData? prev;
@@ -2756,23 +3259,45 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (!_pointers.containsKey(event.pointer)) return;
     _pointers[event.pointer] = event.localPosition;
     if (_pointers.length >= 2 && _pinching) {
-      final points = _pointers.values.take(2).toList();
-      final focal = (points[0] + points[1]) / 2;
-      final distance = (points[0] - points[1]).distance;
-      final ratio = _pinchLastDistance <= 0 ? 1.0 : distance / _pinchLastDistance;
+      final iterator = _pointers.values.iterator;
+      iterator.moveNext();
+      final first = iterator.current;
+      iterator.moveNext();
+      final second = iterator.current;
+      final focal = (first + second) / 2;
+      final distance = (first - second).distance;
+      final ratio = _pinchLastDistance <= 0
+          ? 1.0
+          : distance / _pinchLastDistance;
       final before = widget.zoom.factor;
-      widget.zoom.zoomBy(ratio);
-      final applied = before == 0 ? 1.0 : widget.zoom.factor / before;
-      final center = Offset(_viewportSize.width / 2, _viewportSize.height / 2);
-      setState(() {
-        _pan = panAfterZoom(
+      _pinchUpdating = true;
+      try {
+        widget.zoom.zoomBy(ratio);
+      } finally {
+        _pinchUpdating = false;
+      }
+      final after = widget.zoom.factor;
+      final zoomChanged = after != before;
+      final applied = before == 0 ? 1.0 : after / before;
+      final delta = focal - _pinchLastFocal;
+      if (zoomChanged || delta != Offset.zero) {
+        final center = Offset(
+          _viewportSize.width / 2,
+          _viewportSize.height / 2,
+        );
+        final nextPan = panAfterZoom(
           pan: _pan,
           focal: focal,
           center: center,
           ratio: applied,
-          delta: focal - _pinchLastFocal,
+          delta: delta,
         );
-      });
+        // Un seul setState pour le zoom et le pan (l'écouteur de zoom est
+        // neutralisé pendant la mise à jour du geste).
+        setState(() {
+          _pan = nextPan;
+        });
+      }
       _pinchLastDistance = distance;
       _pinchLastFocal = focal;
       return;
@@ -2820,9 +3345,9 @@ class _CanvasPaneState extends State<CanvasPane> {
         final start = _arrangeStart ?? point;
         final next = point - start;
         // Mise à jour locale immédiate du cadre et des poignées : le geste
-        // reste réactif même si la frame du cœur (GPU ou repli CPU) arrive
-        // avec un cycle de retard. La transformation est publiée au cœur en
-        // parallèle, puis le snapshot/frame prend le relais.
+        // reste réactif même si la frame du cœur (GPU, ou repli CPU hors mode
+        // strict) arrive avec un cycle de retard. La transformation est publiée
+        // au cœur en parallèle, puis le snapshot/frame prend le relais.
         _arrangeDelta = next;
         _arrangePreviewTransform = _composeTransform(
           LayerTransform(e: next.dx, f: next.dy),
@@ -2851,7 +3376,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
     if (_pointerTool == 'freePen') {
       final clamped = _clampDoc(point, doc);
-      final step = 0.6 / math.max(_displayScale, 1e-6);
+      final step = 0.6 / _safeDisplayScale;
       if (_freePenDraft.isEmpty ||
           (_freePenDraft.last - clamped).distance >= step) {
         setState(() => _freePenDraft = [..._freePenDraft, clamped]);
@@ -2874,6 +3399,18 @@ class _CanvasPaneState extends State<CanvasPane> {
         _singlePointer = null;
         _lastPointerPos = null;
         _panning = false;
+        final geometry = _currentGeometry ?? _pinchDeferredGeometry;
+        _pinchDeferredGeometry = null;
+        if (geometry != null &&
+            mounted &&
+            !(_requiresDirectViewport && _directUnavailable)) {
+          // Reprend après le geste avec l'anti-rebond de pan/zoom : une seule
+          // demande, sur la géométrie finale, une fois les doigts levés.
+          _scheduleFrameRequest(
+            geometry,
+            delay: _contentChanged ? _adjustmentDebounce : _viewportDebounce,
+          );
+        }
       }
       return;
     }
@@ -2935,7 +3472,11 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (id != null) {
         if (handle == null || handle == _ArrangeHandle.move) {
           if (_arrangeDelta.distance > 0.01) {
-            session.updateLayerTransform(id, _arrangeDelta.dx, _arrangeDelta.dy);
+            session.updateLayerTransform(
+              id,
+              _arrangeDelta.dx,
+              _arrangeDelta.dy,
+            );
           }
           // Termine toujours le geste actif, même après un simple appui sans
           // déplacement (le cœur ignore proprement un geste sans historique).
@@ -2944,13 +3485,7 @@ class _CanvasPaneState extends State<CanvasPane> {
           session.setLayerTransform(id, preview);
         }
       }
-      _arrangeStart = null;
-      _arrangeLayerId = null;
-      _arrangeDelta = Offset.zero;
-      _arrangeHandle = null;
-      _arrangeStartBounds = null;
-      _arrangeStartTransform = LayerTransform.identity;
-      _arrangePreviewTransform = null;
+      _clearArrangeGesture();
     } else if (tool == 'click') {
       _handleCanvasClick(session, doc, point, moved);
     } else if (tool == 'shape') {
@@ -2970,9 +3505,7 @@ class _CanvasPaneState extends State<CanvasPane> {
           final style = _penStyle(session, freehand: true);
           session.addVectorLayer(
             VectorData(
-              path: VectorPathData([
-                SubpathData(nodes: nodes, closed: false),
-              ]),
+              path: VectorPathData([SubpathData(nodes: nodes, closed: false)]),
               fill: style.fill,
               stroke: style.stroke,
             ),
@@ -3012,8 +3545,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     final downDoc = _penDownDoc ?? _clampDoc(point, doc);
     _penDownDoc = null;
     if (!moved) {
-      final scale = math.max(_displayScale, 1e-6);
-      final isDoubleTap = _lastPenTapPos != null &&
+      final scale = _safeDisplayScale;
+      final isDoubleTap =
+          _lastPenTapPos != null &&
           timestamp - _lastPenTapAt < const Duration(milliseconds: 320) &&
           (downDoc - _lastPenTapPos!).distance <= 18 / scale;
       if (isDoubleTap) {
@@ -3045,8 +3579,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     _nodesDraft = null;
     if (!moved) {
       if (hit != null && hit.kind == _NodeHitKind.anchor) {
-        final scale = math.max(_displayScale, 1e-6);
-        final isDoubleTap = _lastNodeTapRef == hit.ref &&
+        final scale = _safeDisplayScale;
+        final isDoubleTap =
+            _lastNodeTapRef == hit.ref &&
             _lastNodeTapPos != null &&
             timestamp - _lastNodeTapAt < const Duration(milliseconds: 320) &&
             (_lastNodeTapPos! - point).distance <= 20 / scale;
@@ -3167,6 +3702,63 @@ class _CanvasBackdrop extends StatelessWidget {
   }
 }
 
+/// Erreur bloquante du mode strict : le canevas exige le rendu GPU zéro-copie
+/// et aucun repli readback/CPU n'est autorisé.
+class _DirectViewportError extends StatelessWidget {
+  const _DirectViewportError({required this.reason, required this.onRetry});
+
+  final String reason;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      key: const ValueKey('canvas-direct-error'),
+      color: Pal.bg,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(Gaps.l),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 32, color: Pal.warn),
+              const SizedBox(height: Gaps.m),
+              const Text(
+                'Rendu GPU zéro-copie indisponible',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: Pal.text,
+                ),
+              ),
+              const SizedBox(height: Gaps.s),
+              const Text(
+                'Aucun repli CPU/readback n\'est autorisé sur cet appareil.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Pal.textDim),
+              ),
+              const SizedBox(height: Gaps.s),
+              Text(
+                'Raison : $reason',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11, color: Pal.textFaint),
+              ),
+              const SizedBox(height: Gaps.m),
+              OutlinedButton.icon(
+                key: const ValueKey('canvas-direct-retry'),
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Réessayer'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _CanvasSurface extends StatelessWidget {
   const _CanvasSurface({
     required this.doc,
@@ -3251,31 +3843,49 @@ class _CanvasSurface extends StatelessWidget {
       );
     }
 
-    return DecoratedBox(
-      decoration: showDecoration
-          ? BoxDecoration(
-              boxShadow: [
-                BoxShadow(color: Colors.black.withValues(alpha: 0.55), blurRadius: 38, spreadRadius: 2, offset: const Offset(0, 18)),
-              ],
-              border: Border.all(color: Colors.black.withValues(alpha: 0.6)),
-            )
-          : const BoxDecoration(),
-      child: ClipRect(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Damier de transparence : visible sous les pixels alpha 0 de la
-            // frame (nouveau document transparent, calques vides, gomme).
+    // Sur Android, l'ombre portée floue (blurRadius 38) sur toute la surface
+    // du document coûte un flou GPU à chaque repeint (pan/zoom/trait). On la
+    // remplace par une simple bordure ; macOS/hôte conserve l'ombre.
+    final content = ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Damier de transparence : visible sous les pixels alpha 0 de la
+          // frame (nouveau document transparent, calques vides, gomme).
+          // En présentation directe zéro-copie, le shader d'affichage GPU
+          // compose déjà le damier dans la frame : le peindre aussi côté
+          // Flutter recréerait un chemin de milliers de cases à chaque
+          // pan/zoom pour rien.
+          if (directId == null)
             RepaintBoundary(
               child: CustomPaint(
                 key: const ValueKey('canvas-checkerboard'),
                 painter: _CheckerboardPainter(clip: visibleRect),
               ),
             ),
-            frameArt,
-          ],
-        ),
+          frameArt,
+        ],
       ),
+    );
+    // À fort zoom les bords du document sont hors écran : pas de bordure ni de
+    // DecoratedBox à relayout/repaint à chaque tick de pincement.
+    if (!showDecoration) return content;
+    final android = defaultTargetPlatform == TargetPlatform.android;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        boxShadow: android
+            ? const []
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  blurRadius: 38,
+                  spreadRadius: 2,
+                  offset: const Offset(0, 18),
+                ),
+              ],
+        border: Border.all(color: Colors.black.withValues(alpha: 0.6)),
+      ),
+      child: content,
     );
   }
 
@@ -3292,10 +3902,26 @@ class _CanvasSurface extends StatelessWidget {
     double c(double v) => v * contrast * exposure;
 
     return ColorFilter.matrix([
-      c(sr), c(sg), c(sb), 0, 128 * (1 - contrast) + t * 22,
-      c(0.213 * (1 - saturation)), c(0.715 * (1 - saturation) + saturation), c(0.072 * (1 - saturation)), 0, 128 * (1 - contrast),
-      c(0.213 * (1 - saturation)), c(0.715 * (1 - saturation)), c(0.072 * (1 - saturation) + saturation), 0, 128 * (1 - contrast) - t * 18,
-      0, 0, 0, 1, 0,
+      c(sr),
+      c(sg),
+      c(sb),
+      0,
+      128 * (1 - contrast) + t * 22,
+      c(0.213 * (1 - saturation)),
+      c(0.715 * (1 - saturation) + saturation),
+      c(0.072 * (1 - saturation)),
+      0,
+      128 * (1 - contrast),
+      c(0.213 * (1 - saturation)),
+      c(0.715 * (1 - saturation)),
+      c(0.072 * (1 - saturation) + saturation),
+      0,
+      128 * (1 - contrast) - t * 18,
+      0,
+      0,
+      0,
+      1,
+      0,
     ]);
   }
 }
@@ -3332,9 +3958,7 @@ class _CheckerboardPainter extends CustomPainter {
     for (var y = firstRow; y < lastRow; y++) {
       for (var x = firstColumn; x < lastColumn; x++) {
         if ((x + y).isEven) {
-          path.addRect(
-            Rect.fromLTWH(x * _cell, y * _cell, _cell, _cell),
-          );
+          path.addRect(Rect.fromLTWH(x * _cell, y * _cell, _cell, _cell));
         }
       }
     }
@@ -3437,7 +4061,12 @@ class _ArtworkPainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF1B2A4A), Color(0xFF4E6B93), Color(0xFFB08A78), Color(0xFFE0A96D)],
+          colors: [
+            Color(0xFF1B2A4A),
+            Color(0xFF4E6B93),
+            Color(0xFFB08A78),
+            Color(0xFFE0A96D),
+          ],
           stops: [0, 0.38, 0.62, 0.78],
         ).createShader(Rect.fromLTWH(0, 0, w, h * 0.8)),
     );
@@ -3449,7 +4078,10 @@ class _ArtworkPainter extends CustomPainter {
       w * 0.09,
       Paint()
         ..shader = RadialGradient(
-          colors: [const Color(0xFFFFE7B8).withValues(alpha: 0.85), const Color(0xFFFFC46B).withValues(alpha: 0)],
+          colors: [
+            const Color(0xFFFFE7B8).withValues(alpha: 0.85),
+            const Color(0xFFFFC46B).withValues(alpha: 0),
+          ],
         ).createShader(Rect.fromCircle(center: sun, radius: w * 0.09)),
     );
     canvas.drawCircle(sun, w * 0.017, Paint()..color = const Color(0xFFFFF3D6));
@@ -3459,7 +4091,10 @@ class _ArtworkPainter extends CustomPainter {
       final cx = w * (0.08 + rnd.nextDouble() * 0.85);
       final cy = h * (0.08 + rnd.nextDouble() * 0.22);
       final cw = w * (0.06 + rnd.nextDouble() * 0.14);
-      final cloud = Paint()..color = Colors.white.withValues(alpha: 0.045 + rnd.nextDouble() * 0.05);
+      final cloud = Paint()
+        ..color = Colors.white.withValues(
+          alpha: 0.045 + rnd.nextDouble() * 0.05,
+        );
       for (var j = 0; j < 4; j++) {
         canvas.drawOval(
           Rect.fromCenter(
@@ -3477,7 +4112,8 @@ class _ArtworkPainter extends CustomPainter {
       final path = Path()..moveTo(0, h);
       path.lineTo(0, baseY);
       for (var x = 0.0; x <= w; x += w / 24) {
-        final y = baseY +
+        final y =
+            baseY +
             math.sin((x / w) * math.pi * 2.2 + phase) * amplitude +
             math.sin((x / w) * math.pi * 5.1 + phase * 2) * amplitude * 0.35;
         path.lineTo(x, y);
@@ -3498,7 +4134,9 @@ class _ArtworkPainter extends CustomPainter {
       final path = Path()..moveTo(0, h);
       path.lineTo(0, baseY);
       for (var x = 0.0; x <= w; x += w / 16) {
-        final y = baseY + math.sin((x / w) * math.pi * (1.6 + i * 0.5) + i * 1.3) * h * 0.035;
+        final y =
+            baseY +
+            math.sin((x / w) * math.pi * (1.6 + i * 0.5) + i * 1.3) * h * 0.035;
         path.lineTo(x, y);
       }
       path
@@ -3533,8 +4171,16 @@ class _ArtworkPainter extends CustomPainter {
       final x = rnd.nextDouble() * w;
       final y = h * (0.9 + rnd.nextDouble() * 0.1);
       final len = h * (0.006 + rnd.nextDouble() * 0.02);
-      grass.color = Color.lerp(const Color(0xFF3B2E20), const Color(0xFF8C7448), rnd.nextDouble())!;
-      canvas.drawLine(Offset(x, y), Offset(x + rnd.nextDouble() * 3 - 1.5, y - len), grass);
+      grass.color = Color.lerp(
+        const Color(0xFF3B2E20),
+        const Color(0xFF8C7448),
+        rnd.nextDouble(),
+      )!;
+      canvas.drawLine(
+        Offset(x, y),
+        Offset(x + rnd.nextDouble() * 3 - 1.5, y - len),
+        grass,
+      );
     }
 
     // Vignettage doux
@@ -3612,8 +4258,12 @@ class _OverlayPainter extends CustomPainter {
     final h = size.height;
     final sx = docWidth > 0 ? w / docWidth : 1.0;
     final sy = docHeight > 0 ? h / docHeight : 1.0;
-    Rect mapRect(Rect rect) =>
-        Rect.fromLTWH(rect.left * sx, rect.top * sy, rect.width * sx, rect.height * sy);
+    Rect mapRect(Rect rect) => Rect.fromLTWH(
+      rect.left * sx,
+      rect.top * sy,
+      rect.width * sx,
+      rect.height * sy,
+    );
     Offset mapPoint(Offset point) => Offset(point.dx * sx, point.dy * sy);
 
     if (showGrid) {
@@ -3622,8 +4272,16 @@ class _OverlayPainter extends CustomPainter {
         ..strokeWidth = 0.7;
       const divisions = 12;
       for (var i = 1; i < divisions; i++) {
-        canvas.drawLine(Offset(w * i / divisions, 0), Offset(w * i / divisions, h), grid);
-        canvas.drawLine(Offset(0, h * i / divisions), Offset(w, h * i / divisions), grid);
+        canvas.drawLine(
+          Offset(w * i / divisions, 0),
+          Offset(w * i / divisions, h),
+          grid,
+        );
+        canvas.drawLine(
+          Offset(0, h * i / divisions),
+          Offset(w, h * i / divisions),
+          grid,
+        );
       }
     }
 
@@ -3647,7 +4305,9 @@ class _OverlayPainter extends CustomPainter {
 
     final summary = selection;
     if (summary != null) {
-      final rect = mapRect(Rect.fromLTWH(summary.x, summary.y, summary.width, summary.height));
+      final rect = mapRect(
+        Rect.fromLTWH(summary.x, summary.y, summary.width, summary.height),
+      );
       _drawDashed(canvas, rect, Colors.black, 4, offset: 4);
       _drawDashed(canvas, rect, Colors.white, 4);
     }
@@ -3767,18 +4427,26 @@ class _OverlayPainter extends CustomPainter {
         final point = mapPoint(Offset(node.point.x, node.point.y));
         final out = node.outHandle;
         if (out != null) {
-          final handle = mapPoint(Offset(node.point.x + out.x, node.point.y + out.y));
+          final handle = mapPoint(
+            Offset(node.point.x + out.x, node.point.y + out.y),
+          );
           canvas.drawLine(point, handle, handleLine);
           canvas.drawCircle(handle, 3.2, handleDot);
         }
         final inn = node.inHandle;
         if (inn != null) {
-          final handle = mapPoint(Offset(node.point.x + inn.x, node.point.y + inn.y));
+          final handle = mapPoint(
+            Offset(node.point.x + inn.x, node.point.y + inn.y),
+          );
           canvas.drawLine(point, handle, handleLine);
           canvas.drawCircle(handle, 3.2, handleDot);
         }
         if (i == 0 && penNodes.length >= 2) {
-          canvas.drawCircle(point, 9, Paint()..color = accent.withValues(alpha: 0.25));
+          canvas.drawCircle(
+            point,
+            9,
+            Paint()..color = accent.withValues(alpha: 0.25),
+          );
           canvas.drawCircle(
             point,
             9,
@@ -3819,11 +4487,13 @@ class _OverlayPainter extends CustomPainter {
         final tp = nodeTransform.applyPoint(Offset(p.x, p.y));
         return VectorPointData(tp.dx, tp.dy);
       }
+
       VectorPointData? applyHandle(VectorPointData? h) {
         if (h == null) return null;
         final th = nodeTransform.applyVector(Offset(h.x, h.y));
         return VectorPointData(th.dx, th.dy);
       }
+
       final transformedVector = VectorData(
         path: VectorPathData([
           for (final subpath in vector.path.subpaths)
@@ -3891,9 +4561,9 @@ class _OverlayPainter extends CustomPainter {
                 radius,
                 selected
                     ? (Paint()
-                      ..color = Colors.white
-                      ..style = PaintingStyle.stroke
-                      ..strokeWidth = 1.2)
+                        ..color = Colors.white
+                        ..style = PaintingStyle.stroke
+                        ..strokeWidth = 1.2)
                     : handleBorder,
               );
             }
@@ -3902,7 +4572,11 @@ class _OverlayPainter extends CustomPainter {
             drawHandle(node.outHandle);
           }
           final size = selected ? 10.0 : 7.0;
-          final rect = Rect.fromCenter(center: point, width: size, height: size);
+          final rect = Rect.fromCenter(
+            center: point,
+            width: size,
+            height: size,
+          );
           canvas.drawRect(
             rect,
             Paint()..color = selected ? accent : Colors.white,
@@ -3924,7 +4598,9 @@ class _OverlayPainter extends CustomPainter {
       final radius = math.max(1.0, brushRadiusDoc * sx);
       final tiltMagnitude = math.min(1.0, brushTilt.distance);
       final stretch = 1 + 1.5 * brushTiltSensitivity * tiltMagnitude;
-      final angle = tiltMagnitude > 0 ? math.atan2(brushTilt.dy, brushTilt.dx) : 0.0;
+      final angle = tiltMagnitude > 0
+          ? math.atan2(brushTilt.dy, brushTilt.dx)
+          : 0.0;
       final outline = Rect.fromCenter(
         center: Offset.zero,
         width: radius * 2 * stretch,
@@ -3985,7 +4661,9 @@ class _OverlayPainter extends CustomPainter {
       final center = (corners[0] + corners[2]) / 2;
       final outward = topMid - center;
       final length = outward.distance;
-      final rot = length > 0 ? topMid + outward / length * 18 : Offset(topMid.dx, topMid.dy - 18);
+      final rot = length > 0
+          ? topMid + outward / length * 18
+          : Offset(topMid.dx, topMid.dy - 18);
       canvas.drawLine(topMid, rot, border);
       final points = <Offset>[
         ...corners,
@@ -4004,7 +4682,13 @@ class _OverlayPainter extends CustomPainter {
     }
   }
 
-  void _drawDashed(Canvas canvas, Rect rect, Color color, double dash, {double offset = 0}) {
+  void _drawDashed(
+    Canvas canvas,
+    Rect rect,
+    Color color,
+    double dash, {
+    double offset = 0,
+  }) {
     final paint = Paint()
       ..color = color.withValues(alpha: 0.9)
       ..strokeWidth = 1;
@@ -4054,7 +4738,12 @@ class _OverlayPainter extends CustomPainter {
 }
 
 class _RulerPainter extends CustomPainter {
-  _RulerPainter({required this.horizontal, required this.origin, required this.scale, required this.docLength});
+  _RulerPainter({
+    required this.horizontal,
+    required this.origin,
+    required this.scale,
+    required this.docLength,
+  });
 
   final bool horizontal;
   final Offset origin;
@@ -4077,33 +4766,69 @@ class _RulerPainter extends CustomPainter {
       ..color = Pal.textDim
       ..strokeWidth = 1;
 
-    for (var v = 0.0; v <= docLength; v += step) {
-      final pos = start + v * scale;
-      if (pos < -20 || pos > axisLen + 20) continue;
-      final isMajor = (v / step).round() % 4 == 0;
-      if (horizontal) {
-        canvas.drawLine(Offset(pos, size.height - (isMajor ? 8 : 4)), Offset(pos, size.height), isMajor ? major : tick);
-        if (isMajor) {
-          _label(canvas, _fmt(v), Offset(pos + 2, 1), size);
-        }
-      } else {
-        canvas.drawLine(Offset(size.width - (isMajor ? 8 : 4), pos), Offset(size.width, pos), isMajor ? major : tick);
-        if (isMajor) {
-          _label(canvas, _fmt(v), Offset(1, pos + 2), size, vertical: true);
+    // Ne parcourt que les graduations visibles : à fort zoom le document
+    // dépasse largement l'écran et itérer sur toute sa longueur à chaque tick
+    // de pincement est inutile.
+    final tickSpacing = step * scale;
+    if (tickSpacing > 0 && tickSpacing.isFinite) {
+      final firstIndex = math.max(0, ((-20 - start) / tickSpacing).floor());
+      final docLastIndex = (docLength / step).floor();
+      final lastIndex = math.min(
+        docLastIndex,
+        ((axisLen + 20 - start) / tickSpacing).ceil(),
+      );
+      for (var index = firstIndex; index <= lastIndex; index++) {
+        final v = index * step;
+        final pos = start + v * scale;
+        final isMajor = index % 4 == 0;
+        if (horizontal) {
+          canvas.drawLine(
+            Offset(pos, size.height - (isMajor ? 8 : 4)),
+            Offset(pos, size.height),
+            isMajor ? major : tick,
+          );
+          if (isMajor) {
+            _label(canvas, _fmt(v), Offset(pos + 2, 1), size);
+          }
+        } else {
+          canvas.drawLine(
+            Offset(size.width - (isMajor ? 8 : 4), pos),
+            Offset(size.width, pos),
+            isMajor ? major : tick,
+          );
+          if (isMajor) {
+            _label(canvas, _fmt(v), Offset(1, pos + 2), size, vertical: true);
+          }
         }
       }
     }
 
     canvas.drawLine(
       horizontal ? Offset(0, size.height - 0.5) : Offset(size.width - 0.5, 0),
-      horizontal ? Offset(size.width, size.height - 0.5) : Offset(size.width - 0.5, size.height),
+      horizontal
+          ? Offset(size.width, size.height - 0.5)
+          : Offset(size.width - 0.5, size.height),
       Paint()..color = Pal.border,
     );
   }
 
-  void _label(Canvas canvas, String text, Offset at, Size size, {bool vertical = false}) {
-    final span = TextSpan(text: text, style: const TextStyle(fontSize: 8.5, color: Pal.textFaint, fontFeatures: [FontFeature.tabularFigures()]));
-    final painter = TextPainter(text: span, textDirection: TextDirection.ltr)..layout();
+  void _label(
+    Canvas canvas,
+    String text,
+    Offset at,
+    Size size, {
+    bool vertical = false,
+  }) {
+    final span = TextSpan(
+      text: text,
+      style: const TextStyle(
+        fontSize: 8.5,
+        color: Pal.textFaint,
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
+    );
+    final painter = TextPainter(text: span, textDirection: TextDirection.ltr)
+      ..layout();
     if (vertical) {
       canvas.save();
       canvas.translate(at.dx + painter.height, at.dy + painter.width);
@@ -4115,7 +4840,8 @@ class _RulerPainter extends CustomPainter {
     }
   }
 
-  String _fmt(double v) => v >= 1000 ? '${(v / 1000).toStringAsFixed(1)}k' : v.round().toString();
+  String _fmt(double v) =>
+      v >= 1000 ? '${(v / 1000).toStringAsFixed(1)}k' : v.round().toString();
 
   double _niceStep(double raw) {
     final exp = (math.log(raw) / math.ln10).floor();
@@ -4128,7 +4854,10 @@ class _RulerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RulerPainter old) =>
-      old.origin != origin || old.scale != scale || old.horizontal != horizontal;
+      old.origin != origin ||
+      old.scale != scale ||
+      old.horizontal != horizontal ||
+      old.docLength != docLength;
 }
 
 /// Bouton tactile superposé au canevas (actions de l'ébauche de plume).
@@ -4216,11 +4945,7 @@ enum _CropHandle {
 enum _NodeHitKind { anchor, inHandle, outHandle }
 
 class _NodeHit {
-  const _NodeHit({
-    required this.kind,
-    required this.ref,
-    required this.score,
-  });
+  const _NodeHit({required this.kind, required this.ref, required this.score});
 
   final _NodeHitKind kind;
   final NodeRef ref;

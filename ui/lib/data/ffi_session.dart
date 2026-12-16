@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -20,7 +21,7 @@ import 'session_icons.dart';
 /// instantanés arrivent par un flux d'événements et remplacent le cache local.
 class FfiSession extends ImaginSession {
   FfiSession._(this._handle) {
-    _snapshot = _handle.snapshot();
+    _setSnapshot(_handle.snapshot());
     _subscription = _handle.listen().listen(
       _onEvent,
       onError: (Object error, StackTrace stackTrace) {
@@ -37,16 +38,40 @@ class FfiSession extends ImaginSession {
 
   final ffi.SessionHandle _handle;
   late ffi.SessionSnapshotDto _snapshot;
+
+  /// Cache des modèles dérivés de l'instantané courant. Il est invalidé à
+  /// chaque remplacement de [_snapshot] (événement, flush ou adoption).
+  _SessionViewCache? _viewCache;
   StreamSubscription<ffi.SessionEventDto>? _subscription;
+
+  /// Remplace l'instantané courant et jette tous les modèles mis en cache.
+  void _setSnapshot(ffi.SessionSnapshotDto snapshot) {
+    _snapshot = snapshot;
+    _viewCache = null;
+  }
+
+  /// Cache associé à l'instantané courant, créé paresseusement.
+  _SessionViewCache get _view {
+    final cached = _viewCache;
+    if (cached != null && identical(cached.snapshot, _snapshot)) return cached;
+    final created = _SessionViewCache(_snapshot);
+    _viewCache = created;
+    return created;
+  }
 
   /// Canaux séparés : les frames et les transformations live ne doivent pas
   /// reconstruire tout l'écran (seul le canevas les écoute).
   final _Signal _frameSignal = _Signal();
   final _Signal _liveSignal = _Signal();
 
-  /// Vrai entre beginLayerTransform et end/cancel : les événements de
-  /// contenu intermédiaires restent dans le canal live, pas le notifier UI.
-  bool _layerGestureActive = false;
+  /// Vrai entre begin et end/cancel d'un geste interactif (trait, gomme,
+  /// retouche ou transformation de calque) : les événements de contenu
+  /// intermédiaires restent dans le canal live, pas le notifier UI.
+  bool _gestureActive = false;
+
+  /// Jeton du geste courant : un nouveau begin incrémente l'époque pour qu'un
+  /// end/cancel encore en file n'éteigne pas le geste suivant.
+  int _gestureEpoch = 0;
 
   @override
   Listenable get canvasFrameListenable => _frameSignal;
@@ -80,17 +105,31 @@ class FfiSession extends ImaginSession {
   Object? get lastError => _lastError;
 
   @override
-  RendererDiagnostics get rendererDiagnostics => _mapRendererDiagnostics(
-    _handle.rendererDiagnostics(),
-  );
+  RendererDiagnostics get rendererDiagnostics =>
+      _mapRendererDiagnostics(_handle.rendererDiagnostics());
 
   bool _viewportSurfaceAttached = false;
+
+  /// Sur Android, le viewport doit impérativement passer par le GPU et la
+  /// présentation zéro-copie : aucun repli CPU/readback n'est autorisé.
+  @override
+  bool get requiresDirectViewport => Platform.isAndroid;
 
   @override
   bool get supportsDirectViewport =>
       !_disposed &&
       rendererDiagnostics.supportsExternalSurface &&
       rendererDiagnostics.isGpu;
+
+  /// Descripteur lisible d'une erreur FFI (code, message, détail).
+  static String _describeError(Object error) {
+    if (error is ffi.ImaginError) {
+      final detail = error.detail;
+      return '${error.code}: ${error.message}'
+          '${detail == null || detail.isEmpty ? '' : ' ($detail)'}';
+    }
+    return '$error';
+  }
 
   static RendererDiagnostics _mapRendererDiagnostics(
     ffi.RendererDiagnosticsDto dto,
@@ -129,20 +168,57 @@ class FfiSession extends ImaginSession {
   }
 
   bool _adoptLatestSnapshot() {
+    if (_disposed) return false;
     final latest = _handle.snapshot();
     if (latest.generation.toInt() < _snapshot.generation.toInt()) return false;
-    _snapshot = latest;
+    _setSnapshot(latest);
     notifyListeners();
     return true;
   }
 
+  /// Démarre un geste interactif : les événements de contenu suivants iront
+  /// au canal live jusqu'à la fin du geste.
+  void _beginGesture() {
+    _gestureEpoch++;
+    _gestureActive = true;
+  }
+
+  /// Clôt le geste [epoch] et publie une seule fois l'état final à l'UI.
+  ///
+  /// Si un geste plus récent a déjà commencé, on ne touche ni au drapeau ni à
+  /// l'UI : son propre end/cancel publiera l'état final.
+  void _endGesture(int epoch) {
+    if (!_gestureActive || _gestureEpoch != epoch) return;
+    _gestureActive = false;
+    if (_disposed) return;
+    if (!_adoptLatestSnapshot()) notifyListeners();
+  }
+
+  /// Sérialise la commande de fin d'un geste puis clôt le geste [epoch].
+  void _enqueueGestureEnd(Future<void> Function() action) {
+    final epoch = _gestureEpoch;
+    unawaited(
+      _enqueue(() async {
+        try {
+          await action();
+        } finally {
+          _endGesture(epoch);
+        }
+      }),
+    );
+  }
+
   void _onEvent(ffi.SessionEventDto event) {
     if (_disposed) return;
+    final generation = event.generation.toInt();
+    final currentGeneration = _snapshot.generation.toInt();
     // Les instantanés sont ordonnés par génération : ne jamais régresser si un
-    // relevé synchrone plus récent a déjà été lu par `flush()`.
-    if (event.generation.toInt() < _snapshot.generation.toInt()) return;
-    _snapshot = event.snapshot;
-    if (_layerGestureActive && event.kind == ffi.EventKindDto.content) {
+    // relevé synchrone plus récent a déjà été lu par `flush()`, et ne pas
+    // notifier deux fois la même génération (ex. événement de fin de geste
+    // arrivé après l'adoption de l'instantané final).
+    if (generation <= currentGeneration) return;
+    _setSnapshot(event.snapshot);
+    if (_gestureActive && event.kind == ffi.EventKindDto.content) {
       _liveSignal.emit();
     } else {
       notifyListeners();
@@ -201,6 +277,10 @@ class FfiSession extends ImaginSession {
   @override
   void dispose() {
     _disposed = true;
+    _gestureActive = false;
+    _viewCache = null;
+    _pendingLayerTransform = null;
+    _pendingViewportRequest = null;
     _viewportSurfaceAttached = false;
     final subscription = _subscription;
     _subscription = null;
@@ -214,26 +294,12 @@ class FfiSession extends ImaginSession {
   // --- document -----------------------------------------------------------
 
   @override
-  ImaginDocument? get document {
-    final document = _snapshot.document;
-    if (document == null) return null;
-    return ImaginDocument(
-      name: document.name,
-      width: document.width,
-      height: document.height,
-      resolution: document.resolution,
-      colorSpace: document.colorSpace,
-      bitDepth: document.bitDepth,
-      dirty: document.dirty,
-      seed: document.seed,
-    );
-  }
+  ImaginDocument? get document => _view.document;
 
   @override
-  List<ImaginLayer> get layers =>
-      List.unmodifiable(_snapshot.layers.map(_toLayer));
+  List<ImaginLayer> get layers => _view.layers;
 
-  ImaginLayer _toLayer(ffi.LayerDto layer) => ImaginLayer(
+  static ImaginLayer _toLayer(ffi.LayerDto layer) => ImaginLayer(
     id: layer.id,
     name: layer.name,
     kind: _toLayerKind(layer.kind),
@@ -287,23 +353,10 @@ class FfiSession extends ImaginSession {
   };
 
   @override
-  ImaginLayer? get selectedLayer {
-    final selectedId = _snapshot.selectedLayer;
-    if (selectedId != null) {
-      for (final layer in _snapshot.layers) {
-        if (layer.id == selectedId) return _toLayer(layer);
-      }
-    }
-    return _snapshot.layers.isEmpty ? null : _toLayer(_snapshot.layers.first);
-  }
+  ImaginLayer? get selectedLayer => _view.selectedLayer;
 
   @override
-  List<RecentDocument> get recents => List.unmodifiable(
-    _snapshot.recents.map(
-      (recent) =>
-          RecentDocument(recent.name, recent.size, recent.age, recent.seed),
-    ),
-  );
+  List<RecentDocument> get recents => _view.recents;
 
   @override
   void createDocument(NewDocumentSpec spec) => unawaited(
@@ -342,18 +395,10 @@ class FfiSession extends ImaginSession {
   // --- outils -------------------------------------------------------------
 
   @override
-  String get activeToolId {
-    final id = _snapshot.activeTool;
-    return catalog.legacySelectionTools.containsKey(id)
-        ? catalog.selectToolId
-        : id;
-  }
+  String get activeToolId => _view.activeToolId;
 
   @override
-  ToolSpec get activeTool => catalog.tools.firstWhere(
-    (tool) => tool.id == activeToolId,
-    orElse: () => catalog.tools.first,
-  );
+  ToolSpec get activeTool => _view.activeTool;
 
   @override
   void selectTool(String id) {
@@ -744,25 +789,15 @@ class FfiSession extends ImaginSession {
 
   @override
   num numberValue(String ownerId, ControlSpec control) {
-    for (final entry in _snapshot.controls) {
-      if (entry.ownerId == ownerId &&
-          entry.controlId == control.id &&
-          entry.number != null) {
-        return entry.number!;
-      }
-    }
+    final value = _view.numberOverrides[(ownerId, control.id)];
+    if (value != null) return value;
     return control.defaultValue;
   }
 
   @override
   String choiceValue(String ownerId, ControlSpec control) {
-    for (final entry in _snapshot.controls) {
-      if (entry.ownerId == ownerId &&
-          entry.controlId == control.id &&
-          entry.choice != null) {
-        return entry.choice!;
-      }
-    }
+    final value = _view.choiceOverrides[(ownerId, control.id)];
+    if (value != null) return value;
     return control.defaultChoice;
   }
 
@@ -795,17 +830,9 @@ class FfiSession extends ImaginSession {
   // --- réglages appliqués -------------------------------------------------
 
   @override
-  List<AppliedAdjustment> get appliedAdjustments => List.unmodifiable(
-    _snapshot.appliedAdjustments.map(
-      (applied) => AppliedAdjustment(
-        applied.instanceId,
-        _specFor(applied.info),
-        enabled: applied.enabled,
-      ),
-    ),
-  );
+  List<AppliedAdjustment> get appliedAdjustments => _view.appliedAdjustments;
 
-  AdjustmentSpec _specFor(ffi.AdjustmentInfoDto info) {
+  static AdjustmentSpec _specFor(ffi.AdjustmentInfoDto info) {
     for (final spec in catalog.adjustments) {
       if (spec.id == info.id) return spec;
     }
@@ -911,11 +938,7 @@ class FfiSession extends ImaginSession {
   };
 
   @override
-  List<HistoryEntry> get history => List.unmodifiable(
-    _snapshot.history.map(
-      (entry) => HistoryEntry(entry.label, icon: _historyIcon(entry.icon)),
-    ),
-  );
+  List<HistoryEntry> get history => _view.history;
 
   @override
   int get historyIndex => _snapshot.historyIndex.toInt();
@@ -1099,7 +1122,17 @@ class FfiSession extends ImaginSession {
     required int width,
     required int height,
   }) async {
-    if (_disposed || surfaceId <= 0 || width <= 0 || height <= 0) return false;
+    // Flutter attribue le premier identifiant de texture à 0 : seul un
+    // identifiant négatif est invalide.
+    if (_disposed || surfaceId < 0 || width <= 0 || height <= 0) {
+      _viewportSurfaceAttached = false;
+      final error = StateError(
+        'Surface viewport invalide (surfaceId=$surfaceId, ${width}x$height)',
+      );
+      _lastError = error;
+      debugPrint('Attachement surface zéro-copie refusé : $error');
+      return false;
+    }
     try {
       final attached = await _handle.attachViewportSurface(
         surfaceId: BigInt.from(surfaceId),
@@ -1107,10 +1140,22 @@ class FfiSession extends ImaginSession {
         height: height,
       );
       _viewportSurfaceAttached = attached;
+      if (!attached) {
+        final error = StateError(
+          'Attachement surface zéro-copie refusé par le cœur '
+          '(surfaceId=$surfaceId, ${width}x$height)',
+        );
+        _lastError = error;
+        debugPrint('$error');
+      }
       return attached;
     } catch (error) {
       _lastError = error;
       _viewportSurfaceAttached = false;
+      debugPrint(
+        'Attachement surface zéro-copie échoué '
+        '(surfaceId=$surfaceId) : ${_describeError(error)}',
+      );
       return false;
     }
   }
@@ -1124,12 +1169,23 @@ class FfiSession extends ImaginSession {
       return false;
     }
     try {
-      return await _handle.resizeViewportSurface(
+      final resized = await _handle.resizeViewportSurface(
         width: width,
         height: height,
       );
+      if (!resized) {
+        final error = StateError(
+          'Redimensionnement surface zéro-copie refusé (${width}x$height)',
+        );
+        _lastError = error;
+        debugPrint('$error');
+      }
+      return resized;
     } catch (error) {
       _lastError = error;
+      debugPrint(
+        'Redimensionnement surface zéro-copie échoué : ${_describeError(error)}',
+      );
       return false;
     }
   }
@@ -1142,12 +1198,22 @@ class FfiSession extends ImaginSession {
       await _handle.detachViewportSurface();
     } catch (error) {
       _lastError = error;
+      debugPrint(
+        'Détachement surface zéro-copie échoué : ${_describeError(error)}',
+      );
     }
   }
 
   @override
   Future<bool> presentViewport(CanvasViewportRequest request) async {
-    if (_disposed || !_viewportSurfaceAttached) return false;
+    if (_disposed || !_viewportSurfaceAttached) {
+      final error = StateError(
+        'Présentation directe impossible : aucune surface zéro-copie attachée',
+      );
+      _lastError = error;
+      if (requiresDirectViewport) debugPrint('$error');
+      return false;
+    }
     try {
       final dto = ffi.ViewportRequestDto(
         x: request.x,
@@ -1158,9 +1224,16 @@ class FfiSession extends ImaginSession {
         outHeight: request.outHeight,
       );
       final signal = await _handle.presentViewport(request: dto);
+      if (!signal.presented) {
+        final reason = signal.fallbackReason ?? 'raison inconnue';
+        final error = StateError('Présentation directe refusée : $reason');
+        _lastError = error;
+        debugPrint('Présentation zéro-copie refusée : $reason');
+      }
       return signal.presented;
     } catch (error) {
       _lastError = error;
+      debugPrint('Présentation zéro-copie échouée : ${_describeError(error)}');
       return false;
     }
   }
@@ -1174,6 +1247,15 @@ class FfiSession extends ImaginSession {
   /// avalée : l'édition continue avec la frame précédente.
   @override
   Future<void> requestViewport(CanvasViewportRequest request) {
+    // Mode strict Android : le readback CPU est interdit, même en secours.
+    if (requiresDirectViewport) {
+      final error = StateError(
+        'Repli readback désactivé en mode GPU zéro-copie',
+      );
+      _lastError = error;
+      debugPrint('$error');
+      return Future<void>.error(error);
+    }
     // Les frames ne passent pas par la file des commandes : une frame lente ne
     // doit jamais retarder les échantillons de pinceau suivants. Une seule
     // requête est en vol ; les suivantes sont coalescées sur la plus récente
@@ -1321,31 +1403,10 @@ class FfiSession extends ImaginSession {
   int get contentRevision => _snapshot.renderRevision.toInt();
 
   @override
-  SelectionSummary? get selection {
-    final selection = _snapshot.selection;
-    if (selection == null) return null;
-    final bounds = selection.bounds;
-    return SelectionSummary(
-      x: bounds.x.toDouble(),
-      y: bounds.y.toDouble(),
-      width: bounds.width.toDouble(),
-      height: bounds.height.toDouble(),
-      coverage: selection.coverage,
-    );
-  }
+  SelectionSummary? get selection => _view.selection;
 
   @override
-  CropState? get crop {
-    final crop = _snapshot.crop;
-    if (crop == null) return null;
-    return CropState(
-      x: crop.x,
-      y: crop.y,
-      width: crop.width,
-      height: crop.height,
-      angleDegrees: crop.angleDegrees,
-    );
-  }
+  CropState? get crop => _view.crop;
 
   static List<ffi.PointDto> _points(List<CanvasPoint> points) => [
     for (final point in points) ffi.PointDto(x: point.x, y: point.y),
@@ -1530,9 +1591,8 @@ class FfiSession extends ImaginSession {
   );
 
   @override
-  void rasterizeEffects(String layerId) => unawaited(
-    _enqueue(() => _handle.rasterizeEffects(layerId: layerId)),
-  );
+  void rasterizeEffects(String layerId) =>
+      unawaited(_enqueue(() => _handle.rasterizeEffects(layerId: layerId)));
 
   @override
   void beginStroke({
@@ -1541,17 +1601,20 @@ class FfiSession extends ImaginSession {
     double pressure = 1,
     double tiltX = 0,
     double tiltY = 0,
-  }) => unawaited(
-    _enqueue(
-      () => _handle.beginStroke(
-        x: x,
-        y: y,
-        pressure: pressure,
-        tiltX: tiltX,
-        tiltY: tiltY,
+  }) {
+    _beginGesture();
+    unawaited(
+      _enqueue(
+        () => _handle.beginStroke(
+          x: x,
+          y: y,
+          pressure: pressure,
+          tiltX: tiltX,
+          tiltY: tiltY,
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   @override
   void updateStroke({
@@ -1573,10 +1636,10 @@ class FfiSession extends ImaginSession {
   );
 
   @override
-  void endStroke() => unawaited(_enqueue(_handle.endStroke));
+  void endStroke() => _enqueueGestureEnd(_handle.endStroke);
 
   @override
-  void cancelStroke() => unawaited(_enqueue(_handle.cancelStroke));
+  void cancelStroke() => _enqueueGestureEnd(_handle.cancelStroke);
 
   @override
   void applyCrop({
@@ -1636,7 +1699,7 @@ class FfiSession extends ImaginSession {
 
   @override
   void beginLayerTransform(String id) {
-    _layerGestureActive = true;
+    _beginGesture();
     _pendingLayerTransform = null;
     unawaited(_enqueue(() => _handle.beginLayerTransform(id: id)));
   }
@@ -1652,23 +1715,26 @@ class FfiSession extends ImaginSession {
     _transformDrainScheduled = true;
     unawaited(
       _enqueue(() async {
-        _transformDrainScheduled = false;
-        while (_pendingLayerTransform != null && !_disposed) {
-          final pending = _pendingLayerTransform!;
-          _pendingLayerTransform = null;
-          await _handle.updateLayerTransform(
-            id: pending.id,
-            dx: pending.dx,
-            dy: pending.dy,
-          );
+        try {
+          while (_pendingLayerTransform != null && !_disposed) {
+            final pending = _pendingLayerTransform!;
+            _pendingLayerTransform = null;
+            await _handle.updateLayerTransform(
+              id: pending.id,
+              dx: pending.dx,
+              dy: pending.dy,
+            );
+          }
+        } finally {
+          _transformDrainScheduled = false;
         }
       }),
     );
   }
 
   @override
-  void endLayerTransform() => unawaited(
-    _enqueue(() async {
+  void endLayerTransform() {
+    _enqueueGestureEnd(() async {
       // Envoie la dernière position accumulée avant de clore le geste.
       final pending = _pendingLayerTransform;
       _pendingLayerTransform = null;
@@ -1680,21 +1746,13 @@ class FfiSession extends ImaginSession {
         );
       }
       await _handle.endLayerTransform();
-      _layerGestureActive = false;
-      if (!_disposed) _adoptLatestSnapshot();
-    }),
-  );
+    });
+  }
 
   @override
   void cancelLayerTransform() {
     _pendingLayerTransform = null;
-    unawaited(
-      _enqueue(() async {
-        await _handle.cancelLayerTransform();
-        _layerGestureActive = false;
-        if (!_disposed) _adoptLatestSnapshot();
-      }),
-    );
+    _enqueueGestureEnd(_handle.cancelLayerTransform);
   }
 
   @override
@@ -1715,13 +1773,8 @@ class FfiSession extends ImaginSession {
       unawaited(_enqueue(() => _handle.resetLayerTransform(id: id)));
 
   double _controlNumber(String ownerId, String controlId) {
-    for (final entry in _snapshot.controls) {
-      if (entry.ownerId == ownerId &&
-          entry.controlId == controlId &&
-          entry.number != null) {
-        return entry.number!;
-      }
-    }
+    final value = _view.numberOverrides[(ownerId, controlId)];
+    if (value != null) return value;
     // Retombe sur le défaut du descripteur, seule source de vérité côté UI.
     if (ownerId.startsWith('tool:')) {
       final toolId = ownerId.substring('tool:'.length);
@@ -1885,11 +1938,201 @@ class FfiSession extends ImaginSession {
   // --- aperçu -------------------------------------------------------------
 
   @override
-  CanvasPreview get preview => CanvasPreview(
-    exposure: _snapshot.preview.exposure,
-    contrast: _snapshot.preview.contrast,
-    saturation: _snapshot.preview.saturation,
-    temperature: _snapshot.preview.temperature,
+  CanvasPreview get preview => _view.preview;
+}
+
+/// Modèles dérivés d'un instantané immuable, calculés une seule fois.
+///
+/// Les listes exposées sont non modifiables et réutilisées tant que
+/// l'instantané propriétaire ([snapshot]) reste celui de la session.
+class _SessionViewCache {
+  _SessionViewCache(this.snapshot);
+
+  final ffi.SessionSnapshotDto snapshot;
+
+  bool _documentResolved = false;
+  ImaginDocument? _document;
+
+  ImaginDocument? get document {
+    if (!_documentResolved) {
+      _documentResolved = true;
+      final document = snapshot.document;
+      if (document != null) {
+        _document = ImaginDocument(
+          name: document.name,
+          width: document.width,
+          height: document.height,
+          resolution: document.resolution,
+          colorSpace: document.colorSpace,
+          bitDepth: document.bitDepth,
+          dirty: document.dirty,
+          seed: document.seed,
+        );
+      }
+    }
+    return _document;
+  }
+
+  List<ImaginLayer>? _layers;
+  Map<String, ImaginLayer>? _layersById;
+
+  List<ImaginLayer> get layers =>
+      _layers ??= List.unmodifiable(snapshot.layers.map(FfiSession._toLayer));
+
+  Map<String, ImaginLayer> get _layersByIdMap {
+    final cached = _layersById;
+    if (cached != null) return cached;
+    final byId = <String, ImaginLayer>{};
+    for (final layer in layers) {
+      byId.putIfAbsent(layer.id, () => layer);
+    }
+    _layersById = byId;
+    return byId;
+  }
+
+  bool _selectedLayerResolved = false;
+  ImaginLayer? _selectedLayer;
+
+  ImaginLayer? get selectedLayer {
+    if (!_selectedLayerResolved) {
+      _selectedLayerResolved = true;
+      final selectedId = snapshot.selectedLayer;
+      _selectedLayer =
+          (selectedId == null ? null : _layersByIdMap[selectedId]) ??
+          (layers.isEmpty ? null : layers.first);
+    }
+    return _selectedLayer;
+  }
+
+  List<RecentDocument>? _recents;
+
+  List<RecentDocument> get recents => _recents ??= List.unmodifiable(
+    snapshot.recents.map(
+      (recent) =>
+          RecentDocument(recent.name, recent.size, recent.age, recent.seed),
+    ),
+  );
+
+  List<AppliedAdjustment>? _appliedAdjustments;
+
+  List<AppliedAdjustment> get appliedAdjustments =>
+      _appliedAdjustments ??= List.unmodifiable(
+        snapshot.appliedAdjustments.map(
+          (applied) => AppliedAdjustment(
+            applied.instanceId,
+            FfiSession._specFor(applied.info),
+            enabled: applied.enabled,
+          ),
+        ),
+      );
+
+  List<HistoryEntry>? _history;
+
+  List<HistoryEntry> get history => _history ??= List.unmodifiable(
+    snapshot.history.map(
+      (entry) =>
+          HistoryEntry(entry.label, icon: FfiSession._historyIcon(entry.icon)),
+    ),
+  );
+
+  bool _selectionResolved = false;
+  SelectionSummary? _selection;
+
+  SelectionSummary? get selection {
+    if (!_selectionResolved) {
+      _selectionResolved = true;
+      final selection = snapshot.selection;
+      if (selection != null) {
+        final bounds = selection.bounds;
+        _selection = SelectionSummary(
+          x: bounds.x.toDouble(),
+          y: bounds.y.toDouble(),
+          width: bounds.width.toDouble(),
+          height: bounds.height.toDouble(),
+          coverage: selection.coverage,
+        );
+      }
+    }
+    return _selection;
+  }
+
+  bool _cropResolved = false;
+  CropState? _crop;
+
+  CropState? get crop {
+    if (!_cropResolved) {
+      _cropResolved = true;
+      final crop = snapshot.crop;
+      if (crop != null) {
+        _crop = CropState(
+          x: crop.x,
+          y: crop.y,
+          width: crop.width,
+          height: crop.height,
+          angleDegrees: crop.angleDegrees,
+        );
+      }
+    }
+    return _crop;
+  }
+
+  String? _activeToolId;
+  ToolSpec? _activeTool;
+
+  String get activeToolId {
+    final cached = _activeToolId;
+    if (cached != null) return cached;
+    final id = snapshot.activeTool;
+    final resolved = catalog.legacySelectionTools.containsKey(id)
+        ? catalog.selectToolId
+        : id;
+    _activeToolId = resolved;
+    return resolved;
+  }
+
+  ToolSpec get activeTool => _activeTool ??= catalog.tools.firstWhere(
+    (tool) => tool.id == activeToolId,
+    orElse: () => catalog.tools.first,
+  );
+
+  Map<(String, String), double>? _numberOverrides;
+  Map<(String, String), String>? _choiceOverrides;
+
+  /// Première dérogation numérique non nulle par `(ownerId, controlId)`.
+  Map<(String, String), double> get numberOverrides {
+    final cached = _numberOverrides;
+    if (cached != null) return cached;
+    final overrides = <(String, String), double>{};
+    for (final entry in snapshot.controls) {
+      final number = entry.number;
+      if (number == null) continue;
+      overrides.putIfAbsent((entry.ownerId, entry.controlId), () => number);
+    }
+    _numberOverrides = overrides;
+    return overrides;
+  }
+
+  /// Premier choix non nul par `(ownerId, controlId)`.
+  Map<(String, String), String> get choiceOverrides {
+    final cached = _choiceOverrides;
+    if (cached != null) return cached;
+    final overrides = <(String, String), String>{};
+    for (final entry in snapshot.controls) {
+      final choice = entry.choice;
+      if (choice == null) continue;
+      overrides.putIfAbsent((entry.ownerId, entry.controlId), () => choice);
+    }
+    _choiceOverrides = overrides;
+    return overrides;
+  }
+
+  CanvasPreview? _preview;
+
+  CanvasPreview get preview => _preview ??= CanvasPreview(
+    exposure: snapshot.preview.exposure,
+    contrast: snapshot.preview.contrast,
+    saturation: snapshot.preview.saturation,
+    temperature: snapshot.preview.temperature,
   );
 }
 

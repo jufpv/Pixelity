@@ -68,9 +68,9 @@ class ZeroCopySurfaceCapabilities {
 ///
 /// Le canevas peut passer par [createCanvasSurface] pour obtenir une poignée
 /// sûre ([ZeroCopyCanvasSurface]) : `null` si le canal natif est absent ou si
-/// le producteur/le pont JNI est indisponible, auquel cas il conserve le
-/// transport CPU/readback. Ce port isole le squelette et permet un double de
-/// test ou un repli propre.
+/// le producteur/le pont JNI est indisponible ; hors mode strict, il conserve
+/// alors le transport CPU/readback (en mode strict, l'erreur est bloquante).
+/// Ce port isole le squelette et permet un double de test ou un repli propre.
 abstract class ZeroCopySurfaceHost {
   /// Vrai si la plateforme expose le canal natif zéro-copie.
   Future<bool> isSupported();
@@ -121,10 +121,10 @@ class ZeroCopyCanvasSurface {
   int get height => _descriptor.height;
   String get kind => _descriptor.kind;
   bool get isReleased => _released;
-  bool get isUsable => !_released;
 
   /// Redimensionne la surface native ; retourne `false` si elle est libérée
-  /// ou si le canal natif a échoué (le canevas peut alors replier en CPU).
+  /// ou si le canal natif a échoué (hors mode strict, le canevas peut alors
+  /// replier en CPU/readback).
   Future<bool> resize({required int width, required int height}) async {
     if (_released) return false;
     final w = width < 1 ? 1 : width;
@@ -161,7 +161,8 @@ class ZeroCopyCanvasSurface {
 }
 
 /// API de commodité pour le canevas : crée une surface et l'encapsule dans une
-/// poignée sûre, ou retourne `null` pour laisser le repli readback.
+/// poignée sûre, ou retourne `null` pour laisser le repli readback hors mode
+/// strict.
 extension ZeroCopySurfaceCanvasHost on ZeroCopySurfaceHost {
   Future<ZeroCopyCanvasSurface?> createCanvasSurface({
     required int width,

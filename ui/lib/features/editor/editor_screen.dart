@@ -54,16 +54,79 @@ class _EditorScreenState extends State<EditorScreen> {
   final ValueNotifier<int> _cropValidation = ValueNotifier<int>(0);
 
   static const double _headerRowHeight = 48;
+  static const double _railWidth = 46;
+  static const double _railInset = Gaps.s + _railWidth + Gaps.s;
   static const double _rightHeaderPillWidth = 148;
+
+  /// Dernière empreinte de l'état qui pilote la coque (en-tête, rails et
+  /// présence de la pilule du bas). Les réglages de panneau et les valeurs de
+  /// contrôles n'en font pas partie : seuls les sous-arbres concernés écoutent
+  /// la session.
+  late String _shellSignature;
+
+  @override
+  void initState() {
+    super.initState();
+    _shellSignature = _computeShellSignature();
+    widget.session.addListener(_onSessionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant EditorScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.removeListener(_onSessionChanged);
+      widget.session.addListener(_onSessionChanged);
+    }
+    _shellSignature = _computeShellSignature();
+  }
 
   @override
   void dispose() {
+    widget.session.removeListener(_onSessionChanged);
     _cropValidation.dispose();
     _zoom.dispose();
     super.dispose();
   }
 
   ImaginSession get session => widget.session;
+
+  String _computeShellSignature() {
+    final s = session;
+    final doc = s.document;
+    final document = doc == null
+        ? '∅'
+        : [
+            doc.name,
+            doc.dirty,
+            doc.width,
+            doc.height,
+            doc.resolution,
+            doc.colorSpace,
+            doc.bitDepth,
+            doc.seed,
+          ].join('\u0001');
+    final toolId = s.activeToolId;
+    final hasBottomPill =
+        usesBottomToolPill(toolId, migrated: widget.migratedBottomPillTools) &&
+        s.activeTool.options.isNotEmpty;
+    return [
+      s.language,
+      document,
+      toolId,
+      hasBottomPill ? 'bottom' : 'panel',
+      s.canUndo ? 'undo' : '-',
+      s.canRedo ? 'redo' : '-',
+    ].join('\u0002');
+  }
+
+  void _onSessionChanged() {
+    if (!mounted) return;
+    final signature = _computeShellSignature();
+    if (signature == _shellSignature) return;
+    _shellSignature = signature;
+    setState(() {});
+  }
 
   void _requestCropValidation() {
     _cropValidation.value++;
@@ -104,329 +167,325 @@ class _EditorScreenState extends State<EditorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        final l10n = AppStrings.forLanguage(session.language);
-        final doc = session.document;
-        if (doc == null) {
-          return AppStringsScope(
-            strings: l10n,
-            child: Scaffold(
-              body: Center(child: Text(l10n.t('noDocument'))),
-            ),
-          );
-        }
+    final l10n = AppStrings.forLanguage(session.language);
+    final doc = session.document;
+    // Le contexte de l'écran survit à la fermeture du volet : les callbacks
+    // du panneau Plus (Exporter, Enregistrer…) l'utilisent après un await.
+    final screenContext = context;
+    if (doc == null) {
+      return AppStringsScope(
+        strings: l10n,
+        child: Scaffold(body: Center(child: Text(l10n.t('noDocument')))),
+      );
+    }
 
-        final media = MediaQuery.of(context);
-        final statusTop = media.padding.top;
-        final navBottom = media.viewPadding.bottom;
-        final safeLeft = media.padding.left;
-        final safeRight = media.padding.right;
-        // La première rangée de pastilles vit dans la zone d'en-tête, collée
-        // sous la barre d'état ; les rails et panneaux commencent en dessous.
-        final controlsTop = statusTop + Gaps.s;
-        final panelTop = controlsTop + _headerRowHeight + 6;
-        // Quitter + Calques occupent la gauche, Annuler|Zoom|Plus la droite :
-        // on borne la pastille document centrée pour éviter les chevauchements.
-        final leftHeaderEdge = safeLeft + 8.0 + 46.0 + 6.0 + 46.0;
-        final halfWidth = media.size.width / 2;
-        final docPillMaxWidth = math.max(
-          90.0,
-          math.min(
-                halfWidth - leftHeaderEdge - 6.0,
-                media.size.width -
-                    safeRight -
-                    8.0 -
-                    _rightHeaderPillWidth -
-                    6.0 -
-                    halfWidth,
-              ) *
-              2,
-        );
-        final activeUsesBottomPill = usesBottomToolPill(
-          session.activeToolId,
-          migrated: widget.migratedBottomPillTools,
-        );
-        final bottomPill = buildBottomToolPill(
-          context,
-          session,
-          migrated: widget.migratedBottomPillTools,
-          onValidateCrop: _requestCropValidation,
-        );
-        // Un seul type de panneau : même largeur, même position, même mécanique.
-        // Sur téléphone, le panneau occupe l'espace utile entre les deux rails ;
-        // sur tablette il reste borné à 340 px pour préserver le canevas.
-        final requestedPanelWidth = (media.size.width * 0.70).clamp(
-          240.0,
-          340.0,
-        );
-        final availablePanelWidth = math.max(
-          160.0,
-          media.size.width - safeLeft - safeRight - 62.0 - 62.0 - 8.0,
-        );
-        final panelWidth = math.min(requestedPanelWidth, availablePanelWidth);
-        final panel = activeUsesBottomPill && _panel == _toolPanel
-            ? null
-            : _panel;
-        final panelOnLeft = _panelOnLeft;
-        final panelBottom =
-            8.0 +
-            navBottom +
-            (bottomPill != null && media.size.height < 480 ? 56.0 : 0.0);
+    final media = MediaQuery.of(context);
+    final statusTop = media.padding.top;
+    final navBottom = media.viewPadding.bottom;
+    final safeLeft = media.padding.left;
+    final safeRight = media.padding.right;
+    // La première rangée de pastilles vit dans la zone d'en-tête, collée
+    // sous la barre d'état ; les rails et panneaux commencent en dessous.
+    final controlsTop = statusTop + Gaps.s;
+    final panelTop = controlsTop + _headerRowHeight + 6;
+    // Quitter + Calques occupent la gauche, Annuler|Zoom|Plus la droite :
+    // on borne la pastille document centrée pour éviter les chevauchements.
+    final leftHeaderEdge =
+        safeLeft + 8.0 + _railWidth + 6.0 + _railWidth;
+    final halfWidth = media.size.width / 2;
+    final docPillMaxWidth = math.max(
+      90.0,
+      math.min(
+            halfWidth - leftHeaderEdge - 6.0,
+            media.size.width -
+                safeRight -
+                8.0 -
+                _rightHeaderPillWidth -
+                6.0 -
+                halfWidth,
+          ) *
+          2,
+    );
+    final activeUsesBottomPill = usesBottomToolPill(
+      session.activeToolId,
+      migrated: widget.migratedBottomPillTools,
+    );
+    final hasBottomPill =
+        activeUsesBottomPill && session.activeTool.options.isNotEmpty;
+    final Widget? bottomPill = hasBottomPill
+        ? ListenableBuilder(
+            listenable: session,
+            builder: (context, _) {
+              final pill = buildBottomToolPill(
+                context,
+                session,
+                migrated: widget.migratedBottomPillTools,
+                onValidateCrop: _requestCropValidation,
+              );
+              return pill ?? const SizedBox.shrink();
+            },
+          )
+        : null;
+    // Un seul type de panneau : même largeur, même position, même mécanique.
+    // Sur téléphone, le panneau occupe l'espace utile entre les deux rails ;
+    // sur tablette il reste borné à 340 px pour préserver le canevas.
+    final requestedPanelWidth = (media.size.width * 0.70).clamp(240.0, 340.0);
+    final availablePanelWidth = math.max(
+      160.0,
+      media.size.width - safeLeft - safeRight - _railInset - _railInset - 8.0,
+    );
+    final panelWidth = math.min(requestedPanelWidth, availablePanelWidth);
+    final panel = activeUsesBottomPill && _panel == _toolPanel ? null : _panel;
+    final panelOnLeft = _panelOnLeft;
+    final panelBottom =
+        8.0 +
+        navBottom +
+        (bottomPill != null && media.size.height < 480 ? 56.0 : 0.0);
 
-        final scaffold = Scaffold(
-          backgroundColor: Pal.bg,
-          body: Stack(
-            children: [
-              Positioned.fill(
-                child: RepaintBoundary(
-                  child: ListenableBuilder(
-                    listenable: _zoom,
-                    builder: (context, _) => CanvasPane(
-                      session: session,
-                      zoom: _zoom,
-                      cropValidation: _cropValidation,
-                    ),
-                  ),
-                ),
+    final scaffold = Scaffold(
+      backgroundColor: Pal.bg,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: _CanvasSessionHost(
+                session: session,
+                zoom: _zoom,
+                cropValidation: _cropValidation,
               ),
-              if (bottomPill != null)
-                Positioned(left: 0, right: 0, bottom: 0, child: bottomPill),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: HeaderZone(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: Gaps.s),
-                    child: SizedBox(
-                      height: _headerRowHeight,
-                      child: Stack(
-                        children: [
-                          Positioned(
-                            left: 8 + safeLeft,
-                            top: 0,
-                            width: 46,
-                            child: Pill(
-                              key: const ValueKey('editor-back-pill'),
-                              child: PillButton(
-                                key: const ValueKey('editor-back-button'),
-                                icon: Icons.arrow_back,
-                                tooltip: l10n.t('backToDocuments'),
-                                active: false,
-                                onTap: () => Navigator.of(context).maybePop(),
-                              ),
-                            ),
+            ),
+          ),
+          if (bottomPill != null)
+            Positioned(left: 0, right: 0, bottom: 0, child: bottomPill),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: HeaderZone(
+              child: Padding(
+                padding: const EdgeInsets.only(top: Gaps.s),
+                child: SizedBox(
+                  height: _headerRowHeight,
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: 8 + safeLeft,
+                        top: 0,
+                        width: _railWidth,
+                        child: Pill(
+                          key: const ValueKey('editor-back-pill'),
+                          child: PillButton(
+                            key: const ValueKey('editor-back-button'),
+                            icon: Icons.arrow_back,
+                            tooltip: l10n.t('backToDocuments'),
+                            active: false,
+                            onTap: () => Navigator.of(context).maybePop(),
                           ),
-                          Positioned(
-                            left: 60 + safeLeft,
-                            top: 0,
-                            width: 46,
-                            child: Pill(
-                              key: const ValueKey('editor-layers-pill'),
-                              child: PillButton(
-                                key: const ValueKey('rail-panel-Calques'),
-                                icon: Icons.layers_outlined,
-                                tooltip: l10n.t('layers'),
-                                active: _panel == 'Calques' && _panelOnLeft,
-                                onTap: () => _onRailPanel('Calques'),
-                              ),
-                            ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 60 + safeLeft,
+                        top: 0,
+                        width: _railWidth,
+                        child: Pill(
+                          key: const ValueKey('editor-layers-pill'),
+                          child: PillButton(
+                            key: const ValueKey('rail-panel-Calques'),
+                            icon: Icons.layers_outlined,
+                            tooltip: l10n.t('layers'),
+                            active: _panel == 'Calques' && _panelOnLeft,
+                            onTap: () => _onRailPanel('Calques'),
                           ),
-                          Positioned.fill(
-                            child: Center(
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: docPillMaxWidth,
-                                ),
-                                child: Pill(
-                                  key: const ValueKey('editor-document-pill'),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 6,
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: docPillMaxWidth,
+                            ),
+                            child: Pill(
+                              key: const ValueKey('editor-document-pill'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 6,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.insert_drive_file_outlined,
+                                    size: 16,
+                                    color: Pal.textDim,
                                   ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(
-                                        Icons.insert_drive_file_outlined,
-                                        size: 16,
-                                        color: Pal.textDim,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Flexible(
-                                        child: Column(
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
                                           mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
                                           children: [
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Flexible(
-                                                  child: Text(
-                                                    doc.name,
-                                                    style: const TextStyle(
-                                                      fontSize: 12.5,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                    ),
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
+                                            Flexible(
+                                              child: Text(
+                                                doc.name,
+                                                style: const TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w600,
                                                 ),
-                                                if (doc.dirty) ...[
-                                                  const SizedBox(width: 5),
-                                                  Container(
-                                                    width: 5,
-                                                    height: 5,
-                                                    decoration:
-                                                        const BoxDecoration(
-                                                          color: Pal.warn,
-                                                          shape:
-                                                              BoxShape.circle,
-                                                        ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                            Text(
-                                              '${doc.sizeLabel} · ${doc.resolution.round()} dpi · ${doc.colorSpace}',
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                color: Pal.textFaint,
-                                                fontFeatures: [
-                                                  FontFeature.tabularFigures(),
-                                                ],
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
                                               ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
                                             ),
+                                            if (doc.dirty) ...[
+                                              const SizedBox(width: 5),
+                                              Container(
+                                                width: 5,
+                                                height: 5,
+                                                decoration: const BoxDecoration(
+                                                  color: Pal.warn,
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                            ],
                                           ],
                                         ),
-                                      ),
-                                    ],
+                                        Text(
+                                          '${doc.sizeLabel} · ${doc.resolution.round()} dpi · ${doc.colorSpace}',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            color: Pal.textFaint,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
+                                ],
                               ),
                             ),
                           ),
-                          Positioned(
-                            right: 8 + safeRight,
-                            top: 0,
-                            child: Pill(
-                              key: const ValueKey('editor-undo-pill'),
-                              axis: Axis.horizontal,
-                              children: [
-                                SizedBox(
-                                  width: 46,
-                                  child: PillButton(
-                                    key: const ValueKey('editor-undo-button'),
-                                    icon: Icons.undo,
-                                    tooltip: l10n.t('undoLong'),
-                                    active: false,
-                                    onTap: session.canUndo
-                                        ? session.undo
-                                        : null,
-                                    onLongPress: () => setState(() {
-                                      _panel = 'Historique';
-                                      _panelOnLeft = false;
-                                    }),
-                                  ),
-                                ),
-                                Container(
-                                  width: 1,
-                                  height: 22,
-                                  color: Pal.glassBorder,
-                                ),
-                                SizedBox(
-                                  key: const ValueKey('editor-zoom-chip'),
-                                  width: 46,
-                                  height: 40,
-                                  child: _ZoomChip(zoom: _zoom),
-                                ),
-                                Container(
-                                  width: 1,
-                                  height: 22,
-                                  color: Pal.glassBorder,
-                                ),
-                                SizedBox(
-                                  width: 46,
-                                  child: PillButton(
-                                    key: const ValueKey('editor-more-button'),
-                                    icon: Icons.more_horiz,
-                                    tooltip: l10n.t('more'),
-                                    active: _panel == 'Plus' && !_panelOnLeft,
-                                    onTap: () =>
-                                        _selectPanel('Plus', left: false),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                      Positioned(
+                        right: 8 + safeRight,
+                        top: 0,
+                        child: Pill(
+                          key: const ValueKey('editor-undo-pill'),
+                          axis: Axis.horizontal,
+                          children: [
+                            SizedBox(
+                              width: _railWidth,
+                              child: PillButton(
+                                key: const ValueKey('editor-undo-button'),
+                                icon: Icons.undo,
+                                tooltip: l10n.t('undoLong'),
+                                active: false,
+                                onTap: session.canUndo ? session.undo : null,
+                                onLongPress: () => setState(() {
+                                  _panel = 'Historique';
+                                  _panelOnLeft = false;
+                                }),
+                              ),
+                            ),
+                            Container(
+                              width: 1,
+                              height: 22,
+                              color: Pal.glassBorder,
+                            ),
+                            SizedBox(
+                              key: const ValueKey('editor-zoom-chip'),
+                              width: _railWidth,
+                              height: 40,
+                              child: _ZoomChip(zoom: _zoom),
+                            ),
+                            Container(
+                              width: 1,
+                              height: 22,
+                              color: Pal.glassBorder,
+                            ),
+                            SizedBox(
+                              width: _railWidth,
+                              child: PillButton(
+                                key: const ValueKey('editor-more-button'),
+                                icon: Icons.more_horiz,
+                                tooltip: l10n.t('more'),
+                                active: _panel == 'Plus' && !_panelOnLeft,
+                                onTap: () => _selectPanel('Plus', left: false),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              if (panel != null)
-                Positioned(
-                  key: ValueKey(
-                    panelOnLeft ? 'editor-panel-left' : 'editor-panel-right',
-                  ),
-                  left: panelOnLeft ? 62 + safeLeft : null,
-                  right: panelOnLeft ? null : 62 + safeRight,
-                  top: panelTop,
-                  bottom: panelBottom,
-                  width: panelWidth,
-                  child: GlassPanel(
-                    radius: Radii.m,
-                    blur: 22,
-                    child: _panelWidget(context, panel, l10n),
-                  ),
-                ),
-              Positioned(
-                key: const ValueKey('editor-left-rail'),
-                left: 8 + safeLeft,
-                top: panelTop,
-                bottom: 8 + navBottom,
-                width: 46,
-                child: LeftSidebar(
-                  session: session,
-                  lowerPanelActions: _lowerPanelActions(l10n),
-                  activePanels: _activePanels(),
-                  onPanel: _onRailPanel,
-                  onTool: _onToolSelected,
-                ),
-              ),
-              Positioned(
-                key: const ValueKey('editor-rail'),
-                right: 8 + safeRight,
-                top: panelTop,
-                bottom: 8 + navBottom,
-                width: 46,
-                child: RightSidebar(
-                  session: session,
-                  onTool: _onToolSelected,
-                  onEffects: () => _selectPanel('Effets', left: false),
-                  effectsActive: _panel == 'Effets' && !_panelOnLeft,
-                ),
-              ),
-            ],
+            ),
           ),
-        );
+          if (panel != null)
+            Positioned(
+              key: ValueKey(
+                panelOnLeft ? 'editor-panel-left' : 'editor-panel-right',
+              ),
+              left: panelOnLeft ? _railInset + safeLeft : null,
+              right: panelOnLeft ? null : _railInset + safeRight,
+              top: panelTop,
+              bottom: panelBottom,
+              width: panelWidth,
+              child: GlassPanel(
+                radius: Radii.m,
+                blur: 22,
+                child: ListenableBuilder(
+                  listenable: session,
+                  builder: (context, _) =>
+                      _panelWidget(screenContext, panel, l10n),
+                ),
+              ),
+            ),
+          Positioned(
+            key: const ValueKey('editor-left-rail'),
+            left: 8 + safeLeft,
+            top: panelTop,
+            bottom: 8 + navBottom,
+            width: _railWidth,
+            child: LeftSidebar(
+              session: session,
+              lowerPanelActions: _lowerPanelActions(l10n),
+              activePanels: _activePanels(),
+              onPanel: _onRailPanel,
+              onTool: _onToolSelected,
+            ),
+          ),
+          Positioned(
+            key: const ValueKey('editor-rail'),
+            right: 8 + safeRight,
+            top: panelTop,
+            bottom: 8 + navBottom,
+            width: _railWidth,
+            child: RightSidebar(
+              session: session,
+              onTool: _onToolSelected,
+              onEffects: () => _selectPanel('Effets', left: false),
+              effectsActive: _panel == 'Effets' && !_panelOnLeft,
+            ),
+          ),
+        ],
+      ),
+    );
 
-        return AppStringsScope(
-          strings: l10n,
-          child: CallbackShortcuts(
-            bindings: _keyboardShortcuts(),
-            child: Focus(autofocus: true, child: scaffold),
-          ),
-        );
-      },
+    return AppStringsScope(
+      strings: l10n,
+      child: CallbackShortcuts(
+        bindings: _keyboardShortcuts(),
+        child: Focus(autofocus: true, child: scaffold),
+      ),
     );
   }
 
@@ -451,7 +510,7 @@ class _EditorScreenState extends State<EditorScreen> {
       // Un second appui sur le Recadrage quitte l'outil et revient à la Main,
       // ce qui valide aussi le cadre de recadrage en cours.
       if (id == 'crop' && session.activeToolId == id) {
-        session.selectTool('hand');
+        _requestCropValidation();
       } else {
         session.selectTool(id);
       }
@@ -646,7 +705,10 @@ class _EditorScreenState extends State<EditorScreen> {
             children: [
               InfoRow(l10n.t('propName'), doc.name),
               InfoRow(l10n.t('propDimensions'), doc.sizeLabel),
-              InfoRow(l10n.t('propResolution'), '${doc.resolution.round()} dpi'),
+              InfoRow(
+                l10n.t('propResolution'),
+                '${doc.resolution.round()} dpi',
+              ),
               InfoRow(l10n.t('propProfile'), doc.colorSpace),
               InfoRow(l10n.t('propDepth'), '${doc.bitDepth} bits/canal'),
               InfoRow(l10n.t('propLayers'), '${session.layers.length}'),
@@ -654,10 +716,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 l10n.t('propAdjustments'),
                 '${session.appliedAdjustments.length}',
               ),
-              InfoRow(
-                l10n.t('propHistory'),
-                '${session.history.length}',
-              ),
+              InfoRow(l10n.t('propHistory'), '${session.history.length}'),
               InfoRow(
                 l10n.t('propNativeFormat'),
                 '.imgn (conteneur ZIP versionné)',
@@ -712,6 +771,119 @@ class _EditorScreenState extends State<EditorScreen> {
 }
 
 // ---------------------------------------------------------------------------
+// Hôte du canevas : ne recrée `CanvasPane` que lorsque son rendu change
+// ---------------------------------------------------------------------------
+
+/// Isole `CanvasPane` des ticks de session sans rapport avec le canevas.
+///
+/// `CanvasPane` écoute déjà la session pour les frames, les gestes live et les
+/// changements d'outil. Ce petit hôte ne le reconstruit que lorsque son
+/// affichage dépend d'un état qui n'est pas couvert par ces canaux : profil,
+/// aperçu procédural, règles/grille/repères, sélection ou recadrage. Un tick
+/// de curseur d'outil ne recrée donc pas le canevas.
+class _CanvasSessionHost extends StatefulWidget {
+  const _CanvasSessionHost({
+    required this.session,
+    required this.zoom,
+    required this.cropValidation,
+  });
+
+  final ImaginSession session;
+  final CanvasZoom zoom;
+  final ValueNotifier<int> cropValidation;
+
+  @override
+  State<_CanvasSessionHost> createState() => _CanvasSessionHostState();
+}
+
+class _CanvasSessionHostState extends State<_CanvasSessionHost> {
+  late String _signature;
+
+  @override
+  void initState() {
+    super.initState();
+    _signature = _computeSignature();
+    widget.session.addListener(_onSessionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _CanvasSessionHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.removeListener(_onSessionChanged);
+      widget.session.addListener(_onSessionChanged);
+    }
+    _signature = _computeSignature();
+  }
+
+  @override
+  void dispose() {
+    widget.session.removeListener(_onSessionChanged);
+    super.dispose();
+  }
+
+  String _computeSignature() {
+    final s = widget.session;
+    final doc = s.document;
+    final preview = s.preview;
+    final selection = s.selection;
+    final crop = s.crop;
+    final buffer = StringBuffer()
+      ..write(
+        doc == null
+            ? '∅'
+            : '${doc.name}|${doc.width}|${doc.height}|'
+                  '${doc.resolution}|${doc.colorSpace}|${doc.bitDepth}|'
+                  '${doc.seed}',
+      )
+      ..write('|tool:${s.activeToolId}')
+      ..write(
+        '|preview:${preview.exposure},${preview.contrast},'
+        '${preview.saturation},${preview.temperature}',
+      )
+      ..write('|bypass:${s.previewBypass ? 1 : 0}')
+      ..write(
+        '|view:${s.showRulers ? 1 : 0}${s.showGrid ? 1 : 0}'
+        '${s.showGuides ? 1 : 0}${s.brushCursor ? 1 : 0}',
+      );
+    if (selection == null) {
+      buffer.write('|sel:-');
+    } else {
+      buffer.write(
+        '|sel:${selection.x},${selection.y},${selection.width},'
+        '${selection.height},${selection.coverage}',
+      );
+    }
+    if (crop == null) {
+      buffer.write('|crop:-');
+    } else {
+      buffer.write(
+        '|crop:${crop.x},${crop.y},${crop.width},${crop.height},'
+        '${crop.angleDegrees}',
+      );
+    }
+    return buffer.toString();
+  }
+
+  void _onSessionChanged() {
+    if (!mounted) return;
+    final signature = _computeSignature();
+    if (signature == _signature) return;
+    _signature = signature;
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CanvasPane(
+      session: widget.session,
+      zoom: widget.zoom,
+      cropValidation: widget.cropValidation,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Barre supérieure
 // ---------------------------------------------------------------------------
 
@@ -723,60 +895,54 @@ class _ZoomChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppStrings.of(context);
-    return ListenableBuilder(
-      listenable: zoom,
-      builder: (context, _) => PopupMenuButton<double>(
-        tooltip: l10n.t('zoom'),
-        onSelected: (value) {
-          if (value == -1) {
-            zoom.zoomBy(1.25);
-          } else if (value == -2) {
-            zoom.zoomBy(0.8);
-          } else if (value == 0) {
-            zoom.fitToScreen();
-          } else {
-            zoom.setPercent(value);
-          }
-        },
-        color: Pal.surfaceHigh,
-        itemBuilder: (_) => [
-          PopupMenuItem(
-            value: -1,
-            height: 48,
-            child: Text(l10n.t('zoomIn'), style: const TextStyle(fontSize: 12)),
+    return PopupMenuButton<double>(
+      tooltip: l10n.t('zoom'),
+      onSelected: (value) {
+        if (value == -1) {
+          zoom.zoomBy(1.25);
+        } else if (value == -2) {
+          zoom.zoomBy(0.8);
+        } else if (value == 0) {
+          zoom.fitToScreen();
+        } else {
+          zoom.setPercent(value);
+        }
+      },
+      color: Pal.surfaceHigh,
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: -1,
+          height: 48,
+          child: Text(l10n.t('zoomIn'), style: const TextStyle(fontSize: 12)),
+        ),
+        PopupMenuItem(
+          value: -2,
+          height: 48,
+          child: Text(l10n.t('zoomOut'), style: const TextStyle(fontSize: 12)),
+        ),
+        PopupMenuItem(
+          value: 0,
+          height: 48,
+          child: Text(
+            l10n.t('fitToScreen'),
+            style: const TextStyle(fontSize: 12),
           ),
+        ),
+        const PopupMenuDivider(),
+        for (final p in [25.0, 50.0, 100.0, 200.0, 400.0])
           PopupMenuItem(
-            value: -2,
+            value: p,
             height: 48,
-            child: Text(
-              l10n.t('zoomOut'),
-              style: const TextStyle(fontSize: 12),
-            ),
+            child: Text('${p.round()} %', style: const TextStyle(fontSize: 12)),
           ),
-          PopupMenuItem(
-            value: 0,
-            height: 48,
-            child: Text(
-              l10n.t('fitToScreen'),
-              style: const TextStyle(fontSize: 12),
-            ),
-          ),
-          const PopupMenuDivider(),
-          for (final p in [25.0, 50.0, 100.0, 200.0, 400.0])
-            PopupMenuItem(
-              value: p,
-              height: 48,
-              child: Text(
-                '${p.round()} %',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ),
-        ],
-        child: SizedBox.expand(
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
+      ],
+      child: SizedBox.expand(
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: ListenableBuilder(
+              listenable: zoom,
+              builder: (context, _) => Text(
                 '${zoom.percent} %',
                 style: const TextStyle(
                   fontSize: 10.5,

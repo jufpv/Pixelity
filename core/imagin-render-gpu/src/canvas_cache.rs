@@ -7,12 +7,18 @@
 //! contenu remplace l'ancienne (mémoire bornée par [`MAX_CANVAS_PIXELS`] et la
 //! dimension maximale de texture de l'adaptateur). Un document trop grand pour
 //! ce budget n'entre pas en cache et le renderer retombe sur le chemin de
-//! composition/readback historique.
+//! composition directe (surface Legacy ou readback) sans canevas.
+
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use imagin_core::{Affine, ColorProfile, Rect};
 
 use crate::pipeline::{create_mip_bind_group, GpuPipelines};
-use crate::renderer::{same_render_nodes, RenderNode};
+use crate::renderer::{same_render_nodes, DocumentSignature, RenderNode};
+
+/// Identifiant unique par canevas résident construit (clé de réutilisation des
+/// ressources d'affichage liées à sa vue d'échantillonnage).
+static NEXT_CANVAS_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Budget maximal de pixels du canevas résident (niveau 0).
 pub(crate) const MAX_CANVAS_PIXELS: u64 = 4096 * 4096;
@@ -77,6 +83,8 @@ pub(crate) fn canvas_eligible(width: u32, height: u32, max_dimension: u32) -> bo
 
 /// Texture du canevas composite et sa chaîne de mipmaps pré-liée.
 pub(crate) struct CachedCanvas {
+    /// Identifiant unique de cette texture de canevas.
+    id: u64,
     /// Largeur du niveau 0.
     width: u32,
     /// Hauteur du niveau 0.
@@ -91,6 +99,11 @@ pub(crate) struct CachedCanvas {
     mip_views: Vec<wgpu::TextureView>,
     /// Bind groups de réduction `niveau n → n+1`, indexés par niveau cible - 1.
     mip_bind_groups: Vec<wgpu::BindGroup>,
+    /// Rectangles sales en attente par niveau (> 0), dérivés des éditions du
+    /// niveau 0 pas encore répercutées sur ce niveau. Les niveaux au-delà du
+    /// dernier niveau requis par l'affichage courant restent ainsi « sales »
+    /// sans être régénérés tant qu'ils ne sont pas échantillonnés.
+    pending_mip_dirty: Vec<Vec<Rect>>,
 }
 
 impl CachedCanvas {
@@ -144,6 +157,7 @@ impl CachedCanvas {
             ));
         }
         Self {
+            id: NEXT_CANVAS_ID.fetch_add(1, Ordering::Relaxed),
             width,
             height,
             mip_levels,
@@ -151,7 +165,13 @@ impl CachedCanvas {
             sample_view,
             mip_views,
             mip_bind_groups,
+            pending_mip_dirty: vec![Vec::new(); mip_levels as usize],
         }
+    }
+
+    /// Identifiant unique du canevas (stable pendant sa vie).
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     /// Vue cible du niveau 0 (destination de la copie du composite).
@@ -166,12 +186,16 @@ impl CachedCanvas {
 
     /// Encode la génération complète de la chaîne de mipmaps (niveaux 1..n).
     ///
+    /// Toute la chaîne étant régénérée, aucun niveau ne reste sale.
     /// Retourne le nombre de passes de mip encodées.
     pub fn encode_mip_chain(
-        &self,
+        &mut self,
         encoder: &mut wgpu::CommandEncoder,
         pipelines: &GpuPipelines,
     ) -> u32 {
+        for pending in &mut self.pending_mip_dirty[1..] {
+            pending.clear();
+        }
         let mut passes = 0;
         for level in 1..self.mip_levels as usize {
             let color_attachment = Some(wgpu::RenderPassColorAttachment {
@@ -199,38 +223,46 @@ impl CachedCanvas {
         passes
     }
 
-    /// Régénère seulement les régions de la chaîne de mipmaps touchées par
-    /// les rectangles sales du niveau 0 (coordonnées pixels du canevas).
+    /// Dernier niveau de mip valide (index maximal).
+    pub fn max_mip_level(&self) -> u32 {
+        self.mip_levels.saturating_sub(1)
+    }
+
+    /// Vrai si au moins un niveau jusqu'à `max_level` (inclus) attend une
+    /// régénération de ses régions sales.
+    pub fn has_pending_mips_up_to(&self, max_level: u32) -> bool {
+        let target = max_level.min(self.max_mip_level()) as usize;
+        if target == 0 {
+            return false;
+        }
+        self.pending_mip_dirty[1..=target]
+            .iter()
+            .any(|pending| !pending.is_empty())
+    }
+
+    /// Enregistre les rectangles sales du niveau 0 et régénère seulement les
+    /// niveaux de mip nécessaires (`1..=max_level`), par régions scissorées.
     ///
-    /// Chaque niveau est réduit par deux et élargi d'un texel pour couvrir le
-    /// voisinage bilinéaire ; les pixels hors des régions sales restent intacts
-    /// (`LoadOp::Load` + scissor). Retourne le nombre de passes mip encodées.
+    /// Les rectangles sales sont propagés (réduction par deux + marge d'un
+    /// texel) à toute la chaîne et mémorisés par niveau. Seuls les niveaux
+    /// jusqu'à `max_level` sont encodés ; les niveaux plus profonds restent
+    /// marqués sales avec l'accumulation de toutes les éditions et seront
+    /// rattrapés plus tard par un appel avec un `max_level` plus grand.
+    /// Retourne le nombre de passes mip encodées.
     pub fn encode_mip_update(
-        &self,
+        &mut self,
         encoder: &mut wgpu::CommandEncoder,
         pipelines: &GpuPipelines,
         dirty_level_zero: &[Rect],
+        max_level: u32,
     ) -> u32 {
-        let mut rects: Vec<Rect> = dirty_level_zero
-            .iter()
-            .filter_map(|rect| {
-                let clipped = rect.clip(self.width, self.height);
-                (!clipped.is_empty()).then_some(clipped)
-            })
-            .collect();
-        if rects.is_empty() {
-            return 0;
-        }
+        self.record_level_zero_dirty(dirty_level_zero);
+        let target = max_level.min(self.max_mip_level()) as usize;
         let mut passes = 0;
-        for level in 1..self.mip_levels as usize {
-            let level_width = (self.width >> level).max(1);
-            let level_height = (self.height >> level).max(1);
-            let level_rects: Vec<Rect> = rects
-                .iter()
-                .filter_map(|rect| reduce_dirty_rect(*rect, level_width, level_height))
-                .collect();
+        for level in 1..=target {
+            let level_rects = std::mem::take(&mut self.pending_mip_dirty[level]);
             if level_rects.is_empty() {
-                break;
+                continue;
             }
             let color_attachment = Some(wgpu::RenderPassColorAttachment {
                 view: &self.mip_views[level],
@@ -261,11 +293,68 @@ impl CachedCanvas {
                 pass.draw(0..3, 0..1);
             }
             passes += 1;
-            rects = level_rects;
         }
         passes
     }
+
+    /// Propage des rectangles sales du niveau 0 vers chaque niveau de la
+    /// chaîne et les ajoute aux rectangles en attente du niveau.
+    fn record_level_zero_dirty(&mut self, dirty_level_zero: &[Rect]) {
+        let mut rects: Vec<Rect> = dirty_level_zero
+            .iter()
+            .filter_map(|rect| {
+                let clipped = rect.clip(self.width, self.height);
+                (!clipped.is_empty()).then_some(clipped)
+            })
+            .collect();
+        if rects.is_empty() {
+            return;
+        }
+        for level in 1..self.mip_levels as usize {
+            let level_width = (self.width >> level).max(1);
+            let level_height = (self.height >> level).max(1);
+            let level_rects: Vec<Rect> = rects
+                .iter()
+                .filter_map(|rect| reduce_dirty_rect(*rect, level_width, level_height))
+                .collect();
+            if level_rects.is_empty() {
+                break;
+            }
+            for rect in &level_rects {
+                push_pending_rect(&mut self.pending_mip_dirty[level], *rect);
+            }
+            rects = level_rects;
+        }
+    }
 }
+
+/// Ajoute un rectangle sale à la liste en attente d'un niveau de mip, en
+/// fusionnant avec un rectangle qui le recoupe et en bornant le nombre
+/// d'entrées (au-delà, fusion en boîte englobante).
+fn push_pending_rect(pending: &mut Vec<Rect>, rect: Rect) {
+    if rect.is_empty() {
+        return;
+    }
+    if let Some(existing) = pending
+        .iter_mut()
+        .find(|existing| existing.intersects(&rect))
+    {
+        *existing = existing.union(&rect);
+    } else if !pending.iter().any(|existing| existing.covers(&rect)) {
+        pending.push(rect);
+    }
+    if pending.len() > MAX_PENDING_MIP_RECTS {
+        let mut merged = pending[0];
+        for other in &pending[1..] {
+            merged = merged.union(other);
+        }
+        *pending = vec![merged];
+    }
+}
+
+/// Nombre maximal de rectangles sales conservés par niveau de mip avant
+/// fusion en une boîte englobante.
+const MAX_PENDING_MIP_RECTS: usize = 32;
 
 /// Réduit un rectangle sale d'un niveau de mip au niveau suivant, avec une
 /// marge d'un texel pour couvrir le filtrage bilinéaire au bord.
@@ -314,6 +403,9 @@ pub(crate) struct CanvasMetadata {
     /// Plan canonique (viewports indépendants) utilisé pour détecter un
     /// changement de contenu à révision égale.
     pub canonical_nodes: Vec<RenderNode>,
+    /// Empreinte rapide du document (arbre, propriétés, pointeurs des grilles
+    /// et données d'assets) au moment de la construction/mise à jour.
+    pub document_signature: DocumentSignature,
 }
 
 impl CanvasMetadata {
@@ -367,6 +459,37 @@ impl CanvasCache {
             mip_updates: 0,
             drops: 0,
         }
+    }
+
+    /// Vrai si l'entrée résidente correspond au document courant sans
+    /// comparaison du plan canonique (chemin rapide caméra seule).
+    ///
+    /// L'identité documentaire, la révision et l'empreinte structurelle du
+    /// document doivent correspondre. L'empreinte inclut les pointeurs des
+    /// grilles `Arc<TileGrid>` et les propriétés de rendu, ce qui détecte aussi
+    /// un changement de contenu à révision égale sans reconstruire le plan.
+    #[allow(clippy::too_many_arguments)]
+    pub fn matches_fast(
+        &self,
+        width: u32,
+        height: u32,
+        source_width: u32,
+        source_height: u32,
+        view: Affine,
+        profile: ColorProfile,
+        revision: u64,
+        signature: DocumentSignature,
+    ) -> bool {
+        self.entry.as_ref().is_some_and(|entry| {
+            entry.metadata.width == width
+                && entry.metadata.height == height
+                && entry.metadata.source_width == source_width
+                && entry.metadata.source_height == source_height
+                && entry.metadata.view == view
+                && entry.metadata.profile == profile
+                && entry.metadata.revision == revision
+                && entry.metadata.document_signature == signature
+        })
     }
 
     /// Vrai si l'entrée résidente correspond au document courant.
@@ -447,6 +570,11 @@ impl CanvasCache {
     /// Enregistre une mise à jour partielle (statistiques).
     pub fn record_partial_update(&mut self, mip_passes: u32) {
         self.partials = self.partials.saturating_add(1);
+        self.record_mip_updates(mip_passes);
+    }
+
+    /// Enregistre des passes de mip générées paresseusement (statistiques).
+    pub fn record_mip_updates(&mut self, mip_passes: u32) {
         self.mip_updates = self.mip_updates.saturating_add(u64::from(mip_passes));
     }
 
@@ -482,6 +610,16 @@ impl CanvasCache {
     /// Vue d'échantillonnage du canevas résident.
     pub fn sample_view(&self) -> Option<&wgpu::TextureView> {
         self.entry.as_ref().map(|entry| &entry.canvas.sample_view)
+    }
+
+    /// Identifiant unique de la texture du canevas résident.
+    pub fn sample_view_id(&self) -> Option<u64> {
+        self.entry.as_ref().map(|entry| entry.canvas.id())
+    }
+
+    /// Accès mutable au canevas résident (mise à jour paresseuse des mips).
+    pub fn entry_canvas_mut(&mut self) -> Option<&mut CachedCanvas> {
+        self.entry.as_mut().map(|entry| &mut entry.canvas)
     }
 
     /// Constructeur du canevas résident à partir de son plan canonique.

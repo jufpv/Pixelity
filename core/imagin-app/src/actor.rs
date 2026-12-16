@@ -653,6 +653,9 @@ fn run<F>(
         let mut last_kind: Option<EventKind> = None;
         let mut journal_dirty = false;
         let mut autosave_changed = false;
+        // `true` quand le cache `latest` contient déjà l'instantané exact de
+        // l'état courant (dernier Apply réussi, sans mutation d'état depuis).
+        let mut snapshot_fresh = false;
         for request in batch {
             match request {
                 ActorRequest::Apply { command, reply } => {
@@ -677,6 +680,9 @@ fn run<F>(
                                 .unwrap_or_else(|poisoned| poisoned.into_inner());
                             *guard = snapshot;
                         }
+                        snapshot_fresh = true;
+                    } else {
+                        snapshot_fresh = false;
                     }
                     let _ = reply.send(result.map(|_| ()));
                     if let Some(kind) = kind {
@@ -687,6 +693,9 @@ fn run<F>(
                     let _ = reply.send(state.export(&settings));
                 }
                 ActorRequest::Viewport { request, reply } => {
+                    // `render_frame` peut générer les tuiles de démonstration
+                    // à la demande (donc modifier l'état).
+                    snapshot_fresh = false;
                     let _ = reply.send(render_frame(&mut state, &mut *renderer, request));
                 }
                 ActorRequest::Histogram { reply } => {
@@ -697,6 +706,7 @@ fn run<F>(
                     let _ = reply.send(result);
                 }
                 ActorRequest::DocumentFrame { reply } => {
+                    snapshot_fresh = false;
                     let result = render_document(&mut state, &mut *renderer);
                     let _ = reply.send(result);
                 }
@@ -755,6 +765,7 @@ fn run<F>(
                     let _ = reply.send(());
                 }
                 ActorRequest::PresentViewport { request, reply } => {
+                    snapshot_fresh = false;
                     let _ = reply.send(present_frame(&mut state, &mut *renderer, request));
                 }
                 ActorRequest::Shutdown => {
@@ -783,13 +794,26 @@ fn run<F>(
         }
 
         if let Some(kind) = last_kind {
-            let snapshot = state.snapshot();
-            {
-                let mut guard = latest
+            // Réutilise l'instantané publié par le dernier Apply réussi au lieu
+            // de reconstruire entièrement l'état ; seule la copie nécessaire à
+            // l'événement est clonée. Si un rendu ou un Apply en échec a pu
+            // modifier l'état depuis, on reconstruit une fois pour que `latest`
+            // et l'événement restent exacts.
+            let snapshot = if snapshot_fresh {
+                latest
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                *guard = snapshot.clone();
-            }
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone()
+            } else {
+                let snapshot = state.snapshot();
+                {
+                    let mut guard = latest
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard = snapshot.clone();
+                }
+                snapshot
+            };
             emit(SessionEvent {
                 generation: snapshot.generation,
                 kind,
@@ -1081,6 +1105,74 @@ mod tests {
         let (mut actor, _events) = actor();
         let snapshot = Arc::new(actor.snapshot());
         assert_eq!(snapshot.layers.len(), 5);
+        actor.shutdown();
+    }
+
+    #[test]
+    fn lot_coalesce_un_seul_evenement_et_instantane_final() {
+        let (gate_tx, gate_rx) = mpsc::channel::<()>();
+        let gate = Arc::new(Mutex::new(Some(gate_rx)));
+        let (events_tx, events_rx) = mpsc::channel::<SessionEvent>();
+        let mut actor = SessionActor::spawn(move |event| {
+            let _ = events_tx.send(event);
+            // Fige l'acteur dans la diffusion du premier événement.
+            let gate = {
+                let mut guard = gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                guard.take()
+            };
+            if let Some(gate) = gate {
+                let _ = gate.recv();
+            }
+        })
+        .expect("acteur de test");
+
+        thread::scope(|scope| {
+            let first = scope.spawn(|| {
+                actor
+                    .dispatch(SessionCommand::ToggleRulers)
+                    .expect("première commande")
+            });
+            let first_event = events_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("premier événement");
+            assert_eq!(first_event.generation, 1);
+            assert!(first_event.snapshot.show_rulers);
+
+            let batch = scope.spawn(|| {
+                actor
+                    .dispatch_batch([
+                        SessionCommand::ToggleGrid,
+                        SessionCommand::AddLayer {
+                            kind: imagin_core::LayerKind::Raster,
+                            name: "Calque".to_string(),
+                        },
+                        SessionCommand::ToggleGuides,
+                    ])
+                    .expect("lot appliqué")
+            });
+
+            // Laisse les trois commandes s'accumuler dans la file pendant que
+            // l'acteur est figé, puis libère le lot.
+            thread::sleep(Duration::from_millis(100));
+            gate_tx.send(()).expect("libère le premier événement");
+            first.join().expect("thread première commande");
+            batch.join().expect("thread lot");
+
+            let event = events_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("événement du lot");
+            assert_eq!(event.generation, 4);
+            assert_eq!(event.kind, EventKind::View);
+            assert!(event.snapshot.show_rulers);
+            assert!(event.snapshot.show_grid);
+            assert!(event.snapshot.show_guides);
+            assert_eq!(event.snapshot.layers.len(), 6);
+            assert_eq!(event.snapshot, actor.snapshot());
+            assert!(
+                events_rx.try_recv().is_err(),
+                "un seul événement doit être diffusé pour le lot"
+            );
+        });
         actor.shutdown();
     }
 }

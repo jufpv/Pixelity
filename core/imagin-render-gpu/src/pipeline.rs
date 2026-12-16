@@ -11,14 +11,17 @@
 //! - [`GpuPipelines::adjustment`] : calque de réglage ponctuel via LUT 3D.
 //!
 //! Le pipeline de résolution convertit la cible linéaire prémultipliée vers
-//! `Rgba8UnormSrgb` droit.
+//! `Rgba8UnormSrgb` droit (ou `Rgba8Unorm` prémultiplié pour le transport FFI).
+//! Le pipeline d'affichage projette le canevas résident ou une cible composée
+//! vers la cible sRGB avec filtre, rotation et damier de transparence ; le
+//! pipeline de damier dédié couvre les documents vides/transparents.
 
 use bytemuck::{Pod, Zeroable};
 use imagin_core::BlendMode;
 
 use crate::shaders::{
-    adjustment_wgsl, canvas_copy_wgsl, composition_wgsl, display_wgsl, group_wgsl, mip_wgsl,
-    resolve_wgsl,
+    adjustment_wgsl, canvas_copy_wgsl, checker_wgsl, composition_wgsl, display_wgsl, group_wgsl,
+    mip_wgsl, resolve_wgsl,
 };
 
 /// Code numérique d'un mode de fusion, aligné sur l'ordre de
@@ -137,6 +140,19 @@ impl DisplayUniforms {
     pub const SIZE: u64 = std::mem::size_of::<Self>() as u64;
 }
 
+/// Uniforme de la passe de damier seule (document vide).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub(crate) struct CheckerUniforms {
+    /// `(taille_case, gris_clair, gris_fonce, 0)` en linéaire.
+    pub params: [f32; 4],
+}
+
+impl CheckerUniforms {
+    /// Taille en octets transmise au tampon uniforme.
+    pub const SIZE: u64 = std::mem::size_of::<Self>() as u64;
+}
+
 /// Layouts et pipelines créés une fois par périphérique.
 pub(crate) struct GpuPipelines {
     /// Layout du bind group de composition d'un calque.
@@ -156,10 +172,6 @@ pub(crate) struct GpuPipelines {
     /// Pipeline de résolution (linéaire prémultiplié → sRGB droit) pour la
     /// cible headless `Rgba8UnormSrgb`.
     pub resolve: wgpu::RenderPipeline,
-    /// Module et layout conservés pour compiler une variante de résolution
-    /// vers le format de surface (`Bgra8UnormSrgb`/`Rgba8UnormSrgb`).
-    resolve_shader: wgpu::ShaderModule,
-    resolve_pipeline_layout: wgpu::PipelineLayout,
     /// Pipeline de résolution direct vers RGBA8 sRGB prémultiplié
     /// (cible `Rgba8Unorm`, contrat du transport GPU).
     pub resolve_premultiplied: wgpu::RenderPipeline,
@@ -179,6 +191,10 @@ pub(crate) struct GpuPipelines {
     /// vers le format de surface.
     display_shader: wgpu::ShaderModule,
     display_pipeline_layout: wgpu::PipelineLayout,
+    /// Shader et layout du damier seul (document vide).
+    pub checker_layout: wgpu::BindGroupLayout,
+    checker_shader: wgpu::ShaderModule,
+    checker_pipeline_layout: wgpu::PipelineLayout,
     /// Sampler linéaire clamp (mips, filtrage bilinéaire/trilinéaire).
     pub sampler_linear: wgpu::Sampler,
     /// Sampler au plus proche clamp (filtrage nearest).
@@ -217,6 +233,10 @@ impl GpuPipelines {
         let display_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("imagin display shader"),
             source: wgpu::ShaderSource::Wgsl(display_wgsl().into()),
+        });
+        let checker_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("imagin checker shader"),
+            source: wgpu::ShaderSource::Wgsl(checker_wgsl().into()),
         });
 
         let texture_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
@@ -351,6 +371,16 @@ impl GpuPipelines {
                 bind_group_layouts: &[Some(&display_layout)],
                 immediate_size: 0,
             });
+        let checker_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("imagin checker layout"),
+            entries: &[uniform_entry],
+        });
+        let checker_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("imagin checker pipeline layout"),
+                bind_group_layouts: &[Some(&checker_layout)],
+                immediate_size: 0,
+            });
 
         let composition = create_fullscreen_pipeline(
             device,
@@ -373,12 +403,13 @@ impl GpuPipelines {
             intermediate_format,
             "imagin adjustment",
         );
-        let resolve = create_resolve_pipeline(
+        let resolve = create_entry_pipeline(
             device,
             &resolve_shader,
             &resolve_pipeline_layout,
             wgpu::TextureFormat::Rgba8UnormSrgb,
             "imagin resolve",
+            "resolve_main",
         );
 
         let canvas_copy = create_entry_pipeline(
@@ -433,36 +464,14 @@ impl GpuPipelines {
             mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
-        let resolve_premultiplied =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("imagin resolve premultiplied"),
-                layout: Some(&resolve_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &resolve_shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &resolve_shader,
-                    entry_point: Some("resolve_premultiplied_main"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
+        let resolve_premultiplied = create_entry_pipeline(
+            device,
+            &resolve_shader,
+            &resolve_pipeline_layout,
+            wgpu::TextureFormat::Rgba8Unorm,
+            "imagin resolve premultiplied",
+            "resolve_premultiplied_main",
+        );
 
         Self {
             composition_layout,
@@ -473,8 +482,6 @@ impl GpuPipelines {
             adjustment,
             resolve_layout,
             resolve,
-            resolve_shader,
-            resolve_pipeline_layout,
             resolve_premultiplied,
             canvas_copy,
             mip_layout,
@@ -484,26 +491,13 @@ impl GpuPipelines {
             display_premultiplied,
             display_shader,
             display_pipeline_layout,
+            checker_layout,
+            checker_shader,
+            checker_pipeline_layout,
             sampler_linear,
             sampler_nearest,
             intermediate_format,
         }
-    }
-
-    /// Compile (ou recompile) la passe de résolution de composition vers le
-    /// format de la surface de présentation (formats sRGB).
-    pub fn create_surface_resolve_pipeline(
-        &self,
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-    ) -> wgpu::RenderPipeline {
-        create_resolve_pipeline(
-            device,
-            &self.resolve_shader,
-            &self.resolve_pipeline_layout,
-            format,
-            "imagin resolve surface",
-        )
     }
 
     /// Compile la passe d'affichage du canevas résident vers le format de la
@@ -522,44 +516,22 @@ impl GpuPipelines {
             "display_main",
         )
     }
-}
 
-fn create_resolve_pipeline(
-    device: &wgpu::Device,
-    shader: &wgpu::ShaderModule,
-    layout: &wgpu::PipelineLayout,
-    format: wgpu::TextureFormat,
-    label: &str,
-) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some("resolve_main"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+    /// Compile la passe de damier seule vers le format de la surface.
+    pub fn create_surface_checker_pipeline(
+        &self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
+        create_entry_pipeline(
+            device,
+            &self.checker_shader,
+            &self.checker_pipeline_layout,
+            format,
+            "imagin checker surface",
+            "checker_main",
+        )
+    }
 }
 
 fn create_fullscreen_pipeline(
@@ -569,35 +541,7 @@ fn create_fullscreen_pipeline(
     format: wgpu::TextureFormat,
     label: &str,
 ) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+    create_entry_pipeline(device, shader, layout, format, label, "fs_main")
 }
 
 fn create_entry_pipeline(

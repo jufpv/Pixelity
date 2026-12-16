@@ -4,18 +4,21 @@
 //!
 //! - **indisponibilité** ([`GpuError::NoAdapter`], [`GpuError::DeviceRequest`]) :
 //!   aucun adaptateur graphique exploitable (machine sans GPU, pilote absent,
-//!   backend désactivé, appareil mobile sans contexte Vulkan/Metal/GLES). C'est
-//!   le signal attendu par l'intégrateur pour retomber sur
-//!   `imagin_render_cpu::CpuRenderer` ou `NullRenderer` ;
+//!   backend désactivé, appareil mobile sans contexte Vulkan/Metal/GLES). Côté
+//!   hôte, c'est le signal attendu par l'intégrateur pour retomber sur
+//!   `imagin_render_cpu::CpuRenderer` ou `NullRenderer` ; sur Android en mode
+//!   strict zéro-copie, le repli CPU est interdit et l'erreur typée remonte ;
 //! - **capacité non prise en charge** ([`GpuError::UnsupportedFeature`],
 //!   [`GpuError::UnsupportedBlendMode`], [`GpuError::UnsupportedProfile`]) :
 //!   le GPU est fonctionnel mais le document utilise une fonctionnalité qui
 //!   n'a pas encore de pipeline GPU : profil non sRGB, masque racine,
 //!   réglages spatiaux (`adjustment-spatial` : clarté, netteté, débruitage,
 //!   débanding, super-résolution locale) ou inversion du canal alpha
-//!   (`adjustment-alpha`). L'intégrateur peut revenir au rendu CPU pour cette
-//!   frame. Les calques texte/vecteur/stylés/effets, les groupes isolés, les
-//!   27 modes de fusion et les réglages ponctuels sont couverts côté GPU.
+//!   (`adjustment-alpha`). Côté hôte, l'intégrateur peut revenir au rendu CPU
+//!   pour cette frame ; sur Android en mode strict, l'erreur typée remonte
+//!   sans repli CPU (le renderer GPU reste actif). Les calques
+//!   texte/vecteur/stylés/effets, les groupes isolés, les 27 modes de fusion et
+//!   les réglages ponctuels sont couverts côté GPU.
 
 use std::fmt;
 
@@ -36,7 +39,7 @@ pub enum GpuError {
     },
     /// Fonctionnalité de document non couverte par les pipelines GPU actuels.
     UnsupportedFeature {
-        /// Identifiant stable de la fonctionnalité (ex. `group-isolation`).
+        /// Identifiant stable de la fonctionnalité (ex. `root-mask`).
         feature: &'static str,
     },
     /// Mode de fusion hors catalogue (les 27 modes de `BlendMode::ALL` sont
@@ -86,7 +89,8 @@ impl GpuError {
     }
 
     /// Vrai si l'erreur signifie que le GPU est indisponible sur la plateforme
-    /// (l'intégrateur doit retomber sur le rendu CPU).
+    /// (côté hôte, l'intégrateur peut retomber sur le rendu CPU ; sur Android
+    /// en mode strict, l'erreur est remontée sans repli).
     pub const fn is_unavailable(&self) -> bool {
         matches!(
             self,

@@ -16,9 +16,6 @@ class VectorPointData {
   const VectorPointData(this.x, this.y);
   final double x;
   final double y;
-  VectorPointData add(VectorPointData other) => VectorPointData(x + other.x, y + other.y);
-  VectorPointData sub(VectorPointData other) => VectorPointData(x - other.x, y - other.y);
-  VectorPointData scale(double f) => VectorPointData(x * f, y * f);
 }
 
 /// Nœud d'un tracé de Bézier.
@@ -526,12 +523,6 @@ class BrushSpec {
   final double opacity;
   final double flow;
   final double spacing;
-}
-
-class ShapeSpec {
-  const ShapeSpec(this.name, this.icon);
-  final String name;
-  final IconData icon;
 }
 
 class ExportFormat {

@@ -23,16 +23,31 @@ import io.flutter.view.TextureRegistry
  * - `releaseSurface` (alias `release`), le détachement du moteur et les erreurs
  *   d'enregistrement désenregistrent puis libèrent le producteur.
  *
- * Repli : si le producteur ne peut pas être créé ou si le pont natif n'est pas
- * lié (par exemple `UnsatisfiedLinkError` avant livraison des symboles JNI),
- * `createSurface` retourne `null` et le canevas conserve le transport
- * CPU/readback. Le canal `com.jufpv.imagin/zero_copy` est consommé par
- * `PlatformZeroCopySurface` côté Dart.
+ * Mode strict : la présentation zéro-copie est toujours activée. En cas
+ * d'échec de création/enregistrement, l'erreur est journalisée avec un
+ * diagnostic précis (`Log.w`/`Log.e`) et `createSurface` retourne `null` ;
+ * le démarrage Dart strict (GPU + zéro-copie) refuse alors de fonctionner
+ * plutôt que de basculer silencieusement en readback CPU. Le canal
+ * `com.jufpv.imagin/zero_copy` est consommé par `PlatformZeroCopySurface`
+ * côté Dart.
  */
 @Suppress("OVERRIDE_DEPRECATION")
 class ZeroCopyTexturePlugin(
-    private val presentationEnabled: Boolean = ENABLE_ZERO_COPY_PRESENTATION,
+    requestedPresentationEnabled: Boolean = true,
 ) : FlutterPlugin, MethodChannel.MethodCallHandler {
+
+    // Le mode strict n'autorise pas la désactivation du zéro-copie : toute
+    // demande contraire est ignorée et journalisée.
+    private val presentationEnabled: Boolean = true
+
+    init {
+        if (!requestedPresentationEnabled) {
+            Log.w(
+                TAG,
+                "désactivation zéro-copie ignorée : le mode strict GPU/zéro-copie est obligatoire",
+            )
+        }
+    }
 
     private data class SurfaceProducerSession(
         val id: Long,
@@ -41,7 +56,12 @@ class ZeroCopyTexturePlugin(
         var height: Int,
         var registered: Boolean = false,
         var registeredSurface: Surface? = null,
-    )
+    ) {
+        // Évite d'empiler un stack trace de log à chaque trame si
+        // `scheduleFrame` échoue durablement ; réarmé après un succès.
+        @Volatile
+        var scheduleFailureLogged: Boolean = false
+    }
 
     private val lock = Any()
     private var channel: MethodChannel? = null
@@ -85,17 +105,22 @@ class ZeroCopyTexturePlugin(
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "isSupported" -> {
-                result.success(textureRegistry != null && presentationEnabled)
+                result.success(
+                    textureRegistry != null && presentationEnabled && nativeLibraryLoaded,
+                )
             }
 
             "capabilities" -> {
                 // Protocole de diagnostic : permet à Dart de distinguer le
-                // plugin présent du chemin réellement activable.
+                // plugin présent du chemin réellement activable. Les champs
+                // ajoutés (`nativeLibraryLoaded`) restent optionnels côté Dart.
                 result.success(
                     mapOf(
-                        "supported" to (textureRegistry != null && presentationEnabled),
+                        "supported" to
+                            (textureRegistry != null && presentationEnabled && nativeLibraryLoaded),
                         "textureRegistryAvailable" to (textureRegistry != null),
                         "presentationEnabled" to presentationEnabled,
+                        "nativeLibraryLoaded" to nativeLibraryLoaded,
                         "vulkanExternalMemory" to false,
                         "protocol" to PROTOCOL_VERSION,
                     ),
@@ -103,20 +128,31 @@ class ZeroCopyTexturePlugin(
             }
 
             "createSurface" -> {
-                if (!presentationEnabled) {
-                    result.success(null)
-                    return
-                }
                 val registry = textureRegistry
                 if (registry == null) {
+                    Log.w(TAG, "createSurface refusé : TextureRegistry indisponible")
                     result.error("zero_copy_unavailable", "TextureRegistry indisponible", null)
+                    return
+                }
+                if (!nativeLibraryLoaded) {
+                    Log.w(TAG, "createSurface refusé : libimagin_ffi non chargée")
+                    result.error(
+                        "zero_copy_native_unavailable",
+                        "Pont natif zéro-copie indisponible (libimagin_ffi)",
+                        null,
+                    )
                     return
                 }
                 val width = (call.argument<Number>("width")?.toInt() ?: 0).coerceAtLeast(1)
                 val height = (call.argument<Number>("height")?.toInt() ?: 0).coerceAtLeast(1)
                 val session = createSession(registry, width, height)
                 if (session == null) {
-                    // Producteur ou pont natif indisponible : repli readback.
+                    // Producteur ou pont natif indisponible : le démarrage
+                    // strict Dart signalera l'absence de présentation directe.
+                    Log.w(
+                        TAG,
+                        "createSurface(${width}x$height) impossible : producteur ou pont JNI indisponible",
+                    )
                     result.success(null)
                     return
                 }
@@ -141,25 +177,36 @@ class ZeroCopyTexturePlugin(
                     result.error("zero_copy_unknown_texture", "Texture inconnue", null)
                     return
                 }
+                var known = false
                 val outcome = synchronized(lock) {
                     val session = sessions[textureId]
                     if (session == null) {
                         null
                     } else {
+                        known = true
                         try {
-                            session.producer.setSize(width, height)
-                            session.width = width
-                            session.height = height
-                            // Si la surface a changé pendant le resize ou si
-                            // l'enregistrement avait échoué, on resynchronise
-                            // le pont natif avant de notifier la nouvelle taille.
-                            if (session.registered || currentSurface(session) != null) {
+                            val sizeChanged = session.width != width || session.height != height
+                            if (sizeChanged) {
+                                session.producer.setSize(width, height)
+                                session.width = width
+                                session.height = height
+                                // Si la surface a changé pendant le resize ou si
+                                // l'enregistrement avait échoué, on resynchronise
+                                // le pont natif avant de notifier la nouvelle taille.
+                                if (session.registered || currentSurface(session) != null) {
+                                    registerNativeLocked(session)
+                                }
+                                try {
+                                    nativeResizeSurface(session.id, width, height)
+                                } catch (t: Throwable) {
+                                    Log.w(TAG, "nativeResizeSurface(${session.id}) indisponible", t)
+                                }
+                            } else if (!session.registered && currentSurface(session) != null) {
+                                // Même taille : inutile de rappeler setSize et
+                                // nativeResizeSurface, mais on retente un
+                                // enregistrement natif manqué (callback perdu ou
+                                // échec transitoire).
                                 registerNativeLocked(session)
-                            }
-                            try {
-                                nativeResizeSurface(session.id, width, height)
-                            } catch (t: Throwable) {
-                                Log.w(TAG, "nativeResizeSurface(${session.id}) indisponible", t)
                             }
                             Triple(session.id, width, height)
                         } catch (t: Throwable) {
@@ -169,7 +216,6 @@ class ZeroCopyTexturePlugin(
                     }
                 }
                 if (outcome == null) {
-                    val known = synchronized(lock) { sessions.containsKey(textureId) }
                     if (!known) {
                         result.error("zero_copy_unknown_texture", "Texture inconnue", null)
                     } else {
@@ -189,17 +235,27 @@ class ZeroCopyTexturePlugin(
             "present" -> {
                 // `present` reste sans effet de bord si la surface n'est plus
                 // là : le producteur planifie simplement une trame Flutter.
+                // Une seule lecture d'argument et un seul accès à la map sous
+                // verrou ; scheduleFrame (appel moteur) reste hors verrou.
                 val textureId = call.argument<Number>("textureId")?.toLong()
-                val session = synchronized(lock) { textureId?.let { sessions[it] } }
+                if (textureId == null) {
+                    result.success(false)
+                    return
+                }
+                val session = synchronized(lock) { sessions[textureId] }
                 if (session == null) {
                     result.success(false)
                     return
                 }
                 try {
                     session.producer.scheduleFrame()
+                    session.scheduleFailureLogged = false
                     result.success(true)
                 } catch (t: Throwable) {
-                    Log.w(TAG, "scheduleFrame($textureId) échoué", t)
+                    if (!session.scheduleFailureLogged) {
+                        session.scheduleFailureLogged = true
+                        Log.w(TAG, "scheduleFrame($textureId) échoué", t)
+                    }
                     result.success(false)
                 }
             }
@@ -261,7 +317,11 @@ class ZeroCopyTexturePlugin(
                 }
             }
             if (!registered) {
-                Log.w(TAG, "surface $id non enregistrable auprès du pont natif; repli readback")
+                Log.w(
+                    TAG,
+                    "surface $id non enregistrable auprès du pont natif " +
+                        "(nativeLibraryLoaded=$nativeLibraryLoaded); démarrage strict requis",
+                )
                 destroySession(session, removeCallback = true)
                 return null
             }
@@ -285,13 +345,30 @@ class ZeroCopyTexturePlugin(
     private fun registerNativeLocked(session: SurfaceProducerSession): Boolean {
         val surface = currentSurface(session)
         if (surface == null || !surface.isValid) {
+            // Si une ancienne surface était encore déclarée enregistrée,
+            // oublie sa référence native au lieu de garder une fenêtre
+            // potentiellement libérée attachée au renderer.
+            if (session.registered) {
+                unregisterNativeLocked(session)
+            }
+            Log.w(
+                TAG,
+                "enregistrement natif surface ${session.id} impossible : " +
+                    if (surface == null) "Surface absente" else "Surface invalide",
+            )
             return false
         }
         if (session.registered) {
             if (session.registeredSurface === surface) {
+                // Même instance de Surface : éviter un aller-retour JNI de
+                // ré-enregistrement (les callbacks de recréation passent ici).
                 return true
             }
             unregisterNativeLocked(session)
+        }
+        if (!nativeLibraryLoaded) {
+            Log.w(TAG, "nativeRegisterSurface(${session.id}) : libimagin_ffi non chargée")
+            return false
         }
         val registered = try {
             nativeRegisterSurface(session.id, surface, session.width, session.height)
@@ -302,6 +379,12 @@ class ZeroCopyTexturePlugin(
         if (registered) {
             session.registered = true
             session.registeredSurface = surface
+        } else {
+            Log.w(
+                TAG,
+                "nativeRegisterSurface(${session.id}) a échoué " +
+                    "(${session.width}x${session.height}, surface valide)",
+            )
         }
         return registered
     }
@@ -361,10 +444,25 @@ class ZeroCopyTexturePlugin(
         const val EXTRA_ZERO_COPY = "imagin_zero_copy"
         const val PROTOCOL_VERSION = "zero_copy_protocol_v1"
 
-        // Activé par défaut : le plugin tente l'enregistrement JNI de la
-        // surface et retombe proprement sur le readback (createSurface -> null)
-        // si le producteur ou le pont natif est indisponible. Le drapeau
-        // `imagin_zero_copy` permet de forcer la désactivation pour un essai.
-        private const val ENABLE_ZERO_COPY_PRESENTATION = true
+        // État du chargement JNI, exposé dans `capabilities` pour un diagnostic
+        // honnête en cas d'échec de liaison.
+        @Volatile
+        private var nativeLibraryLoaded: Boolean = false
+
+        init {
+            // Les méthodes JNI natives (nativeRegisterSurface/resize/unregister)
+            // ne sont résolues par Android que si la bibliothèque est chargée
+            // via le classloader (System.loadLibrary). Le dlopen effectué par
+            // flutter_rust_bridge ne suffit pas : sans ce chargement, le premier
+            // createSurface lève UnsatisfiedLinkError et tout le canevas retombe
+            // silencieusement sur le readback CPU.
+            try {
+                System.loadLibrary("imagin_ffi")
+                nativeLibraryLoaded = true
+            } catch (t: Throwable) {
+                nativeLibraryLoaded = false
+                Log.e(TAG, "chargement de libimagin_ffi impossible", t)
+            }
+        }
     }
 }

@@ -1,17 +1,34 @@
+import 'dart:io' show Platform;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/session.dart';
+import '../features/startup/startup_failure_session.dart';
+import '../features/startup/strict_gpu_gate.dart';
 import '../src/rust/api.dart' as rust;
 import '../src/rust/frb_generated.dart';
 import 'ffi_session.dart';
 import 'mock_session.dart';
+import 'zero_copy_surface.dart';
+
+/// Message principal de l'écran bloquant lorsque le strict GPU/zéro-copie
+/// n'est pas disponible sur Android.
+const String kStrictGpuStartupMessage =
+    'ImagIN nécessite un GPU Vulkan et la présentation zéro-copie sur cet '
+    'appareil.';
 
 /// Ouvre la session de l'application.
 ///
-/// Tente d'abord le cœur Rust (`flutter_rust_bridge`), puis retombe sur la
-/// session locale de démonstration si le pont est indisponible : web, biblio
-/// native absente ou contrat incompatible. L'interface reste identique.
+/// Sur Android, le démarrage est **strict** : la session Rust doit exposer un
+/// renderer GPU actif sans repli CPU et le plugin natif zéro-copie doit être
+/// prêt à présenter. Toute défaillance renvoie une session inerte portant un
+/// [StartupFailure] affiché comme écran bloquant — jamais de repli sur
+/// `MockSession` ni de viewport CPU/readback.
+///
+/// Sur les autres plateformes (hôte de test, macOS), le comportement existant
+/// est conservé : repli sur `MockSession` si le pont Rust est indisponible.
 Future<ImaginSession> createAppSession() async {
+  final strictGpu = Platform.isAndroid;
   try {
     await RustLib.init();
     final version = rust.apiVersion();
@@ -33,10 +50,61 @@ Future<ImaginSession> createAppSession() async {
       'zero_copy=${renderer.zeroCopyAvailable} '
       '(${renderer.summary})',
     );
+    if (strictGpu) {
+      final host = PlatformZeroCopySurface.instance;
+      final capabilities = await host.capabilities();
+      final hostSupported = await host.isSupported();
+      final readiness = evaluateStrictGpuReadiness(
+        diagnostics: renderer,
+        zeroCopy: capabilities,
+        isAndroid: true,
+        zeroCopyHostSupported: hostSupported,
+      );
+      if (!readiness.ready) {
+        final detail = <String>[
+          'Échec du contrôle strict : ${readiness.reason}',
+          describeStrictGpuDiagnostics(renderer, zeroCopy: capabilities),
+          'zero_copy_host_supported=$hostSupported',
+        ].join('\n');
+        debugPrint('IMAGIN_STRICT_GPU_REFUSED $detail');
+        session.dispose();
+        return _strictStartupFailure(
+          reason: readiness.reason,
+          detail: detail,
+        );
+      }
+      debugPrint(
+        'IMAGIN_STRICT_GPU_OK '
+        'backend=${renderer.activeBackend} '
+        'device=${renderer.deviceBackend ?? '-'} '
+        'adapter=${renderer.adapterName ?? '-'} '
+        'zero_copy_protocol=${capabilities.protocol}',
+      );
+    }
     return session;
   } catch (error, stackTrace) {
+    if (strictGpu) {
+      debugPrint('Démarrage strict GPU/zéro-copie impossible : $error');
+      debugPrintStack(stackTrace: stackTrace);
+      return _strictStartupFailure(
+        reason: 'initialisation_impossible',
+        detail: '$error',
+      );
+    }
     debugPrint('Pont Rust indisponible, repli sur MockSession : $error');
     debugPrintStack(stackTrace: stackTrace);
     return MockSession();
   }
 }
+
+ImaginSession _strictStartupFailure({
+  required String reason,
+  required String detail,
+}) => StartupFailureSession(
+  StartupFailure(
+    title: 'Démarrage impossible',
+    message: kStrictGpuStartupMessage,
+    reason: reason,
+    detail: detail,
+  ),
+);

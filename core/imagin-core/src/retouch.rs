@@ -55,7 +55,7 @@ use std::sync::Arc;
 use crate::color::{linear_to_srgb_u8, srgb_u8_to_linear, LinRgba, Rgba8};
 use crate::geom::Rect;
 use crate::paint::PointerSample;
-use crate::tile::{TileGrid, TileId, TILE_PIXELS, TILE_SIZE};
+use crate::tile::{read_rgba, write_rgba, TileGrid, TileId, TILE_PIXELS, TILE_SIZE};
 
 /// Nombre d'itérations du mapping inverse de la déformation.
 const WARP_ITERATIONS: usize = 2;
@@ -303,6 +303,37 @@ struct BlurScratch {
     max: Vec<[f32; 3]>,
 }
 
+/// Sauvegarde des pixels modifiés par l'aperçu de l'étalement.
+///
+/// L'étalement est séquentiel (il relit la cible et fait évoluer un tampon
+/// porté), donc son état committé ne se déduit pas de la base et de la
+/// couverture accumulée. On restaure à l'identique les pixels remplacés par
+/// l'aperçu, et on retire les tuiles créées uniquement par lui.
+#[derive(Clone, Debug)]
+struct PreviewTileRestore {
+    id: TileId,
+    existed: bool,
+    pixels: Vec<(u32, u32, Rgba8)>,
+}
+
+/// Paramètres immuables de la formule pixel d'une touche (hors étalement).
+#[derive(Clone, Copy)]
+struct RetouchPixelContext {
+    kind: RetouchKind,
+    strength: f32,
+    exposure: f32,
+    range: ToneRange,
+}
+
+/// Outil dont l'aperçu vivant modifie réellement la cible.
+///
+/// La déformation n'écrit qu'en fin de geste (champ accumulé) et la réparation
+/// n'applique son résultat qu'en fin de geste : leur cible reste égale à la
+/// base pendant tout le trait, un aperçu n'y apporterait rien.
+fn supports_live_preview(kind: RetouchKind) -> bool {
+    !matches!(kind, RetouchKind::Warp | RetouchKind::Repair)
+}
+
 /// État d'un trait de retouche (une instance par geste).
 #[derive(Clone, Debug)]
 pub struct RetouchStroke {
@@ -312,6 +343,7 @@ pub struct RetouchStroke {
     color: Rgba8,
     selection: Option<Arc<TileGrid>>,
     accum: BTreeMap<TileId, Vec<f32>>,
+    writes: Vec<(u32, u32, Rgba8)>,
     smudge_buffer: Option<LinRgba>,
     warp_field: WarpField,
     warp_bounds: Option<Rect>,
@@ -325,6 +357,12 @@ pub struct RetouchStroke {
     repair_skipped: bool,
     dabs: u32,
     blur_scratch: BlurScratch,
+    range: ToneRange,
+    warp_mode: WarpMode,
+    blur_kernel: Vec<f32>,
+    live_preview: bool,
+    preview_dirty: Rect,
+    preview_restore: Vec<PreviewTileRestore>,
 }
 
 impl RetouchStroke {
@@ -343,6 +381,13 @@ impl RetouchStroke {
         selection: Option<Arc<TileGrid>>,
     ) -> Self {
         let settings = sanitize_settings(settings);
+        let range = parse_range(&settings.range);
+        let warp_mode = parse_warp_mode(&settings.warp_mode);
+        let blur_kernel = if matches!(settings.kind, RetouchKind::Sharpen | RetouchKind::Soften) {
+            gaussian_kernel(clamp_blur_sigma(settings.size))
+        } else {
+            Vec::new()
+        };
         Self {
             width,
             height,
@@ -350,6 +395,7 @@ impl RetouchStroke {
             color,
             selection,
             accum: BTreeMap::new(),
+            writes: Vec::new(),
             smudge_buffer: None,
             warp_field: WarpField::default(),
             warp_bounds: None,
@@ -363,7 +409,27 @@ impl RetouchStroke {
             repair_skipped: false,
             dabs: 0,
             blur_scratch: BlurScratch::default(),
+            range,
+            warp_mode,
+            blur_kernel,
+            live_preview: false,
+            preview_dirty: Rect::empty(),
+            preview_restore: Vec::new(),
         }
+    }
+
+    /// Active l'aperçu vivant de la touche courante pendant le trait.
+    ///
+    /// À fort zoom, les échantillons du pointeur avancent de moins que
+    /// l'espacement entre touches : sans aperçu, la frame ne changerait
+    /// qu'à chaque nouvelle touche. L'aperçu dessine la touche provisoire à
+    /// la position lissée courante sans modifier la couverture accumulée, le
+    /// tampon d'étalement ni le résultat final ; la touche suivante restaure
+    /// puis redessine exactement la zone d'aperçu. La déformation et la
+    /// réparation n'ont pas d'aperçu (leur cible ne change qu'en fin de geste).
+    pub fn with_live_preview(mut self, enabled: bool) -> Self {
+        self.live_preview = enabled;
+        self
     }
 
     /// Définit une source explicite pour l'outil de clonage.
@@ -422,6 +488,8 @@ impl RetouchStroke {
         self.repair_skipped = false;
         self.accum.clear();
         self.smudge_buffer = None;
+        self.preview_dirty = Rect::empty();
+        self.preview_restore.clear();
         self.smoothed = position;
         self.last_dab = position;
         self.last_pressure = normalize_pressure(sample.pressure);
@@ -473,6 +541,11 @@ impl RetouchStroke {
         let spacing = sanitize_spacing(self.settings.spacing);
         let step = (spacing * self.settings.size).max(MIN_SPACING);
         let mut dirty = Rect::empty();
+        if self.live_preview && !self.preview_dirty.is_empty() {
+            let restored = self.restore_preview(base, target);
+            self.preview_dirty = Rect::empty();
+            dirty = dirty.union(&restored);
+        }
         loop {
             let delta_x = self.smoothed.0 - self.last_dab.0;
             let delta_y = self.smoothed.1 - self.last_dab.1;
@@ -489,6 +562,21 @@ impl RetouchStroke {
             let dab_dirty = self.stamp_dab(dab_position, dab_delta, pressure, base, target);
             dirty = dirty.union(&dab_dirty);
         }
+        if self.live_preview && supports_live_preview(self.settings.kind) {
+            let delta_x = self.smoothed.0 - self.last_dab.0;
+            let delta_y = self.smoothed.1 - self.last_dab.1;
+            let distance = (delta_x * delta_x + delta_y * delta_y).sqrt();
+            if distance.is_finite() && distance > FINISH_EPSILON {
+                let position = self.smoothed;
+                let pressure = self.last_pressure;
+                let preview =
+                    self.stamp_preview(position, (delta_x, delta_y), pressure, base, target);
+                if !preview.is_empty() {
+                    self.preview_dirty = preview;
+                    dirty = dirty.union(&preview);
+                }
+            }
+        }
         dirty
     }
 
@@ -500,10 +588,15 @@ impl RetouchStroke {
         if !self.started {
             return Rect::empty();
         }
+        let mut dirty = Rect::empty();
+        if self.live_preview && !self.preview_dirty.is_empty() {
+            let restored = self.restore_preview(base, target);
+            self.preview_dirty = Rect::empty();
+            dirty = dirty.union(&restored);
+        }
         let delta_x = self.smoothed.0 - self.last_dab.0;
         let delta_y = self.smoothed.1 - self.last_dab.1;
         let distance = (delta_x * delta_x + delta_y * delta_y).sqrt();
-        let mut dirty = Rect::empty();
         if distance.is_finite() && distance > FINISH_EPSILON {
             let position = self.smoothed;
             self.last_dab = position;
@@ -525,6 +618,8 @@ impl RetouchStroke {
         // décalage est conservé, sinon il sera ré-ancré au prochain `begin`.
         self.accum.clear();
         self.smudge_buffer = None;
+        self.preview_dirty = Rect::empty();
+        self.preview_restore.clear();
         self.warp_field = WarpField::default();
         self.warp_bounds = None;
         if !self.settings.aligned {
@@ -537,6 +632,447 @@ impl RetouchStroke {
     /// Nombre de touches tamponnées (diagnostic et tests).
     pub fn dabs(&self) -> u32 {
         self.dabs
+    }
+
+    /// Décalage de clonage effectif pour une position donnée.
+    fn effective_clone_offset(&self, kind: RetouchKind, position: (f32, f32)) -> (i32, i32) {
+        match kind {
+            RetouchKind::Clone => self.clone_offset.unwrap_or_else(|| {
+                compute_clone_offset(self.width, self.height, self.settings.size, position)
+            }),
+            _ => (0, 0),
+        }
+    }
+
+    /// Restaure la zone d'aperçu à l'état committé.
+    ///
+    /// Pour tous les outils sauf l'étalement, l'état committé est une fonction
+    /// pure de la base immuable et de la couverture accumulée : on le
+    /// recalcule donc exactement (y compris le flou de netteté/adoucissement,
+    /// dont les tampons sont recalculés pour la zone restaurée). Pour
+    /// l'étalement, séquentiel, on remet les pixels sauvegardés par l'aperçu.
+    fn restore_preview(&mut self, base: &TileGrid, target: &mut TileGrid) -> Rect {
+        let dirty = self.preview_dirty;
+        if dirty.is_empty() {
+            return Rect::empty();
+        }
+        if self.settings.kind == RetouchKind::Smudge {
+            return self.restore_smudge_preview(target);
+        }
+        let canvas = Rect::from_size(self.width, self.height);
+        let area = dirty.intersection(&canvas);
+        if area.is_empty() {
+            return Rect::empty();
+        }
+        let kind = self.settings.kind;
+        let strength = self.settings.strength;
+        let exposure = self.settings.exposure;
+        let sample_all = self.settings.sample_all;
+        let range = self.range;
+        let selection = self.selection.as_deref();
+        let selection_mask_present = selection.is_some();
+        let ctx = RetouchPixelContext {
+            kind,
+            strength,
+            exposure,
+            range,
+        };
+        let has_blur = matches!(kind, RetouchKind::Sharpen | RetouchKind::Soften);
+        if has_blur {
+            let kernel = self.blur_kernel.as_slice();
+            prepare_blur_scratch(
+                &mut self.blur_scratch,
+                base,
+                area,
+                kernel,
+                kind == RetouchKind::Sharpen,
+            );
+        }
+        let analysis_base: &TileGrid = if sample_all {
+            self.sample_source.as_deref().unwrap_or(base)
+        } else {
+            base
+        };
+        let clone_offset = if kind == RetouchKind::Clone {
+            self.clone_offset.unwrap_or((0, 0))
+        } else {
+            (0, 0)
+        };
+        let area_width = area.width as usize;
+        let first_column = area.x as u32 / TILE_SIZE;
+        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
+        let first_row = area.y as u32 / TILE_SIZE;
+        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let mut bounds = DirtyBounds::default();
+        for row in first_row..=last_row {
+            for column in first_column..=last_column {
+                let id = TileId::new(column, row);
+                let tile_rect = id.rect();
+                let sub = area.intersection(&tile_rect);
+                if sub.is_empty() {
+                    continue;
+                }
+                let selection_tile = selection.and_then(|mask| mask.tile(id).map(|t| t.as_bytes()));
+                let base_tile = base.tile(id).map(|tile| tile.as_bytes());
+                let base_present = base_tile.is_some();
+                let accum_tile = self.accum.get(&id).map(|tile| tile.as_slice());
+                if base_tile.is_none() && accum_tile.is_none() {
+                    if target.tile(id).is_some() {
+                        target.remove_tile(id);
+                        bounds.include(sub.x, sub.y);
+                        bounds.include(sub.right() - 1, sub.bottom() - 1);
+                    }
+                    continue;
+                }
+                let clone_sources = if kind == RetouchKind::Clone {
+                    Some(CloneSourceTiles::new(
+                        analysis_base,
+                        sub.x + clone_offset.0,
+                        sub.y + clone_offset.1,
+                    ))
+                } else {
+                    None
+                };
+                {
+                    let Some(tile) = target.tile_mut(id) else {
+                        continue;
+                    };
+                    let bytes = tile.as_bytes_mut();
+                    for y in sub.y..sub.bottom() {
+                        let local_y = (y - tile_rect.y) as u32;
+                        let row_index = (local_y * TILE_SIZE) as usize;
+                        let row_offset = row_index * 4;
+                        for x in sub.x..sub.right() {
+                            let local_x = (x - tile_rect.x) as u32;
+                            let index = row_index + local_x as usize;
+                            let offset = row_offset + local_x as usize * 4;
+                            let selection_coverage = match selection_tile {
+                                Some(mask) => mask[offset] as f32 * (1.0 / 255.0),
+                                None => {
+                                    if selection_mask_present {
+                                        0.0
+                                    } else {
+                                        1.0
+                                    }
+                                }
+                            };
+                            let accumulated = accum_tile.map_or(0.0, |values| values[index]);
+                            let effective = (accumulated * selection_coverage).clamp(0.0, 1.0);
+                            let base_pixel = match base_tile {
+                                Some(bytes) => read_rgba(bytes, offset),
+                                None => Rgba8::TRANSPARENT,
+                            };
+                            let clone_source = clone_sources
+                                .as_ref()
+                                .map(|cache| cache.get(x + clone_offset.0, y + clone_offset.1));
+                            let blur = if has_blur {
+                                let blur_index =
+                                    (y - area.y) as usize * area_width + (x - area.x) as usize;
+                                Some((&self.blur_scratch, blur_index))
+                            } else {
+                                None
+                            };
+                            let next_pixel =
+                                apply_retouch_pixel(ctx, base_pixel, effective, blur, clone_source);
+                            let current_pixel = read_rgba(bytes, offset);
+                            if next_pixel != current_pixel {
+                                bounds.include(x, y);
+                                write_rgba(bytes, offset, next_pixel);
+                            }
+                        }
+                    }
+                }
+                if !base_present && target.tile(id).is_some_and(|tile| tile.is_empty()) {
+                    target.remove_tile(id);
+                }
+            }
+        }
+        bounds.to_rect()
+    }
+
+    /// Restaure les pixels modifiés par l'aperçu d'étalement et retire les
+    /// tuiles qu'il a créées.
+    fn restore_smudge_preview(&mut self, target: &mut TileGrid) -> Rect {
+        let restore = std::mem::take(&mut self.preview_restore);
+        if restore.is_empty() {
+            return Rect::empty();
+        }
+        let mut bounds = DirtyBounds::default();
+        for entry in restore {
+            if entry.existed {
+                if let Some(tile) = target.tile_mut(entry.id) {
+                    for (local_x, local_y, pixel) in entry.pixels {
+                        let current = tile.get(local_x, local_y);
+                        if current != pixel {
+                            let x = (entry.id.x * TILE_SIZE + local_x) as i32;
+                            let y = (entry.id.y * TILE_SIZE + local_y) as i32;
+                            bounds.include(x, y);
+                            tile.set(local_x, local_y, pixel);
+                        }
+                    }
+                }
+            } else {
+                for (local_x, local_y, _) in entry.pixels {
+                    let x = (entry.id.x * TILE_SIZE + local_x) as i32;
+                    let y = (entry.id.y * TILE_SIZE + local_y) as i32;
+                    bounds.include(x, y);
+                }
+                target.remove_tile(entry.id);
+            }
+        }
+        bounds.to_rect()
+    }
+
+    /// Dessine une touche provisoire non committée à la position courante.
+    ///
+    /// Reproduit exactement le calcul pixel d'une touche committée à cette
+    /// position (couverture maximale avec l'accumulation existante, sélection,
+    /// source de clonage, flou local, tampon d'étalement) sans modifier
+    /// `accum`, `smudge_buffer`, `warp_field` ni `dabs`.
+    fn stamp_preview(
+        &mut self,
+        position: (f32, f32),
+        delta: (f32, f32),
+        pressure: f32,
+        base: &TileGrid,
+        target: &mut TileGrid,
+    ) -> Rect {
+        self.preview_restore.clear();
+        let kind = self.settings.kind;
+        if !supports_live_preview(kind) {
+            return Rect::empty();
+        }
+        if self.width == 0 || self.height == 0 {
+            return Rect::empty();
+        }
+        if !position.0.is_finite() || !position.1.is_finite() {
+            return Rect::empty();
+        }
+        let hardness = self.settings.hardness;
+        let strength = self.settings.strength;
+        let exposure = self.settings.exposure;
+        let pressure_sensitivity = self.settings.pressure_sensitivity;
+        let finger = self.settings.finger;
+        let range = self.range;
+        let warp_mode = self.warp_mode;
+        let width = self.width;
+        let height = self.height;
+        let sample_all = self.settings.sample_all;
+        let selection = self.selection.as_deref();
+        let pressure_scale = 1.0 - pressure_sensitivity + pressure_sensitivity * pressure;
+        let radius = self.settings.size * 0.5 * pressure_scale;
+        if !radius.is_finite() || radius <= 0.0 {
+            return Rect::empty();
+        }
+        let uses_strength = matches!(
+            kind,
+            RetouchKind::Saturate
+                | RetouchKind::Sharpen
+                | RetouchKind::Soften
+                | RetouchKind::Smudge
+                | RetouchKind::Warp
+        );
+        if uses_strength && strength <= 0.0 {
+            return Rect::empty();
+        }
+        if matches!(kind, RetouchKind::Dodge | RetouchKind::Burn) && exposure <= 0.0 {
+            return Rect::empty();
+        }
+        let params = DabParams {
+            strength,
+            radius,
+            pressure_scale,
+            delta,
+            warp_mode,
+        };
+        let clone_offset = self.effective_clone_offset(kind, position);
+        let analysis_base: &TileGrid = if sample_all {
+            self.sample_source.as_deref().unwrap_or(base)
+        } else {
+            base
+        };
+        let half = radius;
+        let x0 = clamp_coord((position.0 - half - 1.0).floor());
+        let y0 = clamp_coord((position.1 - half - 1.0).floor());
+        let x1 = clamp_coord((position.0 + half + 1.0).ceil());
+        let y1 = clamp_coord((position.1 + half + 1.0).ceil());
+        let bounding = Rect::new(x0, y0, x1 - x0, y1 - y0);
+        let canvas = Rect::from_size(width, height);
+        let area = bounding.intersection(&canvas);
+        if area.is_empty() {
+            return Rect::empty();
+        }
+        let has_blur = matches!(kind, RetouchKind::Sharpen | RetouchKind::Soften);
+        if has_blur {
+            let kernel = self.blur_kernel.as_slice();
+            prepare_blur_scratch(
+                &mut self.blur_scratch,
+                base,
+                area,
+                kernel,
+                kind == RetouchKind::Sharpen,
+            );
+        }
+        // Aperçu d'étalement : on échantillonne la cible committée (l'aperçu
+        // précédent a déjà été restauré) et on simule l'évolution du tampon
+        // porté sur une copie locale, sans modifier le tampon persistant.
+        let smudge_carried = (kind == RetouchKind::Smudge).then(|| {
+            next_smudge_buffer(
+                self.smudge_buffer,
+                self.color,
+                target,
+                position,
+                strength,
+                finger,
+            )
+        });
+        let ctx = RetouchPixelContext {
+            kind,
+            strength,
+            exposure,
+            range,
+        };
+        let area_width = area.width as usize;
+        let first_column = area.x as u32 / TILE_SIZE;
+        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
+        let first_row = area.y as u32 / TILE_SIZE;
+        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let mut bounds = DirtyBounds::default();
+        let mut restore_tiles: Vec<PreviewTileRestore> = Vec::new();
+        let mut writes: Vec<(u32, u32, Rgba8)> = Vec::new();
+        let mut old_pixels: Vec<(u32, u32, Rgba8)> = Vec::new();
+        for row in first_row..=last_row {
+            for column in first_column..=last_column {
+                let id = TileId::new(column, row);
+                let tile_rect = id.rect();
+                let sub = area.intersection(&tile_rect);
+                if sub.is_empty() {
+                    continue;
+                }
+                let selection_tile = match selection {
+                    Some(mask) => match mask.tile(id) {
+                        Some(tile) => Some(tile.as_bytes()),
+                        None => continue,
+                    },
+                    None => None,
+                };
+                let base_tile = base.tile(id).map(|tile| tile.as_bytes());
+                let accum_tile = self.accum.get(&id).map(|tile| tile.as_slice());
+                let old_target = target.tile(id).cloned();
+                let existed = old_target.is_some();
+                let old_bytes = old_target.as_deref().map(|tile| tile.as_bytes());
+                let clone_sources = if kind == RetouchKind::Clone {
+                    Some(CloneSourceTiles::new(
+                        analysis_base,
+                        sub.x + clone_offset.0,
+                        sub.y + clone_offset.1,
+                    ))
+                } else {
+                    None
+                };
+                writes.clear();
+                old_pixels.clear();
+                for y in sub.y..sub.bottom() {
+                    let local_y = (y - tile_rect.y) as u32;
+                    let py = y as f32 + 0.5 - position.1;
+                    let row_index = (local_y * TILE_SIZE) as usize;
+                    let row_offset = row_index * 4;
+                    for x in sub.x..sub.right() {
+                        let local_x = (x - tile_rect.x) as u32;
+                        let index = row_index + local_x as usize;
+                        let offset = row_offset + local_x as usize * 4;
+                        let px = x as f32 + 0.5 - position.0;
+                        let nx = px / radius;
+                        let ny = py / radius;
+                        let distance = (nx * nx + ny * ny).sqrt();
+                        let coverage = falloff(distance, hardness);
+                        if coverage <= 0.0 {
+                            continue;
+                        }
+                        let selection_coverage = match selection_tile {
+                            Some(mask) => {
+                                let value = mask[offset];
+                                if value == 0 {
+                                    continue;
+                                }
+                                value as f32 * (1.0 / 255.0)
+                            }
+                            None => 1.0,
+                        };
+                        let candidate = (coverage * pressure_scale).clamp(0.0, 1.0);
+                        if candidate <= 0.0 {
+                            continue;
+                        }
+                        let current_pixel = match old_bytes {
+                            Some(bytes) => read_rgba(bytes, offset),
+                            None => Rgba8::TRANSPARENT,
+                        };
+                        let next_pixel = if kind == RetouchKind::Smudge {
+                            match smudge_carried {
+                                Some(carried) => smudge_pixel(
+                                    current_pixel,
+                                    carried,
+                                    &params,
+                                    coverage,
+                                    selection_coverage,
+                                ),
+                                None => current_pixel,
+                            }
+                        } else {
+                            let previous = accum_tile.map_or(0.0, |values| values[index]);
+                            let accumulated = if candidate > previous {
+                                candidate
+                            } else {
+                                previous
+                            };
+                            let effective = (accumulated * selection_coverage).clamp(0.0, 1.0);
+                            let base_pixel = match base_tile {
+                                Some(bytes) => read_rgba(bytes, offset),
+                                None => Rgba8::TRANSPARENT,
+                            };
+                            let clone_source = clone_sources
+                                .as_ref()
+                                .map(|cache| cache.get(x + clone_offset.0, y + clone_offset.1));
+                            let blur = if has_blur {
+                                let blur_index =
+                                    (y - area.y) as usize * area_width + (x - area.x) as usize;
+                                Some((&self.blur_scratch, blur_index))
+                            } else {
+                                None
+                            };
+                            apply_retouch_pixel(ctx, base_pixel, effective, blur, clone_source)
+                        };
+                        if next_pixel != current_pixel {
+                            bounds.include(x, y);
+                            writes.push((local_x, local_y, next_pixel));
+                            if kind == RetouchKind::Smudge {
+                                old_pixels.push((local_x, local_y, current_pixel));
+                            }
+                        }
+                    }
+                }
+                if !writes.is_empty() {
+                    if let Some(tile) = target.tile_mut(id) {
+                        let bytes = tile.as_bytes_mut();
+                        for &(local_x, local_y, pixel) in &writes {
+                            let offset = ((local_y * TILE_SIZE + local_x) as usize) * 4;
+                            write_rgba(bytes, offset, pixel);
+                        }
+                    }
+                    if kind == RetouchKind::Smudge {
+                        restore_tiles.push(PreviewTileRestore {
+                            id,
+                            existed,
+                            pixels: std::mem::take(&mut old_pixels),
+                        });
+                    }
+                }
+            }
+        }
+        if kind == RetouchKind::Smudge {
+            self.preview_restore = restore_tiles;
+        }
+        bounds.to_rect()
     }
 
     fn stamp_dab(
@@ -562,11 +1098,12 @@ impl RetouchStroke {
         let exposure = self.settings.exposure;
         let pressure_sensitivity = self.settings.pressure_sensitivity;
         let finger = self.settings.finger;
-        let range = parse_range(&self.settings.range);
-        let warp_mode = parse_warp_mode(&self.settings.warp_mode);
+        let range = self.range;
+        let warp_mode = self.warp_mode;
         let width = self.width;
         let height = self.height;
-        let selection = self.selection.clone();
+        let sample_all = self.settings.sample_all;
+        let selection = self.selection.as_deref();
 
         let pressure_scale = 1.0 - pressure_sensitivity + pressure_sensitivity * pressure;
         let radius = self.settings.size * 0.5 * pressure_scale;
@@ -601,15 +1138,10 @@ impl RetouchStroke {
             return Rect::empty();
         }
 
-        let clone_offset = match kind {
-            RetouchKind::Clone => self.clone_offset.unwrap_or_else(|| {
-                compute_clone_offset(width, height, self.settings.size, position)
-            }),
-            _ => (0, 0),
-        };
-        let sampled_source = self.sample_source.clone();
-        let analysis_base: &TileGrid = if self.settings.sample_all {
-            sampled_source.as_deref().unwrap_or(base)
+        let clone_offset = self.effective_clone_offset(kind, position);
+        let sampled_source = self.sample_source.as_deref();
+        let analysis_base: &TileGrid = if sample_all {
+            sampled_source.unwrap_or(base)
         } else {
             base
         };
@@ -627,11 +1159,12 @@ impl RetouchStroke {
         }
 
         let blur_kernel = if matches!(kind, RetouchKind::Sharpen | RetouchKind::Soften) {
-            Some(gaussian_kernel(clamp_blur_sigma(self.settings.size)))
+            Some(self.blur_kernel.as_slice())
         } else {
             None
         };
-        if let Some(kernel) = blur_kernel.as_deref() {
+        let has_blur = blur_kernel.is_some();
+        if let Some(kernel) = blur_kernel {
             prepare_blur_scratch(
                 &mut self.blur_scratch,
                 base,
@@ -644,19 +1177,14 @@ impl RetouchStroke {
         // Pour l'étalement, lire la couleur courante au centre de la touche et
         // faire évoluer le tampon porté avant de déposer la touche.
         let smudge_carried = if kind == RetouchKind::Smudge {
-            let sampled = sample_grid_linear(target, position.0, position.1, true);
-            let kappa = if finger { 0.25 } else { 0.5 } * strength;
-            let initial = match self.smudge_buffer {
-                Some(buffer) => buffer,
-                None => {
-                    if finger {
-                        self.color.to_linear_premultiplied()
-                    } else {
-                        sampled
-                    }
-                }
-            };
-            let updated = initial.lerp(sampled, kappa.clamp(0.0, 1.0));
+            let updated = next_smudge_buffer(
+                self.smudge_buffer,
+                self.color,
+                target,
+                position,
+                strength,
+                finger,
+            );
             self.smudge_buffer = Some(updated);
             Some(updated)
         } else {
@@ -670,6 +1198,12 @@ impl RetouchStroke {
         let mut bounds = DirtyBounds::default();
         let area_width = area.width as usize;
         let blur_scratch = &self.blur_scratch;
+        let ctx = RetouchPixelContext {
+            kind,
+            strength,
+            exposure,
+            range,
+        };
 
         for row in first_row..=last_row {
             for column in first_column..=last_column {
@@ -679,16 +1213,47 @@ impl RetouchStroke {
                 if sub.is_empty() {
                     continue;
                 }
-                let selection_tile = match &selection {
+                let selection_tile = match selection {
                     Some(mask) => match mask.tile(id) {
-                        Some(tile) => Some(tile.clone()),
+                        Some(tile) => Some(tile.as_bytes()),
                         None => continue,
                     },
                     None => None,
                 };
-                let base_tile = base.tile(id);
-                let old_target = target.tile(id).cloned();
-                let mut writes: Vec<(u32, u32, Rgba8)> = Vec::new();
+                let base_tile = base.tile(id).map(|tile| tile.as_bytes());
+                let in_grid = id.x < target.tile_columns() && id.y < target.tile_rows();
+                let unique_tile = in_grid
+                    && target
+                        .tile(id)
+                        .is_some_and(|tile| Arc::strong_count(tile) == 1);
+                let old_target = if unique_tile {
+                    None
+                } else {
+                    target.tile(id).cloned()
+                };
+                let mut direct_bytes = if unique_tile {
+                    Some(
+                        target
+                            .tile_mut(id)
+                            .expect("tuile dans la grille")
+                            .as_bytes_mut(),
+                    )
+                } else {
+                    None
+                };
+                let old_bytes = old_target.as_deref().map(|tile| tile.as_bytes());
+                let clone_sources = if kind == RetouchKind::Clone {
+                    Some(CloneSourceTiles::new(
+                        analysis_base,
+                        sub.x + clone_offset.0,
+                        sub.y + clone_offset.1,
+                    ))
+                } else {
+                    None
+                };
+                let writes = &mut self.writes;
+                writes.clear();
+                let mut tile_changed = false;
                 {
                     let accum_tile = self
                         .accum
@@ -698,8 +1263,11 @@ impl RetouchStroke {
                         let local_y = (y - tile_rect.y) as u32;
                         let py = y as f32 + 0.5 - position.1;
                         let row_index = (local_y * TILE_SIZE) as usize;
+                        let row_offset = row_index * 4;
                         for x in sub.x..sub.right() {
                             let local_x = (x - tile_rect.x) as u32;
+                            let index = row_index + local_x as usize;
+                            let offset = row_offset + local_x as usize * 4;
                             let px = x as f32 + 0.5 - position.0;
                             let nx = px / radius;
                             let ny = py / radius;
@@ -708,9 +1276,9 @@ impl RetouchStroke {
                             if coverage <= 0.0 {
                                 continue;
                             }
-                            let selection_coverage = match &selection_tile {
+                            let selection_coverage = match selection_tile {
                                 Some(mask) => {
-                                    let value = mask.get(local_x, local_y).r;
+                                    let value = mask[offset];
                                     if value == 0 {
                                         continue;
                                     }
@@ -722,7 +1290,6 @@ impl RetouchStroke {
                             if candidate <= 0.0 {
                                 continue;
                             }
-                            let index = row_index + local_x as usize;
                             let previous = accum_tile[index];
                             let accumulated = if candidate > previous {
                                 accum_tile[index] = candidate;
@@ -736,41 +1303,17 @@ impl RetouchStroke {
                             let effective = (accumulated * selection_coverage).clamp(0.0, 1.0);
 
                             let base_pixel = match base_tile {
-                                Some(tile) => tile.get(local_x, local_y),
+                                Some(bytes) => read_rgba(bytes, offset),
                                 None => Rgba8::TRANSPARENT,
                             };
-                            let current_pixel = match &old_target {
-                                Some(tile) => tile.get(local_x, local_y),
-                                None => Rgba8::TRANSPARENT,
+                            let current_pixel = if let Some(bytes) = direct_bytes.as_deref() {
+                                read_rgba(bytes, offset)
+                            } else if let Some(bytes) = old_bytes {
+                                read_rgba(bytes, offset)
+                            } else {
+                                Rgba8::TRANSPARENT
                             };
                             let next_pixel = match kind {
-                                RetouchKind::Dodge | RetouchKind::Burn => {
-                                    let gate = range_weight(range, base_pixel);
-                                    let ev = (2.0 * exposure * effective * gate).clamp(0.0, 2.0);
-                                    exposure_pixel(base_pixel, ev, kind == RetouchKind::Dodge)
-                                }
-                                RetouchKind::Saturate => {
-                                    let t = (effective * strength).clamp(0.0, 1.0);
-                                    saturate_pixel(base_pixel, t)
-                                }
-                                RetouchKind::Sharpen | RetouchKind::Soften => {
-                                    let t = (effective * strength).clamp(0.0, 1.0);
-                                    if blur_kernel.is_some() {
-                                        let index = (y - area.y) as usize * area_width
-                                            + (x - area.x) as usize;
-                                        apply_blur_retouch(kind, base_pixel, t, blur_scratch, index)
-                                    } else {
-                                        base_pixel
-                                    }
-                                }
-                                RetouchKind::Clone => clone_pixel(
-                                    analysis_base,
-                                    base_pixel,
-                                    (x, y),
-                                    clone_offset,
-                                    effective,
-                                ),
-                                RetouchKind::Repair => current_pixel,
                                 RetouchKind::Smudge => match smudge_carried {
                                     Some(carried) => smudge_pixel(
                                         current_pixel,
@@ -781,19 +1324,50 @@ impl RetouchStroke {
                                     ),
                                     None => current_pixel,
                                 },
+                                RetouchKind::Repair => current_pixel,
                                 RetouchKind::Warp => base_pixel,
+                                _ => {
+                                    let clone_source = (kind == RetouchKind::Clone).then(|| {
+                                        let source_x = x + clone_offset.0;
+                                        let source_y = y + clone_offset.1;
+                                        match &clone_sources {
+                                            Some(cache) => cache.get(source_x, source_y),
+                                            None => analysis_base.get(source_x, source_y),
+                                        }
+                                    });
+                                    let blur = has_blur.then(|| {
+                                        let blur_index = (y - area.y) as usize * area_width
+                                            + (x - area.x) as usize;
+                                        (blur_scratch, blur_index)
+                                    });
+                                    apply_retouch_pixel(
+                                        ctx,
+                                        base_pixel,
+                                        effective,
+                                        blur,
+                                        clone_source,
+                                    )
+                                }
                             };
                             if next_pixel != current_pixel {
-                                writes.push((local_x, local_y, next_pixel));
                                 bounds.include(x, y);
+                                tile_changed = true;
+                                if let Some(bytes) = direct_bytes.as_deref_mut() {
+                                    write_rgba(bytes, offset, next_pixel);
+                                } else {
+                                    writes.push((local_x, local_y, next_pixel));
+                                }
                             }
                         }
                     }
                 }
-                if !writes.is_empty() {
+                if !unique_tile && tile_changed {
+                    drop(old_target);
                     if let Some(tile) = target.tile_mut(id) {
-                        for (local_x, local_y, pixel) in writes {
-                            tile.set(local_x, local_y, pixel);
+                        let bytes = tile.as_bytes_mut();
+                        for &(local_x, local_y, pixel) in writes.iter() {
+                            let offset = ((local_y * TILE_SIZE + local_x) as usize) * 4;
+                            write_rgba(bytes, offset, pixel);
                         }
                     }
                 }
@@ -1537,20 +2111,106 @@ fn apply_blur_retouch(
     Rgba8::new(out[0], out[1], out[2], center.a)
 }
 
+/// Calcule le pixel committé d'une touche photométrique ou de clonage à
+/// partir du pixel de base et de la couverture effective (max × sélection).
+///
+/// Utilisé par l'aperçu vivant et sa restauration ; les formules sont
+/// strictement celles de [`RetouchStroke::stamp_dab`].
+fn apply_retouch_pixel(
+    ctx: RetouchPixelContext,
+    base_pixel: Rgba8,
+    effective: f32,
+    blur: Option<(&BlurScratch, usize)>,
+    clone_source: Option<Rgba8>,
+) -> Rgba8 {
+    match ctx.kind {
+        RetouchKind::Dodge | RetouchKind::Burn => {
+            let gate = range_weight(ctx.range, base_pixel);
+            let ev = (2.0 * ctx.exposure * effective * gate).clamp(0.0, 2.0);
+            exposure_pixel(base_pixel, ev, ctx.kind == RetouchKind::Dodge)
+        }
+        RetouchKind::Saturate => {
+            let t = (effective * ctx.strength).clamp(0.0, 1.0);
+            saturate_pixel(base_pixel, t)
+        }
+        RetouchKind::Sharpen | RetouchKind::Soften => {
+            let t = (effective * ctx.strength).clamp(0.0, 1.0);
+            match blur {
+                Some((scratch, index)) => {
+                    apply_blur_retouch(ctx.kind, base_pixel, t, scratch, index)
+                }
+                None => base_pixel,
+            }
+        }
+        RetouchKind::Clone => match clone_source {
+            Some(source) => clone_pixel(base_pixel, source, effective),
+            None => base_pixel,
+        },
+        RetouchKind::Repair | RetouchKind::Smudge | RetouchKind::Warp => base_pixel,
+    }
+}
+
+/// Cache des tuiles source d'une touche de clonage (au plus 2×2 tuiles).
+struct CloneSourceTiles<'a> {
+    grid: &'a TileGrid,
+    base_column: i32,
+    base_row: i32,
+    tiles: [Option<&'a [u8]>; 4],
+}
+
+impl<'a> CloneSourceTiles<'a> {
+    fn new(grid: &'a TileGrid, origin_x: i32, origin_y: i32) -> Self {
+        let size = TILE_SIZE as i32;
+        let base_column = origin_x.div_euclid(size);
+        let base_row = origin_y.div_euclid(size);
+        let mut tiles = [None; 4];
+        for row_offset in 0..2 {
+            for column_offset in 0..2 {
+                let column = base_column + column_offset;
+                let row = base_row + row_offset;
+                if column >= 0 && row >= 0 {
+                    tiles[(row_offset * 2 + column_offset) as usize] = grid
+                        .tile(TileId::new(column as u32, row as u32))
+                        .map(|tile| tile.as_bytes());
+                }
+            }
+        }
+        Self {
+            grid,
+            base_column,
+            base_row,
+            tiles,
+        }
+    }
+
+    fn get(&self, x: i32, y: i32) -> Rgba8 {
+        if x < 0 || y < 0 || x >= self.grid.width() as i32 || y >= self.grid.height() as i32 {
+            return Rgba8::TRANSPARENT;
+        }
+        let column = x / TILE_SIZE as i32 - self.base_column;
+        let row = y / TILE_SIZE as i32 - self.base_row;
+        if !(0..2).contains(&column) || !(0..2).contains(&row) {
+            return self.grid.get(x, y);
+        }
+        match self.tiles[(row * 2 + column) as usize] {
+            Some(bytes) => {
+                let local_x = (x as u32 % TILE_SIZE) as usize;
+                let local_y = (y as u32 % TILE_SIZE) as usize;
+                let offset = (local_y * TILE_SIZE as usize + local_x) * 4;
+                read_rgba(bytes, offset)
+            }
+            None => Rgba8::TRANSPARENT,
+        }
+    }
+}
+
 /// Clonage : copie la source au décalage stable en prémultiplié, couleur et
 /// alpha mis à jour par la couverture `t`. Une source transparente est ignorée.
 /// `source_grid` peut être le calque actif ou le composite visible (`sample_all`).
-fn clone_pixel(
-    source_grid: &TileGrid,
-    pixel: Rgba8,
-    xy: (i32, i32),
-    offset: (i32, i32),
-    t: f32,
-) -> Rgba8 {
+fn clone_pixel(pixel: Rgba8, source: Rgba8, t: f32) -> Rgba8 {
     if !t.is_finite() || t <= 0.0 {
         return pixel;
     }
-    let source = source_grid.get(xy.0 + offset.0, xy.1 + offset.1);
     if source.a == 0 {
         return pixel;
     }
@@ -1564,6 +2224,27 @@ fn clone_pixel(
         a: dst.a + (src.a - dst.a) * t,
     };
     Rgba8::from_linear_premultiplied(blended)
+}
+
+/// Fait évoluer le tampon porté d'une touche d'étalement à partir de la cible.
+fn next_smudge_buffer(
+    previous: Option<LinRgba>,
+    color: Rgba8,
+    target: &TileGrid,
+    position: (f32, f32),
+    strength: f32,
+    finger: bool,
+) -> LinRgba {
+    let sampled = sample_grid_linear(target, position.0, position.1, true);
+    let kappa = if finger { 0.25 } else { 0.5 } * strength;
+    let initial = previous.unwrap_or_else(|| {
+        if finger {
+            color.to_linear_premultiplied()
+        } else {
+            sampled
+        }
+    });
+    initial.lerp(sampled, kappa.clamp(0.0, 1.0))
 }
 
 /// Échantillonnage bilinéaire linéaire prémultiplié (centres à `x + 0.5`).
