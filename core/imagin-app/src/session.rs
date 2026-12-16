@@ -558,6 +558,13 @@ impl SessionState {
         rects
     }
 
+    /// Calque en cours de déplacement Disposition, s'il y en a un.
+    pub fn active_transform_layer(&self) -> Option<&str> {
+        self.active_transform
+            .as_ref()
+            .map(|active| active.layer_id.as_str())
+    }
+
     /// Contenu de démonstration chargé (diagnostic).
     pub fn content_bytes(&self) -> usize {
         self.content.byte_len()
@@ -1641,6 +1648,58 @@ impl SessionState {
             index = parent;
         }
         world
+    }
+
+    /// Boîte englobante visible d'un calque (et de ses descendants pour un
+    /// groupe) dans le repère source du document, transformations comprises.
+    ///
+    /// Sert à calculer la dirty-rect d'un déplacement de calque sans diff
+    /// pixel par pixel. Un calque de réglage peut modifier tout le document :
+    /// sa zone sale est alors le canevas complet.
+    fn layer_world_bounds(&self, layer_id: &str) -> Rect {
+        let Some(start) = self.layer_index(layer_id) else {
+            return Rect::empty();
+        };
+        let root_depth = self.layers[start].depth;
+        let full_source = Rect::from_size(self.source_width, self.source_height);
+        let mut bounds = Rect::empty();
+        let mut index = start;
+        while index < self.layers.len() {
+            let layer = &self.layers[index];
+            if index > start && layer.depth <= root_depth {
+                break;
+            }
+            if layer.visible && layer.opacity > 0.0 {
+                match layer.kind {
+                    LayerKind::Adjustment => return full_source,
+                    LayerKind::Raster | LayerKind::Vector | LayerKind::Text => {
+                        let local = self.layer_bounds_at(&self.layers, index);
+                        if !local.is_empty() {
+                            let world = self.layer_world_transform(&layer.id);
+                            bounds = bounds.union(&world.transform_rect(local));
+                        }
+                    }
+                    LayerKind::Group => {}
+                }
+            }
+            index += 1;
+        }
+        if bounds.is_empty() {
+            Rect::empty()
+        } else {
+            // Marge d'un pixel pour l'échantillonnage bilinéaire des bords.
+            Rect::new(
+                bounds.x - 1,
+                bounds.y - 1,
+                bounds.width + 2,
+                bounds.height + 2,
+            )
+        }
+    }
+
+    fn touch_layer_change(&mut self, layer_id: &str, old_bounds: Rect) {
+        let new_bounds = self.layer_world_bounds(layer_id);
+        self.touch_region(old_bounds.union(&new_bounds));
     }
 
     /// Convertit un point de sortie (coordonnées document/affichage) vers le
@@ -3279,6 +3338,7 @@ impl SessionState {
             return;
         };
         let base = active.base;
+        let old_bounds = self.layer_world_bounds(id);
         let (sdx, sdy) = self.output_delta_to_source(dx, dy);
         let next = Affine::translation(sdx, sdy) * base;
         {
@@ -3290,7 +3350,7 @@ impl SessionState {
             }
             layer.transform = next;
         }
-        self.touch();
+        self.touch_layer_change(id, old_bounds);
         let (started, gesture_id, label, icon) = {
             let Some(active) = self.active_transform.as_ref() else {
                 return;
@@ -4524,6 +4584,75 @@ mod tests {
             black.content.tiles(&layer.id).expect("fond noir").get(8, 8),
             Rgba8::new(0, 0, 0, 255)
         );
+    }
+
+    #[test]
+    fn deplacement_calcule_une_dirty_rect_locale() {
+        let mut state = SessionState::seeded();
+        state
+            .apply(SessionCommand::CreateDocument(NewDocumentSpec {
+                name: "Dirty".into(),
+                width: 200,
+                height: 200,
+                resolution: 72.0,
+                color_space: "sRGB".into(),
+                bit_depth: 8,
+                background: "Transparent".into(),
+            }))
+            .unwrap();
+        let vector = VectorData {
+            shape: None,
+            path: VectorPath {
+                subpaths: vec![imagin_core::Subpath {
+                    nodes: vec![
+                        PathNode::corner(Vec2::new(20.0, 30.0)),
+                        PathNode::corner(Vec2::new(60.0, 30.0)),
+                        PathNode::corner(Vec2::new(60.0, 70.0)),
+                        PathNode::corner(Vec2::new(20.0, 70.0)),
+                    ],
+                    closed: true,
+                }],
+            },
+            fill: Some(Fill::Solid(Rgba8::new(220, 40, 30, 255))),
+            stroke: None,
+            fill_rule: FillRule::NonZero,
+        };
+        state
+            .apply(SessionCommand::AddVectorLayer {
+                data: vector,
+                name: Some("Rectangle".into()),
+            })
+            .unwrap();
+        let layer_id = state
+            .snapshot()
+            .layers
+            .into_iter()
+            .find(|layer| layer.name == "Rectangle")
+            .expect("calque vectoriel")
+            .id;
+        let _ = state.take_dirty();
+        state
+            .apply(SessionCommand::BeginLayerTransform {
+                id: layer_id.clone(),
+            })
+            .unwrap();
+        state
+            .apply(SessionCommand::UpdateLayerTransform {
+                id: layer_id,
+                dx: 12.0,
+                dy: 8.0,
+            })
+            .unwrap();
+        let dirty = state.take_dirty();
+        assert_eq!(dirty.len(), 1, "une seule dirty-rect pour le déplacement");
+        let rect = dirty[0];
+        assert!(rect.width > 0 && rect.height > 0);
+        assert!(
+            rect.area() < 200 * 200 / 2,
+            "la dirty-rect doit rester locale au calque déplacé : {rect:?}"
+        );
+        assert!(rect.x <= 20 && rect.right() >= 72);
+        assert!(rect.y <= 30 && rect.bottom() >= 78);
     }
 
     #[test]

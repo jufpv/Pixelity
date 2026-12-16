@@ -149,6 +149,27 @@ pub struct GpuRenderer {
     output_target: Option<OutputTarget>,
     readback: Option<(u32, u32, wgpu::Buffer)>,
     last_draw_count: usize,
+    /// Calque en cours de déplacement Disposition (optimisation des passes).
+    moving_layer: Option<NodeId>,
+    /// Cache du composite des calques situés sous le calque déplacé.
+    drag_cache: Option<DragCache>,
+    /// Nombre de constructions du cache de fond pendant un drag (diagnostic).
+    drag_cache_builds: u64,
+    /// Vrai si la dernière frame a réutilisé le cache de fond.
+    last_drag_cache_hit: bool,
+}
+
+/// Cache du composite linéaire prémultiplié des calques sous le calque déplacé.
+struct DragCache {
+    layer_id: NodeId,
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+    viewport: Viewport,
+    view: Affine,
+    below: Vec<RenderNode>,
+    targets: Vec<PingPongTargets>,
+    current: usize,
 }
 
 impl GpuRenderer {
@@ -232,6 +253,10 @@ impl GpuRenderer {
             output_target: None,
             readback: None,
             last_draw_count: 0,
+            moving_layer: None,
+            drag_cache: None,
+            drag_cache_builds: 0,
+            last_drag_cache_hit: false,
         })
     }
 
@@ -254,19 +279,31 @@ impl GpuRenderer {
         self.asset_cache.built_count()
     }
 
+    /// Vrai si la dernière frame a réutilisé le cache des calques sous le
+    /// calque déplacé (réduction du nombre de passes GPU).
+    pub fn used_drag_cache(&self) -> bool {
+        self.last_drag_cache_hit
+    }
+
+    /// Nombre de constructions du cache de fond (diagnostic/tests).
+    pub fn drag_cache_builds(&self) -> u64 {
+        self.drag_cache_builds
+    }
+
     /// Rendu d'une viewport, retournant l'erreur GPU typée sans conversion.
     pub fn try_render_viewport(
         &mut self,
         document: &DocModel,
         request: &RenderRequest,
     ) -> Result<Frame, GpuError> {
-        self.render_frame(document, &request.viewport)
+        self.render_frame(document, &request.viewport, &request.dirty)
     }
 
     fn render_frame(
         &mut self,
         document: &DocModel,
         viewport: &Viewport,
+        doc_dirty: &[Rect],
     ) -> Result<Frame, GpuError> {
         let (out_width, out_height) = viewport.output_size();
         let max_dimension = self.capabilities.max_texture_dimension_2d;
@@ -277,7 +314,8 @@ impl GpuRenderer {
                 max: max_dimension,
             });
         }
-        let dirty = vec![Rect::from_size(out_width, out_height)];
+        let dirty = viewport_dirty_rects(viewport, doc_dirty, out_width, out_height);
+        self.last_drag_cache_hit = false;
         let pixel_bytes = (out_width as usize)
             .checked_mul(out_height as usize)
             .and_then(|pixels| pixels.checked_mul(4))
@@ -296,6 +334,7 @@ impl GpuRenderer {
         let visible = viewport.doc_rect().clip(document.width, document.height);
         if visible.is_empty() {
             self.last_draw_count = 0;
+            self.drag_cache = None;
             return Ok(transparent());
         }
 
@@ -306,19 +345,111 @@ impl GpuRenderer {
         let (nodes, draw_count) = plan_result?;
         self.last_draw_count = draw_count;
         if nodes.is_empty() {
+            self.drag_cache = None;
             return Ok(transparent());
         }
 
         self.texture_cache.begin_frame();
-        let prepared = prepare_nodes(
-            &nodes,
-            &mut self.texture_cache,
-            &mut self.lut_cache,
-            &self.device,
-            &self.queue,
-            max_dimension,
-            &self.dummy_mask_view,
-        )?;
+        let moving_index = self
+            .moving_layer
+            .as_deref()
+            .and_then(|id| nodes.iter().position(|node| node.id() == id));
+        let mut use_drag_cache = false;
+        if let Some(index) = moving_index.filter(|index| *index > 0) {
+            let below_nodes = &nodes[..index];
+            let cache_hit = self.drag_cache.as_ref().is_some_and(|cache| {
+                cache.layer_id == nodes[index].id()
+                    && cache.width == out_width
+                    && cache.height == out_height
+                    && cache.format == self.pipelines.intermediate_format
+                    && cache.viewport == *viewport
+                    && cache.view == document.view
+                    && same_render_nodes(&cache.below, below_nodes)
+            });
+            if !cache_hit {
+                let prepared_below = prepare_nodes(
+                    below_nodes,
+                    &mut self.texture_cache,
+                    &mut self.lut_cache,
+                    &self.device,
+                    &self.queue,
+                    max_dimension,
+                    &self.dummy_mask_view,
+                )?;
+                let required_depth = max_group_depth(&prepared_below) + 1;
+                let mut cache_targets = Vec::new();
+                ensure_targets(
+                    &mut cache_targets,
+                    &self.device,
+                    out_width,
+                    out_height,
+                    self.pipelines.intermediate_format,
+                    required_depth,
+                );
+                let mut cache_encoder =
+                    self.device
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("imagin drag cache"),
+                        });
+                let mut cache_resources = FrameResources::default();
+                clear_target(
+                    &mut cache_encoder,
+                    &cache_targets[0].views[0],
+                    "imagin clear drag cache",
+                );
+                let current = encode_nodes(
+                    &self.device,
+                    &self.queue,
+                    &self.pipelines,
+                    &mut cache_encoder,
+                    &cache_targets,
+                    0,
+                    0,
+                    &prepared_below,
+                    &mut cache_resources,
+                    None,
+                );
+                self.queue.submit(std::iter::once(cache_encoder.finish()));
+                drop(cache_resources);
+                self.drag_cache_builds = self.drag_cache_builds.saturating_add(1);
+                self.drag_cache = Some(DragCache {
+                    layer_id: nodes[index].id().to_string(),
+                    width: out_width,
+                    height: out_height,
+                    format: self.pipelines.intermediate_format,
+                    viewport: *viewport,
+                    view: document.view,
+                    below: below_nodes.to_vec(),
+                    targets: cache_targets,
+                    current,
+                });
+            }
+            use_drag_cache = true;
+            self.last_drag_cache_hit = true;
+        } else {
+            self.drag_cache = None;
+        }
+        let prepared = if let Some(index) = moving_index.filter(|index| *index > 0) {
+            prepare_nodes(
+                &nodes[index..],
+                &mut self.texture_cache,
+                &mut self.lut_cache,
+                &self.device,
+                &self.queue,
+                max_dimension,
+                &self.dummy_mask_view,
+            )?
+        } else {
+            prepare_nodes(
+                &nodes,
+                &mut self.texture_cache,
+                &mut self.lut_cache,
+                &self.device,
+                &self.queue,
+                max_dimension,
+                &self.dummy_mask_view,
+            )?
+        };
         self.texture_cache.trim(128);
 
         let required_depth = max_group_depth(&prepared) + 1;
@@ -376,18 +507,41 @@ impl GpuRenderer {
             label: Some("imagin gpu frame"),
         });
         let mut resources = FrameResources::default();
-        clear_target(&mut encoder, &targets[0].views[0], "imagin clear root");
-        let root_current = encode_nodes(
-            device,
-            queue,
-            pipelines,
-            &mut encoder,
-            targets,
-            0,
-            0,
-            &prepared,
-            &mut resources,
-        );
+        let cached_backdrop = if use_drag_cache {
+            self.drag_cache
+                .as_ref()
+                .map(|cache| &cache.targets[0].views[cache.current])
+        } else {
+            None
+        };
+        let root_current = if let Some(backdrop) = cached_backdrop {
+            encode_nodes(
+                device,
+                queue,
+                pipelines,
+                &mut encoder,
+                targets,
+                0,
+                1,
+                &prepared,
+                &mut resources,
+                Some(backdrop),
+            )
+        } else {
+            clear_target(&mut encoder, &targets[0].views[0], "imagin clear root");
+            encode_nodes(
+                device,
+                queue,
+                pipelines,
+                &mut encoder,
+                targets,
+                0,
+                0,
+                &prepared,
+                &mut resources,
+                None,
+            )
+        };
         let resolve_bind_group = create_resolve_bind_group(
             device,
             &pipelines.resolve_layout,
@@ -451,7 +605,7 @@ impl Renderer for GpuRenderer {
         document: &DocModel,
         request: &RenderRequest,
     ) -> PortResult<Frame> {
-        self.render_frame(document, &request.viewport)
+        self.render_frame(document, &request.viewport, &request.dirty)
             .map_err(SessionError::from)
     }
 
@@ -471,8 +625,16 @@ impl Renderer for GpuRenderer {
             document.width,
             document.height,
         );
-        self.render_frame(document, &viewport)
+        self.render_frame(document, &viewport, &[])
             .map_err(SessionError::from)
+    }
+
+    fn set_moving_layer(&mut self, layer_id: Option<&str>) {
+        let next = layer_id.map(str::to_string);
+        if self.moving_layer != next {
+            self.moving_layer = next;
+            self.drag_cache = None;
+        }
     }
 
     fn diagnostics(&self) -> RendererDiagnostics {
@@ -506,8 +668,16 @@ fn encode_nodes(
     mut current: usize,
     nodes: &[PreparedNode],
     resources: &mut FrameResources,
+    initial_backdrop: Option<&wgpu::TextureView>,
 ) -> usize {
+    let mut first = true;
     for node in nodes {
+        let backdrop_view = if first && depth == 0 {
+            initial_backdrop.unwrap_or(&targets[depth].views[current])
+        } else {
+            &targets[depth].views[current]
+        };
+        first = false;
         match node {
             PreparedNode::Layer {
                 uniforms,
@@ -521,7 +691,7 @@ fn encode_nodes(
                     device,
                     &pipelines.composition_layout,
                     &uniform,
-                    &targets[depth].views[current],
+                    backdrop_view,
                     content_view,
                     mask_view,
                 );
@@ -549,7 +719,7 @@ fn encode_nodes(
                     device,
                     &pipelines.adjustment_layout,
                     &uniform,
-                    &targets[depth].views[current],
+                    backdrop_view,
                     mask_view,
                     lut_view,
                 );
@@ -586,6 +756,7 @@ fn encode_nodes(
                     0,
                     children,
                     resources,
+                    None,
                 );
                 let output = 1 - current;
                 let uniform = create_uniform_buffer(device, GroupUniforms::SIZE);
@@ -594,7 +765,7 @@ fn encode_nodes(
                     device,
                     &pipelines.group_layout,
                     &uniform,
-                    &targets[depth].views[current],
+                    backdrop_view,
                     &targets[inner_depth].views[inner_current],
                     mask_view,
                 );
@@ -684,6 +855,70 @@ fn ensure_targets(
     }
 }
 
+/// Convertit des rectangles sales du document en coordonnées de sortie écran.
+fn viewport_dirty_rects(
+    viewport: &Viewport,
+    dirty: &[Rect],
+    out_width: u32,
+    out_height: u32,
+) -> Vec<Rect> {
+    let output = Rect::from_size(out_width, out_height);
+    if dirty.is_empty() {
+        return vec![output];
+    }
+    let step_x = viewport.step_x();
+    let step_y = viewport.step_y();
+    if step_x <= 0.0 || step_y <= 0.0 {
+        return vec![output];
+    }
+    let mut bounds = Rect::empty();
+    for rect in dirty {
+        let x0 = ((rect.x as f64 - viewport.x) / step_x).floor() as i32;
+        let y0 = ((rect.y as f64 - viewport.y) / step_y).floor() as i32;
+        let x1 = ((rect.right() as f64 - viewport.x) / step_x).ceil() as i32;
+        let y1 = ((rect.bottom() as f64 - viewport.y) / step_y).ceil() as i32;
+        let clipped = Rect::new(x0, y0, x1 - x0, y1 - y0).intersection(&output);
+        if !clipped.is_empty() {
+            bounds = bounds.union(&clipped);
+        }
+    }
+    if bounds.is_empty() {
+        vec![output]
+    } else {
+        vec![bounds]
+    }
+}
+
+fn same_optional_tiles(a: &Option<Arc<TileGrid>>, b: &Option<Arc<TileGrid>>) -> bool {
+    match (a, b) {
+        (Some(left), Some(right)) => Arc::ptr_eq(left, right),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn same_render_nodes(left: &[RenderNode], right: &[RenderNode]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    left.iter().zip(right).all(|(a, b)| match (a, b) {
+        (RenderNode::Layer(a), RenderNode::Layer(b)) => {
+            Arc::ptr_eq(&a.content, &b.content)
+                && same_optional_tiles(&a.mask, &b.mask)
+                && a.uniforms == b.uniforms
+        }
+        (RenderNode::Adjustment(a), RenderNode::Adjustment(b)) => {
+            a.op == b.op && same_optional_tiles(&a.mask, &b.mask) && a.uniforms == b.uniforms
+        }
+        (RenderNode::Group(a), RenderNode::Group(b)) => {
+            same_optional_tiles(&a.mask, &b.mask)
+                && a.uniforms == b.uniforms
+                && same_render_nodes(&a.children, &b.children)
+        }
+        _ => false,
+    })
+}
+
 fn readback_frame(
     device: &wgpu::Device,
     buffer: &wgpu::Buffer,
@@ -731,6 +966,7 @@ fn readback_frame(
 }
 
 /// Plan de rendu : calque, réglage ou groupe isolé.
+#[derive(Clone)]
 enum RenderNode {
     /// Calque de contenu (raster, texte, vecteur, stylé, prépassé).
     Layer(LayerDraw),
@@ -740,22 +976,38 @@ enum RenderNode {
     Group(GroupDraw),
 }
 
+#[derive(Clone)]
 struct LayerDraw {
+    id: NodeId,
     content: Arc<TileGrid>,
     mask: Option<Arc<TileGrid>>,
     uniforms: LayerUniforms,
 }
 
+#[derive(Clone)]
 struct AdjustmentDraw {
+    id: NodeId,
     op: AdjustmentOp,
     mask: Option<Arc<TileGrid>>,
     uniforms: AdjustmentUniforms,
 }
 
+#[derive(Clone)]
 struct GroupDraw {
+    id: NodeId,
     mask: Option<Arc<TileGrid>>,
     uniforms: GroupUniforms,
     children: Vec<RenderNode>,
+}
+
+impl RenderNode {
+    fn id(&self) -> &str {
+        match self {
+            RenderNode::Layer(draw) => &draw.id,
+            RenderNode::Adjustment(draw) => &draw.id,
+            RenderNode::Group(draw) => &draw.id,
+        }
+    }
 }
 
 /// Plan prêt pour le GPU (toutes les textures et LUT résolues).
@@ -983,6 +1235,7 @@ fn collect_node(
                 return Ok(());
             }
             nodes.push(RenderNode::Group(GroupDraw {
+                id: node.id.clone(),
                 mask: node.mask.clone(),
                 uniforms,
                 children,
@@ -1052,6 +1305,7 @@ fn collect_node(
                 ],
             };
             nodes.push(RenderNode::Layer(LayerDraw {
+                id: node.id.clone(),
                 content,
                 mask: node.mask.clone(),
                 uniforms,
@@ -1097,6 +1351,7 @@ fn collect_node(
                 ],
             };
             nodes.push(RenderNode::Adjustment(AdjustmentDraw {
+                id: node.id.clone(),
                 op: op.clone(),
                 mask: node.mask.clone(),
                 uniforms,
@@ -1150,6 +1405,26 @@ mod tests {
         assert_eq!(mapped.d, 2.0);
         assert_eq!(mapped.e, 10.0);
         assert_eq!(mapped.f, 4.0);
+    }
+
+    #[test]
+    fn dirty_rect_convertie_depuis_le_document() {
+        let viewport = Viewport {
+            x: 10.0,
+            y: 4.0,
+            width: 32.0,
+            height: 16.0,
+            out_width: 16,
+            out_height: 8,
+        };
+        assert_eq!(
+            viewport_dirty_rects(&viewport, &[Rect::new(20, 8, 8, 4)], 16, 8),
+            vec![Rect::new(5, 2, 4, 2)]
+        );
+        assert_eq!(
+            viewport_dirty_rects(&viewport, &[], 16, 8),
+            vec![Rect::from_size(16, 8)]
+        );
     }
 
     #[test]

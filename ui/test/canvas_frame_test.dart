@@ -473,22 +473,29 @@ void main() {
     );
     await tester.pump();
 
-    final patched = Uint8List.fromList(base);
-    for (var y = 20; y < 50; y++) {
-      for (var x = 20; x < 50; x++) {
-        final offset = (y * 100 + x) * 4;
-        if ((x - 35) * (x - 35) + (y - 35) * (y - 35) < 100) {
-          patched[offset] = 0;
-          patched[offset + 1] = 0;
-          patched[offset + 2] = 0;
-          patched[offset + 3] = 0;
+    // Patch cumulé depuis la base : 30×30 pixels seulement, trou transparent
+    // au centre (le damier sous la frame doit rester visible).
+    final patch = Uint8List(30 * 30 * 4);
+    for (var y = 0; y < 30; y++) {
+      for (var x = 0; x < 30; x++) {
+        final offset = (y * 30 + x) * 4;
+        if ((x - 15) * (x - 15) + (y - 15) * (y - 15) < 100) {
+          patch[offset] = 0;
+          patch[offset + 1] = 0;
+          patch[offset + 2] = 0;
+          patch[offset + 3] = 0;
+        } else {
+          patch[offset] = 10;
+          patch[offset + 1] = 80;
+          patch[offset + 2] = 200;
+          patch[offset + 3] = 255;
         }
       }
     }
     session._frame = CanvasFrame(
       width: 100,
       height: 100,
-      pixels: patched,
+      pixels: patch,
       revision: 2,
       viewport: viewport,
       updatedRegion: const Rect.fromLTWH(20, 20, 30, 30),
@@ -618,10 +625,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
       final working = session.requests.last;
-      expect(math.max(working.outWidth, working.outHeight), lessThanOrEqualTo(1024));
+      expect(math.max(working.outWidth, working.outHeight), lessThanOrEqualTo(512));
       expect(
         working.outWidth * working.outHeight,
-        lessThanOrEqualTo(320000),
+        lessThanOrEqualTo(262144),
       );
 
       await gesture.up();
@@ -658,17 +665,17 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('canvas-frame-image')), findsOneWidget);
 
-    final patched = Uint8List.fromList(fullPixels);
-    for (var y = 10; y < 14; y++) {
-      for (var x = 10; x < 14; x++) {
-        final offset = (y * 64 + x) * 4;
-        patched[offset] = 240;
+    final patch = Uint8List(4 * 4 * 4);
+    for (var y = 0; y < 4; y++) {
+      for (var x = 0; x < 4; x++) {
+        final offset = (y * 4 + x) * 4;
+        patch[offset] = 240;
       }
     }
     session._frame = CanvasFrame(
       width: 64,
       height: 64,
-      pixels: patched,
+      pixels: patch,
       revision: 2,
       updatedRegion: const Rect.fromLTWH(10, 10, 4, 4),
     );

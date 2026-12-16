@@ -1089,9 +1089,10 @@ class FfiSession extends ImaginSession {
           final Uint8List pixels;
           Rect? updatedRegion;
           if (region != null) {
-            // Mise à jour partielle : le cœur n'a transféré que la zone
-            // modifiée, on la patche sur la frame précédente.
-            pixels = _patchRegion(current!, frame, region);
+            // Mise à jour partielle : le cœur a déjà cumulé la dirty-rect
+            // depuis la dernière frame complète et ne transfère que ce patch.
+            // Aucune reconstruction plein tampon n'est faite côté Dart.
+            pixels = frame.pixels;
             updatedRegion = Rect.fromLTWH(
               region.x.toDouble(),
               region.y.toDouble(),
@@ -1100,6 +1101,7 @@ class FfiSession extends ImaginSession {
             );
           } else {
             if (current != null &&
+                current.updatedRegion == null &&
                 current.width == frame.width &&
                 current.height == frame.height &&
                 current.revision == revision &&
@@ -1177,28 +1179,6 @@ class FfiSession extends ImaginSession {
       return false;
     }
     return frame.pixels.length == region.width * region.height * 4;
-  }
-
-  /// Copie la frame précédente puis applique la région RGBA reçue.
-  ///
-  /// Le tampon transporte le même format que la frame précédente (prémultiplié
-  /// pour le GPU, droit pour le CPU), vérifié par `_fetchViewportFrame`.
-  static Uint8List _patchRegion(
-    CanvasFrame current,
-    ffi.FrameDto frame,
-    ffi.RectDto region,
-  ) {
-    final fullBytes = frame.width * frame.height * 4;
-    final pixels = Uint8List(fullBytes);
-    pixels.setAll(0, current.pixels);
-    final rowBytes = region.width * 4;
-    final frameRowBytes = frame.width * 4;
-    for (var row = 0; row < region.height; row++) {
-      final dst = (region.y + row) * frameRowBytes + region.x * 4;
-      final src = row * rowBytes;
-      pixels.setRange(dst, dst + rowBytes, frame.pixels, src);
-    }
-    return pixels;
   }
 
   /// Compare deux tampons RGBA sans copie ni allocation.

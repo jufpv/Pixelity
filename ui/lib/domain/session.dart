@@ -515,18 +515,27 @@ class CanvasFrame {
   final Uint8List pixels;
   final int revision;
 
-  /// Région (en pixels de cette frame) réellement modifiée depuis la frame
-  /// précédente quand le cœur a envoyé une mise à jour partielle ; `null`
-  /// pour une frame complète. `pixels` contient toujours la frame entière.
+  /// Région (en pixels de cette frame) mise à jour par un patch ; `null` pour
+  /// une frame complète. Pour un patch, `pixels` ne contient que les pixels
+  /// de cette région (largeur × hauteur × 4), sans reconstruction plein cadre.
   final Rect? updatedRegion;
 
   /// Fenêtre document réellement demandée pour cette frame (M6.2), afin de
   /// l'afficher à sa place exacte même si la vue a bougé entre-temps.
   final CanvasViewportRequest? viewport;
 
-  /// Vrai si la frame contient des pixels exploitables.
-  bool get isValid =>
-      width > 0 && height > 0 && pixels.length == width * height * 4;
+  /// Vrai si la frame contient des pixels exploitables (frame complète ou
+  /// patch dont la taille correspond exactement à [updatedRegion]).
+  bool get isValid {
+    if (width <= 0 || height <= 0) return false;
+    final region = updatedRegion;
+    if (region == null) return pixels.length == width * height * 4;
+    final regionWidth = region.width.round();
+    final regionHeight = region.height.round();
+    return regionWidth > 0 &&
+        regionHeight > 0 &&
+        pixels.length == regionWidth * regionHeight * 4;
+  }
 }
 
 /// Fenêtre du document demandée au moteur de rendu.

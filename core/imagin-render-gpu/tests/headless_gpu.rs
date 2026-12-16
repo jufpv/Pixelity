@@ -943,6 +943,68 @@ fn deplacement_de_calque_entre_deux_frames_garde_les_assets_et_les_pixels() {
     assert_eq!(renderer.prepared_asset_builds(), builds_after_first);
 }
 
+#[test]
+fn cache_sous_calque_deplace_reste_en_parite_et_reduit_les_passes() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (96, 72);
+    let backdrop = grid(width, height, |x, y| {
+        Rgba8::new((20 + x * 2) as u8, (40 + y * 2) as u8, 120, 255)
+    });
+    let moving = grid(24, 24, |x, y| {
+        Rgba8::new((120 + x * 5) as u8, 40, (220 - y * 4) as u8, 255)
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("fond", Arc::clone(&backdrop));
+    content.set_raster("mobile", Arc::clone(&moving));
+    let layers_for = |offset: f32| {
+        let mut mobile = raster_layer("mobile");
+        mobile.transform = Affine::translation(offset, 8.0);
+        [mobile, raster_layer("fond")]
+    };
+    let doc1 = document(width, height, &layers_for(10.0), &content);
+    let doc2 = document(width, height, &layers_for(24.0), &content);
+    let viewport = Viewport::fit(width, height, width, height);
+    let request = RenderRequest {
+        viewport,
+        dirty: Vec::new(),
+    };
+
+    renderer.set_moving_layer(Some("mobile"));
+    let actual1 = renderer
+        .render_viewport(&doc1, &request)
+        .expect("frame 1 GPU");
+    let expected1 = CpuRenderer::new()
+        .render_viewport(&doc1, &request)
+        .expect("frame 1 CPU");
+    assert_parity(&expected1, &actual1, "fond en cache, frame 1");
+    assert!(renderer.used_drag_cache());
+    assert_eq!(renderer.drag_cache_builds(), 1);
+
+    let actual2 = renderer
+        .render_viewport(&doc2, &request)
+        .expect("frame 2 GPU");
+    let expected2 = CpuRenderer::new()
+        .render_viewport(&doc2, &request)
+        .expect("frame 2 CPU");
+    assert_parity(&expected2, &actual2, "fond en cache, frame 2");
+    assert!(renderer.used_drag_cache());
+    assert_eq!(
+        renderer.drag_cache_builds(),
+        1,
+        "le fond statique ne doit pas être recomposé pendant le déplacement"
+    );
+    assert_ne!(actual1.pixels, actual2.pixels);
+
+    renderer.set_moving_layer(None);
+    let actual3 = renderer
+        .render_viewport(&doc2, &request)
+        .expect("frame finale GPU");
+    assert_parity(&expected2, &actual3, "frame finale sans cache");
+    assert!(!renderer.used_drag_cache());
+}
+
 fn hsv_to_rgb(hue: f32, saturation: f32, value: f32) -> (f32, f32, f32) {
     let h = hue.rem_euclid(360.0) / 60.0;
     let c = value * saturation;

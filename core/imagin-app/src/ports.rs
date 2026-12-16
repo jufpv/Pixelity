@@ -175,6 +175,10 @@ pub trait Renderer: Send {
         request: &RenderRequest,
     ) -> PortResult<Frame>;
 
+    /// Signale le calque en cours de déplacement Disposition (optimisation
+    /// des passes GPU par cache du fond statique). Optionnel.
+    fn set_moving_layer(&mut self, _layer_id: Option<&str>) {}
+
     /// Compose le document entier à l'échelle 1:1 (export, goldens).
     ///
     /// L'implémentation par défaut est séquentielle et suffit aux cas hors

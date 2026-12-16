@@ -740,6 +740,7 @@ fn render_frame(
             dirty
         },
     };
+    renderer.set_moving_layer(state.active_transform_layer());
     renderer.render_viewport(&document, &request)
 }
 

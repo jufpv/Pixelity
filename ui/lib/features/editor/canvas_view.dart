@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -64,10 +63,15 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// frame pleine résolution est demandée au relâchement.
   static const int _maxStrokeFrameSide = 1024;
 
-  /// Budget de pixels de la frame de travail pendant un trait ou un
-  /// déplacement de calque : le coût GPU/readback/transfert reste borné même
-  /// sur écran très défini ou à fort zoom.
+  /// Budget de pixels de la frame de travail pendant un trait : le coût GPU,
+  /// readback et transfert reste borné même sur écran très défini/fort zoom.
   static const double _maxStrokeFramePixels = 320000;
+
+  /// Plafond plus agressif pendant le déplacement d'un calque Disposition :
+  /// la frame de travail reste fluide (512 px max / 262 144 px), la pleine
+  /// résolution est restaurée au relâchement.
+  static const int _maxDragFrameSide = 512;
+  static const double _maxDragFramePixels = 262144;
 
   Offset _pan = Offset.zero;
   double _lastGestureScale = 1;
@@ -89,7 +93,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   Rect? _framePatchPixelRect;
 
   /// Union des régions partielles accumulées depuis [_frameImage].
-  Rect? _accumulatedPatchRect;
 
   /// Vrai tant qu'un décodage plein cadre est en vol (aucun patch possible
   /// avant qu'il ne devienne la nouvelle image de base).
@@ -618,49 +621,48 @@ class _CanvasPaneState extends State<CanvasPane> {
     final serial = ++_decodeSerial;
     final premultiplied = isFramePremultiplied(frame);
     final region = frame.updatedRegion;
-    if (region != null && _canPatchFrame(frame)) {
-      final accumulated = _accumulatedPatchRect == null
-          ? region
-          : _accumulatedPatchRect!.expandToInclude(region);
-      final fullArea = frame.width * frame.height;
-      if (accumulated.width * accumulated.height < fullArea) {
-        final pixelRect = Rect.fromLTRB(
-          accumulated.left.floor().clamp(0, frame.width).toDouble(),
-          accumulated.top.floor().clamp(0, frame.height).toDouble(),
-          accumulated.right.ceil().clamp(0, frame.width).toDouble(),
-          accumulated.bottom.ceil().clamp(0, frame.height).toDouble(),
+    if (region != null) {
+      // Sans base plein cadre décodée (première frame en cours de décodage),
+      // on ignore ce patch cumulé : le prochain patch ou la frame pleine du
+      // relâchement contiendra de toute façon l'état courant.
+      if (!_canPatchFrame(frame)) return;
+      final pixelRect = Rect.fromLTRB(
+        region.left.floor().clamp(0, frame.width).toDouble(),
+        region.top.floor().clamp(0, frame.height).toDouble(),
+        region.right.ceil().clamp(0, frame.width).toDouble(),
+        region.bottom.ceil().clamp(0, frame.height).toDouble(),
+      );
+      final patchWidth = pixelRect.width.round();
+      final patchHeight = pixelRect.height.round();
+      if (patchWidth > 0 &&
+          patchHeight > 0 &&
+          frame.pixels.length == patchWidth * patchHeight * 4) {
+        // Le patch cumulé depuis la base est déjà croppé et prémultiplié côté
+        // Rust sur GPU : décodage direct, sans recomposition plein tampon.
+        final bytes = premultiplied
+            ? frame.pixels
+            : premultiplyRgba(frame.pixels);
+        ui.decodeImageFromPixels(
+          bytes,
+          patchWidth,
+          patchHeight,
+          ui.PixelFormat.rgba8888,
+          (image) {
+            if (!mounted || serial != _decodeSerial || docId != _docId) {
+              image.dispose();
+              return;
+            }
+            if (frame.revision < _frameRevision) {
+              image.dispose();
+              return;
+            }
+            _applyPatch(image, frame, requested, pixelRect);
+          },
         );
-        final patchWidth = pixelRect.width.round();
-        final patchHeight = pixelRect.height.round();
-        if (patchWidth > 0 && patchHeight > 0) {
-          _accumulatedPatchRect = pixelRect;
-          final cropped = _cropFramePixels(frame.pixels, frame.width, pixelRect);
-          // Les frames GPU sont déjà prémultipliées côté Rust : aucune
-          // conversion O(n) supplémentaire dans la boucle de rendu Dart.
-          final bytes = premultiplied ? cropped : premultiplyRgba(cropped);
-          ui.decodeImageFromPixels(
-            bytes,
-            patchWidth,
-            patchHeight,
-            ui.PixelFormat.rgba8888,
-            (image) {
-              if (!mounted || serial != _decodeSerial || docId != _docId) {
-                image.dispose();
-                return;
-              }
-              if (frame.revision < _frameRevision) {
-                image.dispose();
-                return;
-              }
-              _applyPatch(image, frame, requested, pixelRect);
-            },
-          );
-          return;
-        }
+        return;
       }
     }
     _fullDecodePending = true;
-    _accumulatedPatchRect = null;
     ui.decodeImageFromPixels(
       // Décodage direct du tampon FRB sur les frames GPU prémultipliées.
       premultiplied ? frame.pixels : premultiplyRgba(frame.pixels),
@@ -692,26 +694,6 @@ class _CanvasPaneState extends State<CanvasPane> {
         base.viewport == frame.viewport;
   }
 
-  /// Extrait une sous-région RGBA d'un tampon de frame complet.
-  static Uint8List _cropFramePixels(
-    Uint8List pixels,
-    int frameWidth,
-    Rect region,
-  ) {
-    final x = region.left.round();
-    final y = region.top.round();
-    final width = region.width.round();
-    final height = region.height.round();
-    final rowBytes = width * 4;
-    final out = Uint8List(rowBytes * height);
-    final stride = frameWidth * 4;
-    for (var row = 0; row < height; row++) {
-      final src = (y + row) * stride + x * 4;
-      out.setRange(row * rowBytes, (row + 1) * rowBytes, pixels, src);
-    }
-    return out;
-  }
-
   void _adoptFrame(CanvasFrame frame) {
     _frameRevision = frame.revision;
     _displayedFrame = frame;
@@ -737,7 +719,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     final previous = _frameImage;
     final previousPatch = _framePatchImage;
     _fullDecodePending = false;
-    _accumulatedPatchRect = null;
     setState(() {
       _frameImage = image;
       _framePatchImage = null;
@@ -785,7 +766,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     _displayedFrame = null;
     _contentChanged = false;
     _decodeSerial++;
-    _accumulatedPatchRect = null;
     _fullDecodePending = false;
     _framePatchPixelRect = null;
     final image = _frameImage;
@@ -844,8 +824,11 @@ class _CanvasPaneState extends State<CanvasPane> {
     // on ne demande que la zone visible et on plafonne la résolution de
     // travail à [_maxStrokeFrameSide] / [_maxStrokeFramePixels].
     final working = _workingFrameActive;
+    final drag = !_strokeActive && _arrangeLiveMove;
     final overscan = working ? 0.0 : _overscanFraction;
-    final maxSide = working ? _maxStrokeFrameSide : _maxFrameSide;
+    final maxSide = drag
+        ? _maxDragFrameSide
+        : (working ? _maxStrokeFrameSide : _maxFrameSide);
     final marginX = (right - left) * overscan;
     final marginY = (bottom - top) * overscan;
     final requestLeft = math.max(0.0, left - marginX);
@@ -870,9 +853,10 @@ class _CanvasPaneState extends State<CanvasPane> {
     var outWidth = (requestRight - requestLeft) * ratio;
     var outHeight = (requestBottom - requestTop) * ratio;
     if (working) {
+      final budget = drag ? _maxDragFramePixels : _maxStrokeFramePixels;
       final pixels = outWidth * outHeight;
-      if (pixels > _maxStrokeFramePixels) {
-        final scale = math.sqrt(_maxStrokeFramePixels / pixels);
+      if (pixels > budget) {
+        final scale = math.sqrt(budget / pixels);
         outWidth *= scale;
         outHeight *= scale;
       }

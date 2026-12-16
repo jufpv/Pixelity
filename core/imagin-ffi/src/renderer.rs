@@ -240,6 +240,13 @@ impl Renderer for FallbackRenderer {
         self.cpu.render_viewport(document, request)
     }
 
+    fn set_moving_layer(&mut self, layer_id: Option<&str>) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.set_moving_layer(layer_id);
+        }
+        self.cpu.set_moving_layer(layer_id);
+    }
+
     fn render_document(&mut self, document: &DocModel) -> PortResult<Frame> {
         // Le CPU est la vérité export/document, même quand le viewport est GPU.
         self.cpu.render_document(document)

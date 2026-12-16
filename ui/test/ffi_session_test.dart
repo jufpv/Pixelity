@@ -339,8 +339,14 @@ void main() {
       final second = session.canvasFrame!;
       expect(second.isValid, isTrue);
       expect(isFramePremultiplied(second), session.rendererDiagnostics.isGpu);
-      expect(second.pixels[(20 * 64 + 24) * 4], 255);
-      expect(second.pixels[(20 * 64 + 24) * 4 + 3], 255);
+      final region = second.updatedRegion;
+      expect(region, isNotNull);
+      final left = region!.left.round();
+      final top = region.top.round();
+      final width = region.width.round();
+      final offset = ((20 - top) * width + (24 - left)) * 4;
+      expect(second.pixels[offset], 255);
+      expect(second.pixels[offset + 3], 255);
     });
 
     test('M9 : les mises à jour de déplacement sont coalescées sans perte', () async {
@@ -415,7 +421,7 @@ void main() {
       expect(frame.pixels[(3 * 64 + 3) * 4 + 3], greaterThan(0));
     });
 
-    test('une frame partielle patche la frame précédente sans perdre l\'ancien contenu', () async {
+    test('une frame partielle ne transfère que le patch cumulé', () async {
       session.createDocument(
         NewDocumentSpec(
           name: 'Partiel',
@@ -459,12 +465,24 @@ void main() {
       await session.requestViewport(viewport);
       final second = session.canvasFrame!;
       expect(identical(first, second), isFalse);
-      // Le trait précédent reste présent (zone non retransmise).
-      expect(second.pixels[((40 * 128) + 25) * 4], 255);
-      expect(second.pixels[((40 * 128) + 25) * 4 + 3], 255);
-      // Le nouveau trait est appliqué.
-      expect(second.pixels[((90 * 128) + 95) * 4], 255);
-      expect(second.pixels[((90 * 128) + 95) * 4 + 3], 255);
+      expect(second.isValid, isTrue);
+      final region = second.updatedRegion;
+      expect(region, isNotNull);
+      // Le patch ne contient que la région cumulée depuis la base, sans
+      // reconstruction plein tampon.
+      expect(
+        second.pixels.length,
+        region!.width.round() * region.height.round() * 4,
+      );
+      final left = region.left.round();
+      final top = region.top.round();
+      final width = region.width.round();
+      final offset = ((90 - top) * width + (95 - left)) * 4;
+      expect(second.pixels[offset], 255);
+      expect(second.pixels[offset + 3], 255);
+      // La base complète reste la référence pour l'ancien trait.
+      expect(first.pixels[((40 * 128) + 25) * 4], 255);
+      expect(first.pixels[((40 * 128) + 25) * 4 + 3], 255);
     });
 
     test('openRecent recharge l\'illustration de démonstration', () async {
@@ -1692,8 +1710,18 @@ void main() {
       // Sans bouger de calque, la frame suivante reflète immédiatement le masque.
       await session.requestViewport(viewport);
       final after = session.canvasFrame!;
-      int afterPixel(int x, int y, int c) =>
-          after.pixels[(y * 64 + x) * 4 + c];
+      final region = after.updatedRegion;
+      int afterPixel(int x, int y, int c) {
+        if (region == null) return after.pixels[(y * 64 + x) * 4 + c];
+        final left = region.left.round();
+        final top = region.top.round();
+        final width = region.width.round();
+        final height = region.height.round();
+        if (x < left || y < top || x >= left + width || y >= top + height) {
+          return before.pixels[(y * 64 + x) * 4 + c];
+        }
+        return after.pixels[((y - top) * width + (x - left)) * 4 + c];
+      }
       expect(afterPixel(10, 30, 0), 255);
       expect(afterPixel(10, 30, 3), 255);
       expect(afterPixel(50, 30, 3), 0);
