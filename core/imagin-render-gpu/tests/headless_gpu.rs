@@ -955,13 +955,21 @@ fn cache_sous_calque_deplace_reste_en_parite_et_reduit_les_passes() {
     let moving = grid(24, 24, |x, y| {
         Rgba8::new((120 + x * 5) as u8, 40, (220 - y * 4) as u8, 255)
     });
+    let top = grid(width, height, |x, y| {
+        if x < 12 && y < 12 {
+            Rgba8::new(240, 230, 60, 180)
+        } else {
+            Rgba8::TRANSPARENT
+        }
+    });
     let mut content = ContentMap::new();
     content.set_raster("fond", Arc::clone(&backdrop));
     content.set_raster("mobile", Arc::clone(&moving));
+    content.set_raster("top", Arc::clone(&top));
     let layers_for = |offset: f32| {
         let mut mobile = raster_layer("mobile");
         mobile.transform = Affine::translation(offset, 8.0);
-        [mobile, raster_layer("fond")]
+        [raster_layer("top"), mobile, raster_layer("fond")]
     };
     let doc1 = document(width, height, &layers_for(10.0), &content);
     let doc2 = document(width, height, &layers_for(24.0), &content);
@@ -981,6 +989,7 @@ fn cache_sous_calque_deplace_reste_en_parite_et_reduit_les_passes() {
     assert_parity(&expected1, &actual1, "fond en cache, frame 1");
     assert!(renderer.used_drag_cache());
     assert_eq!(renderer.drag_cache_builds(), 1);
+    assert_eq!(renderer.suffix_cache_builds(), 1);
 
     let actual2 = renderer
         .render_viewport(&doc2, &request)
@@ -994,6 +1003,11 @@ fn cache_sous_calque_deplace_reste_en_parite_et_reduit_les_passes() {
         renderer.drag_cache_builds(),
         1,
         "le fond statique ne doit pas être recomposé pendant le déplacement"
+    );
+    assert_eq!(
+        renderer.suffix_cache_builds(),
+        1,
+        "les calques Normal au-dessus ne doivent pas être recomposés"
     );
     assert_ne!(actual1.pixels, actual2.pixels);
 

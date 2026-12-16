@@ -153,10 +153,27 @@ pub struct GpuRenderer {
     moving_layer: Option<NodeId>,
     /// Cache du composite des calques situés sous le calque déplacé.
     drag_cache: Option<DragCache>,
+    /// Cache du composite Normal des calques situés au-dessus du calque déplacé.
+    suffix_cache: Option<SuffixCache>,
     /// Nombre de constructions du cache de fond pendant un drag (diagnostic).
     drag_cache_builds: u64,
-    /// Vrai si la dernière frame a réutilisé le cache de fond.
+    /// Nombre de constructions du cache supérieur pendant un drag (diagnostic).
+    suffix_cache_builds: u64,
+    /// Vrai si la dernière frame a réutilisé un cache de la pile.
     last_drag_cache_hit: bool,
+}
+
+/// Cache du composite des calques Normal situés au-dessus du calque déplacé.
+struct SuffixCache {
+    layer_id: NodeId,
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+    viewport: Viewport,
+    view: Affine,
+    above: Vec<RenderNode>,
+    targets: Vec<PingPongTargets>,
+    current: usize,
 }
 
 /// Cache du composite linéaire prémultiplié des calques sous le calque déplacé.
@@ -255,7 +272,9 @@ impl GpuRenderer {
             last_draw_count: 0,
             moving_layer: None,
             drag_cache: None,
+            suffix_cache: None,
             drag_cache_builds: 0,
+            suffix_cache_builds: 0,
             last_drag_cache_hit: false,
         })
     }
@@ -288,6 +307,11 @@ impl GpuRenderer {
     /// Nombre de constructions du cache de fond (diagnostic/tests).
     pub fn drag_cache_builds(&self) -> u64 {
         self.drag_cache_builds
+    }
+
+    /// Nombre de constructions du cache supérieur (diagnostic/tests).
+    pub fn suffix_cache_builds(&self) -> u64 {
+        self.suffix_cache_builds
     }
 
     /// Rendu d'une viewport, retournant l'erreur GPU typée sans conversion.
@@ -335,6 +359,7 @@ impl GpuRenderer {
         if visible.is_empty() {
             self.last_draw_count = 0;
             self.drag_cache = None;
+            self.suffix_cache = None;
             return Ok(transparent());
         }
 
@@ -346,6 +371,7 @@ impl GpuRenderer {
         self.last_draw_count = draw_count;
         if nodes.is_empty() {
             self.drag_cache = None;
+            self.suffix_cache = None;
             return Ok(transparent());
         }
 
@@ -429,9 +455,107 @@ impl GpuRenderer {
         } else {
             self.drag_cache = None;
         }
+        // Les calques au-dessus du calque déplacé sont aussi statiques pendant le
+        // geste : s'ils sont tous en mode Normal (ou groupes isolés Normal), leur
+        // composite est calculé une fois puis réappliqué en une seule passe.
+        let mut use_suffix_cache = false;
+        if let Some(index) = moving_index {
+            let above_nodes = &nodes[index + 1..];
+            let cacheable = !above_nodes.is_empty()
+                && above_nodes.iter().all(RenderNode::cacheable_normal_suffix);
+            if cacheable {
+                let cache_hit = self.suffix_cache.as_ref().is_some_and(|cache| {
+                    cache.layer_id == nodes[index].id()
+                        && cache.width == out_width
+                        && cache.height == out_height
+                        && cache.format == self.pipelines.intermediate_format
+                        && cache.viewport == *viewport
+                        && cache.view == document.view
+                        && same_render_nodes(&cache.above, above_nodes)
+                });
+                if !cache_hit {
+                    let prepared_above = prepare_nodes(
+                        above_nodes,
+                        &mut self.texture_cache,
+                        &mut self.lut_cache,
+                        &self.device,
+                        &self.queue,
+                        max_dimension,
+                        &self.dummy_mask_view,
+                    )?;
+                    let required_depth = max_group_depth(&prepared_above) + 1;
+                    let mut suffix_targets = Vec::new();
+                    ensure_targets(
+                        &mut suffix_targets,
+                        &self.device,
+                        out_width,
+                        out_height,
+                        self.pipelines.intermediate_format,
+                        required_depth,
+                    );
+                    let mut suffix_encoder =
+                        self.device
+                            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                                label: Some("imagin suffix cache"),
+                            });
+                    let mut suffix_resources = FrameResources::default();
+                    clear_target(
+                        &mut suffix_encoder,
+                        &suffix_targets[0].views[0],
+                        "imagin clear suffix cache",
+                    );
+                    let current = encode_nodes(
+                        &self.device,
+                        &self.queue,
+                        &self.pipelines,
+                        &mut suffix_encoder,
+                        &suffix_targets,
+                        0,
+                        0,
+                        &prepared_above,
+                        &mut suffix_resources,
+                        None,
+                    );
+                    self.queue.submit(std::iter::once(suffix_encoder.finish()));
+                    drop(suffix_resources);
+                    self.suffix_cache_builds = self.suffix_cache_builds.saturating_add(1);
+                    self.suffix_cache = Some(SuffixCache {
+                        layer_id: nodes[index].id().to_string(),
+                        width: out_width,
+                        height: out_height,
+                        format: self.pipelines.intermediate_format,
+                        viewport: *viewport,
+                        view: document.view,
+                        above: above_nodes.to_vec(),
+                        targets: suffix_targets,
+                        current,
+                    });
+                }
+                use_suffix_cache = true;
+                self.last_drag_cache_hit = true;
+            } else {
+                self.suffix_cache = None;
+            }
+        } else {
+            self.suffix_cache = None;
+        }
         let prepared = if let Some(index) = moving_index.filter(|index| *index > 0) {
             prepare_nodes(
-                &nodes[index..],
+                &nodes[index..if use_suffix_cache {
+                    index + 1
+                } else {
+                    nodes.len()
+                }],
+                &mut self.texture_cache,
+                &mut self.lut_cache,
+                &self.device,
+                &self.queue,
+                max_dimension,
+                &self.dummy_mask_view,
+            )?
+        } else if let Some(index) = moving_index.filter(|_| use_suffix_cache) {
+            prepare_nodes(
+                &nodes[index..index + 1],
                 &mut self.texture_cache,
                 &mut self.lut_cache,
                 &self.device,
@@ -542,6 +666,42 @@ impl GpuRenderer {
                 None,
             )
         };
+        let root_current = if use_suffix_cache {
+            if let Some(suffix) = self.suffix_cache.as_ref() {
+                let output = 1 - root_current;
+                let uniform = create_uniform_buffer(device, GroupUniforms::SIZE);
+                let uniforms = GroupUniforms {
+                    mask_row_x: [0.0; 4],
+                    mask_row_y: [0.0; 4],
+                    params: [0.0, 0.0, 1.0, 1.0],
+                    flags: [0.0, 0.0, 0.0, 0.0],
+                };
+                queue.write_buffer(&uniform, 0, bytes_of(&uniforms));
+                let bind_group = create_group_bind_group(
+                    device,
+                    &pipelines.group_layout,
+                    &uniform,
+                    &targets[0].views[root_current],
+                    &suffix.targets[0].views[suffix.current],
+                    &self.dummy_mask_view,
+                );
+                draw_fullscreen(
+                    &mut encoder,
+                    &targets[0].views[output],
+                    &pipelines.group,
+                    &bind_group,
+                    "imagin suffix pass",
+                    wgpu::LoadOp::Load,
+                );
+                resources.uniform_buffers.push(uniform);
+                resources.bind_groups.push(bind_group);
+                output
+            } else {
+                root_current
+            }
+        } else {
+            root_current
+        };
         let resolve_bind_group = create_resolve_bind_group(
             device,
             &pipelines.resolve_layout,
@@ -634,6 +794,7 @@ impl Renderer for GpuRenderer {
         if self.moving_layer != next {
             self.moving_layer = next;
             self.drag_cache = None;
+            self.suffix_cache = None;
         }
     }
 
@@ -1006,6 +1167,16 @@ impl RenderNode {
             RenderNode::Layer(draw) => &draw.id,
             RenderNode::Adjustment(draw) => &draw.id,
             RenderNode::Group(draw) => &draw.id,
+        }
+    }
+
+    /// Peut être composé une fois sur transparence puis fusionné en Normal par-dessus
+    /// le calque déplacé (les groupes isolés conservent leur propre mélange).
+    fn cacheable_normal_suffix(&self) -> bool {
+        match self {
+            RenderNode::Layer(draw) => draw.uniforms.flags[2] == 0.0,
+            RenderNode::Group(draw) => draw.uniforms.flags[1] == 0.0,
+            RenderNode::Adjustment(_) => false,
         }
     }
 }
