@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use imagin_io::codec::{
     decode_image, detect_format, encode_image, metadata, EncodeOptions, ImageFormat,
+    MAX_IMAGE_PIXELS,
 };
 
 fn fixture(name: &str) -> Vec<u8> {
@@ -889,4 +890,32 @@ fn icc_png_iccp_decompresse() {
     assert_eq!(decoded.metadata.color_space.as_deref(), Some("Display P3"));
     assert_eq!(decoded.pixels, pattern_rgba(4, 4));
     assert_eq!(metadata(&png).unwrap(), decoded.metadata);
+}
+
+#[test]
+fn dimensions_max_pixels_refusees_avant_decodage() {
+    let mut png = fixture("sample.png");
+    assert!(png.len() >= 33 && png.starts_with(b"\x89PNG\r\n\x1a\n"));
+    // 20 000 × 20 000 = 400 M de pixels > MAX_IMAGE_PIXELS (100 M), sans
+    // allouer les 1,6 Go de pixels correspondants.
+    png[16..20].copy_from_slice(&20_000u32.to_be_bytes());
+    png[20..24].copy_from_slice(&20_000u32.to_be_bytes());
+    let crc = crc32fast::hash(&png[12..29]);
+    png[29..33].copy_from_slice(&crc.to_be_bytes());
+    assert_eq!(decode_image(&png).unwrap_err().code, "image_too_large");
+    assert_eq!(metadata(&png).unwrap_err().code, "image_too_large");
+
+    // Dépassement de la dimension maximale par côté.
+    let mut wide = fixture("sample.png");
+    wide[16..20].copy_from_slice(&40_000u32.to_be_bytes());
+    wide[20..24].copy_from_slice(&1u32.to_be_bytes());
+    let crc = crc32fast::hash(&wide[12..29]);
+    wide[29..33].copy_from_slice(&crc.to_be_bytes());
+    assert_eq!(decode_image(&wide).unwrap_err().code, "image_too_large");
+    assert_eq!(metadata(&wide).unwrap_err().code, "image_too_large");
+
+    // Même garde à l'encodage.
+    let error = encode_image(20_000, 20_000, &[], &options(ImageFormat::Png)).unwrap_err();
+    assert_eq!(error.code, "image_too_large");
+    assert_eq!(MAX_IMAGE_PIXELS, 100_000_000);
 }

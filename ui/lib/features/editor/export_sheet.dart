@@ -50,6 +50,7 @@ class _ExportSheetState extends State<ExportSheet> {
   ExportFormat get _current => catalog.exportFormats.firstWhere((f) => f.id == _format);
   bool get _lossy => exportFormatIsLossy(_format);
   bool get _supportsAlpha => exportFormatSupportsAlpha(_format);
+  AppStrings get _strings => AppStrings.forLanguage(widget.session.language);
 
   int get _pixels {
     final doc = widget.session.document;
@@ -121,7 +122,10 @@ class _ExportSheetState extends State<ExportSheet> {
                                 Text(f.name),
                                 if (f.experimental) ...[
                                   const SizedBox(width: 4),
-                                  const BadgeTag('V2', color: Pal.warn),
+                                  BadgeTag(
+                                    strings.t('exportExperimentalBadge'),
+                                    color: Pal.warn,
+                                  ),
                                 ],
                               ],
                             ),
@@ -133,7 +137,9 @@ class _ExportSheetState extends State<ExportSheet> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.s, Gaps.m, 0),
                       child: Text(
-                        '${_current.name} : format expérimental non pris en charge en M6.',
+                        strings.format('exportExperimentalWarning', {
+                          'name': _current.name,
+                        }),
                         key: const ValueKey('export-experimental-warning'),
                         style: const TextStyle(fontSize: 11, color: Pal.warn),
                       ),
@@ -225,7 +231,7 @@ class _ExportSheetState extends State<ExportSheet> {
                     hint: strings.t('exportCopyHint'),
                     onTap: () => showToast(
                       context,
-                      'Copie d\'image dans le presse-papiers — V1',
+                      strings.t('exportCopyUnavailable'),
                     ),
                   ),
                   if (_error != null)
@@ -278,14 +284,17 @@ class _ExportSheetState extends State<ExportSheet> {
   /// affiche une erreur dans la feuille et renvoie `null`.
   Future<ExportArtifact?> _produce() async {
     if (_busy) return null;
+    final strings = _strings;
     if (_current.experimental) {
       setState(
-        () => _error = 'Format ${_current.name} non pris en charge en M6.',
+        () => _error = strings.format('exportExperimentalError', {
+          'name': _current.name,
+        }),
       );
       return null;
     }
     if (widget.session.document == null) {
-      setState(() => _error = 'Aucun document ouvert.');
+      setState(() => _error = strings.t('exportNoDocument'));
       return null;
     }
     setState(() {
@@ -297,10 +306,10 @@ class _ExportSheetState extends State<ExportSheet> {
     try {
       artifact = await widget.session.exportDocumentFile(_settings);
       if (artifact == null) {
-        failure = 'Export ${_current.name} impossible : format non pris en charge ou document indisponible.';
+        failure = strings.format('exportFailed', {'format': _current.name});
       }
     } catch (error) {
-      failure = 'Export impossible : $error';
+      failure = strings.format('exportError', {'error': '$error'});
     }
     if (!mounted) return null;
     setState(() {
@@ -322,6 +331,7 @@ class _ExportSheetState extends State<ExportSheet> {
   Future<void> _saveToDevice() async {
     final artifact = await _produce();
     if (artifact == null || !mounted) return;
+    final strings = _strings;
     try {
       final saved = await PlatformIo.instance.saveDocument(
         name: artifact.fileName,
@@ -330,19 +340,24 @@ class _ExportSheetState extends State<ExportSheet> {
       );
       if (!mounted) return;
       if (saved == null) {
-        showToast(context, 'Enregistrement annulé');
+        showToast(context, strings.t('saveCancelled'));
         return;
       }
-      showToast(context, 'Document enregistré');
+      showToast(context, strings.t('savedOk'));
       Navigator.pop(context);
     } catch (error) {
-      if (mounted) setState(() => _error = 'Enregistrement impossible : $error');
+      if (mounted) {
+        setState(
+          () => _error = strings.format('saveError', {'error': '$error'}),
+        );
+      }
     }
   }
 
   Future<void> _share() async {
     final artifact = await _produce();
     if (artifact == null || !mounted) return;
+    final strings = _strings;
     try {
       final shared = await PlatformIo.instance.shareDocument(
         name: artifact.fileName,
@@ -351,13 +366,20 @@ class _ExportSheetState extends State<ExportSheet> {
       );
       if (!mounted) return;
       if (!shared) {
-        showToast(context, 'Partage annulé');
+        showToast(context, strings.t('shareCancelled'));
         return;
       }
-      showToast(context, '${artifact.fileName} partagé');
+      showToast(
+        context,
+        strings.format('sharedOk', {'name': artifact.fileName}),
+      );
       Navigator.pop(context);
     } catch (error) {
-      if (mounted) setState(() => _error = 'Partage impossible : $error');
+      if (mounted) {
+        setState(
+          () => _error = strings.format('shareError', {'error': '$error'}),
+        );
+      }
     }
   }
 }

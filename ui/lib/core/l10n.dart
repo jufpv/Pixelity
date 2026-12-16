@@ -107,6 +107,8 @@ class AppStrings {
     'shareCancelled': 'Partage annulé',
     'shareError': 'Partage impossible : {error}',
     'search': 'Rechercher',
+    'searchHint': 'Nom du document',
+    'searchNoResults': 'Aucun document récent ne correspond.',
     'preferences': 'Préférences',
     'preferencesSubtitle': 'Comportement de l\'éditeur et de l\'interface',
     'recent': 'Récents',
@@ -122,6 +124,8 @@ class AppStrings {
         'Le document en cours a été restauré depuis l\'autosave locale.',
     'imported': '{name} importé',
     'importFailed': 'Impossible d\'ouvrir {name}',
+    'footerRustCore': 'Interface alimentée par le cœur Rust.',
+    'footerLocalSession': 'Interface alimentée par une session locale.',
     'sectionGeneral': 'Général',
     'sectionEditing': 'Édition',
     'sectionCanvas': 'Canevas et repères',
@@ -146,14 +150,36 @@ class AppStrings {
     'settingCompactPanels': 'Panneaux compacts',
     'settingCompactPanelsHint': 'Densité d\'information réduite',
     'settingWorkingFolder': 'Dossier de travail',
-    'settingWorkingFolderHint': 'Stockage interne de l\'application',
+    'settingWorkingFolderHint':
+        'Stockage interne de l\'application (non modifiable)',
+    'workingFolderUnavailable':
+        'Le dossier de travail est fixé par l\'application et ne peut pas être modifié.',
     'settingPreviewCache': 'Cache des aperçus',
     'settingPreviewCacheHint':
-        'À recalculer si les vignettes semblent obsolètes',
+        'Géré automatiquement par le moteur ; aucune purge manuelle',
+    'previewCacheUnavailable':
+        'Le cache d\'aperçus n\'est pas exposé : aucune purge manuelle n\'est disponible.',
     'settingImportExport': 'Importer / exporter les préférences',
+    'settingImportExportHint': 'Non disponible dans cette version',
+    'settingImportExportUnavailable':
+        'L\'import / export de configuration n\'est pas disponible dans cette version.',
     'settingsAboutNotice':
         'ImagIN est un projet indépendant, non affilié à Apple. '
         'Aucun code, asset ou format propriétaire n\'est utilisé.',
+    'aboutEngineSummary': 'Moteur Rust · wgpu opt-in',
+    'aboutDescription':
+        'Cœur Rust (architecture hexagonale) et interface Flutter. '
+        'Cible Android puis macOS. Le viewport peut utiliser wgpu (opt-in) ; '
+        'export et composition restent en CPU déterministe.',
+    'aboutEngineLabel': 'Moteur',
+    'aboutEngineValue': 'Rust · wgpu · tiny-skia · lcms2 · cosmic-text',
+    'aboutRenderLabel': 'Rendu',
+    'aboutInterfaceLabel': 'Interface',
+    'aboutInterfaceValue': 'Flutter · Material 3',
+    'aboutPaletteLabel': 'Palette et typographie',
+    'aboutPaletteValue': 'créations originales du projet',
+    'aboutLicenseLabel': 'Licence',
+    'aboutLicenseValue': 'à définir (décision D3)',
     'themeDark': 'Sombre',
     'themeLight': 'Clair',
     'themeSystem': 'Système',
@@ -194,7 +220,19 @@ class AppStrings {
     'exportShareOther': 'Partager vers une autre application',
     'exportShareOtherHint': 'Feuille de partage système',
     'exportCopy': 'Copier dans le presse-papiers',
-    'exportCopyHint': 'Non disponible en M6 (V1)',
+    'exportCopyHint':
+        'Non disponible : la copie d\'image n\'est pas prise en charge',
+    'exportCopyUnavailable':
+        'La copie d\'image dans le presse-papiers n\'est pas prise en charge dans cette version.',
+    'exportExperimentalBadge': 'Exp.',
+    'exportExperimentalWarning':
+        '{name} : format expérimental non pris en charge dans cette version.',
+    'exportExperimentalError':
+        'Format {name} non pris en charge dans cette version.',
+    'exportNoDocument': 'Aucun document ouvert.',
+    'exportFailed':
+        'Export {format} impossible : format non pris en charge ou document indisponible.',
+    'exportError': 'Export impossible : {error}',
     'exportBusy': 'Export en cours…',
     'exportSubmit': 'Exporter · {estimate}',
     'cropValidate': 'Valider le recadrage',
@@ -269,6 +307,8 @@ class AppStrings {
     'shareCancelled': 'Share cancelled',
     'shareError': 'Unable to share: {error}',
     'search': 'Search',
+    'searchHint': 'Document name',
+    'searchNoResults': 'No recent document matches.',
     'preferences': 'Preferences',
     'preferencesSubtitle': 'Editor and interface behaviour',
     'recent': 'Recent',
@@ -283,6 +323,8 @@ class AppStrings {
         'The current document was restored from the local autosave.',
     'imported': '{name} imported',
     'importFailed': 'Unable to open {name}',
+    'footerRustCore': 'Interface powered by the Rust core.',
+    'footerLocalSession': 'Interface powered by a local session.',
     'sectionGeneral': 'General',
     'sectionEditing': 'Editing',
     'sectionCanvas': 'Canvas and guides',
@@ -307,13 +349,36 @@ class AppStrings {
     'settingCompactPanels': 'Compact panels',
     'settingCompactPanelsHint': 'Reduced information density',
     'settingWorkingFolder': 'Working folder',
-    'settingWorkingFolderHint': 'Internal application storage',
+    'settingWorkingFolderHint':
+        'Internal application storage (read-only)',
+    'workingFolderUnavailable':
+        'The working folder is fixed by the application and cannot be changed.',
     'settingPreviewCache': 'Preview cache',
-    'settingPreviewCacheHint': 'Rebuild if thumbnails look stale',
+    'settingPreviewCacheHint':
+        'Managed automatically by the engine; no manual purge',
+    'previewCacheUnavailable':
+        'The preview cache is not exposed: no manual purge is available.',
     'settingImportExport': 'Import / export preferences',
+    'settingImportExportHint': 'Not available in this version',
+    'settingImportExportUnavailable':
+        'Configuration import / export is not available in this version.',
     'settingsAboutNotice':
         'ImagIN is an independent project, not affiliated with Apple. '
         'No proprietary code, asset or format is used.',
+    'aboutEngineSummary': 'Rust engine · wgpu opt-in',
+    'aboutDescription':
+        'Rust core (hexagonal architecture) and Flutter interface. '
+        'Android target first, then macOS. The viewport may use wgpu (opt-in); '
+        'export and composition remain deterministic CPU paths.',
+    'aboutEngineLabel': 'Engine',
+    'aboutEngineValue': 'Rust · wgpu · tiny-skia · lcms2 · cosmic-text',
+    'aboutRenderLabel': 'Renderer',
+    'aboutInterfaceLabel': 'Interface',
+    'aboutInterfaceValue': 'Flutter · Material 3',
+    'aboutPaletteLabel': 'Palette and typography',
+    'aboutPaletteValue': 'original project creations',
+    'aboutLicenseLabel': 'License',
+    'aboutLicenseValue': 'to be defined (decision D3)',
     'themeDark': 'Dark',
     'themeLight': 'Light',
     'themeSystem': 'System',
@@ -354,7 +419,18 @@ class AppStrings {
     'exportShareOther': 'Share to another app',
     'exportShareOtherHint': 'System share sheet',
     'exportCopy': 'Copy to clipboard',
-    'exportCopyHint': 'Not available in M6 (V1)',
+    'exportCopyHint': 'Not available: image copy is not supported',
+    'exportCopyUnavailable':
+        'Copying an image to the clipboard is not supported in this version.',
+    'exportExperimentalBadge': 'Exp.',
+    'exportExperimentalWarning':
+        '{name}: experimental format not supported in this version.',
+    'exportExperimentalError':
+        'Format {name} is not supported in this version.',
+    'exportNoDocument': 'No document open.',
+    'exportFailed':
+        'Export {format} failed: unsupported format or unavailable document.',
+    'exportError': 'Export failed: {error}',
     'exportBusy': 'Exporting…',
     'exportSubmit': 'Export · {estimate}',
     'cropValidate': 'Validate crop',

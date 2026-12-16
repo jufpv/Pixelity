@@ -28,7 +28,7 @@ use imagin_core::{
     ShapeKind, TextData, TileGrid, TileId, Vec2, VectorData, VectorPath,
 };
 
-use crate::archive::SessionArchive;
+use crate::archive::{PersistedPreferences, SessionArchive};
 use crate::command::{ControlChoice, ControlNumber, EventKind, PointF, SessionCommand};
 
 /// Erreur typée exposée au pont FFI.
@@ -254,7 +254,7 @@ struct HistoryState {
 #[derive(Clone, Debug)]
 enum StrokeEngine {
     Paint(PaintStroke),
-    Retouch(RetouchStroke),
+    Retouch(Box<RetouchStroke>),
 }
 
 impl StrokeEngine {
@@ -1403,6 +1403,43 @@ impl SessionState {
         }
     }
 
+    /// Accès aux préférences persistantes courantes.
+    pub fn preferences(&self) -> &Preferences {
+        &self.preferences
+    }
+
+    /// Exporte les préférences persistantes (y compris la profondeur
+    /// d'historique) vers le contrat de configuration.
+    pub fn persisted_preferences(&self) -> PersistedPreferences {
+        PersistedPreferences {
+            autosave: self.preferences.autosave,
+            autosave_seconds: self.preferences.autosave_seconds,
+            undo_depth: self.history.depth(),
+            language: self.preferences.language.clone(),
+            theme_name: self.preferences.theme_name.clone(),
+            interpolation: self.preferences.interpolation.clone(),
+            brush_cursor: self.preferences.brush_cursor,
+            tool_rail_side: self.preferences.tool_rail_side.clone(),
+            compact_panels: self.preferences.compact_panels,
+        }
+    }
+
+    /// Restaure des préférences persistantes sans toucher au document ni à
+    /// l'historique (hors borne de profondeur).
+    pub fn restore_preferences(&mut self, preferences: PersistedPreferences) {
+        self.preferences = Preferences {
+            autosave: preferences.autosave,
+            autosave_seconds: preferences.autosave_seconds,
+            language: preferences.language,
+            theme_name: preferences.theme_name,
+            interpolation: preferences.interpolation,
+            brush_cursor: preferences.brush_cursor,
+            tool_rail_side: preferences.tool_rail_side,
+            compact_panels: preferences.compact_panels,
+        };
+        self.history.set_depth(preferences.undo_depth);
+    }
+
     /// Reconstruit une session neuve depuis une archive documentaire (M6).
     ///
     /// Les préférences d'interface et la liste des documents récents gardent
@@ -2375,7 +2412,7 @@ impl SessionState {
                         }
                     }
                 }
-                StrokeEngine::Retouch(retouch)
+                StrokeEngine::Retouch(Box::new(retouch))
             }
             PreparedStroke::Paint(settings) => StrokeEngine::Paint(PaintStroke::new(
                 width,
@@ -3255,7 +3292,9 @@ impl SessionState {
         }
         self.touch();
         let (started, gesture_id, label, icon) = {
-            let active = self.active_transform.as_ref().expect("geste actif");
+            let Some(active) = self.active_transform.as_ref() else {
+                return;
+            };
             (
                 active.history_started,
                 active.gesture_id,

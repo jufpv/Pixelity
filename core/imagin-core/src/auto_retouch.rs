@@ -17,7 +17,8 @@
 //! # Conventions
 //!
 //! - Toutes les fonctions sont déterministes : aucune horloge, aucun aléatoire
-//!   global, aucun parallélisme. Une même entrée donne exactement la même
+//!   global ; le parallélisme par lignes produit exactement la même sortie
+//!   qu'une exécution séquentielle. Une même entrée donne exactement la même
 //!   sortie.
 //! - Les dimensions `width × height` décrivent la zone utile demandée. La
 //!   lecture hors de la grille source ou hors de cette zone vaut transparent.
@@ -31,10 +32,11 @@
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, VecDeque};
+use std::sync::Arc;
 
 use crate::color::{srgb_u8_to_linear, LinRgba, Rgba8};
 use crate::geom::Rect;
-use crate::tile::TileGrid;
+use crate::tile::{Tile, TileGrid, TileId, TILE_SIZE};
 
 /// Poids rouge de la luminance Rec. 709.
 const LUMA_R: f32 = 0.2126;
@@ -70,6 +72,49 @@ fn pixel_count(width: u32, height: u32) -> Option<usize> {
     (width as usize).checked_mul(height as usize)
 }
 
+/// Répartit des lignes contiguës sur le pool de threads standard.
+///
+/// Chaque ligne est traitée indépendamment et écrit uniquement sa tranche :
+/// le résultat est déterministe, identique à une exécution séquentielle.
+fn parallel_rows_mut<T: Send>(
+    buffer: &mut [T],
+    row_width: usize,
+    min_rows_per_thread: usize,
+    f: impl Fn(usize, &mut [T]) + Sync,
+) {
+    if row_width == 0 || buffer.len() < row_width {
+        return;
+    }
+    let rows = buffer.len() / row_width;
+    let available = std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(1);
+    let workers = available.min((rows / min_rows_per_thread.max(1)).max(1));
+    if workers <= 1 {
+        for (index, row) in buffer.chunks_mut(row_width).enumerate() {
+            f(index, row);
+        }
+        return;
+    }
+    let chunk_rows = rows.div_ceil(workers);
+    let chunk_len = chunk_rows * row_width;
+    let work: Vec<(usize, &mut [T])> = buffer
+        .chunks_mut(chunk_len)
+        .enumerate()
+        .map(|(chunk_index, chunk)| (chunk_index * chunk_rows, chunk))
+        .collect();
+    let f_ref = &f;
+    std::thread::scope(|scope| {
+        for (start_row, chunk) in work {
+            scope.spawn(move || {
+                for (offset, row) in chunk.chunks_mut(row_width).enumerate() {
+                    f_ref(start_row + offset, row);
+                }
+            });
+        }
+    });
+}
+
 /// Lit la zone demandée dans un tampon dense ligne par ligne.
 ///
 /// Une zone de taille nulle ou démesurée renvoie un tampon vide.
@@ -77,10 +122,28 @@ fn dense_pixels(grid: &TileGrid, width: u32, height: u32) -> Vec<Rgba8> {
     let Some(count) = pixel_count(width, height) else {
         return Vec::new();
     };
-    let mut pixels = Vec::with_capacity(count);
-    for y in 0..height as i32 {
-        for x in 0..width as i32 {
-            pixels.push(grid.get(x, y));
+    let mut pixels = vec![Rgba8::TRANSPARENT; count];
+    if width == 0 || height == 0 {
+        return pixels;
+    }
+    let zone_width = width as usize;
+    let zone_height = height as usize;
+    let tile_side = TILE_SIZE as usize;
+    for (id, tile) in grid.iter_tiles() {
+        let base_x = id.x as usize * tile_side;
+        let base_y = id.y as usize * tile_side;
+        if base_x >= zone_width || base_y >= zone_height {
+            continue;
+        }
+        let copy_width = (zone_width - base_x).min(tile_side);
+        let copy_height = (zone_height - base_y).min(tile_side);
+        let bytes = tile.as_bytes();
+        for local_y in 0..copy_height {
+            let source = &bytes[local_y * tile_side * 4..][..copy_width * 4];
+            let destination = &mut pixels[(base_y + local_y) * zone_width + base_x..][..copy_width];
+            for (pixel, chunk) in destination.iter_mut().zip(source.chunks_exact(4)) {
+                *pixel = Rgba8::new(chunk[0], chunk[1], chunk[2], chunk[3]);
+            }
         }
     }
     pixels
@@ -101,12 +164,36 @@ fn grid_from_dense(width: u32, height: u32, pixels: &[Rgba8]) -> TileGrid {
         return TileGrid::new(width, height);
     }
     let stride = width as usize;
-    TileGrid::from_fn(width, height, |x, y| {
-        pixels
-            .get(y as usize * stride + x as usize)
-            .copied()
-            .unwrap_or(Rgba8::TRANSPARENT)
-    })
+    let mut grid = TileGrid::new(width, height);
+    for tile_y in 0..grid.tile_rows() {
+        for tile_x in 0..grid.tile_columns() {
+            let base_x = tile_x * TILE_SIZE;
+            let base_y = tile_y * TILE_SIZE;
+            let copy_width = (width - base_x).min(TILE_SIZE) as usize;
+            let copy_height = (height - base_y).min(TILE_SIZE) as usize;
+            let mut tile = Tile::transparent();
+            let mut any = false;
+            let bytes = tile.as_bytes_mut();
+            for local_y in 0..copy_height {
+                let source =
+                    &pixels[(base_y as usize + local_y) * stride + base_x as usize..][..copy_width];
+                let destination = &mut bytes[local_y * TILE_SIZE as usize * 4..][..copy_width * 4];
+                for (pixel, out) in source.iter().zip(destination.chunks_exact_mut(4)) {
+                    out[0] = pixel.r;
+                    out[1] = pixel.g;
+                    out[2] = pixel.b;
+                    out[3] = pixel.a;
+                    if pixel.a != 0 {
+                        any = true;
+                    }
+                }
+            }
+            if any {
+                grid.set_tile(TileId::new(tile_x, tile_y), Arc::new(tile));
+            }
+        }
+    }
+    grid
 }
 
 /// Lissage de Hermite borné.
@@ -2369,7 +2456,6 @@ fn rtc08_denoise_linear(
     } else {
         0.7
     };
-    let mut source_linear = vec![[0f32; 3]; total];
     let mut alpha = vec![0f32; total];
     let mut ycc = vec![[0f32; 3]; total];
     for index in 0..total {
@@ -2380,7 +2466,6 @@ fn rtc08_denoise_linear(
             let r = (linear.r * inverse).clamp(0.0, 1.0);
             let g = (linear.g * inverse).clamp(0.0, 1.0);
             let b = (linear.b * inverse).clamp(0.0, 1.0);
-            source_linear[index] = [r, g, b];
             let y = linear_luminance(r, g, b);
             let cb = (b - y) / 1.8556;
             let cr = (r - y) / 1.5748;
@@ -2400,9 +2485,15 @@ fn rtc08_denoise_linear(
     let twice_s_sq = 2.0 * sigma_s * sigma_s;
     let twice_s_y_sq = 2.0 * sigma_y * sigma_y;
     let twice_s_c_sq = 2.0 * sigma_c * sigma_c;
+    let mut spatial_weights = [0f32; 9];
+    for (index, slot) in spatial_weights.iter_mut().enumerate() {
+        let dx = (index % 3) as isize - 1;
+        let dy = (index / 3) as isize - 1;
+        *slot = (-((dx * dx + dy * dy) as f32) / twice_s_sq).exp();
+    }
     let mut out = vec![LinRgba::TRANSPARENT; total];
-    for y in 0..height {
-        for x in 0..width {
+    parallel_rows_mut(&mut out, width, 16, |y, row| {
+        for (x, destination) in row.iter_mut().enumerate() {
             let index = y * width + x;
             let a = alpha[index];
             if a <= 0.0 {
@@ -2414,16 +2505,18 @@ fn rtc08_denoise_linear(
             let mut sum_cb = 0f32;
             let mut sum_cr = 0f32;
             let mut sum_c_weight = 0f32;
+            let mut spatial_index = 0usize;
             for dy in -1isize..=1 {
                 let ny = (y as isize + dy).clamp(0, height as isize - 1) as usize;
                 for dx in -1isize..=1 {
                     let nx = (x as isize + dx).clamp(0, width as isize - 1) as usize;
+                    let spatial = spatial_weights[spatial_index];
+                    spatial_index += 1;
                     let ni = ny * width + nx;
                     if alpha[ni] <= 0.0 {
                         continue;
                     }
                     let neighbor = ycc[ni];
-                    let spatial = (-((dx * dx + dy * dy) as f32) / twice_s_sq).exp();
                     let dy_range = center[0] - neighbor[0];
                     let wy = spatial * (-(dy_range * dy_range) / twice_s_y_sq).exp();
                     sum_y += neighbor[0] * wy;
@@ -2458,16 +2551,14 @@ fn rtc08_denoise_linear(
             let r = (y_new + 1.5748 * cr_new).clamp(0.0, 1.0);
             let b = (y_new + 1.8556 * cb_new).clamp(0.0, 1.0);
             let g = ((y_new - 0.2126 * r - 0.0722 * b) / 0.7152).clamp(0.0, 1.0);
-            out[index] = LinRgba {
+            *destination = LinRgba {
                 r: r * a,
                 g: g * a,
                 b: b * a,
                 a,
             };
         }
-    }
-    // Les pixels transparents restent exactement transparents.
-    let _ = source_linear;
+    });
     out
 }
 
@@ -2576,25 +2667,26 @@ fn lanczos_resample_linear(
     }
 
     let mut intermediate = vec![LinRgba::TRANSPARENT; out_width * height];
-    for y in 0..height {
-        for ox in 0..out_width {
+    parallel_rows_mut(&mut intermediate, out_width, 8, |y, row| {
+        let source_row = &source[y * width..][..width];
+        for (ox, destination) in row.iter_mut().enumerate() {
             let mut r = 0f32;
             let mut g = 0f32;
             let mut b = 0f32;
             let mut a = 0f32;
             for &(sx, weight) in &x_weights[ox] {
-                let sample = source[y * width + sx];
+                let sample = source_row[sx];
                 r += sample.r * weight;
                 g += sample.g * weight;
                 b += sample.b * weight;
                 a += sample.a * weight;
             }
-            intermediate[y * out_width + ox] = LinRgba { r, g, b, a };
+            *destination = LinRgba { r, g, b, a };
         }
-    }
+    });
     let mut out = vec![LinRgba::TRANSPARENT; out_width * out_height];
-    for oy in 0..out_height {
-        for ox in 0..out_width {
+    parallel_rows_mut(&mut out, out_width, 8, |oy, row| {
+        for (ox, destination) in row.iter_mut().enumerate() {
             let mut r = 0f32;
             let mut g = 0f32;
             let mut b = 0f32;
@@ -2608,44 +2700,52 @@ fn lanczos_resample_linear(
             }
             let alpha = a.clamp(0.0, 1.0);
             if alpha <= 1e-6 {
-                out[oy * out_width + ox] = LinRgba::TRANSPARENT;
+                *destination = LinRgba::TRANSPARENT;
                 continue;
             }
-            out[oy * out_width + ox] = LinRgba {
+            *destination = LinRgba {
                 r: r.clamp(0.0, alpha),
                 g: g.clamp(0.0, alpha),
                 b: b.clamp(0.0, alpha),
                 a: alpha,
             };
         }
-    }
+    });
     out
 }
 
 /// Renforcement léger de luminance après agrandissement (masque flou borné).
 fn unsharp_light_linear(pixels: &mut [LinRgba], width: usize, height: usize) {
     let total = width * height;
-    if total == 0 {
+    if total == 0 || width == 0 || height == 0 {
         return;
     }
-    let mut luma = vec![0f32; total];
-    let mut weight = vec![0f32; total];
-    for (index, pixel) in pixels.iter().enumerate() {
-        if pixel.a > 0.0 {
-            let inverse = 1.0 / pixel.a;
-            let r = pixel.r * inverse;
-            let g = pixel.g * inverse;
-            let b = pixel.b * inverse;
-            luma[index] = linear_luminance(r, g, b);
-            weight[index] = pixel.a;
+    let mut luma = vec![-1f32; total];
+    parallel_rows_mut(&mut luma, width, 16, |y, row| {
+        let base = y * width;
+        for (x, slot) in row.iter_mut().enumerate() {
+            let pixel = pixels[base + x];
+            if pixel.a > 0.0 {
+                let inverse = 1.0 / pixel.a;
+                let r = pixel.r * inverse;
+                let g = pixel.g * inverse;
+                let b = pixel.b * inverse;
+                *slot = linear_luminance(r, g, b);
+            }
         }
-    }
+    });
     let sigma = 0.6f32;
     let radius = 2i32;
+    let mut spatial_weights = [0f32; 25];
+    for dy in -radius..=radius {
+        for dx in -radius..=radius {
+            let index = ((dy + radius) * 5 + (dx + radius)) as usize;
+            spatial_weights[index] = (-((dx * dx + dy * dy) as f32) / (2.0 * sigma * sigma)).exp();
+        }
+    }
     let mut blurred = vec![0f32; total];
-    let mut blurred_weight = vec![0f32; total];
-    for y in 0..height {
-        for x in 0..width {
+    parallel_rows_mut(&mut blurred, width, 8, |y, row| {
+        for (x, slot) in row.iter_mut().enumerate() {
             let mut sum = 0f32;
             let mut sum_weight = 0f32;
             for dy in -radius..=radius {
@@ -2653,26 +2753,24 @@ fn unsharp_light_linear(pixels: &mut [LinRgba], width: usize, height: usize) {
                 for dx in -radius..=radius {
                     let nx = (x as i32 + dx).clamp(0, width as i32 - 1) as usize;
                     let ni = ny * width + nx;
-                    if weight[ni] <= 0.0 {
+                    if luma[ni] < 0.0 {
                         continue;
                     }
-                    let spatial = (-((dx * dx + dy * dy) as f32) / (2.0 * sigma * sigma)).exp();
+                    let spatial = spatial_weights[((dy + radius) * 5 + (dx + radius)) as usize];
                     sum += luma[ni] * spatial;
                     sum_weight += spatial;
                 }
             }
             if sum_weight > 0.0 {
-                blurred[y * width + x] = sum / sum_weight;
+                *slot = sum / sum_weight;
             }
         }
-    }
-    let _ = &mut blurred_weight;
+    });
     let amount = 0.25f32;
-    let mut out = pixels.to_vec();
-    for y in 0..height {
-        for x in 0..width {
+    parallel_rows_mut(pixels, width, 16, |y, row| {
+        for (x, slot) in row.iter_mut().enumerate() {
             let index = y * width + x;
-            let pixel = pixels[index];
+            let pixel = *slot;
             if pixel.a <= 0.0 {
                 continue;
             }
@@ -2685,7 +2783,7 @@ fn unsharp_light_linear(pixels: &mut [LinRgba], width: usize, height: usize) {
                 for dx in -1isize..=1 {
                     let nx = (x as isize + dx).clamp(0, width as isize - 1) as usize;
                     let ni = ny * width + nx;
-                    if weight[ni] > 0.0 {
+                    if luma[ni] >= 0.0 {
                         min_neighbor = min_neighbor.min(luma[ni]);
                         max_neighbor = max_neighbor.max(luma[ni]);
                     }
@@ -2705,15 +2803,14 @@ fn unsharp_light_linear(pixels: &mut [LinRgba], width: usize, height: usize) {
             let r = (pixel.r * inverse * scale).clamp(0.0, 1.0);
             let g = (pixel.g * inverse * scale).clamp(0.0, 1.0);
             let b = (pixel.b * inverse * scale).clamp(0.0, 1.0);
-            out[index] = LinRgba {
+            *slot = LinRgba {
                 r: r * pixel.a,
                 g: g * pixel.a,
                 b: b * pixel.a,
                 a: pixel.a,
             };
         }
-    }
-    pixels.copy_from_slice(&out);
+    });
 }
 
 /// Moteur de super-résolution classique (M8) ou serveur (M11).
@@ -2878,10 +2975,16 @@ pub fn super_resolution_grid(
         factor,
     );
     unsharp_light_linear(&mut resampled, out_width as usize, out_height as usize);
-    Ok(TileGrid::from_fn(out_width, out_height, |x, y| {
-        let index = y as usize * out_width as usize + x as usize;
-        Rgba8::from_linear_premultiplied(resampled[index])
-    }))
+    let out_width_usize = out_width as usize;
+    let out_height_usize = out_height as usize;
+    let mut encoded = vec![Rgba8::TRANSPARENT; out_width_usize * out_height_usize];
+    parallel_rows_mut(&mut encoded, out_width_usize, 16, |y, row| {
+        let base = y * out_width_usize;
+        for (x, destination) in row.iter_mut().enumerate() {
+            *destination = Rgba8::from_linear_premultiplied(resampled[base + x]);
+        }
+    });
+    Ok(grid_from_dense(out_width, out_height, &encoded))
 }
 
 /// Super-résolution avec les options par défaut (`×2`, débruitage actif).

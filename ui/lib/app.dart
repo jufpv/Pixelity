@@ -48,7 +48,9 @@ class _ImaginAppState extends State<ImaginApp> {
       builder: (context, _) => MaterialApp(
         title: 'ImagIN',
         debugShowCheckedModeBanner: false,
-        theme: buildTheme(),
+        theme: _buildLightTheme(),
+        darkTheme: buildTheme(),
+        themeMode: _themeModeFor(widget.session.themeName),
         scrollBehavior: const _AppScrollBehavior(),
         builder: (context, child) => AppStringsScope(
           strings: AppStrings.forLanguage(widget.session.language),
@@ -61,6 +63,49 @@ class _ImaginAppState extends State<ImaginApp> {
       ),
     );
   }
+}
+
+ThemeMode _themeModeFor(String themeName) {
+  final normalized = themeName.trim().toLowerCase();
+  if (normalized == 'clair' || normalized == 'light') {
+    return ThemeMode.light;
+  }
+  if (normalized == 'système' ||
+      normalized == 'systeme' ||
+      normalized == 'system') {
+    return ThemeMode.system;
+  }
+  return ThemeMode.dark;
+}
+
+/// Variante claire du thème Material pour le réglage « Clair ».
+///
+/// Les jetons `Pal` historiques restent majoritairement sombres dans les
+/// écrans métier ; ce thème clair aligne au minimum la couleur de surface, la
+/// typographie et les composants Material lus par `Theme.of(context)`.
+ThemeData _buildLightTheme() {
+  final base = buildTheme();
+  const ink = Color(0xFF171A22);
+  final scheme = ColorScheme.fromSeed(
+    seedColor: Pal.accent,
+    brightness: Brightness.light,
+  ).copyWith(
+    primary: Pal.accent,
+    onPrimary: Colors.white,
+    secondary: Pal.good,
+    surface: const Color(0xFFF7F8FC),
+    onSurface: ink,
+    outline: const Color(0xFFD7DBE6),
+    error: Pal.danger,
+  );
+  return base.copyWith(
+    brightness: Brightness.light,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: const Color(0xFFF2F3F8),
+    canvasColor: const Color(0xFFF2F3F8),
+    dividerColor: const Color(0xFFD7DBE6),
+    textTheme: base.textTheme.apply(bodyColor: ink, displayColor: ink),
+  );
 }
 
 /// Autorise le glissement à la souris / au trackpad sur les listes.

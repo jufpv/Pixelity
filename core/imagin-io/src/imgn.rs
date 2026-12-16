@@ -56,9 +56,26 @@
 //!   chemin dangereux/inattendu, entrée manquante ou incohérente ;
 //! - `invalid_tile` : taille de tuile incorrecte (autre que 262 144 octets) ou
 //!   coordonnées hors grille ;
+//! - `archive_too_large` : borne de robustesse dépassée (manifeste, index,
+//!   nombre d'entrées, total décompressé, dimensions/pixels hors limites) ;
 //! - `io_error` : échec d'accès au système de fichiers ;
 //! - `invalid_archive` : état non sérialisable à l'écriture (identifiant vide,
 //!   flottant non fini).
+//!
+//! # Garde-fous de lecture
+//!
+//! La lecture est conçue pour un corpus malformé ou hostile : taille du
+//! manifeste et des index bornée, nombre d'entrées borné, budget total
+//! d'octets décompressés vérifié au fil de la lecture (sans faire confiance
+//! aux tailles déclarées), dimensions canvas/grilles bornées en pixels. Toute
+//! violation renvoie une erreur typée sans panique ni allocation non bornée.
+//!
+//! # Préférences persistantes
+//!
+//! Les préférences d'interface (dont `undo_depth`) sont encodées dans un
+//! fichier de configuration JSON séparé via [`write_preferences_file`] /
+//! [`read_preferences_file`]. Le format est rétrocompatible : chaque champ
+//! absent prend sa valeur par défaut, et les champs inconnus sont ignorés.
 //!
 //! # Écriture atomique
 //!
@@ -74,6 +91,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use imagin_app::archive::PersistedPreferences;
 use imagin_app::SessionArchive;
 use imagin_core::{
     AdjustmentInfo, Affine, AppliedAdjustment, ContentMap, ControlStore, ControlValue, CropSpec,
@@ -94,6 +112,23 @@ pub const IMGN_SCHEMA_VERSION: &str = "1.0";
 const MANIFEST_NAME: &str = "manifest.json";
 const TILE_EXTENSION: &str = "imgnr";
 
+/// Taille maximale acceptée pour `manifest.json` décompressé.
+pub const MAX_MANIFEST_BYTES: usize = 4 * 1024 * 1024;
+/// Taille maximale acceptée pour un index `tiles.json` décompressé.
+pub const MAX_INDEX_BYTES: usize = 4 * 1024 * 1024;
+/// Nombre maximal d'entrées ZIP dans une archive.
+pub const MAX_ARCHIVE_ENTRIES: usize = 16_384;
+/// Budget maximal d'octets décompressés lus dans une archive.
+pub const MAX_ARCHIVE_UNCOMPRESSED_BYTES: u64 = 512 * 1024 * 1024;
+/// Nombre maximal de pixels d'un canvas ou d'une grille de tuiles.
+pub const MAX_ARCHIVE_PIXELS: u64 = 100_000_000;
+/// Dimension maximale (largeur ou hauteur) d'un canvas ou d'une grille.
+pub const MAX_ARCHIVE_DIMENSION: u32 = 32_768;
+/// Taille maximale d'un fichier de préférences JSON.
+pub const MAX_CONFIG_BYTES: usize = 1024 * 1024;
+/// Version de schéma du fichier de préférences.
+pub const PREFERENCES_SCHEMA_VERSION: u32 = 1;
+
 // ---------------------------------------------------------------------------
 // Manifeste sérialisable (imagin-core n'a pas serde)
 // ---------------------------------------------------------------------------
@@ -111,6 +146,60 @@ struct Manifest {
     crop: Option<CropManifest>,
     preview_bypass: bool,
     has_selection: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+struct PreferencesManifest {
+    schema_version: u32,
+    autosave: bool,
+    autosave_seconds: u32,
+    undo_depth: u32,
+    language: String,
+    theme_name: String,
+    interpolation: String,
+    brush_cursor: bool,
+    tool_rail_side: String,
+    compact_panels: bool,
+}
+
+impl Default for PreferencesManifest {
+    fn default() -> Self {
+        Self::from(&PersistedPreferences::default())
+    }
+}
+
+impl From<&PersistedPreferences> for PreferencesManifest {
+    fn from(preferences: &PersistedPreferences) -> Self {
+        Self {
+            schema_version: PREFERENCES_SCHEMA_VERSION,
+            autosave: preferences.autosave,
+            autosave_seconds: preferences.autosave_seconds,
+            undo_depth: preferences.undo_depth,
+            language: preferences.language.clone(),
+            theme_name: preferences.theme_name.clone(),
+            interpolation: preferences.interpolation.clone(),
+            brush_cursor: preferences.brush_cursor,
+            tool_rail_side: preferences.tool_rail_side.clone(),
+            compact_panels: preferences.compact_panels,
+        }
+    }
+}
+
+impl From<PreferencesManifest> for PersistedPreferences {
+    fn from(preferences: PreferencesManifest) -> Self {
+        Self {
+            autosave: preferences.autosave,
+            autosave_seconds: preferences.autosave_seconds,
+            undo_depth: preferences.undo_depth,
+            language: preferences.language,
+            theme_name: preferences.theme_name,
+            interpolation: preferences.interpolation,
+            brush_cursor: preferences.brush_cursor,
+            tool_rail_side: preferences.tool_rail_side,
+            compact_panels: preferences.compact_panels,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -984,6 +1073,14 @@ fn invalid_archive(message: impl Into<String>) -> IoError {
     IoError::new("invalid_archive", message)
 }
 
+fn archive_too_large(message: impl Into<String>) -> IoError {
+    IoError::new("archive_too_large", message)
+}
+
+fn corrupt_config(message: impl Into<String>) -> IoError {
+    IoError::new("corrupt_config", message)
+}
+
 fn io_error(message: impl Into<String>) -> IoError {
     IoError::new("io_error", message)
 }
@@ -1070,8 +1167,90 @@ fn decode_manifest(text: &str) -> IoResult<Manifest> {
             format!("Version de schéma .imgn non supportée : {schema} (majeure attendue : 1)."),
         ));
     }
-    serde_json::from_value(value)
-        .map_err(|error| corrupt(format!("manifest.json invalide : {error}")))
+    let manifest: Manifest = serde_json::from_value(value)
+        .map_err(|error| corrupt(format!("manifest.json invalide : {error}")))?;
+    if let Some(canvas) = manifest.canvas.as_ref() {
+        validate_archive_dimensions(canvas.width, canvas.height, "canvas du manifeste")?;
+    }
+    if manifest.source_width != 0 || manifest.source_height != 0 {
+        validate_archive_dimensions(
+            manifest.source_width,
+            manifest.source_height,
+            "dimensions source du manifeste",
+        )?;
+    }
+    Ok(manifest)
+}
+
+fn validate_archive_dimensions(width: u32, height: u32, label: &str) -> IoResult<()> {
+    if width == 0 || height == 0 {
+        return Err(corrupt(format!(
+            "{label} : dimensions nulles ({width}×{height})"
+        )));
+    }
+    if width > MAX_ARCHIVE_DIMENSION || height > MAX_ARCHIVE_DIMENSION {
+        return Err(archive_too_large(format!(
+            "{label} : dimension {width}×{height} supérieure à {MAX_ARCHIVE_DIMENSION}"
+        )));
+    }
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels > MAX_ARCHIVE_PIXELS {
+        return Err(archive_too_large(format!(
+            "{label} : {pixels} pixels supérieurs à la limite {MAX_ARCHIVE_PIXELS}"
+        )));
+    }
+    Ok(())
+}
+
+/// Budget cumulé d'octets décompressés pour toute la lecture d'une archive.
+struct ArchiveBudget {
+    remaining: u64,
+}
+
+impl ArchiveBudget {
+    fn new() -> Self {
+        Self {
+            remaining: MAX_ARCHIVE_UNCOMPRESSED_BYTES,
+        }
+    }
+
+    fn consume(&mut self, bytes: u64, label: &str) -> IoResult<()> {
+        if bytes > self.remaining {
+            return Err(archive_too_large(format!(
+                "taille décompressée de l'archive dépassée en lisant {label} (limite {MAX_ARCHIVE_UNCOMPRESSED_BYTES} octets)"
+            )));
+        }
+        self.remaining -= bytes;
+        Ok(())
+    }
+}
+
+fn read_entry_bounded<R: Read + ?Sized>(
+    entry: &mut zip::read::ZipFile<'_, R>,
+    name: &str,
+    max_bytes: usize,
+    budget: &mut ArchiveBudget,
+    error_for_io: fn(String) -> IoError,
+) -> IoResult<Vec<u8>> {
+    if entry.size() > max_bytes as u64 {
+        return Err(archive_too_large(format!(
+            "{name} : taille annoncée {} supérieure à la limite {max_bytes}",
+            entry.size()
+        )));
+    }
+    let mut bytes = Vec::new();
+    entry
+        .by_ref()
+        .take(max_bytes as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error_for_io(format!("{name} illisible : {error}")))?;
+    if bytes.len() > max_bytes {
+        return Err(archive_too_large(format!(
+            "{name} : taille décompressée supérieure à la limite {max_bytes}"
+        )));
+    }
+    budget.consume(bytes.len() as u64, name)?;
+    Ok(bytes)
 }
 
 // ---------------------------------------------------------------------------
@@ -1253,22 +1432,37 @@ fn write_grid<W: Write + std::io::Seek>(
     write_zip_entry(zip, &format!("{prefix}/tiles.json"), &index_json)
 }
 
-fn read_grid(zip: &mut ZipArchive<Cursor<&[u8]>>, prefix: &str) -> IoResult<Arc<TileGrid>> {
+fn read_grid(
+    zip: &mut ZipArchive<Cursor<&[u8]>>,
+    prefix: &str,
+    budget: &mut ArchiveBudget,
+) -> IoResult<Arc<TileGrid>> {
     let index_path = format!("{prefix}/tiles.json");
     let mut index_entry = zip
         .by_name(&index_path)
         .map_err(|_| corrupt(format!("index de tuiles manquant : {index_path}")))?;
-    let mut index_text = String::new();
-    index_entry
-        .read_to_string(&mut index_text)
-        .map_err(|error| {
-            corrupt(format!(
-                "index de tuiles illisible ({index_path}) : {error}"
-            ))
-        })?;
+    let index_bytes = read_entry_bounded(
+        &mut index_entry,
+        &index_path,
+        MAX_INDEX_BYTES,
+        budget,
+        |message| corrupt(format!("index de tuiles illisible : {message}")),
+    )?;
     drop(index_entry);
+    let index_text = String::from_utf8(index_bytes).map_err(|error| {
+        corrupt(format!(
+            "index de tuiles non UTF-8 ({index_path}) : {error}"
+        ))
+    })?;
     let index: TilesIndex = serde_json::from_str(&index_text)
         .map_err(|error| corrupt(format!("index de tuiles invalide ({index_path}) : {error}")))?;
+    validate_archive_dimensions(index.width, index.height, &index_path)?;
+    if index.tiles.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(archive_too_large(format!(
+            "{index_path} : {} tuiles annoncées, limite {MAX_ARCHIVE_ENTRIES}",
+            index.tiles.len()
+        )));
+    }
     let mut grid = TileGrid::new(index.width, index.height);
     let mut seen = HashSet::new();
     for tile_ref in index.tiles {
@@ -1313,6 +1507,7 @@ fn read_grid(zip: &mut ZipArchive<Cursor<&[u8]>>, prefix: &str) -> IoResult<Arc<
                 bytes.len()
             )));
         }
+        budget.consume(bytes.len() as u64, &expected)?;
         let mut tile = Tile::transparent();
         tile.as_bytes_mut().copy_from_slice(&bytes);
         grid.set_tile(TileId::new(tile_ref.x, tile_ref.y), Arc::new(tile));
@@ -1385,6 +1580,13 @@ pub fn read_archive(bytes: &[u8]) -> IoResult<SessionArchive> {
     zip.validate_header_consistency()
         .map_err(|error| corrupt(format!("en-têtes ZIP incohérents : {error}")))?;
 
+    if zip.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(archive_too_large(format!(
+            "archive ZIP : {} entrées, limite {MAX_ARCHIVE_ENTRIES}",
+            zip.len()
+        )));
+    }
+
     // Valide tous les noms d'entrées et repère les index de grilles.
     let mut names = HashSet::new();
     let mut layer_ids: BTreeMap<String, String> = BTreeMap::new();
@@ -1423,14 +1625,20 @@ pub fn read_archive(bytes: &[u8]) -> IoResult<SessionArchive> {
         return Err(corrupt("manifest.json absent de l'archive"));
     }
 
+    let mut budget = ArchiveBudget::new();
     let mut manifest_entry = zip
         .by_name(MANIFEST_NAME)
         .map_err(|_| corrupt("manifest.json absent de l'archive"))?;
-    let mut manifest_text = String::new();
-    manifest_entry
-        .read_to_string(&mut manifest_text)
-        .map_err(|error| corrupt(format!("manifest.json illisible : {error}")))?;
+    let manifest_bytes = read_entry_bounded(
+        &mut manifest_entry,
+        MANIFEST_NAME,
+        MAX_MANIFEST_BYTES,
+        &mut budget,
+        |message| corrupt(format!("manifest.json illisible : {message}")),
+    )?;
     drop(manifest_entry);
+    let manifest_text = String::from_utf8(manifest_bytes)
+        .map_err(|error| corrupt(format!("manifest.json non UTF-8 : {error}")))?;
     let manifest = decode_manifest(&manifest_text)?;
 
     if manifest.has_selection && !has_selection_index {
@@ -1472,15 +1680,15 @@ pub fn read_archive(bytes: &[u8]) -> IoResult<SessionArchive> {
 
     let mut content = ContentMap::new();
     for (id, encoded) in layer_ids {
-        let grid = read_grid(&mut zip, &format!("layers/{encoded}"))?;
+        let grid = read_grid(&mut zip, &format!("layers/{encoded}"), &mut budget)?;
         content.set_raster(id, grid);
     }
     for (id, encoded) in mask_ids {
-        let grid = read_grid(&mut zip, &format!("masks/{encoded}"))?;
+        let grid = read_grid(&mut zip, &format!("masks/{encoded}"), &mut budget)?;
         content.set_mask(id, grid);
     }
     let selection = if manifest.has_selection {
-        Some(read_grid(&mut zip, "selection")?)
+        Some(read_grid(&mut zip, "selection", &mut budget)?)
     } else {
         None
     };
@@ -1519,9 +1727,8 @@ fn unique_temp_path(parent: &Path, file_name: &std::ffi::OsStr) -> PathBuf {
     parent.join(name)
 }
 
-/// Écrit un fichier `.imgn` de façon atomique (temporaire + fsync + rename).
-pub fn write_archive_file(path: &Path, archive: &SessionArchive) -> IoResult<()> {
-    let bytes = write_archive(archive)?;
+/// Écrit des octets de façon atomique (temporaire unique + fsync + rename).
+fn write_file_atomic(path: &Path, bytes: &[u8]) -> IoResult<()> {
     let file_name = path.file_name().ok_or_else(|| {
         io_error(format!(
             "Chemin de fichier invalide (nom absent) : {}",
@@ -1539,8 +1746,7 @@ pub fn write_archive_file(path: &Path, archive: &SessionArchive) -> IoResult<()>
         ))
     })?;
 
-    let mut temp_path = None;
-    let mut temp_file = None;
+    let mut created = None;
     let mut last_error = None;
     for _ in 0..64 {
         let candidate = unique_temp_path(parent, file_name);
@@ -1550,8 +1756,7 @@ pub fn write_archive_file(path: &Path, archive: &SessionArchive) -> IoResult<()>
             .open(&candidate)
         {
             Ok(file) => {
-                temp_path = Some(candidate);
-                temp_file = Some(file);
+                created = Some((candidate, file));
                 break;
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -1566,17 +1771,16 @@ pub fn write_archive_file(path: &Path, archive: &SessionArchive) -> IoResult<()>
             }
         }
     }
-    let Some(temp_path) = temp_path else {
+    let Some((temp_path, mut temp_file)) = created else {
         return Err(io_error(format!(
             "Impossible de créer un fichier temporaire dans {} : {}",
             parent.display(),
             last_error.map_or_else(|| "collision".to_string(), |error| error.to_string())
         )));
     };
-    let mut temp_file = temp_file.expect("fichier temporaire associé au chemin");
 
     let write_result = temp_file
-        .write_all(&bytes)
+        .write_all(bytes)
         .map_err(|error| {
             io_error(format!(
                 "Écriture de {} impossible : {error}",
@@ -1605,6 +1809,68 @@ pub fn write_archive_file(path: &Path, archive: &SessionArchive) -> IoResult<()>
         )));
     }
     Ok(())
+}
+
+/// Écrit un fichier `.imgn` de façon atomique (temporaire + fsync + rename).
+pub fn write_archive_file(path: &Path, archive: &SessionArchive) -> IoResult<()> {
+    let bytes = write_archive(archive)?;
+    write_file_atomic(path, &bytes)
+}
+
+/// Encode les préférences persistantes en JSON UTF-8 déterministe.
+pub fn encode_preferences(preferences: &PersistedPreferences) -> IoResult<Vec<u8>> {
+    let manifest = PreferencesManifest::from(preferences);
+    serde_json::to_vec_pretty(&manifest)
+        .map_err(|error| invalid_archive(format!("préférences non sérialisables : {error}")))
+}
+
+/// Décode un fichier de préférences JSON.
+///
+/// Rétrocompatible : les champs absents (ancien fichier) prennent leur valeur
+/// par défaut et les champs inconnus sont ignorés.
+pub fn decode_preferences(bytes: &[u8]) -> IoResult<PersistedPreferences> {
+    if bytes.len() > MAX_CONFIG_BYTES {
+        return Err(IoError::new(
+            "config_too_large",
+            format!(
+                "Fichier de préférences de {} octets supérieur à la limite {MAX_CONFIG_BYTES}.",
+                bytes.len()
+            ),
+        ));
+    }
+    let text = std::str::from_utf8(bytes)
+        .map_err(|error| corrupt_config(format!("Préférences non UTF-8 : {error}")))?;
+    let value: serde_json::Value = serde_json::from_str(text)
+        .map_err(|error| corrupt_config(format!("Préférences JSON invalides : {error}")))?;
+    if !value.is_object() {
+        return Err(corrupt_config(
+            "Préférences JSON invalides : objet JSON attendu.",
+        ));
+    }
+    let manifest: PreferencesManifest = serde_json::from_value(value)
+        .map_err(|error| corrupt_config(format!("Préférences JSON invalides : {error}")))?;
+    Ok(PersistedPreferences::from(manifest))
+}
+
+/// Écrit les préférences persistantes de façon atomique.
+pub fn write_preferences_file(path: &Path, preferences: &PersistedPreferences) -> IoResult<()> {
+    let bytes = encode_preferences(preferences)?;
+    write_file_atomic(path, &bytes)
+}
+
+/// Lit un fichier de préférences ; un fichier absent renvoie `Ok(None)`.
+pub fn read_preferences_file(path: &Path) -> IoResult<Option<PersistedPreferences>> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(io_error(format!(
+                "Lecture des préférences {} impossible : {error}",
+                path.display()
+            )));
+        }
+    };
+    decode_preferences(&bytes).map(Some)
 }
 
 /// Lit un fichier `.imgn`.

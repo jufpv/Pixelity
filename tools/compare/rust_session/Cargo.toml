@@ -1,0 +1,14 @@
+[package]
+name = "imagin-parity-rust-session"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+imagin-app = { path = "../../../core/imagin-app" }
+imagin-core = { path = "../../../core/imagin-core" }
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,164 +1,275 @@
 # Tableau de bord de parité
 
-> Généré à chaque fin de jalon à partir de `FEATURES.md`, des tests et des goldens.
-> Ne pas éditer à la main : les valeurs sont produites par les jalons.
+<!-- BEGIN GENERATED PARITY -->
+> Fichier **généré** par `tools/gen_parity.mjs` à partir de `docs/FEATURES.md`, `tools/parity_status.json`, `docs/PLAN.md` §6, `docs/M9.md`, `core/imagin-bench/m9/baseline.json` et des annotations de tests/sources locales.
+> Ne pas éditer à la main : lancer `node tools/gen_parity.mjs` puis vérifier la synchronisation avec `node tools/gen_parity.mjs --check`.
 
 ## Jalon courant
 
 | | |
 |---|---|
-| Jalon | M8 — Retouche classique et effets (🟡 intégré sur hôte, limites ciblées restantes — base `bc51d9a`) |
-| Date | 2026-12-16 (audit après fusion `bc51d9a`) |
-| Fonctions avec point d'entrée UI | 141 / 141 (toutes les lignes hors HORS ; inventaire `FEATURES.md` : 146 lignes dont 5 HORS) |
-| Fonctions validées fonctionnellement | 48 / 141 (inchangé : M4 : 10 ; M5 : 19 ; M6 : 7 — DOC-01, DOC-02, DOC-03, DOC-04, DOC-15, DOC-18, PLT-01 ; M7 : 12 — VEC-01 à VEC-06, TYP-01 à TYP-04, TYP-06, LYR-08 ; **aucune nouvelle fonction M8 comptée comme validée à parité complète** : pile d'effets et actions automatiques intégrées et testées, mais limites ciblées (halo render.rs non branché, retouche source/aligned/sampleAll non transmis par session.rs, repair > 2 s, pas de goldens PNG/Android), voir encadré M8) |
-| Écarts ouverts | validation SAF/`ShareSheet` sur appareil réel (hôte/APK debug compilé seulement), DOC-19 presse-papiers système (V1 placeholder), DOC-20 glisser-déposer non livré, WAL complet coûteux sans delta/compaction et préférences `autosave`/`autosaveSeconds` non pilotes, EXIF/ICC non réinjectés à l'export (`keep_metadata` sans effet), WebP exporté sans perte uniquement, HEIC/PSD/PDF/SVG/RAW non exportés/importés (RAW V2), `.imgn` sans historique undo, mesures appareil Android et corpus photos réelles, actions M5 pipette/auto/lissage/LUT fichier/colorMatch source non câblées, finitions ADJ-16 (V2), M7 : styles de groupe non appliqués, presets texte/style V2 (`TYP-05`, `LYR-09`), booléennes polygonales (courbes aplaties), édition de nœuds non coalescée, aucun benchmark 60 fps ni golden/planche-contact M7 ni validation ±1 px famille par famille, **M8** : contrat halo `tile_halo`/`apply_buffer_at` des réglages spatiaux non branché dans `render.rs` (coutures/TPDF local possibles en multi-tuiles), retouche PatchMatch/clone source/aligned/sampleAll disponible dans le cœur mais non transmis depuis `session.rs`, `retouche/repair` 3 591 ms > 2 s dans la campagne complète (à confirmer), rendu des effets en prépass plein buffer (API `apply_effect_tiled` non branchée dans le renderer ; RSS ≈ 646 Mio `gaussian`), `RasterizeEffects` limité aux calques raster, presets EFF-10 mono-effet appliqués au brouillon (pas d'entrée « Preset — <nom> »), `displace` sans carte, cours brosses dodge/burn/sharpen/soften/saturate absentes du benchmark, rayons extrêmes/Lanczos-3/×1,5/×3/×4/preview 30 fps non mesurés, pas de golden PNG M8 ni mesure Android, profil radial retouche avec hardness+pression, IA locale facultative (M11), grand gamut/16 bits, LUT 3D et profils personnalisés (V2/M9) |
+| Jalon | M9 — Parité, performance, finition |
+| Date | 2026-12-16 |
+| Base | `main` HEAD `e6cdb72` — main (arbre de travail M9 outillage de parité) |
+| Statut | 🟡 **en cours** — première vague P9/M9 intégrée : moteur GPU `wgpu` headless + sélection/repli FFI + feature `gpu` opt-in, halo CPU/effets tuilés, retouche session/repair ≤ 2 s, accessibilité/FR-EN/layout, campagne de performance hôte. Les mesures Android réelles, la parité complète 141/141, le zéro-copie effectif et la clôture du seuil ΔE00 strict restent ouverts. |
+| Inventaire `FEATURES.md` | **146** lignes : 25 MVP, 70 V1, 46 V2, 5 HORS ; **141** fonctions hors HORS |
+| Fonctions avec point d'entrée UI | 141 / 141 (toutes les lignes hors HORS) |
+| Fonctions validées fonctionnellement | **48 / 141** — compteur calculé depuis `tools/parity_status.json` (M4 : 10 ; M5 : 19 ; M6 : 7 ; M7 : 12) ; aucune nouvelle validation complète M9 |
+| Identifiants validés | ADJ-02 (M5), ADJ-03 (M5), ADJ-04 (M5), ADJ-05 (M5), ADJ-06 (M5), ADJ-07 (M5), ADJ-08 (M5), ADJ-09 (M5), ADJ-10 (M5), ADJ-11 (M5), ADJ-13 (M5), ADJ-14 (M5), ADJ-15 (M5), ADJ-17 (M5), ADJ-18 (M5), CLR-01 (M5), CLR-02 (M5), CLR-04 (M5), CRV-01 (M4), CRV-07 (M4), DOC-01 (M6), DOC-02 (M6), DOC-03 (M6), DOC-04 (M6), DOC-15 (M6), DOC-18 (M6), LYR-08 (M7), LYR-10 (M5), LYR-16 (M4), PLT-01 (M6), PNT-01 (M4), PNT-02 (M4), SEL-01 (M4), SEL-02 (M4), SEL-03 (M4), SEL-04 (M4), SEL-07 (M4), TYP-01 (M7), TYP-02 (M7), TYP-03 (M7), TYP-04 (M7), TYP-06 (M7), VEC-01 (M7), VEC-02 (M7), VEC-03 (M7), VEC-04 (M7), VEC-05 (M7), VEC-06 (M7) |
+| Écarts ouverts | Voir la section [Écarts ouverts](#écarts-ouverts) ci-dessous (liste complète, non tronquée). |
 
-> **M8 est intégré sur hôte (audit après fusion `bc51d9a`)** : sont livrés et testés —
-> pile d'effets non destructive Rust+FFI+Dart+UI (31 effets linéaires prémultipliés, formules
-> alignées, API tuilée avec halo testée sur 31 effets ≤ 1 niveau, `EffectInstance` sur calque,
-> prépass avant opacité/masque/transformation/fusion, commandes ajout/édition/toggle/
-> réordonnancement/suppression/rastérisation, contrôles `effect:<instance_id>`, historique/
-> undo/redo/coalescence, duplication/suppression, `.imgn`/WAL, FFI + Dart + panneau Effets avec
-> pile et presets EFF-10 mono-effet, cache d'assets renderer), actions automatiques
-> AIM-01/02/03/05 intégrées session/FFI/Dart/UI (amélioration par réglages M5 non destructifs,
-> détourage par masque doux annulable, recadrage/redressement affine non destructif,
-> super-résolution Lanczos-3 avec garde 100 MP et serveur refusé), débruiter/débander/
-> super-résolution réécrits (bilatéral Rapide/Qualité/IA locale, Sobel+TPDF global,
-> `apply_super_resolution`, contrat `tile_halo`/`apply_buffer_at`), retouche cœur PatchMatch
-> (7×7, modes Objet/Réparation/Correcteur, garde 16 MP) et clone source/aligned/sampleAll.
-> **Limites restantes** : contrat halo non branché dans `render.rs` (calques de réglage
-> spatiaux tuilés sans halo/origine), retouche source/aligned/sampleAll non transmis par
-> `session.rs` (nouvelle instance par geste), `retouche/repair` 3 591 ms > 2 s dans la
-> campagne (à confirmer/optimiser), prépass effets plein buffer non branché sur
-> `apply_effect_tiled`, rastérisation raster seulement, presets mono-effet sans entrée dédiée,
-> `displace` sans carte, bokeh 959,5 ms / oil 324,3 ms OK sur hôte mais défauts seuls et
-> mono-thread, brosses dodge/burn/sharpen/soften/saturate absentes du benchmark, pas de
-> goldens PNG ni métriques perceptuelles, pas 12 MP Android. Tests : **124 Rust ciblés M8**
-> (`cargo test --workspace` 697 verts) et **39 Flutter M8** (`flutter test` 247 verts + 6
-> ignorés, `flutter analyze` vert). Détail : `docs/M8.md`, journal `JOURNAL-M8.md` §8, specs
-> M8 mises à jour.
->
-> **M7 valide** le modèle vectoriel pur et sa rastérisation CPU (10 formes,
-> plume, plume libre, édition de nœuds/poignées, opérations booléennes), le
-> texte façonné par `cosmic-text`/`swash` avec 20 polices OFL embarquées
-> (formatage, alignement, retour à la ligne, texte sur tracé, conversion en
-> contour), les styles de calque non destructifs (contour, ombres portées,
-> remplissage uni/dégradés) et l'extension additive du format `.imgn` 1.0
-> (VEC-01 à VEC-06, TYP-01 à TYP-04, TYP-06, LYR-08 ; pont FFI 0.7.0). Les
-> presets de texte (`TYP-05`) et de style (`LYR-09`) restent V2, les styles de
-> groupe ne sont pas appliqués, les booléennes produisent des tracés
-> polygonaux, et le DoD « ±1 px sur 20 polices » / « édition de nœuds à 60 fps »
-> n'est pas couvert par un benchmark, un golden ou une planche-contact dédiés.
-> Voir `docs/M7.md` §5 et §6.
->
-> **M6 valide** l'import réel JPEG/PNG/WebP/TIFF/HEIC (EXIF, orientation, ICC),
-> l'export réel PNG/JPEG/WebP lossless/TIFF, le format natif `.imgn` 1.0 sans
-> perte, l'autosave WAL avec reprise, l'export réel/partage Android et la
-> sauvegarde `.imgn` (DOC-01/02/03/04/15/18, PLT-01). Les parcours SAF et
-> `ShareSheet` sont implémentés et l'APK debug compile, mais ne sont pas encore
-> testés sur appareil réel ; le presse-papiers (DOC-19/PLT-05) reste un
-> placeholder V1 et le glisser-déposer (DOC-20) n'est pas livré. À la clôture
-> M6, les domaines Couleur, Calques, Sélections, Peinture, Recadrage, Effets,
-> Retouche, Vecteur et Intelligence restaient dans l'état M5/M4. Voir `docs/M6.md` §5 et §6.
->
-> **Correction de comptage** : `FEATURES.md` contient **146** lignes (25 MVP,
-> 70 V1, 46 V2, 5 HORS) ; la synthèse précédente (118) et le tableau de bord
-> M5 (29 / 118) étaient obsolètes. Le dénominateur retenu est **141** fonctions
-> hors HORS ; la synthèse de `FEATURES.md` §14 est alignée sur ces chiffres.
+## État M9 et faits actuels
+
+**Statut M9** : 🟡 **en cours** — première vague P9/M9 intégrée : moteur GPU `wgpu` headless + sélection/repli FFI + feature `gpu` opt-in, halo CPU/effets tuilés, retouche session/repair ≤ 2 s, accessibilité/FR-EN/layout, campagne de performance hôte. Les mesures Android réelles, la parité complète 141/141, le zéro-copie effectif et la clôture du seuil ΔE00 strict restent ouverts.
+
+- **GPU** : moteur `imagin-render-gpu` (`wgpu`/`bytemuck`) headless opérationnel (textures linéaires prémultipliées, passes raster, alpha/masques/transformations/viewport) avec tests `headless_gpu.rs` ignorés explicitement sans adaptateur ; sélection runtime et repli CPU dans `imagin-ffi` (`RendererDiagnostics` exposé au snapshot et à Dart), feature Cargo `gpu` **opt-in** (`default = []`), variables `IMAGIN_RENDERER` / `IMAGIN_DISABLE_GPU` ; allowlist GPU partielle, parité ΔE00 stricte sur 20 documents non clôturée.
+- **Halo et effets tuilés** : contrat `tile_halo`/`apply_buffer_at` branché dans `render.rs` pour les réglages spatiaux (tests multi-tuiles `m8_adjustment_halo.rs`) ; prépass d'effets par tuile avec `effect_halo` dans le renderer (remappages globaux plein tampon), API tuilée testée sur 31 effets ≤ 1 niveau (`m8_effects.rs`).
+- **Retouche** : `repair` sous 2 s sur hôte 12 MP (1 016,86 ms Réparation, 1 329,61 ms Objet, 1 176,94 ms Correcteur) ; source de clone, `aligned` et `sampleAll` transmis depuis `session.rs` ; état des budgets M8 enforced (retouche/auto/effets) calculé dans la section Performance à partir de `baseline.json`.
+- **Accessibilité / FR-EN / layout** : contraste AA et focus visible, cibles ≥ 48 dp avec sémantique et tooltips, raccourcis clavier, catalogue FR/EN avec bascule depuis les préférences, tests téléphone/paysage/tablette/safe area (`m9_accessibility_test.dart`, `m9_l10n_test.dart`, `m9_layout_test.dart`, `m9_smoke_test.dart`).
+- **Benchmarks hôte (Apple M4, 2026-12-16)** : budget §6 tenus sur hôte pour ouverture (58,21 ms), pan/zoom p95 (0,51/0,62 ms), slider (27,01 ms), réglage 12 MP (217,54 ms), composition 8 calques (89,14 ms), export JPEG (185,08 ms), mémoire 24 MP/8 calques (898,17 MiB pic RSS) et cold-ish (75,18 ms) ; 31/31 effets < 2 s ; état exact des budgets M8 et des dépassements calculé depuis `baseline.json` dans la section Performance ; aucune mesure appareil Android, APK ni stabilité 8 h.
+- **Limites Android / parité** : safe/data/partage Android à tester sur appareil réel, zéro-copie Android à l'état de squelette (non branché), input-to-photon pinceau et cold start applicatif non mesurés, Perfetto/gfxinfo/RSS Android absents, 0 crash sur 8 h non éprouvé, 48 / 141 fonctions validées fonctionnellement (aucune nouvelle validation complète M9).
+
+### Preuves locales détectées par le générateur
+
+| Preuve | Détectée | Source / détail |
+|---|---|---|
+| Dépendance `wgpu` dans `imagin-render-gpu` | ✅ | core/imagin-render-gpu/Cargo.toml |
+| Feature Cargo `gpu` opt-in (`default = []`, `gpu = ["dep:imagin-render-gpu"]`) | ✅ | core/imagin-ffi/Cargo.toml |
+| Contrat halo `tile_halo`/`apply_buffer_at` branché dans `render.rs` | ✅ | core/imagin-core/src/render.rs |
+| Prépass d'effets tuilé avec `effect_halo` dans le renderer | ✅ | core/imagin-render-cpu/src/renderer.rs |
+| Source clone, `aligned` et `sampleAll` transmis par `session.rs` | ✅ | core/imagin-app/src/session.rs |
+| `repair` sous 2 s (≤ 2 000 ms) sur hôte 12 MP | ✅ | baseline.json : 1016,86 ms (budget 2000 ms) |
+| Tests accessibilité / FR-EN / layout présents | ✅ | ui/test/m9_*_test.dart |
+| Campagne hôte M9 présente (budgets §6 mesurés sur hôte) | ✅ | core/imagin-bench/m9/baseline.json |
+| Mesures Android réelles présentes dans le dépôt | ❌ | aucun appareil/Perfetto/gfxinfo/APK arm64 mesuré (limite documentée) |
+| Parité complète 141 / 141 validée | ❌ | 48 / 141 validées fonctionnellement |
 
 ## Par domaine
 
 | Domaine | Visées | Validées | Écarts | Bloquants | Commentaire |
-|---|---|---|---|---|---|
-| Documents et formats | 20 | 6 | 14 | 0 | M6 : DOC-01/02/03/04/15/18 validés (import/export réels, `.imgn`, WAL/reprise, partage ; hôte/APK compilé, SAF/partage à tester sur appareil). DOC-19 presse-papiers = placeholder V1 ; DOC-20 glisser-déposer non livré ; DOC-05..14,16,17 hors M6 (PSD/PDF/SVG/RAW renvoient `unsupported_format`, RAW V2) |
-| Calques | 16 | 3 | 13 | 0 | LYR-10 calques de réglage validés (M5) ; LYR-16 transformations validé (M4) ; LYR-08 styles de calque (contour, ombres portées, remplissage uni/dégradé) validés M7 sur raster/texte/vecteur — styles de groupe non appliqués et presets LYR-09 V2 ; autres LYR en V1/V2 |
-| Sélections | 10 | 5 | 5 | 0 | SEL-01..04, SEL-07 validés (golden + tests) ; SEL-05/06/08..10 en V1/V2 |
-| Couleur et réglages | 18 | 15 | 3 | 0 | 18 lignes FEATURES : ADJ-02..11, 13..15, 17, 18 validés (corpus 128² + 8 goldens M5 + tests) ; ADJ-01 partielle (actions point gris/auto inertes) ; ADJ-12 LUT = identité sans fichier (lecture LUT non livrée en M6) ; ADJ-16 V2 non traité ; `lut`/`colorMatch`/`superResolution` identités documentées |
-| Gestion couleur | 5 | 3 | 2 | 0 | CLR-01/02/04 validés (ICC purs + `lcms2`, ΔE00 moyen ≤ 0,005 / max ≤ 0,619 ; golden P3 ; profil réversible) ; CLR-03 (8/16 bits) et CLR-05 (grand gamut écran) V2 |
-| Effets | 11 | 0 | 11 | 0 | M8 intégré hôte : 31 effets linéaires/formules alignées + API tuilée testée (≤ 1 niveau), pile non destructive Rust+FFI+Dart+UI (modèle, prépass, commandes, undo/redo, `.imgn`/WAL, rastérisation raster, cache assets renderer), panneau pile + presets EFF-10 mono-effet ; `bokeh` 959,5 ms / `oil` 324,3 ms (hôte). Limites : prépass plein buffer (`apply_effect_tiled` non branché renderer), presets mono-effet, `displace` sans carte, EFF-09 inchangé, pas de golden PNG |
-| Retouche | 10 | 0 | 10 | 0 | M8 cœur+session+UI : 9 outils (26 tests cœur, 4 session, 11 Flutter), PatchMatch/modes/garde 16 MP et clone `CloneSource`/`aligned`/`sampleAll` testés au niveau cœur ; RTC-08/09 opérateurs M5 réécrits conformes et halo testé manuellement. Limites : source/aligned/sampleAll non transmis par `session.rs`, `repair` 3 591 ms > 2 s en campagne, halo non branché dans `render.rs`, pas de golden/Android ; RTC-10 V2 hors lot |
-| Peinture | 8 | 2 | 6 | 0 | PNT-01/02 validés ; remplissage/dégradés en V1 |
-| Vecteur et texte | 12 | 11 | 1 | 0 | M7 : VEC-01..06 (formes, plume, plume libre, édition de nœuds, booléennes, texte sur tracé) et TYP-01..04, TYP-06 (texte, formatage, alignement, couleur, conversion en contour) validés (17 tests `imagin-core/tests/vector`, 25 tests `m7_*` render-cpu, 9 tests `m7_layers`, 21 tests Flutter M7, FFI 0.7.0) ; TYP-05 presets de texte V2 non livré ; pas de golden/planche-contact ni de validation ±1 px famille par famille |
-| Recadrage / taille | 7 | 2 | 5 | 0 | CRV-01 non destructif, CRV-07 bilinéaire validés (LYR-16 compté dans Calques) ; CRV-06 redimensionnement document non livré (l'export M6 applique seulement une échelle de sortie) |
-| Intelligence | 8 | 0 | 8 | 0 | M8 intégré session/FFI/Dart/UI : AIM-01/02/03/05 (amélioration M5 non destructive, détourage masque annulable, recadrage affine non destructif, super-résolution Lanczos-3/undo/garde 100 MP/serveur refusé) ; 16 tests cœur, 9 session, 1 FFI, 6 Flutter. Limites : qualité classique sans ML, `face` no-op, pas de mesure Lanczos/analyse 12 MP ni Android/golden ; IA locale M11 facultative/V2 (3 HORS génératif) |
-| Interface | 14 | 0 | 14 | 0 | Points d'entrée M1 ; aucune nouvelle validation fonctionnelle comptée en M6/M7 |
-| Plateforme | 7 | 1 | 6 | 0 | PLT-01 SAF/partage livré (canal `com.jufpv.imagin/io`, `FileProvider`, APK debug compilé, tests Flutter avec canal mocké) — **à tester sur appareil réel** ; PLT-05 presse-papiers V1 placeholder ; autres V2/V1 |
+|---|---:|---:|---:|---:|---|
+| Documents et formats | 18 | 6 | 12 | 0 | M6 : DOC-01/02/03/04/15/18 validés (import/export réels, `.imgn`, WAL/reprise, partage ; hôte/APK compilé, SAF/partage à tester sur appareil). DOC-19 presse-papiers = placeholder V1 ; DOC-20 glisser-déposer non livré ; DOC-05..14,16,17 hors M6 (PSD/PDF/SVG/RAW renvoient `unsupported_format`, RAW V2). M9 : mesures hôte ouverture 58,21 ms / export JPEG 185,08 ms ; pas de mesure Android réelle. |
+| Calques | 16 | 3 | 13 | 0 | LYR-10 calques de réglage validés (M5) ; LYR-16 transformations validé (M4) ; LYR-08 styles de calque (contour, ombres portées, remplissage uni/dégradé) validés M7 sur raster/texte/vecteur — styles de groupe non appliqués et presets LYR-09 V2 ; autres LYR en V1/V2. M9 : halo `tile_halo`/`apply_buffer_at` branché dans `render.rs` et testé en multi-tuiles (`m8_adjustment_halo.rs`). |
+| Sélections et masques | 10 | 5 | 5 | 0 | SEL-01..04, SEL-07 validés (golden + tests) ; SEL-05/06/08..10 en V1/V2. |
+| Couleur et réglages | 18 | 15 | 3 | 0 | 18 lignes FEATURES : ADJ-02..11, 13..15, 17, 18 validés (corpus 128² + 8 goldens M5 + tests) ; ADJ-01 partielle (actions point gris/auto inertes) ; ADJ-12 LUT = identité sans fichier (lecture LUT non livrée en M6) ; ADJ-16 V2 non traité ; `lut`/`colorMatch`/`superResolution` identités documentées. M9 : preview 27,01 ms (< 33,33 ms) et réglage 12 MP 217,54 ms (< 300 ms) sur hôte Apple M4 ; Android non mesuré. |
+| Gestion de la couleur | 5 | 3 | 2 | 0 | CLR-01/02/04 validés (ICC purs + `lcms2`, ΔE00 moyen ≤ 0,005 / max ≤ 0,619 ; golden P3 ; profil réversible) ; CLR-03 (8/16 bits) et CLR-05 (grand gamut écran) V2. |
+| Effets | 11 | 0 | 11 | 0 | M8/M9 intégré hôte : 31 effets linéaires/formules alignées + API tuilée avec halo testée sur 31 effets ≤ 1 niveau, pile non destructive Rust+FFI+Dart+UI (modèle, prépass, commandes, undo/redo, `.imgn`/WAL, rastérisation raster, cache assets renderer), panneau pile + presets EFF-10 mono-effet ; rendu renderer par tuile avec `effect_halo` (remappages globaux plein tampon), le prépass plein buffer M8 est remplacé pour les opérateurs locaux. Mesures hôte M9 : 31/31 effets ≤ 2 s (`bokeh` 968,05 ms, `oil` 324,70 ms, `gaussian` 347,50 ms). Limites : `displace` sans carte, presets mono-effet, EFF-09 inchangé, pas de golden PNG ni mesure Android ; GPU headless ne couvre pas encore les effets. |
+| Retouche | 10 | 0 | 10 | 0 | M9 : 9 outils cœur+session+UI ; halo `tile_halo`/`apply_buffer_at` branché dans `render.rs` ; source de clone (`sourceX`/`sourceY`), `aligned` et `sampleAll` transmis par `session.rs` et testés de bout en bout ; `repair` sous 2 s sur hôte (Réparation 1 016,86 ms, Objet 1 329,61 ms, Correcteur 1 176,94 ms), ancien chiffre 3 591 ms non reproduit ; campagne hôte courante : 11/11 cas de retouche sous 2 s (incluant `sharpen`/`soften` optimisés, valeurs dans §Performance). Limites : pas de golden PNG/Android ; RTC-10 V2 hors lot. |
+| Peinture | 8 | 2 | 6 | 0 | PNT-01/02 validés ; remplissage/dégradés en V1. |
+| Vecteur et texte | 12 | 11 | 1 | 0 | M7 : VEC-01..06 (formes, plume, plume libre, édition de nœuds, booléennes, texte sur tracé) et TYP-01..04, TYP-06 (texte, formatage, alignement, couleur, conversion en contour) validés (17 tests `imagin-core/tests/vector`, 25 tests `m7_*` render-cpu, 9 tests `m7_layers`, 21 tests Flutter M7, FFI 0.7.0) ; TYP-05 presets de texte V2 non livré ; pas de golden/planche-contact ni de validation ±1 px famille par famille. |
+| Recadrage, taille, orientation | 7 | 2 | 5 | 0 | CRV-01 non destructif, CRV-07 bilinéaire validés (LYR-16 compté dans Calques) ; CRV-06 redimensionnement document non livré (l'export M6 applique seulement une échelle de sortie). |
+| Intelligence / automatisation | 5 | 0 | 5 | 0 | M8/M9 intégré session/FFI/Dart/UI : AIM-01/02/03/05 (amélioration M5 non destructive, détourage masque annulable, recadrage affine non destructif, super-résolution Lanczos-3/undo/garde 100 MP/serveur refusé) ; 16 tests cœur, 9 session, 1 FFI, 6 Flutter. Limites : qualité classique sans ML, `face` no-op, pas de mesure Android/golden ; campagne hôte 12 MP : `super_resolution_x2` et opérateurs spatiaux M5 réécrits mesurés dans le tableau §Performance ; IA locale M11 facultative/V2 (3 HORS génératif). |
+| Interface et espace de travail | 14 | 0 | 14 | 0 | M9 : accessibilité (contraste AA, focus visible, cibles 48 dp, sémantique, raccourcis clavier Échap/Ctrl+Z), catalogue FR/EN et bascule de langue, layout téléphone/paysage/tablette/safe area testés Flutter (`m9_accessibility_test.dart`, `m9_l10n_test.dart`, `m9_layout_test.dart`, `m9_smoke_test.dart`) ; aucune nouvelle validation fonctionnelle complète comptée (les lignes UI restent majoritairement V1/V2). |
+| Plateforme | 7 | 1 | 6 | 0 | PLT-01 SAF/partage livré (canal `com.jufpv.imagin/io`, `FileProvider`, APK debug compilé, tests Flutter avec canal mocké) — **à tester sur appareil réel** ; PLT-05 presse-papiers V1 placeholder ; PLT-06 macOS V2/M10 ; autres V2/V1 ; M9 : zéro-copie Android = squelette Kotlin/Dart/Rust (`ZeroCopyTexturePlugin`, `zero_copy_surface.dart`, port `ZeroCopySurface`), non branché et non validé sur appareil. |
+
+> Synthèse recalculée : 141 visées hors HORS, 48 validées, 93 écarts ; 5 lignes HORS exclues. Les priorités restent un ordre d'implémentation (D1), pas un abandon.
 
 ## Rendu (goldens)
 
 | Classe d'opérateur | Cas | Passés | SSIM min | ΔE00 moyen | ΔE00 max |
-|---|---|---|---|---|---|
+|---|---|---:|---|---|---|
 | Géométrie (16 goldens M3 + M4) | 16 | 16 | — | — | — |
 | Couleur — goldens M5 (dont P3 analytique) | 8 | 8 | 1,000000 (P3) | 0,0005 (P3) | 0,4906 (P3) |
 | Couleur — corpus M5 (18 réglages, 10 réf. analytiques, profils) | 9 tests / 18 opérateurs | 9 | 0,999998 | 0,0142 | 0,8835 |
-| Effets (M8 : 31 empreintes FNV 16×16 + rendu tuilé ≤ 1 niveau, pas de PNG) | 31 | 31 | — | — | — |
-| Retouche / ML / réglages M8 (tests comportementaux, aucun golden PNG) | — | — | — | — | — |
+| Effets (M8/M9 : 31 empreintes FNV 16×16 + rendu tuilé halo ≤ 1 niveau, pas de PNG) | 31 | 31 | — | — | — |
+| Retouche / ML / réglages M8/M9 (tests comportementaux, aucun golden PNG) | — | — | — | — | — |
 | Vecteur / texte / styles (M7, tests ciblés sans golden PNG) | 25 | 25 | — | — | — |
 
-> Goldens : **24** au total (12 M3 + 4 M4 + 8 M5). Les 8 goldens M5 sont des
-> seuils de non-régression perceptuels (`SSIM ≥ 0,995`, ΔE00 moyen ≤ 1,0, max
-> ≤ 3,0) produits par notre moteur ; `m5_profile_p3` est en plus comparé à une
-> référence analytique `f64` (SSIM 1,000000, ΔE00 moyen 0,0005, max 0,4906).
-> Métriques `imagin-color` (pur contre `lcms2`) : sRGB 0,000/0,000, Display P3
-> moyen 0,005 / max 0,619, Adobe RGB 0,003/0,564, ProPhoto RGB 0,004/0,618,
-> aller-retour sRGB→P3→sRGB 0,058/0,630. Corpus `m5_color_corpus.rs` : ΔE00
-> moyen maximal 0,0142 (`vibrance`), max maximal 0,8835 (`levels`), SSIM minimal
-> 0,999998. Limite spatiale mesurée : 1 952 pixels de bord sur `clarity` 300².
-> M6 n'ajoute aucun golden : les 24 goldens M3/M4/M5 restent inchangés ; la
-> couverture M6 passe par 26 tests `imagin-io` (17 codec, 5 `.imgn`, 4 WAL),
-> les tests FFI (39 côté Rust, 24 côté Dart) et 15 tests Flutter M6.
-> M7 n'ajoute **aucun golden PNG ni planche-contact** : les 24 goldens restent
-> inchangés ; la couverture M7 passe par 17 tests `imagin-core/tests/vector`,
-> 25 tests `imagin-render-cpu/tests/m7_{vector,text,styles}` (10 + 7 + 8),
-> 9 tests `core/imagin-app/tests/m7_layers.rs`, 3 tests `.imgn` M7 (8 au total),
-> 47 tests FFI Rust (dont les tests M7), 21 tests Flutter M7 et 7 tests FFI
-> Dart M7. Le rendu texte ±1 px sur les 20 polices n'est pas mesuré par un
-> corpus dédié (registre 20 familles + tests de façonnage/bornes seulement).
+> PNG versionnés détectés dans `core/imagin-render-cpu/tests/golden/` : **24**.
+
+> Goldens : **24** au total (12 M3 + 4 M4 + 8 M5), tous synthétiques et versionnés sous `core/imagin-render-cpu/tests/golden/`. Les 8 goldens M5 sont des seuils de non-régression perceptuels (`SSIM ≥ 0,995`, ΔE00 moyen ≤ 1,0, max ≤ 3,0) produits par notre moteur ; `m5_profile_p3` est comparé à une référence analytique `f64` (SSIM 1,000000, ΔE00 moyen 0,0005, max 0,4906).
 >
-> M8 n'ajoute **aucun golden PNG** : les 24 goldens M3/M4/M5 restent inchangés.
-> La couverture vérifiée le 2026-12-16 sur `bc51d9a` est de **124 tests Rust ciblés M8**
-> (`m8_effects` 36, `m8_effects_stack` core 4, `m8_adjustments` 10, `m8_retouch` 26,
-> `m8_auto_retouch` 16, `m8_catalog_parity` 5, app `m8_auto_actions` 9,
-> app `m8_effects_stack` 6, app `m8_retouch` 4, io `m8_effects` 3, render-cpu `m8_effects` 3,
-> FFI M8 2) et **39 tests Flutter M8** ; `cargo test --workspace` = 697 verts et
-> `flutter test` = 247 verts + 6 captures ignorées, `flutter analyze` sans problème. Les
-> 31 empreintes FNV + test tuilé ne remplacent pas des goldens image ni une validation
-> SSIM/ΔE00 ; aucun golden M8 retouche/auto. Voir `docs/M8.md` §3.
+> Métriques `imagin-color` (pur contre `lcms2`) : sRGB 0,000/0,000, Display P3 moyen 0,005 / max 0,619, Adobe RGB 0,003/0,564, ProPhoto RGB 0,004/0,618, aller-retour sRGB→P3→sRGB 0,058/0,630. Corpus `m5_color_corpus.rs` : ΔE00 moyen maximal 0,0142 (`vibrance`), max maximal 0,8835 (`levels`), SSIM minimal 0,999998. Limite spatiale mesurée : 1 952 pixels de bord sur `clarity` 300².
+>
+> M6 n'ajoute aucun golden (couverture 26 tests `imagin-io` : 17 codec, 5 `.imgn`, 4 WAL ; 39 tests FFI Rust, 24 côté Dart, 15 tests Flutter M6). M7 n'ajoute aucun golden PNG ni planche-contact (17 tests `vector`, 25 tests `m7_*`, 9 tests `app/m7_layers`, 47 tests FFI Rust, 21 tests Flutter M7, 7 tests FFI Dart M7 ; rendu texte ±1 px sur 20 polices non mesuré).
+>
+> M8 n'ajoute aucun golden PNG : les 24 goldens M3/M4/M5 restent inchangés (golden `m5_detail_clarity_sharpen` mis à jour pour le halo branché). Couverture M8 vérifiée : 124 tests Rust ciblés M8 (697 verts workspace) et 39 tests Flutter M8 (247 verts + 6 ignorés). Les 31 empreintes FNV + test tuilé ne remplacent pas des goldens image ni une validation SSIM/ΔE00 ; aucun golden M8 retouche/auto.
+>
+> M9 n'ajoute aucun golden PNG : la couverture M9 passe par le moteur GPU headless (`headless_gpu.rs`, tests ignorés sans adaptateur), les tests de repli/diagnostic `imagin-ffi`, les tests halo multi-tuiles, les tests Flutter accessibilité/FR-EN/layout/GPU et les tests de parité de session Rust. La parité CPU/GPU ΔE00 stricte sur 20 documents reste à clôturer.
+
+## Budgets §6 (`docs/PLAN.md`) — complets
+
+Les **10** lignes du budget §6 sont reprises ci-dessous dans l'ordre de `docs/PLAN.md` (10 / 10 rendues).
+
+| Scénario (PLAN §6) | Cible | Mesuré hôte | Statut hôte | Statut Android |
+|---|---|---|---|---|
+| Ouverture 12 MP JPEG (affichage complet) | ≤ 1,5 s | affichage complet 58,21 ms médiane (p95 58,38 ms) | ✅ hôte | ⬜ non mesuré |
+| Pan/zoom document 12 MP | 60 fps, ≤ 8 ms côté Rust | pan p95 0,51 ms (méd. 0,47) ; zoom p95 0,62 ms (méd. 0,53) (cache chaud, 1600×900) | ✅ hôte (≤ 8 ms Rust ; 60 fps écran non mesuré) | ⬜ non mesuré |
+| Trait de pinceau 2048² | 60 fps, input-to-photon ≤ 50 ms | p95 0,25 ms/éch. (moteur Rust, budget 120 Hz 8,33 ms) ; input-to-photon ≤ 50 ms non mesuré | 🟡 hôte moteur OK, bout-en-bout non mesuré | ⬜ non mesuré |
+| Slider de réglage (preview écran) | ≥ 30 fps | tick 27,01 ms médiane (p95 28,35 ms) | ✅ hôte | ⬜ non mesuré |
+| Application d'un réglage pleine résolution 12 MP | ≤ 300 ms | application 217,54 ms médiane (p95 217,98 ms) | ✅ hôte | ⬜ non mesuré |
+| Composition 8 calques 12 MP | ≤ 120 ms | 89,14 ms médiane (p95 92,17 ms) | ✅ hôte | ⬜ non mesuré |
+| Export JPEG qualité 90, 12 MP | ≤ 800 ms | 185,08 ms médiane (p95 185,09 ms) | ✅ hôte | ⬜ non mesuré |
+| Mémoire, document 24 MP / 8 calques | ≤ 1,5 Go | pic RSS 898,17 MiB (budget 1536 MiB) | ✅ hôte | ⬜ non mesuré |
+| Taille APK (arm64 seul) | ≤ 45 Mo | non mesuré (aucun build/mesure APK arm64 dans la campagne hôte) | ⬜ non mesuré | ⬜ non mesuré |
+| Cold start | ≤ 1,2 s | cold-ish hôte 75,18 ms médiane (processus Rust neuf + ouverture/frame, pas démarrage app Android) | 🟡 proxy cold-ish hôte (≠ cold start Android) | ⬜ non mesuré |
+
+> Campagne hôte : Apple M4 / Darwin arm64 (27.0.0), 2026-12-16, profil release, mires synthétiques. Une mesure hôte est une borne optimiste : aucune tablette Android réelle n'est mesurée.
+
+## Performance hôte — synthèse et détail
+
+- Métriques `baseline.json` : **68** ; métriques budgétées/enforced : **63** ; dépassements : **0**.
+- Effets : **31 / 31** sous 2 s ; plus lent : `m8/effect/bokeh` 968,05 ms (marge 51,6 %).
+- Retouche : **11 / 11** sous 2 s ; `repair` 1016,86 ms.
+- `m9_gate.py --scope m9` : 15 métriques M9 vérifiées, 10 / 10 budgets enforced tenus ; `--scope all` : 0 dépassement(s) enforced (passe si 0).
+- Mesure la plus lente du JSON : `m8/adjust/denoise_quality` 1355,44 ms.
+
+### Détail complet des métriques (`core/imagin-bench/m9/baseline.json`)
+
+| Métrique | Portée | Unité | Stat | Éch. | Valeur | Budget | Statut |
+|---|---|---|---|---:|---:|---:|---|
+| opening/decode_jpeg | m9 | ms | median | 3 | 28,44 | — | info |
+| opening/tiles | m9 | ms | median | 3 | 11,34 | — | info |
+| opening/display_full | m9 | ms | median | 3 | 58,21 | 1500 | ✅ OK |
+| composition/eight_layers_full | m9 | ms | median | 3 | 89,14 | 120 | ✅ OK |
+| panzoom/pan | m9 | ms | p95 | 60 | 0,51 | 8 | ✅ OK |
+| panzoom/zoom | m9 | ms | p95 | 60 | 0,62 | 8 | ✅ OK |
+| preview/slider_tick | m9 | ms | median | 20 | 27,01 | 33,33 | ✅ OK |
+| adjustment/full_res_12mp | m9 | ms | median | 3 | 217,54 | 300 | ✅ OK |
+| brush/stroke_update | m9 | ms | p95 | 239 | 0,25 | 8,33 | ✅ OK |
+| export/jpeg_12mp_q90 | m9 | ms | median | 3 | 185,08 | 800 | ✅ OK |
+| export/compose_reference | m9 | ms | median | 3 | 96,96 | — | info |
+| export/jpeg_encode_only | m9 | ms | median | 3 | 85,51 | — | info |
+| m8/effect/gaussian | m8 | ms | median | 3 | 347,50 | 2000 | ✅ OK |
+| m8/effect/motion | m8 | ms | median | 3 | 852,45 | 2000 | ✅ OK |
+| m8/effect/radial | m8 | ms | median | 3 | 703,69 | 2000 | ✅ OK |
+| m8/effect/zoom | m8 | ms | median | 3 | 713,15 | 2000 | ✅ OK |
+| m8/effect/bokeh | m8 | ms | median | 3 | 968,05 | 2000 | ✅ OK |
+| m8/effect/lens | m8 | ms | median | 3 | 529,30 | 2000 | ✅ OK |
+| m8/effect/bump | m8 | ms | median | 3 | 153,31 | 2000 | ✅ OK |
+| m8/effect/pinch | m8 | ms | median | 3 | 160,47 | 2000 | ✅ OK |
+| m8/effect/twirl | m8 | ms | median | 3 | 105,30 | 2000 | ✅ OK |
+| m8/effect/glass | m8 | ms | median | 3 | 235,20 | 2000 | ✅ OK |
+| m8/effect/ripple | m8 | ms | median | 3 | 157,49 | 2000 | ✅ OK |
+| m8/effect/displace | m8 | ms | median | 3 | 100,30 | 2000 | ✅ OK |
+| m8/effect/unsharp | m8 | ms | median | 3 | 202,46 | 2000 | ✅ OK |
+| m8/effect/edges | m8 | ms | median | 3 | 144,27 | 2000 | ✅ OK |
+| m8/effect/vintage | m8 | ms | median | 3 | 136,80 | 2000 | ✅ OK |
+| m8/effect/crossProcess | m8 | ms | median | 3 | 581,94 | 2000 | ✅ OK |
+| m8/effect/bleach | m8 | ms | median | 3 | 488,80 | 2000 | ✅ OK |
+| m8/effect/sepia | m8 | ms | median | 3 | 121,54 | 2000 | ✅ OK |
+| m8/effect/tile | m8 | ms | median | 3 | 139,35 | 2000 | ✅ OK |
+| m8/effect/kaleidoscope | m8 | ms | median | 3 | 241,52 | 2000 | ✅ OK |
+| m8/effect/offset | m8 | ms | median | 3 | 128,20 | 2000 | ✅ OK |
+| m8/effect/posterize | m8 | ms | median | 3 | 436,49 | 2000 | ✅ OK |
+| m8/effect/comic | m8 | ms | median | 3 | 488,99 | 2000 | ✅ OK |
+| m8/effect/oil | m8 | ms | median | 3 | 324,70 | 2000 | ✅ OK |
+| m8/effect/crystallize | m8 | ms | median | 3 | 371,49 | 2000 | ✅ OK |
+| m8/effect/halftoneDots | m8 | ms | median | 3 | 334,67 | 2000 | ✅ OK |
+| m8/effect/halftoneLines | m8 | ms | median | 3 | 291,46 | 2000 | ✅ OK |
+| m8/effect/clouds | m8 | ms | median | 3 | 328,86 | 2000 | ✅ OK |
+| m8/effect/noise | m8 | ms | median | 3 | 149,64 | 2000 | ✅ OK |
+| m8/effect/vignette | m8 | ms | median | 3 | 143,60 | 2000 | ✅ OK |
+| m8/effect/glow | m8 | ms | median | 3 | 535,68 | 2000 | ✅ OK |
+| m8/retouch/clone | m8 | ms | median | 3 | 26,64 | 2000 | ✅ OK |
+| m8/retouch/repair | m8 | ms | median | 3 | 1016,86 | 2000 | ✅ OK |
+| m8/retouch/repair_object | m8 | ms | median | 3 | 1329,61 | 2000 | ✅ OK |
+| m8/retouch/repair_heal | m8 | ms | median | 3 | 1176,94 | 2000 | ✅ OK |
+| m8/retouch/smudge | m8 | ms | median | 3 | 18,99 | 2000 | ✅ OK |
+| m8/retouch/warp | m8 | ms | median | 3 | 60,34 | 2000 | ✅ OK |
+| m8/retouch/dodge | m8 | ms | median | 3 | 19,02 | 2000 | ✅ OK |
+| m8/retouch/burn | m8 | ms | median | 3 | 18,62 | 2000 | ✅ OK |
+| m8/retouch/sharpen | m8 | ms | median | 3 | 89,85 | 2000 | ✅ OK |
+| m8/retouch/soften | m8 | ms | median | 3 | 76,42 | 2000 | ✅ OK |
+| m8/retouch/saturate | m8 | ms | median | 3 | 15,53 | 2000 | ✅ OK |
+| m8/auto/analyze_auto_enhance | m8 | ms | median | 3 | 5,79 | 2000 | ✅ OK |
+| m8/auto/detect_straighten_angle | m8 | ms | median | 3 | 113,61 | 2000 | ✅ OK |
+| m8/auto/auto_crop_bounds | m8 | ms | median | 3 | 102,57 | 2000 | ✅ OK |
+| m8/auto/plan_auto_crop | m8 | ms | median | 3 | 101,58 | 2000 | ✅ OK |
+| m8/auto/background_mask | m8 | ms | median | 3 | 392,71 | 2000 | ✅ OK |
+| m8/auto/denoise_grid | m8 | ms | median | 3 | 369,57 | 2000 | ✅ OK |
+| m8/auto/deband_grid | m8 | ms | median | 3 | 119,91 | 2000 | ✅ OK |
+| m8/auto/super_resolution_x2 | m8 | ms | median | 3 | 553,78 | 2000 | ✅ OK |
+| m8/adjust/denoise_quality | m8 | ms | median | 3 | 1355,44 | 2000 | ✅ OK |
+| m8/adjust/deband | m8 | ms | median | 3 | 708,52 | 2000 | ✅ OK |
+| m8/adjust/super_resolution_spatial | m8 | ms | median | 3 | 1191,47 | 2000 | ✅ OK |
+| memory24/source_bytes | m9 | MiB | value | 1 | 768,00 | — | info |
+| memory24/peak_rss | m9 | MiB | peak | 1 | 898,17 | 1536 | ✅ OK |
+| cold/start_wall | m9 | ms | median | 3 | 75,18 | 1200 | ✅ OK |
 
 ## Parcours canoniques
 
 | # | Parcours | État | Durée | Notes |
-|---|---|---|---|---|
-| 1 | Recadrer et exporter | 🟡 | | recadrage/redressement non destructif livré (M4) ; import réel d'images et export JPEG/PNG/WebP/TIFF livrés (M6, hôte + APK debug compilé) ; import/export SAF non testés sur appareil réel, pas de corpus photo réel 12 MP |
-| 2 | Détourer et recomposer | 🟡 | | M8 : suppression de fond automatique intégrée (masque doux annulable, refus verrouillé/non raster) ; pas de matting cheveux/ML, pas de recette combinée complète ni golden |
-| 3 | Exposition et balance des blancs | 🟡 | | réglages livrés : opérateurs exposition et balance des blancs, calques de réglage, golden `m5_exposure_wb`, profil ; import JPEG/PNG/WebP/TIFF/HEIC et export réels livrés (M6), mais RAW absent (V2), actions pipette de gris/auto non câblées et SAF à tester sur appareil |
-| 4 | Courbe en S sur calque de réglage | ✅ | | test corpus `scenario_canonique_courbe_en_s_sur_calque_masque` (pixel-exact hors masque, tous les pixels masqués modifiés) + golden `m5_levels_curves` + curseur « Courbe en S » UI ; import/export réels `.imgn`/images disponibles depuis M6 (corpus synthétique ; appareil à tester) |
-| 5 | Composition 3 calques + ombre + fusion | 🟡 | | briques livrées : 27 modes de fusion et groupes M3, styles de calque et ombre portée M7 (calques raster/texte/vecteur) ; pas de recette de parcours ni de golden dédié, styles de groupe non appliqués |
-| 6 | Réparation (suppression d'objet) | 🟡 | | M8 : PatchMatch 7×7/5 itérations + modes Objet/Réparation/Correcteur + garde 16 MP dans le cœur, outil streamé UI/session avec historique/undo/refus ; `repair` 3 591 ms > 2 s dans la campagne hôte (à confirmer/optimiser), pas de golden ni Android |
-| 7 | Clone | 🟡 | | M8 : `CloneSource`/`aligned`/`sampleAll` implémentés et testés dans le cœur ; non transmis par `session.rs` (source automatique, nouvelle instance par geste) ; outil UI/session/undo/refus OK, pas de choix de source UI |
-| 8 | Détourage de cheveux | ⬜ | | M8 : suppression de fond OKLab/géodésique intégrée en masque de calque annulable sur mires synthétiques ; pas de matting cheveux/ML (M11) |
-| 9 | Affiche (dégradé, vecteurs, texte sur tracé) | 🟡 | | briques livrées en M7 : formes vectorielles, remplissages/dégradés, texte sur tracé, styles/ombres ; pas de recette de parcours dédiée ni de golden d'affiche, DoD 60 fps/±1 px non mesurés, presets texte/style V2 |
-| 10 | Super-résolution ×2 puis export | 🟡 | | M8 : super-résolution Lanczos-3 intégrée session/FFI/UI (facteurs ×1,5..×4, débruitage, garde 100 MP, serveur refusé, undo/redo exact, document/calques raster/masques/sélection/vecteurs/textes/styles/crop) ; pas de mesure Lanczos 12 MP ni Android, qualité classique |
-| 11 | Aplatir, redimensionner web, partager | 🟡 | | export réel avec échelle de sortie, profils et partage Android livrés (M6, hôte + APK debug compilé) ; import/export SAF non testés sur appareil réel ; aplatir le document et redimensionner le document (CRV-06) non livrés ; presse-papiers V1 |
-| 12 | 30 undo/redo sans dérive | 🟡 | | undo réel COW depuis M3, gestes pinceau coalescés M4 ; recette 30 opérations complète en M9 |
+|---:|---|---|---|---|
+| 1 | Recadrer et exporter | 🟡 | — | recadrage/redressement non destructif livré (M4) ; import réel d'images et export JPEG/PNG/WebP/TIFF livrés (M6, hôte + APK debug compilé) ; M9 hôte : ouverture 12 MP 58,21 ms, export JPEG q0,9 185,08 ms ; import/export SAF non testés sur appareil réel, pas de corpus photo réel 12 MP. |
+| 2 | Détourer et recomposer | 🟡 | — | M8 : suppression de fond automatique intégrée (masque doux annulable, refus verrouillé/non raster) ; pas de matting cheveux/ML, pas de recette combinée complète ni golden. |
+| 3 | Exposition et balance des blancs | 🟡 | — | réglages livrés : opérateurs exposition et balance des blancs, calques de réglage, golden `m5_exposure_wb`, profil ; import JPEG/PNG/WebP/TIFF/HEIC et export réels livrés (M6), mais RAW absent (V2), actions pipette de gris/auto non câblées et SAF à tester sur appareil ; M9 hôte : slider 27,01 ms (< 33,33 ms), réglage 12 MP 217,54 ms (< 300 ms) ; Android non mesuré. |
+| 4 | Courbe en S sur calque de réglage | ✅ | — | test corpus `scenario_canonique_courbe_en_s_sur_calque_masque` (pixel-exact hors masque, tous les pixels masqués modifiés) + golden `m5_levels_curves` + curseur « Courbe en S » UI ; import/export réels `.imgn`/images disponibles depuis M6 (corpus synthétique ; appareil à tester). |
+| 5 | Composition 3 calques + ombre + fusion | 🟡 | — | briques livrées : 27 modes de fusion et groupes M3, styles de calque et ombre portée M7 (calques raster/texte/vecteur) ; M9 hôte : composition 8 calques 12 MP 89,14 ms (< 120 ms) ; pas de recette de parcours ni de golden dédié, styles de groupe non appliqués, Android non mesuré. |
+| 6 | Réparation (suppression d'objet) | 🟡 | — | M9 : PatchMatch 7×7/5 itérations + modes Objet/Réparation/Correcteur + garde 16 MP dans le cœur, outil streamé UI/session avec historique/undo/refus ; campagne hôte 12 MP : `repair` 1 016,86 ms (Réparation), `repair_object` 1 329,61 ms, `repair_heal` 1 176,94 ms — tous ≤ 2 s (ancien 3 591 ms non reproduit) ; halo `tile_halo`/`apply_buffer_at` branché dans `render.rs` ; pas de golden PNG ni mesure Android. |
+| 7 | Clone | 🟡 | — | M9 : `CloneSource`/`aligned`/`sampleAll` transmis depuis `session.rs` et testés de bout en bout (source explicite `sourceX`/`sourceY`, persistance du décalage aligné, lecture composite `sampleAll`) ; outil UI/session/undo/refus ; `clone` 26,64 ms sur hôte ; pas de golden PNG ni mesure Android. |
+| 8 | Détourage de cheveux | ⬜ | — | M8 : suppression de fond OKLab/géodésique intégrée en masque de calque annulable sur mires synthétiques ; pas de matting cheveux/ML (M11). |
+| 9 | Affiche (dégradé, vecteurs, texte sur tracé) | 🟡 | — | briques livrées en M7 : formes vectorielles, remplissages/dégradés, texte sur tracé, styles/ombres ; pas de recette de parcours dédiée ni de golden d'affiche, DoD 60 fps/±1 px non mesurés, presets texte/style V2. |
+| 10 | Super-résolution ×2 puis export | 🟡 | — | M8 : super-résolution Lanczos-3 intégrée session/FFI/UI (facteurs ×1,5..×4, débruitage, garde 100 MP, serveur refusé, undo/redo exact, document/calques raster/masques/sélection/vecteurs/textes/styles/crop) ; campagne hôte 12 MP : valeurs `super_resolution_x2` et réglage spatial dans la section Performance ; pas de mesure Android/golden, qualité classique. |
+| 11 | Aplatir, redimensionner web, partager | 🟡 | — | export réel avec échelle de sortie, profils et partage Android livrés (M6, hôte + APK debug compilé) ; import/export SAF non testés sur appareil réel ; aplatir le document et redimensionner le document (CRV-06) non livrés ; presse-papiers V1 ; taille APK ≤ 45 Mo non mesurée. |
+| 12 | 30 undo/redo sans dérive | 🟡 | — | undo réel COW depuis M3, gestes pinceau coalescés M4 ; M9 : recette outillée `tools/compare/recipes/30_undo_redo.json` rejouable sur session mock et session Rust (`tools/compare/recipe_runner.mjs`), validant les compteurs d'historique/calques après 30 ajouts, 30 undo et 30 redo ; validation pixel-exacte complète, golden et mesure Android restent à faire. |
 
-## Performance (appareil de référence : à compléter)
+## Écarts ouverts
 
-| Scénario | Cible | Mesuré | État |
-|---|---|---|---|
-| Ouverture 12 MP (JPEG, décodage seul) | ≤ 1,5 s | 29,12 ms médiane (Apple M4, hôte ; min 28,97 ; p95 29,25 ; décodage + tuiles 41,23 ms ; PNG 16,36 ms) | ✅ hôte ; appareil à faire |
-| Pan/zoom 12 MP | 60 fps | | |
-| Slider de réglage en preview écran (1600 × 900) | ≥ 30 fps (≤ 33,33 ms) | 26,91 ms médiane (Apple M4, hôte ; p95 29,32 ms, max 30,68 ms) | ✅ hôte ; appareil à faire |
-| Application d'un réglage pleine résolution 12 MP | ≤ 300 ms | 208,99 ms médiane (Apple M4, hôte ; max 211,20 ms) | ✅ hôte ; appareil à faire |
-| Trait de pinceau 2048² | input-to-photon ≤ 50 ms | moteur p95 0,248 ms/éch. (Apple M4, hôte) | 🟡 moteur OK, mesure appareil à faire |
-| Composition 8 calques | ≤ 120 ms | 89,22 ms médiane (8 calques 12 MP, Apple M4) | ✅ |
-| Export JPEG 12 MP qualité 0,9 (composition + encodage) | ≤ 800 ms | 186,08 ms médiane (Apple M4, hôte ; composition 99,03 ms + JPEG 87,16 ms ; PNG 28,21 / TIFF 2,99 / WebP lossless 20,20 ms) | ✅ hôte ; appareil à faire |
-| Aller-retour `.imgn` 12 MP (sans budget) | sans perte | écriture 190,96 ms / lecture 27,17 ms ; 2,88 Mo ; 192 tuiles identiques (50 331 648 o) | ✅ hôte (mémoire, sans `fsync`) |
-| Édition de nœuds (glisser ancre/poignée, M7) | 60 fps | non mesuré — aucun benchmark M7 dédié | 🟡 non mesuré |
-| Effet `gaussian` 12 MP (défaut) | ≤ 2 s | **375,77 ms** médiane (Apple M4, hôte, 5 passes, noyau 3σ linéaire prémultiplié) | ✅ hôte ; appareil à faire |
-| Effet `bokeh` 12 MP (défaut) | ≤ 2 s | **959,53 ms** médiane (marge 52,0 %, 5 passes ; contre ≈ 2 029 ms avant optimisation) | ✅ hôte ; appareil à faire |
-| Effet `twirl` 12 MP (défaut) | ≤ 2 s | **104,66 ms** médiane (marge 94,8 %, 5 passes) | ✅ hôte ; appareil à faire |
-| Effet `oil` 12 MP (défaut) | ≤ 2 s | **324,28 ms** médiane (marge 83,8 %, 5 passes ; sommes glissantes O(1)/pixel) | ✅ hôte, rayons extrêmes non mesurés |
-| Retouche 12 MP (trait 2 000 px) | ≤ 2 s | clone **26,84** / repair **3 591,12 (DÉPASSEMENT)** / smudge **19,10** / warp **59,44** ms médianes (hôte, campagne 2026-12-16) | ❌ repair > 2 s (campagne pendant réécriture, à confirmer/optimiser) ; brosses dodge/burn/sharpen/soften/saturate non mesurées |
-| Actions auto / réglages 12 MP (hôte) | ≤ 2 s | denoise_grid 437,34 / deband_grid 204,93 / background_mask 472,32 / upscale_near 127,59 / upscale_bilinear 902,32 ms | 🟡 hôte ; denoise/deband = utilitaires legacy, opérateurs M5 réécrits non mesurés ; Lanczos-3/×1,5/×3/×4 non mesurés ; RSS gaussian 646 Mio, bokeh/twirl/oil 463 Mio, deband_grid 692 Mio |
-| Mémoire 24 MP / 8 calques | ≤ 1,5 Go | | |
+- Validation SAF/`ShareSheet` sur appareil réel (hôte/APK debug compilé seulement) et import/export caméra/partage Android.
+- DOC-19 presse-papiers système (V1 placeholder), DOC-20 glisser-déposer non livré, PLT-06 macOS reporté M10.
+- WAL complet coûteux sans delta/compaction et préférences `autosave`/`autosaveSeconds` non pilotes ; EXIF/ICC non réinjectés à l'export (`keep_metadata` sans effet), WebP exporté sans perte uniquement, HEIC/PSD/PDF/SVG/RAW non exportés/importés (RAW V2), `.imgn` sans historique undo.
+- Mesures appareil Android et corpus photos réelles absents ; `input-to-photon ≤ 50 ms`, 60 fps Flutter, cold start applicatif, taille APK ≤ 45 Mo, mémoire/allocateur Android et stabilité 8 h non mesurés.
+- Actions M5 pipette/auto/lissage/LUT fichier/colorMatch source non câblées ; finitions ADJ-16 (V2), CLR-03 (8/16 bits), CLR-05 grand gamut, LUT 3D et profils personnalisés (V2/M9).
+- M7 : styles de groupe non appliqués, presets texte/style V2 (`TYP-05`, `LYR-09`), booléennes polygonales (courbes aplaties), édition de nœuds non coalescée, aucun benchmark 60 fps ni golden/planche-contact M7 ni validation ±1 px famille par famille.
+- M8/M9 : `displace` sans carte, presets EFF-10 mono-effet sans entrée « Preset — <nom> », rastérisation raster seulement, rayons extrêmes/×1,5/×3/×4 non mesurés, pas de golden PNG M8/M9 ni mesure Android ; surveiller les budgets M8 dans `m9_gate.py --scope all` (état courant dans §Performance).
+- M9 GPU/finition : parité CPU/GPU ΔE00 stricte (SSIM/ΔE00, 20 documents, allowlist) non clôturée ; feature `gpu` encore opt-in ; zéro-copie Android (SurfaceProducer/Surface/Vulkan externe) non branchée ; plateau 48/141 inchangé et 141/141 non atteint ; recette 30 undo/redo pixel-exacte et Android restant à valider.
+- IA locale facultative (M11) ; grand gamut/16 bits ; LUT 3D et profils personnalisés (V2/M9).
+
+## Limites M9 / M10
+
+- **M9** : GPU = viewport seul ; export/goldens/histogramme/retouche/ML restent CPU ; allowlist initiale partielle avec repli par frame ; zéro-copie Android via `TextureRegistry`/`SurfaceProducer`/`SurfaceTexture` + `wgpu::Surface` uniquement (squelette non validé) ; pas d'interopérabilité Vulkan externe/`AHardwareBuffer`/GLES directe ; pas de compute obligatoire ; pas de multi-documents ; pas de macOS ; pas de promesse « tout GPU ».
+- **Benchmarks** : chiffres hôte Apple M4 (release, mires synthétiques, mono-thread) = borne optimiste, pas preuve appareil ; résultats de `m9_gate.py` et dépassements enforced calculés dans la section Performance à partir de `baseline.json` ; référence dépendante de l'hôte.
+- **Android** : API 31+ cible, aucune tablette réelle mesurée ; `ZeroCopyTexturePlugin` a `ENABLE_ZERO_COPY_PRESENTATION = false` ; APK arm64/latence bout-en-bout/stabilité 8 h non instrumentés.
+
+## Historique des jalons (informations préservées)
+
+**M8 est intégré sur hôte (audit après fusion `bc51d9a`, 2026-12-16)** : sont livrés et testés — pile d'effets non destructive Rust+FFI+Dart+UI (31 effets linéaires prémultipliés, formules alignées, API tuilée avec halo testée sur 31 effets ≤ 1 niveau, `EffectInstance` sur calque, prépass avant opacité/masque/transformation/fusion, commandes ajout/édition/toggle/réordonnancement/suppression/rastérisation, contrôles `effect:<instance_id>`, historique/undo/redo/coalescence, duplication/suppression, `.imgn`/WAL, FFI + Dart + panneau Effets avec pile et presets EFF-10 mono-effet, cache d'assets renderer), actions automatiques AIM-01/02/03/05 intégrées session/FFI/Dart/UI (amélioration par réglages M5 non destructifs, détourage par masque doux annulable, recadrage/redressement affine non destructif, super-résolution Lanczos-3 avec garde 100 MP et serveur refusé), débruiter/débander/super-résolution réécrits (bilatéral Rapide/Qualité/IA locale, Sobel+TPDF global, `apply_super_resolution`, contrat `tile_halo`/`apply_buffer_at`), retouche cœur PatchMatch (7×7, modes Objet/Réparation/Correcteur, garde 16 MP) et clone source/aligned/sampleAll. Les limites M8 ciblées (halo non branché, source/aligned/sampleAll non transmis, repair 3 591 ms) ont été corrigées par la vague M9 ; la campagne hôte courante et ses éventuels dépassements restent la référence dans la section Performance (presets mono-effet, `displace` sans carte, pas de golden PNG/Android restent des limites). Tests M8 : 124 Rust ciblés (697 verts workspace) et 39 Flutter M8 (247 verts + 6 ignorés, `flutter analyze` vert).
+
+**M7 valide** le modèle vectoriel pur et sa rastérisation CPU (10 formes, plume, plume libre, édition de nœuds/poignées, opérations booléennes), le texte façonné par `cosmic-text`/`swash` avec 20 polices OFL embarquées (formatage, alignement, retour à la ligne, texte sur tracé, conversion en contour), les styles de calque non destructifs (contour, ombres portées, remplissage uni/dégradés) et l'extension additive du format `.imgn` 1.0 (VEC-01 à VEC-06, TYP-01 à TYP-04, TYP-06, LYR-08 ; pont FFI 0.7.0). Les presets de texte (`TYP-05`) et de style (`LYR-09`) restent V2, les styles de groupe ne sont pas appliqués, les booléennes produisent des tracés polygonaux, et le DoD « ±1 px sur 20 polices » / « édition de nœuds à 60 fps » n'est pas couvert par un benchmark, un golden ou une planche-contact dédiés. Voir `docs/M7.md` §5 et §6.
+
+**M6 valide** l'import réel JPEG/PNG/WebP/TIFF/HEIC (EXIF, orientation, ICC), l'export réel PNG/JPEG/WebP lossless/TIFF, le format natif `.imgn` 1.0 sans perte, l'autosave WAL avec reprise, l'export réel/partage Android et la sauvegarde `.imgn` (DOC-01/02/03/04/15/18, PLT-01). Les parcours SAF et `ShareSheet` sont implémentés et l'APK debug compile, mais ne sont pas encore testés sur appareil réel ; le presse-papiers (DOC-19/PLT-05) reste un placeholder V1 et le glisser-déposer (DOC-20) n'est pas livré. Voir `docs/M6.md` §5 et §6.
+
+**Correction de comptage** : `FEATURES.md` contient **146** lignes (25 MVP, 70 V1, 46 V2, 5 HORS) ; la synthèse antérieure (118) et le tableau de bord M5 (29 / 118) étaient obsolètes. Le dénominateur retenu est **141** fonctions hors HORS ; la synthèse de `FEATURES.md` §14 est alignée sur ces chiffres.
+
+## Vérification et outils
+
+- Annotations de tests Rust détectées dans `core/` (hors `target/`) : **735** `#[test]` ; tests Flutter détectés dans `ui/test/` : **282** (`test`/`testWidgets`).
+- Goldens PNG versionnés : **24**.
+
+| Preuve ciblée M9/M8 | Fichier | Tests détectés |
+|---|---|---:|
+| Moteur GPU headless | `core/imagin-render-gpu/tests/headless_gpu.rs` | 9 |
+| Halo réglages multi-tuiles | `core/imagin-render-cpu/tests/m8_adjustment_halo.rs` | 2 |
+| Effets tuilés / halo | `core/imagin-render-cpu/tests/m8_effects.rs` | 5 |
+| Retouche session M8/M9 | `core/imagin-app/tests/m8_retouch.rs` | 7 |
+| Repli / diagnostic GPU FFI | `core/imagin-ffi/src/renderer.rs` | 9 |
+
+| Tests Flutter M9 | Fichier | Tests détectés |
+|---|---:|---|
+| `ui/test/m9_accessibility_test.dart` | 5 |
+| `ui/test/m9_gpu_test.dart` | 4 |
+| `ui/test/m9_l10n_test.dart` | 4 |
+| `ui/test/m9_layout_test.dart` | 4 |
+| `ui/test/m9_placeholders_test.dart` | 9 |
+| `ui/test/m9_smoke_test.dart` | 2 |
+
+```bash
+# Génération / contrôle du présent tableau de bord
+node tools/gen_parity.mjs
+node tools/gen_parity.mjs --check
+node --test tools/gen_parity.test.mjs tools/compare/*.test.mjs
+
+# Campagne hôte M9 et porte de seuils
+python3 tools/m9_bench.py --output core/imagin-bench/m9/target/m9-results.json
+python3 tools/m9_gate.py --scope m9 \
+  --baseline core/imagin-bench/m9/baseline.json \
+  --current core/imagin-bench/m9/target/m9-results.json
+
+# Comparaison d'images et rejeu de recettes JSON
+node tools/compare/image_diff.mjs a.png b.png --json --diff diff.png
+node tools/compare/recipe_runner.mjs tools/compare/recipes/30_undo_redo.json
+node tools/compare/recipe_runner.mjs tools/compare/recipes/30_undo_redo.json --session rust
+```
+
+<!-- END GENERATED PARITY -->

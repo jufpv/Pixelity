@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use imagin_app::ports::DocumentJournal;
-use imagin_app::SessionArchive;
+use imagin_app::{SessionArchive, SessionCommand, SessionState};
 use imagin_core::{Document, Layer, LayerKind, Rgba8, TileGrid};
 use imagin_io::{write_archive, WalJournal};
 
@@ -215,6 +215,87 @@ fn record_via_trait_et_repli_sur_trame_precedente() {
         invalid.recover_archive().unwrap_err().code,
         "corrupt_archive"
     );
+
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn soak_court_commandes_et_reprise_wal() {
+    let dir = temp_dir("soak");
+    let path = dir.join("soak.wal");
+    let mut journal = WalJournal::new(path.clone());
+    let mut state = SessionState::seeded();
+    let mut expected = Vec::new();
+
+    for index in 0..48u64 {
+        let command = match index % 3 {
+            0 => SessionCommand::SetNumber {
+                owner_id: "adj:adj-1".to_string(),
+                control_id: "exposure".to_string(),
+                value: index as f64 * 0.25,
+            },
+            1 => SessionCommand::SetNumber {
+                owner_id: "adj:adj-1".to_string(),
+                control_id: "temperature".to_string(),
+                value: index as f64 * 0.125,
+            },
+            _ => SessionCommand::SetNumber {
+                owner_id: "adj:adj-1".to_string(),
+                control_id: "exposure".to_string(),
+                value: -(index as f64) * 0.25,
+            },
+        };
+        state.apply(command).expect("commande soak");
+        let archive = state.to_archive();
+        journal.append(index + 1, &archive).expect("append soak");
+        expected.push(archive);
+
+        // Trame au CRC valide mais hors format .imgn : la reprise l'ignore et
+        // retrouve l'archive précédente.
+        if index % 12 == 5 {
+            journal
+                .append_bytes(index + 1000, b"trame de bruit soak")
+                .expect("trame bruit");
+        }
+        if index % 8 == 7 {
+            assert_eq!(
+                journal.recover_archive().expect("reprise soak"),
+                Some(expected.last().expect("archive attendue").clone())
+            );
+        }
+    }
+
+    let recovered = journal.recover_archive().unwrap().unwrap();
+    assert_eq!(recovered, *expected.last().unwrap());
+    let (generation, _) = journal.recover_last().unwrap().unwrap();
+    assert_eq!(generation, 48);
+
+    // Crash simulé : queue tronquée dans la dernière trame valide. La reprise
+    // remonte à la trame précédente (l'archive de l'itération 47).
+    let bytes = fs::read(&path).unwrap();
+    fs::write(&path, &bytes[..bytes.len() - 7]).unwrap();
+    let recovered = journal.recover_archive().unwrap().unwrap();
+    assert_eq!(recovered, expected[46]);
+
+    // Réparation du journal : on tronque la trame partielle, puis le journal
+    // reste réutilisable pour les écritures suivantes.
+    let last_frame_len = write_archive(&expected[47]).unwrap().len() + 24;
+    fs::write(&path, &bytes[..bytes.len() - last_frame_len]).unwrap();
+    assert_eq!(
+        journal.recover_archive().unwrap(),
+        Some(expected[46].clone())
+    );
+    let mut state_after = SessionState::from_archive(recovered);
+    state_after
+        .apply(SessionCommand::SetNumber {
+            owner_id: "adj:adj-1".to_string(),
+            control_id: "exposure".to_string(),
+            value: 0.75,
+        })
+        .expect("commande après reprise");
+    let next = state_after.to_archive();
+    journal.append(49, &next).expect("append après reprise");
+    assert_eq!(journal.recover_archive().unwrap(), Some(next));
 
     fs::remove_dir_all(&dir).unwrap();
 }

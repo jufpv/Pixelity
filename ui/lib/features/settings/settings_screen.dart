@@ -162,33 +162,45 @@ class SettingsScreen extends StatelessWidget {
                             ),
                             SectionTitle(l10n.t('sectionStorage')),
                             ActionRow(
+                              key: const ValueKey(
+                                'settings-working-folder',
+                              ),
                               label: l10n.t('settingWorkingFolder'),
                               hint: l10n.t('settingWorkingFolderHint'),
                               icon: Icons.folder_outlined,
                               onTap: () => showToast(
                                 context,
-                                'Sélecteur de dossier — M6',
+                                l10n.t('workingFolderUnavailable'),
                               ),
                             ),
                             ActionRow(
+                              key: const ValueKey(
+                                'settings-preview-cache',
+                              ),
                               label: l10n.t('settingPreviewCache'),
                               hint: l10n.t('settingPreviewCacheHint'),
                               icon: Icons.cleaning_services_outlined,
-                              onTap: () =>
-                                  showToast(context, 'Cache vidé (simulation)'),
+                              onTap: () => showToast(
+                                context,
+                                l10n.t('previewCacheUnavailable'),
+                              ),
                             ),
                             ActionRow(
+                              key: const ValueKey(
+                                'settings-import-export',
+                              ),
                               label: l10n.t('settingImportExport'),
-                              hint: '.imgnconfig',
+                              hint: l10n.t('settingImportExportHint'),
                               icon: Icons.import_export,
                               onTap: () => showToast(
                                 context,
-                                'Import / export de configuration — V1',
+                                l10n.t('settingImportExportUnavailable'),
                               ),
                             ),
                             SectionTitle(l10n.t('sectionAbout')),
                             _AboutCard(
                               diagnostics: session.rendererDiagnostics,
+                              strings: l10n,
                             ),
                             const SizedBox(height: Gaps.m),
                             Padding(
@@ -260,13 +272,15 @@ class _Header extends StatelessWidget {
 }
 
 class _AboutCard extends StatelessWidget {
-  const _AboutCard({required this.diagnostics});
+  const _AboutCard({required this.diagnostics, required this.strings});
 
   final RendererDiagnostics diagnostics;
+  final AppStrings strings;
 
   @override
   Widget build(BuildContext context) {
     return Container(
+      key: const ValueKey('settings-about-card'),
       margin: const EdgeInsets.symmetric(horizontal: Gaps.m),
       padding: const EdgeInsets.all(Gaps.m),
       decoration: BoxDecoration(
@@ -289,12 +303,16 @@ class _AboutCard extends StatelessWidget {
                 child: const Icon(Icons.layers_outlined, size: 18, color: Colors.white),
               ),
               const SizedBox(width: Gaps.m),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(appName, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                    Text('$appVersion · M6 — I/O et persistance', style: TextStyle(fontSize: 11, color: Pal.textDim)),
+                    const Text(appName, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                    Text(
+                      '$appVersion · ${strings.t('aboutEngineSummary')}',
+                      key: const ValueKey('about-version-summary'),
+                      style: const TextStyle(fontSize: 11, color: Pal.textDim),
+                    ),
                   ],
                 ),
               ),
@@ -302,18 +320,47 @@ class _AboutCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: Gaps.m),
-          const Text(
-            'Cœur Rust (architecture hexagonale) et interface Flutter. '
-            'Cible Android puis macOS. Les panneaux sont générés à partir de descripteurs, '
-            'ce qui permettra de brancher le moteur sans réécrire l\'UI.',
-            style: TextStyle(fontSize: 11.5, color: Pal.textDim, height: 1.4),
+          Text(
+            strings.t('aboutDescription'),
+            style: const TextStyle(fontSize: 11.5, color: Pal.textDim, height: 1.4),
           ),
           const Divider(height: Gaps.l),
-          const InfoRow('Moteur', 'Rust · wgpu · tiny-skia · lcms2 · cosmic-text', fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),
-          InfoRow('Rendu', diagnostics.summary, fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),
-          const InfoRow('Interface', 'Flutter 3.50 · Material 3', fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),
-          const InfoRow('Palette et typographie', 'créations originales du projet', fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),
-          const InfoRow('Licence', 'à définir (voir docs/PLAN.md, décision D3)', fontSize: 11, labelColor: Pal.textFaint, valueColor: Pal.textDim),
+          InfoRow(
+            strings.t('aboutEngineLabel'),
+            strings.t('aboutEngineValue'),
+            fontSize: 11,
+            labelColor: Pal.textFaint,
+            valueColor: Pal.textDim,
+          ),
+          InfoRow(
+            strings.t('aboutRenderLabel'),
+            diagnostics.summary,
+            key: const ValueKey('about-renderer-summary'),
+            fontSize: 11,
+            labelColor: Pal.textFaint,
+            valueColor: Pal.textDim,
+          ),
+          InfoRow(
+            strings.t('aboutInterfaceLabel'),
+            strings.t('aboutInterfaceValue'),
+            fontSize: 11,
+            labelColor: Pal.textFaint,
+            valueColor: Pal.textDim,
+          ),
+          InfoRow(
+            strings.t('aboutPaletteLabel'),
+            strings.t('aboutPaletteValue'),
+            fontSize: 11,
+            labelColor: Pal.textFaint,
+            valueColor: Pal.textDim,
+          ),
+          InfoRow(
+            strings.t('aboutLicenseLabel'),
+            strings.t('aboutLicenseValue'),
+            fontSize: 11,
+            labelColor: Pal.textFaint,
+            valueColor: Pal.textDim,
+          ),
         ],
       ),
     );

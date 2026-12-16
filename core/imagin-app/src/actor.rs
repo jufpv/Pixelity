@@ -56,8 +56,16 @@ enum ActorRequest {
     Shutdown,
 }
 
-/// Délai d'inactivité avant l'écriture d'un instantané d'autosave.
-const JOURNAL_DEBOUNCE: Duration = Duration::from_millis(400);
+/// Bornes de sécurité de la période d'autosave exprimée en secondes.
+const MIN_AUTOSAVE_SECONDS: u32 = 1;
+const MAX_AUTOSAVE_SECONDS: u32 = 24 * 60 * 60;
+
+/// Convertit `autosave_seconds` en intervalle sûr (jamais nul, borné à 24 h).
+fn autosave_interval(seconds: u32) -> Duration {
+    Duration::from_secs(u64::from(
+        seconds.clamp(MIN_AUTOSAVE_SECONDS, MAX_AUTOSAVE_SECONDS),
+    ))
+}
 
 struct JournalState {
     pending: Option<(u64, SessionArchive)>,
@@ -65,18 +73,32 @@ struct JournalState {
     flushing: Option<Sender<()>>,
     stop: Option<bool>,
     exited: bool,
+    /// Autosave activé (`Preferences::autosave`).
+    enabled: bool,
+    /// Période entre l'apparition d'un instantané sale et son écriture.
+    interval: Duration,
 }
 
 /// Écrivain WAL asynchrone : les commandes ne paient jamais l'encodage ZIP
 /// complet ni `fsync`. Les instantanés successifs sont coalescés (seul le plus
-/// récent est conservé) et écrits après un court délai de calme.
+/// récent est conservé) et écrits après l'intervalle configuré.
+///
+/// Quand l'autosave est désactivé, aucun instantané n'est écrit
+/// automatiquement ; un `flush` explicite ou l'arrêt avec vidage (`stop(true)`)
+/// peut encore écrire l'instantané en attente, tandis que `stop(false)` le
+/// jette.
 struct JournalWorker {
     shared: Arc<(Mutex<JournalState>, Condvar)>,
     join: Option<JoinHandle<()>>,
 }
 
 impl JournalWorker {
-    fn new(mut journal: Box<dyn DocumentJournal>, debounce: Duration) -> Self {
+    fn new(mut journal: Box<dyn DocumentJournal>, enabled: bool, interval: Duration) -> Self {
+        let interval = if interval.is_zero() {
+            Duration::from_millis(1)
+        } else {
+            interval
+        };
         let shared = Arc::new((
             Mutex::new(JournalState {
                 pending: None,
@@ -84,6 +106,8 @@ impl JournalWorker {
                 flushing: None,
                 stop: None,
                 exited: false,
+                enabled,
+                interval,
             }),
             Condvar::new(),
         ));
@@ -119,6 +143,17 @@ impl JournalWorker {
                         condvar.notify_all();
                         continue;
                     }
+                    if !state.enabled {
+                        // Autosave coupé : on oublie l'échéance mais on conserve
+                        // l'instantané pour un flush explicite ou l'arrêt.
+                        state.deadline = None;
+                        state = condvar.wait(state).unwrap_or_else(|p| p.into_inner());
+                        continue;
+                    }
+                    if state.pending.is_some() && state.deadline.is_none() {
+                        state.deadline = Some(Instant::now() + state.interval);
+                        continue;
+                    }
                     if let Some(deadline) = state.deadline {
                         let now = Instant::now();
                         if now >= deadline {
@@ -139,10 +174,6 @@ impl JournalWorker {
                         state = next;
                         continue;
                     }
-                    if state.pending.is_some() {
-                        state.deadline = Some(Instant::now() + debounce);
-                        continue;
-                    }
                     state = condvar.wait(state).unwrap_or_else(|p| p.into_inner());
                 }
             })
@@ -158,7 +189,41 @@ impl JournalWorker {
             return;
         }
         state.pending = Some((generation, archive));
-        state.deadline = Some(Instant::now() + JOURNAL_DEBOUNCE);
+        if state.enabled {
+            // L'échéance part du premier changement sale de la période : des
+            // commandes rapprochées ne repoussent pas indéfiniment l'écriture.
+            if state.deadline.is_none() {
+                state.deadline = Some(Instant::now() + state.interval);
+            }
+        } else {
+            state.deadline = None;
+        }
+        condvar.notify_all();
+    }
+
+    /// Met à jour l'activation et la période d'autosave à chaud.
+    fn configure(&self, enabled: bool, interval: Duration) {
+        let interval = if interval.is_zero() {
+            Duration::from_millis(1)
+        } else {
+            interval
+        };
+        let (lock, condvar) = &*self.shared;
+        let mut state = lock.lock().unwrap_or_else(|p| p.into_inner());
+        if state.stop.is_some() || state.exited {
+            return;
+        }
+        let was_enabled = state.enabled;
+        let interval_changed = state.interval != interval;
+        state.enabled = enabled;
+        state.interval = interval;
+        if !enabled {
+            state.deadline = None;
+        } else if state.pending.is_some()
+            && (!was_enabled || interval_changed || state.deadline.is_none())
+        {
+            state.deadline = Some(Instant::now() + interval);
+        }
         condvar.notify_all();
     }
 
@@ -514,11 +579,19 @@ fn run<F>(
 
         let mut last_kind: Option<EventKind> = None;
         let mut journal_dirty = false;
+        let mut autosave_changed = false;
         for request in batch {
             match request {
                 ActorRequest::Apply { command, reply } => {
                     let relevant = command_needs_journal(&command);
+                    let affects_autosave = matches!(
+                        &command,
+                        SessionCommand::SetAutosave(_) | SessionCommand::SetAutosaveSeconds(_)
+                    );
                     let result = state.apply(command);
+                    if affects_autosave && result.is_ok() {
+                        autosave_changed = true;
+                    }
                     let kind = result.as_ref().ok().copied();
                     if kind.is_some() {
                         if relevant {
@@ -564,7 +637,14 @@ fn run<F>(
                     if let Some(mut old) = journal.take() {
                         old.stop(true);
                     }
-                    journal = next.map(|item| JournalWorker::new(item, JOURNAL_DEBOUNCE));
+                    journal = next.map(|item| {
+                        let preferences = state.preferences();
+                        JournalWorker::new(
+                            item,
+                            preferences.autosave,
+                            autosave_interval(preferences.autosave_seconds),
+                        )
+                    });
                     let _ = reply.send(Ok(()));
                 }
                 ActorRequest::ResetJournal { reply } => {
@@ -588,6 +668,16 @@ fn run<F>(
                     }
                     return;
                 }
+            }
+        }
+
+        if autosave_changed {
+            if let Some(worker) = journal.as_ref() {
+                let preferences = state.preferences();
+                worker.configure(
+                    preferences.autosave,
+                    autosave_interval(preferences.autosave_seconds),
+                );
             }
         }
 
@@ -784,6 +874,85 @@ mod tests {
         assert!(!diagnostics.gpu_available);
         assert!(!diagnostics.fallback_active);
         actor.shutdown();
+    }
+
+    struct MemoryJournal(Arc<Mutex<Vec<u64>>>);
+
+    impl DocumentJournal for MemoryJournal {
+        fn record(
+            &mut self,
+            generation: u64,
+            _archive: &SessionArchive,
+        ) -> Result<(), SessionError> {
+            self.0
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(generation);
+            Ok(())
+        }
+    }
+
+    fn wait_for_records(records: &Arc<Mutex<Vec<u64>>>, expected: usize) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let count = records
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .len();
+            if count >= expected {
+                return;
+            }
+            assert!(Instant::now() < deadline, "enregistrements absents");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn journal_worker_respecte_activation_et_intervalle() {
+        let records = Arc::new(Mutex::new(Vec::new()));
+        let mut worker = JournalWorker::new(
+            Box::new(MemoryJournal(Arc::clone(&records))),
+            true,
+            Duration::from_millis(120),
+        );
+
+        // Actif : écrit après l'intervalle, pas avant.
+        worker.submit(1, SessionArchive::default());
+        thread::sleep(Duration::from_millis(30));
+        assert!(records.lock().unwrap().is_empty());
+        wait_for_records(&records, 1);
+        assert_eq!(*records.lock().unwrap(), vec![1]);
+
+        // Désactivé à chaud : soumission conservée pour flush, sans écriture.
+        worker.configure(false, Duration::from_millis(30));
+        worker.submit(2, SessionArchive::default());
+        thread::sleep(Duration::from_millis(120));
+        assert_eq!(*records.lock().unwrap(), vec![1]);
+        worker.flush();
+        assert_eq!(*records.lock().unwrap(), vec![1, 2]);
+
+        // Réactivation avec période courte : l'instantané suivant part seul.
+        worker.configure(true, Duration::from_millis(40));
+        worker.submit(3, SessionArchive::default());
+        wait_for_records(&records, 3);
+        assert_eq!(*records.lock().unwrap(), vec![1, 2, 3]);
+
+        // Arrêt sans flush : l'instantané en attente est jeté.
+        worker.configure(false, Duration::from_millis(40));
+        worker.submit(4, SessionArchive::default());
+        worker.stop(false);
+        assert_eq!(*records.lock().unwrap(), vec![1, 2, 3]);
+
+        // Un nouvel worker arrêté avec flush écrit l'instantané en attente.
+        let records_flush = Arc::new(Mutex::new(Vec::new()));
+        let mut worker = JournalWorker::new(
+            Box::new(MemoryJournal(Arc::clone(&records_flush))),
+            false,
+            Duration::from_secs(60),
+        );
+        worker.submit(5, SessionArchive::default());
+        worker.stop(true);
+        assert_eq!(*records_flush.lock().unwrap(), vec![5]);
     }
 
     #[test]

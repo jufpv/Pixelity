@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "name": "30 undo/redo sans dérive (compteurs historique/calques)",
+  "session": "mock",
+  "steps": [
+    {
+      "name": "snapshot initial (graine M1 : 5 calques, 5 entrées)",
+      "type": "session",
+      "op": "snapshot",
+      "expect": {
+        "ok": true,
+        "has_document": true,
+        "layers": 5,
+        "history": 5,
+        "history_index": 4,
+        "can_undo": true,
+        "can_redo": false
+      }
+    },
+    {
+      "name": "30 ajouts de calque",
+      "type": "session",
+      "op": "add_layer",
+      "kind": "Raster",
+      "name": "Calque recette",
+      "repeat": 30,
+      "expect": {
+        "ok": true,
+        "layers": 35,
+        "history": 35,
+        "history_index": 34,
+        "can_undo": true,
+        "can_redo": false
+      }
+    },
+    {
+      "name": "30 annulations",
+      "type": "session",
+      "op": "undo",
+      "repeat": 30,
+      "expect": {
+        "ok": true,
+        "layers": 5,
+        "history": 35,
+        "history_index": 4,
+        "can_undo": true,
+        "can_redo": true
+      }
+    },
+    {
+      "name": "30 rétablissements",
+      "type": "session",
+      "op": "redo",
+      "repeat": 30,
+      "expect": {
+        "ok": true,
+        "layers": 35,
+        "history": 35,
+        "history_index": 34,
+        "can_undo": true,
+        "can_redo": false
+      }
+    }
+  ]
+}

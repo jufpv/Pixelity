@@ -13,8 +13,8 @@ import '../editor/editor_screen.dart';
 import '../settings/settings_screen.dart';
 import 'new_document_sheet.dart';
 
-/// Modèles V2 présentés sur l'accueil (livrés avec l'application).
-const List<String> _v2TemplateNames = [
+/// Modèles présentés sur l'accueil (livrés avec l'application).
+const List<String> _templateNames = [
   'Réseaux sociaux',
   'Affiche',
   'Print',
@@ -31,7 +31,7 @@ class DocumentsScreen extends StatelessWidget {
 
   final ImaginSession session;
 
-  /// Vrai si une session d'autosave a été reprise au démarrage (M6).
+  /// Vrai si une session d'autosave a été reprise au démarrage.
   final bool recovered;
 
   @override
@@ -53,7 +53,11 @@ class DocumentsScreen extends StatelessWidget {
                   child: CustomScrollView(
                     slivers: [
                       SliverToBoxAdapter(
-                        child: _Header(session: session, strings: l10n),
+                        child: _Header(
+                          session: session,
+                          strings: l10n,
+                          onSearch: () => _openSearch(context),
+                        ),
                       ),
                       if (recovered)
                         SliverPadding(
@@ -144,17 +148,11 @@ class DocumentsScreen extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  Text(
-                                    l10n.t('templates'),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium,
-                                  ),
-                                  const SizedBox(width: Gaps.s),
-                                  const BadgeTag('V2', color: Pal.warn),
-                                ],
+                              Text(
+                                l10n.t('templates'),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium,
                               ),
                               const SizedBox(height: Gaps.s),
                               SizedBox(
@@ -162,7 +160,7 @@ class DocumentsScreen extends StatelessWidget {
                                 child: ListView(
                                   scrollDirection: Axis.horizontal,
                                   children: [
-                                    for (final t in _v2TemplateNames)
+                                    for (final t in _templateNames)
                                       Container(
                                         width: 150,
                                         margin: const EdgeInsets.only(
@@ -234,6 +232,20 @@ class DocumentsScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _openSearch(BuildContext context) async {
+    final l10n = AppStrings.forLanguage(session.language);
+    final selected = await showDialog<RecentDocument>(
+      context: context,
+      builder: (_) => _SearchDialog(
+        recents: session.recents,
+        strings: l10n,
+      ),
+    );
+    if (selected == null || !context.mounted) return;
+    session.openRecent(selected);
+    _openEditor(context);
+  }
+
   Future<void> _createDocument(BuildContext context) async {
     final l10n = AppStrings.forLanguage(session.language);
     final spec = await showNewDocumentSheet(context, strings: l10n);
@@ -260,6 +272,95 @@ class DocumentsScreen extends StatelessWidget {
     }
     showToast(context, l10n.format('imported', {'name': picked.name}));
     _openEditor(context);
+  }
+}
+
+class _SearchDialog extends StatefulWidget {
+  const _SearchDialog({required this.recents, required this.strings});
+
+  final List<RecentDocument> recents;
+  final AppStrings strings;
+
+  @override
+  State<_SearchDialog> createState() => _SearchDialogState();
+}
+
+class _SearchDialogState extends State<_SearchDialog> {
+  String _query = '';
+
+  List<RecentDocument> get _results {
+    final query = _query.trim().toLowerCase();
+    if (query.isEmpty) return widget.recents;
+    return widget.recents
+        .where((recent) => recent.name.toLowerCase().contains(query))
+        .toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final results = _results;
+    return AlertDialog(
+      title: Text(widget.strings.t('search')),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              key: const ValueKey('documents-search-field'),
+              autofocus: true,
+              onChanged: (value) => setState(() => _query = value),
+              style: const TextStyle(fontSize: 13),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: widget.strings.t('searchHint'),
+                prefixIcon: const Icon(Icons.search, size: 18),
+              ),
+            ),
+            const SizedBox(height: Gaps.s),
+            if (results.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: Gaps.m),
+                child: Text(
+                  widget.strings.t('searchNoResults'),
+                  key: const ValueKey('documents-search-empty'),
+                  style: const TextStyle(fontSize: 12, color: Pal.textDim),
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 260),
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final recent in results)
+                      ListTile(
+                        key: ValueKey(
+                          'documents-search-result-${recent.name}',
+                        ),
+                        dense: true,
+                        leading: const Icon(Icons.image_outlined, size: 18),
+                        title: Text(
+                          recent.name,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                        subtitle: Text('${recent.size} · ${recent.age}'),
+                        onTap: () => Navigator.of(context).pop(recent),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(widget.strings.t('close')),
+        ),
+      ],
+    );
   }
 }
 
@@ -313,9 +414,14 @@ class _RecoveredBanner extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.session, required this.strings});
+  const _Header({
+    required this.session,
+    required this.strings,
+    required this.onSearch,
+  });
   final ImaginSession session;
   final AppStrings strings;
+  final VoidCallback onSearch;
 
   @override
   Widget build(BuildContext context) {
@@ -358,9 +464,10 @@ class _Header extends StatelessWidget {
             ),
           ),
           IconAction(
+            key: const ValueKey('documents-search-button'),
             icon: Icons.search,
             tooltip: strings.t('search'),
-            onPressed: () => showToast(context, 'Recherche globale — V1'),
+            onPressed: onSearch,
           ),
           IconAction(
             icon: Icons.tune,
@@ -590,8 +697,7 @@ class _Footer extends StatelessWidget {
               const SizedBox(width: Gaps.s),
               Expanded(
                 child: Text(
-                  '$cleanRoomNotice Interface M1 alimentée par '
-                  '${usesRustCore ? 'le cœur Rust' : 'une session locale'}.',
+                  '$cleanRoomNotice ${strings.t(usesRustCore ? 'footerRustCore' : 'footerLocalSession')}',
                   style: Theme.of(context).textTheme.bodySmall
                       ?.copyWith(fontSize: 10.5),
                 ),

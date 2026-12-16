@@ -5,7 +5,9 @@
 //! contient tout l'état d'édition nécessaire à un aller-retour sans perte
 //! (calques, contenu COW, masques, réglages, contrôles, recadrage, sélection,
 //! profil, dimensions source), à l'exclusion de la pile d'historique et des
-//! préférences d'interface.
+//! préférences d'interface. Les préférences persistantes sont décrites par
+//! [`PersistedPreferences`] et stockées dans un fichier de configuration JSON
+//! associé (voir `imagin-io::imgn`), sans modifier le schéma `.imgn` existant.
 
 use std::sync::Arc;
 
@@ -57,6 +59,51 @@ impl Default for SessionArchive {
             crop: None,
             selection: None,
             preview_bypass: false,
+        }
+    }
+}
+
+/// Préférences persistantes de l'application, indépendantes du document.
+///
+/// Ce type sans dépendance de sérialisation sert de contrat entre l'état de
+/// session (`imagin-app`) et l'adaptateur de configuration JSON (`imagin-io`).
+/// `undo_depth` est inclus ici car il est exposé avec les préférences dans
+/// l'instantané de session.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PersistedPreferences {
+    /// Enregistrement automatique activé.
+    pub autosave: bool,
+    /// Période d'enregistrement automatique, en secondes.
+    pub autosave_seconds: u32,
+    /// Profondeur maximale de l'historique.
+    pub undo_depth: u32,
+    /// Langue de l'interface.
+    pub language: String,
+    /// Nom du thème.
+    pub theme_name: String,
+    /// Interpolation d'affichage.
+    pub interpolation: String,
+    /// Curseur de pinceau visible.
+    pub brush_cursor: bool,
+    /// Côté du rail d'outils.
+    pub tool_rail_side: String,
+    /// Panneaux compacts.
+    pub compact_panels: bool,
+}
+
+impl Default for PersistedPreferences {
+    fn default() -> Self {
+        let preferences = crate::session::Preferences::default();
+        Self {
+            autosave: preferences.autosave,
+            autosave_seconds: preferences.autosave_seconds,
+            undo_depth: imagin_core::undo::DEFAULT_DEPTH,
+            language: preferences.language,
+            theme_name: preferences.theme_name,
+            interpolation: preferences.interpolation,
+            brush_cursor: preferences.brush_cursor,
+            tool_rail_side: preferences.tool_rail_side,
+            compact_panels: preferences.compact_panels,
         }
     }
 }

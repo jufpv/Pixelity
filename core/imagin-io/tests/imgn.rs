@@ -752,3 +752,168 @@ fn manifeste_m7_invalide_renvoie_une_erreur_typee() {
     });
     assert_eq!(read_archive(&broken).unwrap_err().code, "corrupt_archive");
 }
+
+fn rewrite_manifest(bytes: &[u8], transform: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
+    let mut transform = Some(transform);
+    rewrite_zip(bytes, |mut entries| {
+        for (name, data) in &mut entries {
+            if name == "manifest.json" {
+                let mut value: serde_json::Value = serde_json::from_slice(data).unwrap();
+                if let Some(transform) = transform.take() {
+                    transform(&mut value);
+                }
+                *data = serde_json::to_vec(&value).unwrap();
+            }
+        }
+        entries
+    })
+}
+
+fn corrupt_tile_payload(bytes: &[u8]) -> Vec<u8> {
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut target = None;
+    for index in 0..zip.len() {
+        let entry = zip.by_index(index).unwrap();
+        let name = entry.name().expect("nom d'entrée").to_string();
+        if name.ends_with(".imgnr") {
+            let start = entry.data_start().expect("début des données de tuile");
+            target = Some((name, start as usize));
+            break;
+        }
+    }
+    drop(zip);
+    let (_name, start) = target.expect("une tuile dans l'archive");
+    let mut corrupted = bytes.to_vec();
+    assert!(start + 1 < corrupted.len());
+    corrupted[start + 1] ^= 0xFF;
+    corrupted
+}
+
+#[test]
+fn corpus_malforme_sans_panique_ni_allocation_non_bornee() {
+    let archive = full_archive();
+    let valid = write_archive(&archive).unwrap();
+
+    // ZIP tronqué à de nombreux endroits : toujours une erreur typée.
+    for cut in [
+        0,
+        1,
+        2,
+        4,
+        8,
+        24,
+        33,
+        valid.len() / 4,
+        valid.len() / 2,
+        valid.len() - 1,
+    ] {
+        let slice = &valid[..cut.min(valid.len())];
+        let error = read_archive(slice).expect_err("archive tronquée refusée");
+        assert!(
+            matches!(
+                error.code.as_str(),
+                "empty_archive" | "corrupt_archive" | "archive_too_large"
+            ),
+            "code inattendu pour troncature {cut} : {error:?}"
+        );
+    }
+
+    // Manifeste géant (compressé en quelques kilo-octets dans le ZIP) : la
+    // borne de taille décompressée est vérifiée avant toute analyse JSON.
+    let giant_manifest_size = imagin_io::imgn::MAX_MANIFEST_BYTES + 1;
+    let giant_manifest = rewrite_zip(&valid, |mut entries| {
+        for (name, data) in &mut entries {
+            if name == "manifest.json" {
+                *data = vec![b' '; giant_manifest_size];
+            }
+        }
+        entries
+    });
+    let error = read_archive(&giant_manifest).unwrap_err();
+    assert_eq!(error.code, "archive_too_large");
+
+    // Index de tuiles géant : borne propre à `tiles.json`.
+    let encoded = "calque%2F%2E%2E%2F%C3%A9%20%251";
+    let index_name = format!("layers/{encoded}/tiles.json");
+    let giant_index = rewrite_zip(&valid, |mut entries| {
+        for (name, data) in &mut entries {
+            if *name == index_name {
+                *data = vec![b' '; imagin_io::imgn::MAX_INDEX_BYTES + 1];
+            }
+        }
+        entries
+    });
+    assert_eq!(
+        read_archive(&giant_index).unwrap_err().code,
+        "archive_too_large"
+    );
+
+    // Tuile corrompue (flux compressé altéré → CRC/décompression en erreur).
+    let corrupted_tile = corrupt_tile_payload(&valid);
+    let error = read_archive(&corrupted_tile).unwrap_err();
+    assert!(
+        matches!(error.code.as_str(), "corrupt_archive" | "invalid_tile"),
+        "code inattendu pour tuile corrompue : {error:?}"
+    );
+
+    // Manifeste syntaxiquement valide mais dimensions démesurées.
+    let huge_canvas = rewrite_manifest(&valid, |value| {
+        value["canvas"]["width"] = serde_json::json!(20_000);
+        value["canvas"]["height"] = serde_json::json!(20_000);
+    });
+    assert_eq!(
+        read_archive(&huge_canvas).unwrap_err().code,
+        "archive_too_large"
+    );
+    let huge_dimension = rewrite_manifest(&valid, |value| {
+        value["canvas"]["width"] = serde_json::json!(40_000);
+        value["canvas"]["height"] = serde_json::json!(1);
+    });
+    assert_eq!(
+        read_archive(&huge_dimension).unwrap_err().code,
+        "archive_too_large"
+    );
+
+    // Dimensions de grille hors limites dans l'index de tuiles.
+    let huge_grid = rewrite_zip(&valid, |mut entries| {
+        for (name, data) in &mut entries {
+            if *name == index_name {
+                let mut value: serde_json::Value = serde_json::from_slice(data).unwrap();
+                value["width"] = serde_json::json!(20_000);
+                value["height"] = serde_json::json!(20_000);
+                *data = serde_json::to_vec(&value).unwrap();
+            }
+        }
+        entries
+    });
+    assert_eq!(
+        read_archive(&huge_grid).unwrap_err().code,
+        "archive_too_large"
+    );
+
+    // Manifeste non UTF-8 : erreur typée, pas de panique.
+    let invalid_utf8 = rewrite_zip(&valid, |mut entries| {
+        for (name, data) in &mut entries {
+            if name == "manifest.json" {
+                *data = vec![0xFF, 0xFE, 0x00, 0x01];
+            }
+        }
+        entries
+    });
+    assert_eq!(
+        read_archive(&invalid_utf8).unwrap_err().code,
+        "corrupt_archive"
+    );
+
+    // Nombre d'entrées excessif : refus avant lecture du contenu.
+    let too_many_entries = rewrite_zip(&valid, |mut entries| {
+        for index in 0..=imagin_io::imgn::MAX_ARCHIVE_ENTRIES {
+            entries.push((format!("selection/100000_{index}.imgnr"), Vec::new()));
+        }
+        entries
+    });
+    assert_eq!(
+        read_archive(&too_many_entries).unwrap_err().code,
+        "archive_too_large"
+    );
+}

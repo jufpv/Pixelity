@@ -293,6 +293,16 @@ impl WarpField {
     }
 }
 
+/// Tampons réutilisés pour le flou séparable des brosses netteté/adoucir.
+#[derive(Clone, Debug, Default)]
+struct BlurScratch {
+    source: Vec<[f32; 3]>,
+    horizontal: Vec<[f32; 3]>,
+    blurred: Vec<[f32; 3]>,
+    min: Vec<[f32; 3]>,
+    max: Vec<[f32; 3]>,
+}
+
 /// État d'un trait de retouche (une instance par geste).
 #[derive(Clone, Debug)]
 pub struct RetouchStroke {
@@ -314,6 +324,7 @@ pub struct RetouchStroke {
     sample_source: Option<Arc<TileGrid>>,
     repair_skipped: bool,
     dabs: u32,
+    blur_scratch: BlurScratch,
 }
 
 impl RetouchStroke {
@@ -351,6 +362,7 @@ impl RetouchStroke {
             sample_source: None,
             repair_skipped: false,
             dabs: 0,
+            blur_scratch: BlurScratch::default(),
         }
     }
 
@@ -619,6 +631,15 @@ impl RetouchStroke {
         } else {
             None
         };
+        if let Some(kernel) = blur_kernel.as_deref() {
+            prepare_blur_scratch(
+                &mut self.blur_scratch,
+                base,
+                area,
+                kernel,
+                kind == RetouchKind::Sharpen,
+            );
+        }
 
         // Pour l'étalement, lire la couleur courante au centre de la touche et
         // faire évoluer le tampon porté avant de déposer la touche.
@@ -647,6 +668,8 @@ impl RetouchStroke {
         let first_row = area.y as u32 / TILE_SIZE;
         let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
         let mut bounds = DirtyBounds::default();
+        let area_width = area.width as usize;
+        let blur_scratch = &self.blur_scratch;
 
         for row in first_row..=last_row {
             for column in first_column..=last_column {
@@ -730,22 +753,14 @@ impl RetouchStroke {
                                     let t = (effective * strength).clamp(0.0, 1.0);
                                     saturate_pixel(base_pixel, t)
                                 }
-                                RetouchKind::Sharpen => {
+                                RetouchKind::Sharpen | RetouchKind::Soften => {
                                     let t = (effective * strength).clamp(0.0, 1.0);
-                                    match blur_kernel.as_deref() {
-                                        Some(kernel) => {
-                                            sharpen_pixel(base, (x, y), base_pixel, t, kernel)
-                                        }
-                                        None => base_pixel,
-                                    }
-                                }
-                                RetouchKind::Soften => {
-                                    let t = (effective * strength).clamp(0.0, 1.0);
-                                    match blur_kernel.as_deref() {
-                                        Some(kernel) => {
-                                            soften_pixel(base, (x, y), base_pixel, t, kernel)
-                                        }
-                                        None => base_pixel,
+                                    if blur_kernel.is_some() {
+                                        let index = (y - area.y) as usize * area_width
+                                            + (x - area.x) as usize;
+                                        apply_blur_retouch(kind, base_pixel, t, blur_scratch, index)
+                                    } else {
+                                        base_pixel
                                     }
                                 }
                                 RetouchKind::Clone => clone_pixel(
@@ -1381,85 +1396,143 @@ fn gaussian_kernel(sigma: f32) -> Vec<f32> {
     kernel
 }
 
-/// Flou gaussien séparable linéaire sur la base immuable, bords clampés.
-fn gaussian_blur_linear(base: &TileGrid, xy: (i32, i32), kernel: &[f32]) -> [f32; 3] {
-    let width = base.width() as i32;
-    let height = base.height() as i32;
-    if width <= 0 || height <= 0 || kernel.is_empty() {
-        return [0.0; 3];
+/// Prépare le flou gaussien séparable et les bornes min/max 3×3 pour la zone
+/// d'une touche, à partir de la base immuable avec bords clampés.
+fn prepare_blur_scratch(
+    scratch: &mut BlurScratch,
+    base: &TileGrid,
+    area: Rect,
+    kernel: &[f32],
+    with_minmax: bool,
+) {
+    let area_width = area.width as usize;
+    let area_height = area.height as usize;
+    if area_width == 0 || area_height == 0 || kernel.is_empty() {
+        return;
     }
-    let radius = (kernel.len() / 2) as i32;
-    let mut out = [0.0f32; 3];
-    for dy in -radius..=radius {
-        let sy = (xy.1 + dy).clamp(0, height - 1);
-        let wy = kernel[(dy + radius) as usize];
-        if wy <= 0.0 {
-            continue;
+    let radius = kernel.len() / 2;
+    let source_width = area_width + 2 * radius;
+    let source_height = area_height + 2 * radius;
+    let canvas_width = base.width() as i32;
+    let canvas_height = base.height() as i32;
+    if canvas_width <= 0 || canvas_height <= 0 {
+        return;
+    }
+    scratch
+        .source
+        .resize(source_width * source_height, [0.0; 3]);
+    for iy in 0..source_height {
+        let sy = (area.y - radius as i32 + iy as i32).clamp(0, canvas_height - 1);
+        let row = iy * source_width;
+        for ix in 0..source_width {
+            let sx = (area.x - radius as i32 + ix as i32).clamp(0, canvas_width - 1);
+            scratch.source[row + ix] = linear_rgb(base.get(sx, sy));
         }
-        for dx in -radius..=radius {
-            let sx = (xy.0 + dx).clamp(0, width - 1);
-            let weight = wy * kernel[(dx + radius) as usize];
-            if weight <= 0.0 {
-                continue;
+    }
+    scratch
+        .horizontal
+        .resize(area_width * source_height, [0.0; 3]);
+    for iy in 0..source_height {
+        let source_row = iy * source_width;
+        let horizontal_row = iy * area_width;
+        for ix in 0..area_width {
+            let mut sum = [0.0f32; 3];
+            for (offset, &weight) in kernel.iter().enumerate() {
+                if weight <= 0.0 {
+                    continue;
+                }
+                let sample = scratch.source[source_row + ix + offset];
+                sum[0] += sample[0] * weight;
+                sum[1] += sample[1] * weight;
+                sum[2] += sample[2] * weight;
             }
-            let pixel = base.get(sx, sy);
-            let linear = linear_rgb(pixel);
-            out[0] += linear[0] * weight;
-            out[1] += linear[1] * weight;
-            out[2] += linear[2] * weight;
+            scratch.horizontal[horizontal_row + ix] = sum;
         }
     }
-    out
-}
-
-/// Min/max linéaires du voisinage 3×3 (bords clampés) pour borner les halos.
-fn local_min_max_linear(base: &TileGrid, xy: (i32, i32), channel: usize) -> (f32, f32) {
-    let width = base.width() as i32;
-    let height = base.height() as i32;
-    let mut min = 1.0f32;
-    let mut max = 0.0f32;
-    for dy in -1..=1 {
-        for dx in -1..=1 {
-            let sx = (xy.0 + dx).clamp(0, width - 1);
-            let sy = (xy.1 + dy).clamp(0, height - 1);
-            let value = linear_rgb(base.get(sx, sy))[channel].clamp(0.0, 1.0);
-            min = min.min(value);
-            max = max.max(value);
+    scratch.blurred.resize(area_width * area_height, [0.0; 3]);
+    for iy in 0..area_height {
+        for ix in 0..area_width {
+            let mut out = [0.0f32; 3];
+            for (offset, &weight) in kernel.iter().enumerate() {
+                if weight <= 0.0 {
+                    continue;
+                }
+                let sample = scratch.horizontal[(iy + offset) * area_width + ix];
+                out[0] += sample[0] * weight;
+                out[1] += sample[1] * weight;
+                out[2] += sample[2] * weight;
+            }
+            scratch.blurred[iy * area_width + ix] = out;
         }
     }
-    (min, max)
+    if with_minmax {
+        scratch.min.resize(area_width * area_height, [0.0; 3]);
+        scratch.max.resize(area_width * area_height, [0.0; 3]);
+        for iy in 0..area_height {
+            let center_y = iy + radius;
+            for ix in 0..area_width {
+                let center_x = ix + radius;
+                let mut min = [1.0f32; 3];
+                let mut max = [0.0f32; 3];
+                for dy in -1isize..=1 {
+                    let sy = (center_y as isize + dy) as usize;
+                    let row = sy * source_width;
+                    for dx in -1isize..=1 {
+                        let sx = (center_x as isize + dx) as usize;
+                        let sample = scratch.source[row + sx];
+                        for channel in 0..3 {
+                            let value = sample[channel].clamp(0.0, 1.0);
+                            min[channel] = min[channel].min(value);
+                            max[channel] = max[channel].max(value);
+                        }
+                    }
+                }
+                let index = iy * area_width + ix;
+                scratch.min[index] = min;
+                scratch.max[index] = max;
+            }
+        }
+    }
 }
 
-/// Netteté : détail gaussien borné par les min/max locaux 3×3.
-fn sharpen_pixel(base: &TileGrid, xy: (i32, i32), center: Rgba8, t: f32, kernel: &[f32]) -> Rgba8 {
+/// Applique netteté ou adoucissement à partir du flou précalculé.
+fn apply_blur_retouch(
+    kind: RetouchKind,
+    center: Rgba8,
+    t: f32,
+    scratch: &BlurScratch,
+    index: usize,
+) -> Rgba8 {
     if center.a == 0 || !t.is_finite() || t <= 0.0 {
+        return center;
+    }
+    if index >= scratch.blurred.len() {
         return center;
     }
     let t = t.clamp(0.0, 1.0);
     let center_lin = linear_rgb(center);
-    let blurred = gaussian_blur_linear(base, xy, kernel);
+    let blurred = scratch.blurred[index];
     let mut out = [0u8; 3];
-    for channel in 0..3 {
-        let (min, max) = local_min_max_linear(base, xy, channel);
-        let detail = center_lin[channel] - blurred[channel];
-        let value = (center_lin[channel] + t * detail).clamp(min, max);
-        out[channel] = linear_to_srgb_u8(value);
-    }
-    Rgba8::new(out[0], out[1], out[2], center.a)
-}
-
-/// Adoucissement : rapproche linéairement le pixel du flou gaussien.
-fn soften_pixel(base: &TileGrid, xy: (i32, i32), center: Rgba8, t: f32, kernel: &[f32]) -> Rgba8 {
-    if center.a == 0 || !t.is_finite() || t <= 0.0 {
-        return center;
-    }
-    let t = t.clamp(0.0, 1.0);
-    let center_lin = linear_rgb(center);
-    let blurred = gaussian_blur_linear(base, xy, kernel);
-    let mut out = [0u8; 3];
-    for channel in 0..3 {
-        let value = center_lin[channel] + (blurred[channel] - center_lin[channel]) * t;
-        out[channel] = linear_to_srgb_u8(value);
+    match kind {
+        RetouchKind::Sharpen => {
+            if index >= scratch.min.len() || index >= scratch.max.len() {
+                return center;
+            }
+            let min = scratch.min[index];
+            let max = scratch.max[index];
+            for channel in 0..3 {
+                let detail = center_lin[channel] - blurred[channel];
+                let value = (center_lin[channel] + t * detail).clamp(min[channel], max[channel]);
+                out[channel] = linear_to_srgb_u8(value);
+            }
+        }
+        RetouchKind::Soften => {
+            for channel in 0..3 {
+                let value = center_lin[channel] + (blurred[channel] - center_lin[channel]) * t;
+                out[channel] = linear_to_srgb_u8(value);
+            }
+        }
+        _ => return center,
     }
     Rgba8::new(out[0], out[1], out[2], center.a)
 }

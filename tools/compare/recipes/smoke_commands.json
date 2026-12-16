@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "name": "smoke recette : commande + session + outil de parité",
+  "session": "mock",
+  "variables": {
+    "mot": "parite"
+  },
+  "steps": [
+    {
+      "name": "commande shell avec variable",
+      "type": "command",
+      "command": "printf 'ok-${mot}\\n'",
+      "expectExit": 0,
+      "expectStdoutContains": "ok-parite",
+      "timeoutMs": 5000
+    },
+    {
+      "name": "outil de parité en mode --check",
+      "type": "command",
+      "command": "node tools/gen_parity.mjs --check",
+      "expectExit": 0,
+      "expectStdoutContains": "synchronisé",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "sélection outil + contrôle + annulation",
+      "type": "session",
+      "op": "select_tool",
+      "tool": "clone",
+      "expect": {
+        "ok": true,
+        "active_tool": "clone"
+      }
+    },
+    {
+      "name": "geste annulé sans entrée d'historique",
+      "type": "session",
+      "op": "begin_stroke",
+      "x": 10,
+      "y": 10,
+      "pressure": 1,
+      "tilt_x": 0,
+      "tilt_y": 0,
+      "expect": {
+        "history": 5,
+        "history_index": 4
+      }
+    },
+    {
+      "name": "annulation du geste en cours",
+      "type": "session",
+      "op": "cancel_stroke",
+      "expect": {
+        "ok": true,
+        "history": 5,
+        "history_index": 4
+      }
+    }
+  ]
+}

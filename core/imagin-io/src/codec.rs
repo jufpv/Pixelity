@@ -12,6 +12,9 @@
 //!   ignorée pour WebP) ;
 //! - les profils ICC sont extraits et étiquetés, sans conversion colorimétrique
 //!   implicite à ce stade (le profil reste disponible dans `icc_profile`).
+//! - les dimensions d'image sont bornées avant tout décodage (voir
+//!   [`MAX_IMAGE_PIXELS`] et [`MAX_IMAGE_DIMENSION`]) ; un dépassement renvoie
+//!   l'erreur typée `image_too_large` sans allouer de tampon de pixels.
 
 use std::io::{Cursor, Read};
 
@@ -19,6 +22,33 @@ use exif::{In, Tag, Value};
 use image::ImageEncoder;
 
 use crate::{IoError, IoResult};
+
+/// Nombre maximal de pixels accepté pour une image décodée ou encodée.
+pub const MAX_IMAGE_PIXELS: u64 = 100_000_000;
+/// Dimension maximale (largeur ou hauteur) acceptée pour une image.
+pub const MAX_IMAGE_DIMENSION: u32 = 32_768;
+
+fn validate_image_dimensions(width: u32, height: u32) -> IoResult<()> {
+    if width == 0 || height == 0 {
+        return Err(IoError::new("invalid_image", "Dimensions d'image nulles."));
+    }
+    if width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION {
+        return Err(IoError::new(
+            "image_too_large",
+            format!(
+                "Dimensions d'image {width}×{height} supérieures à la limite {MAX_IMAGE_DIMENSION} par côté."
+            ),
+        ));
+    }
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels > MAX_IMAGE_PIXELS {
+        return Err(IoError::new(
+            "image_too_large",
+            format!("Image de {pixels} pixels supérieure à la limite {MAX_IMAGE_PIXELS}."),
+        ));
+    }
+    Ok(())
+}
 
 /// Format d'image reconnu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -228,9 +258,14 @@ pub fn metadata(bytes: &[u8]) -> IoResult<ImageMetadata> {
                     format!("Métadonnées HEIC illisibles : {error}"),
                 )
             })?;
+            validate_image_dimensions(meta.width, meta.height)?;
             (meta.width, meta.height)
         }
-        _ => read_dimensions(bytes, format)?,
+        _ => {
+            let (width, height) = read_dimensions(bytes, format)?;
+            validate_image_dimensions(width, height)?;
+            (width, height)
+        }
     };
 
     let parsed_exif = read_exif(bytes);
@@ -265,6 +300,7 @@ pub fn encode_image(
             format!("Dimensions d'image invalides : {width}×{height}."),
         ));
     }
+    validate_image_dimensions(width, height)?;
     let expected = (width as usize)
         .checked_mul(height as usize)
         .and_then(|pixels| pixels.checked_mul(4))
@@ -364,8 +400,16 @@ fn decode_standard(bytes: &[u8], format: ImageFormat) -> IoResult<RawImage> {
         ImageFormat::Jpeg => image::ImageFormat::Jpeg,
         ImageFormat::WebP => image::ImageFormat::WebP,
         ImageFormat::Tiff => image::ImageFormat::Tiff,
-        ImageFormat::Heic => unreachable!("HEIC décodé séparément"),
+        ImageFormat::Heic => {
+            return Err(IoError::new(
+                "unsupported_format",
+                "HEIC doit être décodé par le chemin dédié.",
+            ));
+        }
     };
+    // Refuse les dimensions démesurées avant toute allocation de pixels.
+    let (width, height) = read_dimensions(bytes, format)?;
+    validate_image_dimensions(width, height)?;
     let decoded = image::load_from_memory_with_format(bytes, image_format).map_err(|error| {
         IoError::new(
             "invalid_image",
@@ -388,6 +432,13 @@ fn decode_standard(bytes: &[u8], format: ImageFormat) -> IoResult<RawImage> {
 }
 
 fn decode_heic(bytes: &[u8]) -> IoResult<RawImage> {
+    let meta = heif_oxide::read_metadata(bytes).map_err(|error| {
+        IoError::new(
+            "invalid_image",
+            format!("Métadonnées HEIC illisibles : {error}"),
+        )
+    })?;
+    validate_image_dimensions(meta.width, meta.height)?;
     let decoded = heif_oxide::decode_bytes(bytes).map_err(|error| {
         IoError::new(
             "invalid_image",
@@ -422,7 +473,12 @@ fn read_dimensions(bytes: &[u8], format: ImageFormat) -> IoResult<(u32, u32)> {
         ImageFormat::Jpeg => image::ImageFormat::Jpeg,
         ImageFormat::WebP => image::ImageFormat::WebP,
         ImageFormat::Tiff => image::ImageFormat::Tiff,
-        ImageFormat::Heic => unreachable!("HEIC traité séparément"),
+        ImageFormat::Heic => {
+            return Err(IoError::new(
+                "invalid_image",
+                "Dimensions HEIC à lire via read_metadata.",
+            ));
+        }
     };
     let reader = image::ImageReader::with_format(Cursor::new(bytes), image_format);
     let (width, height) = reader.into_dimensions().map_err(|error| {
