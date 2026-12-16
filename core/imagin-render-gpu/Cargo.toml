@@ -13,5 +13,12 @@ path = "src/lib.rs"
 [features]
 default = []
 
+[dependencies]
+bytemuck = { version = "1.25", features = ["derive"] }
+imagin-app = { workspace = true }
+imagin-core = { workspace = true }
+pollster = "0.4"
+wgpu = "30.0.2"
+
 [lints]
 workspace = true

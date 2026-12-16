@@ -64,7 +64,8 @@ const ADAPTERS: [&str; 5] = [
 /// Bibliothèques tierces autorisées dans les adaptateurs (licences permissives
 /// validées par `cargo deny`, aucune dépendance au pont Flutter ni au domaine
 /// d'un adaptateur voisin).
-const ADAPTER_LIBRARIES: [&str; 19] = [
+const ADAPTER_LIBRARIES: [&str; 22] = [
+    "bytemuck",
     "cosmic-text",
     "crc32fast",
     "flate2",
@@ -75,6 +76,7 @@ const ADAPTER_LIBRARIES: [&str; 19] = [
     "lcms2",
     "lyon",
     "png",
+    "pollster",
     "rayon",
     "serde",
     "serde_json",
@@ -82,6 +84,7 @@ const ADAPTER_LIBRARIES: [&str; 19] = [
     "swash",
     "tempfile",
     "tiny-skia",
+    "wgpu",
     "zip",
     "zune-image",
 ];
