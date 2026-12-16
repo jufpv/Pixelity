@@ -2041,7 +2041,12 @@ impl SessionState {
         let number = |id: &str, default: f64| -> f32 {
             self.controls.number(&owner, id).unwrap_or(default) as f32
         };
-        let size = number("size", default_size).max(1.0);
+        let (min_size, max_size) = if kind == RetouchKind::Warp {
+            (10.0, 500.0)
+        } else {
+            (1.0, 300.0)
+        };
+        let size = number("size", default_size).clamp(min_size, max_size);
         let hardness = number("hardness", 0.5).clamp(0.0, 1.0);
         let strength_default = match kind {
             RetouchKind::Sharpen | RetouchKind::Soften | RetouchKind::Saturate => 0.4,
@@ -2055,13 +2060,20 @@ impl SessionState {
             .unwrap_or("Tons moyens")
             .to_string();
         let smoothing = number("smoothing", 0.2).clamp(0.0, 1.0);
-        let spacing = number("spacing", 0.08).clamp(0.01, 2.0);
+        let spacing = number("spacing", 0.10).clamp(0.02, 0.25);
         let pressure_sensitivity = number("pressure", 0.6).clamp(0.0, 1.0);
         let finger = number("finger", 1.0) > 0.5;
+        let aligned = number("aligned", 1.0) > 0.5;
+        let sample_all = number("sampleAll", 0.0) > 0.5;
         let warp_mode = self
             .controls
             .choice(&owner, "mode")
             .unwrap_or("Pousser")
+            .to_string();
+        let repair_mode = self
+            .controls
+            .choice(&owner, "mode")
+            .unwrap_or("Réparation")
             .to_string();
         RetouchSettings {
             kind,
@@ -2074,6 +2086,9 @@ impl SessionState {
             spacing,
             pressure_sensitivity,
             finger,
+            aligned,
+            sample_all,
+            repair_mode,
             warp_mode,
         }
     }

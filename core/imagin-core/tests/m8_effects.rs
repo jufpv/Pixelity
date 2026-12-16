@@ -1,7 +1,135 @@
+use std::fs;
+use std::path::Path;
+
 use imagin_core::effects::{
     apply_effect, apply_effect_defaults, effect_owner_id, is_known_effect, EFFECT_IDS,
 };
 use imagin_core::{ControlStore, Rgba8, TileGrid};
+
+#[derive(Debug, Clone)]
+struct CatalogControl {
+    id: String,
+    kind: String,
+    min: f64,
+    max: f64,
+    default: f64,
+    options: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+struct CatalogEffect {
+    id: String,
+    controls: Vec<CatalogControl>,
+}
+
+fn dart_number(token: &str) -> f64 {
+    let token = token.trim();
+    if let Some(hex) = token
+        .strip_prefix("0x")
+        .or_else(|| token.strip_prefix("0X"))
+    {
+        u64::from_str_radix(hex, 16).unwrap_or_else(|e| panic!("hex Dart {token}: {e}")) as f64
+    } else {
+        token
+            .parse::<f64>()
+            .unwrap_or_else(|e| panic!("nombre Dart {token}: {e}"))
+    }
+}
+
+fn number_after(body: &str, key: &str) -> Option<f64> {
+    let start = body.find(key)? + key.len();
+    let rest = body[start..].trim_start();
+    let token: String = rest
+        .chars()
+        .take_while(|c| !matches!(c, ',' | ')' | '}' | ']' | ' ' | '\t' | '\n' | '\r'))
+        .collect();
+    if token.is_empty() {
+        None
+    } else {
+        Some(dart_number(&token))
+    }
+}
+
+fn quoted_after(body: &str, key: &str) -> String {
+    let start = body
+        .find(key)
+        .unwrap_or_else(|| panic!("clé absente: {key}"))
+        + key.len();
+    body[start..]
+        .split('\'')
+        .next()
+        .expect("chaîne Dart terminée")
+        .to_string()
+}
+
+/// Lit le bloc `effects` de `ui/lib/domain/catalog.dart` pour vérifier la
+/// parité réelle des identifiants, contrôles, plages et défauts.
+fn parse_catalog_effects() -> Vec<CatalogEffect> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/lib/domain/catalog.dart");
+    let text =
+        fs::read_to_string(&path).unwrap_or_else(|e| panic!("lecture de {}: {e}", path.display()));
+    let start = text
+        .find("const List<EffectSpec> effects = [")
+        .expect("bloc effects du catalogue");
+    let block_start = &text[start..];
+    let end = block_start
+        .find("\n];")
+        .expect("fin du bloc effects du catalogue");
+    let block = &block_start[..end];
+
+    let mut effects: Vec<CatalogEffect> = Vec::new();
+    for line in block.lines() {
+        if let Some(pos) = line.find("EffectSpec(id: '") {
+            let after = &line[pos + "EffectSpec(id: '".len()..];
+            let id = after.split('\'').next().expect("id d'effet").to_string();
+            effects.push(CatalogEffect {
+                id,
+                controls: Vec::new(),
+            });
+        }
+        if let Some(pos) = line.find("ControlSpec(") {
+            let body = &line[pos..];
+            let id = quoted_after(body, "id: '");
+            let kind_start = body
+                .find("kind: ControlKind.")
+                .unwrap_or_else(|| panic!("kind absent pour {id}"))
+                + "kind: ControlKind.".len();
+            let kind: String = body[kind_start..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphabetic())
+                .collect();
+            let min = number_after(body, "min: ").unwrap_or(0.0);
+            let max = number_after(body, "max: ").unwrap_or(1.0);
+            let default = number_after(body, "defaultValue: ").unwrap_or(0.0);
+            let options = if let Some(idx) = body.find("options: [") {
+                let rest = &body[idx + "options: [".len()..];
+                let end = rest.find(']').expect("options Dart");
+                rest[..end]
+                    .split(',')
+                    .filter_map(|part| {
+                        let part = part.trim().strip_prefix('\'')?;
+                        part.split('\'').next().map(str::to_string)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            effects
+                .last_mut()
+                .expect("ControlSpec après EffectSpec")
+                .controls
+                .push(CatalogControl {
+                    id,
+                    kind,
+                    min,
+                    max,
+                    default,
+                    options,
+                });
+        }
+    }
+    effects
+}
 
 fn synthetic(width: u32, height: u32) -> TileGrid {
     let dx = width.saturating_sub(1).max(1);
@@ -571,4 +699,555 @@ fn flou_d_un_pixel_sur_transparent_etale_l_alpha() {
     let _ = run_default("ripple", &single);
     let _ = run_default("displace", &single);
     let _ = run_default("glow", &single);
+}
+
+fn alpha_pattern(width: u32, height: u32) -> TileGrid {
+    TileGrid::from_fn(width, height, |x, y| {
+        let a = match (x + 2 * y) % 5 {
+            0 => 0,
+            1 => 64,
+            2 => 128,
+            3 => 200,
+            _ => 255,
+        };
+        if a == 0 {
+            Rgba8::TRANSPARENT
+        } else {
+            Rgba8::new(
+                (40 + x * 13) as u8,
+                (70 + y * 11) as u8,
+                (110 + (x ^ y) * 9) as u8,
+                a,
+            )
+        }
+    })
+}
+
+fn fnv1a_grid(grid: &TileGrid) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in grid
+        .width()
+        .to_le_bytes()
+        .into_iter()
+        .chain(grid.height().to_le_bytes())
+        .chain((0..grid.height()).flat_map(|y| {
+            (0..grid.width()).flat_map(move |x| {
+                let p = grid.get(x as i32, y as i32);
+                [p.r, p.g, p.b, p.a]
+            })
+        }))
+    {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
+fn expected_catalog_defaults(effect: &CatalogEffect, owner: &str) -> ControlStore {
+    let mut store = ControlStore::new();
+    for control in &effect.controls {
+        match control.kind.as_str() {
+            "slider" | "toggle" | "color" => store.set_number(owner, &control.id, control.default),
+            "choice" | "action" => {}
+            other => panic!("type de contrôle inattendu: {other}"),
+        }
+    }
+    store
+}
+
+#[test]
+fn alignement_catalogue_des_31_effets_et_bornes() {
+    let catalog = parse_catalog_effects();
+    let ids: Vec<&str> = catalog.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(
+        ids, EFFECT_IDS,
+        "identifiants/ordre alignés sur catalog.dart"
+    );
+    assert_eq!(catalog.iter().map(|e| e.controls.len()).sum::<usize>(), 69);
+    assert!(catalog.iter().all(|e| !e.controls.is_empty()));
+
+    let gaussian = catalog.iter().find(|e| e.id == "gaussian").unwrap();
+    let quality = gaussian
+        .controls
+        .iter()
+        .find(|c| c.id == "quality")
+        .unwrap();
+    assert_eq!(
+        quality.options,
+        ["Brouillon", "Normale", "Haute"],
+        "options de qualité gaussienne"
+    );
+
+    let input = synthetic(12, 12);
+    for effect in &catalog {
+        let owner = effect_owner_id(&effect.id);
+        let default_out = run_default(&effect.id, &input);
+        let defaults = expected_catalog_defaults(effect, &owner);
+        assert_eq!(
+            run_with(&effect.id, &defaults, &input),
+            default_out,
+            "{} : les défauts du catalogue doivent correspondre au moteur",
+            effect.id
+        );
+
+        for control in &effect.controls {
+            if control.kind != "slider" {
+                continue;
+            }
+            let run_case = |value: f64| {
+                let mut store = defaults.clone();
+                store.set_number(&owner, &control.id, value);
+                run_with(&effect.id, &store, &input)
+            };
+            let at_min = run_case(control.min);
+            let at_max = run_case(control.max);
+            assert_eq!(
+                run_case(control.min - 1000.0),
+                at_min,
+                "{} : {} borné au minimum {}",
+                effect.id,
+                control.id,
+                control.min
+            );
+            assert_eq!(
+                run_case(control.max + 1000.0),
+                at_max,
+                "{} : {} borné au maximum {}",
+                effect.id,
+                control.id,
+                control.max
+            );
+            assert_eq!(
+                run_case(f64::NAN),
+                default_out,
+                "{} : {} non fini retombe sur le défaut {}",
+                effect.id,
+                control.id,
+                control.default
+            );
+            assert_eq!(
+                run_case(f64::INFINITY),
+                default_out,
+                "{} : {} infini retombe sur le défaut",
+                effect.id,
+                control.id
+            );
+        }
+    }
+}
+
+#[test]
+fn choix_qualite_et_couleurs_de_controle() {
+    let input = synthetic(16, 16);
+    let owner = effect_owner_id("gaussian");
+    let default_out = run_default("gaussian", &input);
+    let mut draft = ControlStore::new();
+    draft.set_choice(&owner, "quality", "Brouillon");
+    let mut normal = ControlStore::new();
+    normal.set_choice(&owner, "quality", "Normale");
+    let mut high = ControlStore::new();
+    high.set_choice(&owner, "quality", "Haute");
+    let mut unknown = ControlStore::new();
+    unknown.set_choice(&owner, "quality", "Inconnue");
+    let draft = run_with("gaussian", &draft, &input);
+    let normal = run_with("gaussian", &normal, &input);
+    let high = run_with("gaussian", &high, &input);
+    let unknown = run_with("gaussian", &unknown, &input);
+    assert_eq!(normal, default_out, "Normale est la qualité par défaut");
+    assert_eq!(unknown, default_out, "choix inconnu -> qualité par défaut");
+    assert_ne!(draft, normal);
+    assert_ne!(normal, high);
+    assert_ne!(draft, high);
+
+    // Couleur `vintage.tint` : défaut explicite du catalogue et effet réel.
+    let owner = effect_owner_id("vintage");
+    let mut explicit = ControlStore::new();
+    explicit.set_number(&owner, "tint", 0xFFB98A5Au32 as f64);
+    assert_eq!(
+        run_with("vintage", &explicit, &input),
+        run_default("vintage", &input)
+    );
+    let mut red = ControlStore::new();
+    red.set_number(&owner, "fade", 1.0);
+    red.set_number(&owner, "grain", 0.0);
+    red.set_number(&owner, "tint", 0xFFFF0000u32 as f64);
+    let mut blue = ControlStore::new();
+    blue.set_number(&owner, "fade", 1.0);
+    blue.set_number(&owner, "grain", 0.0);
+    blue.set_number(&owner, "tint", 0xFF0000FFu32 as f64);
+    let red = run_with("vintage", &red, &input);
+    let blue = run_with("vintage", &blue, &input);
+    assert_ne!(red, blue, "la teinte de virage doit agir");
+    let p = red.get(8, 8);
+    assert!(p.r > p.b, "virage rouge");
+}
+
+#[test]
+fn identite_pixel_exacte_aux_valeurs_neutres() {
+    let inputs = [synthetic(16, 16), alpha_pattern(16, 16)];
+    let mut cases: Vec<(&str, ControlStore)> = vec![
+        ("gaussian", set_number("gaussian", "radius", 0.0)),
+        ("motion", set_number("motion", "distance", 0.0)),
+        ("radial", set_number("radial", "amount", 0.0)),
+        ("zoom", set_number("zoom", "amount", 0.0)),
+        ("bokeh", set_number("bokeh", "radius", 0.0)),
+        ("lens", set_number("lens", "radius", 0.0)),
+        ("bump", set_number("bump", "amount", 0.0)),
+        ("pinch", set_number("pinch", "amount", 0.0)),
+        ("twirl", set_number("twirl", "angle", 0.0)),
+        ("glass", set_number("glass", "refraction", 0.0)),
+        ("ripple", set_number("ripple", "amplitude", 0.0)),
+        ("displace", set_number("displace", "scale", 0.0)),
+        ("displace", ControlStore::new()),
+        ("unsharp", set_number("unsharp", "amount", 0.0)),
+        ("edges", set_number("edges", "amount", 0.0)),
+        ("crossProcess", set_number("crossProcess", "strength", 0.0)),
+        ("bleach", set_number("bleach", "strength", 0.0)),
+        ("sepia", set_number("sepia", "intensity", 0.0)),
+        ("offset", {
+            let owner = effect_owner_id("offset");
+            let mut store = ControlStore::new();
+            store.set_number(&owner, "x", 0.0);
+            store.set_number(&owner, "y", 0.0);
+            store
+        }),
+        ("noise", set_number("noise", "amount", 0.0)),
+        ("vignette", set_number("vignette", "amount", 0.0)),
+        ("glow", set_number("glow", "intensity", 0.0)),
+        ("glow", set_number("glow", "radius", 0.0)),
+    ];
+    let mut vintage = ControlStore::new();
+    let owner = effect_owner_id("vintage");
+    vintage.set_number(&owner, "fade", 0.0);
+    vintage.set_number(&owner, "grain", 0.0);
+    cases.push(("vintage", vintage));
+
+    for input in &inputs {
+        let original = input.clone();
+        for (id, store) in &cases {
+            let out = run_with(id, store, input);
+            assert_eq!(&out, input, "{id} doit être une identité exacte");
+            assert_eq!(input, &original, "l'entrée ne doit jamais être mutée");
+        }
+    }
+}
+
+#[test]
+fn displace_sans_carte_est_une_identite_documentee() {
+    let inputs = [synthetic(16, 16), alpha_pattern(16, 16)];
+    for input in &inputs {
+        let original = input.clone();
+        for scale in [0.0, 1.0, 32.0, 200.0, f64::NAN, f64::INFINITY] {
+            let store = set_number("displace", "scale", scale);
+            let out = run_with("displace", &store, input);
+            assert_eq!(&out, input, "displace sans carte, scale={scale}");
+        }
+        assert_eq!(run_with("displace", &ControlStore::new(), input), *input);
+        assert_eq!(input, &original);
+    }
+}
+
+#[test]
+fn alpha_preserve_pour_effets_ponctuels_et_sortie_transparente() {
+    let pattern = alpha_pattern(16, 16);
+    let pointwise = [
+        "displace",
+        "unsharp",
+        "edges",
+        "vintage",
+        "crossProcess",
+        "bleach",
+        "sepia",
+        "posterize",
+        "comic",
+        "oil",
+        "halftoneDots",
+        "halftoneLines",
+        "noise",
+        "vignette",
+        "glow",
+    ];
+    let original = pattern.clone();
+    for id in pointwise {
+        let out = run_default(id, &pattern);
+        for y in 0..16 {
+            for x in 0..16 {
+                let src = pattern.get(x, y);
+                let dst = out.get(x, y);
+                assert_eq!(dst.a, src.a, "{id} doit préserver l'alpha en ({x},{y})");
+                if src.a == 0 {
+                    assert_eq!(dst, Rgba8::TRANSPARENT, "{id} laisse le transparent");
+                }
+            }
+        }
+    }
+    assert_eq!(pattern, original);
+
+    // Tous les effets non générateurs préservent l'alpha uniforme, y compris
+    // les effets spatiaux, et ne créent rien sur une entrée entièrement vide.
+    let partial = TileGrid::from_fn(16, 16, |x, y| {
+        Rgba8::new((x * 15) as u8, (y * 15) as u8, 120, 128)
+    });
+    let empty = TileGrid::new(16, 16);
+    for id in EFFECT_IDS {
+        if *id == "clouds" {
+            continue;
+        }
+        let out = run_default(id, &partial);
+        for y in 0..16 {
+            for x in 0..16 {
+                assert_eq!(out.get(x, y).a, 128, "{id} préserve l'alpha partiel");
+            }
+        }
+        let out_empty = run_default(id, &empty);
+        assert!(
+            out_empty.is_empty(),
+            "{id} sur entrée vide reste transparent"
+        );
+        for y in 0..16 {
+            for x in 0..16 {
+                assert_eq!(out_empty.get(x, y), Rgba8::TRANSPARENT, "{id}");
+            }
+        }
+    }
+}
+
+#[test]
+fn dimensions_degenerees_deterministes_sans_panique() {
+    for (w, h) in [(1, 1), (1, 17), (17, 1), (2, 3), (5, 2)] {
+        let input = synthetic(w, h);
+        let original = input.clone();
+        for id in EFFECT_IDS {
+            let a = run_default(id, &input);
+            let b = run_default(id, &input);
+            assert_eq!(a, b, "{id} {w}x{h} déterministe");
+            assert_eq!((a.width(), a.height()), (w, h), "{id}");
+            for y in 0..h {
+                for x in 0..w {
+                    assert_eq!(a.get(x as i32, y as i32).a, 255, "{id} opaque {w}x{h}");
+                }
+            }
+        }
+        assert_eq!(input, original);
+    }
+}
+
+#[test]
+fn controles_extremes_et_couleurs_bornees_sans_panique() {
+    let catalog = parse_catalog_effects();
+    let input = synthetic(12, 12);
+    let original = input.clone();
+    for effect in &catalog {
+        let owner = effect_owner_id(&effect.id);
+        for high in [false, true] {
+            let mut store = ControlStore::new();
+            for control in &effect.controls {
+                match control.kind.as_str() {
+                    "slider" => store.set_number(
+                        &owner,
+                        &control.id,
+                        if high { control.max } else { control.min },
+                    ),
+                    "toggle" => store.set_number(&owner, &control.id, if high { 1.0 } else { 0.0 }),
+                    "color" => store.set_number(
+                        &owner,
+                        &control.id,
+                        if high { 0xFFFF_FFFFu32 as f64 } else { 0.0 },
+                    ),
+                    "choice" | "action" => {}
+                    other => panic!("type inattendu {other}"),
+                }
+            }
+            let a = run_with(&effect.id, &store, &input);
+            let b = run_with(&effect.id, &store, &input);
+            assert_eq!(a, b, "{} extrêmes déterministes", effect.id);
+            assert_eq!((a.width(), a.height()), (12, 12));
+            for y in 0..12 {
+                for x in 0..12 {
+                    assert_eq!(a.get(x, y).a, 255, "{} alpha opaque extrême", effect.id);
+                }
+            }
+        }
+    }
+    assert_eq!(input, original);
+}
+
+#[test]
+fn generateurs_graines_bornees_et_couleurs() {
+    let empty = TileGrid::new(16, 16);
+    let base = apply_effect_defaults("clouds", &empty, 16, 16).unwrap();
+    assert_eq!(
+        base,
+        run_with("clouds", &set_number("clouds", "seed", 42.0), &empty)
+    );
+
+    // Graine bornée 0..999 et non finie -> défaut 42.
+    assert_eq!(
+        run_with("clouds", &set_number("clouds", "seed", 0.0), &empty),
+        run_with("clouds", &set_number("clouds", "seed", -50.0), &empty)
+    );
+    assert_eq!(
+        run_with("clouds", &set_number("clouds", "seed", 999.0), &empty),
+        run_with("clouds", &set_number("clouds", "seed", 5000.0), &empty)
+    );
+    assert_eq!(
+        run_with("clouds", &set_number("clouds", "seed", f64::NAN), &empty),
+        base
+    );
+    assert_ne!(
+        run_with("clouds", &set_number("clouds", "seed", 0.0), &empty),
+        base
+    );
+
+    // Échelle bornée 1..16.
+    assert_eq!(
+        run_with("clouds", &set_number("clouds", "scale", 0.0), &empty),
+        run_with("clouds", &set_number("clouds", "scale", -10.0), &empty)
+    );
+    assert_eq!(
+        run_with("clouds", &set_number("clouds", "scale", 100.0), &empty),
+        run_with("clouds", &set_number("clouds", "scale", 16.0), &empty)
+    );
+    assert_ne!(
+        run_with("clouds", &set_number("clouds", "scale", 1.0), &empty),
+        run_with("clouds", &set_number("clouds", "scale", 16.0), &empty)
+    );
+
+    // Couleurs du catalogue explicites == défauts, couleurs personnalisées agissent.
+    let owner = effect_owner_id("clouds");
+    let mut colors = ControlStore::new();
+    colors.set_number(&owner, "colorA", 0xFF2B3040u32 as f64);
+    colors.set_number(&owner, "colorB", 0xFF7C5CFFu32 as f64);
+    assert_eq!(run_with("clouds", &colors, &empty), base);
+
+    let mut custom = ControlStore::new();
+    custom.set_number(&owner, "colorA", 0xFFFF0000u32 as f64);
+    custom.set_number(&owner, "colorB", 0xFF0000FFu32 as f64);
+    let custom = run_with("clouds", &custom, &empty);
+    assert_ne!(custom, base);
+    let mut saw_red = false;
+    let mut saw_blue = false;
+    for y in 0..16 {
+        for x in 0..16 {
+            let p = custom.get(x, y);
+            assert_eq!(p.a, 255);
+            assert_eq!(p.g, 0, "mélange rouge/bleu sans vert");
+            saw_red |= p.r > 0;
+            saw_blue |= p.b > 0;
+        }
+    }
+    assert!(saw_red && saw_blue);
+
+    // `noise` : pas de contrôle de graine, graine fixe dérivée de l'instance
+    // (`owner_id`), stable entre appels et distincte entre instances.
+    let input = uniform(Rgba8::new(128, 128, 128, 255), 16, 16);
+    let a = apply_effect(
+        "noise",
+        &ControlStore::new(),
+        "effect:noise",
+        &input,
+        16,
+        16,
+    )
+    .unwrap();
+    let a2 = apply_effect(
+        "noise",
+        &ControlStore::new(),
+        "effect:noise",
+        &input,
+        16,
+        16,
+    )
+    .unwrap();
+    assert_eq!(a, a2);
+    assert_eq!(a, run_default("noise", &input));
+    let b = apply_effect(
+        "noise",
+        &ControlStore::new(),
+        "effect:noise:instance-2",
+        &input,
+        16,
+        16,
+    )
+    .unwrap();
+    assert_ne!(a, b, "deux instances de bruit ont des graines distinctes");
+    assert_eq!(
+        b,
+        apply_effect(
+            "noise",
+            &ControlStore::new(),
+            "effect:noise:instance-2",
+            &input,
+            16,
+            16,
+        )
+        .unwrap()
+    );
+}
+
+#[test]
+fn sortie_bornee_au_canevas_et_lecture_input() {
+    let input = uniform(Rgba8::new(100, 100, 100, 255), 4, 4);
+    let out = apply_effect_defaults("sepia", &input, 8, 8).unwrap();
+    assert_eq!((out.width(), out.height()), (8, 8));
+    for y in 0..8 {
+        for x in 0..8 {
+            let p = out.get(x, y);
+            if x < 4 && y < 4 {
+                assert_eq!(p.a, 255);
+            } else {
+                assert_eq!(p, Rgba8::TRANSPARENT, "hors de l'entrée : transparent");
+            }
+        }
+    }
+}
+
+/// Empreintes FNV-1a 64 bits des sorties par défaut sur la mire
+/// `synthetic(16, 16)` (goldens synthétiques générés par ce moteur).
+const GOLDENS_16X16: &[(&str, u64)] = &[
+    ("gaussian", 0xdf91608968c04fd1),
+    ("motion", 0xf62025480554adc5),
+    ("radial", 0xf75e11defe5620a1),
+    ("zoom", 0x96b4623fd7f0f25d),
+    ("bokeh", 0x1f220a2e614ecdd9),
+    ("lens", 0x8b894b61b648cb25),
+    ("bump", 0xb70f7a2b72e55b9c),
+    ("pinch", 0x798eed2ec6760155),
+    ("twirl", 0xc14672bac53b9635),
+    ("glass", 0x994a78853eefc660),
+    ("ripple", 0x71337fbe6c7ae135),
+    ("displace", 0x5be5d60dd98195e5),
+    ("unsharp", 0xbacf153fae11a021),
+    ("edges", 0xfaa0b7f3a147fe11),
+    ("vintage", 0xf48bd5d50ef7b726),
+    ("crossProcess", 0xb5bce26b5387e341),
+    ("bleach", 0xc8aeb330692a22cc),
+    ("sepia", 0xdf9792a32c5b8f89),
+    ("tile", 0x46ac1387699832ef),
+    ("kaleidoscope", 0x7a53e5d42a0a570d),
+    ("offset", 0x2c228d580f893fa5),
+    ("posterize", 0x21bf7baa55323245),
+    ("comic", 0x63e6e59b093bcedb),
+    ("oil", 0x65eef06e4261c057),
+    ("crystallize", 0xe11fb0f6e40840e2),
+    ("halftoneDots", 0x5c035136c81661d4),
+    ("halftoneLines", 0x44822b008f6c617d),
+    ("clouds", 0xea7a5bd366c9430d),
+    ("noise", 0xefb85659f6137701),
+    ("vignette", 0x39cf5bc0ee5344c9),
+    ("glow", 0xb83e62a8bedb77ec),
+];
+
+#[test]
+fn goldens_synthetiques_des_31_effets() {
+    let input = synthetic(16, 16);
+    assert_eq!(GOLDENS_16X16.len(), EFFECT_IDS.len());
+    for (id, expected) in GOLDENS_16X16 {
+        let out = run_default(id, &input);
+        let actual = fnv1a_grid(&out);
+        assert_eq!(
+            actual, *expected,
+            "golden synthétique de {id} (obtenu 0x{actual:016x})"
+        );
+    }
 }

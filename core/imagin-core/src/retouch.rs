@@ -13,40 +13,49 @@
 //!
 //! Sémantique documentée par outil :
 //!
-//! - **Esquive / brûlage** : exposition linéaire locale (`×2^a` / `÷2^a`) sur
-//!   les canaux RVB, pondérée par l'intervalle de luminance (`Ombres`,
-//!   `Tons moyens`, `Hautes lumières`), la couverture et `exposure`.
-//! - **Saturation** : facteur `1 + a` autour de la luminance sRGB, pondéré par
-//!   la couverture et `strength`.
-//! - **Netteté / adoucissement** : voisinage 3×3 lu dans la base ; la netteté
-//!   applique un renforcement `centre + 2·a·(centre − moyenne)`,
-//!   l'adoucissement remplace vers la moyenne `centre + a·(moyenne − centre)`.
-//! - **Étalement** : prélève la couleur de la sortie au décalage de la touche
-//!   précédente (échantillonnage bilinéaire) et la mélange dans la touche
-//!   courante ; `finger` ajoute une légère moyenne des voisins et un petit
-//!   bonus de poids.
-//! - **Déformation** : `Pousser` / `Tirer` déplacent le long de la direction
-//!   du trait (par défaut `+x` à la première touche), `Contracter` /
-//!   `Expanser` dilatent radialement, `Tourner` applique une rotation locale.
-//!   La source est échantillonnée bilinéairement dans la base.
+//! - **Esquive / brûlage** : exposition linéaire locale (`±2·exposure·C·m(Y)`
+//!   EV, soit ±2 EV au maximum) sur les canaux RVB, avec les masques tonaux
+//!   linéaires `(1−Y)²`, `4Y(1−Y)`, `Y²` ; couverture de trait par maximum.
+//! - **Saturation** : étirement du chroma linéaire `Y + (1 + s)·(x − Y)`
+//!   autour de la luminance linéaire, pondéré par la couverture et
+//!   `strength` ; la teinte et la luminance sont conservées avant écrêtage.
+//! - **Netteté / adoucissement** : flou gaussien local (`σ = clamp(size/12,
+//!   0.6, 4)`) calculé dans la base immuable ; la netteté applique un détail
+//!   borné par les min/max locaux 3×3, l'adoucissement remplace vers le flou.
+//! - **Étalement** : tampon porté prémultiplié persistant entre les touches ;
+//!   `finger` initialise/mélange avec la couleur d'avant-plan, sinon prélève
+//!   le calque courant par échantillonnage bilinéaire.
+//! - **Déformation** : champ de déplacement accumulé en mémoire pendant le
+//!   trait (aucune écriture intermédiaire), puis appliqué une seule fois en
+//!   fin de geste par mapping inverse à point fixe et échantillonnage
+//!   bilinéaire prémultiplié (hors bornes = transparent).
 //! - **Clonage** : copie depuis un décalage stable choisi au début du trait
 //!   (à droite par défaut, ou à gauche si le bord droit manque, distance
-//!   `max(8, round(size))` pixels), en lisant la base immuable.
+//!   `max(8, round(size))` pixels), en lisant la base immuable ; la couverture
+//!   du trait est la couverture maximale par pixel et le mélange prémultiplié
+//!   met à jour couleur et alpha.
 //! - **Réparation** : recherche déterministe parmi 16 décalages candidats
 //!   (`8` directions × `2` distances) celui dont l'anneau entourant la touche
 //!   minimise la somme des différences quadratiques RVB ; les pixels source
-//!   transparents retombent sur la couleur moyenne de l'anneau opaque.
+//!   transparents retombent sur la couleur moyenne de l'anneau opaque. Alpha
+//!   de destination préservé.
 //!
-//! Toutes les opérations préservent le canal alpha de la destination et sont
-//! déterministes : aucune horloge, aucun générateur aléatoire.
+//! Les brosses sans mémoire (esquive, brûlage, netteté, adoucissement,
+//! saturation) et le clonage utilisent une couverture par **maximum** par
+//! pixel sur le trait : un trait qui repasse sur lui-même n'accumule pas un
+//! effet dépendant de la vitesse. Toutes les opérations sont déterministes :
+//! aucune horloge, aucun générateur aléatoire.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::color::{linear_to_srgb_u8, srgb_u8_to_linear, Rgba8};
+use crate::color::{linear_to_srgb_u8, srgb_u8_to_linear, LinRgba, Rgba8};
 use crate::geom::Rect;
 use crate::paint::PointerSample;
 use crate::tile::{TileGrid, TileId, TILE_PIXELS, TILE_SIZE};
+
+/// Nombre d'itérations du mapping inverse de la déformation.
+const WARP_ITERATIONS: usize = 2;
 
 /// Borne des coordonnées manipulées (évite tout débordement entier).
 const COORD_LIMIT: f32 = 1.0e7;
@@ -144,6 +153,12 @@ pub struct RetouchSettings {
     pub pressure_sensitivity: f32,
     /// Option « doigt » de l'étalement : ajoute une légère moyenne locale.
     pub finger: bool,
+    /// Clone aligné sur le décalage source entre les traits.
+    pub aligned: bool,
+    /// Échantillonner tous les calques visibles pour le clone/la réparation.
+    pub sample_all: bool,
+    /// Mode de réparation : `"Objet"`, `"Réparation"` ou `"Correcteur"`.
+    pub repair_mode: String,
     /// Mode de déformation : `"Pousser"`, `"Tirer"`, `"Contracter"`,
     /// `"Expanser"` ou `"Tourner"` (libellé inconnu → pousser).
     pub warp_mode: String,
@@ -159,9 +174,12 @@ impl Default for RetouchSettings {
             exposure: 0.5,
             range: "Tons moyens".to_string(),
             smoothing: 0.2,
-            spacing: 0.08,
+            spacing: 0.10,
             pressure_sensitivity: 0.6,
             finger: false,
+            aligned: true,
+            sample_all: false,
+            repair_mode: "Réparation".to_string(),
             warp_mode: "Pousser".to_string(),
         }
     }
@@ -198,17 +216,88 @@ struct DabParams {
     strength: f32,
     radius: f32,
     pressure_scale: f32,
-    position: (f32, f32),
     delta: (f32, f32),
     warp_mode: WarpMode,
-    finger: bool,
 }
 
-/// Couverture radiale et couverture de sélection d'un pixel.
-#[derive(Clone, Copy, Debug)]
-struct PixelSample {
-    coverage: f32,
-    selection: f32,
+/// Champ de déplacement en mémoire pour l'outil de déformation.
+///
+/// Les cellules sont indexées par tuile 256² comme le calque, mais stockent
+/// un vecteur `[dx, dy]` par pixel ; une tuile absente vaut déplacement nul.
+#[derive(Clone, Debug, Default)]
+struct WarpField {
+    tiles: BTreeMap<TileId, Vec<[f32; 2]>>,
+}
+
+impl WarpField {
+    fn add(&mut self, id: TileId, local_x: u32, local_y: u32, dx: f32, dy: f32) {
+        let tile = self
+            .tiles
+            .entry(id)
+            .or_insert_with(|| vec![[0.0f32; 2]; TILE_PIXELS]);
+        let index = (local_y * TILE_SIZE + local_x) as usize;
+        let cell = &mut tile[index];
+        cell[0] = (cell[0] + dx).clamp(-COORD_LIMIT, COORD_LIMIT);
+        cell[1] = (cell[1] + dy).clamp(-COORD_LIMIT, COORD_LIMIT);
+    }
+
+    fn get(&self, x: i32, y: i32) -> [f32; 2] {
+        if x < 0 || y < 0 {
+            return [0.0, 0.0];
+        }
+        let id = TileId::of_pixel(x as u32, y as u32);
+        let Some(tile) = self.tiles.get(&id) else {
+            return [0.0, 0.0];
+        };
+        let index = ((y as u32 % TILE_SIZE) * TILE_SIZE + (x as u32 % TILE_SIZE)) as usize;
+        tile[index]
+    }
+
+    /// Interpolation bilinéaire du champ aux coordonnées continues (centres
+    /// de pixels à `x + 0.5`), hors champ → déplacement nul.
+    fn sample(&self, coord_x: f32, coord_y: f32) -> [f32; 2] {
+        if !coord_x.is_finite() || !coord_y.is_finite() {
+            return [0.0, 0.0];
+        }
+        let sx = coord_x - 0.5;
+        let sy = coord_y - 0.5;
+        let x0 = sx.floor() as i32;
+        let y0 = sy.floor() as i32;
+        let x1 = x0.saturating_add(1);
+        let y1 = y0.saturating_add(1);
+        let fx = (sx - x0 as f32).clamp(0.0, 1.0);
+        let fy = (sy - y0 as f32).clamp(0.0, 1.0);
+        let p00 = self.get(x0, y0);
+        let p10 = self.get(x1, y0);
+        let p01 = self.get(x0, y1);
+        let p11 = self.get(x1, y1);
+        let mix = |a: f32, b: f32, c: f32, d: f32| -> f32 {
+            let top = a + (b - a) * fx;
+            let bottom = c + (d - c) * fx;
+            top + (bottom - top) * fy
+        };
+        [
+            mix(p00[0], p10[0], p01[0], p11[0]),
+            mix(p00[1], p10[1], p01[1], p11[1]),
+        ]
+    }
+
+    fn max_norm(&self) -> f32 {
+        let mut max = 0.0f32;
+        for tile in self.tiles.values() {
+            for cell in tile {
+                let norm = (cell[0] * cell[0] + cell[1] * cell[1]).sqrt();
+                if norm.is_finite() && norm > max {
+                    max = norm;
+                }
+            }
+        }
+        max
+    }
+
+    fn is_empty(&self) -> bool {
+        self.tiles.is_empty()
+    }
 }
 
 /// État d'un trait de retouche (une instance par geste).
@@ -217,8 +306,12 @@ pub struct RetouchStroke {
     width: u32,
     height: u32,
     settings: RetouchSettings,
+    color: Rgba8,
     selection: Option<Arc<TileGrid>>,
     accum: BTreeMap<TileId, Vec<f32>>,
+    smudge_buffer: Option<LinRgba>,
+    warp_field: WarpField,
+    warp_bounds: Option<Rect>,
     started: bool,
     smoothed: (f32, f32),
     last_dab: (f32, f32),
@@ -233,13 +326,13 @@ impl RetouchStroke {
     /// `selection` est un masque optionnel dont le canal `r` (`0..255`) limite
     /// les modifications (`0` = interdit, couverture proportionnelle). Les
     /// réglages sont bornés aux domaines documentés ; l'accumulation du trait
-    /// reste interne à l'instance. `_color` est réservé à l'API commune avec
-    /// le pinceau et n'est pas utilisé par les outils classiques.
+    /// reste interne à l'instance. `color` est la couleur d'avant-plan,
+    /// utilisée par l'estompe lorsque `finger = true`.
     pub fn new(
         width: u32,
         height: u32,
         settings: RetouchSettings,
-        _color: Rgba8,
+        color: Rgba8,
         selection: Option<Arc<TileGrid>>,
     ) -> Self {
         let settings = sanitize_settings(settings);
@@ -247,8 +340,12 @@ impl RetouchStroke {
             width,
             height,
             settings,
+            color,
             selection,
             accum: BTreeMap::new(),
+            smudge_buffer: None,
+            warp_field: WarpField::default(),
+            warp_bounds: None,
             started: false,
             smoothed: (0.0, 0.0),
             last_dab: (0.0, 0.0),
@@ -335,6 +432,8 @@ impl RetouchStroke {
 
     /// Termine le trait : si la position finale diffère de la dernière touche
     /// de plus de `0.01` px, tamponne une dernière touche à cette position.
+    /// Pour la déformation, applique une seule fois le champ accumulé au
+    /// calque cible.
     pub fn finish(&mut self, base: &TileGrid, target: &mut TileGrid) -> Rect {
         if !self.started {
             return Rect::empty();
@@ -342,15 +441,21 @@ impl RetouchStroke {
         let delta_x = self.smoothed.0 - self.last_dab.0;
         let delta_y = self.smoothed.1 - self.last_dab.1;
         let distance = (delta_x * delta_x + delta_y * delta_y).sqrt();
+        let mut dirty = Rect::empty();
         if distance.is_finite() && distance > FINISH_EPSILON {
             let position = self.smoothed;
             self.last_dab = position;
             let pressure = self.last_pressure;
-            self.stamp_dab(position, (delta_x, delta_y), pressure, base, target)
+            let dab_dirty = self.stamp_dab(position, (delta_x, delta_y), pressure, base, target);
+            dirty = dirty.union(&dab_dirty);
         } else {
             self.last_dab = self.smoothed;
-            Rect::empty()
         }
+        if self.settings.kind == RetouchKind::Warp {
+            let warp_dirty = self.apply_warp_field(base, target);
+            dirty = dirty.union(&warp_dirty);
+        }
+        dirty
     }
 
     /// Nombre de touches tamponnées (diagnostic et tests).
@@ -408,6 +513,18 @@ impl RetouchStroke {
             return Rect::empty();
         }
 
+        let params = DabParams {
+            strength,
+            radius,
+            pressure_scale,
+            delta,
+            warp_mode,
+        };
+        if kind == RetouchKind::Warp {
+            self.accumulate_warp(position, &params, width, height);
+            return Rect::empty();
+        }
+
         let clone_offset = match kind {
             RetouchKind::Clone => self.clone_offset.unwrap_or_else(|| {
                 compute_clone_offset(width, height, self.settings.size, position)
@@ -422,15 +539,6 @@ impl RetouchStroke {
                 fallback: None,
             }
         };
-        let params = DabParams {
-            strength,
-            radius,
-            pressure_scale,
-            position,
-            delta,
-            warp_mode,
-            finger,
-        };
 
         let half = radius;
         let x0 = clamp_coord((position.0 - half - 1.0).floor());
@@ -444,9 +552,30 @@ impl RetouchStroke {
             return Rect::empty();
         }
 
-        // Pour l'étalement, lire la sortie telle qu'elle était avant la touche.
-        let snapshot = if kind == RetouchKind::Smudge {
-            Some(target.clone())
+        let blur_kernel = if matches!(kind, RetouchKind::Sharpen | RetouchKind::Soften) {
+            Some(gaussian_kernel(clamp_blur_sigma(self.settings.size)))
+        } else {
+            None
+        };
+
+        // Pour l'étalement, lire la couleur courante au centre de la touche et
+        // faire évoluer le tampon porté avant de déposer la touche.
+        let smudge_carried = if kind == RetouchKind::Smudge {
+            let sampled = sample_grid_linear(target, position.0, position.1, true);
+            let kappa = if finger { 0.25 } else { 0.5 } * strength;
+            let initial = match self.smudge_buffer {
+                Some(buffer) => buffer,
+                None => {
+                    if finger {
+                        self.color.to_linear_premultiplied()
+                    } else {
+                        sampled
+                    }
+                }
+            };
+            let updated = initial.lerp(sampled, kappa.clamp(0.0, 1.0));
+            self.smudge_buffer = Some(updated);
+            Some(updated)
         } else {
             None
         };
@@ -504,15 +633,22 @@ impl RetouchStroke {
                                 }
                                 None => 1.0,
                             };
-                            let increment = coverage * selection_coverage * pressure_scale;
-                            if increment <= 0.0 {
+                            let candidate = (coverage * pressure_scale).clamp(0.0, 1.0);
+                            if candidate <= 0.0 {
                                 continue;
                             }
                             let index = row_index + local_x as usize;
                             let previous = accum_tile[index];
-                            let accumulated =
-                                (previous + increment * (1.0 - previous)).clamp(0.0, 1.0);
-                            accum_tile[index] = accumulated;
+                            let accumulated = if candidate > previous {
+                                accum_tile[index] = candidate;
+                                candidate
+                            } else {
+                                previous
+                            };
+                            // Couverture maximale du trait (pas d'accumulation
+                            // multiple liée à la vitesse), multipliée par la
+                            // sélection active.
+                            let effective = (accumulated * selection_coverage).clamp(0.0, 1.0);
 
                             let base_pixel = match base_tile {
                                 Some(tile) => tile.get(local_x, local_y),
@@ -522,60 +658,51 @@ impl RetouchStroke {
                                 Some(tile) => tile.get(local_x, local_y),
                                 None => Rgba8::TRANSPARENT,
                             };
-                            let factors = PixelSample {
-                                coverage,
-                                selection: selection_coverage,
-                            };
                             let next_pixel = match kind {
                                 RetouchKind::Dodge | RetouchKind::Burn => {
-                                    let amount = (accumulated * exposure).clamp(0.0, 1.0);
                                     let gate = range_weight(range, base_pixel);
-                                    exposure_pixel(
-                                        base_pixel,
-                                        amount * gate,
-                                        kind == RetouchKind::Dodge,
-                                    )
+                                    let ev = (2.0 * exposure * effective * gate).clamp(0.0, 2.0);
+                                    exposure_pixel(base_pixel, ev, kind == RetouchKind::Dodge)
                                 }
                                 RetouchKind::Saturate => {
-                                    let t = (accumulated * strength).clamp(0.0, 1.0);
+                                    let t = (effective * strength).clamp(0.0, 1.0);
                                     saturate_pixel(base_pixel, t)
                                 }
                                 RetouchKind::Sharpen => {
-                                    let t = (accumulated * strength).clamp(0.0, 1.0);
-                                    sharpen_pixel(base, (x, y), base_pixel, t)
+                                    let t = (effective * strength).clamp(0.0, 1.0);
+                                    match blur_kernel.as_deref() {
+                                        Some(kernel) => {
+                                            sharpen_pixel(base, (x, y), base_pixel, t, kernel)
+                                        }
+                                        None => base_pixel,
+                                    }
                                 }
                                 RetouchKind::Soften => {
-                                    let t = (accumulated * strength).clamp(0.0, 1.0);
-                                    soften_pixel(base, (x, y), base_pixel, t)
-                                }
-                                RetouchKind::Clone => clone_pixel(
-                                    base,
-                                    base_pixel,
-                                    (x, y),
-                                    clone_offset,
-                                    accumulated.clamp(0.0, 1.0),
-                                ),
-                                RetouchKind::Repair => repair_pixel(
-                                    base,
-                                    base_pixel,
-                                    (x, y),
-                                    repair,
-                                    accumulated.clamp(0.0, 1.0),
-                                ),
-                                RetouchKind::Smudge => match snapshot.as_ref() {
-                                    Some(grid) => {
-                                        smudge_pixel(grid, current_pixel, (x, y), &params, factors)
+                                    let t = (effective * strength).clamp(0.0, 1.0);
+                                    match blur_kernel.as_deref() {
+                                        Some(kernel) => {
+                                            soften_pixel(base, (x, y), base_pixel, t, kernel)
+                                        }
+                                        None => base_pixel,
                                     }
+                                }
+                                RetouchKind::Clone => {
+                                    clone_pixel(base, base_pixel, (x, y), clone_offset, effective)
+                                }
+                                RetouchKind::Repair => {
+                                    repair_pixel(base, base_pixel, (x, y), repair, effective)
+                                }
+                                RetouchKind::Smudge => match smudge_carried {
+                                    Some(carried) => smudge_pixel(
+                                        current_pixel,
+                                        carried,
+                                        &params,
+                                        coverage,
+                                        selection_coverage,
+                                    ),
                                     None => current_pixel,
                                 },
-                                RetouchKind::Warp => warp_pixel(
-                                    base,
-                                    base_pixel,
-                                    (x, y),
-                                    &params,
-                                    factors,
-                                    accumulated,
-                                ),
+                                RetouchKind::Warp => base_pixel,
                             };
                             if next_pixel != current_pixel {
                                 writes.push((local_x, local_y, next_pixel));
@@ -593,6 +720,222 @@ impl RetouchStroke {
                 }
             }
         }
+        bounds.to_rect()
+    }
+
+    /// Accumule la contribution d'une touche au champ de déplacement du trait.
+    fn accumulate_warp(
+        &mut self,
+        position: (f32, f32),
+        params: &DabParams,
+        width: u32,
+        height: u32,
+    ) {
+        if params.strength <= 0.0 || params.radius <= 0.0 {
+            return;
+        }
+        let half = params.radius;
+        let x0 = clamp_coord((position.0 - half - 1.0).floor());
+        let y0 = clamp_coord((position.1 - half - 1.0).floor());
+        let x1 = clamp_coord((position.0 + half + 1.0).ceil());
+        let y1 = clamp_coord((position.1 + half + 1.0).ceil());
+        let bounding = Rect::new(x0, y0, x1 - x0, y1 - y0);
+        let canvas = Rect::from_size(width, height);
+        let area = bounding.intersection(&canvas);
+        if area.is_empty() {
+            return;
+        }
+        let first_column = area.x as u32 / TILE_SIZE;
+        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
+        let first_row = area.y as u32 / TILE_SIZE;
+        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let mut changed = false;
+        let mut min_x = i32::MAX;
+        let mut min_y = i32::MAX;
+        let mut max_x = i32::MIN;
+        let mut max_y = i32::MIN;
+        for row in first_row..=last_row {
+            for column in first_column..=last_column {
+                let id = TileId::new(column, row);
+                let tile_rect = id.rect();
+                let sub = area.intersection(&tile_rect);
+                if sub.is_empty() {
+                    continue;
+                }
+                for y in sub.y..sub.bottom() {
+                    let local_y = (y - tile_rect.y) as u32;
+                    let py = y as f32 + 0.5 - position.1;
+                    for x in sub.x..sub.right() {
+                        let local_x = (x - tile_rect.x) as u32;
+                        let px = x as f32 + 0.5 - position.0;
+                        let distance = (px * px + py * py).sqrt() / params.radius;
+                        if !distance.is_finite() || distance >= 1.0 {
+                            continue;
+                        }
+                        let soft = 1.0 - smoothstep(0.0, 1.0, distance);
+                        let weight = soft * soft;
+                        let wp = (params.strength * weight).clamp(0.0, 1.0);
+                        if wp <= 0.0 {
+                            continue;
+                        }
+                        let (dx, dy) = match params.warp_mode {
+                            WarpMode::Push => (params.delta.0 * wp, params.delta.1 * wp),
+                            WarpMode::Pull => (-params.delta.0 * wp, -params.delta.1 * wp),
+                            WarpMode::Contract => (-px * 0.5 * wp, -py * 0.5 * wp),
+                            WarpMode::Expand => (px * 0.5 * wp, py * 0.5 * wp),
+                            WarpMode::Turn => {
+                                let angle = if params.delta.0.abs() > 1.0e-3 {
+                                    params.delta.0.signum() * std::f32::consts::FRAC_PI_2 * wp
+                                } else {
+                                    std::f32::consts::FRAC_PI_2 * wp
+                                };
+                                let (sin, cos) = angle.sin_cos();
+                                let rotated_x = px * cos - py * sin;
+                                let rotated_y = px * sin + py * cos;
+                                (rotated_x - px, rotated_y - py)
+                            }
+                        };
+                        if !dx.is_finite() || !dy.is_finite() || (dx == 0.0 && dy == 0.0) {
+                            continue;
+                        }
+                        self.warp_field.add(id, local_x, local_y, dx, dy);
+                        changed = true;
+                        min_x = min_x.min(x);
+                        max_x = max_x.max(x);
+                        min_y = min_y.min(y);
+                        max_y = max_y.max(y);
+                    }
+                }
+            }
+        }
+        if changed {
+            let rect = Rect::new(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1);
+            self.warp_bounds = Some(match self.warp_bounds {
+                Some(previous) => previous.union(&rect),
+                None => rect,
+            });
+        }
+    }
+
+    /// Applique le champ de déplacement accumulé au calque cible à partir de
+    /// la base immuable (mapping inverse à point fixe, échantillonnage
+    /// bilinéaire prémultiplié).
+    fn apply_warp_field(&mut self, base: &TileGrid, target: &mut TileGrid) -> Rect {
+        let Some(footprint) = self.warp_bounds else {
+            return Rect::empty();
+        };
+        if self.warp_field.is_empty() {
+            return Rect::empty();
+        }
+        let max_norm = self.warp_field.max_norm();
+        if !max_norm.is_finite() || max_norm <= 0.0 {
+            self.warp_field = WarpField::default();
+            self.warp_bounds = None;
+            return Rect::empty();
+        }
+        let pad = max_norm.ceil().clamp(0.0, COORD_LIMIT) as i32;
+        let expanded = Rect::new(
+            footprint.x.saturating_sub(pad),
+            footprint.y.saturating_sub(pad),
+            footprint.width.saturating_add(pad.saturating_mul(2)),
+            footprint.height.saturating_add(pad.saturating_mul(2)),
+        );
+        let canvas = Rect::from_size(self.width, self.height);
+        let area = expanded.intersection(&canvas);
+        if area.is_empty() {
+            self.warp_field = WarpField::default();
+            self.warp_bounds = None;
+            return Rect::empty();
+        }
+        let selection = self.selection.clone();
+        let first_column = area.x as u32 / TILE_SIZE;
+        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
+        let first_row = area.y as u32 / TILE_SIZE;
+        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let mut bounds = DirtyBounds::default();
+        for row in first_row..=last_row {
+            for column in first_column..=last_column {
+                let id = TileId::new(column, row);
+                let tile_rect = id.rect();
+                let sub = area.intersection(&tile_rect);
+                if sub.is_empty() {
+                    continue;
+                }
+                let selection_tile = match &selection {
+                    Some(mask) => match mask.tile(id) {
+                        Some(tile) => Some(tile.clone()),
+                        None => continue,
+                    },
+                    None => None,
+                };
+                let old_target = target.tile(id).cloned();
+                let mut writes: Vec<(u32, u32, Rgba8)> = Vec::new();
+                for y in sub.y..sub.bottom() {
+                    let local_y = (y - tile_rect.y) as u32;
+                    for x in sub.x..sub.right() {
+                        let local_x = (x - tile_rect.x) as u32;
+                        let selection_coverage = match &selection_tile {
+                            Some(mask) => {
+                                let value = mask.get(local_x, local_y).r;
+                                if value == 0 {
+                                    continue;
+                                }
+                                value as f32 * (1.0 / 255.0)
+                            }
+                            None => 1.0,
+                        };
+                        let qx = x as f32 + 0.5;
+                        let qy = y as f32 + 0.5;
+                        let mut px = qx;
+                        let mut py = qy;
+                        let mut finite = true;
+                        for _ in 0..WARP_ITERATIONS {
+                            let displacement = self.warp_field.sample(px, py);
+                            px = qx - displacement[0];
+                            py = qy - displacement[1];
+                            if !px.is_finite() || !py.is_finite() {
+                                finite = false;
+                                break;
+                            }
+                        }
+                        let base_pixel = base.get(x, y);
+                        let sampled_lin = if finite {
+                            sample_grid_linear(base, px, py, false)
+                        } else {
+                            LinRgba::TRANSPARENT
+                        };
+                        let next_pixel = if selection_coverage >= 1.0 {
+                            if finite && (px - qx).abs() <= 1.0e-6 && (py - qy).abs() <= 1.0e-6 {
+                                base_pixel
+                            } else {
+                                Rgba8::from_linear_premultiplied(sampled_lin)
+                            }
+                        } else {
+                            let dst = base_pixel.to_linear_premultiplied();
+                            let blended = dst.lerp(sampled_lin, selection_coverage);
+                            Rgba8::from_linear_premultiplied(blended)
+                        };
+                        let current_pixel = match &old_target {
+                            Some(tile) => tile.get(local_x, local_y),
+                            None => Rgba8::TRANSPARENT,
+                        };
+                        if next_pixel != current_pixel {
+                            writes.push((local_x, local_y, next_pixel));
+                            bounds.include(x, y);
+                        }
+                    }
+                }
+                if !writes.is_empty() {
+                    if let Some(tile) = target.tile_mut(id) {
+                        for (local_x, local_y, pixel) in writes {
+                            tile.set(local_x, local_y, pixel);
+                        }
+                    }
+                }
+            }
+        }
+        self.warp_field = WarpField::default();
+        self.warp_bounds = None;
         bounds.to_rect()
     }
 }
@@ -626,111 +969,171 @@ fn smoothstep(edge0: f32, edge1: f32, value: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Poids d'appartenance d'un pixel à l'intervalle de luminance ciblé.
+/// Canaux linéaires (sRGB décodé) d'un pixel opaque ou à alpha partiel.
+fn linear_rgb(pixel: Rgba8) -> [f32; 3] {
+    [
+        srgb_u8_to_linear(pixel.r),
+        srgb_u8_to_linear(pixel.g),
+        srgb_u8_to_linear(pixel.b),
+    ]
+}
+
+/// Luminance linéaire Rec. 709 d'un pixel.
+fn linear_luma(pixel: Rgba8) -> f32 {
+    let rgb = linear_rgb(pixel);
+    0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+}
+
+/// Poids d'appartenance d'un pixel à l'intervalle de luminance ciblé
+/// (masques quadratiques linéaires, évalués sur `Y` avant opération).
 fn range_weight(range: ToneRange, pixel: Rgba8) -> f32 {
     if pixel.a == 0 {
         return 0.0;
     }
-    let luma = (0.2126 * pixel.r as f32 + 0.7152 * pixel.g as f32 + 0.0722 * pixel.b as f32)
-        * (1.0 / 255.0);
+    let y = linear_luma(pixel).clamp(0.0, 1.0);
     match range {
-        ToneRange::Shadows => 1.0 - smoothstep(0.25, 0.65, luma),
-        ToneRange::Highlights => smoothstep(0.35, 0.75, luma),
-        ToneRange::Midtones => smoothstep(0.08, 0.32, luma) * (1.0 - smoothstep(0.68, 0.92, luma)),
+        ToneRange::Shadows => (1.0 - y) * (1.0 - y),
+        ToneRange::Midtones => 4.0 * y * (1.0 - y),
+        ToneRange::Highlights => y * y,
     }
+    .clamp(0.0, 1.0)
 }
 
-/// Esquive ou brûlage : exposition linéaire locale, alpha préservé.
-fn exposure_pixel(pixel: Rgba8, amount: f32, dodge: bool) -> Rgba8 {
-    if pixel.a == 0 || !amount.is_finite() || amount <= 0.0 {
+/// Esquive ou brûlage : exposition linéaire locale (`±E` EV), alpha préservé.
+fn exposure_pixel(pixel: Rgba8, ev: f32, dodge: bool) -> Rgba8 {
+    if pixel.a == 0 || !ev.is_finite() || ev <= 0.0 {
         return pixel;
     }
-    let amount = amount.clamp(0.0, 1.0);
-    let gain = 2.0f32.powf(if dodge { amount } else { -amount });
+    let ev = ev.clamp(0.0, 2.0);
+    let gain = 2.0f32.powf(if dodge { ev } else { -ev });
     let adjust = |value: u8| -> u8 { linear_to_srgb_u8(srgb_u8_to_linear(value) * gain) };
     Rgba8::new(adjust(pixel.r), adjust(pixel.g), adjust(pixel.b), pixel.a)
 }
 
-/// Saturation locale : facteur `1 + t` autour de la luminance sRGB.
+/// Saturation locale : étirement du chroma linéaire autour de `Y`.
 fn saturate_pixel(pixel: Rgba8, t: f32) -> Rgba8 {
     if pixel.a == 0 || !t.is_finite() || t <= 0.0 {
         return pixel;
     }
+    if pixel.r == pixel.g && pixel.g == pixel.b {
+        return pixel;
+    }
     let t = t.clamp(0.0, 1.0);
-    let r = pixel.r as f32;
-    let g = pixel.g as f32;
-    let b = pixel.b as f32;
-    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let rgb = linear_rgb(pixel);
+    let y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
     let factor = 1.0 + t;
-    let mix =
-        |channel: f32| -> u8 { (luma + (channel - luma) * factor).round().clamp(0.0, 255.0) as u8 };
-    Rgba8::new(mix(r), mix(g), mix(b), pixel.a)
+    let mix = |channel: f32| -> u8 { linear_to_srgb_u8(y + (channel - y) * factor) };
+    Rgba8::new(mix(rgb[0]), mix(rgb[1]), mix(rgb[2]), pixel.a)
 }
 
-/// Moyenne 3×3 des voisins opaques de la base, pondérée par l'alpha.
-fn neighbor_average(base: &TileGrid, xy: (i32, i32), center: Rgba8) -> [f32; 3] {
-    let mut sum = [0.0f32; 3];
-    let mut weight = 0.0f32;
-    for dy in -1..=1 {
-        for dx in -1..=1 {
-            let pixel = base.get(xy.0 + dx, xy.1 + dy);
-            if pixel.a == 0 {
-                continue;
-            }
-            let w = pixel.a as f32 * (1.0 / 255.0);
-            sum[0] += pixel.r as f32 * w;
-            sum[1] += pixel.g as f32 * w;
-            sum[2] += pixel.b as f32 * w;
-            weight += w;
+/// Écart-type du flou local pour netteté/adoucissement.
+fn clamp_blur_sigma(size: f32) -> f32 {
+    (size / 12.0).clamp(0.6, 4.0)
+}
+
+/// Noyau gaussien normalisé tronqué à `⌈3σ⌉`.
+fn gaussian_kernel(sigma: f32) -> Vec<f32> {
+    let sigma = sigma.clamp(0.6, 4.0);
+    let radius = (3.0 * sigma).ceil() as i32;
+    let mut kernel = Vec::with_capacity((radius * 2 + 1) as usize);
+    let mut sum = 0.0f32;
+    for offset in -radius..=radius {
+        let weight = (-(offset as f32 * offset as f32) / (2.0 * sigma * sigma)).exp();
+        kernel.push(weight);
+        sum += weight;
+    }
+    if sum > 0.0 {
+        for weight in &mut kernel {
+            *weight /= sum;
         }
     }
-    if weight <= 0.0 {
-        return [center.r as f32, center.g as f32, center.b as f32];
-    }
-    [sum[0] / weight, sum[1] / weight, sum[2] / weight]
+    kernel
 }
 
-/// Netteté : renforcement du contraste local par rapport à la moyenne 3×3.
-fn sharpen_pixel(base: &TileGrid, xy: (i32, i32), center: Rgba8, t: f32) -> Rgba8 {
+/// Flou gaussien séparable linéaire sur la base immuable, bords clampés.
+fn gaussian_blur_linear(base: &TileGrid, xy: (i32, i32), kernel: &[f32]) -> [f32; 3] {
+    let width = base.width() as i32;
+    let height = base.height() as i32;
+    if width <= 0 || height <= 0 || kernel.is_empty() {
+        return [0.0; 3];
+    }
+    let radius = (kernel.len() / 2) as i32;
+    let mut out = [0.0f32; 3];
+    for dy in -radius..=radius {
+        let sy = (xy.1 + dy).clamp(0, height - 1);
+        let wy = kernel[(dy + radius) as usize];
+        if wy <= 0.0 {
+            continue;
+        }
+        for dx in -radius..=radius {
+            let sx = (xy.0 + dx).clamp(0, width - 1);
+            let weight = wy * kernel[(dx + radius) as usize];
+            if weight <= 0.0 {
+                continue;
+            }
+            let pixel = base.get(sx, sy);
+            let linear = linear_rgb(pixel);
+            out[0] += linear[0] * weight;
+            out[1] += linear[1] * weight;
+            out[2] += linear[2] * weight;
+        }
+    }
+    out
+}
+
+/// Min/max linéaires du voisinage 3×3 (bords clampés) pour borner les halos.
+fn local_min_max_linear(base: &TileGrid, xy: (i32, i32), channel: usize) -> (f32, f32) {
+    let width = base.width() as i32;
+    let height = base.height() as i32;
+    let mut min = 1.0f32;
+    let mut max = 0.0f32;
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let sx = (xy.0 + dx).clamp(0, width - 1);
+            let sy = (xy.1 + dy).clamp(0, height - 1);
+            let value = linear_rgb(base.get(sx, sy))[channel].clamp(0.0, 1.0);
+            min = min.min(value);
+            max = max.max(value);
+        }
+    }
+    (min, max)
+}
+
+/// Netteté : détail gaussien borné par les min/max locaux 3×3.
+fn sharpen_pixel(base: &TileGrid, xy: (i32, i32), center: Rgba8, t: f32, kernel: &[f32]) -> Rgba8 {
     if center.a == 0 || !t.is_finite() || t <= 0.0 {
         return center;
     }
-    let avg = neighbor_average(base, xy, center);
-    let amount = t.clamp(0.0, 1.0) * 2.0;
-    let mix = |value: u8, mean: f32| -> u8 {
-        (value as f32 + (value as f32 - mean) * amount)
-            .round()
-            .clamp(0.0, 255.0) as u8
-    };
-    Rgba8::new(
-        mix(center.r, avg[0]),
-        mix(center.g, avg[1]),
-        mix(center.b, avg[2]),
-        center.a,
-    )
-}
-
-/// Adoucissement : rapproche le pixel de la moyenne 3×3 de la base.
-fn soften_pixel(base: &TileGrid, xy: (i32, i32), center: Rgba8, t: f32) -> Rgba8 {
-    if center.a == 0 || !t.is_finite() || t <= 0.0 {
-        return center;
-    }
-    let avg = neighbor_average(base, xy, center);
     let t = t.clamp(0.0, 1.0);
-    let mix = |value: u8, mean: f32| -> u8 {
-        (value as f32 + (mean - value as f32) * t)
-            .round()
-            .clamp(0.0, 255.0) as u8
-    };
-    Rgba8::new(
-        mix(center.r, avg[0]),
-        mix(center.g, avg[1]),
-        mix(center.b, avg[2]),
-        center.a,
-    )
+    let center_lin = linear_rgb(center);
+    let blurred = gaussian_blur_linear(base, xy, kernel);
+    let mut out = [0u8; 3];
+    for channel in 0..3 {
+        let (min, max) = local_min_max_linear(base, xy, channel);
+        let detail = center_lin[channel] - blurred[channel];
+        let value = (center_lin[channel] + t * detail).clamp(min, max);
+        out[channel] = linear_to_srgb_u8(value);
+    }
+    Rgba8::new(out[0], out[1], out[2], center.a)
 }
 
-/// Mélange linéaire RVB en sRGB, alpha de `pixel` préservé.
+/// Adoucissement : rapproche linéairement le pixel du flou gaussien.
+fn soften_pixel(base: &TileGrid, xy: (i32, i32), center: Rgba8, t: f32, kernel: &[f32]) -> Rgba8 {
+    if center.a == 0 || !t.is_finite() || t <= 0.0 {
+        return center;
+    }
+    let t = t.clamp(0.0, 1.0);
+    let center_lin = linear_rgb(center);
+    let blurred = gaussian_blur_linear(base, xy, kernel);
+    let mut out = [0u8; 3];
+    for channel in 0..3 {
+        let value = center_lin[channel] + (blurred[channel] - center_lin[channel]) * t;
+        out[channel] = linear_to_srgb_u8(value);
+    }
+    Rgba8::new(out[0], out[1], out[2], center.a)
+}
+
+/// Mélange sRGB de `pixel` vers `target`, alpha de `pixel` préservé.
 fn blend_rgb(pixel: Rgba8, target: [f32; 3], t: f32) -> Rgba8 {
     if !t.is_finite() || t <= 0.0 {
         return pixel;
@@ -749,20 +1152,26 @@ fn blend_rgb(pixel: Rgba8, target: [f32; 3], t: f32) -> Rgba8 {
     )
 }
 
-/// Clonage : copie la couleur de la base au décalage stable, alpha préservé.
+/// Clonage : copie la source au décalage stable en prémultiplié, couleur et
+/// alpha mis à jour par la couverture `t`. Une source transparente est ignorée.
 fn clone_pixel(base: &TileGrid, pixel: Rgba8, xy: (i32, i32), offset: (i32, i32), t: f32) -> Rgba8 {
-    if pixel.a == 0 || t <= 0.0 {
+    if !t.is_finite() || t <= 0.0 {
         return pixel;
     }
     let source = base.get(xy.0 + offset.0, xy.1 + offset.1);
     if source.a == 0 {
         return pixel;
     }
-    blend_rgb(
-        pixel,
-        [source.r as f32, source.g as f32, source.b as f32],
-        t,
-    )
+    let t = t.clamp(0.0, 1.0);
+    let dst = pixel.to_linear_premultiplied();
+    let src = source.to_linear_premultiplied();
+    let blended = LinRgba {
+        r: dst.r + (src.r - dst.r) * t,
+        g: dst.g + (src.g - dst.g) * t,
+        b: dst.b + (src.b - dst.b) * t,
+        a: dst.a + (src.a - dst.a) * t,
+    };
+    Rgba8::from_linear_premultiplied(blended)
 }
 
 /// Réparation : copie le patch choisi ou retombe sur la moyenne de l'anneau.
@@ -791,183 +1200,78 @@ fn repair_pixel(base: &TileGrid, pixel: Rgba8, xy: (i32, i32), plan: RepairPlan,
     }
 }
 
-/// Échantillonnage bilinéaire (coordonnées continues, centres à `x + 0.5`).
+/// Échantillonnage bilinéaire linéaire prémultiplié (centres à `x + 0.5`).
 ///
-/// Les coordonnées sont bornées au canevas ; l'interpolation est pondérée par
-/// l'alpha (prémultiplié) pour éviter les halos sur les bords transparents.
-fn sample_grid(grid: &TileGrid, coord_x: f32, coord_y: f32) -> Rgba8 {
+/// Si `clamp_edges` est vrai, les coordonnées sont bornées au canevas ; sinon
+/// toute lecture hors document vaut transparent (utilisé par la déformation).
+fn sample_grid_linear(grid: &TileGrid, coord_x: f32, coord_y: f32, clamp_edges: bool) -> LinRgba {
     let width = grid.width();
     let height = grid.height();
     if width == 0 || height == 0 || !coord_x.is_finite() || !coord_y.is_finite() {
-        return Rgba8::TRANSPARENT;
+        return LinRgba::TRANSPARENT;
     }
     let max_x = width as f32 - 1.0;
     let max_y = height as f32 - 1.0;
-    let sx = (coord_x - 0.5).clamp(0.0, max_x);
-    let sy = (coord_y - 0.5).clamp(0.0, max_y);
+    let (sx, sy) = if clamp_edges {
+        (
+            (coord_x - 0.5).clamp(0.0, max_x),
+            (coord_y - 0.5).clamp(0.0, max_y),
+        )
+    } else {
+        (coord_x - 0.5, coord_y - 0.5)
+    };
     let x0 = sx.floor() as i32;
     let y0 = sy.floor() as i32;
-    let x1 = (x0 + 1).min(width as i32 - 1);
-    let y1 = (y0 + 1).min(height as i32 - 1);
-    let fx = sx - x0 as f32;
-    let fy = sy - y0 as f32;
-
+    let x1 = if clamp_edges {
+        x0.saturating_add(1).min(width as i32 - 1)
+    } else {
+        x0.saturating_add(1)
+    };
+    let y1 = if clamp_edges {
+        y0.saturating_add(1).min(height as i32 - 1)
+    } else {
+        y0.saturating_add(1)
+    };
+    let fx = (sx - x0 as f32).clamp(0.0, 1.0);
+    let fy = (sy - y0 as f32).clamp(0.0, 1.0);
     let samples = [
         (grid.get(x0, y0), (1.0 - fx) * (1.0 - fy)),
         (grid.get(x1, y0), fx * (1.0 - fy)),
         (grid.get(x0, y1), (1.0 - fx) * fy),
         (grid.get(x1, y1), fx * fy),
     ];
-    let mut alpha = 0.0f32;
-    let mut premul = [0.0f32; 3];
+    let mut out = LinRgba::TRANSPARENT;
     for (pixel, weight) in samples {
-        let a = pixel.a as f32 * (1.0 / 255.0) * weight;
-        alpha += a;
-        premul[0] += pixel.r as f32 * a;
-        premul[1] += pixel.g as f32 * a;
-        premul[2] += pixel.b as f32 * a;
+        if weight <= 0.0 {
+            continue;
+        }
+        let linear = pixel.to_linear_premultiplied();
+        out.r += linear.r * weight;
+        out.g += linear.g * weight;
+        out.b += linear.b * weight;
+        out.a += linear.a * weight;
     }
-    if alpha <= 1.0e-6 {
-        return Rgba8::TRANSPARENT;
-    }
-    Rgba8::new(
-        (premul[0] / alpha).round().clamp(0.0, 255.0) as u8,
-        (premul[1] / alpha).round().clamp(0.0, 255.0) as u8,
-        (premul[2] / alpha).round().clamp(0.0, 255.0) as u8,
-        (alpha * 255.0).round().clamp(0.0, 255.0) as u8,
-    )
+    out
 }
 
-/// Étalement : prélève la couleur de la sortie au décalage du trait.
+/// Étalement : dépose le tampon porté prémultiplié avec la couverture de la
+/// touche (la sélection limite la destination).
 fn smudge_pixel(
-    grid: &TileGrid,
     current: Rgba8,
-    xy: (i32, i32),
+    carried: LinRgba,
     params: &DabParams,
-    factors: PixelSample,
+    coverage: f32,
+    selection: f32,
 ) -> Rgba8 {
-    if current.a == 0 || params.strength <= 0.0 || factors.coverage <= 0.0 {
+    if params.strength <= 0.0 || coverage <= 0.0 || selection <= 0.0 {
         return current;
     }
-    let sx = xy.0 as f32 + 0.5 - params.delta.0;
-    let sy = xy.1 as f32 + 0.5 - params.delta.1;
-    let source = sample_grid(grid, sx, sy);
-    if source.a == 0 {
+    let weight = (params.strength * coverage * selection * params.pressure_scale).clamp(0.0, 1.0);
+    if weight <= 0.0 {
         return current;
     }
-    let mut rgb = [source.r as f32, source.g as f32, source.b as f32];
-    if params.finger {
-        let mut sum = [0.0f32; 3];
-        let mut count = 0.0f32;
-        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let neighbor = grid.get(xy.0 + dx, xy.1 + dy);
-            if neighbor.a == 0 {
-                continue;
-            }
-            sum[0] += neighbor.r as f32;
-            sum[1] += neighbor.g as f32;
-            sum[2] += neighbor.b as f32;
-            count += 1.0;
-        }
-        if count > 0.0 {
-            let blend = 0.2;
-            rgb[0] += (sum[0] / count - rgb[0]) * blend;
-            rgb[1] += (sum[1] / count - rgb[1]) * blend;
-            rgb[2] += (sum[2] / count - rgb[2]) * blend;
-        }
-    }
-    let mut weight =
-        (factors.coverage * factors.selection * params.pressure_scale * params.strength)
-            .clamp(0.0, 1.0);
-    if params.finger {
-        weight = (weight * 1.05).min(1.0);
-    }
-    blend_rgb(current, rgb, weight)
-}
-
-/// Déformation géométrique locale lisant la base immuable.
-fn warp_pixel(
-    base: &TileGrid,
-    base_pixel: Rgba8,
-    xy: (i32, i32),
-    params: &DabParams,
-    factors: PixelSample,
-    accumulated: f32,
-) -> Rgba8 {
-    if base_pixel.a == 0
-        || params.strength <= 0.0
-        || factors.coverage <= 0.0
-        || factors.selection <= 0.0
-        || accumulated <= 0.0
-    {
-        return base_pixel;
-    }
-    let t = (accumulated * params.strength).clamp(0.0, 1.0);
-    if t <= 0.0 || params.radius <= 0.0 {
-        return base_pixel;
-    }
-    let offset_x = xy.0 as f32 + 0.5 - params.position.0;
-    let offset_y = xy.1 as f32 + 0.5 - params.position.1;
-    let nx = offset_x / params.radius;
-    let ny = offset_y / params.radius;
-    let distance = (nx * nx + ny * ny).sqrt();
-    if distance >= 1.0 {
-        return base_pixel;
-    }
-    let shape = (1.0 - distance * distance).clamp(0.0, 1.0);
-    let k = (t * shape).clamp(0.0, 1.0);
-    let center_x = xy.0 as f32 + 0.5;
-    let center_y = xy.1 as f32 + 0.5;
-    let (source_x, source_y) = match params.warp_mode {
-        WarpMode::Push | WarpMode::Pull => {
-            let length = (params.delta.0 * params.delta.0 + params.delta.1 * params.delta.1).sqrt();
-            let (dir_x, dir_y) = if length.is_finite() && length > 1.0e-4 {
-                (params.delta.0 / length, params.delta.1 / length)
-            } else {
-                (1.0, 0.0)
-            };
-            let magnitude = params.radius * 0.5 * k;
-            let sign = if params.warp_mode == WarpMode::Push {
-                -1.0
-            } else {
-                1.0
-            };
-            (
-                center_x + sign * dir_x * magnitude,
-                center_y + sign * dir_y * magnitude,
-            )
-        }
-        WarpMode::Contract => {
-            let scale = 1.0 + 0.5 * k;
-            (
-                params.position.0 + offset_x * scale,
-                params.position.1 + offset_y * scale,
-            )
-        }
-        WarpMode::Expand => {
-            let scale = 1.0 - 0.5 * k;
-            (
-                params.position.0 + offset_x * scale,
-                params.position.1 + offset_y * scale,
-            )
-        }
-        WarpMode::Turn => {
-            let angle = 1.5 * k;
-            let (sin, cos) = angle.sin_cos();
-            let rotated_x = offset_x * cos + offset_y * sin;
-            let rotated_y = -offset_x * sin + offset_y * cos;
-            (params.position.0 + rotated_x, params.position.1 + rotated_y)
-        }
-    };
-    let sampled = sample_grid(base, source_x, source_y);
-    if sampled.a == 0 {
-        return base_pixel;
-    }
-    blend_rgb(
-        base_pixel,
-        [sampled.r as f32, sampled.g as f32, sampled.b as f32],
-        t,
-    )
+    let dst = current.to_linear_premultiplied();
+    Rgba8::from_linear_premultiplied(dst.lerp(carried, weight))
 }
 
 /// Décalage de clonage stable choisi depuis la position initiale du trait.
@@ -1130,9 +1434,9 @@ fn clamp_unit(value: f32) -> f32 {
 /// Espacement borné `[0.01, 2]`.
 fn sanitize_spacing(value: f32) -> f32 {
     if value.is_finite() {
-        value.clamp(0.01, 2.0)
+        value.clamp(0.02, 0.25)
     } else {
-        0.08
+        0.10
     }
 }
 
@@ -1170,10 +1474,14 @@ fn parse_warp_mode(label: &str) -> WarpMode {
 
 /// Applique les bornes documentées aux réglages de retouche.
 fn sanitize_settings(mut settings: RetouchSettings) -> RetouchSettings {
-    settings.size = if settings.size.is_finite() && settings.size >= 1.0 {
-        settings.size.min(1.0e6)
+    let (min_size, max_size) = match settings.kind {
+        RetouchKind::Warp => (10.0, 500.0),
+        _ => (1.0, 300.0),
+    };
+    settings.size = if settings.size.is_finite() {
+        settings.size.clamp(min_size, max_size)
     } else {
-        1.0
+        min_size
     };
     settings.hardness = clamp_unit(settings.hardness);
     settings.strength = clamp_unit(settings.strength);

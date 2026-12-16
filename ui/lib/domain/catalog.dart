@@ -265,7 +265,7 @@ const List<ToolSpec> tools = [
     shortcut: 'J',
     options: [
       ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 300, defaultValue: 48, step: 1, unit: 'px'),
-      ControlSpec(id: 'mode', label: 'Type', kind: ControlKind.choice, options: ['Objet', 'Réparation', 'Correcteur']),
+      ControlSpec(id: 'mode', label: 'Type', kind: ControlKind.choice, options: ['Objet', 'Réparation', 'Correcteur'], defaultChoice: 'Réparation'),
       ControlSpec(id: 'sampleAll', label: 'Échantillonner tous les calques', kind: ControlKind.toggle, defaultValue: 0),
     ],
   ),
@@ -290,7 +290,7 @@ const List<ToolSpec> tools = [
     options: [
       ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 300, defaultValue: 60, step: 1, unit: 'px'),
       ControlSpec(id: 'exposure', label: 'Exposition', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.3, step: 0.01, unit: '%'),
-      ControlSpec(id: 'range', label: 'Plage', kind: ControlKind.choice, options: ['Tons moyens', 'Ombres', 'Hautes lumières']),
+      ControlSpec(id: 'range', label: 'Plage', kind: ControlKind.choice, options: ['Tons moyens', 'Ombres', 'Hautes lumières'], defaultChoice: 'Tons moyens'),
     ],
   ),
   ToolSpec(
@@ -302,7 +302,7 @@ const List<ToolSpec> tools = [
     options: [
       ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 1, max: 300, defaultValue: 60, step: 1, unit: 'px'),
       ControlSpec(id: 'exposure', label: 'Exposition', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.3, step: 0.01, unit: '%'),
-      ControlSpec(id: 'range', label: 'Plage', kind: ControlKind.choice, options: ['Tons moyens', 'Ombres', 'Hautes lumières']),
+      ControlSpec(id: 'range', label: 'Plage', kind: ControlKind.choice, options: ['Tons moyens', 'Ombres', 'Hautes lumières'], defaultChoice: 'Tons moyens'),
     ],
   ),
   ToolSpec(
@@ -347,7 +347,7 @@ const List<ToolSpec> tools = [
     options: [
       ControlSpec(id: 'size', label: 'Taille', kind: ControlKind.slider, min: 10, max: 500, defaultValue: 150, step: 1, unit: 'px'),
       ControlSpec(id: 'strength', label: 'Force', kind: ControlKind.slider, min: 0, max: 1, defaultValue: 0.5, step: 0.01, unit: '%'),
-      ControlSpec(id: 'mode', label: 'Sens', kind: ControlKind.choice, options: ['Pousser', 'Tirer', 'Contracter', 'Expanser', 'Tourner']),
+      ControlSpec(id: 'mode', label: 'Sens', kind: ControlKind.choice, options: ['Pousser', 'Tirer', 'Contracter', 'Expanser', 'Tourner'], defaultChoice: 'Pousser'),
     ],
   ),
   ToolSpec(
@@ -831,7 +831,7 @@ const List<AdjustmentPreset> adjustmentPresets = [
 const List<EffectSpec> effects = [
   EffectSpec(id: 'gaussian', name: 'Flou gaussien', category: 'Flou', controls: [
     ControlSpec(id: 'radius', label: 'Rayon', kind: ControlKind.slider, min: 0, max: 200, defaultValue: 12, step: 1, unit: 'px'),
-    ControlSpec(id: 'quality', label: 'Qualité', kind: ControlKind.choice, options: ['Brouillon', 'Normale', 'Haute']),
+    ControlSpec(id: 'quality', label: 'Qualité', kind: ControlKind.choice, options: ['Brouillon', 'Normale', 'Haute'], defaultChoice: 'Normale'),
   ]),
   EffectSpec(id: 'motion', name: 'Flou de mouvement', category: 'Flou', controls: [
     ControlSpec(id: 'angle', label: 'Angle', kind: ControlKind.slider, min: -180, max: 180, defaultValue: 0, step: 1, unit: '°'),

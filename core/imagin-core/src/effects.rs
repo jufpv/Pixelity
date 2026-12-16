@@ -20,15 +20,18 @@
 //!   distorsion (l'alpha est alors interpolé).
 //! - Les générateurs `clouds` remplit tout le canevas en opaque (couleurs
 //!   `colorA`/`colorB`) ; `noise` ajoute un bruit déterministe aux pixels
-//!   existants sans modifier leur alpha.
+//!   existants sans modifier leur alpha. `clouds` lit sa graine explicite
+//!   `seed` ; `noise`, sans contrôle de graine au catalogue, dérive une graine
+//!   fixe de l'identifiant de propriétaire (`owner_id`, donc de l'instance),
+//!   stable entre sessions.
 //! - Tous les aléas sont des hachages déterministes des coordonnées et d'une
 //!   graine : aucun accès à l'horloge, au système ou à l'OS.
 //! - Les dimensions nulles renvoient une grille vide sans erreur. Un
 //!   identifiant inconnu renvoie une erreur ([`CoreError::LayerNotFound`],
 //!   faute de variante dédiée dans le domaine stable).
-//! - L'effet `displace` utilise une carte de déplacement procédurale
-//!   déterministe (le contrôle `map` est une action sans ressource associée
-//!   dans le domaine pur).
+//! - L'effet `displace` sans carte fournie est une **identité documentée** :
+//!   le contrôle `map` est une action sans ressource associée dans le domaine
+//!   pur, aucune carte procédurale implicite n'est inventée.
 //!
 //! Les formules précises sont définies par ce module lorsque le catalogue ne
 //! contraint que les plages de contrôles.
@@ -180,8 +183,11 @@ pub fn apply_effect(
             fx_ripple(&src, amplitude, wavelength, phase)
         }
         "displace" => {
-            let scale = number(controls, owner_id, "scale", 32.0, 0.0, 200.0);
-            fx_displace(&src, scale)
+            // Le contrôle `scale` reste lu et borné pour rester aligné sur le
+            // catalogue, mais sans carte fournie l'effet est une identité
+            // documentée (aucune carte procédurale implicite).
+            let _ = number(controls, owner_id, "scale", 32.0, 0.0, 200.0);
+            src.clone()
         }
         "unsharp" => {
             let amount = number(controls, owner_id, "amount", 0.6, 0.0, 3.0);
@@ -267,7 +273,13 @@ pub fn apply_effect(
             let amount = number(controls, owner_id, "amount", 0.25, 0.0, 1.0);
             let monochrome = toggle(controls, owner_id, "monochrome", true);
             let gaussian = toggle(controls, owner_id, "gaussian", false);
-            fx_noise(&src, amount, monochrome, gaussian)
+            fx_noise(
+                &src,
+                amount,
+                monochrome,
+                gaussian,
+                seed_from_owner(owner_id),
+            )
         }
         "vignette" => {
             let amount = number(controls, owner_id, "amount", 0.4, -1.0, 1.0);
@@ -1007,24 +1019,15 @@ fn fx_ripple(src: &Buffer, amplitude: f32, wavelength: f32, phase_deg: f32) -> B
     out
 }
 
-fn fx_displace(src: &Buffer, scale: f32) -> Buffer {
-    if scale <= 0.0 {
-        return src.clone();
+/// Graine fixe et stable dérivée de l'identifiant de propriétaire/instance
+/// (FNV-1a 32 bits puis brassage [`hash_u32`]).
+fn seed_from_owner(owner_id: &str) -> u32 {
+    let mut hash = 0x811C_9DC5u32;
+    for byte in owner_id.as_bytes() {
+        hash ^= *byte as u32;
+        hash = hash.wrapping_mul(0x0100_0193);
     }
-    const CELL: f32 = 32.0;
-    let mut out = Buffer::new(src.width, src.height);
-    for y in 0..src.height {
-        for x in 0..src.width {
-            let u = x as f32 / CELL;
-            let v = y as f32 / CELL;
-            let nx = value_noise(u, v, 0x2B7E_1516) - 0.5;
-            let ny = value_noise(u + 5.5, v + 11.25, 0x6A09_E667) - 0.5;
-            let dx = nx * 2.0 * scale;
-            let dy = ny * 2.0 * scale;
-            out.pixels[y * src.width + x] = src.sample_clamp(x as f32 + dx, y as f32 + dy);
-        }
-    }
-    out
+    hash_u32(hash) | 1
 }
 
 // ---------------------------------------------------------------------------
@@ -1279,6 +1282,9 @@ fn fx_kaleidoscope(src: &Buffer, segments: usize, rotation_deg: f32) -> Buffer {
 }
 
 fn fx_offset(src: &Buffer, x_fraction: f32, y_fraction: f32) -> Buffer {
+    if x_fraction == 0.0 && y_fraction == 0.0 {
+        return src.clone();
+    }
     let dx = x_fraction * src.width as f32;
     let dy = y_fraction * src.height as f32;
     let mut out = Buffer::new(src.width, src.height);
@@ -1530,13 +1536,12 @@ fn fx_clouds(
     out
 }
 
-fn fx_noise(src: &Buffer, amount: f32, monochrome: bool, gaussian: bool) -> Buffer {
+fn fx_noise(src: &Buffer, amount: f32, monochrome: bool, gaussian: bool, seed: u32) -> Buffer {
     let mut out = src.clone();
     if amount <= 0.0 {
         return out;
     }
     let scale = amount * 0.5;
-    const SEED: u32 = 0x51ED_2701;
     for y in 0..src.height {
         for x in 0..src.width {
             let index = y * src.width + x;
@@ -1545,7 +1550,7 @@ fn fx_noise(src: &Buffer, amount: f32, monochrome: bool, gaussian: bool) -> Buff
                 continue;
             }
             let sample = |channel_seed: u32| -> f32 {
-                let seed = SEED ^ channel_seed;
+                let seed = seed ^ channel_seed;
                 if gaussian {
                     let sum = hash_coords(x as i64, y as i64, seed)
                         + hash_coords(x as i64, y as i64, seed.wrapping_add(1))

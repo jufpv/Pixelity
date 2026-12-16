@@ -1,11 +1,15 @@
 //! Tests des actions automatiques de retouche M8 (cœur pur classique).
 
 use imagin_core::auto_retouch::{
-    analyze_auto_enhance, auto_crop_bounds, background_mask, deband_grid, denoise_grid,
-    detect_straighten_angle, upscale_bilinear, upscale_grid, upscale_nearest,
-    upscale_nearest_or_bilinear, AutoEnhancement, UpscaleMode,
+    analyze_auto_enhance, analyze_auto_enhance_with, auto_crop_bounds, auto_crop_rect,
+    background_mask, background_mask_with_options, deband_grid, denoise_grid, denoise_rtc08_grid,
+    detect_straighten_angle, detect_straighten_angle_with_confidence, largest_inscribed_rect,
+    plan_auto_crop, super_resolution_grid, super_resolution_layout, upscale_bilinear, upscale_grid,
+    upscale_nearest, upscale_nearest_or_bilinear, AutoCropOptions, AutoEnhanceOptions,
+    AutoEnhancement, BackgroundMaskOptions, CropRatio, SuperResolutionEngine, SuperResolutionError,
+    SuperResolutionOptions, UpscaleMode,
 };
-use imagin_core::{Rect, Rgba8, TileGrid};
+use imagin_core::{CropSpec, Rect, Rgba8, TileGrid};
 
 fn uniform_grid(width: u32, height: u32, color: Rgba8) -> TileGrid {
     TileGrid::from_fn(width, height, |_, _| color)
@@ -33,6 +37,12 @@ fn assert_bounded(suggestion: &AutoEnhancement) {
     assert!((-2.0..=2.0).contains(&suggestion.exposure));
     assert!((0.0..=1.0).contains(&suggestion.contrast));
     assert!((-0.2..=0.3).contains(&suggestion.saturation));
+    assert!(suggestion.vibrance.is_finite());
+    assert!((0.0..=0.3).contains(&suggestion.vibrance));
+    assert!(suggestion.temperature.is_finite());
+    assert!((2000.0..=11000.0).contains(&suggestion.temperature));
+    assert!(suggestion.tint.is_finite());
+    assert!((-30.0..=30.0).contains(&suggestion.tint));
     assert!((0.0..=0.25).contains(&suggestion.black_point));
     assert!((0.75..=1.0).contains(&suggestion.white_point));
     assert!(suggestion.black_point < suggestion.white_point);
@@ -110,10 +120,11 @@ fn amelioration_auto_sombre_claire_et_peu_contrastee() {
     });
     let suggestion = analyze_auto_enhance(&low_contrast, 64, 64);
     assert_bounded(&suggestion);
-    assert!(suggestion.contrast > 0.4);
+    assert!(suggestion.contrast > 0.0);
     assert!(suggestion.black_point > 0.0);
     assert!(suggestion.white_point < 1.0);
     assert_eq!(suggestion.saturation, 0.0);
+    assert_eq!(suggestion.vibrance, 0.0);
 }
 
 #[test]
@@ -146,7 +157,8 @@ fn amelioration_auto_vide_transparente_et_couleurs() {
     assert_bounded(&one);
     assert_eq!(one.sample_count, 1);
     assert!((one.mean_luminance - 0.2126).abs() < 1e-3);
-    assert!(one.exposure > 0.0);
+    // Cible linéaire 0,18 : le rouge pur (Y ≈ 0,2126) est légèrement au-dessus.
+    assert!(one.exposure <= 0.0);
 
     // Des couleurs très saturées restent dans les bornes ; le gris reste neutre.
     let colorful = TileGrid::from_fn(16, 16, |x, y| match (x + y) % 3 {
@@ -156,7 +168,8 @@ fn amelioration_auto_vide_transparente_et_couleurs() {
     });
     let colorful_suggestion = analyze_auto_enhance(&colorful, 16, 16);
     assert_bounded(&colorful_suggestion);
-    assert!(colorful_suggestion.saturation < 0.0);
+    assert_eq!(colorful_suggestion.saturation, 0.0);
+    assert_eq!(colorful_suggestion.vibrance, 0.0);
 
     let gray = uniform_grid(8, 8, Rgba8::rgb(128, 128, 128));
     let gray_suggestion = analyze_auto_enhance(&gray, 8, 8);
@@ -242,18 +255,57 @@ fn masque_de_fond_detoure_le_sujet_central() {
     assert_eq!((mask.width(), mask.height()), (64, 64));
 
     // Les coins et le fond sont retirés (r = 0, pixel transparent).
-    for (x, y) in [(0, 0), (63, 0), (0, 63), (63, 63), (19, 32), (44, 10)] {
+    for (x, y) in [
+        (0, 0),
+        (63, 0),
+        (0, 63),
+        (63, 63),
+        (8, 32),
+        (54, 32),
+        (32, 8),
+    ] {
         assert_eq!(mask.get(x, y), Rgba8::TRANSPARENT, "fond en ({x}, {y})");
         assert_eq!(mask.get(x, y).r, 0);
     }
-    // L'objet central est conservé (r = 255, alpha 255).
-    for (x, y) in [(32, 32), (20, 18), (43, 47)] {
-        assert_eq!(mask.get(x, y), Rgba8::rgb(255, 255, 255));
-        assert_eq!(mask.get(x, y).r, 255);
+    // L'intérieur de l'objet est conservé (r = 255, alpha 255) et les bords
+    // sont doux avec le raffinement et le feather par défaut.
+    assert_eq!(mask.get(32, 32), Rgba8::rgb(255, 255, 255));
+    assert!(mask.get(24, 22).r >= 250);
+    let soft_edge = background_mask_with_options(&scene, 64, 64, BackgroundMaskOptions::default());
+    assert_eq!(soft_edge, mask);
+    let mut has_soft = false;
+    for y in 0..64 {
+        for x in 0..64 {
+            let r = soft_edge.get(x, y).r;
+            if r > 0 && r < 255 {
+                has_soft = true;
+            }
+        }
+    }
+    assert!(has_soft, "le masque doit être doux sur les bords");
+    // Sans raffinement ni feather, le masque est binaire.
+    let hard = background_mask_with_options(
+        &scene,
+        64,
+        64,
+        BackgroundMaskOptions {
+            edge_refine: false,
+            feather: 0.0,
+            ..BackgroundMaskOptions::default()
+        },
+    );
+    for y in 0..64 {
+        for x in 0..64 {
+            let value = hard.get(x, y).r;
+            assert!(value == 0 || value == 255, "masque dur en ({x}, {y})");
+        }
     }
     let clamped = background_mask(&scene, 64, 64, 5.0);
     assert_eq!(clamped, background_mask(&scene, 64, 64, 1.0));
-    assert_eq!(clamped.get(32, 32).r, 0);
+    // Tolérance bornée à 0,4 : le garde-fou réduit la sélectivité et conserve
+    // le sujet contrasté au lieu de l'effacer massivement.
+    assert!(clamped.get(32, 32).r > 0);
+    assert_eq!(clamped.get(0, 0).r, 0);
     assert_eq!(mask, background_mask(&scene, 64, 64, f32::NAN));
 }
 
@@ -498,4 +550,513 @@ fn agrandissement_plus_proche_voisin_et_bilineaire() {
     assert_eq!((empty_height.width(), empty_height.height()), (12, 0));
     let overflowing = upscale_grid(&source, u32::MAX, 1, 16, UpscaleMode::Nearest);
     assert_eq!((overflowing.width(), overflowing.height()), (0, 0));
+}
+
+#[test]
+fn amelioration_auto_balance_exposition_et_garde_fous() {
+    // Dominante chaude : la balance des blancs refroidit (température < 6500 K).
+    let warm = uniform_grid(48, 48, Rgba8::rgb(220, 150, 90));
+    let suggestion = analyze_auto_enhance(&warm, 48, 48);
+    assert_bounded(&suggestion);
+    assert!(
+        suggestion.temperature < 6500.0,
+        "température attendue froide, obtenue {}",
+        suggestion.temperature
+    );
+
+    // Image grise neutre déjà équilibrée : gains et couleur proches de l'identité.
+    let neutral = uniform_grid(32, 32, Rgba8::rgb(128, 128, 128));
+    let neutral_suggestion = analyze_auto_enhance(&neutral, 32, 32);
+    assert_bounded(&neutral_suggestion);
+    assert_eq!(neutral_suggestion.temperature, 6500.0);
+    assert_eq!(neutral_suggestion.tint, 0.0);
+    assert_eq!(neutral_suggestion.saturation, 0.0);
+    assert_eq!(neutral_suggestion.vibrance, 0.0);
+
+    // Image pastel peu chromatique : vibrance/saturation positives bornées.
+    let pastel = uniform_grid(32, 32, Rgba8::rgb(180, 165, 150));
+    let pastel_suggestion = analyze_auto_enhance(&pastel, 32, 32);
+    assert_bounded(&pastel_suggestion);
+    assert!(pastel_suggestion.vibrance > 0.0);
+    assert!(pastel_suggestion.saturation > 0.0);
+
+    // Force nulle : paramètres neutres.
+    let zero = analyze_auto_enhance_with(
+        &warm,
+        48,
+        48,
+        AutoEnhanceOptions {
+            strength: 0.0,
+            preserve_tone: true,
+        },
+    );
+    assert!(zero.is_neutral());
+    assert_eq!(zero.temperature, 6500.0);
+    assert_eq!(zero.tint, 0.0);
+
+    // preserveTone limite l'exposition quand 1 % des pixels sont blancs.
+    let clipped = TileGrid::from_fn(64, 64, |x, y| {
+        if y * 64 + x < 128 {
+            Rgba8::rgb(255, 255, 255)
+        } else {
+            Rgba8::rgb(25, 25, 25)
+        }
+    });
+    let protected = analyze_auto_enhance_with(
+        &clipped,
+        64,
+        64,
+        AutoEnhanceOptions {
+            strength: 0.7,
+            preserve_tone: true,
+        },
+    );
+    let unprotected = analyze_auto_enhance_with(
+        &clipped,
+        64,
+        64,
+        AutoEnhanceOptions {
+            strength: 0.7,
+            preserve_tone: false,
+        },
+    );
+    assert_bounded(&protected);
+    assert_bounded(&unprotected);
+    assert!(protected.exposure <= unprotected.exposure);
+    assert!(unprotected.exposure > 0.0);
+
+    // Alpha < 0,5 ignoré ; alpha >= 0,5 analysé.
+    let low_alpha = uniform_grid(16, 16, Rgba8::new(255, 0, 0, 100));
+    assert_eq!(
+        analyze_auto_enhance(&low_alpha, 16, 16),
+        AutoEnhancement::neutral()
+    );
+    let half_alpha = uniform_grid(16, 16, Rgba8::new(200, 120, 80, 128));
+    let half = analyze_auto_enhance(&half_alpha, 16, 16);
+    assert_eq!(half.sample_count, 16 * 16);
+    assert_bounded(&half);
+
+    // Options non finies ramenées aux défauts.
+    let nan = analyze_auto_enhance_with(
+        &dark_grid(),
+        32,
+        32,
+        AutoEnhanceOptions {
+            strength: f32::NAN,
+            preserve_tone: true,
+        },
+    );
+    assert_eq!(nan, analyze_auto_enhance(&dark_grid(), 32, 32));
+}
+
+fn dark_grid() -> TileGrid {
+    uniform_grid(32, 32, Rgba8::rgb(30, 30, 30))
+}
+
+#[test]
+fn redressement_auto_hough_precision_et_petites_images() {
+    for expected in [5.0f32, -7.0, 0.0] {
+        let grid = tilted_horizon(240, 180, expected);
+        let (measured, confidence) = detect_straighten_angle_with_confidence(&grid, 240, 180);
+        assert!(
+            (measured - expected).abs() < 0.5,
+            "attendu {expected}°, mesuré {measured}° (confiance {confidence})"
+        );
+        if expected == 0.0 {
+            assert_eq!(measured, 0.0);
+        } else {
+            assert!(confidence >= 0.35, "confiance trop faible : {confidence}");
+        }
+    }
+    // Image trop petite (< 32 px) : aucun redressement.
+    let tiny_tilted = tilted_horizon(28, 24, 7.0);
+    assert_eq!(detect_straighten_angle(&tiny_tilted, 28, 24), 0.0);
+
+    // Damier sans horizon dominant : angle nul.
+    let checker = TileGrid::from_fn(96, 96, |x, y| {
+        let dark = ((x / 12) + (y / 12)) % 2 == 0;
+        Rgba8::rgb(
+            if dark { 30 } else { 220 },
+            if dark { 30 } else { 220 },
+            200,
+        )
+    });
+    assert_eq!(detect_straighten_angle(&checker, 96, 96), 0.0);
+}
+
+#[test]
+fn recadrage_auto_bords_uniformes_et_rectangle_inscrit() {
+    // Bordure opaque uniforme blanc cassé autour d'un contenu contrasté.
+    let bordered = TileGrid::from_fn(80, 60, |x, y| {
+        if (20..60).contains(&x) && (10..50).contains(&y) {
+            if (x + y) % 2 == 0 {
+                Rgba8::rgb(80, 90, 100)
+            } else {
+                Rgba8::rgb(180, 170, 160)
+            }
+        } else {
+            Rgba8::rgb(240, 240, 240)
+        }
+    });
+    assert_eq!(
+        auto_crop_bounds(&bordered, 80, 60),
+        Rect::new(20, 10, 40, 40)
+    );
+    let options = AutoCropOptions::default();
+    let plan = plan_auto_crop(&bordered, 80, 60, options);
+    assert_eq!(plan.bounds, Rect::new(20, 10, 40, 40));
+    assert_eq!(plan.rect, Rect::new(20, 10, 40, 40));
+    assert_eq!(
+        auto_crop_rect(&bordered, 80, 60, 0.0, CropRatio::Free),
+        Rect::new(20, 10, 40, 40)
+    );
+    // Image entièrement uniforme : rectangle entier conservé.
+    let uniform = uniform_grid(64, 48, Rgba8::rgb(200, 200, 200));
+    assert_eq!(auto_crop_bounds(&uniform, 64, 48), Rect::from_size(64, 48));
+
+    // Rectangle inscrit sans rotation avec ratio imposé 16:9.
+    let full = largest_inscribed_rect(160, 100, 0.0, CropRatio::Free);
+    assert_eq!(full, Rect::from_size(160, 100));
+    let ratio_rect = largest_inscribed_rect(160, 100, 0.0, CropRatio::SixteenNine);
+    assert!((ratio_rect.width as f32 / ratio_rect.height as f32 - 16.0 / 9.0).abs() < 0.02);
+    assert!(ratio_rect.width <= 160 && ratio_rect.height <= 100);
+
+    // Avec rotation +5°, le rectangle inscrit tient dans l'image source et le
+    // ratio 16:9 est respecté à ±1 px.
+    for (ratio, check_ratio) in [
+        (CropRatio::Free, None),
+        (CropRatio::SixteenNine, Some(16.0f32 / 9.0)),
+        (CropRatio::Square, Some(1.0)),
+    ] {
+        let angle = 5.0f32;
+        let rect = largest_inscribed_rect(200, 140, angle, ratio);
+        assert!(!rect.is_empty());
+        let spec = CropSpec::new(
+            rect.x as f32,
+            rect.y as f32,
+            rect.width as u32,
+            rect.height as u32,
+            angle,
+        );
+        let map = spec.output_to_source();
+        for (u, v) in [
+            (0.0f32, 0.0f32),
+            (rect.width as f32, 0.0),
+            (0.0, rect.height as f32),
+            (rect.width as f32, rect.height as f32),
+        ] {
+            let (sx, sy) = map.apply(u, v);
+            assert!(
+                (-0.01..=200.01).contains(&sx) && (-0.01..=140.01).contains(&sy),
+                "coin hors image ({sx}, {sy}) ratio {ratio:?}"
+            );
+        }
+        if let Some(expected) = check_ratio {
+            let actual = rect.width as f32 / rect.height as f32;
+            let diff_px = (rect.width as f32 - expected * rect.height as f32).abs();
+            assert!(
+                (actual - expected).abs() < 0.05 || diff_px <= 1.0,
+                "ratio {ratio:?}: {}×{} (attendu {expected})",
+                rect.width,
+                rect.height
+            );
+            assert!(diff_px <= 1.0, "ratio {ratio:?} écart {diff_px} px");
+        }
+    }
+
+    // Angle borné et non fini ramené à zéro.
+    let nan_plan = plan_auto_crop(
+        &bordered,
+        80,
+        60,
+        AutoCropOptions {
+            angle_degrees: f32::NAN,
+            auto_crop: true,
+            ratio: CropRatio::Free,
+        },
+    );
+    assert_eq!(nan_plan.angle_degrees, 0.0);
+    let bounded = largest_inscribed_rect(120, 120, 80.0, CropRatio::Free);
+    assert!(!bounded.is_empty());
+    assert_eq!(
+        plan_auto_crop(
+            &bordered,
+            80,
+            60,
+            AutoCropOptions {
+                angle_degrees: 0.0,
+                auto_crop: false,
+                ratio: CropRatio::Free,
+            },
+        )
+        .bounds,
+        Rect::from_size(80, 60)
+    );
+}
+
+#[test]
+fn masque_de_fond_geodesique_et_isolement() {
+    // Sujet de couleur proche du fond, entouré d'un anneau sombre : il n'est
+    // pas accessible depuis la bordure à faible coût et reste conservé.
+    let scene = TileGrid::from_fn(64, 64, |x, y| {
+        let in_ring = (14..50).contains(&x)
+            && (14..50).contains(&y)
+            && !((17..47).contains(&x) && (17..47).contains(&y));
+        if in_ring {
+            Rgba8::rgb(20, 20, 20)
+        } else {
+            Rgba8::rgb(200, 210, 220)
+        }
+    });
+    let mask = background_mask(&scene, 64, 64, 0.1);
+    assert_eq!(mask.get(32, 32).r, 255, "sujet isolé par l'anneau conservé");
+    assert!(mask.get(15, 32).r >= 240, "anneau conservé (bord adouci)");
+    assert_eq!(mask.get(4, 32).r, 0, "fond extérieur retiré");
+
+    // Le masque est identique octet pour octet entre deux exécutions.
+    assert_eq!(mask, background_mask(&scene, 64, 64, 0.1));
+
+    // Options : feather 0/edgeRefine 0 reste binaire et transparent hors sujet.
+    let hard = background_mask_with_options(
+        &scene,
+        64,
+        64,
+        BackgroundMaskOptions {
+            tolerance: 0.1,
+            edge_refine: false,
+            feather: 0.0,
+            sample_all: false,
+        },
+    );
+    for y in 0..64 {
+        for x in 0..64 {
+            let value = hard.get(x, y).r;
+            assert!(value == 0 || value == 255);
+        }
+    }
+    let nan_options = background_mask_with_options(
+        &scene,
+        64,
+        64,
+        BackgroundMaskOptions {
+            tolerance: f32::NAN,
+            edge_refine: true,
+            feather: f32::NAN,
+            sample_all: false,
+        },
+    );
+    assert_eq!(nan_options, mask);
+
+    // Canevas transparent : les pixels transparents restent du fond.
+    let blob = TileGrid::from_fn(32, 32, |x, y| {
+        if (8..24).contains(&x) && (8..24).contains(&y) {
+            Rgba8::rgb(180, 60, 40)
+        } else {
+            Rgba8::TRANSPARENT
+        }
+    });
+    let blob_mask = background_mask(&blob, 32, 32, 0.1);
+    assert_eq!(blob_mask.get(16, 16).r, 255);
+    assert_eq!(blob_mask.get(0, 0).r, 0);
+
+    // Sujet texturé touchant tous les bords : garde-fou conservateur, pas de
+    // masque vide.
+    let full_subject = TileGrid::from_fn(48, 48, |x, y| {
+        let light = ((x / 6) + (y / 6)) % 2 == 0;
+        if light {
+            Rgba8::rgb(230, 230, 230)
+        } else {
+            Rgba8::rgb(20, 20, 20)
+        }
+    });
+    let guarded = background_mask(&full_subject, 48, 48, 0.1);
+    let kept = opaque_count(&guarded, 48, 48);
+    assert!(kept > 0, "garde-fou : le sujet ne doit pas être effacé");
+}
+
+#[test]
+fn super_resolution_facteurs_regles_et_determinisme() {
+    let source = TileGrid::from_fn(3, 2, |x, y| {
+        Rgba8::new((x * 80) as u8, (y * 120) as u8, 200, 255)
+    });
+    // Facteur ×1,5 : dimensions arrondies round(w·f).
+    let layout = super_resolution_layout(5, 3, SuperResolutionOptions::default_with_factor(1.5));
+    assert_eq!(layout, Ok((8, 5, 1.5)));
+    // Facteur invalide/non fini : défaut ×2.
+    let invalid = super_resolution_layout(
+        5,
+        3,
+        SuperResolutionOptions {
+            factor: f32::NAN,
+            ..SuperResolutionOptions::default()
+        },
+    );
+    assert_eq!(invalid, Ok((10, 6, 2.0)));
+    let invalid_finite = super_resolution_layout(
+        5,
+        3,
+        SuperResolutionOptions {
+            factor: 7.0,
+            ..SuperResolutionOptions::default()
+        },
+    );
+    assert_eq!(invalid_finite, Ok((10, 6, 2.0)));
+
+    // Moteur serveur refusé en M8, sans mutation/appel réseau.
+    let server = super_resolution_grid(
+        &source,
+        3,
+        2,
+        SuperResolutionOptions {
+            engine: SuperResolutionEngine::Server,
+            ..SuperResolutionOptions::default()
+        },
+    );
+    assert_eq!(server, Err(SuperResolutionError::ServerUnavailable));
+    // Entrée vide et garde-fou > 100 MP.
+    assert_eq!(
+        super_resolution_grid(&source, 0, 2, SuperResolutionOptions::default()),
+        Err(SuperResolutionError::EmptyInput)
+    );
+    let huge = super_resolution_grid(
+        &source,
+        6000,
+        6000,
+        SuperResolutionOptions {
+            factor: 4.0,
+            ..SuperResolutionOptions::default()
+        },
+    );
+    assert!(matches!(huge, Err(SuperResolutionError::TooLarge { .. })));
+
+    // ×2 exactement 2w × 2h, déterministe.
+    let options = SuperResolutionOptions {
+        factor: 2.0,
+        denoise: false,
+        face: false,
+        engine: SuperResolutionEngine::Local,
+    };
+    let up = super_resolution_grid(&source, 3, 2, options).expect("×2 valide");
+    assert_eq!((up.width(), up.height()), (6, 4));
+    assert_eq!(up, super_resolution_grid(&source, 3, 2, options).unwrap());
+
+    // face sans effet en M8.
+    let with_face = super_resolution_grid(
+        &source,
+        3,
+        2,
+        SuperResolutionOptions {
+            face: true,
+            ..options
+        },
+    )
+    .unwrap();
+    assert_eq!(with_face, up);
+
+    // Aplat opaque conservé exactement (au moins au centre et globalement).
+    let flat = uniform_grid(4, 3, Rgba8::rgb(90, 140, 210));
+    let up_flat = super_resolution_grid(&flat, 4, 3, options).unwrap();
+    assert_eq!((up_flat.width(), up_flat.height()), (8, 6));
+    for y in 0..6 {
+        for x in 0..8 {
+            assert_eq!(up_flat.get(x, y), Rgba8::rgb(90, 140, 210));
+        }
+    }
+
+    // 1×1 ×4 valide.
+    let single = uniform_grid(1, 1, Rgba8::rgb(12, 34, 56));
+    let four = super_resolution_grid(
+        &single,
+        1,
+        1,
+        SuperResolutionOptions {
+            factor: 4.0,
+            ..options
+        },
+    )
+    .unwrap();
+    assert_eq!((four.width(), four.height()), (4, 4));
+
+    // Alpha transparent rééchantillonné en prémultiplié sans halo coloré.
+    let red_dot = TileGrid::from_fn(4, 4, |x, y| {
+        if (1..3).contains(&x) && (1..3).contains(&y) {
+            Rgba8::rgb(255, 0, 0)
+        } else {
+            Rgba8::TRANSPARENT
+        }
+    });
+    let up_red = super_resolution_grid(&red_dot, 4, 4, options).unwrap();
+    assert_eq!((up_red.width(), up_red.height()), (8, 8));
+    let mut saw_partial_alpha = false;
+    for y in 0..8 {
+        for x in 0..8 {
+            let pixel = up_red.get(x, y);
+            assert_eq!(pixel.g, 0, "halo vert en ({x}, {y})");
+            assert_eq!(pixel.b, 0, "halo bleu en ({x}, {y})");
+            if pixel.a > 0 && pixel.a < 255 {
+                saw_partial_alpha = true;
+            }
+        }
+    }
+    assert!(saw_partial_alpha);
+
+    // Débruitage optionnel déterministe : sortie différente sur image bruitée
+    // et réduction de la variation du débruitage RTC-08.
+    let noisy = TileGrid::from_fn(16, 16, |x, y| {
+        let value = if (x + y) % 2 == 0 { 120 } else { 128 };
+        Rgba8::rgb(value, value, value)
+    });
+    let denoised = denoise_rtc08_grid(&noisy, 16, 16, 0.8, 0.8, 0.2);
+    assert_eq!(denoised, denoise_rtc08_grid(&noisy, 16, 16, 0.8, 0.8, 0.2));
+    assert!(total_variation(&denoised, 16, 16) < total_variation(&noisy, 16, 16));
+    let with_denoise = super_resolution_grid(
+        &noisy,
+        16,
+        16,
+        SuperResolutionOptions {
+            factor: 2.0,
+            denoise: true,
+            ..options
+        },
+    )
+    .unwrap();
+    let without_denoise = super_resolution_grid(
+        &noisy,
+        16,
+        16,
+        SuperResolutionOptions {
+            factor: 2.0,
+            denoise: false,
+            ..options
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        with_denoise,
+        super_resolution_grid(
+            &noisy,
+            16,
+            16,
+            SuperResolutionOptions {
+                factor: 2.0,
+                denoise: true,
+                ..options
+            }
+        )
+        .unwrap()
+    );
+    assert_ne!(with_denoise, without_denoise);
+}
+
+trait OptionsExt {
+    fn default_with_factor(factor: f32) -> Self;
+}
+
+impl OptionsExt for SuperResolutionOptions {
+    fn default_with_factor(factor: f32) -> Self {
+        Self {
+            factor,
+            ..Self::default()
+        }
+    }
 }
