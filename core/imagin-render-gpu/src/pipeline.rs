@@ -156,6 +156,10 @@ pub(crate) struct GpuPipelines {
     /// Pipeline de résolution (linéaire prémultiplié → sRGB droit) pour la
     /// cible headless `Rgba8UnormSrgb`.
     pub resolve: wgpu::RenderPipeline,
+    /// Module et layout conservés pour compiler une variante de résolution
+    /// vers le format de surface (`Bgra8UnormSrgb`/`Rgba8UnormSrgb`).
+    resolve_shader: wgpu::ShaderModule,
+    resolve_pipeline_layout: wgpu::PipelineLayout,
     /// Pipeline de résolution direct vers RGBA8 sRGB prémultiplié
     /// (cible `Rgba8Unorm`, contrat du transport GPU).
     pub resolve_premultiplied: wgpu::RenderPipeline,
@@ -469,6 +473,8 @@ impl GpuPipelines {
             adjustment,
             resolve_layout,
             resolve,
+            resolve_shader,
+            resolve_pipeline_layout,
             resolve_premultiplied,
             canvas_copy,
             mip_layout,
@@ -482,6 +488,22 @@ impl GpuPipelines {
             sampler_nearest,
             intermediate_format,
         }
+    }
+
+    /// Compile (ou recompile) la passe de résolution de composition vers le
+    /// format de la surface de présentation (formats sRGB).
+    pub fn create_surface_resolve_pipeline(
+        &self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
+        create_resolve_pipeline(
+            device,
+            &self.resolve_shader,
+            &self.resolve_pipeline_layout,
+            format,
+            "imagin resolve surface",
+        )
     }
 
     /// Compile la passe d'affichage du canevas résident vers le format de la

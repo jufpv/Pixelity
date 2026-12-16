@@ -190,6 +190,8 @@ pub struct GpuRenderer {
     surface: Option<AttachedSurface>,
     /// Pipeline d'affichage compilé pour le format de surface courant.
     surface_display: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// Pipeline de résolution de composition compilé pour le format de surface.
+    surface_resolve: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
 }
 
 /// Surface de présentation attachée et sa configuration courante.
@@ -743,6 +745,7 @@ impl GpuRenderer {
             premultiplied_output: false,
             surface: None,
             surface_display: None,
+            surface_resolve: None,
         })
     }
 
@@ -1258,6 +1261,7 @@ impl GpuRenderer {
         surface.configure(&self.device, &config);
         let format = config.format;
         self.ensure_surface_display(format);
+        self.ensure_surface_resolve(format);
         self.surface = Some(AttachedSurface {
             surface,
             config,
@@ -1312,12 +1316,344 @@ impl GpuRenderer {
         }
     }
 
-    /// Présente directement une frame sur la surface attachée en écrivant le
-    /// canevas résident mipmappé dans la texture de swapchain, sans readback.
+    fn ensure_surface_resolve(&mut self, format: wgpu::TextureFormat) {
+        let current = self.surface_resolve.as_ref().map(|(format, _)| *format);
+        if current != Some(format) {
+            let pipeline = self
+                .pipelines
+                .create_surface_resolve_pipeline(&self.device, format);
+            self.surface_resolve = Some((format, pipeline));
+        }
+    }
+
+    /// Compose directement la pile de calques dans la texture de surface, sans
+    /// readback. Utilise les checkpoints de préfixe/suffixe du compositor
+    /// incrémental : les calques inchangés ne sont pas recomposés pendant un
+    /// drag ou une édition, et seuls les calques modifiés + résolution sont
+    /// rejoués.
+    fn render_composition_to_surface(
+        &mut self,
+        document: &DocModel,
+        request: &RenderRequest,
+        target_view: &wgpu::TextureView,
+        resolve_pipeline: &wgpu::RenderPipeline,
+    ) -> Result<(u32, u32), GpuError> {
+        self.last_frame_used_canvas_cache = false;
+        let viewport = &request.viewport;
+        let (out_width, out_height) = viewport.output_size();
+        let max_dimension = self.capabilities.max_texture_dimension_2d;
+        if out_width > max_dimension || out_height > max_dimension {
+            return Err(GpuError::InvalidDimensions {
+                width: out_width,
+                height: out_height,
+                max: max_dimension,
+            });
+        }
+        self.last_drag_cache_hit = false;
+        self.last_incremental = false;
+        self.last_updated_chunks = 0;
+
+        let visible = viewport.doc_rect().clip(document.width, document.height);
+        if visible.is_empty() {
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("imagin clear surface empty"),
+                });
+            clear_target(&mut encoder, target_view, "imagin clear surface empty");
+            self.queue.submit(std::iter::once(encoder.finish()));
+            self.last_draw_count = 0;
+            self.cache.record_empty();
+            return Ok((out_width, out_height));
+        }
+
+        let plan_result = {
+            let assets = self.asset_cache.prepare(document);
+            collect_plan(document, viewport, assets)
+        };
+        let (nodes, draw_count) = plan_result?;
+        self.last_draw_count = draw_count;
+        if nodes.is_empty() {
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("imagin clear surface empty"),
+                });
+            clear_target(&mut encoder, target_view, "imagin clear surface empty");
+            self.queue.submit(std::iter::once(encoder.finish()));
+            self.cache.record_empty();
+            return Ok((out_width, out_height));
+        }
+
+        let format = self.pipelines.intermediate_format;
+        let ctx = CacheContext::new(document, viewport, format, out_width, out_height);
+        self.texture_cache.begin_frame();
+        let context_matches = self.cache.context.as_ref() == Some(&ctx);
+        if !context_matches {
+            self.cache.invalidate_context(&ctx);
+        }
+        let moving_index = self
+            .moving_layer
+            .as_deref()
+            .and_then(|id| nodes.iter().position(|node| node.id() == id));
+        let prefix_match = self.cache.find_prefix_best(&ctx, &nodes);
+        let prefix_len = prefix_match.as_ref().map_or(0, |(len, _)| *len);
+
+        let mut suffix_start = nodes.len();
+        let mut use_suffix = false;
+        let suffix_candidate = if let Some(index) = moving_index {
+            (index + 1 < nodes.len()).then_some(index + 1)
+        } else if context_matches && prefix_len < nodes.len() {
+            let old_nodes = &self.cache.last_nodes;
+            let mut matched = 0usize;
+            while matched < nodes.len() && matched < old_nodes.len() {
+                if same_render_node(
+                    &old_nodes[old_nodes.len() - 1 - matched],
+                    &nodes[nodes.len() - 1 - matched],
+                ) {
+                    matched += 1;
+                } else {
+                    break;
+                }
+            }
+            (matched > 0 && matched < nodes.len()).then_some(nodes.len() - matched)
+        } else {
+            None
+        };
+        if let Some(candidate) = suffix_candidate {
+            let start = candidate.max(prefix_len);
+            if start < nodes.len()
+                && nodes[start..]
+                    .iter()
+                    .all(RenderNode::cacheable_normal_suffix)
+            {
+                suffix_start = start;
+                use_suffix = true;
+            }
+        }
+
+        let mut suffix_surface = None;
+        let mut new_suffix = None;
+        if use_suffix {
+            let suffix_nodes = &nodes[suffix_start..];
+            if let Some(surface) = self.cache.find_suffix(&ctx, suffix_nodes) {
+                suffix_surface = Some(surface);
+            } else {
+                let surface = build_isolated_surface(
+                    &self.device,
+                    &self.queue,
+                    &self.pipelines,
+                    &mut self.texture_cache,
+                    &mut self.lut_cache,
+                    suffix_nodes,
+                    out_width,
+                    out_height,
+                    max_dimension,
+                    &self.dummy_mask_view,
+                    "imagin suffix cache",
+                )?;
+                self.suffix_cache_builds = self.suffix_cache_builds.saturating_add(1);
+                new_suffix = Some((suffix_nodes.to_vec(), surface.clone()));
+                suffix_surface = Some(surface);
+            }
+        }
+        if let Some(index) = moving_index {
+            if index > 0 {
+                if prefix_len < index {
+                    self.drag_cache_builds = self.drag_cache_builds.saturating_add(1);
+                }
+                self.last_drag_cache_hit = true;
+            } else if use_suffix {
+                self.last_drag_cache_hit = true;
+            }
+        }
+
+        let middle_end = if use_suffix {
+            suffix_start
+        } else {
+            nodes.len()
+        };
+        let prepared_middle = prepare_nodes(
+            &nodes[prefix_len..middle_end],
+            &mut self.texture_cache,
+            &mut self.lut_cache,
+            &self.device,
+            &self.queue,
+            max_dimension,
+            &self.dummy_mask_view,
+        )?;
+        self.texture_cache.trim(128);
+        let required_depth = max_group_depth(&prepared_middle) + 1;
+        ensure_targets(
+            &mut self.targets,
+            &self.device,
+            out_width,
+            out_height,
+            format,
+            required_depth,
+        );
+
+        let mut middle_captures: Vec<Option<CachedSurface>> = Vec::new();
+        for offset in 0..prepared_middle.len() {
+            let boundary = prefix_len + offset + 1;
+            if self.cache.has_prefix(&ctx, &nodes[..boundary]) {
+                middle_captures.push(None);
+            } else {
+                let surface = CachedSurface::new(
+                    &self.device,
+                    out_width,
+                    out_height,
+                    format,
+                    "imagin prefix checkpoint",
+                );
+                self.cache.prefix_builds = self.cache.prefix_builds.saturating_add(1);
+                middle_captures.push(Some(surface));
+            }
+        }
+        let mut final_capture = None;
+        if use_suffix && !self.cache.has_prefix(&ctx, &nodes) {
+            let surface = CachedSurface::new(
+                &self.device,
+                out_width,
+                out_height,
+                format,
+                "imagin prefix final",
+            );
+            self.cache.prefix_builds = self.cache.prefix_builds.saturating_add(1);
+            final_capture = Some(surface);
+        }
+
+        {
+            let device = &self.device;
+            let queue = &self.queue;
+            let pipelines = &self.pipelines;
+            let targets = &self.targets;
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("imagin surface composition"),
+            });
+            let mut resources = FrameResources::default();
+            let full_extent = wgpu::Extent3d {
+                width: out_width,
+                height: out_height,
+                depth_or_array_layers: 1,
+            };
+            let mut current = 0usize;
+            if prepared_middle.is_empty() {
+                if let Some((_, prefix)) = prefix_match.as_ref() {
+                    copy_surface_region(
+                        &mut encoder,
+                        &prefix.texture,
+                        &targets[0]._textures[0],
+                        wgpu::Origin3d::ZERO,
+                        full_extent,
+                    );
+                } else {
+                    clear_target(&mut encoder, &targets[0].views[0], "imagin clear root");
+                }
+                current = 0;
+            } else {
+                if prefix_len == 0 {
+                    clear_target(&mut encoder, &targets[0].views[0], "imagin clear root");
+                }
+                for (offset, node) in prepared_middle.iter().enumerate() {
+                    let initial_backdrop = if offset == 0 && prefix_len > 0 {
+                        prefix_match.as_ref().map(|(_, surface)| &surface.view)
+                    } else {
+                        None
+                    };
+                    current = encode_prepared_node(
+                        device,
+                        queue,
+                        pipelines,
+                        &mut encoder,
+                        targets,
+                        0,
+                        current,
+                        node,
+                        &mut resources,
+                        initial_backdrop,
+                        None,
+                    );
+                    if let Some(surface) = middle_captures[offset].as_ref() {
+                        copy_surface_region(
+                            &mut encoder,
+                            &targets[0]._textures[current],
+                            &surface.texture,
+                            wgpu::Origin3d::ZERO,
+                            full_extent,
+                        );
+                    }
+                }
+            }
+            if let Some(suffix) = suffix_surface.as_ref() {
+                current = draw_suffix_merge(
+                    device,
+                    queue,
+                    pipelines,
+                    &mut encoder,
+                    &targets[0],
+                    current,
+                    &suffix.view,
+                    &self.dummy_mask_view,
+                    &mut resources,
+                    None,
+                );
+                if let Some(surface) = final_capture.as_ref() {
+                    copy_surface_region(
+                        &mut encoder,
+                        &targets[0]._textures[current],
+                        &surface.texture,
+                        wgpu::Origin3d::ZERO,
+                        full_extent,
+                    );
+                }
+            }
+            let resolve_bind_group = create_resolve_bind_group(
+                device,
+                &pipelines.resolve_layout,
+                &targets[0].views[current],
+            );
+            draw_fullscreen(
+                &mut encoder,
+                target_view,
+                resolve_pipeline,
+                &resolve_bind_group,
+                "imagin surface resolve pass",
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            );
+            resources.bind_groups.push(resolve_bind_group);
+            queue.submit(std::iter::once(encoder.finish()));
+            drop(resources);
+        }
+
+        for (offset, capture) in middle_captures.into_iter().enumerate() {
+            if let Some(surface) = capture {
+                let boundary = prefix_len + offset + 1;
+                self.cache.insert_prefix(&ctx, &nodes[..boundary], surface);
+            }
+        }
+        if let Some(surface) = final_capture {
+            self.cache.insert_prefix(&ctx, &nodes, surface);
+        }
+        if let Some((suffix_nodes, surface)) = new_suffix {
+            self.cache.insert_suffix(&ctx, &suffix_nodes, surface);
+        }
+        self.cache.context = Some(ctx.clone());
+        self.cache.last_nodes = nodes.clone();
+        // La sortie directe surface n'alimente pas la cible intermédiaire
+        // persistante du chemin readback incrémental.
+        self.cache.output_valid = false;
+        self.cache.output_context = None;
+        self.last_updated_chunks = ChunkGrid::new(out_width, out_height).total();
+        Ok((out_width, out_height))
+    }
+
+    /// Présente directement une frame sur la surface attachée sans readback.
     ///
-    /// Retourne [`ViewportPresent::Fallback`] si aucune surface n'est attachée,
-    /// si la taille diffère, si un drag actif nécessite le chemin historique
-    /// ou si l'acquisition/la présentation échoue.
+    /// Les frames sans dirty-rect ni drag actif utilisent le canevas résident
+    /// mipmappé (une passe d'affichage). Les frames de drag, d'édition ou les
+    /// documents hors budget canevas composent directement la pile avec les
+    /// checkpoints incrémentaux dans la texture de surface.
     pub fn try_present_viewport(
         &mut self,
         document: &DocModel,
@@ -1340,66 +1676,23 @@ impl GpuRenderer {
                 reason: "surface_size_mismatch".to_string(),
             });
         }
-        if self.moving_layer.is_some() {
-            return Ok(ViewportPresent::Fallback {
-                reason: "drag_active".to_string(),
+        let max_dimension = self.capabilities.max_texture_dimension_2d;
+        if out_width > max_dimension || out_height > max_dimension {
+            return Err(GpuError::InvalidDimensions {
+                width: out_width,
+                height: out_height,
+                max: max_dimension,
             });
         }
         self.last_frame_used_canvas_cache = false;
-        let state = self.ensure_resident_canvas(document, request)?;
-        if matches!(state, ResidentCanvasState::Legacy) {
-            return Ok(ViewportPresent::Fallback {
-                reason: "resident_canvas_unavailable".to_string(),
-            });
-        }
-        let canvas_view =
-            if matches!(state, ResidentCanvasState::Ready) {
-                self.ensure_surface_display(format);
-                Some(self.canvas_cache.sample_view().cloned().ok_or(
-                    GpuError::UnsupportedFeature {
-                        feature: "resident-canvas",
-                    },
-                )?)
-            } else {
-                None
-            };
-        let uniforms = canvas_view.as_ref().map(|_| {
-            // La surface Android est opaque : le damier est composé dans le
-            // shader pour représenter la transparence du document.
-            let options = DisplayOptions {
-                checkerboard: true,
-                checker_size: 24.0,
-                ..DisplayOptions::default()
-            };
-            let rotation = options.rotation_degrees.to_radians();
-            let (sine, cosine) = rotation.sin_cos();
-            let filter = resolve_display_filter(options.filter, &request.viewport, rotation);
-            display_uniforms(
-                document,
-                &request.viewport,
-                out_width,
-                out_height,
-                &options,
-                cosine,
-                sine,
-                filter,
-            )
-        });
-        let uniform = uniforms.map(|values| {
-            let uniform = create_uniform_buffer(&self.device, DisplayUniforms::SIZE);
-            self.queue.write_buffer(&uniform, 0, bytes_of(&values));
-            uniform
-        });
-        let bind_group = match (canvas_view.as_ref(), uniform.as_ref()) {
-            (Some(view), Some(uniform)) => Some(create_display_bind_group(
-                &self.device,
-                &self.pipelines.display_layout,
-                uniform,
-                view,
-                &self.pipelines.sampler_linear,
-                &self.pipelines.sampler_nearest,
-            )),
-            _ => None,
+
+        let use_resident = self.moving_layer.is_none()
+            && request.dirty.is_empty()
+            && canvas_eligible(document.width, document.height, max_dimension);
+        let resident_state = if use_resident {
+            self.ensure_resident_canvas(document, request)?
+        } else {
+            ResidentCanvasState::Legacy
         };
 
         let mut attempt = 0usize;
@@ -1460,33 +1753,89 @@ impl GpuRenderer {
         let view = surface_texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("imagin gpu present"),
-            });
-        if let Some(bind_group) = bind_group.as_ref() {
-            let pipeline = self
-                .surface_display
-                .as_ref()
-                .map(|(_, pipeline)| pipeline)
-                .ok_or(GpuError::Surface {
-                    detail: "pipeline d'affichage de surface absent".to_string(),
+        match resident_state {
+            ResidentCanvasState::Ready if use_resident => {
+                self.ensure_surface_display(format);
+                let canvas_view = self.canvas_cache.sample_view().cloned().ok_or(
+                    GpuError::UnsupportedFeature {
+                        feature: "resident-canvas",
+                    },
+                )?;
+                let options = DisplayOptions {
+                    // La surface Android est opaque : le damier est composé dans
+                    // le shader pour représenter la transparence du document.
+                    checkerboard: true,
+                    checker_size: 24.0,
+                    ..DisplayOptions::default()
+                };
+                let rotation = options.rotation_degrees.to_radians();
+                let (sine, cosine) = rotation.sin_cos();
+                let filter = resolve_display_filter(options.filter, &request.viewport, rotation);
+                let uniforms = display_uniforms(
+                    document,
+                    &request.viewport,
+                    out_width,
+                    out_height,
+                    &options,
+                    cosine,
+                    sine,
+                    filter,
+                );
+                let uniform = create_uniform_buffer(&self.device, DisplayUniforms::SIZE);
+                self.queue.write_buffer(&uniform, 0, bytes_of(&uniforms));
+                let bind_group = create_display_bind_group(
+                    &self.device,
+                    &self.pipelines.display_layout,
+                    &uniform,
+                    &canvas_view,
+                    &self.pipelines.sampler_linear,
+                    &self.pipelines.sampler_nearest,
+                );
+                let display_pipeline = self
+                    .surface_display
+                    .as_ref()
+                    .map(|(_, pipeline)| pipeline)
+                    .ok_or(GpuError::Surface {
+                        detail: "pipeline d'affichage de surface absent".to_string(),
+                    })?;
+                let mut encoder =
+                    self.device
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("imagin gpu present"),
+                        });
+                draw_fullscreen(
+                    &mut encoder,
+                    &view,
+                    display_pipeline,
+                    &bind_group,
+                    "imagin surface display pass",
+                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                );
+                self.queue.submit(std::iter::once(encoder.finish()));
+                drop(bind_group);
+                drop(uniform);
+            }
+            ResidentCanvasState::Transparent if use_resident => {
+                let mut encoder =
+                    self.device
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("imagin gpu present"),
+                        });
+                clear_target(&mut encoder, &view, "imagin clear surface");
+                self.queue.submit(std::iter::once(encoder.finish()));
+            }
+            _ => {
+                self.ensure_surface_resolve(format);
+                let (_, pipeline) = self.surface_resolve.take().ok_or(GpuError::Surface {
+                    detail: "pipeline de résolution de surface absent".to_string(),
                 })?;
-            draw_fullscreen(
-                &mut encoder,
-                &view,
-                pipeline,
-                bind_group,
-                "imagin surface display pass",
-                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-            );
-        } else {
-            clear_target(&mut encoder, &view, "imagin clear surface");
+                let outcome =
+                    self.render_composition_to_surface(document, request, &view, &pipeline);
+                self.surface_resolve = Some((format, pipeline));
+                outcome?;
+            }
         }
-        self.queue.submit(std::iter::once(encoder.finish()));
-        drop(bind_group);
-        drop(uniform);
+
         drop(view);
         self.queue.present(surface_texture);
         if suboptimal {

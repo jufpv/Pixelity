@@ -123,8 +123,13 @@ class _CanvasPaneState extends State<CanvasPane> {
   bool _directSurfaceAttempted = false;
 
   /// Vrai si la dernière frame a été présentée sur la surface native ; sinon
-  /// l'image readback reste affichée (repli pendant un drag ou erreur).
+  /// l'image readback reste affichée (repli si présentation indisponible).
   bool _directFramePresented = false;
+
+  /// Une seule présentation directe en vol ; les demandes suivantes sont
+  /// écrasées (latest-wins) et rejouées dès la fin de la présentation courante.
+  bool _directPresentInFlight = false;
+  _ViewportGeometry? _queuedDirectGeometry;
 
   /// Identité du document (nom, taille, graine) et empreinte du contenu.
   String? _docId;
@@ -324,6 +329,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final surface = _directSurface;
     _directSurface = null;
     _directFramePresented = false;
+    _queuedDirectGeometry = null;
     if (surface == null) return;
     try {
       await widget.session.detachViewportSurface();
@@ -1143,38 +1149,82 @@ class _CanvasPaneState extends State<CanvasPane> {
     unawaited(_requestFrame(geometry));
   }
 
+  /// Présente une frame sur la surface native (redimensionnement si besoin).
+  /// Retourne `false` si le chemin direct est indisponible pour cette frame.
+  Future<bool> _presentDirectFrame(_ViewportGeometry geometry) async {
+    final surface = _directSurface;
+    if (surface == null || surface.isReleased) return false;
+    var ready = true;
+    if (surface.width != geometry.outWidth ||
+        surface.height != geometry.outHeight) {
+      ready = await surface.resize(
+        width: geometry.outWidth,
+        height: geometry.outHeight,
+      );
+      if (ready) {
+        ready = await widget.session.resizeViewportSurface(
+          width: geometry.outWidth,
+          height: geometry.outHeight,
+        );
+      }
+    }
+    if (!ready) {
+      await _releaseDirectSurface();
+      return false;
+    }
+    if (!mounted || !identical(_directSurface, surface)) return false;
+    final presented = await widget.session.presentViewport(
+      geometry.toRequest(),
+    );
+    if (!presented || !mounted || !identical(_directSurface, surface)) {
+      return false;
+    }
+    try {
+      await surface.present();
+    } catch (error) {
+      debugPrint('Présentation de la texture native ignorée : $error');
+    }
+    if (!_directFramePresented && mounted) {
+      setState(() => _directFramePresented = true);
+    }
+    return true;
+  }
+
   Future<void> _requestFrame(_ViewportGeometry geometry) async {
     try {
-      final surface = _directSurface;
-      if (surface != null && !surface.isReleased) {
-        var ready = true;
-        if (surface.width != geometry.outWidth ||
-            surface.height != geometry.outHeight) {
-          ready = await surface.resize(
-            width: geometry.outWidth,
-            height: geometry.outHeight,
-          );
-          if (ready) {
-            ready = await widget.session.resizeViewportSurface(
-              width: geometry.outWidth,
-              height: geometry.outHeight,
-            );
-          }
+      if (_directSurface != null && !_directSurface!.isReleased) {
+        if (_directPresentInFlight) {
+          // Latest-wins : une seule présentation directe en vol.
+          _queuedDirectGeometry = geometry;
+          return;
         }
-        if (ready && mounted && identical(_directSurface, surface)) {
-          final presented = await widget.session.presentViewport(
-            geometry.toRequest(),
-          );
-          if (presented && mounted && identical(_directSurface, surface)) {
-            await surface.present();
-            if (!_directFramePresented && mounted) {
-              setState(() => _directFramePresented = true);
+        _directPresentInFlight = true;
+        try {
+          _ViewportGeometry? current = geometry;
+          while (current != null && mounted && _directSurface != null) {
+            final presented = await _presentDirectFrame(current);
+            if (!presented) {
+              if (_directFramePresented && mounted) {
+                setState(() => _directFramePresented = false);
+              }
+              await widget.session.requestViewport(current.toRequest());
+              if (mounted) _consumeFrame();
             }
-            return;
+            current = _queuedDirectGeometry;
+            _queuedDirectGeometry = null;
           }
-        } else if (!ready) {
-          await _releaseDirectSurface();
+        } finally {
+          _directPresentInFlight = false;
         }
+        // Si la surface a été perdue pendant la boucle, la dernière géométrie
+        // en attente repart en readback.
+        final pending = _queuedDirectGeometry;
+        _queuedDirectGeometry = null;
+        if (pending != null && mounted && _directSurface == null) {
+          await widget.session.requestViewport(pending.toRequest());
+          if (mounted) _consumeFrame();
+        }
+        return;
       }
       if (_directFramePresented && mounted) {
         setState(() => _directFramePresented = false);

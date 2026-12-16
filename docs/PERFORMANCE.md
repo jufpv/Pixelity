@@ -1,7 +1,7 @@
 # ImagIN — Performance : état, plan de travail et mesure sur appareil
 
 - **Date** : 2026-12-16
-- **Base** : `main`, commit `6ba10a2` (worktree `perf-instrumentation`)
+- **Base** : `main`, performance livrée dans `0.8.71+122` (intégration des 6 lots + composition directe surface)
 - **Références de cadrage** : [`docs/PLAN.md`](PLAN.md) §5 (M9), §6 (budgets), §7.3 ;
   [`docs/GPU.md`](GPU.md), [`docs/M9-GPU.md`](M9-GPU.md),
   [`docs/ANDROID.md`](ANDROID.md), [`docs/adr/0034-rendu-gpu-wgpu-et-zero-copie-android.md`](adr/0034-rendu-gpu-wgpu-et-zero-copie-android.md)
@@ -43,10 +43,12 @@ coûteuses :
    live et d'écran ; le canevas n'entraîne plus de reconstruction de `EditorScreen`
    pendant un déplacement.
 
-Les chantiers restants pour tenir les budgets sur Fold 8 sont : **surface Android
-zéro-copie**, **canevas résident tuilé avec mipmaps**, **compositeur incrémental**,
-**cadencement de frame (vsync/latest-wins)** et **durcissement du transport de repli**.
-Chacun est décrit au §4 avec ses critères d'acceptation.
+Les lots **surface Android zéro-copie**, **canevas résident mipmappé**, **compositeur
+incrémental par chunks**, **cadencement de frame (latest-wins)** et **transport de repli
+prémultiplié sans copie** sont intégrés et couverts par des tests hôtes. Le drag et les
+éditions composent désormais directement dans la surface native (sans readback) avec les
+checkpoints de préfixe/suffixe. Restent la validation matérielle Fold 8, les mises à jour
+partielles tuiles/mips du canevas résident et l'instrumentation input-to-photon ; voir §4.
 
 ---
 
@@ -132,32 +134,32 @@ FallbackRenderer (imagin-ffi)
   `RepaintBoundary`. Pendant un drag, les événements `Content` vont au canal live : zéro
   reconstruction d'écran tant que le geste n'est pas terminé.
 
-### 2.4 Chemin zéro-copie Android (état actuel)
-
-Le squelette existe mais **n'est pas branché au canevas** :
+### 2.4 Chemin zéro-copie Android (branché)
 
 - Kotlin : `ZeroCopyTexturePlugin` (`TextureRegistry.SurfaceProducer`,
   `createSurface`/`resize`/`present`/`releaseSurface`, canal
-  `com.jufpv.imagin/zero_copy`), `ENABLE_ZERO_COPY_PRESENTATION = false` par défaut,
-  activation d'essai par `--ez imagin_zero_copy true` ;
-- Dart : `ZeroCopySurfaceHost` / `PlatformZeroCopySurface` (retour propre sans canal) ;
-- Rust : port `ZeroCopySurface` dans `imagin-app::ports` (descripteur, attach, present,
-  detach) ;
-- **Verrou** : exposer la `Surface` Android à `wgpu` exige un handle natif
-  (`ANativeWindow_fromSurface` via JNI/NDK ou `raw-window-handle`) ; aucune API sûre du
-  `SurfaceProducer` Flutter ne le fournit aujourd'hui à un crate `#![forbid(unsafe_code)]`.
-  Le transport actuel reste donc `FrameDto` (frame complète ou patch + décodage Flutter).
+  `com.jufpv.imagin/zero_copy`), activé par défaut avec repli propre (`createSurface -> null`) ;
+- Dart : `CanvasPane` crée la surface native, l'attache au renderer GPU, affiche
+  `Texture(textureId)` quand une frame est présentée et retombe sur l'image readback sinon ;
+- Rust : JNI/NDK confiné à `core/imagin-ffi/src/android_surface.rs` (ADR-0035),
+  `wgpu::Surface` dans `imagin-render-gpu/src/surface.rs`, formats sRGB, `Fifo`/`AutoVsync`,
+  `desired_maximum_frame_latency = 2` ;
+- présentation : canevas résident mipmappé pour pan/zoom sans dirty-rect ; composition
+  directe dans la surface avec checkpoints incrémentaux pour drag/éditions/documents hors
+  budget ; une présentation latest-wins en vol côté Dart ;
+- repli automatique : surface absente/perdue/occluse, erreur d'acquisition ou JNI
+  indisponible → `request_viewport` + `FrameDto`.
 
 ### 2.5 Limites connues du pipeline actuel
 
-- Chaque frame GPU de viewport fait encore un **readback** complet de la cible
-  (ex. 5,49 Mio en 1600 × 900) puis une copie/transfert via FFI et un décodage Flutter.
-  Le patch réduit le transfert mais pas le coût de composition/readback de la frame.
-- Le compositeur GPU recompose encore le viewport complet (avec caches de fond/suffixe)
-  plutôt qu'une région ou un ensemble de tuiles résidentes ; le zoom rééchantillonne sans
-  pyramide de mipmaps dédiée.
-- Les dirty-rects sont des boîtes englobantes (pas de masque de tuiles) ; les opérations
-  globales forcent une frame complète.
+- En **repli readback**, chaque frame GPU copie encore la cible complète (le transport
+  FFI réduit ensuite aux patches) ; le chemin zéro-copie évite ce readback quand la
+  surface est disponible.
+- Le canevas résident mipmappé n'a pas encore de **mise à jour partielle par tuiles/mips** :
+  une zone sale après édition déclenche une reconstruction complète du canevas et des mips
+  à la frame suivante.
+- Les dirty-rects restent fusionnées en une boîte englobante avant découpage en chunks ;
+  undo/redo global et certains réglages invalident tout le canevas.
 - Aucune mesure Android réelle (Fold 8) ni de stabilité 8 h n'a encore été exécutée dans
   ce dépôt.
 
@@ -285,9 +287,9 @@ remplacer.
 
 - **Objectif** : supprimer le readback CPU + copie FFI + décodage Flutter par frame sur
   Android, en présentant directement la texture GPU dans Flutter (`Texture(textureId)`).
-- **État** : squelette Kotlin/Dart/Rust présent (`ZeroCopyTexturePlugin`,
-  `PlatformZeroCopySurface`, port `ZeroCopySurface`), désactivé par défaut ; blocage sur
-  l'obtention d'un handle `Surface` sûr sous `#![forbid(unsafe_code)]`.
+- **État** : branché de bout en bout (Kotlin/Dart/Rust, ADR-0035, composition directe
+  drag/édition et canevas résident) ; reste la validation matérielle et un test de repli
+  terrain.
 - **À faire** :
   1. Valider sur appareil la voie API sûre `TextureRegistry.SurfaceProducer` → `Surface`
      → `wgpu::Surface` (ou décider d'un ADR explicite si une exception `unsafe`/JNI est
@@ -484,9 +486,8 @@ reason=- adapter=<…> device=<vulkan|metal|…> zero_copy=false (…)
 
 Le même résumé est visible dans **Préférences → À propos → Rendu** et dans
 `logcat`. Si `backend=cpu` avec `preference=gpu`/`auto`, lire `fallback_reason` pour
-distinguer feature désactivée, adaptateur absent et erreur runtime. Pour les essais du
-squelette zéro-copie uniquement (non branché au canevas) :
-`--ez imagin_zero_copy true`.
+distinguer feature désactivée, adaptateur absent et erreur runtime. Le zéro-copie est activé par défaut ; pour
+le désactiver et forcer le repli readback : `--ez imagin_zero_copy false`.
 
 ### 5.3 Script existant `tools/android_metrics.sh`
 
