@@ -194,6 +194,42 @@ void main() {
   }
 
   testWidgets(
+    'un nouveau document laisse Disposition sélectionner et déplacer son calque',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 400);
+      addTearDown(tester.view.reset);
+      final session = _InteractiveMockSession();
+      addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(name: 'Vierge', width: 100, height: 100),
+      );
+      session.selectTool('arrange');
+      final layerId = session.layers.first.id;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CanvasPane(session: session, zoom: CanvasZoom()),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final center = tester.getCenter(find.byType(CanvasPane));
+      await tester.dragFrom(center, const Offset(40, 20));
+      await tester.pumpAndSettle();
+
+      expect(session.selectedLayer?.id, layerId);
+      expect(session.selectedLayer?.width, 100);
+      expect(session.selectedLayer?.height, 100);
+      expect(session.selectedLayer?.transform.e, greaterThan(0));
+      expect(session.selectedLayer?.transform.f, greaterThan(0));
+      expect(session.history.last.label, 'Déplacer — Calque 1');
+    },
+  );
+
+  testWidgets(
     'une poignée diagonale redimensionne en conservant l\'aspect original',
     (tester) async {
       final session = await pumpWithRect(tester);

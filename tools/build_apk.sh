@@ -117,7 +117,13 @@ echo "Vérification de l'embarquement du cœur Rust :"
 # Ne pas mettre `unzip | grep -q` sous `pipefail` : grep -q ferme le tube au
 # premier match et unzip peut alors sortir en SIGPIPE (141), ce qui ferait
 # échouer la vérification à tort. On matérialise la liste d'abord.
-for apk in "$DIST"/imagin-*.apk; do
+shopt -s nullglob
+current_apks=("$DIST"/imagin-"${VERSION}"-*.apk)
+if [[ ${#current_apks[@]} -eq 0 ]]; then
+  echo "  ❌ aucun APK ${VERSION} à vérifier" >&2
+  exit 1
+fi
+for apk in "${current_apks[@]}"; do
   listing="$(unzip -l "$apk" 2>/dev/null || true)"
   if ! grep -q 'libimagin_ffi\.so' <<<"$listing"; then
     echo "  ❌ $(basename "$apk") ne contient PAS libimagin_ffi.so" >&2
@@ -133,7 +139,8 @@ for apk in "$DIST"/imagin-*.apk; do
   lib_tmp="$(mktemp -d)"
   lib_entry="$(grep -oE 'lib/[^/]+/libimagin_ffi\.so' <<<"$listing" | head -n 1)"
   if [[ -n "$lib_entry" ]] && unzip -p "$apk" "$lib_entry" > "$lib_tmp/libimagin_ffi.so" 2>/dev/null; then
-    if strings "$lib_tmp/libimagin_ffi.so" | grep -qE 'IMAGIN_FFI_GPU_WGPU|wgpu|imagin-render-gpu'; then
+    gpu_markers="$(strings "$lib_tmp/libimagin_ffi.so" | grep -E 'IMAGIN_FFI_GPU_WGPU|wgpu|imagin-render-gpu' || true)"
+    if [[ -n "$gpu_markers" ]]; then
       echo "  ✅ $(basename "$apk") contient libimagin_ffi.so (feature gpu/wgpu détectée)"
     else
       echo "  ⚠️  $(basename "$apk") : feature gpu non détectée dans le .so (build CPU ?)" >&2

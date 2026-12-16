@@ -2166,6 +2166,70 @@ mod tests {
     }
 
     #[test]
+    fn nouveau_document_fond_et_calque_deplacable() {
+        let handle = create_session().expect("session");
+        handle
+            .create_document(NewDocumentSpecDto {
+                name: "Fond blanc".to_string(),
+                width: 64,
+                height: 64,
+                resolution: 72.0,
+                color_space: "sRGB".to_string(),
+                bit_depth: 8,
+                background: "Blanc".to_string(),
+            })
+            .expect("document");
+        let snapshot = handle.snapshot();
+        let layer = snapshot.layers.first().expect("calque");
+        assert_eq!((layer.bounds_x, layer.bounds_y), (0, 0));
+        assert_eq!((layer.width, layer.height), (64, 64));
+        let viewport = ViewportRequestDto {
+            x: 0.0,
+            y: 0.0,
+            width: 64.0,
+            height: 64.0,
+            out_width: 64,
+            out_height: 64,
+        };
+        let frame = handle.request_viewport(viewport).expect("frame");
+        let center = (32 * 64 + 32) * 4;
+        assert_eq!(&frame.pixels[center..center + 4], &[255, 255, 255, 255]);
+        handle
+            .begin_layer_transform(layer.id.clone())
+            .expect("début");
+        handle
+            .update_layer_transform(layer.id.clone(), 8.0, 4.0)
+            .expect("déplacement");
+        handle.end_layer_transform().expect("fin");
+        let moved = handle
+            .snapshot()
+            .layers
+            .into_iter()
+            .find(|item| item.id == layer.id)
+            .expect("calque déplacé");
+        assert!((moved.transform.e - 8.0).abs() < 1e-5);
+        assert!((moved.transform.f - 4.0).abs() < 1e-5);
+        handle.shutdown();
+
+        let transparent = create_session().expect("session");
+        transparent
+            .create_document(NewDocumentSpecDto {
+                name: "Vide".to_string(),
+                width: 48,
+                height: 32,
+                resolution: 72.0,
+                color_space: "sRGB".to_string(),
+                bit_depth: 8,
+                background: "Transparent".to_string(),
+            })
+            .expect("document");
+        let snapshot = transparent.snapshot();
+        let layer = snapshot.layers.first().expect("calque");
+        assert_eq!((layer.width, layer.height), (0, 0));
+        transparent.shutdown();
+    }
+
+    #[test]
     fn outils_m4_via_le_pont() {
         let handle = create_session().expect("session");
         handle

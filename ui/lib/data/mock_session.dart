@@ -353,6 +353,8 @@ class MockSession extends ImaginSession {
           name: spec.background == 'Transparent' ? 'Calque 1' : 'Fond',
           kind: LayerKind.raster,
           subtitle: '${spec.width} × ${spec.height} px',
+          width: spec.width,
+          height: spec.height,
         ),
       );
     _applied.clear();

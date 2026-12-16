@@ -25,7 +25,7 @@ use imagin_core::{
     ContentMap, ControlStore, ControlValue, CoreError, DirtyRegion, DocHistory, DocModel, Document,
     EffectInstance, ExportResult, ExportSettings, Fill, FillRule, Frame, HistoryEntry, Layer,
     LayerKind, LayerStyle, NewDocumentSpec, PathNode, Preview, RecentDocument, Rect, Rgba8,
-    ShapeKind, TextData, TileGrid, TileId, Vec2, VectorData, VectorPath,
+    ShapeKind, TextData, Tile, TileGrid, TileId, Vec2, VectorData, VectorPath,
 };
 
 use crate::archive::{PersistedPreferences, SessionArchive};
@@ -3616,6 +3616,12 @@ impl SessionState {
         self.applied.clear();
         self.controls.clear();
         self.content = ContentMap::new();
+        if let Some(color) = background_fill_color(&spec.background) {
+            self.content.set_raster(
+                first_id.clone(),
+                Arc::new(filled_tile_grid(spec.width, spec.height, color)),
+            );
+        }
         self.content_version += 1;
         self.demo_generated.clear();
         self.demo_enabled = false;
@@ -4178,6 +4184,58 @@ fn text_approx_bounds(text: &TextData) -> Rect {
     )
 }
 
+/// Couleur de remplissage initiale du calque unique d'un nouveau document.
+///
+/// `Transparent` laisse le calque vide (le canevas affiche le damier) ; les
+/// fonds opaques sont matérialisés dans les pixels du calque pour être
+/// immédiatement visibles, exportables et déplaçables avec Disposition.
+fn background_fill_color(label: &str) -> Option<Rgba8> {
+    let normalized = label.trim().to_lowercase();
+    match normalized.as_str() {
+        "" | "transparent" => None,
+        "blanc" | "white" => Some(Rgba8::new(255, 255, 255, 255)),
+        "noir" | "black" => Some(Rgba8::new(0, 0, 0, 255)),
+        "couleur personnalisée" | "couleur personnalisee" | "custom" => {
+            Some(Rgba8::new(255, 255, 255, 255))
+        }
+        value if value.starts_with('#') => {
+            let hex = value.trim_start_matches('#');
+            if hex.len() == 6 {
+                let rgb = u32::from_str_radix(hex, 16).ok()?;
+                Some(Rgba8::new(
+                    ((rgb >> 16) & 0xFF) as u8,
+                    ((rgb >> 8) & 0xFF) as u8,
+                    (rgb & 0xFF) as u8,
+                    255,
+                ))
+            } else if hex.len() == 8 {
+                let rgba = u32::from_str_radix(hex, 16).ok()?;
+                Some(Rgba8::new(
+                    ((rgba >> 24) & 0xFF) as u8,
+                    ((rgba >> 16) & 0xFF) as u8,
+                    ((rgba >> 8) & 0xFF) as u8,
+                    (rgba & 0xFF) as u8,
+                ))
+            } else {
+                None
+            }
+        }
+        _ => Some(Rgba8::new(255, 255, 255, 255)),
+    }
+}
+
+/// Grille couvrant tout le document avec une couleur unie (tuile partagée).
+fn filled_tile_grid(width: u32, height: u32, color: Rgba8) -> TileGrid {
+    let mut grid = TileGrid::new(width, height);
+    let tile = Arc::new(Tile::filled(color));
+    for y in 0..grid.tile_rows() {
+        for x in 0..grid.tile_columns() {
+            grid.set_tile(TileId::new(x, y), Arc::clone(&tile));
+        }
+    }
+    grid
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4404,6 +4462,68 @@ mod tests {
         assert_eq!(snapshot.history.len(), 1);
         assert_eq!(snapshot.recents[0].name, "Nouveau");
         assert!(snapshot.applied_adjustments.is_empty());
+    }
+
+    #[test]
+    fn nouveau_document_fond_et_bornes_disposition() {
+        let mut state = state();
+        state
+            .apply(SessionCommand::CreateDocument(NewDocumentSpec {
+                name: "Fond blanc".into(),
+                width: 64,
+                height: 64,
+                resolution: 72.0,
+                color_space: "sRGB".into(),
+                bit_depth: 8,
+                background: "Blanc".into(),
+            }))
+            .unwrap();
+        let snapshot = state.snapshot();
+        let layer = snapshot.layers.first().expect("calque unique");
+        assert_eq!(snapshot.layers.len(), 1);
+        assert_eq!(layer.bounds, Rect::new(0, 0, 64, 64));
+        let grid = state.content.tiles(&layer.id).expect("fond rempli");
+        assert_eq!(grid.get(0, 0), Rgba8::new(255, 255, 255, 255));
+        assert_eq!(grid.get(63, 63), Rgba8::new(255, 255, 255, 255));
+
+        // Transparent : aucune tuile, mais le calque unique couvre le canevas
+        // pour rester sélectionnable/déplaçable avec Disposition.
+        let mut transparent = SessionState::seeded();
+        transparent
+            .apply(SessionCommand::CreateDocument(NewDocumentSpec {
+                name: "Vide".into(),
+                width: 48,
+                height: 32,
+                resolution: 72.0,
+                color_space: "sRGB".into(),
+                bit_depth: 8,
+                background: "Transparent".into(),
+            }))
+            .unwrap();
+        let snapshot = transparent.snapshot();
+        let layer = snapshot.layers.first().expect("calque unique");
+        assert_eq!(layer.name, "Calque 1");
+        assert_eq!(layer.bounds, Rect::empty());
+        assert!(transparent.content.tiles(&layer.id).is_none());
+
+        let mut black = SessionState::seeded();
+        black
+            .apply(SessionCommand::CreateDocument(NewDocumentSpec {
+                name: "Fond noir".into(),
+                width: 16,
+                height: 16,
+                resolution: 72.0,
+                color_space: "sRGB".into(),
+                bit_depth: 8,
+                background: "Noir".into(),
+            }))
+            .unwrap();
+        let snapshot = black.snapshot();
+        let layer = snapshot.layers.first().expect("calque unique");
+        assert_eq!(
+            black.content.tiles(&layer.id).expect("fond noir").get(8, 8),
+            Rgba8::new(0, 0, 0, 255)
+        );
     }
 
     #[test]

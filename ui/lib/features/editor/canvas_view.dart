@@ -1227,14 +1227,26 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   /// Boîte englobante locale du contenu du calque sélectionné, ou nulle si le
   /// calque est vide (taille par défaut nulle).
-  Rect? _layerContentBounds(ImaginLayer? layer) {
-    if (layer == null || layer.width <= 0 || layer.height <= 0) return null;
-    return Rect.fromLTWH(
-      layer.boundsX.toDouble(),
-      layer.boundsY.toDouble(),
-      layer.width.toDouble(),
-      layer.height.toDouble(),
-    );
+  Rect? _layerContentBounds(ImaginSession session, ImaginLayer? layer) {
+    if (layer == null) return null;
+    if (layer.width > 0 && layer.height > 0) {
+      return Rect.fromLTWH(
+        layer.boundsX.toDouble(),
+        layer.boundsY.toDouble(),
+        layer.width.toDouble(),
+        layer.height.toDouble(),
+      );
+    }
+    // Un document neuf à fond transparent n'a encore aucune tuile : son
+    // calque unique vide reçoit un cadre plein canevas pour que Disposition
+    // puisse le sélectionner, afficher ses poignées et le déplacer.
+    if (layer.kind == LayerKind.raster && session.layers.length == 1) {
+      final doc = session.document;
+      if (doc != null && doc.width > 0 && doc.height > 0) {
+        return Rect.fromLTWH(0, 0, doc.width.toDouble(), doc.height.toDouble());
+      }
+    }
+    return null;
   }
 
   /// Calque visible non verrouillé le plus haut sous [point] (document).
@@ -1242,7 +1254,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final tolerance = 6 / math.max(_displayScale, 1e-6);
     for (final layer in session.layers) {
       if (!layer.visible || layer.locked) continue;
-      final bounds = _layerContentBounds(layer);
+      final bounds = _layerContentBounds(session, layer);
       if (bounds == null) continue;
       final local = layer.transform.inversePoint(point);
       if (local == null) continue;
@@ -1257,7 +1269,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   ) {
     final layer = session.selectedLayer;
     if (layer == null || layer.locked || !layer.visible) return null;
-    final bounds = _layerContentBounds(layer);
+    final bounds = _layerContentBounds(session, layer);
     if (bounds == null) return null;
     final transform = layer.transform;
     final scale = math.max(_displayScale, 1e-6);
@@ -1754,7 +1766,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     required Size viewport,
   }) {
     final selectedLayer = session.selectedLayer;
-    final selectedBounds = _layerContentBounds(selectedLayer);
+    final selectedBounds = _layerContentBounds(session, selectedLayer);
     // Le damier est dans un RepaintBoundary : son canvas n'hérite pas du clip
     // écran, il faut lui passer explicitement la portion visible de la surface.
     final surfaceVisibleRect = Rect.fromLTWH(
@@ -2112,7 +2124,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
     if (tool == 'arrange') {
       final selected = session.selectedLayer;
-      final selectedBounds = _layerContentBounds(selected);
+      final selectedBounds = _layerContentBounds(session, selected);
       final handle = _hitTestArrangeHandle(session, point);
       if (handle != null && selected != null && selectedBounds != null) {
         _pointerTool = 'arrange';
@@ -2130,7 +2142,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         return;
       }
       final target = _hitTestArrangeLayer(session, point);
-      final targetBounds = _layerContentBounds(target);
+      final targetBounds = _layerContentBounds(session, target);
       if (target == null || targetBounds == null) {
         _pointerTool = '';
         return;
@@ -2520,9 +2532,16 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (handle == null || handle == _ArrangeHandle.move) {
         final start = _arrangeStart ?? point;
         final next = point - start;
-        // Pas de setState ici : la transformation est publiée par le snapshot
-        // du cœur, et l'overlay suit déjà la position via l'écouteur session.
+        // Mise à jour locale immédiate du cadre et des poignées : le geste
+        // reste réactif même si la frame du cœur (GPU ou repli CPU) arrive
+        // avec un cycle de retard. La transformation est publiée au cœur en
+        // parallèle, puis le snapshot/frame prend le relais.
         _arrangeDelta = next;
+        _arrangePreviewTransform = _composeTransform(
+          LayerTransform(e: next.dx, f: next.dy),
+          _arrangeStartTransform,
+        );
+        if (mounted) setState(() {});
         final id = _arrangeLayerId;
         if (id != null) {
           session.updateLayerTransform(id, next.dx, next.dy);
@@ -2630,8 +2649,10 @@ class _CanvasPaneState extends State<CanvasPane> {
         if (handle == null || handle == _ArrangeHandle.move) {
           if (_arrangeDelta.distance > 0.01) {
             session.updateLayerTransform(id, _arrangeDelta.dx, _arrangeDelta.dy);
-            session.endLayerTransform();
           }
+          // Termine toujours le geste actif, même après un simple appui sans
+          // déplacement (le cœur ignore proprement un geste sans historique).
+          session.endLayerTransform();
         } else if (moved && preview != null) {
           session.setLayerTransform(id, preview);
         }

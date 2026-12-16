@@ -245,6 +245,58 @@ void main() {
       }
     });
 
+    test('nouveau document : fond visible et calque déplaçable', () async {
+      session.createDocument(
+        const NewDocumentSpec(
+          name: 'Fond blanc',
+          width: 64,
+          height: 64,
+          background: 'Blanc',
+        ),
+      );
+      await session.flush();
+      final whiteLayer = session.layers.first;
+      expect((whiteLayer.width, whiteLayer.height), (64, 64));
+      await session.requestViewport(
+        const CanvasViewportRequest(
+          x: 0,
+          y: 0,
+          width: 64,
+          height: 64,
+          outWidth: 64,
+          outHeight: 64,
+        ),
+      );
+      final frame = session.canvasFrame!;
+      final center = (32 * 64 + 32) * 4;
+      expect(
+        frame.pixels.sublist(center, center + 4),
+        [255, 255, 255, 255],
+      );
+
+      session.beginLayerTransform(whiteLayer.id);
+      session.updateLayerTransform(whiteLayer.id, 8, 4);
+      session.endLayerTransform();
+      await session.flush();
+      final moved = session.layers.firstWhere((l) => l.id == whiteLayer.id);
+      expect(moved.transform.e, closeTo(8, 0.001));
+      expect(moved.transform.f, closeTo(4, 0.001));
+      expect(session.history.last.label, 'Déplacer — Fond');
+
+      session.createDocument(
+        const NewDocumentSpec(
+          name: 'Vierge',
+          width: 48,
+          height: 32,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      final emptyLayer = session.layers.first;
+      expect(emptyLayer.name, 'Calque 1');
+      expect((emptyLayer.width, emptyLayer.height), (0, 0));
+    });
+
     test('M9 : transport frame prémultiplié côté GPU et patches cohérents', () async {
       session.createDocument(
         NewDocumentSpec(
