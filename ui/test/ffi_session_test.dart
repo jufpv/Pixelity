@@ -413,6 +413,98 @@ void main() {
       expect(moved.transform.f, closeTo(6, 1e-3));
     });
 
+    test('frame pacing : frame inchangée non réémise', () async {
+      session.createDocument(
+        const NewDocumentSpec(
+          name: 'Frame stable',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      const viewport = CanvasViewportRequest(
+        x: 0,
+        y: 0,
+        width: 64,
+        height: 64,
+        outWidth: 64,
+        outHeight: 64,
+      );
+      var notifications = 0;
+      void onFrame() => notifications++;
+      session.canvasFrameListenable.addListener(onFrame);
+      addTearDown(() => session.canvasFrameListenable.removeListener(onFrame));
+
+      await session.requestViewport(viewport);
+      expect(notifications, 1);
+      final first = session.canvasFrame!;
+
+      await session.requestViewport(viewport);
+      expect(
+        notifications,
+        1,
+        reason: 'même révision et mêmes pixels : pas de nouvelle notification',
+      );
+      expect(identical(session.canvasFrame, first), isTrue);
+    });
+
+    test('frame pacing : requêtes rapides coalescées latest-wins', () async {
+      session.createDocument(
+        const NewDocumentSpec(
+          name: 'Coalescing',
+          width: 128,
+          height: 128,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      final dispatchedBefore = session.viewportRequestsDispatched;
+      final coalescedBefore = session.viewportRequestsCoalesced;
+      const first = CanvasViewportRequest(
+        x: 0,
+        y: 0,
+        width: 128,
+        height: 128,
+        outWidth: 64,
+        outHeight: 64,
+      );
+      const second = CanvasViewportRequest(
+        x: 0,
+        y: 0,
+        width: 128,
+        height: 128,
+        outWidth: 32,
+        outHeight: 32,
+      );
+      const latest = CanvasViewportRequest(
+        x: 0,
+        y: 0,
+        width: 128,
+        height: 128,
+        outWidth: 48,
+        outHeight: 48,
+      );
+      final futures = [
+        session.requestViewport(first),
+        session.requestViewport(second),
+        session.requestViewport(latest),
+      ];
+      await Future.wait(futures);
+      expect(
+        session.viewportRequestsDispatched - dispatchedBefore,
+        2,
+        reason: 'la requête en vol + la dernière en attente, la seconde écrasée',
+      );
+      expect(
+        session.viewportRequestsCoalesced - coalescedBefore,
+        2,
+      );
+      final frame = session.canvasFrame!;
+      expect(frame.viewport, latest);
+      expect((frame.width, frame.height), (48, 48));
+    });
+
     test('M9 : les mises à jour de déplacement sont coalescées sans perte', () async {
       session.createDocument(
         NewDocumentSpec(

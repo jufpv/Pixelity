@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
@@ -104,6 +106,13 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// Dernière frame décodée, pour éviter de redécoder le même objet.
   CanvasFrame? _displayedFrame;
 
+  /// Dernière frame dont le décodage a été lancé (pas encore appliquée).
+  ///
+  /// Évite qu'une notification de frame et le retour de `requestViewport`
+  /// lancent deux décodages du même tampon avant que le premier ne soit
+  /// appliqué.
+  CanvasFrame? _queuedFrame;
+
   /// Numéro du décodage courant : les réponses obsolètes sont ignorées.
   int _decodeSerial = 0;
 
@@ -128,6 +137,10 @@ class _CanvasPaneState extends State<CanvasPane> {
   String? _pendingKey;
   Timer? _viewportTimer;
   Duration _pendingDelay = Duration.zero;
+
+  /// Vrai quand un callback de vsync est déjà armé pour envoyer la demande.
+  /// Un seul envoi de frame au maximum par frame Flutter.
+  bool _frameDispatchScheduled = false;
 
   /// Vrai quand le contenu a changé sans que la géométrie bouge : la prochaine
   /// demande doit alors partir même si la clé existe déjà.
@@ -276,6 +289,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     widget.cropValidation?.removeListener(_onCropValidationRequested);
     _viewportTimer?.cancel();
     _viewportTimer = null;
+    _pendingGeometry = null;
+    _pendingKey = null;
+    _queuedFrame = null;
     // Invalide les décodages en vol et libère l'image affichée.
     _decodeSerial++;
     if (_strokeActive) {
@@ -629,13 +645,43 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _consumeFrame() {
     final frame = widget.session.canvasFrame;
     if (frame == null || !frame.isValid) return;
-    if (identical(frame, _displayedFrame)) return;
+    if (identical(frame, _displayedFrame) || identical(frame, _queuedFrame)) {
+      return;
+    }
     // Une révision inférieure est obsolète ; une révision égale peut décrire
-    // un autre viewport (pan/zoom) et doit donc être affichée.
+    // un autre viewport (pan/zoom) et doit donc être affichée. On évite en
+    // revanche de relancer un décodage si révision, région et pixels sont
+    // identiques à la frame affichée/en cours de décodage.
     if (frame.revision < _frameRevision) return;
+    final displayed = _displayedFrame;
+    if (displayed != null && _sameFrameContent(frame, displayed)) return;
+    final queued = _queuedFrame;
+    if (queued != null && _sameFrameContent(frame, queued)) return;
     final docId = _docIdOf(widget.session.document);
     if (docId == null) return;
+    _queuedFrame = frame;
     _decodeFrame(frame, docId, _lastRequestedGeometry);
+  }
+
+  static bool _sameFrameContent(CanvasFrame a, CanvasFrame b) {
+    if (a.revision != b.revision ||
+        a.width != b.width ||
+        a.height != b.height ||
+        a.viewport != b.viewport ||
+        a.updatedRegion != b.updatedRegion ||
+        isFramePremultiplied(a) != isFramePremultiplied(b)) {
+      return false;
+    }
+    if (identical(a.pixels, b.pixels)) return true;
+    if (a.pixels.length != b.pixels.length) return false;
+    return _samePixels(a.pixels, b.pixels);
+  }
+
+  static bool _samePixels(Uint8List a, Uint8List b) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   void _decodeFrame(
@@ -650,7 +696,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       // Sans base plein cadre décodée (première frame en cours de décodage),
       // on ignore ce patch cumulé : le prochain patch ou la frame pleine du
       // relâchement contiendra de toute façon l'état courant.
-      if (!_canPatchFrame(frame)) return;
+      if (!_canPatchFrame(frame)) {
+        if (identical(_queuedFrame, frame)) _queuedFrame = null;
+        return;
+      }
       final pixelRect = Rect.fromLTRB(
         region.left.floor().clamp(0, frame.width).toDouble(),
         region.top.floor().clamp(0, frame.height).toDouble(),
@@ -744,6 +793,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final previous = _frameImage;
     final previousPatch = _framePatchImage;
     _fullDecodePending = false;
+    _queuedFrame = null;
     setState(() {
       _frameImage = image;
       _framePatchImage = null;
@@ -767,6 +817,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     Rect pixelRect,
   ) {
     final previousPatch = _framePatchImage;
+    _queuedFrame = null;
     setState(() {
       _framePatchImage = image;
       _framePatchPixelRect = pixelRect;
@@ -789,6 +840,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _currentGeometry = null;
     _frameRevision = 0;
     _displayedFrame = null;
+    _queuedFrame = null;
     _contentChanged = false;
     _decodeSerial++;
     _fullDecodePending = false;
@@ -924,13 +976,16 @@ class _CanvasPaneState extends State<CanvasPane> {
     // contenu peut en revanche raccourcir un anti-rebond de pan/zoom en cours.
     if (key == _pendingKey) {
       _pendingGeometry = geometry;
-      if (_viewportTimer != null && effectiveDelay < _pendingDelay) {
+      if (_frameDispatchScheduled) return;
+      if (effectiveDelay == Duration.zero) {
+        _viewportTimer?.cancel();
+        _viewportTimer = null;
+        _pendingDelay = Duration.zero;
+        _scheduleFrameDispatch();
+      } else if (_viewportTimer != null && effectiveDelay < _pendingDelay) {
         _viewportTimer!.cancel();
-        _pendingDelay = effectiveDelay;
-        _viewportTimer = Timer(effectiveDelay, () {
-          if (!mounted) return;
-          _dispatchFrameRequest();
-        });
+        _viewportTimer = null;
+        _armViewportTimer(effectiveDelay);
       }
       return;
     }
@@ -942,16 +997,44 @@ class _CanvasPaneState extends State<CanvasPane> {
     _viewportTimer?.cancel();
     _viewportTimer = null;
 
-    if (_lastRequestedGeometry == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _pendingKey != key) return;
-        _dispatchFrameRequest();
-      });
+    if (_lastRequestedGeometry == null || effectiveDelay == Duration.zero) {
+      // Première demande et drag Disposition (délai nul) : envoi au prochain
+      // callback de vsync, ce qui garantit un dispatch même si un timer zéro
+      // n'est pas pompé dans les tests widget, tout en restant hors du build.
+      _scheduleFrameDispatch();
     } else {
-      _viewportTimer = Timer(effectiveDelay, () {
-        if (!mounted) return;
-        _dispatchFrameRequest();
-      });
+      _armViewportTimer(effectiveDelay);
+    }
+  }
+
+  void _armViewportTimer(Duration delay) {
+    _pendingDelay = delay;
+    _viewportTimer = Timer(delay, () {
+      _viewportTimer = null;
+      if (!mounted) return;
+      _scheduleFrameDispatch();
+    });
+  }
+
+  /// Arme un unique callback post-frame. Les demandes suivantes avant cette
+  /// frame (y compris la géométrie recalculée par `build` pour un drag)
+  /// écrasent la géométrie en attente : la dernière gagne, sans créer de timer
+  /// ni de callback supplémentaire, et au plus une requête part par frame.
+  void _scheduleFrameDispatch() {
+    if (_frameDispatchScheduled) return;
+    _frameDispatchScheduled = true;
+    final binding = SchedulerBinding.instance;
+    binding.addPostFrameCallback((_) {
+      _frameDispatchScheduled = false;
+      if (!mounted) return;
+      _dispatchFrameRequest();
+    });
+    // Hors frame (timer d'anti-rebond, notification de session), demander une
+    // frame pour que le callback post-frame s'exécute même sans animation.
+    if (!binding.hasScheduledFrame &&
+        (binding.schedulerPhase == SchedulerPhase.idle ||
+            binding.schedulerPhase == SchedulerPhase.postFrameCallbacks)) {
+      binding.scheduleFrame();
     }
   }
 

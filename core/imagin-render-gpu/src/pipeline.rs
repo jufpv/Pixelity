@@ -160,6 +160,9 @@ pub(crate) struct GpuPipelines {
     /// vers le format de surface (`Bgra8UnormSrgb`/`Rgba8UnormSrgb`).
     resolve_shader: wgpu::ShaderModule,
     resolve_pipeline_layout: wgpu::PipelineLayout,
+    /// Pipeline de résolution direct vers RGBA8 sRGB prémultiplié
+    /// (cible `Rgba8Unorm`, contrat du transport GPU).
+    pub resolve_premultiplied: wgpu::RenderPipeline,
     /// Pipeline de copie linéaire prémultipliée vers le niveau 0 du canevas.
     pub canvas_copy: wgpu::RenderPipeline,
     /// Layout du bind group de génération de mip.
@@ -170,6 +173,8 @@ pub(crate) struct GpuPipelines {
     pub display_layout: wgpu::BindGroupLayout,
     /// Pipeline d'affichage (canevas mipmappé → cible sRGB, damier, rotation).
     pub display: wgpu::RenderPipeline,
+    /// Pipeline d'affichage direct prémultiplié (cible `Rgba8Unorm`).
+    pub display_premultiplied: wgpu::RenderPipeline,
     /// Sampler linéaire clamp (mips, filtrage bilinéaire/trilinéaire).
     pub sampler_linear: wgpu::Sampler,
     /// Sampler au plus proche clamp (filtrage nearest).
@@ -396,6 +401,14 @@ impl GpuPipelines {
             "imagin display",
             "display_main",
         );
+        let display_premultiplied = create_entry_pipeline(
+            device,
+            &display_shader,
+            &display_pipeline_layout,
+            wgpu::TextureFormat::Rgba8Unorm,
+            "imagin display premultiplied",
+            "display_premultiplied_main",
+        );
         let sampler_linear = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("imagin linear sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -416,6 +429,36 @@ impl GpuPipelines {
             mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
+        let resolve_premultiplied =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("imagin resolve premultiplied"),
+                layout: Some(&resolve_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &resolve_shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &resolve_shader,
+                    entry_point: Some("resolve_premultiplied_main"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
 
         Self {
             composition_layout,
@@ -428,11 +471,13 @@ impl GpuPipelines {
             resolve,
             resolve_shader,
             resolve_pipeline_layout,
+            resolve_premultiplied,
             canvas_copy,
             mip_layout,
             mip,
             display_layout,
             display,
+            display_premultiplied,
             sampler_linear,
             sampler_nearest,
             intermediate_format,

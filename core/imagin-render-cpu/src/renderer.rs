@@ -629,6 +629,7 @@ impl Renderer for CpuRenderer {
                 pixels: vec![0; out_width as usize * out_height as usize * 4],
                 revision: doc.revision,
                 dirty: vec![Rect::from_size(out_width, out_height)],
+                premultiplied: false,
             });
         }
 
@@ -687,6 +688,7 @@ impl Renderer for CpuRenderer {
             pixels,
             revision: doc.revision,
             dirty,
+            premultiplied: false,
         })
     }
 
@@ -706,6 +708,7 @@ impl Renderer for CpuRenderer {
                 pixels,
                 revision: doc.revision,
                 dirty: Vec::new(),
+                premultiplied: false,
             });
         }
 
@@ -770,6 +773,7 @@ impl Renderer for CpuRenderer {
             pixels,
             revision: doc.revision,
             dirty: vec![Rect::from_size(width, height)],
+            premultiplied: false,
         })
     }
 }

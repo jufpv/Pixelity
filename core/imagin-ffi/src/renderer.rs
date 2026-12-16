@@ -336,6 +336,14 @@ impl Renderer for FallbackRenderer {
         })
     }
 
+    fn set_premultiplied_output(&mut self, enabled: bool) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.set_premultiplied_output(enabled);
+        }
+        // Le CPU conserve le contrat historique RGBA8 droit.
+        self.cpu.set_premultiplied_output(false);
+    }
+
     fn render_document(&mut self, document: &DocModel) -> PortResult<Frame> {
         // Le CPU est la vérité export/document, même quand le viewport est GPU.
         self.cpu.render_document(document)
@@ -541,6 +549,7 @@ mod tests {
                 pixels: vec![self.tag; width as usize * height as usize * 4],
                 revision: document.revision,
                 dirty: vec![Rect::from_size(width, height)],
+                premultiplied: false,
             })
         }
 
@@ -552,6 +561,7 @@ mod tests {
                 pixels: vec![self.tag; 4],
                 revision: document.revision,
                 dirty: Vec::new(),
+                premultiplied: false,
             })
         }
     }

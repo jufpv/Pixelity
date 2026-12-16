@@ -61,8 +61,15 @@ class FfiSession extends ImaginSession {
   Future<void> _queue = Future<void>.value();
   CanvasViewportRequest? _pendingViewportRequest;
   bool _viewportInFlight = false;
+  int _viewportRequestsDispatched = 0;
+  int _viewportRequestsCoalesced = 0;
   Object? _lastError;
   bool _disposed = false;
+
+  /// Diagnostics de coalescing : requêtes réellement envoyées au cœur et
+  /// requêtes écrasées par une plus récente pendant qu'une frame était en vol.
+  int get viewportRequestsDispatched => _viewportRequestsDispatched;
+  int get viewportRequestsCoalesced => _viewportRequestsCoalesced;
 
   /// Dernière mise à jour de transformation en attente (coalescing des
   /// événements pointeur pendant un déplacement de calque).
@@ -1088,9 +1095,13 @@ class FfiSession extends ImaginSession {
   Future<void> requestViewport(CanvasViewportRequest request) {
     // Les frames ne passent pas par la file des commandes : une frame lente ne
     // doit jamais retarder les échantillons de pinceau suivants. Une seule
-    // requête est en vol ; les suivantes sont coalescées sur la plus récente.
+    // requête est en vol ; les suivantes sont coalescées sur la plus récente
+    // (latest-wins) sans accumuler de file ni de timer.
     _pendingViewportRequest = request;
-    if (_viewportInFlight) return Future<void>.value();
+    if (_viewportInFlight) {
+      _viewportRequestsCoalesced++;
+      return Future<void>.value();
+    }
     _viewportInFlight = true;
     return _drainViewportRequests();
   }
@@ -1100,6 +1111,7 @@ class FfiSession extends ImaginSession {
       while (!_disposed && _pendingViewportRequest != null) {
         final request = _pendingViewportRequest!;
         _pendingViewportRequest = null;
+        _viewportRequestsDispatched++;
         try {
           final frame = await _fetchViewportFrame(request);
           if (_disposed) return;
@@ -1120,12 +1132,23 @@ class FfiSession extends ImaginSession {
               region.width.toDouble(),
               region.height.toDouble(),
             );
+            if (current != null &&
+                current.updatedRegion == updatedRegion &&
+                current.width == frame.width &&
+                current.height == frame.height &&
+                current.revision == revision &&
+                current.viewport == request &&
+                isFramePremultiplied(current) == frame.premultiplied &&
+                _samePixels(current.pixels, pixels)) {
+              continue;
+            }
           } else {
             if (current != null &&
                 current.updatedRegion == null &&
                 current.width == frame.width &&
                 current.height == frame.height &&
                 current.revision == revision &&
+                current.viewport == request &&
                 isFramePremultiplied(current) == frame.premultiplied &&
                 _samePixels(current.pixels, frame.pixels)) {
               continue;

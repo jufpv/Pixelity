@@ -247,12 +247,15 @@ impl PingPongTargets {
     }
 }
 
-/// Cible de sortie sRGB (source de la copie de readback).
+/// Cible de sortie (source de la copie de readback).
 pub(crate) struct OutputTarget {
     /// Largeur de la cible.
     pub width: u32,
     /// Hauteur de la cible.
     pub height: u32,
+    /// Format de la cible (`Rgba8UnormSrgb` pour le contrat droit,
+    /// `Rgba8Unorm` pour la résolution prémultipliée explicite).
+    pub format: wgpu::TextureFormat,
     /// Texture de sortie.
     pub texture: wgpu::Texture,
     /// Vue de la texture de sortie.
@@ -260,8 +263,13 @@ pub(crate) struct OutputTarget {
 }
 
 impl OutputTarget {
-    /// Crée la cible de sortie pour une taille donnée.
-    pub fn new(device: &wgpu::Device, width: u32, height: u32) -> Self {
+    /// Crée la cible de sortie pour une taille et un format donnés.
+    pub fn new(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("imagin output target"),
             size: wgpu::Extent3d {
@@ -272,7 +280,7 @@ impl OutputTarget {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
@@ -280,6 +288,7 @@ impl OutputTarget {
         Self {
             width,
             height,
+            format,
             texture,
             view,
         }

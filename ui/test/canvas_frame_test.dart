@@ -96,6 +96,33 @@ class _TransformFrameSession extends _RespondingFrameSession {
   }
 }
 
+/// Session Disposition dont le contenu change à chaque échantillon du geste
+/// (comme le cœur réel), pour vérifier le dispatch à délai nul.
+class _ArrangeContentSession extends _RespondingFrameSession {
+  int _contentRevision = 0;
+
+  @override
+  int get contentRevision => _contentRevision;
+
+  @override
+  void beginLayerTransform(String id) {
+    _contentRevision++;
+    super.beginLayerTransform(id);
+  }
+
+  @override
+  void updateLayerTransform(String id, double dx, double dy) {
+    _contentRevision++;
+    super.updateLayerTransform(id, dx, dy);
+  }
+
+  @override
+  void endLayerTransform() {
+    _contentRevision++;
+    super.endLayerTransform();
+  }
+}
+
 CanvasFrame _solidFrame(int r, int g, int b, {int revision = 1}) {
   final pixels = Uint8List(2 * 2 * 4);
   for (var i = 0; i < 4; i++) {
@@ -813,5 +840,171 @@ void main() {
     // La frame reçue ne relance pas de demande si la géométrie n'a pas changé.
     await tester.pump(const Duration(milliseconds: 300));
     expect(session.requests, hasLength(2));
+  });
+
+  testWidgets('notifications rapides coalescées : une seule demande par frame', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 400);
+    addTearDown(tester.view.reset);
+
+    final session = _TransformFrameSession();
+    addTearDown(session.dispose);
+    await _pumpCanvas(tester, session);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    final before = session.requests.length;
+
+    for (var i = 0; i < 8; i++) {
+      session.touchContent();
+    }
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(
+      session.requests.length,
+      before + 1,
+      reason: 'la dernière notification gagne, sans rafale de requêtes',
+    );
+    // Aucun timer résiduel ne redéclenche de demande.
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(session.requests.length, before + 1);
+  });
+
+  testWidgets('un drag Disposition à délai nul part au plus une fois par frame', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 600);
+    addTearDown(tester.view.reset);
+
+    final session = _ArrangeContentSession();
+    addTearDown(session.dispose);
+    session.selectLayer('l-bg');
+    final zoom = CanvasZoom()..setFactor(4);
+    await _pumpCanvas(tester, session, zoom: zoom);
+    await tester.pump();
+    session.selectTool('arrange');
+    await tester.pump();
+
+    final gesture = await tester.startGesture(const Offset(400, 300));
+    await tester.pump();
+    final before = session.requests.length;
+    await gesture.moveBy(const Offset(-24, 12));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(
+      session.requests.length,
+      before + 1,
+      reason: 'le drag à délai nul doit être envoyé sans attendre de timer',
+    );
+    final workingOutSize =
+        session.requests.last.outWidth * session.requests.last.outHeight;
+    expect(workingOutSize, lessThanOrEqualTo(262144));
+
+    // Deux mouvements supplémentaires coalescent sur un seul envoi.
+    await gesture.moveBy(const Offset(-12, 6));
+    await gesture.moveBy(const Offset(-10, 4));
+    await tester.pump();
+    expect(session.requests.length, before + 2);
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+  });
+
+  testWidgets('un pan rapide garde uniquement la dernière géométrie', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 600);
+    addTearDown(tester.view.reset);
+
+    final session = _FrameSession(null);
+    addTearDown(session.dispose);
+    final zoom = CanvasZoom()..setFactor(4);
+    await _pumpCanvas(tester, session, zoom: zoom);
+    await tester.pump();
+    session.selectTool('hand');
+    await tester.pump();
+    final before = session.requests.length;
+
+    final gesture = await tester.startGesture(const Offset(400, 300));
+    await gesture.moveBy(const Offset(-120, 0));
+    await tester.pump(const Duration(milliseconds: 20));
+    await gesture.moveBy(const Offset(-120, 0));
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(session.requests.length, before, reason: 'anti-rebond en cours');
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(
+      session.requests.length,
+      before + 1,
+      reason: 'un seul envoi, avec la dernière géométrie',
+    );
+    final request = session.requests.last;
+    expect(
+      request.x,
+      greaterThan(session.requests[before - 1].x),
+      reason: 'la géométrie envoyée reflète le pan cumulé final',
+    );
+    await gesture.up();
+    await tester.pump();
+  });
+
+  testWidgets('une frame inchangée n\'est ni redécodée ni réappliquée', (
+    tester,
+  ) async {
+    final session = _FrameSession(null);
+    addTearDown(session.dispose);
+    await _pumpCanvas(tester, session);
+    await tester.pump();
+
+    final pixels = Uint8List.fromList([
+      10, 20, 30, 255, 10, 20, 30, 255,
+      10, 20, 30, 255, 10, 20, 30, 255,
+    ]);
+    session._frame = CanvasFrame(
+      width: 2,
+      height: 2,
+      pixels: pixels,
+      revision: 1,
+    );
+    session.notifyListeners();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    dynamic painter = tester
+        .widget<CustomPaint>(find.byKey(const ValueKey('canvas-frame-image')))
+        .painter;
+    final firstImage = painter.image;
+    expect(firstImage, isNotNull);
+
+    // Même objet réémis : aucun décodage.
+    session.notifyListeners();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+    painter = tester
+        .widget<CustomPaint>(find.byKey(const ValueKey('canvas-frame-image')))
+        .painter;
+    expect(identical(painter.image, firstImage), isTrue);
+
+    // Nouvel objet, même révision et mêmes pixels : aucun décodage non plus.
+    session._frame = CanvasFrame(
+      width: 2,
+      height: 2,
+      pixels: Uint8List.fromList(pixels),
+      revision: 1,
+    );
+    session.notifyListeners();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+    painter = tester
+        .widget<CustomPaint>(find.byKey(const ValueKey('canvas-frame-image')))
+        .painter;
+    expect(identical(painter.image, firstImage), isTrue);
   });
 }

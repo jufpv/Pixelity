@@ -292,6 +292,72 @@ fn parite_source_over_opacite_et_alpha() {
 }
 
 #[test]
+fn resolve_premultiplie_parite_avec_le_contrat_droit() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (64, 48);
+    let foreground = grid(width, height, |x, y| {
+        if x < 8 || y < 6 {
+            Rgba8::TRANSPARENT
+        } else {
+            let alpha = (24 + (x * 4 + y * 2) % 232) as u8;
+            Rgba8::new(230, (40 + x * 3) as u8, (220 - y * 2) as u8, alpha)
+        }
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("source", Arc::clone(&foreground));
+    let doc = document(width, height, &[raster_layer("source")], &content);
+
+    let straight = renderer.render_document(&doc).expect("rendu GPU droit");
+    assert!(!straight.premultiplied);
+    renderer.set_premultiplied_output(true);
+    let premultiplied = renderer
+        .render_document(&doc)
+        .expect("rendu GPU prémultiplié");
+    assert!(premultiplied.premultiplied);
+    assert_eq!(premultiplied.pixels.len(), straight.pixels.len());
+
+    let mut max_delta = 0i32;
+    for (straight_px, premul_px) in straight
+        .pixels
+        .chunks_exact(4)
+        .zip(premultiplied.pixels.chunks_exact(4))
+    {
+        let alpha = straight_px[3] as u32;
+        let expected = [
+            ((straight_px[0] as u32 * alpha + 127) / 255) as i32,
+            ((straight_px[1] as u32 * alpha + 127) / 255) as i32,
+            ((straight_px[2] as u32 * alpha + 127) / 255) as i32,
+            alpha as i32,
+        ];
+        for channel in 0..4 {
+            max_delta = max_delta.max((premul_px[channel] as i32 - expected[channel]).abs());
+        }
+        if alpha == 0 {
+            assert_eq!(premul_px, &[0, 0, 0, 0], "transparent doit rester nul");
+        }
+        assert!(
+            premul_px[..3]
+                .iter()
+                .all(|channel| *channel as u32 <= alpha.max(1)),
+            "canal prémultiplié supérieur à l'alpha"
+        );
+    }
+    assert!(
+        max_delta <= 2,
+        "parité prémultipliée GPU : écart max {max_delta} > 2"
+    );
+    // Retour au contrat droit sans réutiliser la cible prémultipliée.
+    renderer.set_premultiplied_output(false);
+    let straight_again = renderer
+        .render_document(&doc)
+        .expect("rendu GPU droit après prémultiplié");
+    assert!(!straight_again.premultiplied);
+    assert_eq!(straight_again.pixels, straight.pixels);
+}
+
+#[test]
 fn parite_masque_alpha_gradient() {
     let Some(mut renderer) = gpu_or_skip() else {
         return;
@@ -391,6 +457,7 @@ fn parite_viewport_pan_et_crop_document() {
         pixels: expected_pixels,
         revision: doc.revision,
         dirty: Vec::new(),
+        premultiplied: false,
     };
     assert_parity(&expected, &gpu, "viewport pan 1:1");
     assert_eq!(gpu.dirty.len(), 1);

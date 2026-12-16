@@ -201,18 +201,27 @@ Côté Dart (`lib/domain/session.dart`) :
 
 Le chemin GPU a été allégé côté Rust FFI et Dart :
 
-- **Prémultiplication en place côté Rust** : le moteur GPU produit du RGBA8 sRGB droit ;
-  `request_viewport` le prémultiplie dans le `Vec<u8>` (aucune allocation Dart, formule entière
-  identique à `premultiplyRgba`), puis marque `FrameDto.premultiplied = true`. Le contrat
-  historique des frames CPU (`premultiplied = false`, RGBA8 droit) est inchangé.
+- **Prémultiplication dans la résolution GPU** : le pipeline GPU dispose d'une passe de
+  résolution `resolve_premultiplied` qui encode sRGB puis pondère par alpha directement vers
+  une cible `Rgba8Unorm` et marque `Frame::premultiplied = true`. Le pont FFI ne refait plus
+  de passe CPU plein cadre ; il ne prémultiplie en place (`premultiply_rgba_in_place`, formule
+  entière identique à `premultiplyRgba`) que pour un renderer GPU legacy qui renvoie encore
+  du droit. Le contrat historique des frames CPU (`premultiplied = false`, RGBA8 droit) est
+  inchangé.
 - **Décodage direct Dart** : `CanvasPane` lit le marqueur via `ui/lib/data/frame_transport.dart`
   et passe directement `frame.pixels` à `decodeImageFromPixels` sur les frames GPU ; le
   `premultiplyRgba` O(n) et son allocation plein cadre ne restent que pour le CPU/les tests.
-- **Patchs partiels GPU** : le moteur GPU renvoyant toujours un dirty-rect plein cadre, le pont
-  FFI conserve la dernière frame GPU complète par viewport et calcule la boîte englobante des
-  pixels modifiés ; si elle couvre moins de la moitié de la frame, seul ce patch est transféré
-  (`FrameDto.region`), puis recomposé côté Dart sur la frame précédente. Le cache est invalidé
-  au repli CPU. Les frames CPU gardent leur transport `dirty` existant.
+- **Patchs partiels GPU sans copie inutile** : le pont FFI cumule la dirty-rect par viewport
+  et, si elle occupe moins de la moitié de la frame, découpe le patch **en place** dans le
+  tampon de la frame (`FrameDto.region`), sans réallocation ni clone de la base ; le cache ne
+  conserve que les métadonnées de viewport/dirty (plus de copie plein cadre à chaque frame
+  complète). Les compteurs de transport exposent octets pleins/partiels, passes de
+  prémultiplication et clones de cache pour les tests.
+- **Frame pacing Dart** : `CanvasPane` n'arme qu'un seul callback post-frame Flutter par
+  vsync (dernière géométrie/dernière frame gagnante), y compris pour les demandes Disposition
+  à délai nul, sans empiler de timers ; les frames de même révision et mêmes pixels/région ne
+  sont ni redécodées ni réémises. `FfiSession` coalesce les `requestViewport` en vol
+  (latest-wins) avec compteurs de dispatch/coalescing.
 - **Coalescing des gestes** : `FfiSession` ne met plus en file toutes les mises à jour
   `updateLayerTransform` (jusqu'à 120 Hz) ; seule la dernière position cumulée est envoyée,
   `endLayerTransform` flush la position finale avant de clore le geste, `cancel` l'ignore. Le

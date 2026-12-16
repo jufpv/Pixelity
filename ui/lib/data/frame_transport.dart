@@ -3,10 +3,12 @@ import '../domain/session.dart';
 /// Métadonnées de transport associées à une [CanvasFrame] sans modifier le
 /// contrat public de `domain/session.dart`.
 ///
-/// Les frames du moteur GPU arrivent déjà **prémultipliées** (conversion faite
-/// en place côté Rust, sans allocation Dart) ; les frames CPU gardent le format
-/// historique RGBA8 sRGB droit. Le canevas consulte ce registre pour éviter le
-/// `premultiplyRgba` O(n) sur les frames GPU et décoder directement les pixels.
+/// Les frames du moteur GPU arrivent déjà **prémultipliées** (résolution sRGB
+/// prémultipliée dans le shader GPU, sans passe CPU plein cadre ; repli legacy
+/// prémultiplié en place côté Rust, sans allocation Dart). Les frames CPU
+/// gardent le format historique RGBA8 sRGB droit. Le canevas consulte ce
+/// registre pour éviter le `premultiplyRgba` O(n) sur les frames GPU et décoder
+/// directement les pixels.
 final Expando<bool> _premultipliedFrames =
     Expando<bool>('imagin.frame.premultiplied');
 

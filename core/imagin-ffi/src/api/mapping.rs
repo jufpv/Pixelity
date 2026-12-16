@@ -909,7 +909,7 @@ impl From<Frame> for FrameDto {
             generation: 0,
             dirty: frame.dirty.into_iter().map(Into::into).collect(),
             region: None,
-            premultiplied: false,
+            premultiplied: frame.premultiplied,
         }
     }
 }
@@ -1089,6 +1089,7 @@ mod tests {
             pixels: vec![1, 2, 3, 4, 5, 6, 7, 8],
             revision: 42,
             dirty: vec![Rect::new(0, 0, 2, 1)],
+            premultiplied: false,
         };
         let dto: FrameDto = frame.into();
         assert_eq!((dto.width, dto.height), (2, 1));

@@ -652,6 +652,26 @@ fn resolve_main(in: VertexOut) -> @location(0) vec4<f32> {
     let straight = clamp(value.rgb / value.a, vec3<f32>(0.0), vec3<f32>(1.0));
     return vec4<f32>(straight, clamp(value.a, 0.0, 1.0));
 }
+
+// Résolution directe en RGBA8 sRGB prémultiplié (cible Rgba8Unorm non sRGB) :
+// l'encodage sRGB puis la pondération par alpha sont faits ici, ce qui supprime
+// la passe CPU de prémultiplication plein cadre côté pont FFI.
+@fragment
+fn resolve_premultiplied_main(in: VertexOut) -> @location(0) vec4<f32> {
+    let coordinate = vec2<i32>(i32(floor(in.position.x)), i32(floor(in.position.y)));
+    let value = textureLoad(source_tex, coordinate, 0);
+    let alpha = clamp(value.a, 0.0, 1.0);
+    if (alpha <= 0.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    }
+    let straight = clamp(value.rgb / value.a, vec3<f32>(0.0), vec3<f32>(1.0));
+    let encoded = vec3<f32>(
+        linear_channel_to_srgb(straight.r),
+        linear_channel_to_srgb(straight.g),
+        linear_channel_to_srgb(straight.b),
+    );
+    return vec4<f32>(encoded * alpha, alpha);
+}
 "#;
 
 /// Source WGSL complète de la passe de composition d'un calque.
@@ -719,11 +739,9 @@ fn checker_color(pixel: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(display.checker.y);
 }
 
-@fragment
-fn display_main(in: VertexOut) -> @location(0) vec4<f32> {
+fn display_straight(pixel: vec2<f32>) -> vec4<f32> {
     let output_size = display.sizes.xy;
     let canvas_size = display.sizes.zw;
-    let pixel = in.position.xy;
     let offset = pixel - output_size * 0.5;
     let cosine = display.params.x;
     let sine = display.params.y;
@@ -770,6 +788,29 @@ fn display_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
     let straight = clamp(sample.rgb / sample.a, vec3<f32>(0.0), vec3<f32>(1.0));
     return vec4<f32>(straight, clamp(sample.a, 0.0, 1.0));
+}
+
+@fragment
+fn display_main(in: VertexOut) -> @location(0) vec4<f32> {
+    return display_straight(in.position.xy);
+}
+
+// Affichage direct vers une cible RGBA8 non sRGB (transport FFI prémultiplié) :
+// encodage sRGB puis pondération alpha dans le shader.
+@fragment
+fn display_premultiplied_main(in: VertexOut) -> @location(0) vec4<f32> {
+    let value = display_straight(in.position.xy);
+    let alpha = clamp(value.a, 0.0, 1.0);
+    if (alpha <= 0.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    }
+    let straight = clamp(value.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    let encoded = vec3<f32>(
+        linear_channel_to_srgb(straight.r),
+        linear_channel_to_srgb(straight.g),
+        linear_channel_to_srgb(straight.b),
+    );
+    return vec4<f32>(encoded * alpha, alpha);
 }
 "#;
 

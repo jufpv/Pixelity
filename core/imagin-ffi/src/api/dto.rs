@@ -712,7 +712,8 @@ pub struct FrameDto {
     pub width: u32,
     /// Hauteur en pixels écran.
     pub height: u32,
-    /// Pixels RGBA8 sRGB non prémultipliés, ligne par ligne.
+    /// Pixels RGBA8 sRGB ligne par ligne : droits par défaut, ou prémultipliés
+    /// quand [`FrameDto::premultiplied`] est vrai.
     pub pixels: Vec<u8>,
     /// Révision du document composé.
     pub revision: u64,

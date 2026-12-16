@@ -18,7 +18,8 @@
 //!    `Rgba8Unorm`). Chaque passe lit le tampon accumulé et écrit la fusion
 //!    complète (les 27 modes sont évalués dans le shader). Les groupes isolés
 //!    composent leurs enfants dans une cible dédiée avant fusion sur le fond.
-//! 5. **Résolution** : linéaire prémultiplié → `Rgba8UnormSrgb` droit.
+//! 5. **Résolution** : linéaire prémultiplié → `Rgba8UnormSrgb` droit, ou
+//!    directement RGBA8 sRGB prémultiplié (`Rgba8Unorm`, option transport FFI).
 //! 6. **Readback** : copie texture → tampon aligné 256 octets → `Frame`.
 //!
 //! ## Périmètre GPU actuel
@@ -174,6 +175,9 @@ pub struct GpuRenderer {
     /// Vrai si la dernière frame de viewport a été affichée depuis le canevas
     /// résident (construction ou hit).
     last_frame_used_canvas_cache: bool,
+    /// Vrai si la passe de résolution produit directement du RGBA8 sRGB
+    /// prémultiplié (transport FFI GPU sans prémultiplication CPU).
+    premultiplied_output: bool,
     /// Surface de présentation directe optionnelle (Android zéro-copie).
     surface: Option<AttachedSurface>,
     /// Pipeline de résolution compilé pour le format de surface courant.
@@ -334,6 +338,7 @@ impl GpuRenderer {
             last_drag_cache_hit: false,
             canvas_cache: CanvasCache::new(),
             last_frame_used_canvas_cache: false,
+            premultiplied_output: false,
             surface: None,
             surface_resolve: None,
         })
@@ -454,6 +459,7 @@ impl GpuRenderer {
             pixels: vec![0u8; pixel_bytes],
             revision: document.revision,
             dirty: dirty.clone(),
+            premultiplied: self.premultiplied_output,
         };
         let canvas_ok = canvas_eligible(document.width, document.height, max_dimension);
         if !canvas_ok {
@@ -624,12 +630,23 @@ impl GpuRenderer {
                 .ok_or(GpuError::UnsupportedFeature {
                     feature: "resident-canvas",
                 })?;
-        let output_needs_alloc = self
-            .output_target
-            .as_ref()
-            .is_none_or(|target| target.width != out_width || target.height != out_height);
+        let display_format = if self.premultiplied_output {
+            wgpu::TextureFormat::Rgba8Unorm
+        } else {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        };
+        let output_needs_alloc = self.output_target.as_ref().is_none_or(|target| {
+            target.width != out_width
+                || target.height != out_height
+                || target.format != display_format
+        });
         if output_needs_alloc {
-            self.output_target = Some(OutputTarget::new(&self.device, out_width, out_height));
+            self.output_target = Some(OutputTarget::new(
+                &self.device,
+                out_width,
+                out_height,
+                display_format,
+            ));
         }
         let padded_bytes_per_row = (out_width * 4).div_ceil(256) * 256;
         let readback_needs_alloc = self
@@ -698,10 +715,15 @@ impl GpuRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("imagin cached viewport frame"),
             });
+        let display_pipeline = if self.premultiplied_output {
+            &self.pipelines.display_premultiplied
+        } else {
+            &self.pipelines.display
+        };
         draw_fullscreen(
             &mut encoder,
             &output_target.view,
-            &self.pipelines.display,
+            display_pipeline,
             &bind_group,
             "imagin display pass",
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -743,6 +765,7 @@ impl GpuRenderer {
             pixels,
             revision: document.revision,
             dirty,
+            premultiplied: self.premultiplied_output,
         })
     }
 
@@ -1052,15 +1075,27 @@ impl GpuRenderer {
                 pixels: vec![0u8; pixel_bytes],
                 revision: prepared.revision,
                 dirty: prepared.dirty,
+                premultiplied: self.premultiplied_output,
             });
         }
 
-        let output_needs_alloc = self
-            .output_target
-            .as_ref()
-            .is_none_or(|target| target.width != out_width || target.height != out_height);
+        let output_format = if self.premultiplied_output {
+            wgpu::TextureFormat::Rgba8Unorm
+        } else {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        };
+        let output_needs_alloc = self.output_target.as_ref().is_none_or(|target| {
+            target.width != out_width
+                || target.height != out_height
+                || target.format != output_format
+        });
         if output_needs_alloc {
-            self.output_target = Some(OutputTarget::new(&self.device, out_width, out_height));
+            self.output_target = Some(OutputTarget::new(
+                &self.device,
+                out_width,
+                out_height,
+                output_format,
+            ));
         }
 
         let padded_bytes_per_row = (out_width * 4).div_ceil(256) * 256;
@@ -1098,11 +1133,16 @@ impl GpuRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("imagin gpu frame"),
             });
+        let resolve_pipeline = if self.premultiplied_output {
+            &self.pipelines.resolve_premultiplied
+        } else {
+            &self.pipelines.resolve
+        };
         let resources = self.encode_scene(
             &prepared,
             &mut encoder,
             &output_target.view,
-            &self.pipelines.resolve,
+            resolve_pipeline,
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
         )?;
         encoder.copy_texture_to_buffer(
@@ -1143,6 +1183,7 @@ impl GpuRenderer {
             pixels,
             revision: prepared.revision,
             dirty: prepared.dirty,
+            premultiplied: self.premultiplied_output,
         })
     }
 
@@ -1493,6 +1534,7 @@ impl Renderer for GpuRenderer {
                 pixels: Vec::new(),
                 revision: document.revision,
                 dirty: Vec::new(),
+                premultiplied: self.premultiplied_output,
             });
         }
         let viewport = Viewport::fit(
@@ -1511,6 +1553,14 @@ impl Renderer for GpuRenderer {
             self.moving_layer = next;
             self.drag_cache = None;
             self.suffix_cache = None;
+        }
+    }
+
+    fn set_premultiplied_output(&mut self, enabled: bool) {
+        if self.premultiplied_output != enabled {
+            self.premultiplied_output = enabled;
+            // La cible de sortie change de format (Rgba8Unorm vs sRGB).
+            self.output_target = None;
         }
     }
 

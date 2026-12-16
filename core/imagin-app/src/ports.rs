@@ -32,12 +32,17 @@ pub struct Frame {
     pub width: u32,
     /// Hauteur en pixels écran.
     pub height: u32,
-    /// Pixels RGBA8 sRGB non prémultipliés.
+    /// Pixels RGBA8 sRGB ; droits par défaut, ou prémultipliés quand
+    /// [`Frame::premultiplied`] est vrai.
     pub pixels: Vec<u8>,
     /// Révision du document composé.
     pub revision: u64,
     /// Régions modifiées depuis la frame précédente (coordonnées écran).
     pub dirty: Vec<Rect>,
+    /// Vrai si [`Frame::pixels`] sont déjà RGBA8 sRGB prémultipliés (chemin
+    /// GPU qui résout directement en prémultiplié). Les frames CPU restent
+    /// droites (`false`).
+    pub premultiplied: bool,
 }
 
 /// Demande de rendu d'un viewport.
@@ -229,6 +234,12 @@ pub trait Renderer: Send {
     /// des passes GPU par cache du fond statique). Optionnel.
     fn set_moving_layer(&mut self, _layer_id: Option<&str>) {}
 
+    /// Demande au renderer de produire des frames viewport déjà prémultipliées
+    /// (RGBA8 sRGB prémultiplié, `Frame::premultiplied = true`). Optionnel :
+    /// les renderers qui ne l'implémentent pas continuent de produire des
+    /// frames droites, prémultipliées par le pont si nécessaire.
+    fn set_premultiplied_output(&mut self, _enabled: bool) {}
+
     /// Compose le document entier à l'échelle 1:1 (export, goldens).
     ///
     /// L'implémentation par défaut est séquentielle et suffit aux cas hors
@@ -241,6 +252,7 @@ pub trait Renderer: Send {
             pixels: frame.pixels,
             revision: frame.revision,
             dirty: vec![Rect::from_size(frame.width, frame.height)],
+            premultiplied: false,
         })
     }
 
@@ -323,6 +335,7 @@ impl Renderer for NullRenderer {
             pixels: vec![0; width as usize * height as usize * 4],
             revision: document.revision,
             dirty: vec![Rect::from_size(width, height)],
+            premultiplied: false,
         })
     }
 
