@@ -36,6 +36,7 @@
 | 0032 | Édition de nœuds côté Flutter, cibles 60 fps et opérations booléennes `i_overlay` | accepté | M7 |
 | 0033 | M8 : retouche classique déterministe, effets CPU purs et ML optionnel en M11 | accepté | M8 |
 | 0034 | Rendu GPU `wgpu` du viewport et chemin zéro-copie Android | proposé | M9 |
+| 0035 | Exception `unsafe` confinée à l'adaptateur JNI/NDK de surface Android | accepté | M9 |
 
 Cycle de vie : `proposé` → `accepté` → (`remplacé par NNNN` | `déprécié`).
 Un ADR accepté n'est jamais réécrit : une nouvelle décision crée un nouvel ADR.

@@ -1364,7 +1364,13 @@ impl GpuRenderer {
                 None
             };
         let uniforms = canvas_view.as_ref().map(|_| {
-            let options = DisplayOptions::default();
+            // La surface Android est opaque : le damier est composé dans le
+            // shader pour représenter la transparence du document.
+            let options = DisplayOptions {
+                checkerboard: true,
+                checker_size: 24.0,
+                ..DisplayOptions::default()
+            };
             let rotation = options.rotation_degrees.to_radians();
             let (sine, cosine) = rotation.sin_cos();
             let filter = resolve_display_filter(options.filter, &request.viewport, rotation);

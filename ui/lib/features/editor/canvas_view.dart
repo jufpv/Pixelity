@@ -11,6 +11,7 @@ import '../../domain/catalog.dart' as catalog;
 import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../data/frame_transport.dart';
+import '../../data/zero_copy_surface.dart';
 import '../../domain/session.dart';
 import 'canvas_zoom.dart';
 import 'frame_pixels.dart';
@@ -115,6 +116,15 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   /// Numéro du décodage courant : les réponses obsolètes sont ignorées.
   int _decodeSerial = 0;
+
+  /// Surface native zéro-copie active (Android) ; `null` → transport readback.
+  ZeroCopyCanvasSurface? _directSurface;
+  bool _directSurfacePending = false;
+  bool _directSurfaceAttempted = false;
+
+  /// Vrai si la dernière frame a été présentée sur la surface native ; sinon
+  /// l'image readback reste affichée (repli pendant un drag ou erreur).
+  bool _directFramePresented = false;
 
   /// Identité du document (nom, taille, graine) et empreinte du contenu.
   String? _docId;
@@ -261,6 +271,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       widget.cropValidation?.addListener(_onCropValidationRequested);
     }
     if (oldWidget.session != widget.session) {
+      unawaited(_releaseDirectSurface(notify: false));
+      _directSurfaceAttempted = false;
       _detachSessionListeners(oldWidget.session);
       _attachSessionListeners(widget.session);
       _docId = _docIdOf(widget.session.document);
@@ -303,7 +315,74 @@ class _CanvasPaneState extends State<CanvasPane> {
     _frameImage = null;
     _framePatchImage?.dispose();
     _framePatchImage = null;
+    unawaited(_releaseDirectSurface(notify: false));
     super.dispose();
+  }
+
+  /// Libère la surface native zéro-copie et détache le renderer.
+  Future<void> _releaseDirectSurface({bool notify = true}) async {
+    final surface = _directSurface;
+    _directSurface = null;
+    _directFramePresented = false;
+    if (surface == null) return;
+    try {
+      await widget.session.detachViewportSurface();
+    } catch (_) {}
+    try {
+      await surface.release();
+    } catch (_) {}
+    if (notify && mounted) setState(() {});
+  }
+
+  /// Tente d'attacher une surface native zéro-copie au renderer GPU.
+  Future<void> _maybeAttachDirectSurface(_ViewportGeometry? geometry) async {
+    if (geometry == null ||
+        _directSurface != null ||
+        _directSurfacePending ||
+        _directSurfaceAttempted ||
+        !widget.session.supportsDirectViewport) {
+      return;
+    }
+    final session = widget.session;
+    _directSurfaceAttempted = true;
+    _directSurfacePending = true;
+    try {
+      final surface = await PlatformZeroCopySurface.instance
+          .createCanvasSurface(
+            width: geometry.outWidth,
+            height: geometry.outHeight,
+          );
+      if (surface == null) return;
+      if (!mounted || widget.session != session) {
+        await surface.release();
+        return;
+      }
+      final attached = await session.attachViewportSurface(
+        surfaceId: surface.textureId,
+        width: surface.width,
+        height: surface.height,
+      );
+      if (!attached) {
+        await surface.release();
+        return;
+      }
+      if (!mounted || widget.session != session) {
+        await session.detachViewportSurface();
+        await surface.release();
+        return;
+      }
+      _directSurface = surface;
+      _directFramePresented = false;
+      // Force une demande immédiate : la première frame sortira en zéro-copie.
+      _lastRequestedKey = null;
+      _contentChanged = true;
+      final pending = _pendingGeometry ?? geometry;
+      _scheduleFrameRequest(pending, delay: Duration.zero);
+    } catch (error) {
+      debugPrint('Surface zéro-copie indisponible : $error');
+    } finally {
+      _directSurfacePending = false;
+    }
   }
 
   @override
@@ -353,14 +432,22 @@ class _CanvasPaneState extends State<CanvasPane> {
         devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       );
       _currentGeometry = geometry;
-      if (geometry != null) _scheduleFrameRequest(geometry);
+      if (geometry != null) {
+        unawaited(_maybeAttachDirectSurface(geometry));
+        _scheduleFrameRequest(geometry);
+      }
 
       // La frame couvre uniquement la portion visible du document (pas les
       // marges hors canevas). Sa destination est calculée depuis la fenêtre
       // réellement demandée pour CETTE frame : si la vue a bougé depuis, la
       // frame reste collée au document au lieu d'être étirée dans la nouvelle
       // zone visible (déformation au débordement).
-      final frameViewport = _displayedFrame?.viewport;
+      final directTextureId =
+          _directSurface != null && _directFramePresented && !_directSurface!.isReleased
+              ? _directSurface!.textureId
+              : null;
+      final frameViewport =
+          directTextureId != null ? null : _displayedFrame?.viewport;
       final frameRect = frameViewport != null
           ? Rect.fromLTWH(
               frameViewport.x * display,
@@ -385,6 +472,7 @@ class _CanvasPaneState extends State<CanvasPane> {
               doc: doc,
               preview: preview,
               frameRect: frameRect,
+              directTextureId: directTextureId,
               origin: origin,
               canvasSize: canvasSize,
               viewport: viewport,
@@ -1057,6 +1145,40 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   Future<void> _requestFrame(_ViewportGeometry geometry) async {
     try {
+      final surface = _directSurface;
+      if (surface != null && !surface.isReleased) {
+        var ready = true;
+        if (surface.width != geometry.outWidth ||
+            surface.height != geometry.outHeight) {
+          ready = await surface.resize(
+            width: geometry.outWidth,
+            height: geometry.outHeight,
+          );
+          if (ready) {
+            ready = await widget.session.resizeViewportSurface(
+              width: geometry.outWidth,
+              height: geometry.outHeight,
+            );
+          }
+        }
+        if (ready && mounted && identical(_directSurface, surface)) {
+          final presented = await widget.session.presentViewport(
+            geometry.toRequest(),
+          );
+          if (presented && mounted && identical(_directSurface, surface)) {
+            await surface.present();
+            if (!_directFramePresented && mounted) {
+              setState(() => _directFramePresented = true);
+            }
+            return;
+          }
+        } else if (!ready) {
+          await _releaseDirectSurface();
+        }
+      }
+      if (_directFramePresented && mounted) {
+        setState(() => _directFramePresented = false);
+      }
       await widget.session.requestViewport(geometry.toRequest());
     } catch (error) {
       debugPrint('Demande de viewport ignorée : $error');
@@ -1874,6 +1996,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     required ImaginDocument doc,
     required CanvasPreview preview,
     required Rect frameRect,
+    required int? directTextureId,
     required Offset origin,
     required Size canvasSize,
     required Size viewport,
@@ -1960,6 +2083,7 @@ class _CanvasPaneState extends State<CanvasPane> {
               preview: preview,
               image: _frameImage,
               frameRect: frameRect,
+              directTextureId: directTextureId,
               patchImage: _framePatchImage,
               patchPixelRect: _framePatchPixelRect,
               showDecoration: !surfaceEdgesOffscreen,
@@ -2999,6 +3123,7 @@ class _CanvasSurface extends StatelessWidget {
     required this.preview,
     required this.image,
     required this.frameRect,
+    required this.directTextureId,
     required this.patchImage,
     required this.patchPixelRect,
     this.showDecoration = true,
@@ -3013,6 +3138,9 @@ class _CanvasSurface extends StatelessWidget {
 
   /// Rectangle de destination de la frame, dans le repère de la surface.
   final Rect? frameRect;
+
+  /// Identifiant de texture Flutter zéro-copie ; `null` → image readback.
+  final int? directTextureId;
 
   /// Petite image décodée de la zone modifiée, dessinée par-dessus [image].
   final ui.Image? patchImage;
@@ -3030,27 +3158,48 @@ class _CanvasSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final art = image != null
-        ? CustomPaint(
-            key: const ValueKey('canvas-frame-image'),
-            painter: _FramePainter(
-              image!,
-              frameRect,
-              patchImage,
-              patchPixelRect,
-            ),
-            isComplex: true,
-            willChange: false,
-          )
-        : CustomPaint(
-            painter: _ArtworkPainter(doc.seed),
-            isComplex: true,
-            willChange: false,
-          );
+    final directId = directTextureId;
+    final Widget frameArt;
+    if (directId != null) {
+      final destination = frameRect ?? (Offset.zero & Size.zero);
+      frameArt = Positioned.fromRect(
+        rect: destination,
+        child: RepaintBoundary(
+          child: Texture(
+            key: const ValueKey('canvas-native-texture'),
+            textureId: directId,
+            filterQuality: FilterQuality.medium,
+          ),
+        ),
+      );
+    } else {
+      final art = image != null
+          ? CustomPaint(
+              key: const ValueKey('canvas-frame-image'),
+              painter: _FramePainter(
+                image!,
+                frameRect,
+                patchImage,
+                patchPixelRect,
+              ),
+              isComplex: true,
+              willChange: false,
+            )
+          : CustomPaint(
+              painter: _ArtworkPainter(doc.seed),
+              isComplex: true,
+              willChange: false,
+            );
 
-    // Avec une frame du cœur, les réglages sont déjà rendus par Rust : le
-    // filtre Dart ne sert qu'au repli procédural pour ne pas doubler l'effet.
-    final applyPreviewFilter = image == null && !preview.isNeutral;
+      // Avec une frame du cœur, les réglages sont déjà rendus par Rust : le
+      // filtre Dart ne sert qu'au repli procédural pour ne pas doubler l'effet.
+      final applyPreviewFilter = image == null && !preview.isNeutral;
+      frameArt = RepaintBoundary(
+        child: !applyPreviewFilter
+            ? art
+            : ColorFiltered(colorFilter: _filter(preview), child: art),
+      );
+    }
 
     return DecoratedBox(
       decoration: showDecoration
@@ -3073,11 +3222,7 @@ class _CanvasSurface extends StatelessWidget {
                 painter: _CheckerboardPainter(clip: visibleRect),
               ),
             ),
-            RepaintBoundary(
-              child: !applyPreviewFilter
-                  ? art
-                  : ColorFiltered(colorFilter: _filter(preview), child: art),
-            ),
+            frameArt,
           ],
         ),
       ),

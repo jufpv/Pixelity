@@ -165,6 +165,10 @@ abstract class ImaginSession extends ChangeNotifier {
   /// Vrai si le viewport est rendu par le backend GPU actif.
   bool get usesGpuRenderer => rendererDiagnostics.isGpu;
 
+  /// Vrai si la session peut présenter le viewport sur une surface native
+  /// zéro-copie (GPU Android avec surface attachée).
+  bool get supportsDirectViewport => false;
+
   /// Dernière frame composée par le cœur (M3), nulle pour le double local ou
   /// tant que la première frame n'est pas arrivée.
   CanvasFrame? get canvasFrame => null;
@@ -174,6 +178,30 @@ abstract class ImaginSession extends ChangeNotifier {
   /// Sans effet pour le double local (`MockSession`), qui continue d'afficher
   /// l'illustration procédurale.
   Future<void> requestViewport(CanvasViewportRequest request) async {}
+
+  /// Attache une surface native zéro-copie au renderer de la session.
+  ///
+  /// Retourne `false` (repli readback) si indisponible ou non GPU.
+  Future<bool> attachViewportSurface({
+    required int surfaceId,
+    required int width,
+    required int height,
+  }) async => false;
+
+  /// Reconfigure la surface native attachée après un redimensionnement.
+  Future<bool> resizeViewportSurface({
+    required int width,
+    required int height,
+  }) async => false;
+
+  /// Détache la surface native zéro-copie.
+  Future<void> detachViewportSurface() async {}
+
+  /// Présente directement une frame sur la surface native si possible.
+  ///
+  /// Retourne `true` si la frame a été écrite et présentée sans readback ;
+  /// `false` demande le repli [requestViewport].
+  Future<bool> presentViewport(CanvasViewportRequest request) async => false;
 
   // --- outils M4 (sélection, peinture, recadrage, transformation) ---------
   /// Révision de contenu du cœur (change à chaque rendu invalidé, y compris

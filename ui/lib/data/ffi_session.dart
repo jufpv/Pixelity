@@ -84,6 +84,14 @@ class FfiSession extends ImaginSession {
     _handle.rendererDiagnostics(),
   );
 
+  bool _viewportSurfaceAttached = false;
+
+  @override
+  bool get supportsDirectViewport =>
+      !_disposed &&
+      rendererDiagnostics.supportsExternalSurface &&
+      rendererDiagnostics.isGpu;
+
   static RendererDiagnostics _mapRendererDiagnostics(
     ffi.RendererDiagnosticsDto dto,
   ) => RendererDiagnostics(
@@ -193,6 +201,7 @@ class FfiSession extends ImaginSession {
   @override
   void dispose() {
     _disposed = true;
+    _viewportSurfaceAttached = false;
     final subscription = _subscription;
     _subscription = null;
     if (subscription != null) unawaited(subscription.cancel());
@@ -1083,6 +1092,78 @@ class FfiSession extends ImaginSession {
 
   @override
   CanvasFrame? get canvasFrame => _frame;
+
+  @override
+  Future<bool> attachViewportSurface({
+    required int surfaceId,
+    required int width,
+    required int height,
+  }) async {
+    if (_disposed || surfaceId <= 0 || width <= 0 || height <= 0) return false;
+    try {
+      final attached = await _handle.attachViewportSurface(
+        surfaceId: BigInt.from(surfaceId),
+        width: width,
+        height: height,
+      );
+      _viewportSurfaceAttached = attached;
+      return attached;
+    } catch (error) {
+      _lastError = error;
+      _viewportSurfaceAttached = false;
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> resizeViewportSurface({
+    required int width,
+    required int height,
+  }) async {
+    if (_disposed || !_viewportSurfaceAttached || width <= 0 || height <= 0) {
+      return false;
+    }
+    try {
+      return await _handle.resizeViewportSurface(
+        width: width,
+        height: height,
+      );
+    } catch (error) {
+      _lastError = error;
+      return false;
+    }
+  }
+
+  @override
+  Future<void> detachViewportSurface() async {
+    _viewportSurfaceAttached = false;
+    if (_disposed) return;
+    try {
+      await _handle.detachViewportSurface();
+    } catch (error) {
+      _lastError = error;
+    }
+  }
+
+  @override
+  Future<bool> presentViewport(CanvasViewportRequest request) async {
+    if (_disposed || !_viewportSurfaceAttached) return false;
+    try {
+      final dto = ffi.ViewportRequestDto(
+        x: request.x,
+        y: request.y,
+        width: request.width,
+        height: request.height,
+        outWidth: request.outWidth,
+        outHeight: request.outHeight,
+      );
+      final signal = await _handle.presentViewport(request: dto);
+      return signal.presented;
+    } catch (error) {
+      _lastError = error;
+      return false;
+    }
+  }
 
   /// Demande une frame du viewport au cœur.
   ///
