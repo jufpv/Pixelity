@@ -230,7 +230,7 @@ fn assert_linear_bounded(buffer: &[imagin_core::LinRgba], context: &str) {
 // --- recettes des 18 réglages ----------------------------------------------
 
 const IDENTITY_DEFAULT_IDS: [&str; 3] = ["lut", "colorMatch", "superResolution"];
-const NEUTRAL_DEFAULT_IDS: [&str; 13] = [
+const NEUTRAL_DEFAULT_IDS: [&str; 12] = [
     "exposure",
     "whiteBalance",
     "levels",
@@ -243,7 +243,6 @@ const NEUTRAL_DEFAULT_IDS: [&str; 13] = [
     "colorReplace",
     "lut",
     "colorMatch",
-    "superResolution",
 ];
 
 fn recipe_info(id: &str) -> AdjustmentInfo {

@@ -30,15 +30,18 @@
 //!   fin de geste par mapping inverse à point fixe et échantillonnage
 //!   bilinéaire prémultiplié (hors bornes = transparent).
 //! - **Clonage** : copie depuis un décalage stable choisi au début du trait
-//!   (à droite par défaut, ou à gauche si le bord droit manque, distance
-//!   `max(8, round(size))` pixels), en lisant la base immuable ; la couverture
-//!   du trait est la couverture maximale par pixel et le mélange prémultiplié
-//!   met à jour couleur et alpha.
-//! - **Réparation** : recherche déterministe parmi 16 décalages candidats
-//!   (`8` directions × `2` distances) celui dont l'anneau entourant la touche
-//!   minimise la somme des différences quadratiques RVB ; les pixels source
-//!   transparents retombent sur la couleur moyenne de l'anneau opaque. Alpha
-//!   de destination préservé.
+//!   (source explicite [`CloneSource`] ou, par défaut, à droite puis à gauche,
+//!   distance `max(8, round(size))` pixels), en lisant un tampon figé (calque
+//!   actif ou composite fourni quand `sample_all` est actif) ; la couverture du
+//!   trait est la couverture maximale par pixel et le mélange prémultiplié met
+//!   à jour couleur et alpha. Avec `aligned = true`, le décalage est conservé
+//!   entre les gestes successifs d'une même instance ; avec `aligned = false`,
+//!   il est ré-ancré au début de chaque geste.
+//! - **Réparation** : PatchMatch local déterministe borné à une ROI (patch
+//!   7×7, propagation + recherche aléatoire hachée, vote par moyenne des
+//!   patches, modes `Objet`/`Réparation`/`Correcteur`, garde 16 MP). Aucun
+//!   candidat source valide → pixels d'origine conservés (pas de moyenne de
+//!   repli). Alpha de destination préservé.
 //!
 //! Les brosses sans mémoire (esquive, brûlage, netteté, adoucissement,
 //! saturation) et le clonage utilisent une couverture par **maximum** par
@@ -46,7 +49,7 @@
 //! effet dépendant de la vitesse. Toutes les opérations sont déterministes :
 //! aucune horloge, aucun générateur aléatoire.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use crate::color::{linear_to_srgb_u8, srgb_u8_to_linear, LinRgba, Rgba8};
@@ -66,44 +69,28 @@ const MIN_SPACING: f32 = 0.5;
 /// Écart minimal pour tamponner une dernière touche à la fin du trait.
 const FINISH_EPSILON: f32 = 0.01;
 
-/// Cosinus/sinus de 22,5° (pas angulaire des anneaux à 16 directions).
-const COS_22_5: f32 = 0.923_879_5;
-/// Sinus de 22,5°.
-const SIN_22_5: f32 = 0.382_683_43;
-/// Sinus/cosinus de 45°.
-const DIAG: f32 = std::f32::consts::FRAC_1_SQRT_2;
+/// Demi-côté du patch de réparation (patch 7×7).
+const REPAIR_PATCH_RADIUS: i32 = 3;
+/// Nombre d'itérations de propagation/recherche PatchMatch.
+const REPAIR_ITERATIONS: usize = 5;
+/// Seuil de couverture du masque de réparation.
+const REPAIR_MASK_EPS: f32 = 1.0e-3;
+/// Budget mémoire maximal de la ROI de réparation (16 MP).
+const REPAIR_MAX_PIXELS: u64 = 16_000_000;
+/// Poids de la pénalité de distance au bord du masque (mode Objet).
+const REPAIR_OBJECT_LAMBDA: f32 = 0.25;
+/// Sigma du flou de séparation basse/haute fréquence (mode Correcteur).
+const REPAIR_HEAL_SIGMA: f32 = 4.0;
 
-/// Seize directions unitaires fixes pour l'anneau de réparation.
-const RING_DIRS: [(f32, f32); 16] = [
-    (1.0, 0.0),
-    (COS_22_5, SIN_22_5),
-    (DIAG, DIAG),
-    (SIN_22_5, COS_22_5),
-    (0.0, 1.0),
-    (-SIN_22_5, COS_22_5),
-    (-DIAG, DIAG),
-    (-COS_22_5, SIN_22_5),
-    (-1.0, 0.0),
-    (-COS_22_5, -SIN_22_5),
-    (-DIAG, -DIAG),
-    (-SIN_22_5, -COS_22_5),
-    (0.0, -1.0),
-    (SIN_22_5, -COS_22_5),
-    (DIAG, -DIAG),
-    (COS_22_5, -SIN_22_5),
-];
-
-/// Huit directions unitaires fixes pour les candidats de patch.
-const PATCH_DIRS: [(f32, f32); 8] = [
-    (1.0, 0.0),
-    (DIAG, DIAG),
-    (0.0, 1.0),
-    (-DIAG, DIAG),
-    (-1.0, 0.0),
-    (-DIAG, -DIAG),
-    (0.0, -1.0),
-    (DIAG, -DIAG),
-];
+/// Source explicite de l'outil de clonage.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CloneSource {
+    /// Décalage destination → source en pixels entiers (`source = destination + delta`).
+    Delta((i32, i32)),
+    /// Point source en coordonnées document ; le décalage est dérivé de la
+    /// destination au premier appui du geste.
+    Point((f32, f32)),
+}
 
 /// Outil de retouche classique.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -203,11 +190,15 @@ enum WarpMode {
     Turn,
 }
 
-/// Plan de remplissage d'une touche de réparation.
+/// Mode de réparation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct RepairPlan {
-    offset: Option<(i32, i32)>,
-    fallback: Option<[u8; 3]>,
+enum RepairMode {
+    /// Remplissage depuis un anneau de contexte élargi (fond lointain privilégié).
+    Object,
+    /// Continuation locale de texture.
+    Standard,
+    /// Texture synthétisée haute fréquence + raccord basse fréquence harmonique.
+    Heal,
 }
 
 /// Paramètres immuables d'une touche (copiés pour éviter les emprunts).
@@ -317,6 +308,9 @@ pub struct RetouchStroke {
     last_dab: (f32, f32),
     last_pressure: f32,
     clone_offset: Option<(i32, i32)>,
+    clone_source: Option<CloneSource>,
+    sample_source: Option<Arc<TileGrid>>,
+    repair_skipped: bool,
     dabs: u32,
 }
 
@@ -351,8 +345,54 @@ impl RetouchStroke {
             last_dab: (0.0, 0.0),
             last_pressure: 1.0,
             clone_offset: None,
+            clone_source: None,
+            sample_source: None,
+            repair_skipped: false,
             dabs: 0,
         }
+    }
+
+    /// Définit une source explicite pour l'outil de clonage.
+    ///
+    /// Cette source est optionnelle : sans elle, le décalage par défaut reste
+    /// calculé automatiquement depuis la taille du pinceau et la position de
+    /// départ. `CloneSource::Point` ancre la source par rapport au point de
+    /// départ du geste ; `aligned` contrôle sa conservation entre gestes.
+    pub fn with_clone_source(mut self, source: CloneSource) -> Self {
+        self.clone_source = Some(source);
+        self
+    }
+
+    /// Raccourci pour `with_clone_source(CloneSource::Delta((dx, dy)))`.
+    pub fn with_clone_source_delta(self, dx: i32, dy: i32) -> Self {
+        self.with_clone_source(CloneSource::Delta((dx, dy)))
+    }
+
+    /// Raccourci pour `with_clone_source(CloneSource::Point((x, y)))`.
+    pub fn with_clone_source_point(self, x: f32, y: f32) -> Self {
+        self.with_clone_source(CloneSource::Point((x, y)))
+    }
+
+    /// Fournit le composite visible utilisé lorsque `sample_all = true`.
+    ///
+    /// Sans tampon fourni, `sample_all` retombe sur le calque actif (aucune
+    /// autre tuile n'étant disponible dans cette API pure). Le tampon fourni
+    /// est lu en lecture seule : seules les tuiles du calque actif sont écrites.
+    pub fn with_sample_source(mut self, source: Arc<TileGrid>) -> Self {
+        self.sample_source = Some(source);
+        self
+    }
+
+    /// Décalage de clonage effectivement retenu (diagnostic et persistance
+    /// éventuelle entre gestes par l'appelant).
+    pub fn clone_delta(&self) -> Option<(i32, i32)> {
+        self.clone_offset
+    }
+
+    /// Vrai si la réparation du dernier geste a été refusée par la garde de
+    /// budget ROI (16 MP) ; le calque est alors resté inchangé.
+    pub fn repair_skipped(&self) -> bool {
+        self.repair_skipped
     }
 
     /// Démarre le trait : tamponne la touche initiale et renvoie le rectangle
@@ -365,16 +405,24 @@ impl RetouchStroke {
             return Rect::empty();
         };
         self.started = true;
+        self.repair_skipped = false;
+        self.accum.clear();
+        self.smudge_buffer = None;
         self.smoothed = position;
         self.last_dab = position;
         self.last_pressure = normalize_pressure(sample.pressure);
         if self.settings.kind == RetouchKind::Clone {
-            self.clone_offset = Some(compute_clone_offset(
-                self.width,
-                self.height,
-                self.settings.size,
-                position,
-            ));
+            let keep_previous = self.settings.aligned && self.clone_offset.is_some();
+            if !keep_previous || matches!(self.clone_source, Some(CloneSource::Delta(_))) {
+                let offset = match self.clone_source {
+                    Some(CloneSource::Delta((dx, dy))) => (dx, dy),
+                    Some(CloneSource::Point((sx, sy))) => clone_offset_from_point(sx, sy, position),
+                    None => {
+                        compute_clone_offset(self.width, self.height, self.settings.size, position)
+                    }
+                };
+                self.clone_offset = Some(offset);
+            }
         }
         let pressure = self.last_pressure;
         self.stamp_dab(position, (0.0, 0.0), pressure, base, target)
@@ -454,7 +502,21 @@ impl RetouchStroke {
         if self.settings.kind == RetouchKind::Warp {
             let warp_dirty = self.apply_warp_field(base, target);
             dirty = dirty.union(&warp_dirty);
+        } else if self.settings.kind == RetouchKind::Repair {
+            let repair_dirty = self.apply_repair(base, target);
+            dirty = dirty.union(&repair_dirty);
         }
+        // Prépare l'instance pour un éventuel geste suivant sur le même
+        // trait : les buffers par geste sont libérés ; en clonage aligné le
+        // décalage est conservé, sinon il sera ré-ancré au prochain `begin`.
+        self.accum.clear();
+        self.smudge_buffer = None;
+        self.warp_field = WarpField::default();
+        self.warp_bounds = None;
+        if !self.settings.aligned {
+            self.clone_offset = None;
+        }
+        self.started = false;
         dirty
     }
 
@@ -531,13 +593,11 @@ impl RetouchStroke {
             }),
             _ => (0, 0),
         };
-        let repair = if kind == RetouchKind::Repair {
-            build_repair_plan(width, height, base, position, radius)
+        let sampled_source = self.sample_source.clone();
+        let analysis_base: &TileGrid = if self.settings.sample_all {
+            sampled_source.as_deref().unwrap_or(base)
         } else {
-            RepairPlan {
-                offset: None,
-                fallback: None,
-            }
+            base
         };
 
         let half = radius;
@@ -686,12 +746,14 @@ impl RetouchStroke {
                                         None => base_pixel,
                                     }
                                 }
-                                RetouchKind::Clone => {
-                                    clone_pixel(base, base_pixel, (x, y), clone_offset, effective)
-                                }
-                                RetouchKind::Repair => {
-                                    repair_pixel(base, base_pixel, (x, y), repair, effective)
-                                }
+                                RetouchKind::Clone => clone_pixel(
+                                    analysis_base,
+                                    base_pixel,
+                                    (x, y),
+                                    clone_offset,
+                                    effective,
+                                ),
+                                RetouchKind::Repair => current_pixel,
                                 RetouchKind::Smudge => match smudge_carried {
                                     Some(carried) => smudge_pixel(
                                         current_pixel,
@@ -938,6 +1000,273 @@ impl RetouchStroke {
         self.warp_bounds = None;
         bounds.to_rect()
     }
+
+    /// Applique la réparation PatchMatch de tout le geste à la fin de celui-ci.
+    ///
+    /// Le masque `M` est l'union des touches accumulées ; la ROI est la boîte
+    /// englobante élargie de la marge de contexte. Seules les tuiles du calque
+    /// actif intersectant `M ∩ sélection` sont écrites.
+    fn apply_repair(&mut self, base: &TileGrid, target: &mut TileGrid) -> Rect {
+        self.repair_skipped = false;
+        let width = self.width;
+        let height = self.height;
+        if width == 0 || height == 0 || self.accum.is_empty() {
+            return Rect::empty();
+        }
+
+        let mut min_x = i32::MAX;
+        let mut min_y = i32::MAX;
+        let mut max_x = i32::MIN;
+        let mut max_y = i32::MIN;
+        let limit_x = width as i32;
+        let limit_y = height as i32;
+        for (id, tile) in &self.accum {
+            let tile_x = (id.x * TILE_SIZE) as i32;
+            let tile_y = (id.y * TILE_SIZE) as i32;
+            for (index, &value) in tile.iter().enumerate() {
+                if value <= REPAIR_MASK_EPS {
+                    continue;
+                }
+                let local_x = (index % TILE_SIZE as usize) as i32;
+                let local_y = (index / TILE_SIZE as usize) as i32;
+                let x = tile_x + local_x;
+                let y = tile_y + local_y;
+                if x < 0 || y < 0 || x >= limit_x || y >= limit_y {
+                    continue;
+                }
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+        if min_x > max_x || min_y > max_y {
+            return Rect::empty();
+        }
+
+        let bbox_w = max_x - min_x + 1;
+        let bbox_h = max_y - min_y + 1;
+        let mode = parse_repair_mode(&self.settings.repair_mode);
+        let base_margin = ((bbox_w.max(bbox_h) as f32 * 0.5).ceil()).clamp(32.0, 128.0);
+        let margin = match mode {
+            RepairMode::Object => (base_margin * 1.5).ceil().min(192.0),
+            RepairMode::Standard | RepairMode::Heal => base_margin,
+        } as i32;
+        let roi_x0 = (min_x - margin).max(0);
+        let roi_y0 = (min_y - margin).max(0);
+        let roi_x1 = (max_x + 1 + margin).min(limit_x);
+        let roi_y1 = (max_y + 1 + margin).min(limit_y);
+        if roi_x1 <= roi_x0 || roi_y1 <= roi_y0 {
+            return Rect::empty();
+        }
+        let rw = (roi_x1 - roi_x0) as usize;
+        let rh = (roi_y1 - roi_y0) as usize;
+        if (rw as u64).saturating_mul(rh as u64) > REPAIR_MAX_PIXELS {
+            self.repair_skipped = true;
+            return Rect::empty();
+        }
+        let n = rw * rh;
+
+        let mut mask = vec![false; n];
+        for (id, tile) in &self.accum {
+            let tile_rect = id.rect();
+            let tile_x = tile_rect.x;
+            let tile_y = tile_rect.y;
+            let x0 = tile_rect.x.max(roi_x0);
+            let y0 = tile_rect.y.max(roi_y0);
+            let x1 = tile_rect.right().min(roi_x1);
+            let y1 = tile_rect.bottom().min(roi_y1);
+            if x1 <= x0 || y1 <= y0 {
+                continue;
+            }
+            for y in y0..y1 {
+                let local_y = (y - tile_y) as usize;
+                let row = y - roi_y0;
+                for x in x0..x1 {
+                    let local_x = (x - tile_x) as usize;
+                    let value = tile[local_y * TILE_SIZE as usize + local_x];
+                    if value > REPAIR_MASK_EPS {
+                        mask[row as usize * rw + (x - roi_x0) as usize] = true;
+                    }
+                }
+            }
+        }
+        if !mask.iter().any(|&v| v) {
+            return Rect::empty();
+        }
+
+        let sample_source = self.sample_source.clone();
+        let analysis: &TileGrid = if self.settings.sample_all {
+            sample_source.as_deref().unwrap_or(base)
+        } else {
+            base
+        };
+        let mut col_src = vec![[0.0f32; 3]; n];
+        let mut alpha = vec![0.0f32; n];
+        for ly in 0..rh {
+            let gy = roi_y0 + ly as i32;
+            for lx in 0..rw {
+                let gx = roi_x0 + lx as i32;
+                let pixel = analysis.get(gx, gy);
+                let idx = ly * rw + lx;
+                col_src[idx] = linear_rgb(pixel);
+                alpha[idx] = pixel.a as f32 * (1.0 / 255.0);
+            }
+        }
+
+        let stride = rw + 1;
+        let mut prefix = vec![0u32; (rw + 1) * (rh + 1)];
+        for y in 0..rh {
+            let mut row_sum = 0u32;
+            for x in 0..rw {
+                row_sum += mask[y * rw + x] as u32;
+                prefix[(y + 1) * stride + x + 1] = prefix[y * stride + x + 1] + row_sum;
+            }
+        }
+        let radius = REPAIR_PATCH_RADIUS;
+        let mut valid_source = vec![false; n];
+        let mut active = vec![false; n];
+        let mut first_valid: Option<(i32, i32)> = None;
+        let patch_ok = rw as i32 > radius * 2 && rh as i32 > radius * 2;
+        for y in 0..rh as i32 {
+            for x in 0..rw as i32 {
+                let count = patch_mask_count(&prefix, stride, x, y, radius, rw as i32, rh as i32);
+                let idx = y as usize * rw + x as usize;
+                if count > 0 {
+                    active[idx] = true;
+                }
+                if patch_ok
+                    && x >= radius
+                    && y >= radius
+                    && x < rw as i32 - radius
+                    && y < rh as i32 - radius
+                    && count == 0
+                {
+                    valid_source[idx] = true;
+                    if first_valid.is_none() {
+                        first_valid = Some((x, y));
+                    }
+                }
+            }
+        }
+        let Some(first_valid) = first_valid else {
+            // Aucun patch source valide : conservation exacte des pixels.
+            return Rect::empty();
+        };
+
+        let (feature, low_frequency) = match mode {
+            RepairMode::Heal => {
+                let blur = normalized_gaussian_blur_rgb(
+                    &col_src,
+                    &alpha,
+                    &mask,
+                    rw,
+                    rh,
+                    REPAIR_HEAL_SIGMA,
+                );
+                let mut high = vec![[0.0f32; 3]; n];
+                for idx in 0..n {
+                    if !mask[idx] {
+                        high[idx] = [
+                            col_src[idx][0] - blur[idx][0],
+                            col_src[idx][1] - blur[idx][1],
+                            col_src[idx][2] - blur[idx][2],
+                        ];
+                    }
+                }
+                let iterations = ((bbox_w.max(bbox_h) * 8).clamp(16, 64)) as usize;
+                let lf = harmonic_low_frequency(&blur, &mask, rw, rh, iterations);
+                (high, Some(lf))
+            }
+            RepairMode::Object | RepairMode::Standard => (col_src.clone(), None),
+        };
+        let mask_distance = if mode == RepairMode::Object {
+            Some(mask_distance_transform(&mask, rw, rh))
+        } else {
+            None
+        };
+        let search_radius = bbox_w.max(bbox_h).clamp(1, 256);
+        let inpainted = patchmatch_inpaint(
+            &feature,
+            &alpha,
+            &mask,
+            &valid_source,
+            &active,
+            rw,
+            rh,
+            radius,
+            search_radius,
+            first_valid,
+            mask_distance.as_deref(),
+        );
+
+        let mut bounds = DirtyBounds::default();
+        let mut any_written = false;
+        for ly in 0..rh {
+            let gy = roi_y0 + ly as i32;
+            for lx in 0..rw {
+                let idx = ly * rw + lx;
+                if !mask[idx] || !inpainted.valid[idx] {
+                    continue;
+                }
+                let gx = roi_x0 + lx as i32;
+                let dest_base = base.get(gx, gy);
+                if dest_base.a == 0 {
+                    continue;
+                }
+                let selection_coverage = match &self.selection {
+                    Some(selection) => {
+                        let value = selection.get(gx, gy).r;
+                        if value == 0 {
+                            continue;
+                        }
+                        value as f32 * (1.0 / 255.0)
+                    }
+                    None => 1.0,
+                };
+                let mut fill = inpainted.colors[idx];
+                if let Some(lf) = &low_frequency {
+                    for channel in 0..3 {
+                        fill[channel] = (lf[idx][channel] + fill[channel]).clamp(0.0, 1.0);
+                    }
+                } else {
+                    for channel in &mut fill {
+                        *channel = channel.clamp(0.0, 1.0);
+                    }
+                }
+                let dst_linear = linear_rgb(dest_base);
+                let mixed = if selection_coverage >= 1.0 {
+                    fill
+                } else {
+                    [
+                        dst_linear[0] + (fill[0] - dst_linear[0]) * selection_coverage,
+                        dst_linear[1] + (fill[1] - dst_linear[1]) * selection_coverage,
+                        dst_linear[2] + (fill[2] - dst_linear[2]) * selection_coverage,
+                    ]
+                };
+                let next_pixel = Rgba8::new(
+                    linear_to_srgb_u8(mixed[0]),
+                    linear_to_srgb_u8(mixed[1]),
+                    linear_to_srgb_u8(mixed[2]),
+                    dest_base.a,
+                );
+                let current = target.get(gx, gy);
+                if next_pixel != current {
+                    let id = TileId::of_pixel(gx as u32, gy as u32);
+                    if let Some(tile) = target.tile_mut(id) {
+                        tile.set(gx as u32 % TILE_SIZE, gy as u32 % TILE_SIZE, next_pixel);
+                    }
+                    bounds.include(gx, gy);
+                    any_written = true;
+                }
+            }
+        }
+        if any_written {
+            bounds.to_rect()
+        } else {
+            Rect::empty()
+        }
+    }
 }
 
 /// Couverture radiale pour une distance normalisée `d` (`1` au bord du rayon).
@@ -1133,32 +1462,20 @@ fn soften_pixel(base: &TileGrid, xy: (i32, i32), center: Rgba8, t: f32, kernel: 
     Rgba8::new(out[0], out[1], out[2], center.a)
 }
 
-/// Mélange sRGB de `pixel` vers `target`, alpha de `pixel` préservé.
-fn blend_rgb(pixel: Rgba8, target: [f32; 3], t: f32) -> Rgba8 {
-    if !t.is_finite() || t <= 0.0 {
-        return pixel;
-    }
-    let t = t.clamp(0.0, 1.0);
-    let mix = |value: u8, toward: f32| -> u8 {
-        (value as f32 + (toward - value as f32) * t)
-            .round()
-            .clamp(0.0, 255.0) as u8
-    };
-    Rgba8::new(
-        mix(pixel.r, target[0]),
-        mix(pixel.g, target[1]),
-        mix(pixel.b, target[2]),
-        pixel.a,
-    )
-}
-
 /// Clonage : copie la source au décalage stable en prémultiplié, couleur et
 /// alpha mis à jour par la couverture `t`. Une source transparente est ignorée.
-fn clone_pixel(base: &TileGrid, pixel: Rgba8, xy: (i32, i32), offset: (i32, i32), t: f32) -> Rgba8 {
+/// `source_grid` peut être le calque actif ou le composite visible (`sample_all`).
+fn clone_pixel(
+    source_grid: &TileGrid,
+    pixel: Rgba8,
+    xy: (i32, i32),
+    offset: (i32, i32),
+    t: f32,
+) -> Rgba8 {
     if !t.is_finite() || t <= 0.0 {
         return pixel;
     }
-    let source = base.get(xy.0 + offset.0, xy.1 + offset.1);
+    let source = source_grid.get(xy.0 + offset.0, xy.1 + offset.1);
     if source.a == 0 {
         return pixel;
     }
@@ -1172,32 +1489,6 @@ fn clone_pixel(base: &TileGrid, pixel: Rgba8, xy: (i32, i32), offset: (i32, i32)
         a: dst.a + (src.a - dst.a) * t,
     };
     Rgba8::from_linear_premultiplied(blended)
-}
-
-/// Réparation : copie le patch choisi ou retombe sur la moyenne de l'anneau.
-fn repair_pixel(base: &TileGrid, pixel: Rgba8, xy: (i32, i32), plan: RepairPlan, t: f32) -> Rgba8 {
-    if pixel.a == 0 || t <= 0.0 {
-        return pixel;
-    }
-    let fill = match plan.offset {
-        Some((ox, oy)) => {
-            let source = base.get(xy.0 + ox, xy.1 + oy);
-            if source.a > 0 {
-                Some([source.r as f32, source.g as f32, source.b as f32])
-            } else {
-                None
-            }
-        }
-        None => None,
-    }
-    .or_else(|| {
-        plan.fallback
-            .map(|rgb| [rgb[0] as f32, rgb[1] as f32, rgb[2] as f32])
-    });
-    match fill {
-        Some(rgb) => blend_rgb(pixel, rgb, t),
-        None => pixel,
-    }
 }
 
 /// Échantillonnage bilinéaire linéaire prémultiplié (centres à `x + 0.5`).
@@ -1293,105 +1584,728 @@ fn compute_clone_offset(width: u32, height: u32, size: f32, position: (f32, f32)
     (distance, 0)
 }
 
-/// Construit le plan de réparation d'une touche (meilleur patch + anneau).
-fn build_repair_plan(
-    width: u32,
-    height: u32,
-    base: &TileGrid,
-    position: (f32, f32),
-    radius: f32,
-) -> RepairPlan {
-    let ring_radius = (radius * 1.15).max(1.0);
-    let mut sum = [0.0f32; 3];
-    let mut count = 0u32;
-    for &(dx, dy) in &RING_DIRS {
-        let rx = (position.0 + dx * ring_radius).floor() as i32;
-        let ry = (position.1 + dy * ring_radius).floor() as i32;
-        if rx < 0 || ry < 0 || rx >= width as i32 || ry >= height as i32 {
-            continue;
-        }
-        let pixel = base.get(rx, ry);
-        if pixel.a == 0 {
-            continue;
-        }
-        sum[0] += pixel.r as f32;
-        sum[1] += pixel.g as f32;
-        sum[2] += pixel.b as f32;
-        count += 1;
-    }
-    let fallback = if count > 0 {
-        let inv = 1.0 / count as f32;
-        Some([
-            (sum[0] * inv).round().clamp(0.0, 255.0) as u8,
-            (sum[1] * inv).round().clamp(0.0, 255.0) as u8,
-            (sum[2] * inv).round().clamp(0.0, 255.0) as u8,
-        ])
+/// Décalage entier destination → source dérivé d'un point source explicite.
+///
+/// Échantillonnage au plus proche voisin avec arrondi déterministe
+/// `floor(x + 0.5)` conformément à la spécification RTC-02.
+fn clone_offset_from_point(source_x: f32, source_y: f32, destination: (f32, f32)) -> (i32, i32) {
+    let dx = if source_x.is_finite() && destination.0.is_finite() {
+        (source_x - destination.0 + 0.5)
+            .floor()
+            .clamp(-1.0e7, 1.0e7) as i32
     } else {
-        None
+        0
     };
+    let dy = if source_y.is_finite() && destination.1.is_finite() {
+        (source_y - destination.1 + 0.5)
+            .floor()
+            .clamp(-1.0e7, 1.0e7) as i32
+    } else {
+        0
+    };
+    (dx, dy)
+}
 
-    if width == 0 || height == 0 {
-        return RepairPlan {
-            offset: None,
-            fallback,
-        };
+/// Libellé de mode de réparation → énumération (tolérant casse/accents).
+fn parse_repair_mode(label: &str) -> RepairMode {
+    let normalized = label.trim().to_lowercase();
+    if normalized.contains("objet") || normalized.contains("object") {
+        RepairMode::Object
+    } else if normalized.contains("correct") || normalized.contains("heal") {
+        RepairMode::Heal
+    } else {
+        RepairMode::Standard
     }
-    let base_distance = (radius * 2.0).max(4.0);
-    let px = position.0.floor() as i32;
-    let py = position.1.floor() as i32;
-    let mut best_offset = None;
-    let mut best_score = f64::INFINITY;
-    for &factor in &[1.0f32, 1.5f32] {
-        let magnitude = base_distance * factor;
-        for &(dx, dy) in &PATCH_DIRS {
-            let ox = (dx * magnitude).round() as i32;
-            let oy = (dy * magnitude).round() as i32;
-            let source_center_x = px + ox;
-            let source_center_y = py + oy;
-            if source_center_x < 0
-                || source_center_y < 0
-                || source_center_x >= width as i32
-                || source_center_y >= height as i32
-            {
+}
+
+/// Hachage entier stable splitmix64 (aucun état global, aucune horloge).
+fn splitmix64(mut z: u64) -> u64 {
+    z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// Hachage déterministe d'une coordonnée, d'un niveau et d'un index.
+fn hash_coords(x: i32, y: i32, level: u32, index: u64) -> u64 {
+    let h = (x as i64 as u64).wrapping_mul(0x9E37_79B1_85EB_CA87)
+        ^ (y as i64 as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
+        ^ (level as u64).wrapping_mul(0x1656_67B1_9E37_79F9)
+        ^ index.wrapping_mul(0x85EB_CA77_C2B2_AE63);
+    splitmix64(h)
+}
+
+/// Somme des pixels masqués dans le rectangle `[x-r, x+r] × [y-r, y+r]` borné.
+fn patch_mask_count(
+    prefix: &[u32],
+    stride: usize,
+    x: i32,
+    y: i32,
+    radius: i32,
+    rw: i32,
+    rh: i32,
+) -> u32 {
+    let x0 = (x - radius).max(0);
+    let y0 = (y - radius).max(0);
+    let x1 = (x + radius + 1).min(rw);
+    let y1 = (y + radius + 1).min(rh);
+    if x1 <= x0 || y1 <= y0 {
+        return 0;
+    }
+    let at = |px: i32, py: i32| -> u32 { prefix[py as usize * stride + px as usize] };
+    at(x1, y1) + at(x0, y0) - at(x1, y0) - at(x0, y1)
+}
+
+/// Résultat du remplissage PatchMatch pour la ROI.
+struct InpaintResult {
+    colors: Vec<[f32; 3]>,
+    valid: Vec<bool>,
+}
+
+/// Score SSD pondéré par l'alpha entre un patch cible centré en `(px, py)` et
+/// un patch source centré en `(qx, qy)`.
+#[allow(clippy::too_many_arguments)]
+fn patch_score(
+    current: &[[f32; 3]],
+    source: &[[f32; 3]],
+    alpha: &[f32],
+    mask: &[bool],
+    rw: usize,
+    rh: usize,
+    px: i32,
+    py: i32,
+    qx: i32,
+    qy: i32,
+    radius: i32,
+    include_mask: bool,
+    object_distance: Option<&[u32]>,
+) -> f32 {
+    let mut total = 0.0f32;
+    let mut weight_sum = 0.0f32;
+    for dy in -radius..=radius {
+        let ty = py + dy;
+        if ty < 0 || ty >= rh as i32 {
+            continue;
+        }
+        let sy = qy + dy;
+        if sy < 0 || sy >= rh as i32 {
+            continue;
+        }
+        for dx in -radius..=radius {
+            let tx = px + dx;
+            if tx < 0 || tx >= rw as i32 {
                 continue;
             }
-            let mut score = 0.0f64;
-            for &(rx_dir, ry_dir) in &RING_DIRS {
-                let rx = (position.0 + rx_dir * ring_radius).floor() as i32;
-                let ry = (position.1 + ry_dir * ring_radius).floor() as i32;
-                if rx < 0 || ry < 0 || rx >= width as i32 || ry >= height as i32 {
-                    continue;
-                }
-                let reference = base.get(rx, ry);
-                if reference.a == 0 {
-                    continue;
-                }
-                let sx = rx + ox;
-                let sy = ry + oy;
-                if sx < 0 || sy < 0 || sx >= width as i32 || sy >= height as i32 {
-                    score += 1.0e6;
-                    continue;
-                }
-                let candidate = base.get(sx, sy);
-                if candidate.a == 0 {
-                    score += 1.0e6;
-                    continue;
-                }
-                let dr = reference.r as f64 - candidate.r as f64;
-                let dg = reference.g as f64 - candidate.g as f64;
-                let db = reference.b as f64 - candidate.b as f64;
-                score += dr * dr + dg * dg + db * db;
+            let sx = qx + dx;
+            if sx < 0 || sx >= rw as i32 {
+                continue;
             }
-            if score < best_score {
-                best_score = score;
-                best_offset = Some((ox, oy));
+            let t_idx = ty as usize * rw + tx as usize;
+            if !include_mask && mask[t_idx] {
+                continue;
+            }
+            let s_idx = sy as usize * rw + sx as usize;
+            let alpha_t = alpha[t_idx];
+            let alpha_s = alpha[s_idx];
+            let weight = alpha_t.min(alpha_s);
+            if weight <= 0.0 {
+                continue;
+            }
+            let ct = current[t_idx];
+            let cs = source[s_idx];
+            let dr = ct[0] * alpha_t - cs[0] * alpha_s;
+            let dg = ct[1] * alpha_t - cs[1] * alpha_s;
+            let db = ct[2] * alpha_t - cs[2] * alpha_s;
+            total += weight * (dr * dr + dg * dg + db * db);
+            weight_sum += weight;
+        }
+    }
+    let score = if weight_sum > 1.0e-6 {
+        total / weight_sum
+    } else {
+        0.0
+    };
+    match object_distance {
+        Some(dist) => {
+            let q_idx = qy as usize * rw + qx as usize;
+            let d = dist[q_idx] as f32;
+            score + REPAIR_OBJECT_LAMBDA / (1.0 + d)
+        }
+        None => score,
+    }
+}
+
+/// Remplacement déterministe d'un candidat selon `(score, qy, qx)`.
+fn better_candidate(
+    score: f32,
+    qx: i32,
+    qy: i32,
+    best_score: f32,
+    best_qx: i32,
+    best_qy: i32,
+) -> bool {
+    if score < best_score - 1.0e-7 {
+        true
+    } else if (score - best_score).abs() <= 1.0e-7 {
+        (qy, qx) < (best_qy, best_qx)
+    } else {
+        false
+    }
+}
+
+/// Une passe de propagation + recherche aléatoire PatchMatch (ordre alterné).
+#[allow(clippy::too_many_arguments)]
+fn patchmatch_pass(
+    current: &[[f32; 3]],
+    source: &[[f32; 3]],
+    alpha: &[f32],
+    mask: &[bool],
+    valid_source: &[bool],
+    active: &[bool],
+    offsets: &mut [(i32, i32)],
+    rw: usize,
+    rh: usize,
+    radius: i32,
+    search_radius: i32,
+    iteration: usize,
+    include_mask: bool,
+    only_known: bool,
+    object_distance: Option<&[u32]>,
+) {
+    let forward = iteration % 2 == 0;
+    for row in 0..rh {
+        let y = if forward { row } else { rh - 1 - row } as i32;
+        for column in 0..rw {
+            let x = if forward { column } else { rw - 1 - column } as i32;
+            let idx = y as usize * rw + x as usize;
+            if !active[idx] || (only_known && mask[idx]) {
+                continue;
+            }
+            let neighbor_ok = |nidx: usize| -> bool { active[nidx] && !(only_known && mask[nidx]) };
+            let initial_offset = offsets[idx];
+            let mut best_q = (x + initial_offset.0, y + initial_offset.1);
+            let mut best_score = patch_score(
+                current,
+                source,
+                alpha,
+                mask,
+                rw,
+                rh,
+                x,
+                y,
+                best_q.0,
+                best_q.1,
+                radius,
+                include_mask,
+                object_distance,
+            );
+            // Propagation depuis le voisin gauche/haut (avant) ou droit/bas (arrière).
+            let neighbors: [(i32, i32); 2] = if forward {
+                [(-1, 0), (0, -1)]
+            } else {
+                [(1, 0), (0, 1)]
+            };
+            for (nx, ny) in neighbors {
+                let nxp = x + nx;
+                let nyp = y + ny;
+                if nxp < 0 || nyp < 0 || nxp >= rw as i32 || nyp >= rh as i32 {
+                    continue;
+                }
+                let nidx = nyp as usize * rw + nxp as usize;
+                if !neighbor_ok(nidx) {
+                    continue;
+                }
+                let offset = offsets[nidx];
+                let qx = x + offset.0;
+                let qy = y + offset.1;
+                if qx < 0 || qy < 0 || qx >= rw as i32 || qy >= rh as i32 {
+                    continue;
+                }
+                let qidx = qy as usize * rw + qx as usize;
+                if !valid_source[qidx] {
+                    continue;
+                }
+                let score = patch_score(
+                    current,
+                    source,
+                    alpha,
+                    mask,
+                    rw,
+                    rh,
+                    x,
+                    y,
+                    qx,
+                    qy,
+                    radius,
+                    include_mask,
+                    object_distance,
+                );
+                if better_candidate(score, qx, qy, best_score, best_q.0, best_q.1) {
+                    best_score = score;
+                    best_q = (qx, qy);
+                }
+            }
+            // Recherche aléatoire déterministe à rayon décroissant.
+            let mut r = search_radius.max(1);
+            let mut k = 0u64;
+            while r >= 1 {
+                let h1 = hash_coords(x, y, iteration as u32 + 1, k.wrapping_mul(2));
+                let h2 = hash_coords(x, y, iteration as u32 + 1, k.wrapping_mul(2) + 1);
+                let span = (2 * r + 1) as u64;
+                let ox = (h1 % span) as i32 - r;
+                let oy = (h2 % span) as i32 - r;
+                for sign in [1i32, -1i32] {
+                    let qx = (best_q.0 + sign * ox).clamp(0, rw as i32 - 1);
+                    let qy = (best_q.1 + sign * oy).clamp(0, rh as i32 - 1);
+                    let qidx = qy as usize * rw + qx as usize;
+                    if !valid_source[qidx] {
+                        continue;
+                    }
+                    let score = patch_score(
+                        current,
+                        source,
+                        alpha,
+                        mask,
+                        rw,
+                        rh,
+                        x,
+                        y,
+                        qx,
+                        qy,
+                        radius,
+                        include_mask,
+                        object_distance,
+                    );
+                    if better_candidate(score, qx, qy, best_score, best_q.0, best_q.1) {
+                        best_score = score;
+                        best_q = (qx, qy);
+                    }
+                }
+                r /= 2;
+                k += 1;
+            }
+            offsets[idx] = (best_q.0 - x, best_q.1 - y);
+        }
+    }
+}
+
+/// Remplissage PatchMatch local déterministe (initialisation hachée,
+/// propagation/recherche, propagation cohérente dans le masque, vote).
+#[allow(clippy::too_many_arguments)]
+fn patchmatch_inpaint(
+    source: &[[f32; 3]],
+    alpha: &[f32],
+    mask: &[bool],
+    valid_source: &[bool],
+    active: &[bool],
+    rw: usize,
+    rh: usize,
+    radius: i32,
+    search_radius: i32,
+    first_valid: (i32, i32),
+    object_distance: Option<&[u32]>,
+) -> InpaintResult {
+    let n = rw * rh;
+    let mut offsets = vec![(0i32, 0i32); n];
+    // Initialisation déterministe : 16 tirages hachés, puis balayage ligne à ligne.
+    let interior_w = rw as i32 - 2 * radius;
+    let interior_h = rh as i32 - 2 * radius;
+    for y in 0..rh as i32 {
+        for x in 0..rw as i32 {
+            let idx = y as usize * rw + x as usize;
+            if !active[idx] {
+                continue;
+            }
+            let mut chosen = None;
+            if interior_w > 0 && interior_h > 0 {
+                for attempt in 0..16u64 {
+                    let h = hash_coords(x, y, 0, attempt);
+                    let low = (h & 0xFFFF_FFFF) as i32;
+                    let high = (h >> 32) as i32;
+                    let qx = radius + low.rem_euclid(interior_w);
+                    let qy = radius + high.rem_euclid(interior_h);
+                    let qidx = qy as usize * rw + qx as usize;
+                    if valid_source[qidx] {
+                        chosen = Some((qx, qy));
+                        break;
+                    }
+                }
+            }
+            let q = chosen.unwrap_or(first_valid);
+            offsets[idx] = (q.0 - x, q.1 - y);
+        }
+    }
+
+    let mut current = source.to_vec();
+    // Phase initiale : NNF des pixels connus uniquement (le masque ne
+    // contribue pas au score).
+    for it in 0..REPAIR_ITERATIONS {
+        patchmatch_pass(
+            &current,
+            source,
+            alpha,
+            mask,
+            valid_source,
+            active,
+            &mut offsets,
+            rw,
+            rh,
+            radius,
+            search_radius,
+            it,
+            false,
+            true,
+            object_distance,
+        );
+    }
+
+    // Initialisation cohérente des décalages du masque par propagation depuis
+    // les pixels connus voisins (parcours déterministe en vagues).
+    let mut assigned = vec![false; n];
+    for idx in 0..n {
+        if active[idx] && !mask[idx] {
+            assigned[idx] = true;
+        }
+    }
+    let mut pending: Vec<usize> = (0..n).filter(|&i| active[i] && mask[i]).collect();
+    let mut guard = 0usize;
+    while !pending.is_empty() && guard < rw * rh + 4 {
+        guard += 1;
+        let mut next_pending = Vec::new();
+        let mut progressed = false;
+        for idx in pending {
+            let x = (idx % rw) as i32;
+            let y = (idx / rw) as i32;
+            let mut chosen: Option<(i32, i32)> = None;
+            for (nx, ny) in [(0, -1), (-1, 0), (1, 0), (0, 1)] {
+                let nxp = x + nx;
+                let nyp = y + ny;
+                if nxp < 0 || nyp < 0 || nxp >= rw as i32 || nyp >= rh as i32 {
+                    continue;
+                }
+                let nidx = nyp as usize * rw + nxp as usize;
+                if !assigned[nidx] {
+                    continue;
+                }
+                let delta = offsets[nidx];
+                let qx = x + delta.0;
+                let qy = y + delta.1;
+                if qx < 0 || qy < 0 || qx >= rw as i32 || qy >= rh as i32 {
+                    continue;
+                }
+                let qidx = qy as usize * rw + qx as usize;
+                if valid_source[qidx] {
+                    chosen = Some((qx, qy));
+                    break;
+                }
+            }
+            if chosen.is_none() {
+                let qx = first_valid.0;
+                let qy = first_valid.1;
+                let qidx = qy as usize * rw + qx as usize;
+                if valid_source[qidx] {
+                    chosen = Some((qx, qy));
+                }
+            }
+            match chosen {
+                Some((qx, qy)) => {
+                    offsets[idx] = (qx - x, qy - y);
+                    let qidx = qy as usize * rw + qx as usize;
+                    current[idx] = source[qidx];
+                    assigned[idx] = true;
+                    progressed = true;
+                }
+                None => next_pending.push(idx),
+            }
+        }
+        pending = next_pending;
+        if !progressed && !pending.is_empty() {
+            for idx in pending.drain(..) {
+                let x = (idx % rw) as i32;
+                let y = (idx / rw) as i32;
+                let qx = first_valid.0;
+                let qy = first_valid.1;
+                offsets[idx] = (qx - x, qy - y);
+                let qidx = qy as usize * rw + qx as usize;
+                current[idx] = source[qidx];
             }
         }
     }
-    RepairPlan {
-        offset: best_offset,
-        fallback,
+
+    let mut result = InpaintResult {
+        colors: vec![[0.0f32; 3]; n],
+        valid: vec![false; n],
+    };
+    // Boucles EM : NNF puis vote des patches sources sur les pixels du masque.
+    for em in 0..REPAIR_ITERATIONS {
+        for it in 0..REPAIR_ITERATIONS {
+            patchmatch_pass(
+                &current,
+                source,
+                alpha,
+                mask,
+                valid_source,
+                active,
+                &mut offsets,
+                rw,
+                rh,
+                radius,
+                search_radius,
+                em * REPAIR_ITERATIONS + it,
+                true,
+                false,
+                object_distance,
+            );
+        }
+        let mut voted: Vec<Option<[f32; 3]>> = vec![None; n];
+        for y in 0..rh as i32 {
+            for x in 0..rw as i32 {
+                let idx = y as usize * rw + x as usize;
+                if !mask[idx] {
+                    continue;
+                }
+                let mut sum = [0.0f32; 3];
+                let mut count = 0u32;
+                for dy in -radius..=radius {
+                    let cy = y + dy;
+                    if cy < 0 || cy >= rh as i32 {
+                        continue;
+                    }
+                    for dx in -radius..=radius {
+                        let cx = x + dx;
+                        if cx < 0 || cx >= rw as i32 {
+                            continue;
+                        }
+                        let cidx = cy as usize * rw + cx as usize;
+                        if !active[cidx] {
+                            continue;
+                        }
+                        let delta = offsets[cidx];
+                        let sx = x + delta.0;
+                        let sy = y + delta.1;
+                        if sx < 0 || sy < 0 || sx >= rw as i32 || sy >= rh as i32 {
+                            continue;
+                        }
+                        let sidx = sy as usize * rw + sx as usize;
+                        if mask[sidx] || alpha[sidx] <= 0.0 {
+                            continue;
+                        }
+                        for channel in 0..3 {
+                            sum[channel] += source[sidx][channel];
+                        }
+                        count += 1;
+                    }
+                }
+                if count > 0 {
+                    let inv = 1.0 / count as f32;
+                    let color = [sum[0] * inv, sum[1] * inv, sum[2] * inv];
+                    current[idx] = color;
+                    voted[idx] = Some(color);
+                }
+            }
+        }
+        for idx in 0..n {
+            if let Some(color) = voted[idx] {
+                result.colors[idx] = color;
+                result.valid[idx] = true;
+            } else if mask[idx] {
+                // Aucun vote : on conserve l'état précédent pour l'itération
+                // suivante, sans inventer de couleur.
+                result.colors[idx] = current[idx];
+                result.valid[idx] = false;
+            }
+        }
     }
+    result
+}
+
+/// Flou gaussien séparable normalisé sur les pixels connus (hors masque) ;
+/// les pixels masqués sont exclus des poids pour ne pas contaminer le bord.
+fn normalized_gaussian_blur_rgb(
+    colors: &[[f32; 3]],
+    alpha: &[f32],
+    mask: &[bool],
+    rw: usize,
+    rh: usize,
+    sigma: f32,
+) -> Vec<[f32; 3]> {
+    let radius = (3.0 * sigma).ceil() as i32;
+    let mut kernel = Vec::with_capacity((radius * 2 + 1) as usize);
+    for offset in -radius..=radius {
+        let value = (-(offset as f32 * offset as f32) / (2.0 * sigma * sigma)).exp();
+        kernel.push(value);
+    }
+    let mut horizontal_rgb = vec![[0.0f32; 3]; rw * rh];
+    let mut horizontal_weight = vec![0.0f32; rw * rh];
+    for y in 0..rh {
+        for x in 0..rw {
+            let idx = y * rw + x;
+            let mut sum = [0.0f32; 3];
+            let mut weight_sum = 0.0f32;
+            for offset in -radius..=radius {
+                let sx = (x as i32 + offset).clamp(0, rw as i32 - 1) as usize;
+                let sidx = y * rw + sx;
+                if mask[sidx] || alpha[sidx] <= 0.0 {
+                    continue;
+                }
+                let weight = kernel[(offset + radius) as usize] * alpha[sidx];
+                for channel in 0..3 {
+                    sum[channel] += colors[sidx][channel] * weight;
+                }
+                weight_sum += weight;
+            }
+            horizontal_rgb[idx] = sum;
+            horizontal_weight[idx] = weight_sum;
+        }
+    }
+    let mut out = vec![[0.0f32; 3]; rw * rh];
+    for y in 0..rh {
+        for x in 0..rw {
+            let idx = y * rw + x;
+            let mut sum = [0.0f32; 3];
+            let mut weight_sum = 0.0f32;
+            for offset in -radius..=radius {
+                let sy = (y as i32 + offset).clamp(0, rh as i32 - 1) as usize;
+                let sidx = sy * rw + x;
+                let weight = kernel[(offset + radius) as usize];
+                for channel in 0..3 {
+                    sum[channel] += horizontal_rgb[sidx][channel] * weight;
+                }
+                weight_sum += horizontal_weight[sidx] * weight;
+            }
+            if weight_sum > 1.0e-6 {
+                out[idx] = [
+                    sum[0] / weight_sum,
+                    sum[1] / weight_sum,
+                    sum[2] / weight_sum,
+                ];
+            }
+        }
+    }
+    out
+}
+
+/// Interpolation harmonique bornée de la composante basse fréquence dans `M`
+/// (Gauss-Seidel déterministe, balayage ligne par ligne, itérations bornées).
+fn harmonic_low_frequency(
+    low_pass: &[[f32; 3]],
+    mask: &[bool],
+    rw: usize,
+    rh: usize,
+    iterations: usize,
+) -> Vec<[f32; 3]> {
+    let n = rw * rh;
+    let mut lf = low_pass.to_vec();
+    let mut sum = [0.0f32; 3];
+    let mut count = 0u32;
+    for idx in 0..n {
+        if !mask[idx] {
+            for channel in 0..3 {
+                sum[channel] += low_pass[idx][channel];
+            }
+            count += 1;
+        }
+    }
+    let mean = if count > 0 {
+        [
+            sum[0] / count as f32,
+            sum[1] / count as f32,
+            sum[2] / count as f32,
+        ]
+    } else {
+        [0.0f32; 3]
+    };
+    for idx in 0..n {
+        if mask[idx] {
+            lf[idx] = mean;
+        }
+    }
+    for _ in 0..iterations {
+        for y in 0..rh {
+            for x in 0..rw {
+                let idx = y * rw + x;
+                if !mask[idx] {
+                    continue;
+                }
+                let mut acc = [0.0f32; 3];
+                let mut neighbors = 0u32;
+                if x > 0 {
+                    let nidx = idx - 1;
+                    for channel in 0..3 {
+                        acc[channel] += lf[nidx][channel];
+                    }
+                    neighbors += 1;
+                }
+                if x + 1 < rw {
+                    let nidx = idx + 1;
+                    for channel in 0..3 {
+                        acc[channel] += lf[nidx][channel];
+                    }
+                    neighbors += 1;
+                }
+                if y > 0 {
+                    let nidx = idx - rw;
+                    for channel in 0..3 {
+                        acc[channel] += lf[nidx][channel];
+                    }
+                    neighbors += 1;
+                }
+                if y + 1 < rh {
+                    let nidx = idx + rw;
+                    for channel in 0..3 {
+                        acc[channel] += lf[nidx][channel];
+                    }
+                    neighbors += 1;
+                }
+                if neighbors > 0 {
+                    let inv = 1.0 / neighbors as f32;
+                    lf[idx] = [acc[0] * inv, acc[1] * inv, acc[2] * inv];
+                }
+            }
+        }
+    }
+    lf
+}
+
+/// Distance de Chebyshev (en pas de 8-voisinage) à la zone masquée.
+fn mask_distance_transform(mask: &[bool], rw: usize, rh: usize) -> Vec<u32> {
+    let n = rw * rh;
+    let mut dist = vec![u32::MAX; n];
+    let mut queue = VecDeque::new();
+    for idx in 0..n {
+        if mask[idx] {
+            dist[idx] = 0;
+            queue.push_back(idx);
+        }
+    }
+    while let Some(idx) = queue.pop_front() {
+        let x = (idx % rw) as i32;
+        let y = (idx / rw) as i32;
+        let next_dist = dist[idx].saturating_add(1);
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                if dx == 0 && dy == 0 {
+                    continue;
+                }
+                let nx = x + dx;
+                let ny = y + dy;
+                if nx < 0 || ny < 0 || nx >= rw as i32 || ny >= rh as i32 {
+                    continue;
+                }
+                let nidx = ny as usize * rw + nx as usize;
+                if next_dist < dist[nidx] {
+                    dist[nidx] = next_dist;
+                    queue.push_back(nidx);
+                }
+            }
+        }
+    }
+    for value in &mut dist {
+        if *value == u32::MAX {
+            *value = (rw + rh) as u32;
+        }
+    }
+    dist
 }
 
 /// Normalise la pression : `<= 0` ou non finie → `1`, sinon bornée `[0.05, 1]`.

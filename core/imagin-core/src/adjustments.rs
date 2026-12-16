@@ -16,9 +16,16 @@
 //!   re-prémultiplient. Seule l'inversion du canal `Alpha` modifie l'alpha,
 //!   de manière explicite.
 //! - Les opérateurs spatiaux (clarté/texture, netteté, débruitage, débanding)
-//!   travaillent sur le tampon fourni avec des flous boîte séparables
-//!   déterministes et des bords **clampés aux limites de la tuile** : une
-//!   tuile traitée isolément ne voit pas les pixels de la tuile voisine.
+//!   travaillent sur le tampon fourni avec des noyaux déterministes et des
+//!   bords **clampés aux limites du tampon** : une tuile traitée isolément ne
+//!   voit pas les pixels de la tuile voisine. [`AdjustmentOp::apply_buffer`]
+//!   suppose donc l'origine document `(0, 0)` ; pour un rendu tuilé sans
+//!   couture, l'appelant fournit un tampon étendu de [`AdjustmentOp::tile_halo`]
+//!   pixels de halo et appelle [`AdjustmentOp::apply_buffer_at`] avec l'origine
+//!   document du tampon étendu, puis ne conserve que l'intérieur de la tuile.
+//!   En particulier, `deband` hache les coordonnées **globales** du document
+//!   via `origin_x + x` / `origin_y + y` pour que le tramage ne dépende pas du
+//!   découpage en tuiles.
 //! - Chaque opérateur documente son espace de travail (linéaire, sRGB encodé,
 //!   HSL sRGB) et l'ordre de ses opérations. Les formules sont définies par
 //!   nous lorsque la spécification laisse le choix.
@@ -26,10 +33,14 @@
 //!   valeurs finies hors plage sont bornées. Un identifiant inconnu produit un
 //!   opérateur neutre.
 
+use crate::auto_retouch::{
+    super_resolution_grid, SuperResolutionEngine, SuperResolutionError, SuperResolutionOptions,
+};
 use crate::blend::BlendMode;
 use crate::color::{linear_to_srgb, srgb_to_linear, LinRgba};
 use crate::controls::ControlStore;
 use crate::layer::AdjustmentInfo;
+use crate::tile::TileGrid;
 
 pub use crate::adjustment_descriptors::{
     descriptor, AdjustmentDescriptor, ControlDescriptor, ControlKind, DESCRIPTORS,
@@ -571,6 +582,15 @@ fn parse_lut_interpolation(value: &str) -> LutInterpolation {
     }
 }
 
+fn parse_super_factor(value: &str) -> f32 {
+    match value {
+        "×1,5" => 1.5,
+        "×3" => 3.0,
+        "×4" => 4.0,
+        _ => 2.0,
+    }
+}
+
 fn argb_bytes(value: f64) -> [u8; 4] {
     let clamped = if value.is_finite() {
         value.round().clamp(0.0, 4_294_967_295.0) as u32
@@ -808,17 +828,124 @@ impl AdjustmentOp {
             } => *luminance == 0.0 && *chroma == 0.0,
             Op::Deband { strength, .. } => *strength == 0.0,
             Op::ColorMatch { .. } => true,
-            Op::SuperResolution { .. } => true,
+            // En M8, le moteur `Serveur` est refusé (aucun appel réseau) et
+            // se comporte comme une identité documentée ; le moteur local est
+            // un opérateur non neutre.
+            Op::SuperResolution { engine, .. } => *engine == "Serveur",
         }
+    }
+
+    /// Nombre de pixels de halo nécessaires pour appliquer l'opérateur sans
+    /// couture de tuile (0 pour les opérateurs ponctuels ou neutres).
+    ///
+    /// Contrat pour le rendu tuilé (sans modifier `render.rs`) : composer la
+    /// tuile dans un tampon étendu de `halo` pixels au-delà de chaque bord
+    /// (borné au document), appeler [`AdjustmentOp::apply_buffer_at`] avec les
+    /// dimensions étendues et l'origine document du tampon, puis copier la
+    /// zone intérieure `[halo, halo + tuile)` dans la tuile de sortie. Pour
+    /// `deband`, l'origine globale garantit que le tramage TPDF est identique
+    /// au rendu plein buffer ; pour tous les opérateurs spatiaux, le halo
+    /// supprime les discontinuités aux frontières de tuiles internes.
+    pub fn tile_halo(&self) -> u32 {
+        if self.is_neutral() {
+            return 0;
+        }
+        match &self.op {
+            Op::Denoise { engine, .. } => {
+                if *engine == "Rapide" {
+                    1
+                } else {
+                    2
+                }
+            }
+            Op::Deband { .. } => 1,
+            Op::Clarity {
+                clarity, texture, ..
+            } => {
+                if *clarity != 0.0 {
+                    16
+                } else if *texture != 0.0 {
+                    2
+                } else {
+                    0
+                }
+            }
+            Op::Sharpen { radius, .. } => (radius.round() as i64).clamp(1, 32) as u32,
+            Op::SuperResolution { .. } => 2,
+            _ => 0,
+        }
+    }
+
+    /// Options de super-résolution classiques dérivées des contrôles résolus
+    /// (`None` si l'opérateur n'est pas `superResolution`).
+    ///
+    /// Le facteur invalide retombe sur `×2`, `Serveur` est transmis pour que
+    /// le moteur `auto_retouch` le refuse avec une erreur typée et `face` est
+    /// conservé sans effet en M8.
+    pub fn super_resolution_options(&self) -> Option<SuperResolutionOptions> {
+        let Op::SuperResolution {
+            factor,
+            denoise,
+            face,
+            engine,
+        } = &self.op
+        else {
+            return None;
+        };
+        Some(SuperResolutionOptions {
+            factor: parse_super_factor(factor),
+            denoise: *denoise,
+            face: *face,
+            engine: if *engine == "Serveur" {
+                SuperResolutionEngine::Server
+            } else {
+                SuperResolutionEngine::Local
+            },
+        })
+    }
+
+    /// Délègue la super-résolution au moteur classique déterministe
+    /// [`crate::auto_retouch::super_resolution_grid`] (dimensions
+    /// `round(w·factor) × round(h·factor)`, débruitage optionnel, garde-fou
+    /// 100 MP et refus du moteur serveur). Renvoie `None` pour un opérateur
+    /// autre que `superResolution`.
+    pub fn apply_super_resolution(
+        &self,
+        grid: &TileGrid,
+        width: u32,
+        height: u32,
+    ) -> Option<Result<TileGrid, SuperResolutionError>> {
+        let options = self.super_resolution_options()?;
+        Some(super_resolution_grid(grid, width, height, options))
     }
 
     /// Applique le réglage à un tampon linéaire prémultiplié de dimensions
     /// `width × height` (une tuile ou une image complète).
     ///
     /// Un opérateur neutre ne touche pas le tampon. Pour les opérateurs
-    /// spatiaux, les bords sont clampés à la tuile : aucun voisin hors tampon
-    /// n'est lu.
+    /// spatiaux, les bords sont clampés au tampon : aucun voisin hors tampon
+    /// n'est lu. Le tampon est supposé commencer à l'origine document `(0, 0)` ;
+    /// utiliser [`AdjustmentOp::apply_buffer_at`] pour un tampon étendu.
     pub fn apply_buffer(&self, buffer: &mut [LinRgba], width: u32, height: u32) {
+        self.apply_buffer_at(buffer, width, height, 0, 0);
+    }
+
+    /// Applique le réglage à un tampon linéaire prémultiplié en déclarant les
+    /// coordonnées document `(origin_x, origin_y)` de son pixel `(0, 0)`.
+    ///
+    /// Identique à [`AdjustmentOp::apply_buffer`] pour les opérateurs ponctuels
+    /// et spatiaux, sauf `deband` dont le hachage TPDF utilise les coordonnées
+    /// **globales** `origin + (x, y)` : un tampon étendu avec halo traité par
+    /// tuiles produit alors exactement les mêmes pixels que le rendu plein
+    /// buffer (voir [`AdjustmentOp::tile_halo`]).
+    pub fn apply_buffer_at(
+        &self,
+        buffer: &mut [LinRgba],
+        width: u32,
+        height: u32,
+        origin_x: u32,
+        origin_y: u32,
+    ) {
         if self.is_neutral() || buffer.is_empty() {
             return;
         }
@@ -842,15 +969,26 @@ impl AdjustmentOp {
                 luminance,
                 chroma,
                 detail,
-                ..
+                engine,
             } => {
-                apply_denoise_spatial(buffer, width, height, *luminance, *chroma, *detail);
+                apply_denoise_spatial(buffer, width, height, *luminance, *chroma, *detail, engine);
             }
             Op::Deband {
                 strength,
                 preserve_detail,
             } => {
-                apply_deband_spatial(buffer, width, height, *strength, *preserve_detail);
+                apply_deband_spatial(
+                    buffer,
+                    width,
+                    height,
+                    *strength,
+                    *preserve_detail,
+                    origin_x,
+                    origin_y,
+                );
+            }
+            Op::SuperResolution { denoise, .. } => {
+                apply_super_resolution_spatial(buffer, width, height, *denoise);
             }
             Op::Curves {
                 channel,
@@ -1870,10 +2008,23 @@ fn apply_sharpen_spatial(
     }
 }
 
-/// Débruitage : flou boîte (rayon 1 ou 2 selon l'intensité) en linéaire. La
-/// luminance et la chroma sont lissées séparément (`RGB = luma + chroma`),
-/// avec des forces réduites par `detail` (`1 - 0.75 * detail`). Le moteur
-/// choisi dans l'interface est ignoré (algorithme unique).
+/// Débruitage classique RTC-08 : filtre bilatéral borné sur la luminance et
+/// les opposants Rec. 709 dans le domaine linéaire droit.
+///
+/// - `Rapide` : rayon 1 (fonction 3×3), `σ_s = 1.0` ;
+/// - `Qualité` et `IA locale` (repli M8 sans modèle) : rayon 2 (fonction 5×5),
+///   `σ_s = 1.8` ;
+/// - `σ_rY = clamp(0,08·(1 − 0,85·detail), 0,02, 0,25)` et
+///   `σ_rC = clamp(0,15·(1 − 0,6·detail), 0,03, 0,35)` : plus `detail` est
+///   élevé, plus le noyau de plage est étroit et plus les contours sont
+///   préservés ;
+/// - `Y' = lerp(Y, Y_f, luminance)`, `C' = lerp(C, C_f, chroma)` puis
+///   reconstruction `R' = Y' + 1,5748·Cr'`, `B' = Y' + 1,8556·Cb'`,
+///   `G' = (Y' − 0,2126·R' − 0,0722·B') / 0,7152`.
+///
+/// Les pixels d'alpha nul sont ignorés (poids nul, aucune fuite de couleur),
+/// la couleur droite des pixels partiels est filtrée puis re-prémultipliée par
+/// l'alpha d'origine (inchangé). Les bords du tampon sont clampés.
 fn apply_denoise_spatial(
     buffer: &mut [LinRgba],
     width: u32,
@@ -1881,98 +2032,403 @@ fn apply_denoise_spatial(
     luminance: f32,
     chroma: f32,
     detail: f32,
+    engine: &str,
 ) {
+    let luminance = luminance.clamp(0.0, 1.0);
+    let chroma = chroma.clamp(0.0, 1.0);
     if luminance == 0.0 && chroma == 0.0 {
         return;
     }
     let Some((w, h)) = dimensions_match(buffer, width, height) else {
         return;
     };
-    let radius = if luminance.max(chroma) > 0.6 { 2 } else { 1 };
-    let blurred = box_blur(buffer, w, h, radius);
-    let preserve = 1.0 - 0.75 * detail.clamp(0.0, 1.0);
-    let luma_strength = (luminance * preserve).clamp(0.0, 1.0);
-    let chroma_strength = (chroma * preserve).clamp(0.0, 1.0);
-    for index in 0..buffer.len() {
-        let pixel = buffer[index];
+    let detail = if detail.is_finite() {
+        detail.clamp(0.0, 1.0)
+    } else {
+        0.7
+    };
+    let (radius, sigma_s) = match engine {
+        "Qualité" | "IA locale" => (2isize, 1.8f32),
+        _ => (1isize, 1.0f32),
+    };
+    let sigma_y = (0.08 * (1.0 - 0.85 * detail)).clamp(0.02, 0.25);
+    let sigma_c = (0.15 * (1.0 - 0.6 * detail)).clamp(0.03, 0.35);
+    let inv_2_sigma_s2 = 1.0 / (2.0 * sigma_s * sigma_s);
+    let inv_2_sigma_y2 = 1.0 / (2.0 * sigma_y * sigma_y);
+    let inv_2_sigma_c2 = 1.0 / (2.0 * sigma_c * sigma_c);
+    let total = w * h;
+    let mut visible = vec![false; total];
+    let mut ycc = vec![[0.0f32; 3]; total];
+    for (index, pixel) in buffer.iter().enumerate().take(total) {
         if !pixel.a.is_finite() || pixel.a <= 0.0 {
             continue;
         }
-        let original = straight_of(pixel);
-        let blurred_rgb = blurred_straight(blurred[index], original);
-        let original_luma = luma(original);
-        let blurred_luma = luma(blurred_rgb);
-        let new_luma = original_luma + (blurred_luma - original_luma) * luma_strength;
-        let mut out = [0.0f32; 3];
-        for channel in 0..3 {
-            let original_chroma = original[channel] - original_luma;
-            let blurred_chroma = blurred_rgb[channel] - blurred_luma;
-            let new_chroma = original_chroma + (blurred_chroma - original_chroma) * chroma_strength;
-            out[channel] = (new_luma + new_chroma).clamp(0.0, 1.0);
-        }
-        buffer[index] = LinRgba {
-            r: out[0] * pixel.a,
-            g: out[1] * pixel.a,
-            b: out[2] * pixel.a,
-            a: pixel.a,
-        };
+        let rgb = straight_of(*pixel);
+        let y = luma(rgb);
+        let cb = (rgb[2] - y) / 1.8556;
+        let cr = (rgb[0] - y) / 1.5748;
+        ycc[index] = [y, cb, cr];
+        visible[index] = true;
     }
+    let mut output = buffer.to_vec();
+    for y in 0..h {
+        for x in 0..w {
+            let index = y * w + x;
+            if !visible[index] {
+                continue;
+            }
+            let center = ycc[index];
+            let mut sum_y = 0.0f32;
+            let mut weight_y = 0.0f32;
+            let mut sum_cb = 0.0f32;
+            let mut sum_cr = 0.0f32;
+            let mut weight_c = 0.0f32;
+            for dy in -radius..=radius {
+                let ny = (y as isize + dy).clamp(0, h as isize - 1) as usize;
+                for dx in -radius..=radius {
+                    let nx = (x as isize + dx).clamp(0, w as isize - 1) as usize;
+                    let ni = ny * w + nx;
+                    if !visible[ni] {
+                        continue;
+                    }
+                    let neighbor = ycc[ni];
+                    let distance2 = (dx * dx + dy * dy) as f32;
+                    let spatial = (-distance2 * inv_2_sigma_s2).exp();
+                    let delta_y = center[0] - neighbor[0];
+                    let range_y = (-(delta_y * delta_y) * inv_2_sigma_y2).exp();
+                    let wy = spatial * range_y;
+                    sum_y += neighbor[0] * wy;
+                    weight_y += wy;
+                    let delta_cb = center[1] - neighbor[1];
+                    let delta_cr = center[2] - neighbor[2];
+                    let chroma_distance2 = delta_cb * delta_cb + delta_cr * delta_cr;
+                    let range_c = (-chroma_distance2 * inv_2_sigma_c2).exp();
+                    let wc = spatial * range_c;
+                    sum_cb += neighbor[1] * wc;
+                    sum_cr += neighbor[2] * wc;
+                    weight_c += wc;
+                }
+            }
+            let filtered_y = if weight_y > 0.0 {
+                sum_y / weight_y
+            } else {
+                center[0]
+            };
+            let filtered_cb = if weight_c > 0.0 {
+                sum_cb / weight_c
+            } else {
+                center[1]
+            };
+            let filtered_cr = if weight_c > 0.0 {
+                sum_cr / weight_c
+            } else {
+                center[2]
+            };
+            let y_new = center[0] + (filtered_y - center[0]) * luminance;
+            let cb_new = center[1] + (filtered_cb - center[1]) * chroma;
+            let cr_new = center[2] + (filtered_cr - center[2]) * chroma;
+            let r = (y_new + 1.5748 * cr_new).clamp(0.0, 1.0);
+            let b = (y_new + 1.8556 * cb_new).clamp(0.0, 1.0);
+            let g = ((y_new - 0.2126 * r - 0.0722 * b) / 0.7152).clamp(0.0, 1.0);
+            if !(r.is_finite() && g.is_finite() && b.is_finite()) {
+                continue;
+            }
+            let alpha = buffer[index].a;
+            output[index] = LinRgba {
+                r: r * alpha,
+                g: g * alpha,
+                b: b * alpha,
+                a: alpha,
+            };
+        }
+    }
+    buffer.copy_from_slice(&output);
 }
 
-fn dither_offset(x: u32, y: u32, channel: u32) -> f32 {
-    let mut hash = x
-        .wrapping_mul(374_761_393)
-        .wrapping_add(y.wrapping_mul(668_265_263))
-        .wrapping_add(channel.wrapping_mul(2_246_822_519));
-    hash ^= hash >> 13;
-    hash = hash.wrapping_mul(1_274_126_177);
-    hash ^= hash >> 16;
-    let unit = (hash & 0x00FF_FFFF) as f32 / 16_777_215.0;
-    unit * 2.0 - 1.0
+/// Hachage entier stable splitmix64 (mélange final de SplitMix64).
+fn splitmix64(mut value: u64) -> u64 {
+    value = value.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    value ^ (value >> 31)
 }
 
-/// Débanding : lissage boîte de rayon 2 en linéaire (mélange
-/// `strength * (1 - 0.5 * preserve_detail)`) puis dither déterministe par
-/// pixel borné à `strength * (1 - preserve_detail) * 0.5 / 255`.
+/// Variable pseudo-aléatoire uniforme déterministe dans `[0, 1]` dérivée des
+/// coordonnées document `(x, y)`, du canal et de la voie `lane` (0 ou 1).
+fn splitmix01(x: u32, y: u32, channel: u32, lane: u64) -> f32 {
+    let seed = ((x as u64) << 32)
+        ^ (y as u64)
+        ^ (channel as u64)
+            .wrapping_add(1)
+            .wrapping_mul(0xD1B5_4A32_D192_ED03)
+        ^ lane.wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let hash = splitmix64(seed);
+    let unit = ((hash >> 40) & 0x00FF_FFFF) as f32 / 16_777_215.0;
+    unit.clamp(0.0, 1.0)
+}
+
+/// Magnitude de Sobel 3×3 sur la luminance encodée sRGB, normalisée par 4.
+/// Les voisins transparents sont remplacés par la valeur centrale pour ne pas
+/// créer de faux contour ni de fuite de couleur.
+fn deband_sobel(y_enc: &[f32], visible: &[bool], w: usize, h: usize, x: usize, y: usize) -> f32 {
+    let center = y_enc[y * w + x];
+    let sample = |sx: isize, sy: isize| -> f32 {
+        let cx = sx.clamp(0, w as isize - 1) as usize;
+        let cy = sy.clamp(0, h as isize - 1) as usize;
+        let index = cy * w + cx;
+        if visible[index] {
+            y_enc[index]
+        } else {
+            center
+        }
+    };
+    let x = x as isize;
+    let y = y as isize;
+    let tl = sample(x - 1, y - 1);
+    let tc = sample(x, y - 1);
+    let tr = sample(x + 1, y - 1);
+    let ml = sample(x - 1, y);
+    let mr = sample(x + 1, y);
+    let bl = sample(x - 1, y + 1);
+    let bc = sample(x, y + 1);
+    let br = sample(x + 1, y + 1);
+    let gx = (tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl);
+    let gy = (bl + 2.0 * bc + br) - (tl + 2.0 * tc + tr);
+    (gx * gx + gy * gy).sqrt() / 4.0
+}
+
+/// Débanding classique RTC-09 dans le domaine sRGB encodé.
+///
+/// Pour chaque pixel visible (alpha > 0), la couleur droite est encodée en
+/// sRGB, puis :
+/// 1. carte de platitude par Sobel 3×3 sur
+///    `Y_enc = 0,2126·R + 0,7152·G + 0,0722·B` :
+///    `g = sqrt(Gx² + Gy²) / 4`, `seuil = 0,04 + 0,08·(1 − preserveDetail)`,
+///    `w_g = 1 − smoothstep(g / seuil)` ;
+/// 2. lissage gaussien séparable `[1, 2, 1] / 4` (3×3) sur chaque canal
+///    encodé, puis `x₁ = lerp(x, G_3(x), λ)` avec
+///    `λ = 0,25·strength·w_g` ;
+/// 3. tramage TPDF déterministe : deux tirages `splitmix01` par canal et par
+///    coordonnée **document** `(origin + x, origin + y)`,
+///    `d = u₁ + u₂ − 1`, amplitude `A = strength·(1,5/255)·w_g`,
+///    `x₂ = x₁ + A·d` (tirage indépendant par canal R/V/B) ;
+/// 4. quantification finale 8 bits déterministe
+///    `round(clamp(x₂, 0, 1)·255) / 255` puis retour au linéaire.
+///
+/// L'alpha reste strictement inchangé et n'est pas tramé ; les pixels
+/// transparents sont ignorés et ne contribuent pas aux voisins. La couleur
+/// droite est re-prémultipliée dans le tampon de sortie.
+#[allow(clippy::too_many_arguments)]
 fn apply_deband_spatial(
     buffer: &mut [LinRgba],
     width: u32,
     height: u32,
     strength: f32,
     preserve_detail: f32,
+    origin_x: u32,
+    origin_y: u32,
 ) {
+    let strength = strength.clamp(0.0, 1.0);
     if strength == 0.0 {
         return;
     }
     let Some((w, h)) = dimensions_match(buffer, width, height) else {
         return;
     };
-    let blurred = box_blur(buffer, w, h, 2);
-    let preserve = preserve_detail.clamp(0.0, 1.0);
-    let mix = (strength * (1.0 - 0.5 * preserve)).clamp(0.0, 1.0);
-    let amplitude = strength.clamp(0.0, 1.0) * (1.0 - preserve) * 0.5 / 255.0;
+    let preserve_detail = if preserve_detail.is_finite() {
+        preserve_detail.clamp(0.0, 1.0)
+    } else {
+        0.6
+    };
+    let threshold = (0.04 + 0.08 * (1.0 - preserve_detail)).clamp(0.01, 0.2);
+    let total = w * h;
+    let mut visible = vec![false; total];
+    let mut encoded = vec![[0.0f32; 3]; total];
+    let mut y_enc = vec![0.0f32; total];
+    for (index, pixel) in buffer.iter().enumerate().take(total) {
+        if !pixel.a.is_finite() || pixel.a <= 0.0 {
+            continue;
+        }
+        let rgb = straight_of(*pixel);
+        let enc = [
+            linear_to_srgb(rgb[0]),
+            linear_to_srgb(rgb[1]),
+            linear_to_srgb(rgb[2]),
+        ];
+        encoded[index] = enc;
+        y_enc[index] = 0.2126 * enc[0] + 0.7152 * enc[1] + 0.0722 * enc[2];
+        visible[index] = true;
+    }
+    let kernel = [1.0f32, 2.0, 1.0];
+    let mut output = buffer.to_vec();
     for y in 0..h {
         for x in 0..w {
             let index = y * w + x;
-            let pixel = buffer[index];
-            if !pixel.a.is_finite() || pixel.a <= 0.0 {
+            if !visible[index] {
                 continue;
             }
-            let original = straight_of(pixel);
-            let blurred_rgb = blurred_straight(blurred[index], original);
+            let gradient = deband_sobel(&y_enc, &visible, w, h, x, y);
+            let w_g = 1.0 - smoothstep(gradient / threshold);
+            let lambda = 0.25 * strength * w_g;
+            let mut sum = [0.0f32; 3];
+            let mut weight_sum = 0.0f32;
+            for dy in -1isize..=1 {
+                let sy = (y as isize + dy).clamp(0, h as isize - 1) as usize;
+                for dx in -1isize..=1 {
+                    let sx = (x as isize + dx).clamp(0, w as isize - 1) as usize;
+                    let ni = sy * w + sx;
+                    if !visible[ni] {
+                        continue;
+                    }
+                    let weight = kernel[(dx + 1) as usize] * kernel[(dy + 1) as usize];
+                    for channel in 0..3 {
+                        sum[channel] += encoded[ni][channel] * weight;
+                    }
+                    weight_sum += weight;
+                }
+            }
+            let mut smoothed = encoded[index];
+            if weight_sum > 0.0 {
+                for channel in 0..3 {
+                    let filtered = sum[channel] / weight_sum;
+                    smoothed[channel] =
+                        encoded[index][channel] + (filtered - encoded[index][channel]) * lambda;
+                }
+            }
+            let amplitude = strength * (1.5 / 255.0) * w_g;
+            let global_x = origin_x.wrapping_add(x as u32);
+            let global_y = origin_y.wrapping_add(y as u32);
             let mut out = [0.0f32; 3];
             for channel in 0..3 {
-                let smoothed = original[channel] + (blurred_rgb[channel] - original[channel]) * mix;
-                let dithered =
-                    smoothed + amplitude * dither_offset(x as u32, y as u32, channel as u32);
-                out[channel] = dithered.clamp(0.0, 1.0);
+                let u1 = splitmix01(global_x, global_y, channel as u32, 0);
+                let u2 = splitmix01(global_x, global_y, channel as u32, 1);
+                let dither = u1 + u2 - 1.0;
+                let value = (smoothed[channel] + amplitude * dither).clamp(0.0, 1.0);
+                let quantized = (value * 255.0).round().clamp(0.0, 255.0) / 255.0;
+                out[channel] = srgb_to_linear(quantized);
             }
-            buffer[index] = LinRgba {
-                r: out[0] * pixel.a,
-                g: out[1] * pixel.a,
-                b: out[2] * pixel.a,
+            let alpha = buffer[index].a;
+            output[index] = LinRgba {
+                r: out[0] * alpha,
+                g: out[1] * alpha,
+                b: out[2] * alpha,
+                a: alpha,
+            };
+        }
+    }
+    buffer.copy_from_slice(&output);
+}
+
+/// Renforcement léger de luminance en linéaire pour `superResolution` en
+/// place (masque flou borné `amount = 0,25`, `σ = 0,6 px`, clamp 3×3), aligné
+/// sur l'étape 4 d'AIM-01 sans rééchantillonnage.
+fn apply_light_unsharp_spatial(buffer: &mut [LinRgba], width: u32, height: u32) {
+    let Some((w, h)) = dimensions_match(buffer, width, height) else {
+        return;
+    };
+    let total = w * h;
+    let mut visible = vec![false; total];
+    let mut luma_values = vec![0.0f32; total];
+    for (index, pixel) in buffer.iter().enumerate().take(total) {
+        if !pixel.a.is_finite() || pixel.a <= 0.0 {
+            continue;
+        }
+        let rgb = straight_of(*pixel);
+        luma_values[index] = luma(rgb);
+        visible[index] = true;
+    }
+    let sigma = 0.6f32;
+    let radius = 2isize;
+    let inv_2_sigma2 = 1.0 / (2.0 * sigma * sigma);
+    let mut blurred = vec![0.0f32; total];
+    for y in 0..h {
+        for x in 0..w {
+            let index = y * w + x;
+            if !visible[index] {
+                continue;
+            }
+            let mut sum = 0.0f32;
+            let mut weight_sum = 0.0f32;
+            for dy in -radius..=radius {
+                let ny = (y as isize + dy).clamp(0, h as isize - 1) as usize;
+                for dx in -radius..=radius {
+                    let nx = (x as isize + dx).clamp(0, w as isize - 1) as usize;
+                    let ni = ny * w + nx;
+                    if !visible[ni] {
+                        continue;
+                    }
+                    let spatial = (-((dx * dx + dy * dy) as f32) * inv_2_sigma2).exp();
+                    sum += luma_values[ni] * spatial;
+                    weight_sum += spatial;
+                }
+            }
+            blurred[index] = if weight_sum > 0.0 {
+                sum / weight_sum
+            } else {
+                luma_values[index]
+            };
+        }
+    }
+    let mut output = buffer.to_vec();
+    for y in 0..h {
+        for x in 0..w {
+            let index = y * w + x;
+            if !visible[index] {
+                continue;
+            }
+            let pixel = buffer[index];
+            let original_luma = luma_values[index];
+            let mut min_neighbor = f32::INFINITY;
+            let mut max_neighbor = f32::NEG_INFINITY;
+            for dy in -1isize..=1 {
+                let ny = (y as isize + dy).clamp(0, h as isize - 1) as usize;
+                for dx in -1isize..=1 {
+                    let nx = (x as isize + dx).clamp(0, w as isize - 1) as usize;
+                    let ni = ny * w + nx;
+                    if usable_luma(visible[ni], luma_values[ni]) {
+                        min_neighbor = min_neighbor.min(luma_values[ni]);
+                        max_neighbor = max_neighbor.max(luma_values[ni]);
+                    }
+                }
+            }
+            if !min_neighbor.is_finite() || !max_neighbor.is_finite() {
+                continue;
+            }
+            let detail = original_luma - blurred[index];
+            let target = (original_luma + 0.25 * detail).clamp(min_neighbor, max_neighbor);
+            let scale = if original_luma > 1e-5 {
+                target / original_luma
+            } else {
+                1.0
+            };
+            if !scale.is_finite() {
+                continue;
+            }
+            let rgb = straight_of(pixel);
+            output[index] = LinRgba {
+                r: (rgb[0] * scale).clamp(0.0, 1.0) * pixel.a,
+                g: (rgb[1] * scale).clamp(0.0, 1.0) * pixel.a,
+                b: (rgb[2] * scale).clamp(0.0, 1.0) * pixel.a,
                 a: pixel.a,
             };
         }
     }
+    buffer.copy_from_slice(&output);
+}
+
+fn usable_luma(visible: bool, value: f32) -> bool {
+    visible && value.is_finite()
+}
+
+/// Super-résolution en place pour les réglages non destructifs : sans
+/// changement de dimensions dans `apply_buffer`, applique l'étape de
+/// prétraitement classique d'AIM-01 (débruitage RTC-08 `Rapide` léger si
+/// `denoise`, puis renforcement de luminance borné). Le moteur complet avec
+/// agrandissement Lanczos-3 et garde-fous est délégué à
+/// [`AdjustmentOp::apply_super_resolution`].
+fn apply_super_resolution_spatial(buffer: &mut [LinRgba], width: u32, height: u32, denoise: bool) {
+    if denoise {
+        apply_denoise_spatial(buffer, width, height, 0.15, 0.20, 0.7, "Rapide");
+    }
+    apply_light_unsharp_spatial(buffer, width, height);
 }

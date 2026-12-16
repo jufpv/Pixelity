@@ -19,7 +19,7 @@ Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**.
 | M5 — Couleur et réglages | ✅ |
 | M6 — I/O et persistance | ✅ |
 | M7 — Vecteur et texte | ✅ |
-| M8 — Retouche assistée | ⬜ |
+| M8 — Retouche assistée | 🟡 en cours |
 | M9 — Parité, performance, accessibilité | ⬜ |
 | M10 — Portage macOS | ⬜ |
 | M11 — Intégration IA locale (facultative) | 🔵 ultérieur |
@@ -42,6 +42,8 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 
 **M7 est livré** : formes vectorielles (10 formes), plume et plume libre, édition de nœuds et de poignées, opérations booléennes, texte façonné par `cosmic-text`/`swash` avec **20 polices OFL embarquées**, formatage, texte sur tracé et conversion en contour, styles de calque non destructifs (contour, ombres portées, remplissage uni ou dégradés), rendu CPU par assets et extension additive du format `.imgn` 1.0, pont FFI **0.7.0**. Vérifié localement par **564 tests Rust** et **128 tests Flutter** réussis (+6 captures ignorées), incluant 35 tests FFI Dart ; aucun benchmark dédié M7 (les DoD « 60 fps » d'édition de nœuds et « ±1 px » sur les 20 polices ne sont pas mesurés) et pas de validation sur appareil Android. Limites assumées et détail dans [`docs/M7.md`](docs/M7.md).
 
+**M8 est en cours (partiel, audit 2026-12-16)** : livrés et testés localement — noyaux purs `retouch` (9 outils, gestes UI/session streamés, une entrée d'historique par geste, undo/redo, refus calque verrouillé/masqué/non raster), `auto_retouch` (amélioration, redressement Hough/recadrage, détourage OKLab/géodésique, super-résolution Lanczos-3, débruitage/débanding) et `effects` (**31 effets**, catalogue/contrôles alignés, 31 empreintes FNV 16×16, panneau Effets UI avec 10 tests widget). Vérifié le 2026-12-16 : **75 tests Rust ciblés M8** et **24 tests Flutter M8** verts (`cargo test --workspace` : 647 verts ; `flutter test` : 232 verts + 6 captures ignorées ; `flutter analyze` sans problème). **Non livré / en cours** : pile d'effets non destructive non intégrée (pas de données/`.imgn`/undo/cache/halo/rastérisation/presets), actions automatiques en cours d'intégration sans UI/commande dans le commit de tête, RTC-08/09 et formules d'effets divergentes des fiches, réparation sans PatchMatch ni modes, clone sans source explicite, `effet/bokeh` **> 2 s** sur 12 MP hôte (≈ 2 029 ms) dans une campagne antérieure au commit de tête, pas de golden PNG M8 ni de mesure Android. Détail honnête et reste à faire dans [`docs/M8.md`](docs/M8.md), [`docs/clean-room/JOURNAL-M8.md`](docs/clean-room/JOURNAL-M8.md) et [`docs/benchmarks/M8-cpu.md`](docs/benchmarks/M8-cpu.md).
+
 ## Documents
 
 - [`docs/PLAN.md`](docs/PLAN.md) — plan directeur : phases, jalons, budget de performance, risques
@@ -51,10 +53,12 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 - [`docs/M5.md`](docs/M5.md) — rapport du jalon M5 : couleur linéaire et profils ICC, 18 réglages, calques de réglage, presets, avant/après, histogramme
 - [`docs/M6.md`](docs/M6.md) — rapport du jalon M6 : codecs réels et EXIF/HEIC, conteneur `.imgn`, WAL/autosave, SAF/partage Android, pont FFI 0.6.0
 - [`docs/M7.md`](docs/M7.md) — rapport du jalon M7 : formes/plume/nœuds/booléennes, texte et 20 polices OFL, texte sur tracé, styles de calque, `.imgn` additif, pont FFI 0.7.0
+- [`docs/M8.md`](docs/M8.md) — rapport d'état M8 (audit 2026-12-16) : retouche classique, moteur d'effets, actions automatiques — livré, partiel, écarts et reste à faire
 - [`docs/benchmarks/M3-composition.md`](docs/benchmarks/M3-composition.md) — mesures de composition 12 MP
 - [`docs/benchmarks/M4-outils.md`](docs/benchmarks/M4-outils.md) — mesures du trait de pinceau (120 Hz) et de la composition
 - [`docs/benchmarks/M5-couleur.md`](docs/benchmarks/M5-couleur.md) — mesures des réglages (preview 30 fps, 12 MP) et validation ΔE00
 - [`docs/benchmarks/M6-io.md`](docs/benchmarks/M6-io.md) — mesures I/O 12 MP : ouverture JPEG, export JPEG, aller-retour `.imgn` sans perte
+- [`docs/benchmarks/M8-cpu.md`](docs/benchmarks/M8-cpu.md) — mesures CPU M8 12 MP (effets, retouche, actions auto ; campagne antérieure au commit de tête, `bokeh` > 2 s)
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — architecture hexagonale, crates, FFI, rendu, persistance
 - [`docs/adr/0001-pont-rust-flutter.md`](docs/adr/0001-pont-rust-flutter.md) — décision du pont `flutter_rust_bridge` v2
 - [`docs/adr/0025-codecs-images-metadonnees-heic.md`](docs/adr/0025-codecs-images-metadonnees-heic.md) — codecs images, métadonnées, orientation et HEIC (M6)
@@ -67,6 +71,7 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 - [`docs/adr/0032-edition-noeuds-performance-booleennes.md`](docs/adr/0032-edition-noeuds-performance-booleennes.md) — édition de nœuds côté Flutter, cibles 60 fps et booléennes `i_overlay` (M7)
 - [`docs/clean-room/JOURNAL-M6.md`](docs/clean-room/JOURNAL-M6.md) — journal de preuves clean-room M6
 - [`docs/clean-room/JOURNAL-M7.md`](docs/clean-room/JOURNAL-M7.md) — journal de preuves clean-room M7
+- [`docs/clean-room/JOURNAL-M8.md`](docs/clean-room/JOURNAL-M8.md) — journal de preuves clean-room M8 (avec audit d'état du 2026-12-16)
 - [`docs/FEATURES.md`](docs/FEATURES.md) — inventaire fonctionnel priorisé (matrice de parité)
 - [`docs/clean-room/PROTOCOL.md`](docs/clean-room/PROTOCOL.md) — règles clean-room et journal de preuves
 - [`docs/reference/CAPTURE.md`](docs/reference/CAPTURE.md) — collecte et exploitation des captures de référence

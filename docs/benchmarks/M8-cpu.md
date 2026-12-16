@@ -2,13 +2,15 @@
 
 - **Date** : 2026-12-16
 - **Machine** : Apple M4, 10 cœurs, macOS 27.0.1 (26A434), `rustc 1.100.1`
-- **Base mesurée** : commit de tête `0b5f6da`, instantané de l'arbre de travail
-  M8 du 2026-12-16 vers 01:12–01:13 (d'autres modifications concurrentes de
-  `auto_retouch.rs`, `retouch.rs` et `effects.rs` ont été observées après la
-  campagne ; relancer `m8_bench` après stabilisation de l'arbre)
+- **Base mesurée** : arbre de travail M8 du 2026-12-16 après finalisation du
+  moteur d'effets (tampon linéaire prémultiplié `f32`, formules EFF-01-11, API
+  tuilée avec halo, bokeh par lignes balayées et huile en sommes glissantes).
+  D'autres fichiers (`retouch.rs`, `auto_retouch.rs`, adaptateurs) étaient
+  modifiés concurremment pendant la campagne ; les mesures d'effets ci-dessous
+  ont été refaites isolément avec `--only effet/`.
 - **Profil** : `--release` (`lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`)
 - **Outil** : `core/imagin-core/examples/m8_bench.rs`
-  - `cargo run -p imagin-core --release --example m8_bench`
+  - `cargo run -p imagin-core --release --example m8_bench -- --only effet/ --passes 5`
 - **Budgets** : `docs/PLAN.md` §6 et ADR-0033 — opérations M8 **≤ 2 s sur 12 MP**
   (appareil cible tablette Android ; mesure hôte ci-dessous, sans FFI/Flutter).
 - **Portée** : moteur pur `imagin-core` en CPU séquentiel, sans GPU. Les chiffres
@@ -19,7 +21,7 @@
 ### Mire synthétique 12 MP
 
 - **4000 × 3000 px** (12,00 MP), entièrement opaque, construite hors mesure en
-  **22 à 36 ms** selon l'exécution.
+  **18 à 27 ms** selon l'exécution.
 - Fond uni `(36, 82, 140)` autour d'une ellipse centrale texturée (dégradé RVB,
   damier 32 px, rayures et hachage déterministe), pour solliciter à la fois les
   filtres lourds et le remplissage de fond de `background_mask`.
@@ -29,10 +31,12 @@
 
 ### Protocole
 
-- **1 échauffement** ignoré puis **3 passes mesurées** par algorithme.
+- **1 échauffement** ignoré puis **3 passes mesurées** par algorithme pour la
+  campagne complète, et **5 passes mesurées** pour la campagne dédiée aux
+  effets (`--only effet/`).
 - Le temps chronométré couvre l'appel public complet, **conversion
-  `TileGrid` ↔ tampons internes incluse** pour les effets et les actions
-  automatiques ; validation et libération de la sortie hors chronomètre.
+  `TileGrid` ↔ tampon linéaire prémultiplié incluse** pour les effets et les
+  actions automatiques ; validation et libération de la sortie hors chronomètre.
 - Budget appliqué à la **médiane** ; marge = `(2000 − médiane) / 2000`.
 - Sortie code **1** si une médiane dépasse 2000 ms ou si une vérification
   échoue ; code **2** pour des arguments invalides.
@@ -42,14 +46,14 @@
   effectivement modifiés dans le rectangle sale ; pour `background_mask`,
   bord retiré et centre conservé.
 
-### Scénarios par algorithme
+### Scénarios d'effets mesurés
 
 | Cas | Paramètres / scénario |
 |---|---|
-| `effet/gaussian` | Défauts catalogue : rayon **12 px**, qualité `Normale` → **2 passes** de flou boîte séparable |
-| `effet/bokeh` | Défauts catalogue : rayon **14 px**, **6 lamelles**, rotation 0° (échantillonnage de 81 points de grille, filtrés par l'hexagone) |
-| `effet/twirl` | Défauts catalogue : angle **180°**, rayon **45 %** |
-| `effet/oil` | Défauts catalogue : rayon **5 px**, netteté **0,4** (4 quadrants, 144 échantillons/pixel) |
+| `effet/gaussian` | Défauts catalogue : rayon **12 px**, qualité `Normale` → `σ = 6`, noyau gaussien séparable tronqué à `⌈3σ⌉ = 18` (19 poids précalculés, bords clamp, tampon linéaire prémultiplié) |
+| `effet/bokeh` | Défauts catalogue : rayon **14 px**, **6 lamelles**, rotation 0° → noyau polygonal uniforme anti-aliasé (2 sous-lignes verticales, couverture horizontale fractionnaire), convolution par lignes balayées et préfixes de lignes par source |
+| `effet/twirl` | Défauts catalogue : angle **180°**, rayon **45 px** (mapping inverse `ρ = ‖q−c‖/R`, `t = 1 − smoothstep(0,1,ρ)`) |
+| `effet/oil` | Défauts catalogue : rayon **5 px**, netteté **0,4** → Kuwahara 4 quadrants par sommes glissantes horizontales et verticales (coût O(1) par pixel et par quadrant, indépendant du rayon) |
 | `retouche/clone` | Trait horizontal de **2 000 px** (x = 20 % → 70 %, y = 50 %), 251 échantillons pointeur, pression 1 ; taille **50 px**, dureté **0,5**, espacement 0,08, lissage 0,2 |
 | `retouche/repair` | Même trait ; taille **48 px**, espacement 0,08 |
 | `retouche/smudge` | Même trait ; taille **50 px**, force **0,5**, `finger = true` |
@@ -62,73 +66,85 @@
 
 Les temps de retouche incluent la préparation du trait et le clone COW de la
 grille cible ; le comptage des pixels modifiés est hors chronomètre. Les traits
-mesurés comptent **501 / 522 / 501 / 168 touches** pour clone / repair / smudge
-/ warp.
+mesurés comptent **401 / 418 / 401 / 135 touches** pour clone / repair / smudge /
+warp lors de la campagne du 2026-12-16 (les fichiers de retouche étaient en
+cours de modification par une autre session).
 
-## 2. Résultats — campagne complète (1 échauffement + 3 passes)
+## 2. Résultats
+
+### Effets — campagne dédiée (1 échauffement + 5 passes)
 
 | Cas | min (ms) | **médiane (ms)** | p95 (ms) | max (ms) | Marge | Budget 2 000 ms |
 |---|---:|---:|---:|---:|---:|---|
-| `effet/gaussian` | 270,54 | **276,59** | 279,58 | 279,58 | 86,2 % | OK |
-| `effet/bokeh` | 2 027,04 | **2 029,07** | 2 029,60 | 2 029,60 | **−1,5 %** | **DÉPASSEMENT** |
-| `effet/twirl` | 229,12 | **229,22** | 229,38 | 229,38 | 88,5 % | OK |
-| `effet/oil` | 1 691,82 | **1 695,73** | 1 720,05 | 1 720,05 | 15,2 % | OK |
-| `retouche/clone` | 26,29 | **26,62** | 27,07 | 27,07 | 98,7 % | OK |
-| `retouche/repair` | 27,14 | **27,44** | 27,76 | 27,76 | 98,6 % | OK |
-| `retouche/smudge` | 91,14 | **91,27** | 91,36 | 91,36 | 95,4 % | OK |
-| `retouche/warp` | 211,70 | **211,77** | 213,15 | 213,15 | 89,4 % | OK |
-| `auto/denoise_grid` | 436,13 | **437,00** | 440,09 | 440,09 | 78,1 % | OK |
-| `auto/deband_grid` | 205,85 | **206,68** | 206,82 | 206,82 | 89,7 % | OK |
-| `auto/background_mask` | 140,30 | **142,33** | 142,53 | 142,53 | 92,9 % | OK |
-| `auto/upscale_nearest` | 126,88 | **128,63** | 129,18 | 129,18 | 93,6 % | OK |
-| `auto/upscale_bilinear` | 904,50 | **905,97** | 906,02 | 906,02 | 54,7 % | OK |
+| `effet/gaussian` | 347,93 | **375,77** | 381,51 | 381,51 | 81,2 % | OK |
+| `effet/bokeh` | 956,02 | **959,53** | 963,14 | 963,14 | 52,0 % | OK |
+| `effet/twirl` | 104,41 | **104,66** | 104,70 | 104,70 | 94,8 % | OK |
+| `effet/oil` | 323,15 | **324,28** | 325,30 | 325,30 | 83,8 % | OK |
 
-### Stabilité de `effet/bokeh` (point de vigilance)
+Les quatre effets mesurés tiennent le budget médian de 2 000 ms, avec une marge
+minimale de **52,0 %** pour `bokeh`.
 
-`effet/bokeh` est **systématiquement au-dessus** du budget sur cette machine
-malgré une première mesure isolée à 1 989 ms :
+### Campagne complète (1 échauffement + 3 passes, autres fichiers en cours de modification)
 
-| Exécution isolée (1 échauffement + 3 passes) | Médiane (ms) | Marge | Statut |
+| Cas | min (ms) | **médiane (ms)** | p95 (ms) | max (ms) | Marge | Budget 2 000 ms |
+|---|---:|---:|---:|---:|---:|---|
+| `retouche/clone` | 25,73 | **26,84** | 27,33 | 27,33 | 98,7 % | OK |
+| `retouche/repair` | 3 590,38 | **3 591,12** | 3 597,83 | 3 597,83 | **−79,6 %** | **DÉPASSEMENT** |
+| `retouche/smudge` | 18,52 | **19,10** | 19,13 | 19,13 | 99,0 % | OK |
+| `retouche/warp` | 59,43 | **59,44** | 59,50 | 59,50 | 97,0 % | OK |
+| `auto/denoise_grid` | 432,69 | **437,34** | 443,07 | 443,07 | 78,1 % | OK |
+| `auto/deband_grid` | 204,68 | **204,93** | 205,14 | 205,14 | 89,8 % | OK |
+| `auto/background_mask` | 470,62 | **472,32** | 473,93 | 473,93 | 76,4 % | OK |
+| `auto/upscale_nearest` | 126,17 | **127,59** | 131,11 | 131,11 | 93,6 % | OK |
+| `auto/upscale_bilinear` | 901,10 | **902,32** | 902,71 | 902,71 | 54,9 % | OK |
+
+> Note : `retouche/repair` dépassait déjà 2 s lors de cette campagne à cause de
+> modifications concurrentes de `retouch.rs` (hors périmètre du moteur
+> d'effets) ; les chiffres de retouche/auto ci-dessus sont conservés comme
+> instantané daté et ne concernent pas `effects.rs`.
+
+### Stabilité de `effet/bokeh` et gain après optimisation
+
+Le dépassement historique de `bokeh` (≈ 2 029 ms médians avant optimisation)
+est résorbé par le noyau polygonal par lignes balayées :
+
+| Mesure | Médiane (ms) | Marge | Statut |
 |---|---:|---:|---|
-| 1 | 2 062,17 | −3,1 % | DÉPASSEMENT |
-| 2 | 2 030,26 | −1,5 % | DÉPASSEMENT |
-| 3 | 2 028,98 | −1,4 % | DÉPASSEMENT |
-| Campagne complète | 2 029,07 | −1,5 % | DÉPASSEMENT |
+| Campagne complète 3 passes | 956,83 | 52,2 % | OK |
+| Campagne effets 3 passes | 948,37 | 52,6 % | OK |
+| Campagne effets 5 passes | 959,53 | 52,0 % | OK |
+| Mesure isolée RSS 1 passe | 984,22 | 50,8 % | OK |
+
+`effet/oil` passe de ≈ 1 696 ms à ≈ 324 ms (×5,2) grâce aux sommes glissantes
+par quadrants ; son temps ne dépend plus quadratiquement du rayon.
 
 ### Lecture des temps
 
-- **12 cas sur 13 tiennent le budget sur hôte**, avec des marges confortables
-  pour `gaussian` (86 %), `twirl` (89 %), les quatre outils de retouche
-  (89–99 %), `denoise_grid` (78 %), `deband_grid` (90 %), `background_mask`
-  (93 %) et les deux agrandissements ×2 (94 % / 55 %).
-- **`effet/bokeh` dépasse le budget** (≈ 2,03 s médians, −1,5 %) sur les trois
-  exécutions de confirmation. En l'état il **ne respecte pas** le budget
-  ≤ 2 s / 12 MP sur hôte, et une tablette Android 2023 sera plus lente : une
-  optimisation est nécessaire (réduction/adaptation de l'échantillonnage,
-  parallélisation déterministe ou évaluation par tuiles).
-- **`effet/oil` passe de justesse** (≈ 1,70 s, 15 % de marge) avec le rayon par
-  défaut 5. Le coût est en `O(r²)` par pixel (144 échantillons/pixel à r = 5,
-  1 764 à r = 20) : les grands rayons dépasseront largement 2 s.
-- **Retouche** : un trait horizontal de 2 000 px sur 12 MP est très rapide
-  (27–212 ms) car seules les tuiles de l'empreinte sont touchées ; `smudge`
-  paie la copie/échantillonnage de la sortie précédente et `warp` la taille
-  150 px avec échantillonnage bilinéaire.
-- **Actions automatiques** : `denoise_grid` (bilateral 3×3 sur 12 M pixels) est
-  le plus coûteux des automatiques à 437 ms ; `upscale_bilinear` ×2 produit
-  48 MP en 906 ms, contre 129 ms en plus proche voisin (pas de conversion
-  linéaire).
+- **Effets** : les 4 cas ciblés tiennent le budget sur hôte avec de fortes
+  marges — `gaussian` 81 %, `bokeh` 52 %, `twirl` 95 %, `oil` 84 %.
+- **`gaussian`** : 341–376 ms avec le vrai noyau gaussien `Normale` (tronqué
+  3σ) en linéaire prémultiplié ; `Brouillon` reste en 2 passes de boîte O(1) et
+  `Haute` en tronqué 4σ.
+- **`bokeh`** : ≈ 0,95 s pour 12 MP ; le coût est linéaire en nombre de lignes
+  du polygone (2 sous-lignes par `dy`) avec des accès séquentiels aux préfixes
+  de lignes, au lieu d'échantillonnages bilinéaires par décalage.
+- **`twirl`** : ≈ 105 ms ; les pixels hors rayon sont copiés sans
+  rééchantillonnage.
+- **Retouche / actions automatiques** : instantané hors périmètre effets ; voir
+  la note ci-dessus pour `retouche/repair`.
 
 ## 3. Mémoire (pic RSS)
 
 Mesures isolées avec `/usr/bin/time -l` (1 passe, sans échauffement) pour
-attribuer le pic à chaque algorithme ; la mire source (48 Mio) et le
-processus hôte sont inclus dans le RSS.
+attribuer le pic à chaque algorithme ; la mire source (48 Mio) et le processus
+hôte sont inclus dans le RSS.
 
 | Cas | Pic RSS (octets) | Pic RSS (Mio) | Pic RSS (Mo) |
 |---|---:|---:|---:|
-| `effet/gaussian` | 869 187 584 | 828,9 | 869,2 |
-| `effet/bokeh` | 485 163 008 | 462,7 | 485,2 |
-| `effet/oil` | 485 130 240 | 462,6 | 485,1 |
+| `effet/gaussian` | 677 298 176 | 645,9 | 677,3 |
+| `effet/bokeh` | 485 326 848 | 462,8 | 485,3 |
+| `effet/twirl` | 485 277 696 | 462,8 | 485,3 |
+| `effet/oil` | 485 261 312 | 462,8 | 485,3 |
 | `auto/deband_grid` | 725 155 840 | 691,6 | 725,2 |
 | `auto/denoise_grid` | 197 083 136 | 187,9 | 197,1 |
 | `auto/background_mask` | 136 118 272 | 129,8 | 136,1 |
@@ -140,13 +156,22 @@ processus hôte sont inclus dans le RSS.
 | `retouche/warp` | 62 095 360 | 59,2 | 62,1 |
 | Campagne complète (processus) | 939 720 704 | 896,2 | 939,7 |
 
+> Les lignes `auto/*` et `retouche/*` du tableau mémoire proviennent de la
+> campagne antérieure (fichiers concernés modifiés concurremment) et restent
+> indicatives ; les lignes d'effets ont été remesurées après finalisation.
+
 ### Lecture mémoire
 
-- **Effets** : les noyaux travaillent en tampons pleine image `RGBA f32`
-  (**192 000 000 octets** pour 12 MP, soit 183,1 Mio par tampon) et les
-  conversions `TileGrid → Buffer → TileGrid` ajoutent la grille source et la
-  grille de sortie. `gaussian` cumule plusieurs tampons intermédiaires de flou
-  boîte (pic ≈ **829 Mio** RSS) ; `bokeh` et `oil` ≈ **463 Mio**.
+- **Effets** : les noyaux travaillent toujours en tampons pleins `RGBA f32`
+  linéaires prémultipliés (**192 000 000 octets** pour 12 MP, soit 183,1 Mio
+  par tampon) pour le rendu plein buffer. `gaussian` cumule source + tampon
+  horizontal + sortie, soit ≈ **646 Mio** RSS (contre ≈ 829 Mio avant, grâce à
+  la suppression des conversions prémultiplié/droit intermédiaires) ;
+  `bokeh`, `twirl` et `oil` restent ≈ **463 Mio**.
+- **API tuilée** : `apply_effect_tile` / `apply_effect_tiled` n'allouent qu'un
+  tampon source étendu de la tuile + halo (et les petits tampons de lignes pour
+  `bokeh`/`oil`), ce qui borne la mémoire du rendu par tuiles ; les tests
+  multi-tuiles comparent les 31 effets au plein buffer (≤ 1 niveau d'écart).
 - **Débanding** : `box_blur_rgb` alloue aussi des tampons denses `f32`
   (pondérés alpha + horizontal + sortie) et atteint ≈ **692 Mio**.
 - **Détourage / débruitage** : copies denses `Rgba8` (48 Mo) + grille de
@@ -162,42 +187,40 @@ processus hôte sont inclus dans le RSS.
 - **Mesure hôte, pas tablette Android** : Apple M4 + macOS, CPU séquentiel
   sans FFI/Flutter, sans GPU et sans pression mémoire Android. Les budgets
   PLAN/ADR sont fixés pour une tablette Android 2023+ ; les chiffres ci-dessus
-  sont une borne optimiste. `effet/bokeh` échoue déjà sur hôte ; `effet/oil`
-  n'a que 15 % de marge.
+  sont une borne optimiste.
 - **Mire synthétique** : image opaque unique et déterministe. Une photo réelle
   4032 × 3024 (12,19 MP) ajouterait ≈ 1,6 % de pixels ; la structure de tuiles
   pleines est proche du pire cas, mais les cas à alpha transparent, masques
   de sélection ou contenus très bruités ne sont pas couverts.
 - **Paramètres par défaut uniquement** : les grands rayons (gaussian 200 px,
   oil 20, bokeh 100, warp 500 px) et les facteurs ×1,5/×3/×4 ne sont pas
-  mesurés. `oil` explose en `O(r²)` ; `bokeh` a déjà un coût fixe élevé ;
-  `upscale_grid` n'implémente pour l'instant que `Nearest`/`Bilinear` (pas de
-  Lanczos-3 dans ce module) et ×2 seulement a été mesuré.
+  mesurés. `bokeh` reste linéaire en `2·rayon+1` lignes de noyau ; `oil` est
+  O(1) par pixel par quadrant mais sa fenêtre mémoire de lignes est
+  `O((2r+1)·largeur)`. `upscale_grid` n'implémente pour l'instant que
+  `Nearest`/`Bilinear` (pas de Lanczos-3 dans ce module) et ×2 seulement a été
+  mesuré.
 - **Retouche** : scénario = un trait horizontal de 2 000 px de long sur une
-  seule zone ; les traits plus longs, les modes de warp `Tourner` (trigonométrie
-  par pixel) et les réparations de grandes zones ne sont pas mesurés. Les
-  temps couvrent l'API publique `RetouchStroke` actuelle (16 candidats de
-  réparation par touche), pas une implémentation PatchMatch complète.
-- **Mémoire** : les noyaux d'effets et `deband_grid` allouent des tampons
-  pleine image `f32` non tuilés ; le pic proche de 900 Mio pour `gaussian`
-  est un risque réel sur tablette Android (limites mémoire par application).
-  Aucun budget mémoire chiffré n'est défini dans PLAN §6.
+  seule zone ; la régression observée sur `retouche/repair` pendant la campagne
+  complète vient de modifications concurrentes de `retouch.rs`, hors périmètre
+  de cette finalisation effets.
+- **Mémoire** : le rendu plein buffer des effets alloue des tampons pleine
+  image `f32` (≈ 646 Mio pour `gaussian` à 12 MP) ; le rendu tuilé avec halo
+  est disponible dans `effects.rs` pour borner cette empreinte côté rendu.
 - **Parallélisme** : aucun cas n'utilise `rayon`/threads ; les temps actuels
-  sont mono-thread. Une parallélisation déterministe par tuiles/lignes est la
-  piste évidente pour `bokeh`, `oil`, `denoise_grid` et `gaussian`.
-- **Porte CI** : conformément à la mission (aucun fichier existant modifié),
-  `tools/check.sh` n'a pas été touché ; `m8_bench` peut être ajouté plus tard
-  à la porte `--bench`, en gardant en tête que `effet/bokeh` sort actuellement
-  en code 1.
+  sont mono-thread. Une parallélisation déterministe par tuiles/lignes reste
+  une piste pour `bokeh`, `oil`, `denoise_grid` et `gaussian`.
+- **Porte CI** : `tools/check.sh` n'a pas été modifié ; `m8_bench` peut être
+  ajouté plus tard à la porte `--bench`.
 
 ## 5. Commandes de reproduction
 
 ```bash
 cd core
+cargo run -p imagin-core --release --example m8_bench -- --only effet/ --passes 5
 cargo run -p imagin-core --release --example m8_bench
-cargo run -p imagin-core --release --example m8_bench -- --passes 5
-cargo run -p imagin-core --release --example m8_bench -- --only gaussian
+cargo run -p imagin-core --release --example m8_bench -- --only bokeh
 cargo clippy -p imagin-core --example m8_bench -- -D warnings
+cargo test -p imagin-core --test m8_effects --test m8_catalog_parity
 
 # Pic RSS d'un cas isolé (macOS)
 /usr/bin/time -l ./target/release/examples/m8_bench --passes 1 --warmup 0 --only effet/bokeh
@@ -205,19 +228,21 @@ cargo clippy -p imagin-core --example m8_bench -- -D warnings
 
 ## Prochaines étapes
 
-- Optimiser `effet/bokeh` (échantillonnage adaptatif/borne de coût, évaluation
-  par tuiles avec halo, parallélisme déterministe) pour repasser sous 2 s avec
-  marge sur hôte, puis mesurer sur tablette Android réelle.
-- Optimiser `effet/oil` et les tampons pleine image des effets/débanding
-  (traitement par bandes ou tuiles, réduction des conversions
-  `TileGrid ↔ Buffer`) pour sécuriser temps et mémoire.
-- Compléter la campagne : rayons extrêmes, facteurs ×1,5/×3/×4, warp `Tourner`,
-  photos réelles 12 MP, et instrumentation Android (Perfetto/`dumpsys`).
+- Mesurer les effets sur tablette Android réelle (Perfetto/`dumpsys`) et
+  compléter la campagne : rayons extrêmes, facteurs ×1,5/×3/×4, photos réelles
+  12 MP.
+- Brancher `apply_effect_tiled` dans le rendu par tuiles du viewport pour
+  borner la mémoire et ne recalculer que les tuiles visibles ; traiter les
+  remappings globaux (`tile`, `kaleidoscope`, `offset`, halo `None`) avec un
+  tampon source complet ou une carte de correspondance.
+- Suivre la régression `retouche/repair` dans le périmètre retouche et ajouter
+  `m8_bench --only effet/` à la porte CI `--bench`.
 
 ## Références
 
 - `docs/PLAN.md` §6 (budgets), §7.3 (comparaison de performance)
 - `docs/adr/0033-retouche-classique-m8-et-effets.md`
+- `docs/analysis/specs/M8/EFF-01-11-effets.md`
 - `docs/benchmarks/M5-couleur.md`, `docs/benchmarks/M6-io.md`
 - `core/imagin-core/examples/m8_bench.rs`
 - `core/imagin-core/src/{effects.rs,retouch.rs,auto_retouch.rs}`

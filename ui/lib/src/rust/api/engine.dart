@@ -55,6 +55,22 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required double angleDegrees,
   });
 
+  /// Recadrage et redressement automatiques (AIM-05) non destructifs.
+  ///
+  /// `angle_degrees` nul détecte automatiquement l'horizon.
+  Future<void> autoCrop({
+    double? angleDegrees,
+    required bool autoCrop,
+    required String ratio,
+  });
+
+  /// Amélioration automatique (AIM-03) : ajoute des réglages M5 non
+  /// destructifs en une seule entrée d'historique.
+  Future<void> autoEnhance({
+    required double strength,
+    required bool preserveTone,
+  });
+
   /// Démarre un geste de déplacement interactif coalescé.
   Future<void> beginLayerTransform({required String id});
 
@@ -214,6 +230,16 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Retire un réglage.
   Future<void> removeAdjustment({required String instanceId});
 
+  /// Suppression de fond automatique (AIM-02) : écrit un masque doux éditable
+  /// sur le calque raster cible sans modifier ses pixels.
+  Future<void> removeBackground({
+    required String layerId,
+    required double tolerance,
+    required bool edgeRefine,
+    required double feather,
+    required bool sampleAll,
+  });
+
   /// Renomme un calque.
   Future<void> renameLayer({required String id, required String name});
 
@@ -366,6 +392,14 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Dernier instantané publié par l'acteur.
   SessionSnapshotDto snapshot();
+
+  /// Super-résolution classique (AIM-01) du document courant.
+  Future<void> superResolution({
+    required double factor,
+    required bool denoise,
+    required bool face,
+    required String engine,
+  });
 
   /// Active ou désactive un réglage.
   Future<void> toggleAdjustment({required String instanceId});

@@ -229,6 +229,51 @@ pub enum SessionCommand {
     },
     /// Rétablit le canevas source entier (annule le recadrage actif).
     ClearCrop,
+
+    // --- actions automatiques classiques (M8) -----------------------------
+    /// Amélioration automatique (AIM-03) : analyse le document courant et
+    /// ajoute des réglages M5 non destructifs en une seule entrée d'historique.
+    AutoEnhance {
+        /// Amplitude globale `[0, 1]`.
+        strength: f32,
+        /// Limite l'écrêtage des hautes lumières et des ombres.
+        preserve_tone: bool,
+    },
+    /// Suppression de fond automatique (AIM-02) : produit un masque de calque
+    /// doux et éditable sans modifier les pixels sources.
+    RemoveBackground {
+        /// Calque raster cible.
+        layer_id: String,
+        /// Tolérance de distance OKLab au modèle de fond `[0,02, 0,4]`.
+        tolerance: f32,
+        /// Raffinement guidé des bords.
+        edge_refine: bool,
+        /// Adoucissement gaussien final en pixels `[0, 4]`.
+        feather: f32,
+        /// Analyser le composite visible au lieu du calque seul.
+        sample_all: bool,
+    },
+    /// Recadrage et redressement automatiques (AIM-05), non destructifs.
+    AutoCrop {
+        /// Angle imposé en degrés ; `None` détecte l'horizon automatiquement.
+        angle_degrees: Option<f32>,
+        /// Rogner les bords uniformes et appliquer le rectangle inscrit.
+        auto_crop: bool,
+        /// Proportions du catalogue (`Libre`, `Original`, `1:1`, `4:3`, `3:2`,
+        /// `16:9`, `9:16`).
+        ratio: String,
+    },
+    /// Super-résolution classique (AIM-01) du document courant.
+    SuperResolution {
+        /// Facteur `×1,5`, `×2`, `×3` ou `×4`.
+        factor: f32,
+        /// Débruitage classique léger avant agrandissement.
+        denoise: bool,
+        /// Conservé pour M11 ; sans effet en M8.
+        face: bool,
+        /// `Local` en M8 ; `Serveur` est refusé.
+        engine: String,
+    },
     /// Applique un recadrage aux calques (masque rectangulaire) sans modifier
     /// les dimensions du document.
     CropLayers {

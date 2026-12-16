@@ -831,6 +831,7 @@ class FfiSession extends ImaginSession {
     'join_full' => Icons.join_full,
     'gesture' => Icons.gesture,
     'title' => Icons.title,
+    'zoom_in' => Icons.zoom_in,
     _ => iconFromName(name),
   };
 
@@ -951,8 +952,7 @@ class FfiSession extends ImaginSession {
 
   /// Force l'écriture de l'instantané d'autosave en attente (tests, arrêt
   /// explicite). Les commandes ordinaires ne paient jamais l'encodage WAL.
-  Future<void> flushAutosave() =>
-      _enqueue(() => _handle.flushAutosave());
+  Future<void> flushAutosave() => _enqueue(() => _handle.flushAutosave());
 
   // --- préférences --------------------------------------------------------
 
@@ -1096,7 +1096,9 @@ class FfiSession extends ImaginSession {
 
   /// Demande une frame, en redemandant une frame complète si le cœur renvoie
   /// une mise à jour partielle sans base compatible côté Dart.
-  Future<ffi.FrameDto> _fetchViewportFrame(CanvasViewportRequest request) async {
+  Future<ffi.FrameDto> _fetchViewportFrame(
+    CanvasViewportRequest request,
+  ) async {
     final dto = ffi.ViewportRequestDto(
       x: request.x,
       y: request.y,
@@ -1551,6 +1553,103 @@ class FfiSession extends ImaginSession {
       return;
     }
   }
+
+  // --- actions automatiques classiques (M8) -------------------------------
+
+  @override
+  String? get lastErrorMessage {
+    final error = _lastError;
+    if (error is ffi.ImaginError) return error.message;
+    return error?.toString();
+  }
+
+  @override
+  Future<bool> autoEnhance({double strength = 0.7, bool preserveTone = true}) =>
+      _enqueueResult<bool>(
+        () async {
+          await _handle.autoEnhance(
+            strength: strength,
+            preserveTone: preserveTone,
+          );
+          _lastError = null;
+          _syncSnapshot();
+          return true;
+        },
+        fallback: false,
+        actionLabel: 'Amélioration automatique',
+      );
+
+  @override
+  Future<bool> removeBackground({
+    String? layerId,
+    double tolerance = 0.1,
+    bool edgeRefine = true,
+    double feather = 1,
+    bool sampleAll = false,
+  }) => _enqueueResult<bool>(
+    () async {
+      _adoptLatestSnapshot();
+      final target = layerId ?? selectedLayer?.id;
+      if (target == null) {
+        _lastError = 'Aucun calque sélectionné.';
+        return false;
+      }
+      await _handle.removeBackground(
+        layerId: target,
+        tolerance: tolerance,
+        edgeRefine: edgeRefine,
+        feather: feather,
+        sampleAll: sampleAll,
+      );
+      _lastError = null;
+      _syncSnapshot();
+      return true;
+    },
+    fallback: false,
+    actionLabel: 'Suppression de fond',
+  );
+
+  @override
+  Future<bool> autoCrop({
+    double? angleDegrees,
+    bool autoCrop = true,
+    String ratio = 'Libre',
+  }) => _enqueueResult<bool>(
+    () async {
+      await _handle.autoCrop(
+        angleDegrees: angleDegrees,
+        autoCrop: autoCrop,
+        ratio: ratio,
+      );
+      _lastError = null;
+      _syncSnapshot();
+      return true;
+    },
+    fallback: false,
+    actionLabel: 'Recadrage automatique',
+  );
+
+  @override
+  Future<bool> superResolution({
+    double factor = 2,
+    bool denoise = true,
+    bool face = true,
+    String engine = 'Local (recommandé)',
+  }) => _enqueueResult<bool>(
+    () async {
+      await _handle.superResolution(
+        factor: factor,
+        denoise: denoise,
+        face: face,
+        engine: engine,
+      );
+      _lastError = null;
+      _syncSnapshot();
+      return true;
+    },
+    fallback: false,
+    actionLabel: 'Super-résolution',
+  );
 
   // --- aperçu -------------------------------------------------------------
 

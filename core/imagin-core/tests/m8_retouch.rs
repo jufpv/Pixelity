@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use imagin_core::paint::PointerSample;
-use imagin_core::retouch::{RetouchKind, RetouchSettings, RetouchStroke};
+use imagin_core::retouch::{CloneSource, RetouchKind, RetouchSettings, RetouchStroke};
 use imagin_core::tile::TileGrid;
 use imagin_core::{linear_to_srgb_u8, srgb_u8_to_linear, Rect, Rgba8};
 
@@ -1005,4 +1005,395 @@ fn selection_limite_chaque_outil_et_bornes() {
             assert_eq!(target.height(), 64);
         }
     }
+}
+
+#[test]
+fn clone_source_utilisateur_et_semantique_aligned() {
+    // Mire où chaque pixel encode ses coordonnées.
+    let base = TileGrid::from_fn(96, 96, |x, y| {
+        Rgba8::new((x * 2) as u8, (y * 2) as u8, ((x + y) % 256) as u8, 255)
+    });
+    let snapshot = base.clone();
+
+    // Source explicite par décalage : destination → source = (+10, -5).
+    let mut s = settings(RetouchKind::Clone);
+    s.size = 4.0;
+    s.hardness = 1.0;
+    s.aligned = true;
+    let mut target = base.clone();
+    let mut stroke =
+        RetouchStroke::new(96, 96, s.clone(), Rgba8::WHITE, None).with_clone_source_delta(10, -5);
+    let dirty = stroke.begin(sample(30.5, 30.5), &base, &mut target);
+    let dirty = dirty.union(&stroke.finish(&base, &mut target));
+    assert!(!dirty.is_empty());
+    assert_eq!(stroke.clone_delta(), Some((10, -5)));
+    assert_eq!(target.get(30, 30), base.get(40, 25));
+    assert_eq!(target.get(0, 0), base.get(0, 0));
+
+    // Source par point : le décalage est figé au premier appui du geste.
+    let mut s = settings(RetouchKind::Clone);
+    s.size = 6.0;
+    s.hardness = 1.0;
+    s.spacing = 1.0;
+    s.aligned = true;
+    let mut target = base.clone();
+    let mut stroke = RetouchStroke::new(96, 96, s.clone(), Rgba8::WHITE, None)
+        .with_clone_source_point(70.5, 20.5);
+    let dirty = stroke.begin(sample(20.5, 20.5), &base, &mut target);
+    let dirty = dirty.union(&stroke.update(sample(30.5, 20.5), &base, &mut target));
+    let dirty = dirty.union(&stroke.finish(&base, &mut target));
+    assert!(!dirty.is_empty());
+    assert_eq!(stroke.clone_delta(), Some((50, 0)));
+    // Le vecteur reste constant pendant le trait : à x=30 la source est x=80.
+    assert_eq!(target.get(30, 20), base.get(80, 20));
+    assert_eq!(target.get(5, 5), base.get(5, 5));
+
+    // Même instance, nouveau geste : aligned=true conserve le vecteur (50, 0).
+    let second = stroke.begin(sample(40.5, 40.5), &base, &mut target);
+    assert!(!second.is_empty());
+    let second_finish = stroke.finish(&base, &mut target);
+    assert_eq!(second.union(&second_finish), second);
+    assert_eq!(stroke.clone_delta(), Some((50, 0)));
+    assert_eq!(target.get(40, 40), base.get(90, 40));
+
+    // aligned=false : le vecteur est ré-ancré à chaque nouveau geste.
+    let mut s = settings(RetouchKind::Clone);
+    s.size = 6.0;
+    s.hardness = 1.0;
+    s.aligned = false;
+    let mut target = base.clone();
+    let mut stroke =
+        RetouchStroke::new(96, 96, s, Rgba8::WHITE, None).with_clone_source_point(70.5, 20.5);
+    assert!(!stroke
+        .begin(sample(20.5, 20.5), &base, &mut target)
+        .is_empty());
+    assert_eq!(stroke.clone_delta(), Some((50, 0)));
+    let _ = stroke.finish(&base, &mut target);
+    assert_eq!(stroke.clone_delta(), None, "aligned=false ré-ancrera");
+    assert_eq!(target.get(20, 20), base.get(70, 20));
+    assert!(!stroke
+        .begin(sample(40.5, 40.5), &base, &mut target)
+        .is_empty());
+    // Ré-ancrage : source = point source absolu (70, 20).
+    assert_eq!(stroke.clone_delta(), Some((30, -20)));
+    let _ = stroke.finish(&base, &mut target);
+    assert_eq!(target.get(40, 40), base.get(70, 20));
+
+    // Source hors document : aucun effet, aucune panique.
+    let mut s = settings(RetouchKind::Clone);
+    s.size = 8.0;
+    let mut target = base.clone();
+    let mut stroke = RetouchStroke::new(96, 96, s, Rgba8::WHITE, None)
+        .with_clone_source(CloneSource::Point((-500.0, -500.0)));
+    let dirty = stroke.begin(sample(32.5, 32.5), &base, &mut target);
+    let dirty = dirty.union(&stroke.finish(&base, &mut target));
+    assert!(dirty.is_empty());
+    assert_eq!(target, base);
+    assert_eq!(base, snapshot);
+}
+
+#[test]
+fn clone_et_reparation_sample_all_lisent_le_composite_sans_le_modifier() {
+    let active = TileGrid::from_fn(64, 64, |_, _| Rgba8::new(30, 40, 50, 255));
+    let composite = TileGrid::from_fn(64, 64, |x, y| {
+        Rgba8::new(180, (60 + x * 2) as u8, (90 + y) as u8, 255)
+    });
+    let composite_snapshot = composite.clone();
+    let composite = Arc::new(composite);
+
+    // Clone avec sample_all=true lit le composite dans le calque actif.
+    let mut s = settings(RetouchKind::Clone);
+    s.size = 4.0;
+    s.hardness = 1.0;
+    s.aligned = true;
+    s.sample_all = true;
+    let mut target = active.clone();
+    let mut stroke = RetouchStroke::new(64, 64, s.clone(), Rgba8::WHITE, None)
+        .with_sample_source(composite.clone())
+        .with_clone_source_delta(8, 0);
+    let dirty = stroke.begin(sample(32.5, 32.5), &active, &mut target);
+    let dirty = dirty.union(&stroke.finish(&active, &mut target));
+    assert!(!dirty.is_empty());
+    assert_eq!(
+        target.get(32, 32),
+        composite.get(40, 32),
+        "le clone doit échantillonner le composite visible"
+    );
+    assert_eq!(*composite, composite_snapshot, "composite en lecture seule");
+
+    // sample_all=false lit toujours le calque actif seul.
+    let mut solo = s.clone();
+    solo.sample_all = false;
+    let mut solo_target = active.clone();
+    let mut solo_stroke = RetouchStroke::new(64, 64, solo, Rgba8::WHITE, None)
+        .with_sample_source(composite.clone())
+        .with_clone_source_delta(8, 0);
+    let _ = solo_stroke.begin(sample(32.5, 32.5), &active, &mut solo_target);
+    let _ = solo_stroke.finish(&active, &mut solo_target);
+    assert_eq!(solo_target.get(32, 32), active.get(40, 32));
+
+    // Réparation sample_all=true : le calque actif rouge est réparé avec le
+    // fond bleu du composite, sans écriture dans le composite.
+    let active_red = TileGrid::from_fn(64, 64, |x, y| {
+        if (-4..=4).contains(&(x as i32 - 32)) && (-4..=4).contains(&(y as i32 - 32)) {
+            Rgba8::new(240, 20, 20, 255)
+        } else {
+            Rgba8::new(120, 60, 30, 255)
+        }
+    });
+    let composite_blue = Arc::new(TileGrid::from_fn(64, 64, |_, _| {
+        Rgba8::new(20, 60, 200, 255)
+    }));
+    let blue_snapshot = (*composite_blue).clone();
+    let mut repair = settings(RetouchKind::Repair);
+    repair.size = 16.0;
+    repair.sample_all = true;
+    let mut repaired = active_red.clone();
+    let mut stroke = RetouchStroke::new(64, 64, repair.clone(), Rgba8::WHITE, None)
+        .with_sample_source(composite_blue.clone());
+    let dirty = stroke.begin(sample(32.5, 32.5), &active_red, &mut repaired);
+    let dirty = dirty.union(&stroke.finish(&active_red, &mut repaired));
+    assert!(!dirty.is_empty());
+    let center = repaired.get(32, 32);
+    assert_eq!(center.a, 255);
+    assert!(
+        center.b > center.r && center.b > cmax(center.r, center.g),
+        "le fond bleu du composite doit remplacer l'objet rouge : {center:?}"
+    );
+    assert_eq!(*composite_blue, blue_snapshot, "composite en lecture seule");
+
+    // Sans sample_all, la réparation reste sur le calque actif (rouge/brun).
+    repair.sample_all = false;
+    let mut local_target = active_red.clone();
+    let mut stroke =
+        RetouchStroke::new(64, 64, repair, Rgba8::WHITE, None).with_sample_source(composite_blue);
+    let _ = stroke.begin(sample(32.5, 32.5), &active_red, &mut local_target);
+    let _ = stroke.finish(&active_red, &mut local_target);
+    let local_center = local_target.get(32, 32);
+    assert!(
+        local_center.r > local_center.b,
+        "sans sample_all le calque actif reste la source : {local_center:?}"
+    );
+}
+
+fn cmax(a: u8, b: u8) -> u8 {
+    a.max(b)
+}
+
+#[test]
+fn reparation_patchmatch_sur_degrade_sans_residu_ni_couture() {
+    let background = |x: u32, y: u32| -> Rgba8 {
+        let value = (40 + (x * 160) / 95).min(220) as u8;
+        let tint = (90 + (y * 60) / 95).min(210) as u8;
+        Rgba8::new(value, tint, 120, 190)
+    };
+    let base = TileGrid::from_fn(96, 96, |x, y| {
+        if (42..=54).contains(&x) && (42..=54).contains(&y) {
+            Rgba8::new(250, 5, 5, 190)
+        } else {
+            background(x, y)
+        }
+    });
+    let snapshot = base.clone();
+    let mut s = settings(RetouchKind::Repair);
+    s.size = 24.0;
+    s.repair_mode = "Réparation".to_string();
+    let points = [sample(48.5, 48.5)];
+    let (first, dirty) = apply(&base, s.clone(), &points, None);
+    let (second, dirty_second) = apply(&base, s, &points, None);
+    assert_eq!(first, second, "déterminisme strict de la réparation");
+    assert_eq!(dirty, dirty_second);
+    assert!(!dirty.is_empty());
+    assert_eq!(base, snapshot, "base immuable");
+
+    // Aucun résidu rouge au centre, alpha de destination conservé.
+    let center = first.get(48, 48);
+    assert_ne!(center, base.get(48, 48));
+    assert_eq!(center.a, 190);
+    assert!(
+        center.g > center.r.saturating_sub(20) || center.r < 200,
+        "résidu de l'objet rouge : {center:?}"
+    );
+    assert!(
+        center.r < 200,
+        "le rouge de l'objet ne doit pas rester : {center:?}"
+    );
+    // Continuité avec la zone réparée (écart borné par rapport au fond).
+    let neighbor = first.get(48, 62);
+    assert!(
+        (center.r as i32 - neighbor.r as i32).abs() <= 40,
+        "{center:?} vs {neighbor:?}"
+    );
+    // Pixels hors de l'empreinte strictement inchangés.
+    for y in 0..96 {
+        for x in 0..96 {
+            let dx = x - 48;
+            let dy = y - 48;
+            if dx * dx + dy * dy > 14 * 14 {
+                assert_eq!(first.get(x, y), base.get(x, y), "hors masque ({x},{y})");
+            }
+        }
+    }
+}
+
+#[test]
+fn reparation_modes_objet_et_correcteur() {
+    // Mode Objet : anneau homogène (128) près du masque et fond lointain très
+    // légèrement différent (132) dans la bordure, hors de la ROI étroite du
+    // mode Réparation mais dans la ROI élargie du mode Objet.
+    let background = Rgba8::new(128, 128, 128, 255);
+    let far = Rgba8::new(132, 132, 132, 255);
+    let base = TileGrid::from_fn(128, 128, |x, y| {
+        let dx = x as i32 - 64;
+        let dy = y as i32 - 64;
+        if (-2..=2).contains(&dx) && (-2..=2).contains(&dy) {
+            Rgba8::new(240, 10, 10, 255)
+        } else if x < 26 || y < 26 || x > 103 || y > 103 {
+            far
+        } else {
+            background
+        }
+    });
+    let mut standard = settings(RetouchKind::Repair);
+    standard.size = 14.0;
+    standard.repair_mode = "Réparation".to_string();
+    let (repaired_std, _) = apply(&base, standard, &[sample(64.5, 64.5)], None);
+    let center_std = repaired_std.get(64, 64);
+    assert_eq!(center_std.a, 255);
+    assert!(
+        center_std.r.abs_diff(128) <= 2,
+        "Réparation puise dans le contexte proche : {center_std:?}"
+    );
+
+    let mut object = settings(RetouchKind::Repair);
+    object.size = 14.0;
+    object.repair_mode = "Objet".to_string();
+    let (repaired_obj, dirty_obj) = apply(&base, object, &[sample(64.5, 64.5)], None);
+    assert!(!dirty_obj.is_empty());
+    let center_obj = repaired_obj.get(64, 64);
+    assert_eq!(center_obj.a, 255);
+    assert_ne!(
+        center_obj, center_std,
+        "Objet privilégie le fond lointain (ROI élargie + pénalité de distance)"
+    );
+    assert!(
+        center_obj.r > center_std.r,
+        "Objet doit se rapprocher du fond lointain plus clair : {center_obj:?} vs {center_std:?}"
+    );
+
+    // Mode Correcteur : objet magenta sur dégradé gris ; le raccord
+    // colorimétrique au bord doit rester neutre et proche en luminance.
+    let gray_base = TileGrid::from_fn(96, 96, |x, _| {
+        let value = (70 + (x * 110) / 95).min(180) as u8;
+        Rgba8::new(value, value, value, 255)
+    });
+    let with_object = TileGrid::from_fn(96, 96, |x, y| {
+        if (42..=54).contains(&x) && (42..=54).contains(&y) {
+            Rgba8::new(240, 10, 220, 255)
+        } else {
+            gray_base.get(x as i32, y as i32)
+        }
+    });
+    let mut heal = settings(RetouchKind::Repair);
+    heal.size = 26.0;
+    heal.repair_mode = "Correcteur".to_string();
+    let (healed, dirty_heal) = apply(&with_object, heal, &[sample(48.5, 48.5)], None);
+    assert!(!dirty_heal.is_empty());
+    let healed_center = healed.get(48, 48);
+    assert_eq!(healed_center.a, 255);
+    assert!(
+        (healed_center.r as i32 - healed_center.g as i32).abs() <= 12
+            && (healed_center.g as i32 - healed_center.b as i32).abs() <= 12,
+        "pas de teinte parasite magenta : {healed_center:?}"
+    );
+    let expected = gray_base.get(48, 48);
+    assert!(
+        (healed_center.r as i32 - expected.r as i32).abs() <= 25,
+        "luminance raccordée au fond : {healed_center:?} vs {expected:?}"
+    );
+    // Le bord hors masque reste intact.
+    assert_eq!(healed.get(30, 48), with_object.get(30, 48));
+}
+
+#[test]
+fn reparation_sans_candidat_conserve_les_pixels_et_garde_16mp() {
+    // Masque couvrant toute l'image : aucun patch source valide → entrée exacte.
+    let full = TileGrid::from_fn(8, 8, |x, y| {
+        Rgba8::new((x * 30) as u8, (y * 30) as u8, 100, 255)
+    });
+    let mut s = settings(RetouchKind::Repair);
+    s.size = 20.0;
+    s.hardness = 1.0;
+    let (target, dirty) = apply(&full, s.clone(), &[sample(4.0, 4.0)], None);
+    assert_eq!(target, full, "aucun candidat = pixels inchangés");
+    assert!(dirty.is_empty());
+
+    // Calque transparent : aucun pixel source ne porte de couleur preuve.
+    let transparent = TileGrid::new(32, 32);
+    let (target, dirty) = apply(&transparent, s, &[sample(16.0, 16.0)], None);
+    assert_eq!(target, transparent);
+    assert!(dirty.is_empty());
+    assert_eq!(transparent.get(16, 16), Rgba8::TRANSPARENT);
+
+    // Très grande zone (ROI > 16 MP) : refus sans mutation, indicateur levé.
+    let width = 4100u32;
+    let height = 4100u32;
+    let huge = TileGrid::new(width, height);
+    let mut target = huge.clone();
+    let mut guard = settings(RetouchKind::Repair);
+    guard.size = 300.0;
+    guard.hardness = 1.0;
+    guard.spacing = 0.25;
+    let mut stroke = RetouchStroke::new(width, height, guard, Rgba8::WHITE, None);
+    let dirty = stroke.begin(sample(20.0, 20.0), &huge, &mut target);
+    let dirty = dirty.union(&stroke.update(sample(4000.0, 4000.0), &huge, &mut target));
+    let dirty = dirty.union(&stroke.finish(&huge, &mut target));
+    assert!(stroke.repair_skipped(), "garde 16 MP attendue");
+    assert!(dirty.is_empty());
+    assert_eq!(target, huge);
+}
+
+#[test]
+fn pression_et_plages_tonales_complementaires() {
+    // Brûlage : Ombres assombrit préférentiellement les ombres.
+    let base = TileGrid::from_fn(64, 64, |x, _| {
+        let value = if x < 21 {
+            30
+        } else if x < 43 {
+            128
+        } else {
+            220
+        };
+        Rgba8::new(value, value, value, 200)
+    });
+    let dark = base.get(10, 32);
+    let bright = base.get(54, 32);
+    let mut s = settings(RetouchKind::Burn);
+    s.size = 56.0;
+    s.range = "Ombres".to_string();
+    let (target, _) = single_dab(&base, s, 32.5, 32.5);
+    let dark_delta = luma(dark) - luma(target.get(10, 32));
+    let bright_delta = luma(bright) - luma(target.get(54, 32));
+    assert!(dark_delta > 0.0 && dark_delta > bright_delta);
+    assert_eq!(target.get(10, 32).a, 200);
+
+    // Pression : réduit la taille et l'effet du clone.
+    let source = TileGrid::from_fn(64, 64, |x, y| {
+        Rgba8::new((x * 3) as u8, (y * 3) as u8, 77, 255)
+    });
+    let mut clone = settings(RetouchKind::Clone);
+    clone.size = 20.0;
+    clone.hardness = 1.0;
+    clone.pressure_sensitivity = 1.0;
+    clone.aligned = true;
+    let mut high = sample(32.0, 32.0);
+    high.pressure = 1.0;
+    let mut low = sample(32.0, 32.0);
+    low.pressure = 0.25;
+    let (high_target, _) = apply(&source, clone.clone(), &[high], None);
+    let (low_target, _) = apply(&source, clone, &[low], None);
+    assert_ne!(high_target.get(32, 32), source.get(32, 32));
+    // À 7 px du centre, la pression forte clone encore, la faible non.
+    assert_ne!(high_target.get(39, 32), source.get(39, 32));
+    assert_eq!(low_target.get(39, 32), source.get(39, 32));
 }

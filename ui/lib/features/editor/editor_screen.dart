@@ -13,6 +13,7 @@ import 'canvas_view.dart';
 import 'canvas_zoom.dart';
 import 'export_sheet.dart';
 import 'panels/adjustments_panel.dart';
+import 'panels/auto_actions_panel.dart';
 import 'panels/effects_panel.dart';
 import 'panels/history_panel.dart';
 import 'panels/layers_panel.dart';
@@ -73,7 +74,9 @@ class _EditorScreenState extends State<EditorScreen> {
       builder: (context, _) {
         final doc = session.document;
         if (doc == null) {
-          return const Scaffold(body: Center(child: Text('Aucun document ouvert')));
+          return const Scaffold(
+            body: Center(child: Text('Aucun document ouvert')),
+          );
         }
 
         final media = MediaQuery.of(context);
@@ -91,7 +94,11 @@ class _EditorScreenState extends State<EditorScreen> {
           90.0,
           math.min(
                 halfWidth - leftHeaderEdge - 6.0,
-                media.size.width - 8.0 - _rightHeaderPillWidth - 6.0 - halfWidth,
+                media.size.width -
+                    8.0 -
+                    _rightHeaderPillWidth -
+                    6.0 -
+                    halfWidth,
               ) *
               2,
         );
@@ -107,8 +114,9 @@ class _EditorScreenState extends State<EditorScreen> {
         );
         // Un seul type de panneau : même largeur, même position, même mécanique.
         final panelWidth = (media.size.width * 0.34).clamp(240.0, 340.0);
-        final panel =
-            activeUsesBottomPill && _panel == _toolPanel ? null : _panel;
+        final panel = activeUsesBottomPill && _panel == _toolPanel
+            ? null
+            : _panel;
         final panelOnLeft = _panelOnLeft;
 
         return Scaffold(
@@ -126,12 +134,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
               ),
               if (bottomPill != null)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: bottomPill,
-                ),
+                Positioned(left: 0, right: 0, bottom: 0, child: bottomPill),
               Positioned(
                 top: 0,
                 left: 0,
@@ -363,8 +366,8 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   List<RailPanelAction> _lowerPanelActions() => const [
-        RailPanelAction(id: 'Réglages', icon: Icons.tune, tooltip: 'Réglages'),
-      ];
+    RailPanelAction(id: 'Réglages', icon: Icons.tune, tooltip: 'Réglages'),
+  ];
 
   Set<String> _activePanels() => _panelOnLeft ? {?_panel} : const {};
 
@@ -433,14 +436,15 @@ class _EditorScreenState extends State<EditorScreen> {
       'Calques' => LayersPanel(session: session, onClose: close),
       'Réglages' => AdjustmentsPanel(session: session, onClose: close),
       'Effets' => EffectsPanel(session: session, onClose: close),
+      'Automatique' => AutoActionsPanel(session: session, onClose: close),
       'Historique' => HistoryPanel(session: session, onClose: close),
       'Texte' => TextPanel(session: session, onClose: close),
       'Styles' => StylePanel(session: session, onClose: close),
       'Plus' => _MorePanel(
-          session: session,
-          onClose: close,
-          onSelect: (action) => _onMoreAction(context, action),
-        ),
+        session: session,
+        onClose: close,
+        onSelect: (action) => _onMoreAction(context, action),
+      ),
       _toolPanel => ToolSettingsPanel(session: session, onClose: close),
       _ => ToolSettingsPanel(session: session, onClose: close),
     };
@@ -466,7 +470,9 @@ class _EditorScreenState extends State<EditorScreen> {
       case 'Préférences':
         _closePanel();
         Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => SettingsScreen(session: session)),
+          MaterialPageRoute<void>(
+            builder: (_) => SettingsScreen(session: session),
+          ),
         );
       case 'Règles':
         session.toggleRulers();
@@ -513,9 +519,14 @@ class _EditorScreenState extends State<EditorScreen> {
         mimeType: 'application/octet-stream',
       );
       if (!context.mounted) return;
-      showToast(context, saved == null ? 'Enregistrement annulé' : 'Document enregistré');
+      showToast(
+        context,
+        saved == null ? 'Enregistrement annulé' : 'Document enregistré',
+      );
     } catch (error) {
-      if (context.mounted) showToast(context, 'Enregistrement impossible : $error');
+      if (context.mounted) {
+        showToast(context, 'Enregistrement impossible : $error');
+      }
     }
   }
 
@@ -562,14 +573,20 @@ class _EditorScreenState extends State<EditorScreen> {
               InfoRow('Profil', doc.colorSpace),
               InfoRow('Profondeur', '${doc.bitDepth} bits/canal'),
               InfoRow('Calques', '${session.layers.length}'),
-              InfoRow('Réglages appliqués', '${session.appliedAdjustments.length}'),
+              InfoRow(
+                'Réglages appliqués',
+                '${session.appliedAdjustments.length}',
+              ),
               InfoRow('États d\'historique', '${session.history.length}'),
               InfoRow('Format natif', '.imgn (conteneur ZIP versionné)'),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer')),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Fermer'),
+          ),
         ],
       ),
     );
@@ -585,11 +602,16 @@ class _EditorScreenState extends State<EditorScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const SheetGrabber(),
-            const PanelHeader(title: 'Espace de travail', subtitle: 'Disposition des panneaux'),
+            const PanelHeader(
+              title: 'Espace de travail',
+              subtitle: 'Disposition des panneaux',
+            ),
             for (final w in catalog.workspacePresets)
               ActionRow(
                 label: w,
-                icon: w == session.workspace ? Icons.check_circle : Icons.circle_outlined,
+                icon: w == session.workspace
+                    ? Icons.check_circle
+                    : Icons.circle_outlined,
                 onTap: () {
                   session.setWorkspace(w);
                   Navigator.pop(sheetContext);
@@ -630,12 +652,31 @@ class _ZoomChip extends StatelessWidget {
         },
         color: Pal.surfaceHigh,
         itemBuilder: (_) => [
-          const PopupMenuItem(value: -1, height: 34, child: Text('Zoom avant', style: TextStyle(fontSize: 12))),
-          const PopupMenuItem(value: -2, height: 34, child: Text('Zoom arrière', style: TextStyle(fontSize: 12))),
-          const PopupMenuItem(value: 0, height: 34, child: Text('Ajuster à l\'écran', style: TextStyle(fontSize: 12))),
+          const PopupMenuItem(
+            value: -1,
+            height: 34,
+            child: Text('Zoom avant', style: TextStyle(fontSize: 12)),
+          ),
+          const PopupMenuItem(
+            value: -2,
+            height: 34,
+            child: Text('Zoom arrière', style: TextStyle(fontSize: 12)),
+          ),
+          const PopupMenuItem(
+            value: 0,
+            height: 34,
+            child: Text('Ajuster à l\'écran', style: TextStyle(fontSize: 12)),
+          ),
           const PopupMenuDivider(),
           for (final p in [25.0, 50.0, 100.0, 200.0, 400.0])
-            PopupMenuItem(value: p, height: 34, child: Text('${p.round()} %', style: const TextStyle(fontSize: 12))),
+            PopupMenuItem(
+              value: p,
+              height: 34,
+              child: Text(
+                '${p.round()} %',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
         ],
         child: SizedBox.expand(
           child: Center(
@@ -662,7 +703,11 @@ class _ZoomChip extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _MorePanel extends StatelessWidget {
-  const _MorePanel({required this.session, required this.onClose, required this.onSelect});
+  const _MorePanel({
+    required this.session,
+    required this.onClose,
+    required this.onSelect,
+  });
 
   final ImaginSession session;
   final VoidCallback onClose;
@@ -672,7 +717,11 @@ class _MorePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        PanelHeader(title: 'Plus', subtitle: 'Document, affichage et préférences', onClose: onClose),
+        PanelHeader(
+          title: 'Plus',
+          subtitle: 'Document, affichage et préférences',
+          onClose: onClose,
+        ),
         const Divider(height: 1),
         Expanded(
           child: ListView(
@@ -699,7 +748,8 @@ class _MorePanel extends StatelessWidget {
               const Divider(height: 1),
               ActionRow(
                 label: 'Propriétés du document',
-                hint: '${session.document?.sizeLabel} · ${session.document?.colorSpace}',
+                hint:
+                    '${session.document?.sizeLabel} · ${session.document?.colorSpace}',
                 icon: Icons.info_outline,
                 onTap: () => onSelect('Propriétés'),
               ),
@@ -713,25 +763,33 @@ class _MorePanel extends StatelessWidget {
               ActionRow(
                 label: 'Règles',
                 hint: session.showRulers ? 'Affichées' : 'Masquées',
-                icon: session.showRulers ? Icons.check_box : Icons.check_box_outline_blank,
+                icon: session.showRulers
+                    ? Icons.check_box
+                    : Icons.check_box_outline_blank,
                 onTap: () => onSelect('Règles'),
               ),
               ActionRow(
                 label: 'Grille',
                 hint: session.showGrid ? 'Affichée' : 'Masquée',
-                icon: session.showGrid ? Icons.check_box : Icons.check_box_outline_blank,
+                icon: session.showGrid
+                    ? Icons.check_box
+                    : Icons.check_box_outline_blank,
                 onTap: () => onSelect('Grille'),
               ),
               ActionRow(
                 label: 'Repères',
                 hint: session.showGuides ? 'Affichés' : 'Masqués',
-                icon: session.showGuides ? Icons.check_box : Icons.check_box_outline_blank,
+                icon: session.showGuides
+                    ? Icons.check_box
+                    : Icons.check_box_outline_blank,
                 onTap: () => onSelect('Repères'),
               ),
               ActionRow(
                 label: 'Magnétisme',
                 hint: session.snapEnabled ? 'Activé' : 'Désactivé',
-                icon: session.snapEnabled ? Icons.check_box : Icons.check_box_outline_blank,
+                icon: session.snapEnabled
+                    ? Icons.check_box
+                    : Icons.check_box_outline_blank,
                 onTap: () => onSelect('Magnétisme'),
               ),
               const Divider(height: 1),
@@ -746,6 +804,13 @@ class _MorePanel extends StatelessWidget {
                 hint: 'Contour, ombre portée, remplissage',
                 icon: Icons.auto_awesome,
                 onTap: () => onSelect('Styles'),
+              ),
+              ActionRow(
+                key: const ValueKey('auto-actions-entry'),
+                label: 'Actions automatiques',
+                hint: 'Amélioration, détourage, recadrage, super-résolution',
+                icon: Icons.auto_fix_high,
+                onTap: () => onSelect('Automatique'),
               ),
               const Divider(height: 1),
               ActionRow(

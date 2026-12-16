@@ -1,6 +1,6 @@
 # RTC-03 / RTC-04 / RTC-06 — Brosses de retouche : éclaircir/assombrir, netteté/adoucir, saturation
 
-- Statut : spécifié (implémentation M8 en cours)
+- Statut : spécifié — implémentation vérifiée localement, avec écarts de profil (audit 2026-12-16)
 - Domaine : retouche
 - Cible : V1
 - Jalon : M8
@@ -143,26 +143,68 @@ Commun à toutes les brosses (défini par nous, déterministe) :
 
 ## Critères d'acceptation
 
-- [ ] Identité exacte (goldens pixel-exacts) pour `exposure = 0` et `strength = 0` ; alpha
+- [x] Identité exacte (goldens pixel-exacts) pour `exposure = 0` et `strength = 0` ; alpha
       strictement inchangé pour tous les pixels traités.
+      **Vérifié** : `esquivé_et_brulage_avec_plages_de_luminance`,
+      `saturation_et_vibrance_positive`, `nettete_et_adoucissement_3x3`,
+      `brosses_formules_lineaires_et_masques_tonaux` (alpha 173 conservé pour les 5 brosses
+      photométriques, no-op exact à exposition/force nulle).
 - [ ] `dodge` augmente strictement la luminance au centre du pinceau et `burn` la diminue ;
       `range = Ombres` agit préférentiellement sur une mire sombre, `Hautes lumières` sur une
       mire claire, `Tons moyens` sur les gris moyens (mesure de variation de `Y` par zone) ;
       les rapports chromatiques sont conservés à `10⁻³` près avant écrêtage.
+      **Partiel** : luminance/plages tonales testées sur mires grises ; conservation chiffrée
+      des rapports chromatiques sur pixel coloré non mesurée.
 - [ ] `sharpenBrush` augmente le contraste d'une mire haute fréquence (écart-type local) et
       `softenBrush` le réduit, avec un effet nul hors couverture ; le halo est borné par le
       clamp 3×3 (pas de dépassement extrême sur une mire à fort contraste) ; le centre du
       pinceau est affecté plus fortement que le bord (profil monotone).
-- [ ] `saturate` augmente le chroma d'une mire colorée sans changer sa teinte ni sa luminance
+      **Partiel** : direction du détail et clamp min/max 3×3 testés sur mire à courbure douce
+      (`nettete_et_adoucissement_3x3`) ; pas de mesure d'écart-type local ni de test de
+      monotonie horizontale du profil.
+- [x] `saturate` augmente le chroma d'une mire colorée sans changer sa teinte ni sa luminance
       avant écrêtage ; un gris reste gris ; le facteur au centre correspond à `1 + strength`.
+      **Vérifié** : `saturation_et_vibrance_positive` et
+      `brosses_formules_lineaires_et_masques_tonaux` (sortie attendue calculée avec
+      `Y + (1 + s)(x − Y)`, gris inchangé, force nulle = no-op).
 - [ ] Déterminisme : deux exécutions identiques donnent les mêmes tuiles octet pour octet ;
       preview et rendu final cohérents ; aucune dépendance au temps ou à un RNG.
-- [ ] Une seule entrée d'historique par trait ; undo restaure exactement les pixels avant le
+      **Partiel** : déterminisme et indépendance de la cadence testés pour les 9 outils
+      (`determinisme_et_base_immuable_pour_tous_les_outils`,
+      `cadre_pointeur_et_couverture_maximale_sans_double_effet`) ; aucun aperçu local en UI
+      (le geste est streamé directement) mais pas de test dédié « preview vs final » distinct.
+- [x] Une seule entrée d'historique par trait ; undo restaure exactement les pixels avant le
       trait (y compris les tuiles non touchées inchangées) ; redo restitue le résultat.
+      **Vérifié** côté session/acteur : `core/imagin-app/tests/m8_retouch.rs`
+      (`chaque_outil_modifie_les_pixels_et_cree_une_entree_annulable`,
+      `annuler_un_geste_de_retouche_ne_laisse_aucune_trace`), + hors rayon inchangé côté moteur.
 - [ ] Performance : trait fluide sur 12 MP (mise à jour par frame ≤ 16 ms pour les tuiles
       visibles/affectées, traitement complet d'un trait ≤ 2 s sur appareil cible) ; aucun
       calcul d'image en Flutter.
-- [ ] Refus sur calque verrouillé ; aucun libellé de marque ; tests UI widget des options.
+      **Reste** : ces 5 brosses ne figurent pas dans `m8_bench` (seuls clone/repair/smudge/warp
+      sont mesurés) ; aucune mesure de frame ni Android.
+- [x] Refus sur calque verrouillé ; aucun libellé de marque ; tests UI widget des options.
+      **Vérifié** : `calque_verrouille_masque_ou_non_raster_est_sans_effet` (9 outils) ;
+      `ui/test/m8_retouch_tools_test.dart` (accès rail + tous les contrôles des 9 outils) ;
+      libellés génériques.
+
+## Écarts constatés lors de l'audit (2026-12-16)
+
+- Les formules photométriques (esquive/brûlage, saturation, netteté/adoucissement) sont
+  conformes à la fiche et couvertes par des tests à valeurs attendues calculées explicitement.
+- **Profil radial** : `falloff(distance, hardness)` utilise un cœur plein de rayon
+  `hardness·R` (défaut session 0,5, car `build_retouch_settings` lit `hardness` avec défaut
+  0,5 pour tous les outils) puis un smoothstep, au lieu du profil doux fixe
+  `(1 − smoothstep)^0,75` sans contrôle `hardness`. La pression (`pressure_sensitivity` par
+  défaut 0,6) réduit aussi le rayon et la couverture (`pression_reduit_taille_et_effet`).
+- `spacing` (défaut 0,10, borné `[0,02, 0,25]`), `smoothing` et `pressure` sont des
+  paramètres internes résolus depuis `tool:<id>` avec défauts 0,10 / 0,2 / 0,6, alignés sur
+  les constantes internes vérifiées par `m8_catalog_parity.rs`.
+- Les contrôles catalogue des 5 brosses sont exposés et persistés dans `ControlStore` ; les
+  tests UI vérifient leur présence, pas un parcours Android/TalkBack.
+- Détail des preuves : `docs/M8.md` §3 et §4.3 ; `core/imagin-core/tests/m8_retouch.rs` (20
+  tests), `core/imagin-app/tests/m8_retouch.rs` (4 tests), `ui/test/m8_retouch_test.dart` (9
+  tests), `ui/test/m8_retouch_tools_test.dart` (2 tests).
 
 ## Différences assumées
 
@@ -193,4 +235,5 @@ Commun à toutes les brosses (défini par nous, déterministe) :
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-03-04-06-brosses-retouche.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/retouch.rs` (socle M8). À compléter avec les tests unitaires (identité, monotonicité, alpha, plages), goldens et mesures 12 MP. |
+| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-03-04-06-brosses-retouche.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/retouch.rs` (socle M8). |
+| 2026-12-16 | Audit | Implémentation vérifiée localement avec écarts de profil | `core/imagin-core/tests/m8_retouch.rs` (20 tests verts), `core/imagin-app/tests/m8_retouch.rs` (4 verts), `ui/test/m8_retouch_tools_test.dart` (2 verts) ; identité/alpha/saturation/historique/verrouillage vérifiés ; profil radial à `hardness` 0,5 + pression, pas de mesure de performance de ces brosses. Voir `docs/M8.md` §3, §4.3, §4.6. |

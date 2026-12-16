@@ -1,6 +1,6 @@
 # RTC-05 / RTC-07 — Estompe (smudge) et déformation locale (warp / reshape)
 
-- Statut : spécifié (implémentation M8 en cours)
+- Statut : spécifié — implémentation vérifiée localement, avec écarts de profil/sémantique (audit 2026-12-16)
 - Domaine : retouche
 - Cible : V2
 - Jalon : M8
@@ -165,27 +165,68 @@ tuiles 256² intersectant l'empreinte sont invalidées.
 
 ## Critères d'acceptation
 
-- [ ] Déterminisme : mêmes entrées + même polyligne discrétisée (pas fixe) → tuiles identiques
+- [x] Déterminisme : mêmes entrées + même polyligne discrétisée (pas fixe) → tuiles identiques
       octet pour octet ; résultat indépendant de la cadence des événements pointeur pour un
       même tracé géométrique ; aucun RNG/horloge.
+      **Vérifié** : `determinisme_et_base_immuable_pour_tous_les_outils` et
+      `cadre_pointeur_et_couverture_maximale_sans_double_effet` (comparaison tracé direct vs
+      subdivisé pour les 9 outils, dont smudge et warp) ; aucun aléa dans le module.
 - [ ] Smudge `finger = 0` : sur une mire à bandes verticales, un trait horizontal étale les
       couleurs dans le sens du geste (la couleur rencontrée se propage au-delà de la bande),
       avec continuité et sans bord net ; `finger = 1` dépose la couleur d'avant-plan choisie
       le long du trait, avec bord doux ; `strength` croissant augmente l'étalement de façon
       monotone ; alpha correct sur calque transparent.
+      **Partiel** : étalement rouge→bleu testé (`smudge_etale_la_couleur_le_long_du_trait`),
+      tabliers alpha/avant-plan transparent et bords hors rayon testés ; `finger = 1`
+      initialise le tampon à l'avant-plan puis le mélange au prélèvement (`κ = 0,25·strength`),
+      pas de dépôt pur ; monotonie de `strength` non mesurée.
 - [ ] Warp : sur une grille synthétique, `Pousser` déplace les lignes dans le sens du geste,
       `Tirer` dans le sens opposé, `Contracter` rapproche les points du centre (aire locale
       réduite), `Expanser` les écarte, `Tourner` fait tourner la grille autour du centre dans
       le sens attendu ; hors empreinte, pixels exactement inchangés ; pas de NaN ; conservation
       de l'alpha en prémultiplié (un pixel opaque reste opaque hors zone de bord).
+      **Partiel vérifié** : `warp_modes_deforment_dans_la_bonne_direction` couvre les 5 modes,
+      toutes les directions attendues, `warp_champ_accumule_applique_une_fois_en_fin_de_trait`
+      couvre le champ différé, les taps no-op/actifs et l'alpha opaque ; coins hors rayon
+      inchangés et absence de panique testés ; pas de test d'aire locale ni de NaN explicite.
 - [ ] Profil radial : effet nul hors de `size/2`, maximal au centre, décroissant de façon
       monotone ; `strength = 0` identité pixel-exacte.
+      **Partiel** : hors rayon exact et `strength = 0` no-op testés pour les 9 outils ; profil
+      réel = cœur `hardness` (défaut 0,5) + smoothstep + `pressure_scale`, pas
+      `(1 − smoothstep)^2` ; décroissance monotone non testée.
 - [ ] Une seule entrée d'historique par trait pour smudge et warp ; undo/redo exacts ; refus
       sur calque verrouillé ; seules les tuiles touchées sont invalidées.
+      **Partiel vérifié** : une entrée + undo/redo exacts, annulation sans trace et refus
+      verrouillé/masqué/non raster testés côté session (`imagin-app/tests/m8_retouch.rs`) ;
+      l'invalidation ciblée des tuiles n'est pas mesurée séparément.
 - [ ] Performance : smudge d'un trait ≤ 2 s sur 12 MP (mise à jour par frame de geste fluide
       sur les tuiles visibles) ; warp d'un trait ≤ 2 s sur 12 MP, application unique bornée à
       l'emprise ; aucun calcul d'image en Flutter.
-- [ ] Aucune dépendance ML ; aucun libellé de marque ; options UI conformes au catalogue.
+      **Partiel** : benchmark hôte d'un trait de 2 000 px : smudge 91,3 ms, warp 211,8 ms
+      (médianes, campagne antérieure au commit de tête) ; mode `Tourner` (trigonométrie par
+      pixel), grands pinceaux, frame interactive et Android non mesurés. Aucun calcul d'image
+      en Dart (gestes streamés au cœur).
+- [x] Aucune dépendance ML ; aucun libellé de marque ; options UI conformes au catalogue.
+      **Vérifié** : aucune dépendance ML ; `ui/test/m8_retouch_tools_test.dart` couvre les
+      contrôles de smudge et warp (dont les 5 modes) ; libellés génériques.
+
+## Écarts constatés lors de l'audit (2026-12-16)
+
+- **Smudge** : `finger = true` initialise le tampon porté avec la couleur d'avant-plan puis le
+  met à jour par `T ← lerp(T, S, 0,25·strength)` à chaque touche ; le dépôt utilise
+  `strength·couverture·sélection·pressure_scale` (poids borné) en mélange prémultiplié. Ce
+  n'est donc pas un dépôt pur de la couleur d'avant-plan ; le test sur calque transparent
+  vérifie seulement qu'un pixel teinté rouge/alpha est produit. `finger = false` prélève le
+  calque cible courant (`sample_grid_linear` sur `target`, pas sur la base) et étale aussi
+  l'alpha.
+- **Warp** : conforme au principe du champ accumulé puis appliqué une fois au `finish`
+  (2 itérations de mapping inverse, bilinéaire prémultiplié, hors bornes transparent), 5 modes
+  testés ; le profil passe par `falloff` avec `hardness` (défaut session 0,5) et
+  `pressure_scale`, d'où un cœur plus dur que le profil doux de la fiche.
+- **Historique/undo** : vérifié côté session et acteur (une entrée par geste, libellés
+  « Estompe »/« Déformation », undo/redo exacts, cancel sans trace, refus calque
+  verrouillé/masqué/non raster, lot acteur coalescé). Pas de test d'invalidation de tuiles.
+- Détail : `docs/M8.md` §3, §4.3, §4.6.
 
 ## Différences assumées
 
@@ -218,4 +259,5 @@ tuiles 256² intersectant l'empreinte sont invalidées.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-05-07-estompe-deformation.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/retouch.rs` (socle M8). À compléter avec les tests unitaires (mires, modes warp, déterminisme), goldens et mesures 12 MP. |
+| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-05-07-estompe-deformation.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/retouch.rs` (socle M8). |
+| 2026-12-16 | Audit | Implémentation vérifiée localement avec écarts de profil/sémantique | `core/imagin-core/tests/m8_retouch.rs` (20 verts), `core/imagin-app/tests/m8_retouch.rs` (4 verts), `ui/test/m8_retouch_test.dart` (9 verts), `ui/test/m8_retouch_tools_test.dart` (2 verts) ; benchmark hôte smudge 91,3 ms / warp 211,8 ms pour un trait 2 000 px sur 12 MP (antérieur au commit de tête) ; mode `Tourner` et frame non mesurés. Voir `docs/M8.md` §3, §4.3, §4.6. |

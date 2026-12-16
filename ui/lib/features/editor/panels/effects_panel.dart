@@ -20,9 +20,48 @@ class EffectsPanel extends StatefulWidget {
 }
 
 class _EffectsPanelState extends State<EffectsPanel> {
+  final TextEditingController _searchController = TextEditingController();
   EffectSpec? _open;
   String _category = 'Toutes';
   String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  /// Revient au navigateur en gardant le champ et le filtre synchronisés.
+  void _backToBrowser() {
+    _searchController.clear();
+    setState(() {
+      _open = null;
+      _query = '';
+    });
+  }
+
+  static const Map<String, String> _diacritics = {
+    'à': 'a', 'á': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'å': 'a',
+    'ç': 'c',
+    'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e',
+    'ì': 'i', 'í': 'i', 'î': 'i', 'ï': 'i',
+    'ñ': 'n',
+    'ò': 'o', 'ó': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o',
+    'ù': 'u', 'ú': 'u', 'û': 'u', 'ü': 'u',
+    'ý': 'y', 'ÿ': 'y',
+    'æ': 'ae', 'œ': 'oe',
+  };
+
+  /// Normalise casse et accents pour une recherche insensible aux deux.
+  static String _normalize(String value) {
+    final lower = value.trim().toLowerCase();
+    final buffer = StringBuffer();
+    for (final rune in lower.runes) {
+      final char = String.fromCharCode(rune);
+      buffer.write(_diacritics[char] ?? char);
+    }
+    return buffer.toString();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +79,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
             subtitle: _open!.category,
             onClose: widget.onClose,
             actions: [
-              IconAction(icon: Icons.arrow_back, tooltip: 'Retour', onPressed: () => setState(() => _open = null)),
+              IconAction(icon: Icons.arrow_back, tooltip: 'Retour', onPressed: _backToBrowser),
             ],
           ),
         const Divider(height: 1),
@@ -51,16 +90,43 @@ class _EffectsPanelState extends State<EffectsPanel> {
 
   Widget _buildBrowser(BuildContext context) {
     final categories = ['Toutes', ...{for (final e in catalog.effects) e.category}];
-    final q = _query.trim().toLowerCase();
+    final q = _normalize(_query);
     final filtered = catalog.effects
-        .where((e) => (_category == 'Toutes' || e.category == _category) && (q.isEmpty || e.name.toLowerCase().contains(q)))
+        .where((e) => (_category == 'Toutes' || e.category == _category) && (q.isEmpty || _normalize(e.name).contains(q)))
         .toList();
 
     return Column(
       children: [
-        PanelSearchField(
-          hint: 'Rechercher un effet',
-          onChanged: (v) => setState(() => _query = v),
+        Padding(
+          padding: const EdgeInsets.all(Gaps.m),
+          child: TextField(
+            key: const ValueKey('effects-search-field'),
+            controller: _searchController,
+            onChanged: (v) => setState(() => _query = v),
+            textInputAction: TextInputAction.search,
+            style: const TextStyle(fontSize: 12.5),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: 'Rechercher un effet',
+              hintStyle: const TextStyle(fontSize: 12.5, color: Pal.textFaint),
+              prefixIcon: const Icon(Icons.search, size: 17, color: Pal.textFaint),
+              suffixIcon: _query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Effacer la recherche',
+                      icon: const Icon(Icons.close, size: 16),
+                      color: Pal.textFaint,
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() => _query = '');
+                      },
+                    ),
+              filled: true,
+              fillColor: Pal.surfaceAlt,
+              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.s), borderSide: BorderSide.none),
+            ),
+          ),
         ),
         ChoicePillScroller(
           options: categories,
@@ -122,10 +188,13 @@ class _EffectsPanelState extends State<EffectsPanel> {
         ),
         PanelApplyBar(
           applyIcon: Icons.auto_awesome,
-          onReset: () => session.resetOwner(owner),
+          onReset: () {
+            session.resetOwner(owner);
+            session.resetOwner('effectMeta:${spec.id}');
+          },
           onApply: () {
             session.pushHistory('Effet — ${spec.name}', Icons.auto_awesome);
-            setState(() => _open = null);
+            _backToBrowser();
             showToast(context, 'Effet « ${spec.name} » ajouté au calque actif');
           },
         ),

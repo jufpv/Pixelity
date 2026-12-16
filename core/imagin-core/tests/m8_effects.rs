@@ -1,8 +1,10 @@
 use std::fs;
 use std::path::Path;
 
+use imagin_core::color::srgb_u8_to_linear;
 use imagin_core::effects::{
-    apply_effect, apply_effect_defaults, effect_owner_id, is_known_effect, EFFECT_IDS,
+    apply_effect, apply_effect_defaults, apply_effect_tile, apply_effect_tiled, effect_halo,
+    effect_owner_id, is_known_effect, EFFECT_IDS,
 };
 use imagin_core::{ControlStore, Rgba8, TileGrid};
 
@@ -1205,37 +1207,37 @@ fn sortie_bornee_au_canevas_et_lecture_input() {
 /// Empreintes FNV-1a 64 bits des sorties par défaut sur la mire
 /// `synthetic(16, 16)` (goldens synthétiques générés par ce moteur).
 const GOLDENS_16X16: &[(&str, u64)] = &[
-    ("gaussian", 0xdf91608968c04fd1),
-    ("motion", 0xf62025480554adc5),
-    ("radial", 0xf75e11defe5620a1),
-    ("zoom", 0x96b4623fd7f0f25d),
-    ("bokeh", 0x1f220a2e614ecdd9),
-    ("lens", 0x8b894b61b648cb25),
-    ("bump", 0xb70f7a2b72e55b9c),
-    ("pinch", 0x798eed2ec6760155),
-    ("twirl", 0xc14672bac53b9635),
-    ("glass", 0x994a78853eefc660),
-    ("ripple", 0x71337fbe6c7ae135),
+    ("gaussian", 0x6f41204df54bd419),
+    ("motion", 0x92b50aa9736fdfb5),
+    ("radial", 0x5ed9cc77a4f73ecd),
+    ("zoom", 0x36733d7bc765c700),
+    ("bokeh", 0x6ddf01479915b3b1),
+    ("lens", 0x7f1b22807336c4e5),
+    ("bump", 0xae412526e62ed146),
+    ("pinch", 0x4d98c063ca19be50),
+    ("twirl", 0xfda09fb18faf985d),
+    ("glass", 0xf744ab2fdce914f4),
+    ("ripple", 0x447fdf96051cb9fe),
     ("displace", 0x5be5d60dd98195e5),
-    ("unsharp", 0xbacf153fae11a021),
-    ("edges", 0xfaa0b7f3a147fe11),
-    ("vintage", 0xf48bd5d50ef7b726),
-    ("crossProcess", 0xb5bce26b5387e341),
-    ("bleach", 0xc8aeb330692a22cc),
-    ("sepia", 0xdf9792a32c5b8f89),
-    ("tile", 0x46ac1387699832ef),
-    ("kaleidoscope", 0x7a53e5d42a0a570d),
+    ("unsharp", 0xfded6e1b72719656),
+    ("edges", 0xbfdc2f60fa63286b),
+    ("vintage", 0x66bf9d60fd8a0852),
+    ("crossProcess", 0x532f660dba2d8925),
+    ("bleach", 0x85cd3ef6bb3ff8ea),
+    ("sepia", 0x5d15e5150201f448),
+    ("tile", 0x3dc9bfb5b6cae700),
+    ("kaleidoscope", 0x885a82bffa4bb58d),
     ("offset", 0x2c228d580f893fa5),
     ("posterize", 0x21bf7baa55323245),
-    ("comic", 0x63e6e59b093bcedb),
-    ("oil", 0x65eef06e4261c057),
-    ("crystallize", 0xe11fb0f6e40840e2),
-    ("halftoneDots", 0x5c035136c81661d4),
-    ("halftoneLines", 0x44822b008f6c617d),
-    ("clouds", 0xea7a5bd366c9430d),
-    ("noise", 0xefb85659f6137701),
-    ("vignette", 0x39cf5bc0ee5344c9),
-    ("glow", 0xb83e62a8bedb77ec),
+    ("comic", 0x840e8ff21c16ce4d),
+    ("oil", 0xe921cee911771c23),
+    ("crystallize", 0xc16b4720bbaddc7d),
+    ("halftoneDots", 0xa0b91c7916b1457d),
+    ("halftoneLines", 0x1079a0f4683998d4),
+    ("clouds", 0x7003133fe7b809d4),
+    ("noise", 0x47e539c1806acfdd),
+    ("vignette", 0xd498294084000c05),
+    ("glow", 0x3485f74f559d3607),
 ];
 
 #[test]
@@ -1249,5 +1251,266 @@ fn goldens_synthetiques_des_31_effets() {
             actual, *expected,
             "golden synthétique de {id} (obtenu 0x{actual:016x})"
         );
+    }
+}
+
+#[test]
+fn flou_en_lineaire_premultiplie_et_alpha_correct() {
+    // Front vertical noir/blanc : le mélange linéaire 0,5 s'encode vers ~188
+    // en sRGB (et non ~128 comme un mélange sRGB droit).
+    let half = TileGrid::from_fn(
+        32,
+        8,
+        |x, _| {
+            if x < 16 {
+                Rgba8::BLACK
+            } else {
+                Rgba8::WHITE
+            }
+        },
+    );
+    let blurred = run_with("gaussian", &set_number("gaussian", "radius", 4.0), &half);
+    let left = blurred.get(15, 4).r;
+    let right = blurred.get(16, 4).r;
+    let avg_linear = 0.5 * (srgb_u8_to_linear(left) + srgb_u8_to_linear(right));
+    assert!(
+        (avg_linear - 0.5).abs() < 0.03,
+        "milieu de front en linéaire attendu ~0,5, obtenu {avg_linear} ({left}/{right})"
+    );
+    assert!(
+        left > 150 && right < 220,
+        "les deux pixels du front doivent être proches du milieu perceptuel (~188), obtenu {left}/{right}"
+    );
+
+    // Un pixel blanc opaque unique sur fond transparent : le flou étale alpha
+    // et couleur en prémultiplié ; toute matière créée reste blanche.
+    let mut single = TileGrid::new(16, 16);
+    single.set(8, 8, Rgba8::WHITE);
+    let spread = run_with("gaussian", &set_number("gaussian", "radius", 4.0), &single);
+    let center = spread.get(8, 8);
+    assert!(center.a > 0 && center.a < 255, "alpha central diffusé");
+    assert_eq!((center.r, center.g, center.b), (255, 255, 255));
+    let neighbor = spread.get(9, 8);
+    assert!(neighbor.a > 0, "alpha voisin diffusé");
+    assert_eq!(
+        (neighbor.r, neighbor.g, neighbor.b),
+        (255, 255, 255),
+        "pas de frange sombre en prémultiplié"
+    );
+    // Les pixels d'entrée restent inchangés.
+    assert_eq!(single.get(8, 8), Rgba8::WHITE);
+    assert_eq!(single.get(0, 0), Rgba8::TRANSPARENT);
+}
+
+#[test]
+fn posterize_quantifie_en_srgb_encode() {
+    let gray = uniform(Rgba8::new(128, 128, 128, 255), 8, 8);
+    let out = run_with("posterize", &set_number("posterize", "levels", 4.0), &gray);
+    // 128/255 sRGB -> 2/3 sRGB -> 170 ; une quantification linéaire donnerait ~156.
+    assert_eq!(out.get(2, 2).r, 170);
+    assert_eq!(out.get(2, 2).a, 255);
+}
+
+#[test]
+fn bokeh_polygone_orientation_et_normalisation() {
+    let input = synthetic(32, 32);
+    let hex = run_default("bokeh", &input);
+    let owner = effect_owner_id("bokeh");
+    let mut triangle = ControlStore::new();
+    triangle.set_number(&owner, "blades", 3.0);
+    let triangle = run_with("bokeh", &triangle, &input);
+    assert_ne!(hex, triangle, "le nombre de lamelles modifie le noyau");
+    let mut rotated = ControlStore::new();
+    rotated.set_number(&owner, "rotation", 30.0);
+    let rotated = run_with("bokeh", &rotated, &input);
+    assert_ne!(rotated, hex, "la rotation modifie le noyau");
+    let flat = uniform(Rgba8::new(90, 120, 150, 255), 16, 16);
+    assert_eq!(
+        run_default("bokeh", &flat),
+        flat,
+        "noyau normalisé : un aplat reste identique"
+    );
+}
+
+#[test]
+fn bruit_amplitude_lineaire_et_gaussien_douze_uniformes() {
+    let input = uniform(Rgba8::new(128, 128, 128, 255), 32, 32);
+    let base = srgb_u8_to_linear(128);
+    let owner = effect_owner_id("noise");
+    for gaussian in [0.0, 1.0] {
+        let mut store = ControlStore::new();
+        store.set_number(&owner, "amount", 0.25);
+        store.set_number(&owner, "gaussian", gaussian);
+        let out = run_with("noise", &store, &input);
+        let mut max_delta = 0.0f32;
+        for y in 0..32 {
+            for x in 0..32 {
+                let p = out.get(x, y);
+                for value in [p.r, p.g, p.b] {
+                    let delta = (srgb_u8_to_linear(value) - base).abs();
+                    max_delta = max_delta.max(delta);
+                }
+                assert_eq!(p.a, 255);
+            }
+        }
+        let limit = if gaussian == 0.0 { 0.05 } else { 0.30 };
+        assert!(
+            max_delta > 0.005,
+            "le bruit doit agir (gaussian={gaussian}, max={max_delta})"
+        );
+        assert!(
+            max_delta <= limit + 0.012,
+            "amplitude linéaire bornée (gaussian={gaussian}, max={max_delta})"
+        );
+        if gaussian == 0.0 {
+            let mono = out.get(4, 4);
+            assert_eq!(mono.r, mono.g);
+            assert_eq!(mono.g, mono.b);
+            for y in 0..32 {
+                for x in 0..32 {
+                    let p = out.get(x, y);
+                    assert_eq!(p.r, p.g, "monochrome");
+                    assert_eq!(p.g, p.b, "monochrome");
+                }
+            }
+        }
+    }
+    let mut uniform_store = ControlStore::new();
+    uniform_store.set_number(&owner, "amount", 0.25);
+    let mut gaussian_store = uniform_store.clone();
+    gaussian_store.set_number(&owner, "gaussian", 1.0);
+    assert_ne!(
+        run_with("noise", &uniform_store, &input),
+        run_with("noise", &gaussian_store, &input)
+    );
+}
+
+#[test]
+fn halos_par_effet_et_classification() {
+    let store = ControlStore::new();
+    let mut pointwise = vec![
+        "displace",
+        "vintage",
+        "crossProcess",
+        "bleach",
+        "sepia",
+        "posterize",
+        "halftoneDots",
+        "halftoneLines",
+        "clouds",
+        "noise",
+        "vignette",
+    ];
+    pointwise.sort_unstable();
+    for id in pointwise {
+        let halo = effect_halo(id, &store, &effect_owner_id(id), 64, 64).unwrap();
+        assert_eq!(halo, Some(0), "{id} doit être ponctuel");
+        assert!(apply_effect_tiled(
+            id,
+            &store,
+            &effect_owner_id(id),
+            &synthetic(32, 32),
+            32,
+            32,
+            16
+        )
+        .is_ok());
+    }
+    for id in ["tile", "kaleidoscope", "offset"] {
+        assert_eq!(
+            effect_halo(id, &store, &effect_owner_id(id), 64, 64).unwrap(),
+            None,
+            "{id} lit le document entier"
+        );
+    }
+    for id in [
+        "gaussian",
+        "motion",
+        "radial",
+        "zoom",
+        "bokeh",
+        "lens",
+        "bump",
+        "pinch",
+        "twirl",
+        "glass",
+        "ripple",
+        "unsharp",
+        "edges",
+        "comic",
+        "oil",
+        "crystallize",
+        "glow",
+    ] {
+        let halo = effect_halo(id, &store, &effect_owner_id(id), 64, 64)
+            .unwrap()
+            .unwrap_or_else(|| panic!("{id} doit avoir un halo fini"));
+        assert!(halo > 0, "{id} doit avoir un halo non nul");
+    }
+    assert!(effect_halo("inconnu", &store, "effect:inconnu", 16, 16).is_err());
+}
+
+#[test]
+fn rendu_tuile_avec_halo_identique_au_plein_buffer() {
+    // Dimensions non multiples et alpha varié pour éprouver tuiles de bord,
+    // transparence et propagation en prémultiplié.
+    let input = alpha_pattern(83, 61);
+    let width = input.width();
+    let height = input.height();
+    let tile_size = 24u32;
+    let store = ControlStore::new();
+    for id in EFFECT_IDS {
+        let owner = effect_owner_id(id);
+        let full = run_default(id, &input);
+        let tiled = apply_effect_tiled(id, &store, &owner, &input, width, height, tile_size)
+            .unwrap_or_else(|e| panic!("{id} tuilé : {e:?}"));
+        assert_eq!((tiled.width(), tiled.height()), (width, height), "{id}");
+        let mut max_diff = 0i32;
+        let mut worst = (0u32, 0u32);
+        for y in 0..height {
+            for x in 0..width {
+                let a = full.get(x as i32, y as i32);
+                let b = tiled.get(x as i32, y as i32);
+                let diff = [
+                    (a.r as i32 - b.r as i32).abs(),
+                    (a.g as i32 - b.g as i32).abs(),
+                    (a.b as i32 - b.b as i32).abs(),
+                    (a.a as i32 - b.a as i32).abs(),
+                ]
+                .into_iter()
+                .max()
+                .unwrap();
+                if diff > max_diff {
+                    max_diff = diff;
+                    worst = (x, y);
+                }
+            }
+        }
+        assert!(
+            max_diff <= 1,
+            "{id}: écart max {max_diff} entre tuilé et plein buffer en {worst:?}"
+        );
+
+        // Assemblage via l'API tuile unitaire avec halo.
+        let mut assembled = TileGrid::new(width, height);
+        for ty in 0..height.div_ceil(tile_size) {
+            for tx in 0..width.div_ceil(tile_size) {
+                let tile =
+                    apply_effect_tile(id, &store, &owner, &input, width, height, tx, ty, tile_size)
+                        .unwrap_or_else(|e| panic!("{id} tuile ({tx},{ty}) : {e:?}"));
+                let bx = tx * tile_size;
+                let by = ty * tile_size;
+                for y in 0..tile.height() {
+                    for x in 0..tile.width() {
+                        assembled.set(
+                            (bx + x) as i32,
+                            (by + y) as i32,
+                            tile.get(x as i32, y as i32),
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(assembled, tiled, "{id}: assemblage de tuiles unitaires");
     }
 }

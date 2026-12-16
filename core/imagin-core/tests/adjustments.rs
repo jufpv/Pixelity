@@ -83,7 +83,6 @@ fn defauts_neutres_et_non_neutres() {
         "colorReplace",
         "lut",
         "colorMatch",
-        "superResolution",
     ] {
         let op = resolve(id, &store);
         assert!(op.is_neutral(), "{id} devrait être neutre par défaut");
@@ -92,10 +91,26 @@ fn defauts_neutres_et_non_neutres() {
         op.apply_buffer(&mut buffer, 3, 1);
         assert_eq!(buffer, before, "{id} ne doit pas toucher le tampon");
     }
-    for id in ["sharpen", "denoise", "deband", "monochrome", "invert"] {
+    for id in [
+        "sharpen",
+        "denoise",
+        "deband",
+        "monochrome",
+        "invert",
+        "superResolution",
+    ] {
         let op = resolve(id, &store);
         assert!(!op.is_neutral(), "{id} devrait agir par défaut");
     }
+    // Le moteur serveur de super-résolution est refusé en M8 : identité.
+    let mut server_store = ControlStore::new();
+    server_store.set_choice("adj:test", "engine", "Serveur");
+    let server = resolve("superResolution", &server_store);
+    assert!(server.is_neutral());
+    let mut buffer = buffer_of_three();
+    let before = buffer.clone();
+    server.apply_buffer(&mut buffer, 3, 1);
+    assert_eq!(buffer, before);
 }
 
 #[test]
@@ -515,7 +530,7 @@ fn inversion_alpha_et_modes() {
 }
 
 #[test]
-fn lut_correspondance_et_super_resolution_sans_effet() {
+fn lut_correspondance_et_super_resolution() {
     let mut store = ControlStore::new();
     store.set_number("adj:test", "intensity", 0.3);
     store.set_choice("adj:test", "interpolation", "Tétraédrique");
@@ -532,15 +547,35 @@ fn lut_correspondance_et_super_resolution_sans_effet() {
     assert!(color_match.is_neutral());
     assert_eq!(color_match.apply_pixel(pixel), pixel);
 
+    // Super-résolution locale classique : non neutre en tampon, sans changer
+    // de dimensions ; le moteur serveur reste une identité refusée en M8.
     let mut store = ControlStore::new();
     store.set_choice("adj:test", "factor", "×4");
     store.set_number("adj:test", "denoise", 0.0);
     let super_res = resolve("superResolution", &store);
-    assert!(super_res.is_neutral());
+    assert!(!super_res.is_neutral());
+    // `apply_pixel` reste l'identité pour un opérateur spatial.
     assert_eq!(super_res.apply_pixel(pixel), pixel);
+    let options = super_res
+        .super_resolution_options()
+        .expect("options de super-résolution");
+    assert!((options.factor - 4.0).abs() < 1e-6);
+    assert!(!options.denoise);
+
+    // Un tampon 1×1 ne change pas après renforcement borné, mais reste borné.
     let mut buffer = [pixel];
     super_res.apply_buffer(&mut buffer, 1, 1);
-    assert_eq!(buffer[0], pixel);
+    assert_bounded(&buffer);
+    assert!((buffer[0].a - pixel.a).abs() < 1e-6);
+
+    let mut server_store = ControlStore::new();
+    server_store.set_choice("adj:test", "engine", "Serveur");
+    let server = resolve("superResolution", &server_store);
+    assert!(server.is_neutral());
+    assert!(
+        server.super_resolution_options().expect("options").engine
+            == imagin_core::auto_retouch::SuperResolutionEngine::Server
+    );
 }
 
 #[test]

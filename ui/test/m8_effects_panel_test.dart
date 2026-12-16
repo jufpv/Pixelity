@@ -266,21 +266,59 @@ void main() {
   });
 
   testWidgets(
-    'recherche : la casse est ignorée mais les accents restent requis (écart actuel)',
+    'recherche insensible à la casse et aux accents',
     (tester) async {
       await _pumpPanel(tester, size: const Size(480, 1000));
       final search = find.byType(TextField);
 
-      // Sans accent, le nom « Sépia » n'est pas trouvé : GAP de recherche.
+      // Sans accent, le nom « Sépia » est trouvé.
       await tester.enterText(search, 'sepia');
       await tester.pump();
-      expect(find.text('Aucun effet'), findsOneWidget);
+      expect(find.text('Sépia'), findsOneWidget);
+      expect(find.text('Aucun effet'), findsNothing);
 
-      // Avec l'accent, la recherche fonctionne et la casse est ignorée.
+      // Casse et accents sont ignorés dans les deux sens.
       await tester.enterText(search, 'SÉPIA');
       await tester.pump();
       expect(find.text('Sépia'), findsOneWidget);
       expect(find.text('Aucun effet'), findsNothing);
+
+      await tester.enterText(search, 'SEPIA');
+      await tester.pump();
+      expect(find.text('Sépia'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'le champ de recherche conserve son texte et son focus pendant le filtrage',
+    (tester) async {
+      await _pumpPanel(tester, size: const Size(480, 1000));
+      final search = find.byKey(const ValueKey('effects-search-field'));
+      final editable = find.descendant(
+        of: search,
+        matching: find.byType(EditableText),
+      );
+
+      await tester.tap(search);
+      await tester.pump();
+      expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
+
+      await tester.enterText(search, 'sepia');
+      await tester.pump();
+      expect(find.text('Sépia'), findsOneWidget);
+      expect(_searchText(tester), 'sepia');
+      expect(
+        tester.widget<EditableText>(editable).focusNode.hasFocus,
+        isTrue,
+        reason: 'le champ garde le focus pendant la frappe',
+      );
+
+      // La croix visible efface à la fois le champ et le filtre.
+      await tester.tap(find.byTooltip('Effacer la recherche'));
+      await tester.pump();
+      expect(_searchText(tester), isEmpty);
+      expect(find.text('Sépia'), findsOneWidget);
+      expect(find.text('Flou gaussien'), findsOneWidget);
     },
   );
 
@@ -373,7 +411,7 @@ void main() {
   );
 
   testWidgets(
-    'écart actuel : Réinitialiser ne remet pas les options communes à zéro',
+    'Réinitialiser remet aussi les options communes (effectMeta) à zéro',
     (tester) async {
       final session = await _pumpPanel(tester);
       await tester.tap(find.text('Flou gaussien'));
@@ -417,14 +455,14 @@ void main() {
         session.numberValue('effect:gaussian', radius),
         closeTo(radius.defaultValue, 1e-9),
       );
-      // …mais les options (propriétaire effectMeta:*) conservent leur valeur.
-      expect(session.numberValue('effectMeta:gaussian', opacity), closeTo(0.4, 1e-9));
-      expect(session.numberValue('effectMeta:gaussian', mask), 0);
+      // …ainsi que les options communes (propriétaire effectMeta:*).
+      expect(session.numberValue('effectMeta:gaussian', opacity), closeTo(1, 1e-9));
+      expect(session.numberValue('effectMeta:gaussian', mask), 1);
     },
   );
 
   testWidgets(
-    'écart actuel : après application depuis une recherche, le champ est vidé mais le filtre reste actif',
+    'après application depuis une recherche, le champ et le filtre sont réinitialisés',
     (tester) async {
       final session = await _pumpPanel(tester, size: const Size(480, 1000));
       final search = find.byType(TextField);
@@ -441,15 +479,36 @@ void main() {
 
       // L'application a bien ajouté l'entrée d'historique.
       expect(session.history.last.label, 'Effet — Flou gaussien');
-      // Retour au navigateur : le champ de recherche est vide…
+      // Retour au navigateur : le champ et le filtre sont vides, toute la
+      // grille est de nouveau visible (aucun filtre invisible).
       expect(_searchText(tester), isEmpty);
-      // …pourtant la grille reste filtrée sur « gaussien ».
       expect(find.text('Flou gaussien'), findsOneWidget);
-      expect(find.text('Bokeh'), findsNothing);
-      expect(find.text('Vintage'), findsNothing);
+      expect(find.text('Bokeh'), findsOneWidget);
+      expect(find.text('Vintage'), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'le retour depuis le détail réinitialise aussi le champ et le filtre',
+    (tester) async {
+      await _pumpPanel(tester, size: const Size(480, 1000));
+      final search = find.byType(TextField);
+      await tester.enterText(search, 'gaussien');
+      await tester.pump();
+      expect(find.text('Flou gaussien'), findsOneWidget);
+      expect(find.text('Bokeh'), findsNothing);
+
+      await tester.tap(find.text('Flou gaussien'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Retour'));
+      await tester.pumpAndSettle();
+
+      expect(_searchText(tester), isEmpty);
+      expect(find.text('Flou gaussien'), findsOneWidget);
+      expect(find.text('Bokeh'), findsOneWidget);
     },
   );
 }

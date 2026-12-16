@@ -176,12 +176,54 @@ abstract class ImaginSession extends ChangeNotifier {
   /// Recadrage non destructif actif, s'il y en a un.
   CropState? get crop => null;
 
-  void selectRectangle({required double x, required double y, required double width, required double height, double feather = 0, String mode = 'Nouveau', bool antialias = true}) {}
-  void selectEllipse({required double x, required double y, required double width, required double height, double feather = 0, String mode = 'Nouveau', bool antialias = true}) {}
-  void selectLasso({required List<CanvasPoint> points, double smooth = 0, double feather = 0, String mode = 'Nouveau', bool antialias = true}) {}
-  void selectPolygon({required List<CanvasPoint> points, double feather = 0, String mode = 'Nouveau', bool antialias = true}) {}
-  void magicWand({required double x, required double y, double tolerance = 15, bool contiguous = true, bool sampleAll = false, double feather = 0, String mode = 'Nouveau'}) {}
-  void colorRangeSelect({required double x, required double y, double range = 30, double smoothness = 20, bool sampleAll = false, String mode = 'Nouveau'}) {}
+  void selectRectangle({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    double feather = 0,
+    String mode = 'Nouveau',
+    bool antialias = true,
+  }) {}
+  void selectEllipse({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    double feather = 0,
+    String mode = 'Nouveau',
+    bool antialias = true,
+  }) {}
+  void selectLasso({
+    required List<CanvasPoint> points,
+    double smooth = 0,
+    double feather = 0,
+    String mode = 'Nouveau',
+    bool antialias = true,
+  }) {}
+  void selectPolygon({
+    required List<CanvasPoint> points,
+    double feather = 0,
+    String mode = 'Nouveau',
+    bool antialias = true,
+  }) {}
+  void magicWand({
+    required double x,
+    required double y,
+    double tolerance = 15,
+    bool contiguous = true,
+    bool sampleAll = false,
+    double feather = 0,
+    String mode = 'Nouveau',
+  }) {}
+  void colorRangeSelect({
+    required double x,
+    required double y,
+    double range = 30,
+    double smoothness = 20,
+    bool sampleAll = false,
+    String mode = 'Nouveau',
+  }) {}
   void invertSelection() {}
   void featherSelection(double radius) {}
   void growSelection(int radius) {}
@@ -189,17 +231,40 @@ abstract class ImaginSession extends ChangeNotifier {
   void clearSelection() {}
   void maskFromSelection(String layerId) {}
 
-  void beginStroke({required double x, required double y, double pressure = 1, double tiltX = 0, double tiltY = 0}) {}
-  void updateStroke({required double x, required double y, double pressure = 1, double tiltX = 0, double tiltY = 0}) {}
+  void beginStroke({
+    required double x,
+    required double y,
+    double pressure = 1,
+    double tiltX = 0,
+    double tiltY = 0,
+  }) {}
+  void updateStroke({
+    required double x,
+    required double y,
+    double pressure = 1,
+    double tiltX = 0,
+    double tiltY = 0,
+  }) {}
   void endStroke() {}
   void cancelStroke() {}
 
-  void applyCrop({required double x, required double y, required double width, required double height, double angleDegrees = 0}) {}
+  void applyCrop({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    double angleDegrees = 0,
+  }) {}
   void clearCrop() {}
 
   /// Recadre les calques de contenu via un masque rectangulaire, sans
   /// modifier les dimensions du document.
-  void cropLayers({required double x, required double y, required double width, required double height}) {}
+  void cropLayers({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+  }) {}
 
   void setLayerTransform(String id, LayerTransform transform) {}
 
@@ -247,6 +312,43 @@ abstract class ImaginSession extends ChangeNotifier {
 
   /// Définit ou efface le style non destructif d'un calque.
   void setLayerStyle(String id, LayerStyleData? style) {}
+
+  // --- actions automatiques classiques (M8) -------------------------------
+  /// Dernier message d'erreur affichable par une action automatique, ou `null`.
+  String? get lastErrorMessage => null;
+
+  /// Amélioration automatique (AIM-03) : réglages M5 non destructifs en une
+  /// seule entrée d'historique. Renvoie `false` si l'action est refusée.
+  Future<bool> autoEnhance({
+    double strength = 0.7,
+    bool preserveTone = true,
+  }) async => false;
+
+  /// Suppression de fond automatique (AIM-02) : masque doux éditable sur le
+  /// calque raster cible (`layerId` nul = calque sélectionné).
+  Future<bool> removeBackground({
+    String? layerId,
+    double tolerance = 0.1,
+    bool edgeRefine = true,
+    double feather = 1,
+    bool sampleAll = false,
+  }) async => false;
+
+  /// Recadrage et redressement automatiques (AIM-05) non destructifs.
+  /// `angleDegrees` nul détecte l'horizon automatiquement.
+  Future<bool> autoCrop({
+    double? angleDegrees,
+    bool autoCrop = true,
+    String ratio = 'Libre',
+  }) async => false;
+
+  /// Super-résolution classique (AIM-01) du document courant.
+  Future<bool> superResolution({
+    double factor = 2,
+    bool denoise = true,
+    bool face = true,
+    String engine = 'Local (recommandé)',
+  }) async => false;
 }
 
 /// Point flottant en coordonnées document.
@@ -290,7 +392,6 @@ class CropState {
   final double angleDegrees;
 }
 
-
 /// Frame RGBA8 sRGB non prémultiplié fournie par le cœur.
 class CanvasFrame {
   const CanvasFrame({
@@ -317,7 +418,8 @@ class CanvasFrame {
   final CanvasViewportRequest? viewport;
 
   /// Vrai si la frame contient des pixels exploitables.
-  bool get isValid => width > 0 && height > 0 && pixels.length == width * height * 4;
+  bool get isValid =>
+      width > 0 && height > 0 && pixels.length == width * height * 4;
 }
 
 /// Fenêtre du document demandée au moteur de rendu.

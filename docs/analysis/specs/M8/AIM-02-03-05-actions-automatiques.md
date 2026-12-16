@@ -1,6 +1,6 @@
 # AIM-01 / AIM-02 / AIM-03 / AIM-05 — Actions automatiques classiques : super-résolution, détourage, amélioration, recadrage/redressement
 
-- Statut : spécifié (implémentation M8 en cours)
+- Statut : spécifié — noyaux purs livrés et testés, intégration session/UI en cours (audit 2026-12-16)
 - Domaine : IA et automatisation (algorithmes classiques)
 - Cible : V1 (AIM-02, AIM-03, AIM-05) / V2 (AIM-01)
 - Jalon : M8 (M11 : modèles locaux optionnels derrière port)
@@ -268,28 +268,97 @@ Aucune horloge, aucun RNG global, aucun réseau. Les algorithmes sont regroupés
       excessif (SSIM vs référence bicubique interne et contrôle visuel golden) ; `denoise = 0/1`
       est déterministe ; `face` et `engine = Serveur` respectent le comportement documenté ;
       garde-fou > 100 MP refusé ; undo exact ; 12 MP ×2 ≤ 2 s sur appareil cible.
+      **Partiel vérifié** (`super_resolution_facteurs_regles_et_determinisme`) : dimensions
+      arrondies, facteur invalide → ×2, serveur refusé (`ServerUnavailable`), entrée vide,
+      garde-fou > 100 MP, ×2 exact et déterministe, `face` sans effet, aplat conservé, alpha
+      prémultiplié sans halo coloré, `1×1 ×4` valide, débruitage optionnel déterministe.
+      **Reste** : pas de SSIM vs bicubique ni golden visuel, pas d'intégration undo, pas de
+      mesure 12 MP ×2 de `super_resolution_grid` (le benchmark ne mesure que Nearest/Bilinear).
 - [ ] AIM-02 : sur mires synthétiques (objet uni sur fond uni, fond dégradé, sujet à motif
       proche du fond non connecté au bord), le fond est retiré, le sujet conservé, le masque
       produit est doux sur les bords, éditable et non destructif ; deux exécutions donnent un
       masque identique octet pour octet ; garde-fous extrêmes respectés ; ≤ 2 s sur 12 MP ;
       aucun modèle ML utilisé.
+      **Partiel vérifié** (`masque_de_fond_detoure_le_sujet_central`,
+      `masque_de_fond_tolerance_et_canevas_transparent`,
+      `masque_de_fond_geodesique_et_isolement`) : sujet central conservé, fond retiré, bords
+      doux/raffinés, déterminisme octet, tolérance bornée, canevas transparent, garde-fou
+      sujet plein, alpha/feather/edgeRefine. **Reste** : le masque n'est pas encore appliqué
+      comme masque de calque éditable/annulable (pas de commande session/UI), `sample_all`
+      inerte dans la fonction pure ; benchmark hôte 12 MP `background_mask` 142,3 ms
+      (antérieur au commit de tête, Android non mesuré).
 - [ ] AIM-03 : sur mire sur/sous-exposée ou à dominante colorée, les réglages calculés
       rapprochent la médiane de luminance de la cible et neutralisent la dominante sans
       écrêter massivement les hautes lumières (`preserveTone`) ; sur image déjà neutre, les
       corrections restent proches de l'identité ; une seule entrée d'historique ; réglages
       non destructifs modifiables/annulables ; reproductibilité exacte des paramètres.
+      **Partiel vérifié** (`amelioration_auto_*`) : déterminisme, bornes des paramètres,
+      exposition positive sur sombre / négative sur clair, contraste sur plat, dominante
+      chaude refroidie, neutre ≈ identité, pastel → vibrance/saturation positives, `strength = 0`
+      neutre, `preserveTone` limite l'exposition, alpha < 0,5 ignoré, NaN → défauts.
+      **Reste** : `analyze_auto_enhance` ne fait que **retourner des paramètres** ; pas
+      d'application réelle via les réglages M5, pas de mesure de la médiane rendue, pas
+      d'entrée d'historique ni de commande session/UI.
 - [ ] AIM-05 : sur mire avec horizon incliné de +5° (resp. −7°), l'angle détecté est à ±0,5°
       près et le rectangle inscrit ne contient aucun pixel hors image après rotation ; sur
       image sans horizon, angle = 0° ; le recadrage est non destructif (pixels sources
       restaurés exactement par undo) ; ratio imposé respecté à ±1 px ; ≤ 2 s sur 12 MP.
+      **Partiel vérifié** (`redressement_auto_*`, `recadrage_auto_*`) : +5°/−7°/0° dans ±0,5°,
+      autres angles ±1,5°, image < 32 px → 0°, damier sans horizon → 0°, orientations raides
+      bornées ±45°, bords uniformes rognés, rectangle inscrit contenu dans l'image source
+      (coins mapés dans le document) pour Libre/16:9/1:1, ratio ±1 px, `angle` NaN → 0.
+      **Reste** : pas d'application au crop affine non destructif ni d'undo (pas de commande
+      session/UI), détection 12 MP ≤ 200 ms et application ≤ 2 s non mesurées.
 - [ ] Déterminisme global : aucune horloge, aucun RNG non seedé/haché, aucun réseau, aucun
       modèle/ONNX requis ; résultats identiques sur deux exécutions et sur machines
       différentes ; preview/final cohérents.
+      **Partiel vérifié** : fonctions pures déterministes testées sur mires, aucun RNG
+      global/horloge/réseau/ONNX dans le module ; preview/final et inter-machines non testés
+      (intégration non livrée).
 - [ ] M11-ready : aucune API M8 ne fige l'absence de ML (un port optionnel pourra être branché
       sans casser les commandes) ; le repli classique reste testé comme référence.
+      **Reste** : types d'options purs (`SuperResolutionOptions`, `SuperResolutionEngine`)
+      préparent le refus `Serveur`, mais aucune commande ni port ML n'existe encore dans le
+      chemin intégré ; le repli classique est testé au niveau des fonctions pures seulement.
 - [ ] UI : actions atteignables en ≤ 3 gestes, cibles ≥ 48 dp, indicateurs de progression pour
       les opérations longues, messages clairs pour les refus/garde-fous, aucun libellé de
       marque ; `flutter analyze` sans avertissement.
+      **Non livré** : aucune action UI AIM dans le commit de tête (`a57ce0c`) ; des commandes
+      sont en cours d'ajout dans l'arbre de travail non committé. `flutter analyze` est vert
+      et aucun libellé de marque n'est introduit.
+
+## Écarts constatés lors de l'audit (2026-12-16)
+
+- **Intégration** : dans le commit `a57ce0c`, `auto_retouch` n'est consommé que par les tests
+  et `core/imagin-core/examples/m8_bench.rs` ; aucune commande session/FFI/UI n'applique
+  AIM-01/02/03/05. L'arbre de travail contenait pendant l'audit des modifications non
+  committées commençant l'intégration (`SessionCommand::{AutoEnhance, RemoveBackground,
+  AutoCrop, SuperResolution}`, ajustements associés, FFI, panneau `auto_actions_panel.dart`
+  et tests `m8_auto_actions`/`ui/test/m8_auto_actions_test.dart`) : non validées ici, à finir
+  et tester avant d'être revendiquées. Les constats ci-dessous portent sur `a57ce0c`.
+- **AIM-01** : `super_resolution_grid` implémente bien Lanczos-3 séparable en linéaire
+  prémultiplié, débruitage optionnel RTC-08 rayon 1 (`0,15 / 0,20 / 0,7`), léger renforcement
+  de luminance (`amount 0,25`, `σ 0,6`, rayon 2 px, clamp min/max 3×3), garde-fou 100 MP,
+  `face` ignoré, `Serveur` refusé. Il travaille en **tampon dense plein** (pas de rendu par
+  tuiles avec halo 3 px) et `upscale_grid` est un chemin séparé (Nearest/Bilinear/Lanczos sans
+  renforcement ni garde-fou 100 MP ; facteurs entiers bornés à 16).
+- **AIM-02** : conforme sur le principe (OKLab, k-means quantiles k ≤ 4 / 8 itérations,
+  propagation géodésique ordonnée `(coût, y, x)`, ouverture/fermeture, filtre guidé, feather,
+  garde-fous, downsample 1024 px). `sample_all` est une option stockée mais sans effet dans la
+  fonction pure (l'appelant fournit la grille) ; les garde-fous extrêmes sont testés sur un
+  sujet plein mais pas le seuil exact > 95 % / < 2 % de la fiche.
+- **AIM-03** : `analyze_auto_enhance(_with)` retourne une structure de paramètres bornée
+  (percentiles, gray-world robuste, température/teinte approchées, exposition/contraste,
+  points noir/blanc, vibrance/saturation, `sample_count`) ; il n'applique rien et ne crée pas
+  d'entrée d'historique. Le test de `preserveTone` compare seulement `exposure` protégée ≤ non
+  protégée.
+- **AIM-05** : détection Sobel/Hough déterministe (pas 0,25°, plage ±15°, confiance 0,35,
+  lissage 3×3) + rognage des bords uniformes + plus grand rectangle inscrit avec ratio ;
+  `AutoCropPlan` est une proposition, pas une application au crop affine/undo de session.
+  `AutoCropOptions` borne déjà l'angle ±45° ; le pas de recherche/arrondi est testé à ±1 px
+  sur les ratios.
+- **Tests** : 16 tests `m8_auto_retouch.rs` verts ; aucun golden PNG, aucune validation
+  perceptuelle ni appareil Android. Voir `docs/M8.md` §3, §4.2, §4.7.
 
 ## Différences assumées
 
@@ -330,4 +399,5 @@ Aucune horloge, aucun RNG global, aucun réseau. Les algorithmes sont regroupés
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/AIM-02-03-05-actions-automatiques.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/auto_retouch.rs` (socle M8), `core/imagin-core/src/adjustments.rs` (opérateurs M5 réutilisés), ADR-0021 (crop non destructif). À compléter avec les tests/goldens et mesures 12 MP. |
+| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/AIM-02-03-05-actions-automatiques.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/auto_retouch.rs` (socle M8), `core/imagin-core/src/adjustments.rs` (opérateurs M5 réutilisés), ADR-0021 (crop non destructif). |
+| 2026-12-16 | Audit | Noyaux purs vérifiés localement, intégration session/FFI/UI non livrée dans le commit de tête | `core/imagin-core/tests/m8_auto_retouch.rs` (16 tests verts), `docs/M8.md` §3, §4.2, §4.7. Benchmark hôte 12 MP (campagne antérieure au commit de tête) : `background_mask` 142,3 ms, `upscale_nearest` 128,6 ms, `upscale_bilinear` 906,0 ms ; `super_resolution_grid` Lanczos non mesuré, détection/amélioration non mesurées. |

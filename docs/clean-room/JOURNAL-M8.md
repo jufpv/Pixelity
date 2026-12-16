@@ -1,7 +1,7 @@
 # Journal de preuves clean-room — M8 « Retouche classique et effets »
 
-- **Date** : 2026-12-15
-- **Jalon** : M8 (implémentation en cours)
+- **Date** : 2026-12-15 (audit d'état ajouté le 2026-12-16)
+- **Jalon** : M8 (implémentation partielle / en cours après audit du 2026-12-16)
 - **Périmètre** : réparation/clone (PatchMatch classique), brosses de retouche
   (éclaircir/assombrir, netteté/adoucir, saturation), estompe, warp/reshape, débruitage et
   débandage classiques, actions automatiques (super-résolution classique, détourage, amélioration
@@ -174,9 +174,11 @@ l'[ADR-0033](../adr/0033-retouche-classique-m8-et-effets.md).
 - Effets spatiaux : approximations esthétiques à échantillonnage borné, coût de halo, budget
   < 2 s / 12 MP à mesurer ; aucun GPU en M8 (viewport GPU M9).
 - RTC-10 (décontamination) et AIM-04 (correspondance de couleurs) restent V2 hors lot M8.
-- Implémentation M8 **en cours** : les tests unitaires, goldens, benchmarks et mesures 12 MP
-  restent à compléter et seront consignés dans les fiches et `docs/PARITY.md` par les lots
-  dédiés.
+- Implémentation M8 **partielle / en cours** au 2026-12-16 : les noyaux purs et les outils de
+  retouche sont livrés et testés localement ; la pile d'effets non destructive n'est pas
+  intégrée, les actions automatiques sont en cours d'intégration, `bokeh` dépasse le budget
+  12 MP, et plusieurs formules/sémantiques diffèrent des fiches. Voir §7 (audit) et
+  [`docs/M8.md`](../M8.md).
 
 ## 4. Ce qui n'a pas été fait (garanties clean-room)
 
@@ -208,9 +210,10 @@ l'[ADR-0033](../adr/0033-retouche-classique-m8-et-effets.md).
 
 | Livrable | Chemin | Statut |
 |---|---|---|
-| Spécifications M8 | `docs/analysis/specs/M8/` : [`RTC-01-02`](../analysis/specs/M8/RTC-01-02-reparation-clone.md), [`RTC-03-04-06`](../analysis/specs/M8/RTC-03-04-06-brosses-retouche.md), [`RTC-05-07`](../analysis/specs/M8/RTC-05-07-estompe-deformation.md), [`RTC-08-09`](../analysis/specs/M8/RTC-08-09-debruitage-debanding.md), [`AIM-01-02-03-05`](../analysis/specs/M8/AIM-02-03-05-actions-automatiques.md), [`EFF-01-11`](../analysis/specs/M8/EFF-01-11-effets.md) | rédigées (implémentation en cours) |
-| ADR | [`0033`](../adr/0033-retouche-classique-m8-et-effets.md) — « M8 : retouche classique déterministe, effets CPU purs et ML optionnel en M11 » | accepté |
-| Journal | ce document | rédigé le 2026-12-15 |
+| Spécifications M8 | `docs/analysis/specs/M8/` : [`RTC-01-02`](../analysis/specs/M8/RTC-01-02-reparation-clone.md), [`RTC-03-04-06`](../analysis/specs/M8/RTC-03-04-06-brosses-retouche.md), [`RTC-05-07`](../analysis/specs/M8/RTC-05-07-estompe-deformation.md), [`RTC-08-09`](../analysis/specs/M8/RTC-08-09-debruitage-debanding.md), [`AIM-01-02-03-05`](../analysis/specs/M8/AIM-02-03-05-actions-automatiques.md), [`EFF-01-11`](../analysis/specs/M8/EFF-01-11-effets.md) | rédigées ; statuts, critères et écarts mis à jour à l'audit du 2026-12-16 |
+| ADR | [`0033`](../adr/0033-retouche-classique-m8-et-effets.md) — « M8 : retouche classique déterministe, effets CPU purs et ML optionnel en M11 » | accepté (non modifié par l'audit ; note : il mentionne « 8 catégories » alors que le catalogue en compte 9) |
+| Journal | ce document | rédigé le 2026-12-15, audit ajouté le 2026-12-16 |
+| Rapport de jalon | [`docs/M8.md`](../M8.md) | créé à l'audit du 2026-12-16 (statut partiel, preuves, écarts, reste à faire) |
 | Index ADR | [`docs/adr/README.md`](../adr/README.md) | ligne 0033 ajoutée, lignes existantes conservées |
 
 ## 6. Vérification documentaire
@@ -223,3 +226,61 @@ l'[ADR-0033](../adr/0033-retouche-classique-m8-et-effets.md).
 | 2026-12-15 | Aucune dépendance ML/ONNX ajoutée en M8, repli classique documenté pour `denoise`/`superResolution` et les actions automatiques | conforme |
 | 2026-12-15 | Liens relatifs entre ADR, journal et fiches vérifiés ; aucun vocabulaire de marque, aucun asset/modèle propriétaire | conforme |
 | 2026-12-15 | Lot limité aux fichiers possédés : `docs/analysis/specs/M8/*`, `docs/adr/0033-*.md`, `docs/adr/README.md`, `docs/clean-room/JOURNAL-M8.md` | conforme |
+| 2026-12-16 | Audit d'état — tests locaux ciblés M8 et documentation sincère | conforme (voir §7) |
+
+## 7. Audit d'état du 2026-12-16 (documentation seulement)
+
+- **Base auditée** : commit `a57ce0c` + modifications non committées de l'arbre de travail
+  observées pendant l'audit (`effects_panel.dart`/test UI du panneau ; intégration en cours
+  des actions automatiques dans `command.rs`, `session.rs`, `adjustments.rs`, `imagin-ffi`,
+  `auto_actions_panel.dart` et tests ; réécriture en cours de `retouch.rs`
+  PatchMatch/`CloneSource`/modes/halos). Les constats ci-dessous portent sur le commit
+  `a57ce0c` et signalent ces travaux non committés, non validés par cet audit. Aucun code ni
+  test n'a été modifié par cet audit ; seuls `docs/M8.md`, ce journal, `docs/analysis/specs/M8/*`,
+  `docs/PARITY.md`, `docs/FEATURES.md` (mentions M8) et `README.md` (mentions M8) l'ont été.
+- **Tests exécutés le 2026-12-16** :
+  - Rust ciblé M8 : `m8_retouch.rs` core 20, `m8_effects.rs` 30, `m8_auto_retouch.rs` 16,
+    `m8_catalog_parity.rs` 5, `imagin-app/tests/m8_retouch.rs` 4 = **75 verts** ;
+  - `cargo test --workspace` : **647 verts**, 0 échec (inclut les modifications non
+    committées en cours d'intégration) ;
+  - Flutter M8 : `m8_catalog_parity_test.dart` 3, `m8_effects_panel_test.dart` 10,
+    `m8_retouch_test.dart` 9, `m8_retouch_tools_test.dart` 2 = **24 verts** ;
+  - `flutter test` complet : **232 verts, 6 captures ignorées** ; `flutter analyze` : aucun
+    problème ;
+  - benchmark `m8_bench` non relancé sur le commit de tête : chiffres repris de
+    `docs/benchmarks/M8-cpu.md` (campagne antérieure au commit de tête, à refaire).
+- **Constat livré / vérifié** :
+  - noyaux purs retouche, automatique et effets présents et déterministes ;
+  - 9 outils de retouche accessibles dans l'UI/le rail, gestes streamés, une entrée
+    d'historique par geste, undo/redo exacts, refus calque verrouillé/masqué/non raster ;
+  - 31 effets : catalogue/contrôles/plages/défauts alignés (tests de parité directs), empreintes
+    golden 16×16, identité neutre, bornes et alpha ponctuel ;
+  - panneau Effets : navigateur, recherche, contrôles, réinitialisation et tests UI verts.
+- **Constat non livré / partiel / à documenter comme limites** :
+  - **pile d'effets non destructive non intégrée** : pas d'instance/pile dans le document, pas
+    de commande session/FFI, pas de sérialisation `.imgn`, pas de cache/halo/tuilage, pas de
+    rastérisation/presets ; le panneau n'applique pas réellement d'effet ;
+  - **actions automatiques en cours d'intégration** : aucune UI/commande dans `a57ce0c`,
+    modifications non committées en cours non validées ici ; `analyze_auto_enhance` retourne
+    des paramètres sans application M5 ; `background_mask` n'est pas appliqué comme masque ;
+  - **retouche** : réparation = 16 décalages fixes + anneau (pas PatchMatch, modes inertes),
+    clone à décalage automatique sans source explicite (`aligned`/`sampleAll` inertes), profil
+    radial avec `hardness` 0,5 + pression, estompe `finger` par mélange ;
+  - **RTC-08/09** : trois implémentations divergentes (bilatéral 3×3, `denoise_grid` RVB,
+    flou boîte M5 ; débanding boîte 5×5 + tramage TIN/uniforme), pas de `Qualité` rayon 2 ni
+    de repli `IA locale` côté `auto_retouch`, pas de Sobel/TPDF conforme fiche ;
+  - **effets** : divergences de formules listées dans `docs/M8.md` §4.5 et la fiche EFF ;
+  - **performance** : `effet/bokeh` dépasse 2 s (≈ 2 029 ms, 4 mesures), `oil` à 15 % de marge,
+    tampons pleins `f32` jusqu'à ≈ 829 Mio RSS, défauts seuls, hôte M4 uniquement, pas de
+    `rayon`, pas de mesure Android ni de Lanczos-3/×1,5/×3/×4, brosses dodge/burn/sharpen/
+    soften/saturate hors benchmark ;
+  - **contrôles** : corrections récentes de recherche (accents/casse), de réinitialisation
+    `effectMeta` et de filtre après application présentes dans l'arbre de travail non
+    committé et couvertes par les 24 tests Flutter M8 ; les contrôles `aligned`, `sampleAll`,
+    `mode` réparation restent sans effet moteur ; actions auto absentes de l'UI.
+- **Écarts documentaires corrigés** : catégories d'effets = **9** (et non 8) dans la fiche EFF
+  et le journal ; l'ADR-0033 (hors périmètre de modification de cet audit) indique encore
+  « 8 catégories » ; critères d'acceptation des 6 fiches passés de « tout décoché » à cochés
+  uniquement pour les points réellement vérifiés, avec reste explicite ; `PARITY.md`,
+  `FEATURES.md` et `README.md` alignés sur l'état partiel (aucune nouvelle fonction M8
+  comptée comme validée à parité).

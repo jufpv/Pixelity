@@ -8,17 +8,23 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
+use imagin_core::auto_retouch::{
+    analyze_auto_enhance_with, background_mask_with_options, detect_straighten_angle,
+    plan_auto_crop, super_resolution_grid, super_resolution_layout, AutoCropOptions,
+    AutoEnhanceOptions, BackgroundMaskOptions, CropRatio, SuperResolutionEngine,
+    SuperResolutionError, SuperResolutionOptions,
+};
 use imagin_core::blend::BlendMode;
 use imagin_core::crop::CropSpec;
 use imagin_core::paint::{BrushSettings, PaintStroke, PointerSample};
 use imagin_core::retouch::{RetouchKind, RetouchSettings, RetouchStroke};
 use imagin_core::selection::{self, SelectionMode};
 use imagin_core::{
-    AdjustmentInfo, AdjustmentOp, Affine, AppliedAdjustment, ColorProfile, ContentMap,
-    ControlStore, ControlValue, CoreError, DirtyRegion, DocHistory, DocModel, Document,
-    ExportResult, ExportSettings, Fill, FillRule, HistoryEntry, Layer, LayerKind, LayerStyle,
-    NewDocumentSpec, Preview, RecentDocument, Rect, Rgba8, ShapeKind, TextData, TileGrid, TileId,
-    VectorData, VectorPath,
+    compose_document, AdjustmentInfo, AdjustmentOp, Affine, AppliedAdjustment, ColorProfile,
+    ContentMap, ControlStore, ControlValue, CoreError, DirtyRegion, DocHistory, DocModel, Document,
+    ExportResult, ExportSettings, Fill, FillRule, Frame, HistoryEntry, Layer, LayerKind,
+    LayerStyle, NewDocumentSpec, PathNode, Preview, RecentDocument, Rect, Rgba8, ShapeKind,
+    TextData, TileGrid, TileId, Vec2, VectorData, VectorPath,
 };
 
 use crate::archive::SessionArchive;
@@ -239,6 +245,8 @@ struct HistoryState {
     crop: Option<CropSpec>,
     mask_clips: BTreeMap<String, Rect>,
     document_color_space: String,
+    source_width: u32,
+    source_height: u32,
 }
 
 /// Moteur de trait actif : pinceau/gomme ou outil de retouche M8.
@@ -1058,6 +1066,40 @@ impl SessionState {
                 self.clear_crop();
                 Ok(EventKind::Content)
             }
+            C::AutoEnhance {
+                strength,
+                preserve_tone,
+            } => {
+                self.auto_enhance(strength, preserve_tone)?;
+                Ok(EventKind::Adjustments)
+            }
+            C::RemoveBackground {
+                layer_id,
+                tolerance,
+                edge_refine,
+                feather,
+                sample_all,
+            } => {
+                self.remove_background(&layer_id, tolerance, edge_refine, feather, sample_all)?;
+                Ok(EventKind::Layers)
+            }
+            C::AutoCrop {
+                angle_degrees,
+                auto_crop,
+                ratio,
+            } => {
+                self.auto_crop(angle_degrees, auto_crop, &ratio);
+                Ok(EventKind::Content)
+            }
+            C::SuperResolution {
+                factor,
+                denoise,
+                face,
+                engine,
+            } => {
+                self.super_resolution(factor, denoise, face, &engine)?;
+                Ok(EventKind::Content)
+            }
             C::CropLayers {
                 x,
                 y,
@@ -1555,6 +1597,8 @@ impl SessionState {
                 .as_ref()
                 .map(|document| document.color_space.clone())
                 .unwrap_or_default(),
+            source_width: self.source_width,
+            source_height: self.source_height,
         }
     }
 
@@ -1567,6 +1611,8 @@ impl SessionState {
         self.selection = state.selection;
         self.crop = state.crop;
         self.mask_clips = state.mask_clips;
+        self.source_width = state.source_width;
+        self.source_height = state.source_height;
         self.active_stroke = None;
         self.active_transform = None;
         if let Some(document) = self.document.as_mut() {
@@ -2289,6 +2335,545 @@ impl SessionState {
             let delta = self.delta_bytes_previous(&state);
             self.history.update_gesture(gid, state, delta);
         }
+    }
+
+    // --- actions automatiques classiques (M8) -----------------------------
+
+    /// Modèle de rendu du document source complet, sans recadrage actif.
+    ///
+    /// Les actions automatiques AIM-01/02/03 analysent et transforment les
+    /// pixels sources ; le recadrage non destructif reste une vue appliquée
+    /// par-dessus.
+    fn source_document_model(&self) -> DocModel {
+        match &self.document {
+            Some(document) => {
+                let profile = ColorProfile::parse_label(&document.color_space).unwrap_or_default();
+                let adjustments = self.resolved_adjustments();
+                DocModel::from_layers_with_render(
+                    self.source_width,
+                    self.source_height,
+                    self.source_width,
+                    self.source_height,
+                    Affine::IDENTITY,
+                    profile,
+                    &self.layers,
+                    &self.content,
+                    &adjustments,
+                    self.render_revision,
+                )
+            }
+            None => DocModel::empty(1, 1, self.render_revision),
+        }
+    }
+
+    fn grid_from_frame(frame: &Frame) -> TileGrid {
+        let width = frame.width;
+        let height = frame.height;
+        TileGrid::from_fn(width, height, |x, y| {
+            let offset = ((y as usize) * width as usize + x as usize) * 4;
+            Rgba8::new(
+                frame.pixels[offset],
+                frame.pixels[offset + 1],
+                frame.pixels[offset + 2],
+                frame.pixels[offset + 3],
+            )
+        })
+    }
+
+    /// Rééchantillonne une couverture (masque ou sélection) en bilinéaire.
+    fn resample_coverage_grid(
+        source: &TileGrid,
+        src_width: u32,
+        src_height: u32,
+        dst_width: u32,
+        dst_height: u32,
+    ) -> TileGrid {
+        if dst_width == 0 || dst_height == 0 {
+            return TileGrid::new(dst_width, dst_height);
+        }
+        if src_width == 0 || src_height == 0 || source.is_empty() {
+            return TileGrid::new(dst_width, dst_height);
+        }
+        if src_width == dst_width && src_height == dst_height {
+            return source.clone();
+        }
+        let max_x = src_width.saturating_sub(1) as f32;
+        let max_y = src_height.saturating_sub(1) as f32;
+        TileGrid::from_fn(dst_width, dst_height, |x, y| {
+            let sx =
+                (((x as f32 + 0.5) * src_width as f32 / dst_width as f32) - 0.5).clamp(0.0, max_x);
+            let sy = (((y as f32 + 0.5) * src_height as f32 / dst_height as f32) - 0.5)
+                .clamp(0.0, max_y);
+            let x0 = sx.floor() as i32;
+            let y0 = sy.floor() as i32;
+            let x1 = (x0 + 1).min(src_width as i32 - 1);
+            let y1 = (y0 + 1).min(src_height as i32 - 1);
+            let tx = sx - x0 as f32;
+            let ty = sy - y0 as f32;
+            let sample = |px: i32, py: i32| source.get(px, py).r as f32;
+            let top = sample(x0, y0) * (1.0 - tx) + sample(x1, y0) * tx;
+            let bottom = sample(x0, y1) * (1.0 - tx) + sample(x1, y1) * tx;
+            let value = (top * (1.0 - ty) + bottom * ty).clamp(0.0, 255.0).round() as u8;
+            if value == 0 {
+                Rgba8::TRANSPARENT
+            } else {
+                Rgba8::new(value, value, value, 255)
+            }
+        })
+    }
+
+    fn super_resolution_error(error: SuperResolutionError) -> SessionError {
+        match error {
+            SuperResolutionError::ServerUnavailable => SessionError {
+                code: "super_resolution_server_unavailable".to_string(),
+                message: "Moteur serveur indisponible en M8 (aucun appel réseau).".to_string(),
+                detail: Some(error.to_string()),
+            },
+            SuperResolutionError::TooLarge {
+                width,
+                height,
+                pixels,
+            } => SessionError {
+                code: "super_resolution_too_large".to_string(),
+                message: format!(
+                    "Sortie {width}×{height} ({pixels} pixels) au-delà du garde-fou 100 MP."
+                ),
+                detail: Some(error.to_string()),
+            },
+            SuperResolutionError::EmptyInput => SessionError {
+                code: "super_resolution_empty_input".to_string(),
+                message: "Image source vide pour la super-résolution.".to_string(),
+                detail: Some(error.to_string()),
+            },
+        }
+    }
+
+    fn scale_vec2(value: Vec2, scale_x: f32, scale_y: f32) -> Vec2 {
+        Vec2::new(value.x * scale_x, value.y * scale_y)
+    }
+
+    fn scale_rect(rect: Rect, scale_x: f32, scale_y: f32) -> Rect {
+        if rect.is_empty() {
+            return rect;
+        }
+        Rect::new(
+            (rect.x as f32 * scale_x).round() as i32,
+            (rect.y as f32 * scale_y).round() as i32,
+            ((rect.width as f32 * scale_x).round() as i32).max(1),
+            ((rect.height as f32 * scale_y).round() as i32).max(1),
+        )
+    }
+
+    fn scale_node(node: &mut PathNode, scale_x: f32, scale_y: f32) {
+        node.point = Self::scale_vec2(node.point, scale_x, scale_y);
+        node.in_handle = node
+            .in_handle
+            .map(|handle| Self::scale_vec2(handle, scale_x, scale_y));
+        node.out_handle = node
+            .out_handle
+            .map(|handle| Self::scale_vec2(handle, scale_x, scale_y));
+    }
+
+    fn scale_fill(fill: &mut Fill, scale_x: f32, scale_y: f32) {
+        let average = (scale_x + scale_y) * 0.5;
+        match fill {
+            Fill::Solid(_) => {}
+            Fill::LinearGradient { start, end, .. } => {
+                *start = Self::scale_vec2(*start, scale_x, scale_y);
+                *end = Self::scale_vec2(*end, scale_x, scale_y);
+            }
+            Fill::RadialGradient { center, radius, .. } => {
+                *center = Self::scale_vec2(*center, scale_x, scale_y);
+                *radius *= average;
+            }
+        }
+    }
+
+    fn scale_vector_data(data: &mut VectorData, scale_x: f32, scale_y: f32) {
+        let average = (scale_x + scale_y) * 0.5;
+        if let Some(shape) = data.shape.as_mut() {
+            shape.rect = Self::scale_rect(shape.rect, scale_x, scale_y);
+            shape.corner_radius *= average;
+        }
+        for subpath in &mut data.path.subpaths {
+            for node in &mut subpath.nodes {
+                Self::scale_node(node, scale_x, scale_y);
+            }
+        }
+        if let Some(fill) = data.fill.as_mut() {
+            Self::scale_fill(fill, scale_x, scale_y);
+        }
+        if let Some(stroke) = data.stroke.as_mut() {
+            stroke.width *= average;
+            for dash in &mut stroke.dash {
+                *dash *= average;
+            }
+        }
+    }
+
+    fn scale_text_data(data: &mut TextData, scale_x: f32, scale_y: f32) {
+        let average = (scale_x + scale_y) * 0.5;
+        data.font_size *= average;
+        data.position = Self::scale_vec2(data.position, scale_x, scale_y);
+        data.max_width = data.max_width.map(|width| width * scale_x);
+    }
+
+    fn scale_styles(styles: &mut LayerStyle, scale_x: f32, scale_y: f32) {
+        let average = (scale_x + scale_y) * 0.5;
+        if let Some(stroke) = styles.stroke.as_mut() {
+            stroke.width *= average;
+        }
+        for shadow in &mut styles.shadows {
+            shadow.offset_x *= scale_x;
+            shadow.offset_y *= scale_y;
+            shadow.blur *= average;
+            shadow.spread *= average;
+        }
+        if let Some(fill) = styles.fill.as_mut() {
+            Self::scale_fill(fill, scale_x, scale_y);
+        }
+    }
+
+    /// Amélioration automatique AIM-03 : analyse le composite source et ajoute
+    /// des réglages M5 non destructifs en une seule entrée d'historique.
+    fn auto_enhance(&mut self, strength: f32, preserve_tone: bool) -> Result<(), SessionError> {
+        let Some(document) = self.document.clone() else {
+            return Err(CoreError::NoDocument.into());
+        };
+        let options = AutoEnhanceOptions {
+            strength,
+            preserve_tone,
+        }
+        .sanitized();
+        let grid = {
+            let model = self.source_document_model();
+            let frame = compose_document(&model);
+            Self::grid_from_frame(&frame)
+        };
+        let suggestion =
+            analyze_auto_enhance_with(&grid, self.source_width, self.source_height, options);
+        let previous_selection = self.selected_layer.clone();
+
+        let mut inserted = 0usize;
+        if (suggestion.temperature - 6500.0).abs() > 1e-4 || suggestion.tint.abs() > 1e-4 {
+            let instance = self.insert_adjustment(AdjustmentInfo::new(
+                "whiteBalance",
+                "Balance des blancs",
+                "Lumière et couleur",
+                "Température, teinte et point gris",
+            ));
+            let owner = format!("adj:{instance}");
+            self.controls.set_number(
+                &owner,
+                "temperature",
+                suggestion.temperature.clamp(2000.0, 11000.0) as f64,
+            );
+            self.controls
+                .set_number(&owner, "tint", suggestion.tint.clamp(-100.0, 100.0) as f64);
+            inserted += 1;
+        }
+        if suggestion.exposure.abs() > 1e-4 || suggestion.contrast.abs() > 1e-4 {
+            let instance = self.insert_adjustment(AdjustmentInfo::new(
+                "exposure",
+                "Exposition",
+                "Lumière et couleur",
+                "Luminosité globale, contraste et point noir",
+            ));
+            let owner = format!("adj:{instance}");
+            self.controls.set_number(
+                &owner,
+                "exposure",
+                suggestion.exposure.clamp(-4.0, 4.0) as f64,
+            );
+            self.controls.set_number(
+                &owner,
+                "contrast",
+                suggestion.contrast.clamp(-1.0, 1.0) as f64,
+            );
+            inserted += 1;
+        }
+        if suggestion.black_point.abs() > 1e-4 || (suggestion.white_point - 1.0).abs() > 1e-4 {
+            let instance = self.insert_adjustment(AdjustmentInfo::new(
+                "levels",
+                "Niveaux",
+                "Lumière et couleur",
+                "",
+            ));
+            let owner = format!("adj:{instance}");
+            self.controls
+                .set_number(&owner, "inBlack", suggestion.black_point as f64);
+            self.controls
+                .set_number(&owner, "inWhite", suggestion.white_point as f64);
+            self.controls.set_number(&owner, "gamma", 1.0);
+            inserted += 1;
+        }
+        if suggestion.vibrance.abs() > 1e-4 || suggestion.saturation.abs() > 1e-4 {
+            let instance =
+                self.insert_adjustment(AdjustmentInfo::new("vibrance", "Vibrance", "Couleur", ""));
+            let owner = format!("adj:{instance}");
+            self.controls.set_number(
+                &owner,
+                "vibrance",
+                suggestion.vibrance.clamp(-1.0, 1.0) as f64,
+            );
+            self.controls.set_number(
+                &owner,
+                "saturation",
+                suggestion.saturation.clamp(-1.0, 1.0) as f64,
+            );
+            inserted += 1;
+        }
+        if inserted == 0 {
+            // Image déjà neutre : une instance d'exposition neutre reste
+            // modifiable et annulable exactement comme les autres.
+            self.insert_adjustment(AdjustmentInfo::new(
+                "exposure",
+                "Exposition",
+                "Lumière et couleur",
+                "Luminosité globale, contraste et point noir",
+            ));
+        }
+        self.selected_layer = previous_selection;
+        self.push_history(
+            format!("Amélioration automatique — {}", document.name),
+            "auto_awesome",
+        );
+        Ok(())
+    }
+
+    /// Suppression de fond AIM-02 : calcule un masque doux et l'écrit sur le
+    /// calque raster cible sans toucher aux pixels sources.
+    fn remove_background(
+        &mut self,
+        layer_id: &str,
+        tolerance: f32,
+        edge_refine: bool,
+        feather: f32,
+        sample_all: bool,
+    ) -> Result<(), SessionError> {
+        if self.document.is_none() {
+            return Err(CoreError::NoDocument.into());
+        }
+        let Some(index) = self.layer_index(layer_id) else {
+            return Err(SessionError::new(
+                "layer_not_found",
+                format!("Calque introuvable : {layer_id}"),
+            ));
+        };
+        let layer = &self.layers[index];
+        if layer.kind != LayerKind::Raster {
+            return Err(SessionError::new(
+                "not_raster_layer",
+                format!("Le calque « {} » n'est pas un calque raster.", layer.name),
+            ));
+        }
+        if layer.locked {
+            return Err(SessionError::new(
+                "layer_locked",
+                format!("Le calque « {} » est verrouillé.", layer.name),
+            ));
+        }
+        let layer_name = layer.name.clone();
+        let width = self.source_width;
+        let height = self.source_height;
+        if width == 0 || height == 0 {
+            return Err(SessionError::new(
+                "empty_image",
+                "Dimensions de document invalides.",
+            ));
+        }
+        let input_grid = if sample_all {
+            let model = self.source_document_model();
+            let frame = compose_document(&model);
+            Self::grid_from_frame(&frame)
+        } else {
+            self.content
+                .tiles(layer_id)
+                .map(|grid| (**grid).clone())
+                .unwrap_or_else(|| TileGrid::new(width, height))
+        };
+        let options = BackgroundMaskOptions {
+            tolerance,
+            edge_refine,
+            feather,
+            sample_all,
+        };
+        let mask = background_mask_with_options(&input_grid, width, height, options);
+        self.content.set_mask(layer_id.to_string(), Arc::new(mask));
+        if let Some(layer) = self.layer_mut(layer_id) {
+            layer.has_mask = true;
+        }
+        self.push_history(
+            format!("Suppression de fond — {layer_name}"),
+            "masks_outlined",
+        );
+        Ok(())
+    }
+
+    /// Recadrage et redressement automatiques AIM-05 non destructifs.
+    fn auto_crop(&mut self, angle_degrees: Option<f32>, auto_crop: bool, ratio: &str) {
+        if self.document.is_none() {
+            return;
+        }
+        let grid = {
+            let model = self.document_model();
+            let frame = compose_document(&model);
+            Self::grid_from_frame(&frame)
+        };
+        let width = grid.width();
+        let height = grid.height();
+        if width == 0 || height == 0 {
+            return;
+        }
+        let angle = match angle_degrees {
+            Some(value) if value.is_finite() => value.clamp(-45.0, 45.0),
+            Some(_) => 0.0,
+            None => detect_straighten_angle(&grid, width, height),
+        };
+        let options = AutoCropOptions {
+            angle_degrees: angle,
+            auto_crop,
+            ratio: CropRatio::parse(ratio),
+        }
+        .sanitized();
+        let plan = plan_auto_crop(&grid, width, height, options);
+        let candidate = CropSpec::new(
+            plan.rect.x as f32,
+            plan.rect.y as f32,
+            plan.rect.width.max(1) as u32,
+            plan.rect.height.max(1) as u32,
+            plan.angle_degrees,
+        );
+        let composed = match self.crop {
+            Some(existing) => existing.compose(&candidate),
+            None => candidate,
+        };
+        self.crop = Some(composed.clamped(self.source_width, self.source_height));
+        self.sync_document_size();
+        let name = self
+            .document
+            .as_ref()
+            .map(|document| document.name.clone())
+            .unwrap_or_default();
+        self.push_history(format!("Recadrage automatique — {name}"), "crop");
+    }
+
+    /// Super-résolution classique AIM-01 : agrandit le document et son contenu
+    /// de façon réversible par snapshot COW.
+    fn super_resolution(
+        &mut self,
+        factor: f32,
+        denoise: bool,
+        face: bool,
+        engine: &str,
+    ) -> Result<(), SessionError> {
+        let Some(document) = self.document.clone() else {
+            return Err(CoreError::NoDocument.into());
+        };
+        let normalized = engine.trim().to_ascii_lowercase();
+        let engine = if normalized == "serveur" || normalized == "server" {
+            SuperResolutionEngine::Server
+        } else {
+            SuperResolutionEngine::Local
+        };
+        let options = SuperResolutionOptions {
+            factor,
+            denoise,
+            face,
+            engine,
+        }
+        .sanitized();
+        let old_width = self.source_width;
+        let old_height = self.source_height;
+        let (new_width, new_height, applied_factor) =
+            match super_resolution_layout(old_width, old_height, options) {
+                Ok(layout) => layout,
+                Err(error) => return Err(Self::super_resolution_error(error)),
+            };
+
+        let old_content = self.content.clone();
+        let mut new_content = ContentMap::new();
+        for layer in &self.layers {
+            if layer.kind == LayerKind::Raster {
+                if let Some(grid) = old_content.tiles(&layer.id) {
+                    let upscaled = super_resolution_grid(grid, old_width, old_height, options)
+                        .map_err(Self::super_resolution_error)?;
+                    new_content.set_raster(layer.id.clone(), Arc::new(upscaled));
+                }
+            }
+            if let Some(mask) = old_content.mask(&layer.id) {
+                let resampled = Self::resample_coverage_grid(
+                    mask, old_width, old_height, new_width, new_height,
+                );
+                new_content.set_mask(layer.id.clone(), Arc::new(resampled));
+            }
+        }
+
+        let scale_x = if old_width == 0 {
+            1.0
+        } else {
+            new_width as f32 / old_width as f32
+        };
+        let scale_y = if old_height == 0 {
+            1.0
+        } else {
+            new_height as f32 / old_height as f32
+        };
+        for layer in &mut self.layers {
+            layer.transform.e *= scale_x;
+            layer.transform.f *= scale_y;
+            if layer.kind == LayerKind::Raster {
+                let old_subtitle = format!("{old_width} × {old_height} px");
+                if layer.subtitle.as_deref() == Some(old_subtitle.as_str()) {
+                    layer.subtitle = Some(format!("{new_width} × {new_height} px"));
+                }
+            }
+            if let Some(vector) = layer.vector.as_mut() {
+                Self::scale_vector_data(vector, scale_x, scale_y);
+            }
+            if let Some(text) = layer.text.as_mut() {
+                Self::scale_text_data(text, scale_x, scale_y);
+            }
+            if let Some(styles) = layer.styles.as_mut() {
+                Self::scale_styles(styles, scale_x, scale_y);
+            }
+        }
+        let mut scaled_clips = BTreeMap::new();
+        for (id, rect) in &self.mask_clips {
+            scaled_clips.insert(id.clone(), Self::scale_rect(*rect, scale_x, scale_y));
+        }
+        self.mask_clips = scaled_clips;
+        if let Some(selection) = self.selection.take() {
+            self.selection = Some(Arc::new(Self::resample_coverage_grid(
+                &selection, old_width, old_height, new_width, new_height,
+            )));
+        }
+        if let Some(crop) = self.crop {
+            let scaled = CropSpec::new(
+                crop.x * scale_x,
+                crop.y * scale_y,
+                ((crop.width as f32 * scale_x).round().max(1.0)) as u32,
+                ((crop.height as f32 * scale_y).round().max(1.0)) as u32,
+                crop.angle_degrees,
+            );
+            self.crop = Some(scaled.clamped(new_width, new_height));
+        }
+        self.content = new_content;
+        self.source_width = new_width;
+        self.source_height = new_height;
+        self.active_stroke = None;
+        self.active_transform = None;
+        self.sync_document_size();
+        let factor_label = if (applied_factor.fract()).abs() < 1e-3 {
+            format!("{}", applied_factor.round() as i32)
+        } else {
+            format!("{applied_factor}").replace('.', ",")
+        };
+        self.push_history(
+            format!("Super résolution ×{factor_label} — {}", document.name),
+            "zoom_in",
+        );
+        Ok(())
     }
 
     fn apply_crop(&mut self, x: f32, y: f32, width: u32, height: u32, angle_degrees: f32) {

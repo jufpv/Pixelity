@@ -895,6 +895,68 @@ impl SessionHandle {
         })
     }
 
+    // --- actions automatiques classiques (M8) ------------------------------
+
+    /// Amélioration automatique (AIM-03) : ajoute des réglages M5 non
+    /// destructifs en une seule entrée d'historique.
+    pub fn auto_enhance(&self, strength: f32, preserve_tone: bool) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::AutoEnhance {
+            strength,
+            preserve_tone,
+        })
+    }
+
+    /// Suppression de fond automatique (AIM-02) : écrit un masque doux éditable
+    /// sur le calque raster cible sans modifier ses pixels.
+    pub fn remove_background(
+        &self,
+        layer_id: String,
+        tolerance: f32,
+        edge_refine: bool,
+        feather: f32,
+        sample_all: bool,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::RemoveBackground {
+            layer_id,
+            tolerance,
+            edge_refine,
+            feather,
+            sample_all,
+        })
+    }
+
+    /// Recadrage et redressement automatiques (AIM-05) non destructifs.
+    ///
+    /// `angle_degrees` nul détecte automatiquement l'horizon.
+    pub fn auto_crop(
+        &self,
+        angle_degrees: Option<f32>,
+        auto_crop: bool,
+        ratio: String,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::AutoCrop {
+            angle_degrees,
+            auto_crop,
+            ratio,
+        })
+    }
+
+    /// Super-résolution classique (AIM-01) du document courant.
+    pub fn super_resolution(
+        &self,
+        factor: f32,
+        denoise: bool,
+        face: bool,
+        engine: String,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SuperResolution {
+            factor,
+            denoise,
+            face,
+            engine,
+        })
+    }
+
     /// Démarre un geste de déplacement interactif coalescé.
     pub fn begin_layer_transform(&self, id: String) -> Result<(), ImaginError> {
         self.dispatch(SessionCommand::BeginLayerTransform { id })
@@ -2672,5 +2734,114 @@ mod tests {
         );
         handle.shutdown();
         other.shutdown();
+    }
+
+    #[test]
+    fn m8_actions_automatiques_via_le_pont() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Auto M8", 64, 48);
+        paint_red(&handle);
+
+        // AIM-03 : amélioration non destructive en une entrée d'historique.
+        let applied_before = handle.snapshot().applied_adjustments.len();
+        handle.auto_enhance(0.7, true).expect("amélioration auto");
+        let snapshot = handle.snapshot();
+        assert_eq!(
+            snapshot.history.last().unwrap().label,
+            "Amélioration automatique — Auto M8"
+        );
+        assert!(snapshot.applied_adjustments.len() > applied_before);
+        handle.undo().expect("annuler amélioration");
+        assert_eq!(handle.snapshot().applied_adjustments.len(), applied_before);
+
+        // AIM-02 : masque éditable, refus typés sans mutation.
+        let selected = "l-1".to_string();
+        handle
+            .remove_background(selected.clone(), 0.1, true, 1.0, false)
+            .expect("détourage");
+        assert!(
+            handle
+                .snapshot()
+                .layers
+                .iter()
+                .find(|layer| layer.id == selected)
+                .unwrap()
+                .has_mask
+        );
+        let history_after_mask = handle.snapshot().history.len();
+        handle
+            .toggle_layer_lock(selected.clone())
+            .expect("verrouiller");
+        let error = handle
+            .remove_background(selected.clone(), 0.1, true, 1.0, false)
+            .expect_err("calque verrouillé");
+        assert_eq!(error.code, "layer_locked");
+        assert_eq!(handle.snapshot().history.len(), history_after_mask);
+        handle
+            .toggle_layer_lock(selected.clone())
+            .expect("déverrouiller");
+        let error = handle
+            .remove_background("l-404".to_string(), 0.1, true, 1.0, false)
+            .expect_err("calque absent");
+        assert_eq!(error.code, "layer_not_found");
+
+        let text_handle = create_session().expect("session texte");
+        let error = text_handle
+            .remove_background("l-title".to_string(), 0.1, true, 1.0, false)
+            .expect_err("calque texte refusé");
+        assert_eq!(error.code, "not_raster_layer");
+        text_handle.shutdown();
+
+        // AIM-05 : recadrage automatique non destructif et annulable.
+        handle
+            .auto_crop(None, true, "1:1".to_string())
+            .expect("recadrage auto");
+        let snapshot = handle.snapshot();
+        assert!(snapshot.crop.is_some());
+        assert_eq!(
+            snapshot.history.last().unwrap().label,
+            "Recadrage automatique — Auto M8"
+        );
+        let crop = snapshot.crop.unwrap();
+        assert_eq!(snapshot.document.as_ref().unwrap().width, crop.width);
+        assert_eq!(snapshot.document.as_ref().unwrap().height, crop.height);
+        assert_eq!(crop.width, crop.height);
+        handle.undo().expect("annuler recadrage auto");
+        let snapshot = handle.snapshot();
+        assert!(snapshot.crop.is_none());
+        assert_eq!(snapshot.document.as_ref().unwrap().width, 64);
+        assert_eq!(snapshot.document.as_ref().unwrap().height, 48);
+
+        // AIM-01 : super-résolution, refus serveur et garde 100 MP.
+        handle
+            .super_resolution(2.0, false, true, "Local (recommandé)".to_string())
+            .expect("super-résolution");
+        let snapshot = handle.snapshot();
+        assert_eq!(
+            snapshot.history.last().unwrap().label,
+            "Super résolution ×2 — Auto M8"
+        );
+        assert_eq!(snapshot.document.as_ref().unwrap().width, 128);
+        assert_eq!(snapshot.document.as_ref().unwrap().height, 96);
+        handle.undo().expect("annuler super-résolution");
+        let snapshot = handle.snapshot();
+        assert_eq!(snapshot.document.as_ref().unwrap().width, 64);
+        assert_eq!(snapshot.document.as_ref().unwrap().height, 48);
+
+        let error = handle
+            .super_resolution(2.0, true, true, "Serveur".to_string())
+            .expect_err("serveur refusé");
+        assert_eq!(error.code, "super_resolution_server_unavailable");
+        assert_eq!(handle.snapshot().document.as_ref().unwrap().width, 64);
+
+        let big = create_session().expect("session grande");
+        small_document(&big, "Grand", 6000, 5000);
+        let error = big
+            .super_resolution(2.0, true, true, "Local".to_string())
+            .expect_err("garde-fou 100 MP");
+        assert_eq!(error.code, "super_resolution_too_large");
+        assert_eq!(big.snapshot().document.as_ref().unwrap().width, 6000);
+        big.shutdown();
+        handle.shutdown();
     }
 }

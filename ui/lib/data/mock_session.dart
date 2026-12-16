@@ -46,6 +46,7 @@ class MockSession extends ImaginSession {
 
   int _seq = 0;
   bool _previewBypass = false;
+  String? _lastErrorMessage;
 
   void _seedDocument() {
     _document = ImaginDocument(
@@ -1017,6 +1018,249 @@ class MockSession extends ImaginSession {
     l.styles = (style == null || style.isEmpty) ? null : style;
     pushHistory('Style de calque — ${l.name}', Icons.auto_awesome);
     notifyListeners();
+  }
+
+  // --- actions automatiques classiques (M8) -------------------------------
+
+  @override
+  String? get lastErrorMessage => _lastErrorMessage;
+
+  void _insertAdjustmentSilently(
+    AdjustmentSpec spec,
+    Map<String, num> numbers,
+  ) {
+    final id = 'adj-${++_seq}';
+    _applied.insert(0, AppliedAdjustment(id, spec));
+    final layerId = 'l-${++_seq}';
+    _layers.insert(
+      0,
+      ImaginLayer(
+        id: layerId,
+        name: 'Réglage — ${spec.name}',
+        kind: LayerKind.adjustment,
+        subtitle: spec.summary,
+      ),
+    );
+    _selectedLayerId = layerId;
+    for (final entry in numbers.entries) {
+      _values['adj:$id/${entry.key}'] = entry.value;
+    }
+  }
+
+  @override
+  Future<bool> autoEnhance({double strength = 0.7, bool preserveTone = true}) {
+    final doc = _document;
+    if (doc == null) {
+      _lastErrorMessage = 'Aucun document ouvert.';
+      return Future.value(false);
+    }
+    final s = strength.isFinite ? strength.clamp(0.0, 1.0).toDouble() : 0.7;
+    _lastErrorMessage = null;
+    final previousSelection = _selectedLayerId;
+    AdjustmentSpec specOf(String id) =>
+        catalog.adjustments.firstWhere((a) => a.id == id);
+    _insertAdjustmentSilently(specOf('whiteBalance'), {
+      'temperature': 6500 + 400 * s,
+      'tint': 0,
+    });
+    _insertAdjustmentSilently(specOf('exposure'), {
+      'exposure': (preserveTone ? 0.35 : 0.65) * s,
+      'contrast': 0.15 * s,
+    });
+    _insertAdjustmentSilently(specOf('levels'), {
+      'inBlack': 0.02 * s,
+      'inWhite': 1 - 0.05 * s,
+    });
+    _insertAdjustmentSilently(specOf('vibrance'), {
+      'vibrance': 0.25 * s,
+      'saturation': 0.10 * s,
+    });
+    _selectedLayerId = previousSelection;
+    pushHistory('Amélioration automatique — ${doc.name}', Icons.auto_awesome);
+    return Future.value(true);
+  }
+
+  @override
+  Future<bool> removeBackground({
+    String? layerId,
+    double tolerance = 0.1,
+    bool edgeRefine = true,
+    double feather = 1,
+    bool sampleAll = false,
+  }) {
+    if (_document == null) {
+      _lastErrorMessage = 'Aucun document ouvert.';
+      return Future.value(false);
+    }
+    final targetId = layerId ?? selectedLayer?.id;
+    final layer = targetId == null ? null : _layer(targetId);
+    if (layer == null) {
+      _lastErrorMessage = 'Calque introuvable : ${targetId ?? ''}';
+      return Future.value(false);
+    }
+    if (layer.kind != LayerKind.raster) {
+      _lastErrorMessage =
+          'Le calque « ${layer.name} » n\'est pas un calque raster.';
+      return Future.value(false);
+    }
+    if (layer.locked) {
+      _lastErrorMessage = 'Le calque « ${layer.name} » est verrouillé.';
+      return Future.value(false);
+    }
+    _lastErrorMessage = null;
+    layer.hasMask = true;
+    pushHistory('Suppression de fond — ${layer.name}', Icons.masks_outlined);
+    return Future.value(true);
+  }
+
+  @override
+  Future<bool> autoCrop({
+    double? angleDegrees,
+    bool autoCrop = true,
+    String ratio = 'Libre',
+  }) {
+    final doc = _document;
+    if (doc == null) {
+      _lastErrorMessage = 'Aucun document ouvert.';
+      return Future.value(false);
+    }
+    _lastErrorMessage = null;
+    final angle = angleDegrees != null && angleDegrees.isFinite
+        ? angleDegrees.clamp(-45.0, 45.0).toDouble()
+        : 0.0;
+    var width = doc.width.toDouble();
+    var height = doc.height.toDouble();
+    double? aspect;
+    switch (ratio) {
+      case '1:1':
+        aspect = 1.0;
+      case '4:3':
+        aspect = 4 / 3;
+      case '3:2':
+        aspect = 1.5;
+      case '16:9':
+        aspect = 16 / 9;
+      case '9:16':
+        aspect = 9 / 16;
+      case 'Original':
+        aspect = doc.width / doc.height;
+    }
+    if (aspect != null) {
+      var w = width;
+      var h = w / aspect;
+      if (h > height) {
+        h = height;
+        w = h * aspect;
+      }
+      width = w.floorToDouble().clamp(1, doc.width.toDouble());
+      height = h.floorToDouble().clamp(1, doc.height.toDouble());
+    } else if (autoCrop) {
+      final insetX = (width * 0.02).roundToDouble();
+      final insetY = (height * 0.02).roundToDouble();
+      width = (width - insetX * 2).clamp(1, doc.width.toDouble());
+      height = (height - insetY * 2).clamp(1, doc.height.toDouble());
+    }
+    final x = ((doc.width - width) / 2).floorToDouble();
+    final y = ((doc.height - height) / 2).floorToDouble();
+    _crop = CropState(
+      x: x,
+      y: y,
+      width: width.round().clamp(1, 1 << 31),
+      height: height.round().clamp(1, 1 << 31),
+      angleDegrees: angle,
+    );
+    pushHistory('Recadrage automatique — ${doc.name}', Icons.crop);
+    return Future.value(true);
+  }
+
+  String _factorLabel(double factor) {
+    if ((factor - factor.roundToDouble()).abs() < 1e-3) {
+      return '${factor.round()}';
+    }
+    return factor.toString().replaceAll('.', ',');
+  }
+
+  @override
+  Future<bool> superResolution({
+    double factor = 2,
+    bool denoise = true,
+    bool face = true,
+    String engine = 'Local (recommandé)',
+  }) {
+    final doc = _document;
+    if (doc == null) {
+      _lastErrorMessage = 'Aucun document ouvert.';
+      return Future.value(false);
+    }
+    final normalized = engine.trim().toLowerCase();
+    if (normalized == 'serveur' || normalized == 'server') {
+      _lastErrorMessage =
+          'Moteur serveur indisponible en M8 (aucun appel réseau).';
+      return Future.value(false);
+    }
+    const factors = [1.5, 2.0, 3.0, 4.0];
+    final applied =
+        factor.isFinite &&
+            factors.any((allowed) => (factor - allowed).abs() <= 1e-3)
+        ? factor
+        : 2.0;
+    final newWidth = math.max(1, (doc.width * applied).round());
+    final newHeight = math.max(1, (doc.height * applied).round());
+    final pixels = newWidth * newHeight;
+    if (pixels > 100000000) {
+      _lastErrorMessage =
+          'Sortie $newWidth×$newHeight ($pixels pixels) au-delà du garde-fou 100 MP.';
+      return Future.value(false);
+    }
+    _lastErrorMessage = null;
+    final scaleX = newWidth / doc.width;
+    final scaleY = newHeight / doc.height;
+    _document = ImaginDocument(
+      name: doc.name,
+      width: newWidth,
+      height: newHeight,
+      resolution: doc.resolution,
+      colorSpace: doc.colorSpace,
+      bitDepth: doc.bitDepth,
+      dirty: true,
+      seed: doc.seed,
+    );
+    final oldSubtitle = '${doc.width} × ${doc.height} px';
+    for (final layer in _layers) {
+      final t = layer.transform;
+      layer.transform = LayerTransform(
+        a: t.a,
+        b: t.b,
+        c: t.c,
+        d: t.d,
+        e: t.e * scaleX,
+        f: t.f * scaleY,
+      );
+      if (layer.kind == LayerKind.raster) {
+        layer.boundsX = (layer.boundsX * scaleX).round();
+        layer.boundsY = (layer.boundsY * scaleY).round();
+        layer.width = (layer.width * scaleX).round();
+        layer.height = (layer.height * scaleY).round();
+        if (layer.subtitle == oldSubtitle) {
+          layer.subtitle = '$newWidth × $newHeight px';
+        }
+      }
+    }
+    final crop = _crop;
+    if (crop != null) {
+      _crop = CropState(
+        x: crop.x * scaleX,
+        y: crop.y * scaleY,
+        width: (crop.width * scaleX).round().clamp(1, newWidth),
+        height: (crop.height * scaleY).round().clamp(1, newHeight),
+        angleDegrees: crop.angleDegrees,
+      );
+    }
+    pushHistory(
+      'Super résolution ×${_factorLabel(applied)} — ${doc.name}',
+      Icons.zoom_in,
+    );
+    return Future.value(true);
   }
 
   // --- historique ---------------------------------------------------------
