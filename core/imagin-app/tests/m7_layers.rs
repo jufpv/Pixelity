@@ -1104,3 +1104,46 @@ fn archive_session_conserve_vector_text_et_styles() {
     ids.dedup();
     assert_eq!(ids.len(), count);
 }
+
+#[test]
+fn fusion_des_traces_d_un_calque_vectoriel_met_a_jour_le_trace_et_l_historique() {
+    let mut state = SessionState::seeded();
+    apply(
+        &mut state,
+        SessionCommand::AddVectorLayer {
+            data: vector_data_with_shape(),
+            name: Some("Formes".to_string()),
+        },
+    );
+    let id = state.snapshot().layers[0].id.clone();
+    let merged = path_with(&[(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)], true);
+    let revision = state.render_revision();
+    let kind = apply(
+        &mut state,
+        SessionCommand::MergeVectorPaths {
+            id: id.clone(),
+            path: merged.clone(),
+        },
+    );
+    assert_eq!(kind, EventKind::Layers);
+    assert!(state.render_revision() > revision);
+    let snapshot = state.snapshot();
+    let layer = snapshot.layers.iter().find(|l| l.id == id).unwrap();
+    let vector = layer.vector.as_ref().unwrap();
+    assert_eq!(vector.path, merged);
+    assert_eq!(vector.shape, None);
+    assert!(!layer.has_mask);
+    assert_eq!(
+        snapshot.history.last().unwrap().label,
+        "Fusionner les tracés — Formes"
+    );
+    assert_eq!(snapshot.history.last().unwrap().icon, "merge_type");
+    apply(&mut state, SessionCommand::Undo);
+    let undone = state
+        .snapshot()
+        .layers
+        .into_iter()
+        .find(|l| l.id == id)
+        .unwrap();
+    assert!(undone.vector.unwrap().shape.is_some());
+}

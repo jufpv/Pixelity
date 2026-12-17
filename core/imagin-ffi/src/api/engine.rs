@@ -14,7 +14,7 @@ use imagin_app::ports::{
 use imagin_app::{SessionActor, SessionArchive, SessionCommand, SessionSnapshot, SessionState};
 use imagin_core::{
     BooleanOp, ColorProfile, ContentMap, ControlStore, Document, ExportSettings, Layer, LayerKind,
-    Rect, Rgba8, TileGrid, VectorData,
+    Rect, Rgba8, TileGrid, VectorData, VectorPath,
 };
 use imagin_io::{DecodedImage, EncodeOptions, ImageFormat, WalJournal};
 
@@ -1105,6 +1105,31 @@ impl SessionHandle {
         })
     }
 
+    /// Fusionne les sous-tracés d'un calque vectoriel en une géométrie unifiée
+    /// (union booléenne successive des sous-tracés).
+    pub fn merge_vector_paths(&self, id: String) -> Result<(), ImaginError> {
+        let archive = self.archive()?;
+        let data = find_vector_data(&archive, &id)?;
+        let source = if data.path.subpaths.is_empty() {
+            data.shape.map(|shape| shape.to_path()).unwrap_or_default()
+        } else {
+            data.path.clone()
+        };
+        if source.subpaths.len() < 2 {
+            return Ok(());
+        }
+        let mut merged = VectorPath {
+            subpaths: vec![source.subpaths[0].clone()],
+        };
+        for subpath in source.subpaths.into_iter().skip(1) {
+            let other = VectorPath {
+                subpaths: vec![subpath],
+            };
+            merged = imagin_render_cpu::boolean_operation(&merged, &other, BooleanOp::Union);
+        }
+        self.dispatch(SessionCommand::MergeVectorPaths { id, path: merged })
+    }
+
     /// Applique une opération booléenne entre deux calques vectoriels.
     ///
     /// Le tracé résultant est calculé par `imagin-render-cpu` puis appliqué par
@@ -1508,6 +1533,11 @@ impl SessionHandle {
             face,
             engine,
         })
+    }
+
+    /// Démarre un geste de déplacement groupé de plusieurs calques.
+    pub fn begin_layers_transform(&self, ids: Vec<String>) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::BeginLayersTransform { ids })
     }
 
     /// Démarre un geste de déplacement interactif coalescé.

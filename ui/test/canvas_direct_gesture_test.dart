@@ -312,6 +312,7 @@ void main() {
       final initial = session.presented.last;
       final presentedBefore = session.presented.length;
 
+      session.selectLayer('l-bg');
       session.selectTool('arrange');
       await tester.pump();
       final gesture = await tester.startGesture(const Offset(400, 300));

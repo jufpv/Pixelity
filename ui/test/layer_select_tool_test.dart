@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/core/widgets.dart';
 import 'package:imagin/data/mock_session.dart';
+import 'package:imagin/domain/models.dart';
 import 'package:imagin/features/editor/canvas_view.dart';
 import 'package:imagin/features/editor/canvas_zoom.dart';
 import 'package:imagin/features/editor/panels/layers_panel.dart';
@@ -67,6 +68,79 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.selectedLayerCount, 1);
       expect(session.selectedLayerIds, {'l-bg'});
+    },
+  );
+
+  testWidgets(
+    'un clic dans le vide avec Sélection de calque désélectionne tous les calques',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 400);
+      addTearDown(tester.view.reset);
+      final session = _InteractiveSession();
+      addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(name: 'Vide', width: 100, height: 100),
+      );
+      final layerId = session.layers.first.id;
+      session.toggleLayerLock(layerId);
+      session.selectTool('layerSelect');
+      expect(session.selectedLayerIds, {layerId});
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CanvasPane(session: session, zoom: CanvasZoom()),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tapAt(tester.getCenter(find.byType(CanvasPane)));
+      await tester.pumpAndSettle();
+      expect(session.selectedLayerIds, isEmpty);
+      expect(session.selectedLayerCount, 0);
+      expect(session.selectedLayer, isNull);
+
+      // Un clic ultérieur sur un calque sélectionne à nouveau normalement.
+      session.toggleLayerLock(layerId);
+      await tester.pump();
+      await tester.tapAt(tester.getCenter(find.byType(CanvasPane)));
+      await tester.pumpAndSettle();
+      expect(session.selectedLayerIds, {layerId});
+      expect(session.selectedLayer?.id, layerId);
+    },
+  );
+
+  testWidgets(
+    'un clic hors du document avec Sélection de calque désélectionne tout',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      expect(session.selectedLayerIds, isNotEmpty);
+      final origin = tester.getTopLeft(find.byType(CanvasPane));
+      await tester.tapAt(origin + const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(session.selectedLayerIds, isEmpty);
+      expect(session.selectedLayer, isNull);
+    },
+  );
+
+  testWidgets(
+    'le lasso de sélection de calque reste visible et fonctionnel hors du canevas',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      final origin = tester.getTopLeft(find.byType(CanvasPane));
+      // Départ dans la marge sombre hors du document, puis glissement vers
+      // l'intérieur du canevas.
+      final gesture = await tester.startGesture(origin + const Offset(4, 4));
+      await gesture.moveBy(const Offset(320, 320));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('canvas-overlay')), findsOneWidget);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(session.selectedLayerIds, contains('l-bg'));
     },
   );
 

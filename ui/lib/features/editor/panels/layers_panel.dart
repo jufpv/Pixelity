@@ -129,9 +129,9 @@ class _LayersPanelState extends State<LayersPanel> {
           child: _LayerTile(
             layer: layer,
             selected: highlightedIds.contains(layer.id),
-            explicitlySelected:
-                selectedIds.contains(layer.id) ||
-                (layer.isGroup && highlightedIds.contains(layer.id)),
+            explicitlySelected: layer.isGroup
+                ? highlightedIds.contains(layer.id)
+                : selectedIds.length == 1 && selectedIds.contains(layer.id),
             onTap: () {
               if (layer.isGroup) {
                 session.selectGroupChildren(layer.id);
@@ -183,6 +183,8 @@ class _LayerTile extends StatelessWidget {
         _renameLayer(context, session, layer);
       case 'group':
         session.groupLayer(layer.id);
+      case 'mergePaths':
+        session.mergeVectorPaths(layer.id);
       case 'delete':
         session.deleteLayer(layer.id);
     }
@@ -205,7 +207,7 @@ class _LayerTile extends StatelessWidget {
         Offset.zero & overlay.size,
       ),
       color: Pal.surfaceHigh,
-      constraints: const BoxConstraints(maxHeight: 360, maxWidth: 220),
+      constraints: const BoxConstraints(maxHeight: 390, maxWidth: 260),
       items: _menuItems(),
     );
     if (action == null || !anchorContext.mounted) return;
@@ -270,6 +272,26 @@ class _LayerTile extends StatelessWidget {
           ],
         ),
       ),
+      if (layer.kind == LayerKind.vector)
+        const PopupMenuItem(
+          key: ValueKey('layer-menu-action-mergePaths'),
+          value: 'mergePaths',
+          height: 34,
+          child: Row(
+            children: [
+              Icon(Icons.join_full, size: 15, color: Pal.textDim),
+              SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'Fusionner les tracés',
+                  style: TextStyle(fontSize: 12),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
       const PopupMenuItem(
         key: ValueKey('layer-menu-action-blend'),
         value: 'blend',

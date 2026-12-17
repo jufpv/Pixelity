@@ -15,6 +15,7 @@ void main() {
 
       final session = MockSession();
       addTearDown(session.dispose);
+      session.selectLayer('l-bg');
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(),

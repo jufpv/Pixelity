@@ -174,10 +174,16 @@ class MockSession extends ImaginSession {
   List<ImaginLayer> get layers => List.unmodifiable(_layers);
 
   @override
-  ImaginLayer? get selectedLayer =>
-      _selectedOrNull ?? (_layers.isEmpty ? null : _layers.first);
+  ImaginLayer? get selectedLayer => layerSelectionCleared
+      ? null
+      : (_selectedOrNull ?? (_layers.isEmpty ? null : _layers.first));
 
-  String? _selectedLayerId;
+  String? _selectedLayerIdValue;
+  String? get _selectedLayerId => _selectedLayerIdValue;
+  set _selectedLayerId(String? value) {
+    _selectedLayerIdValue = value;
+    if (value != null) markLayerSelectionSelected();
+  }
 
   ImaginLayer? get _selectedOrNull {
     final id = _selectedLayerId;
@@ -621,17 +627,33 @@ class MockSession extends ImaginSession {
   @override
   void deleteLayer(String id) {
     if (_layers.length <= 1) return;
-    final l = _layer(id);
-    if (l == null) return;
-    for (final fx in l.effects) {
-      _values.removeWhere(
-        (k, _) =>
-            k.startsWith('effect:${fx.id}/') ||
-            k.startsWith('effectMeta:${fx.id}/'),
-      );
+    final index = _layers.indexWhere((l) => l.id == id);
+    if (index < 0) return;
+    final l = _layers[index];
+    // Supprimer un groupe supprime tout son sous-arbre (descendants inclus).
+    var end = index + 1;
+    if (l.kind == LayerKind.group) {
+      while (end < _layers.length && _layers[end].depth > l.depth) {
+        end++;
+      }
     }
-    _layers.remove(l);
-    if (_selectedLayerId == id) _selectedLayerId = _layers.first.id;
+    if (end - index >= _layers.length) return;
+    final removed = _layers.sublist(index, end);
+    final removedIds = {for (final layer in removed) layer.id};
+    for (final layer in removed) {
+      for (final fx in layer.effects) {
+        _values.removeWhere(
+          (k, _) =>
+              k.startsWith('effect:${fx.id}/') ||
+              k.startsWith('effectMeta:${fx.id}/'),
+        );
+      }
+    }
+    _layers.removeRange(index, end);
+    clearLayerSelectionGroup();
+    if (removedIds.contains(_selectedLayerId)) {
+      _selectedLayerId = _layers.first.id;
+    }
     pushHistory('Supprimer — ${l.name}', Icons.delete_outline);
   }
 
@@ -734,6 +756,26 @@ class MockSession extends ImaginSession {
       if (!hasChild) return null;
     }
     return mockLayerThumbnailPng(layer, size: size);
+  }
+
+  @override
+  void mergeVectorPaths(String id) {
+    final layer = _layer(id);
+    if (layer == null || layer.kind != LayerKind.vector) return;
+    final data = layer.vector;
+    if (data == null) return;
+    var path = data.path;
+    if (path.subpaths.isEmpty && data.shape != null) {
+      path = data.shape!.toPathData();
+    }
+    if (path.subpaths.length < 2) return;
+    // Le double local conserve les sous-tracés ; l'union géométrique réelle
+    // est réalisée par le cœur Rust via `imagin-render-cpu`.
+    layer.vector = data.copyWith(clearShape: true, path: path);
+    layer.subtitle = 'Tracé · ${path.subpaths.length} sous-tracé(s)';
+    _applyVectorBounds(layer);
+    pushHistory('Fusionner les tracés — ${layer.name}', Icons.merge_type);
+    notifyListeners();
   }
 
   @override
@@ -920,8 +962,8 @@ class MockSession extends ImaginSession {
   }
 
   // --- déplacement interactif de calque -----------------------------------
-  String? _transformLayerId;
-  LayerTransform _transformBase = LayerTransform.identity;
+  List<String> _transformLayerIds = const [];
+  Map<String, LayerTransform> _transformBases = const {};
   bool _transformChanged = false;
 
   @override
@@ -942,58 +984,86 @@ class MockSession extends ImaginSession {
 
   @override
   void beginLayerTransform(String id) {
-    final l = _layer(id);
-    if (l == null) return;
-    _transformLayerId = id;
-    _transformBase = l.transform;
+    beginLayersTransform([id]);
+  }
+
+  @override
+  void beginLayersTransform(Iterable<String> ids) {
+    final validIds = <String>[];
+    final bases = <String, LayerTransform>{};
+    for (final id in ids) {
+      if (validIds.contains(id)) continue;
+      final l = _layer(id);
+      if (l == null) continue;
+      validIds.add(id);
+      bases[id] = l.transform;
+    }
+    if (validIds.isEmpty) return;
+    _transformLayerIds = validIds;
+    _transformBases = bases;
     _transformChanged = false;
   }
 
   @override
   void updateLayerTransform(String id, double dx, double dy) {
-    final l = _layer(id);
-    if (l == null) return;
-    if (_transformLayerId != id) {
-      _transformLayerId = id;
-      _transformBase = l.transform;
-      _transformChanged = false;
+    if (!_transformLayerIds.contains(id)) {
+      beginLayerTransform(id);
     }
-    final b = _transformBase;
-    l.transform = LayerTransform(
-      a: b.a,
-      b: b.b,
-      c: b.c,
-      d: b.d,
-      e: b.e + dx,
-      f: b.f + dy,
-    );
+    final ids = List<String>.of(_transformLayerIds);
+    var changed = false;
+    for (final layerId in ids) {
+      final l = _layer(layerId);
+      final b = _transformBases[layerId];
+      if (l == null || b == null) continue;
+      l.transform = LayerTransform(
+        a: b.a,
+        b: b.b,
+        c: b.c,
+        d: b.d,
+        e: b.e + dx,
+        f: b.f + dy,
+      );
+      changed = true;
+    }
+    if (!changed) return;
     _transformChanged = true;
     notifyListeners();
   }
 
   @override
   void endLayerTransform() {
-    final id = _transformLayerId;
-    _transformLayerId = null;
-    if (id == null || !_transformChanged) return;
+    final ids = _transformLayerIds;
+    _transformLayerIds = const [];
+    _transformBases = const {};
+    if (ids.isEmpty || !_transformChanged) return;
     _transformChanged = false;
-    final l = _layer(id);
-    if (l != null) {
-      pushHistory('Déplacer — ${l.name}', Icons.open_with);
+    if (ids.length > 1) {
+      pushHistory('Déplacer — ${ids.length} calques', Icons.open_with);
+    } else {
+      final l = _layer(ids.first);
+      if (l != null) {
+        pushHistory('Déplacer — ${l.name}', Icons.open_with);
+      }
     }
   }
 
   @override
   void cancelLayerTransform() {
-    final id = _transformLayerId;
-    _transformLayerId = null;
+    final ids = _transformLayerIds;
+    final bases = _transformBases;
+    _transformLayerIds = const [];
+    _transformBases = const {};
     _transformChanged = false;
-    if (id == null) return;
-    final l = _layer(id);
-    if (l != null) {
-      l.transform = _transformBase;
-      notifyListeners();
+    if (ids.isEmpty) return;
+    var changed = false;
+    for (final id in ids) {
+      final l = _layer(id);
+      final base = bases[id];
+      if (l == null || base == null) continue;
+      l.transform = base;
+      changed = true;
     }
+    if (changed) notifyListeners();
   }
 
   // --- vecteur, texte et styles de calque (M7) ----------------------------
@@ -1054,6 +1124,9 @@ class MockSession extends ImaginSession {
 
   @override
   void addVectorLayer(VectorData data, {String? name}) {
+    if (data.shape != null && data.path.subpaths.isEmpty) {
+      data = data.copyWith(path: data.shape!.toPathData());
+    }
     final layerName =
         name ??
         switch (data.shape?.kind) {
@@ -1669,7 +1742,69 @@ class MockSession extends ImaginSession {
     if (_document == null || width <= 0 || height <= 0) return;
     if (!canCropSelectedLayer) return;
     final layer = selectedLayer!;
+    if (layer.kind == LayerKind.vector) {
+      final data = layer.vector;
+      if (data != null) {
+        final clip = Rect.fromLTRB(x, y, x + width, y + height);
+        final transform = layer.transform;
+        final subpaths = <SubpathData>[];
+        for (final subpath in data.path.subpaths) {
+          final points = [
+            for (final node in subpath.nodes)
+              transform.applyPoint(Offset(node.point.x, node.point.y)),
+          ];
+          if (points.length < 2) continue;
+          bool inside(Offset p) =>
+              p.dx >= clip.left &&
+              p.dx <= clip.right &&
+              p.dy >= clip.top &&
+              p.dy <= clip.bottom;
+          if (points.every(inside)) {
+            subpaths.add(subpath);
+            continue;
+          }
+          PathNodeData toLocal(Offset p) {
+            final local = transform.inversePoint(p) ?? p;
+            return PathNodeData(point: VectorPointData(local.dx, local.dy));
+          }
+
+          if (subpath.closed && points.length >= 3) {
+            var polygon = points;
+            if ((polygon.first - polygon.last).distance <= 1e-3) {
+              polygon = polygon.sublist(0, polygon.length - 1);
+            }
+            final clipped = _clipPolygonRect(polygon, clip);
+            if (clipped.length >= 3) {
+              subpaths.add(
+                SubpathData(
+                  nodes: [for (final p in clipped) toLocal(p)],
+                  closed: true,
+                ),
+              );
+            }
+          } else {
+            for (final segment in _clipPolylineRect(points, clip)) {
+              if (segment.length >= 2) {
+                subpaths.add(
+                  SubpathData(
+                    nodes: [for (final p in segment) toLocal(p)],
+                    closed: false,
+                  ),
+                );
+              }
+            }
+          }
+        }
+        layer.vector = data.copyWith(
+          clearShape: true,
+          path: VectorPathData(subpaths),
+        );
+        layer.subtitle = 'Tracé · ${subpaths.length} sous-tracé(s)';
+        _applyVectorBounds(layer);
+      }
+    }
     pushHistory('Rogner — ${layer.name}', Icons.crop);
+    notifyListeners();
   }
 
   static const _selectionTools = {
@@ -1927,4 +2062,148 @@ class _EffectState {
   _EffectState(this.layers, this.values);
   final Map<String, List<EffectInstance>> layers;
   final Map<String, Object> values;
+}
+
+List<Offset> _clipPolygonRect(List<Offset> points, Rect rect) {
+  if (points.isEmpty) return const [];
+  List<Offset> clipEdge(
+    List<Offset> input,
+    bool Function(Offset) inside,
+    Offset Function(Offset, Offset) intersect,
+  ) {
+    final output = <Offset>[];
+    if (input.isEmpty) return output;
+    var previous = input.last;
+    var previousInside = inside(previous);
+    for (final current in input) {
+      final currentInside = inside(current);
+      if (currentInside) {
+        if (!previousInside) output.add(intersect(previous, current));
+        output.add(current);
+      } else if (previousInside) {
+        output.add(intersect(previous, current));
+      }
+      previous = current;
+      previousInside = currentInside;
+    }
+    return output;
+  }
+
+  Offset intersectVertical(Offset a, Offset b, double x) {
+    final dx = b.dx - a.dx;
+    if (dx.abs() <= 1e-9) return Offset(x, a.dy);
+    final t = ((x - a.dx) / dx).clamp(0.0, 1.0);
+    return Offset(x, a.dy + (b.dy - a.dy) * t);
+  }
+
+  Offset intersectHorizontal(Offset a, Offset b, double y) {
+    final dy = b.dy - a.dy;
+    if (dy.abs() <= 1e-9) return Offset(a.dx, y);
+    final t = ((y - a.dy) / dy).clamp(0.0, 1.0);
+    return Offset(a.dx + (b.dx - a.dx) * t, y);
+  }
+
+  var polygon = List<Offset>.of(points);
+  polygon = clipEdge(
+    polygon,
+    (p) => p.dx >= rect.left,
+    (a, b) => intersectVertical(a, b, rect.left),
+  );
+  polygon = clipEdge(
+    polygon,
+    (p) => p.dx <= rect.right,
+    (a, b) => intersectVertical(a, b, rect.right),
+  );
+  polygon = clipEdge(
+    polygon,
+    (p) => p.dy >= rect.top,
+    (a, b) => intersectHorizontal(a, b, rect.top),
+  );
+  polygon = clipEdge(
+    polygon,
+    (p) => p.dy <= rect.bottom,
+    (a, b) => intersectHorizontal(a, b, rect.bottom),
+  );
+  final cleaned = <Offset>[];
+  for (final point in polygon) {
+    if (!point.isFinite) continue;
+    if (cleaned.isEmpty || (cleaned.last - point).distance > 1e-4) {
+      cleaned.add(point);
+    }
+  }
+  if (cleaned.length > 1 && (cleaned.first - cleaned.last).distance <= 1e-4) {
+    cleaned.removeLast();
+  }
+  return cleaned;
+}
+
+bool _insideRect(Offset p, Rect rect) =>
+    p.dx >= rect.left &&
+    p.dx <= rect.right &&
+    p.dy >= rect.top &&
+    p.dy <= rect.bottom;
+
+(Offset, Offset)? _clipSegmentRect(Offset a, Offset b, Rect rect) {
+  final dx = b.dx - a.dx;
+  final dy = b.dy - a.dy;
+  var t0 = 0.0;
+  var t1 = 1.0;
+  final p = [-dx, dx, -dy, dy];
+  final q = [
+    a.dx - rect.left,
+    rect.right - a.dx,
+    a.dy - rect.top,
+    rect.bottom - a.dy,
+  ];
+  for (var i = 0; i < 4; i++) {
+    if (p[i].abs() <= 1e-9) {
+      if (q[i] < 0) return null;
+    } else {
+      final r = q[i] / p[i];
+      if (p[i] < 0) {
+        if (r > t1) return null;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return null;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  if (t0 > t1) return null;
+  return (
+    Offset(a.dx + t0 * dx, a.dy + t0 * dy),
+    Offset(a.dx + t1 * dx, a.dy + t1 * dy),
+  );
+}
+
+List<List<Offset>> _clipPolylineRect(List<Offset> points, Rect rect) {
+  final result = <List<Offset>>[];
+  var current = <Offset>[];
+  void flush() {
+    if (current.length >= 2) {
+      result.add(current);
+    }
+    current = <Offset>[];
+  }
+
+  if (points.every((p) => _insideRect(p, rect))) {
+    return [points];
+  }
+  for (var i = 0; i + 1 < points.length; i++) {
+    final clipped = _clipSegmentRect(points[i], points[i + 1], rect);
+    if (clipped == null) {
+      flush();
+      continue;
+    }
+    final (start, end) = clipped;
+    if (current.isNotEmpty && (current.last - start).distance <= 1e-3) {
+      if ((current.last - end).distance > 1e-4) current.add(end);
+    } else {
+      flush();
+      current.add(start);
+      if ((start - end).distance > 1e-4) current.add(end);
+    }
+  }
+  flush();
+  return result;
 }

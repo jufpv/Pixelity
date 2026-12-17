@@ -78,13 +78,17 @@ Future<void> _pumpCanvas(WidgetTester tester, ImaginSession session) async {
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(body: CanvasPane(session: session, zoom: CanvasZoom())),
+      home: Scaffold(
+        body: CanvasPane(session: session, zoom: CanvasZoom()),
+      ),
     ),
   );
 }
 
 void main() {
-  testWidgets('une modification de réglage demande une frame en ~16 ms', (tester) async {
+  testWidgets('une modification de réglage demande une frame en ~16 ms', (
+    tester,
+  ) async {
     final session = _M5FrameSession();
     addTearDown(session.dispose);
 
@@ -99,39 +103,48 @@ void main() {
     session.applyAdjustmentWithControls(spec, numbers: {'exposure': 0.8});
 
     await tester.pump(const Duration(milliseconds: 10));
-    expect(session.requests, hasLength(1), reason: 'anti-rebond court en cours');
+    expect(
+      session.requests,
+      hasLength(1),
+      reason: 'anti-rebond court en cours',
+    );
     await tester.pump(const Duration(milliseconds: 10));
     expect(session.requests, hasLength(2));
   });
 
-  testWidgets('une frame du cœur n\'est pas filtrée en Dart et le badge Avant s\'affiche', (tester) async {
-    final session = _FrameWithPreviewSession();
-    addTearDown(session.dispose);
+  testWidgets(
+    'une frame du cœur n\'est pas filtrée en Dart et le badge Avant s\'affiche',
+    (tester) async {
+      final session = _FrameWithPreviewSession();
+      addTearDown(session.dispose);
 
-    await _pumpCanvas(tester, session);
-    await tester.pump();
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
-    await tester.pump();
+      await _pumpCanvas(tester, session);
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pump();
 
-    expect(find.byKey(const ValueKey('canvas-frame-image')), findsOneWidget);
-    expect(find.byType(ColorFiltered), findsNothing);
-    expect(find.byKey(const ValueKey('canvas-before-badge')), findsNothing);
+      expect(find.byKey(const ValueKey('canvas-frame-image')), findsOneWidget);
+      expect(find.byType(ColorFiltered), findsNothing);
+      expect(find.byKey(const ValueKey('canvas-before-badge')), findsNothing);
 
-    session.setPreviewBypass(true);
-    await tester.pump();
-    expect(find.byKey(const ValueKey('canvas-before-badge')), findsOneWidget);
-    expect(find.text('Avant'), findsOneWidget);
+      session.setPreviewBypass(true);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('canvas-before-badge')), findsOneWidget);
+      expect(find.text('Avant'), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 30));
-    session.setPreviewBypass(false);
-    await tester.pump();
-    expect(find.byKey(const ValueKey('canvas-before-badge')), findsNothing);
-    await tester.pump(const Duration(milliseconds: 30));
-  });
+      await tester.pump(const Duration(milliseconds: 30));
+      session.setPreviewBypass(false);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('canvas-before-badge')), findsNothing);
+      await tester.pump(const Duration(milliseconds: 30));
+    },
+  );
 
-  testWidgets('le repli procédural garde le filtre Dart pour l\'aperçu', (tester) async {
+  testWidgets('le repli procédural garde le filtre Dart pour l\'aperçu', (
+    tester,
+  ) async {
     final session = _FallbackPreviewSession();
     addTearDown(session.dispose);
 
@@ -142,27 +155,31 @@ void main() {
     expect(find.byType(ColorFiltered), findsOneWidget);
   });
 
-  testWidgets('l\'écran éditeur ouvre le panneau Réglages avec histogramme et presets', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1200, 900);
-    addTearDown(tester.view.reset);
+  testWidgets(
+    'l\'écran éditeur ouvre le panneau Réglages avec histogramme et presets',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
 
-    final session = MockSession();
-    addTearDown(session.dispose);
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: EditorScreen(session: session),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
-    await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
+      await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('histogram-chart')), findsOneWidget);
-    expect(find.byKey(const ValueKey('preset-chaud')), findsOneWidget);
-    expect(find.textContaining('18 disponibles'), findsOneWidget);
-  });
+      expect(find.byKey(const ValueKey('histogram-chart')), findsOneWidget);
+      expect(find.byKey(const ValueKey('preset-chaud')), findsOneWidget);
+      expect(find.textContaining('18 disponibles'), findsOneWidget);
+    },
+  );
 }

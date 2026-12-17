@@ -25,7 +25,7 @@ use imagin_core::{
     ContentMap, ControlStore, ControlValue, CoreError, DirtyRegion, DocHistory, DocModel, Document,
     EffectInstance, ExportResult, ExportSettings, Fill, FillRule, Frame, HistoryEntry, Layer,
     LayerKind, LayerStyle, NewDocumentSpec, PathNode, Preview, RecentDocument, Rect, Rgba8,
-    ShapeKind, TextData, Tile, TileGrid, TileId, Vec2, VectorData, VectorPath,
+    ShapeKind, Subpath, TextData, Tile, TileGrid, TileId, Vec2, VectorData, VectorPath,
 };
 
 use crate::archive::{PersistedPreferences, SessionArchive};
@@ -222,6 +222,9 @@ impl SessionSnapshot {
     /// Comme `MockSession.selectedLayer` en M1, on retombe sur le premier calque
     /// lorsque ce pointeur est absent ou ne désigne plus un calque de la pile.
     pub fn effective_selected_layer(&self) -> Option<&Layer> {
+        if self.selected_layer.as_deref() == Some("") {
+            return None;
+        }
         self.selected_layer
             .as_deref()
             .and_then(|id| self.layers.iter().find(|layer| layer.id == id))
@@ -310,8 +313,7 @@ struct ActiveStroke {
 /// Geste de déplacement de calque en cours (coalescé en une entrée d'historique).
 #[derive(Clone, Debug)]
 struct ActiveTransform {
-    layer_id: String,
-    base: Affine,
+    layers: Vec<(String, Affine)>,
     history_started: bool,
     history_pending: bool,
     gesture_id: Option<u64>,
@@ -655,7 +657,8 @@ impl SessionState {
     pub fn active_transform_layer(&self) -> Option<&str> {
         self.active_transform
             .as_ref()
-            .map(|active| active.layer_id.as_str())
+            .and_then(|active| active.layers.first())
+            .map(|(id, _)| id.as_str())
     }
 
     /// Contenu de démonstration chargé (diagnostic).
@@ -876,6 +879,7 @@ impl SessionState {
         if !matches!(
             &command,
             C::BeginLayerTransform { .. }
+                | C::BeginLayersTransform { .. }
                 | C::UpdateLayerTransform { .. }
                 | C::EndLayerTransform
                 | C::CancelLayerTransform
@@ -932,6 +936,7 @@ impl SessionState {
                 Ok(EventKind::View)
             }
             C::SelectLayer(id) => {
+                // Chaîne vide : aucune sélection explicite de calque.
                 self.selected_layer = Some(id);
                 Ok(EventKind::Layers)
             }
@@ -1080,6 +1085,10 @@ impl SessionState {
             }
             C::UpdateVectorLayer { id, data } => {
                 self.update_vector_layer(&id, data);
+                Ok(EventKind::Layers)
+            }
+            C::MergeVectorPaths { id, path } => {
+                self.merge_vector_paths(&id, path);
                 Ok(EventKind::Layers)
             }
             C::BooleanVectorLayers {
@@ -1288,6 +1297,10 @@ impl SessionState {
             }
             C::BeginLayerTransform { id } => {
                 self.begin_layer_transform(&id);
+                Ok(EventKind::Content)
+            }
+            C::BeginLayersTransform { ids } => {
+                self.begin_layers_transform(&ids);
                 Ok(EventKind::Content)
             }
             C::UpdateLayerTransform { id, dx, dy } => {
@@ -2155,6 +2168,9 @@ impl SessionState {
 
     /// Calque effectivement sélectionné (pointeur explicite, sinon premier).
     fn effective_selected_layer(&self) -> Option<&Layer> {
+        if self.selected_layer.as_deref() == Some("") {
+            return None;
+        }
         self.selected_layer
             .as_deref()
             .and_then(|id| self.layers.iter().find(|layer| layer.id == id))
@@ -2484,7 +2500,7 @@ impl SessionState {
     }
 
     fn mask_from_selection(&mut self, layer_id: &str) {
-        let Some(mask) = self.selection.as_deref().map(|mask| Arc::new(mask.clone())) else {
+        let Some(mask) = self.selection_for_layer(layer_id) else {
             return;
         };
         if self.layer_index(layer_id).is_none() {
@@ -2687,6 +2703,59 @@ impl SessionState {
         }
     }
 
+    /// Sélection active exprimée dans le repère local du calque.
+    ///
+    /// La sélection est stockée en coordonnées source du document ; la
+    /// peinture et les retouches travaillent dans la grille locale du calque
+    /// (avant sa transformation). Pour un calque déplacé/transformé, le
+    /// masque est donc rééchantillonné dans ce repère afin que la zone
+    /// restreinte suive le calque.
+    fn selection_for_layer(&self, layer_id: &str) -> Option<Arc<TileGrid>> {
+        let mask = self.selection.as_ref()?;
+        let world = self.layer_world_transform(layer_id);
+        if world.is_identity() {
+            return Some(mask.clone());
+        }
+        let summary = selection::summary(mask);
+        if summary.bounds.is_empty() {
+            return Some(Arc::new(TileGrid::new_unbounded()));
+        }
+        let inverse = world.inverse().unwrap_or(Affine::IDENTITY);
+        let local_bounds = inverse.transform_rect(summary.bounds);
+        if local_bounds.is_empty() {
+            return Some(Arc::new(TileGrid::new_unbounded()));
+        }
+        let source_width = self.source_width as f32;
+        let source_height = self.source_height as f32;
+        // Marge d'un pixel pour couvrir les bords après transformation.
+        let rect = Rect::new(
+            local_bounds.x - 1,
+            local_bounds.y - 1,
+            local_bounds.width + 2,
+            local_bounds.height + 2,
+        );
+        let mut local_mask = TileGrid::new_unbounded();
+        for ly in rect.y..rect.bottom() {
+            for lx in rect.x..rect.right() {
+                let (wx, wy) = world.apply(lx as f32 + 0.5, ly as f32 + 0.5);
+                if !wx.is_finite()
+                    || !wy.is_finite()
+                    || wx < 0.0
+                    || wy < 0.0
+                    || wx >= source_width
+                    || wy >= source_height
+                {
+                    continue;
+                }
+                let value = mask.get(wx.floor() as i32, wy.floor() as i32).r;
+                if value > 0 {
+                    local_mask.set(lx, ly, Rgba8::new(value, value, value, 255));
+                }
+            }
+        }
+        Some(Arc::new(local_mask))
+    }
+
     fn begin_stroke(&mut self, x: f32, y: f32, pressure: f32, tilt_x: f32, tilt_y: f32) {
         if self.document.is_none() {
             return;
@@ -2753,6 +2822,7 @@ impl SessionState {
         };
         let mut target = (*base).clone();
         let color = self.brush_color();
+        let layer_selection = self.selection_for_layer(&layer_id);
         let mut clone_aligned = None;
         let mut stroke = match prepared {
             PreparedStroke::Retouch(settings) => {
@@ -2760,7 +2830,7 @@ impl SessionState {
                 let aligned = settings.aligned;
                 let sample_all = settings.sample_all;
                 let mut retouch =
-                    RetouchStroke::new_unbounded(settings, color, self.selection.clone())
+                    RetouchStroke::new_unbounded(settings, color, layer_selection.clone())
                         .with_live_preview(true);
                 if sample_all {
                     retouch = retouch.with_sample_source(self.retouch_sample_source());
@@ -2784,7 +2854,7 @@ impl SessionState {
                 StrokeEngine::Retouch(Box::new(retouch))
             }
             PreparedStroke::Paint(settings) => StrokeEngine::Paint(
-                PaintStroke::new_unbounded(settings, color, self.selection.clone())
+                PaintStroke::new_unbounded(settings, color, layer_selection)
                     .with_live_preview(true),
             ),
         };
@@ -3503,9 +3573,10 @@ impl SessionState {
     /// Pour un calque raster, le contenu hors de la fenêtre est réellement
     /// retiré de la grille non bornée : le calque reste ensuite libre de
     /// grandir dans toutes les directions lors des peintures suivantes (aucun
-    /// masque permanent ne fige ses bornes). Pour les calques vectoriels et
-    /// texte, la fenêtre est conservée via un masque borné au document, comme
-    /// précédemment.
+    /// masque permanent ne fige ses bornes). Pour un calque vectoriel, le
+    /// tracé (ou la forme) est coupé géométriquement au rectangle de rognage,
+    /// avec des segments droits le long des coupures, sans masque. Pour un
+    /// calque texte, la fenêtre est conservée via un masque borné au document.
     fn crop_layers(&mut self, x: f32, y: f32, width: u32, height: u32) {
         if self.document.is_none() || width == 0 || height == 0 {
             return;
@@ -3597,6 +3668,106 @@ impl SessionState {
                 grid.set_content_bounds(None);
             }
             self.content.set_raster(layer_id.clone(), Arc::new(grid));
+        } else if layer_kind == LayerKind::Vector {
+            let Some(index) = self.layer_index(&layer_id) else {
+                return;
+            };
+            let Some(vector) = self.layers[index].vector.clone() else {
+                return;
+            };
+            let source_path = if vector.path.subpaths.is_empty() {
+                vector
+                    .shape
+                    .map(|shape| shape.to_path())
+                    .unwrap_or_default()
+            } else {
+                vector.path.clone()
+            };
+            let world = self.layer_world_transform(&layer_id);
+            let inverse_world = world.inverse().unwrap_or(Affine::IDENTITY);
+            let min_x = source_rect.x as f32;
+            let min_y = source_rect.y as f32;
+            let max_x = source_rect.right() as f32;
+            let max_y = source_rect.bottom() as f32;
+            let polylines = source_path.flatten(0.25);
+            let mut clipped_path = VectorPath::new();
+            for (subpath_index, line) in polylines.iter().enumerate() {
+                if line.len() < 2 {
+                    continue;
+                }
+                let closed = source_path
+                    .subpaths
+                    .get(subpath_index)
+                    .is_some_and(|subpath| subpath.closed);
+                let world_points: Vec<Vec2> = line
+                    .iter()
+                    .map(|point| {
+                        let (wx, wy) = world.apply(point.x, point.y);
+                        Vec2::new(wx, wy)
+                    })
+                    .collect();
+                let all_inside = world_points.iter().all(|point| {
+                    point.x >= min_x && point.x <= max_x && point.y >= min_y && point.y <= max_y
+                });
+                if all_inside {
+                    if let Some(subpath) = source_path.subpaths.get(subpath_index) {
+                        clipped_path.subpaths.push(subpath.clone());
+                    }
+                    continue;
+                }
+                if closed {
+                    let mut polygon = world_points;
+                    if polygon.len() > 1
+                        && polygon
+                            .first()
+                            .zip(polygon.last())
+                            .is_some_and(|(first, last)| first.sub(*last).length() <= 1e-3)
+                    {
+                        polygon.pop();
+                    }
+                    let clipped =
+                        clean_polygon(clip_polygon_to_rect(&polygon, min_x, min_y, max_x, max_y));
+                    if clipped.len() >= 3 {
+                        let nodes = clipped
+                            .into_iter()
+                            .map(|point| {
+                                let (lx, ly) = inverse_world.apply(point.x, point.y);
+                                PathNode::corner(Vec2::new(lx, ly))
+                            })
+                            .collect();
+                        clipped_path.subpaths.push(Subpath {
+                            nodes,
+                            closed: true,
+                        });
+                    }
+                } else {
+                    for segment in clip_polyline_to_rect(&world_points, min_x, min_y, max_x, max_y)
+                    {
+                        if segment.len() < 2 {
+                            continue;
+                        }
+                        let nodes = segment
+                            .into_iter()
+                            .map(|point| {
+                                let (lx, ly) = inverse_world.apply(point.x, point.y);
+                                PathNode::corner(Vec2::new(lx, ly))
+                            })
+                            .collect();
+                        clipped_path.subpaths.push(Subpath {
+                            nodes,
+                            closed: false,
+                        });
+                    }
+                }
+            }
+            let mut data = vector;
+            data.shape = None;
+            data.path = clipped_path;
+            let subtitle = format!("Tracé · {} sous-tracé(s)", data.path.subpaths.len());
+            if let Some(layer) = self.layers.get_mut(index) {
+                layer.vector = Some(data);
+                layer.subtitle = Some(subtitle);
+            }
         } else {
             let source_width = self.source_width;
             let source_height = self.source_height;
@@ -3699,22 +3870,47 @@ impl SessionState {
     }
 
     fn begin_layer_transform(&mut self, id: &str) {
-        if self
-            .active_transform
-            .as_ref()
-            .is_some_and(|active| active.layer_id == id && active.history_started)
-        {
+        self.begin_layers_transform(&[id.to_string()]);
+    }
+
+    fn begin_layers_transform(&mut self, ids: &[String]) {
+        let mut entries: Vec<(String, Affine)> = Vec::new();
+        for id in ids {
+            if entries.iter().any(|(existing, _)| existing == id) {
+                continue;
+            }
+            if let Some(layer) = self.layers.iter().find(|layer| &layer.id == id) {
+                entries.push((id.clone(), layer.transform));
+            }
+        }
+        if entries.is_empty() {
+            return;
+        }
+        if self.active_transform.as_ref().is_some_and(|active| {
+            active.history_started
+                && active.layers.len() == entries.len()
+                && active
+                    .layers
+                    .iter()
+                    .zip(entries.iter())
+                    .all(|((left, _), (right, _))| left == right)
+        }) {
             return;
         }
         self.end_layer_transform();
-        let Some(layer) = self.layers.iter().find(|layer| layer.id == id) else {
-            return;
+        let label = if entries.len() > 1 {
+            format!("Déplacer — {} calques", entries.len())
+        } else {
+            let name = self
+                .layers
+                .iter()
+                .find(|layer| layer.id == entries[0].0)
+                .map(|layer| layer.name.clone())
+                .unwrap_or_default();
+            format!("Déplacer — {name}")
         };
-        let base = layer.transform;
-        let label = format!("Déplacer — {}", layer.name);
         self.active_transform = Some(ActiveTransform {
-            layer_id: id.to_string(),
-            base,
+            layers: entries,
             history_started: false,
             history_pending: false,
             gesture_id: None,
@@ -3727,31 +3923,37 @@ impl SessionState {
         if !dx.is_finite() || !dy.is_finite() {
             return;
         }
-        if self
+        let active_contains_id = self
             .active_transform
             .as_ref()
-            .map(|active| active.layer_id.as_str())
-            != Some(id)
-        {
+            .is_some_and(|active| active.layers.iter().any(|(layer_id, _)| layer_id == id));
+        if !active_contains_id {
             self.begin_layer_transform(id);
         }
         let Some(active) = self.active_transform.as_ref() else {
             return;
         };
-        let base = active.base;
-        let old_bounds = self.layer_world_bounds(id);
+        let entries = active.layers.clone();
         let (sdx, sdy) = self.output_delta_to_source(dx, dy);
-        let next = Affine::translation(sdx, sdy) * base;
-        {
-            let Some(layer) = self.layer_mut(id) else {
-                return;
+        let mut any_changed = false;
+        for (layer_id, base) in &entries {
+            let old_bounds = self.layer_world_bounds(layer_id);
+            let next = Affine::translation(sdx, sdy) * *base;
+            let changed = match self.layer_mut(layer_id) {
+                Some(layer) if layer.transform != next => {
+                    layer.transform = next;
+                    true
+                }
+                _ => false,
             };
-            if layer.transform == next {
-                return;
+            if changed {
+                self.touch_layer_change(layer_id, old_bounds);
+                any_changed = true;
             }
-            layer.transform = next;
         }
-        self.touch_layer_change(id, old_bounds);
+        if !any_changed {
+            return;
+        }
         let (started, gesture_id) = {
             let Some(active) = self.active_transform.as_ref() else {
                 return;
@@ -3796,25 +3998,45 @@ impl SessionState {
         let Some(active) = self.active_transform.take() else {
             return;
         };
+        let old_bounds = active
+            .layers
+            .iter()
+            .fold(Rect::empty(), |acc, (layer_id, _)| {
+                acc.union(&self.layer_world_bounds(layer_id))
+            });
         if active.history_started {
             if let Some(gid) = active.gesture_id {
-                let old_bounds = self.layer_world_bounds(&active.layer_id);
                 if self.history.cancel_gesture(gid) {
                     if let Some(state) = self.history.current().cloned() {
                         self.restore_state(state);
-                        let region = self.layer_change_region(&active.layer_id, old_bounds);
-                        self.touch_region(region);
                     } else {
-                        if let Some(layer) = self.layer_mut(&active.layer_id) {
-                            layer.transform = active.base;
+                        for (layer_id, base) in &active.layers {
+                            if let Some(layer) = self.layer_mut(layer_id) {
+                                layer.transform = *base;
+                            }
                         }
-                        let region = self.layer_change_region(&active.layer_id, old_bounds);
-                        self.touch_region(region);
                     }
+                    let new_bounds = active
+                        .layers
+                        .iter()
+                        .fold(Rect::empty(), |acc, (layer_id, _)| {
+                            acc.union(&self.layer_world_bounds(layer_id))
+                        });
+                    let region = old_bounds.union(&new_bounds);
+                    let region = if region.is_empty() {
+                        self.full_source_bounds()
+                    } else {
+                        region
+                    };
+                    self.touch_region(region);
                 }
             }
-        } else if let Some(layer) = self.layer_mut(&active.layer_id) {
-            layer.transform = active.base;
+        } else {
+            for (layer_id, base) in &active.layers {
+                if let Some(layer) = self.layer_mut(layer_id) {
+                    layer.transform = *base;
+                }
+            }
         }
     }
 
@@ -4293,6 +4515,39 @@ impl SessionState {
         self.push_history_region(format!("Modifier le tracé — {name}"), "timeline", region);
     }
 
+    fn merge_vector_paths(&mut self, id: &str, path: VectorPath) {
+        let Some(index) = self.layer_index(id) else {
+            return;
+        };
+        if self.layers[index].kind != LayerKind::Vector {
+            return;
+        }
+        let Some(mut data) = self.layers[index].vector.clone() else {
+            return;
+        };
+        let old_bounds = self.layer_world_bounds(id);
+        data.shape = None;
+        data.path = path;
+        let subtitle = format!("Tracé · {} sous-tracé(s)", data.path.subpaths.len());
+        let name = self.layers[index].name.clone();
+        if let Some(layer) = self.layers.get_mut(index) {
+            layer.vector = Some(data);
+            layer.subtitle = Some(subtitle);
+        }
+        let new_bounds = self.layer_world_bounds(id);
+        let region = old_bounds.union(&new_bounds);
+        let region = if region.is_empty() {
+            self.full_source_bounds()
+        } else {
+            region
+        };
+        self.push_history_region(
+            format!("Fusionner les tracés — {name}"),
+            "merge_type",
+            region,
+        );
+    }
+
     fn boolean_vector_layers(
         &mut self,
         base_id: &str,
@@ -4538,23 +4793,48 @@ impl SessionState {
         let Some(index) = self.layer_index(id) else {
             return;
         };
-        let old_bounds = self.layer_world_bounds(id);
-        let removed = self.layers.remove(index);
-        let effect_owners: Vec<String> = removed
-            .effects
-            .iter()
-            .map(EffectInstance::owner_id)
-            .collect();
-        for owner in effect_owners {
-            self.controls.reset_owner(&owner);
+        let depth = self.layers[index].depth;
+        // Supprimer un groupe supprime tout son sous-arbre (descendants inclus).
+        let mut end = index + 1;
+        if self.layers[index].kind == LayerKind::Group {
+            while end < self.layers.len() && self.layers[end].depth > depth {
+                end += 1;
+            }
         }
-        self.content.clear_layer(id);
-        if self.demo_recent_layer.as_deref() == Some(id) {
+        if end - index >= self.layers.len() {
+            return;
+        }
+        let old_bounds = self.layer_world_bounds(id);
+        let removed_layers: Vec<Layer> = self.layers.drain(index..end).collect();
+        let removed_ids: Vec<String> = removed_layers
+            .iter()
+            .map(|layer| layer.id.clone())
+            .collect();
+        for removed in &removed_layers {
+            let effect_owners: Vec<String> = removed
+                .effects
+                .iter()
+                .map(EffectInstance::owner_id)
+                .collect();
+            for owner in effect_owners {
+                self.controls.reset_owner(&owner);
+            }
+            self.content.clear_layer(&removed.id);
+        }
+        if self
+            .demo_recent_layer
+            .as_ref()
+            .is_some_and(|id| removed_ids.contains(id))
+        {
             self.demo_recent_layer = None;
             self.demo_generated.clear();
             self.demo_enabled = false;
         }
-        if self.selected_layer.as_deref() == Some(id) {
+        if self
+            .selected_layer
+            .as_ref()
+            .is_some_and(|selected| removed_ids.contains(selected))
+        {
             self.selected_layer = self.layers.first().map(|layer| layer.id.clone());
         }
         let region = if old_bounds.is_empty() {
@@ -4562,11 +4842,11 @@ impl SessionState {
         } else {
             old_bounds
         };
-        self.push_history_region(
-            format!("Supprimer — {}", removed.name),
-            "delete_outline",
-            region,
-        );
+        let name = removed_layers
+            .first()
+            .map(|layer| layer.name.clone())
+            .unwrap_or_default();
+        self.push_history_region(format!("Supprimer — {name}"), "delete_outline", region);
     }
 
     fn add_group(&mut self, name: &str) {
@@ -4913,6 +5193,194 @@ fn filled_tile_grid(width: u32, height: u32, color: Rgba8) -> TileGrid {
     grid
 }
 
+/// Découpe un polygone (déjà en coordonnées monde) contre un rectangle
+/// aligné sur les axes (Sutherland-Hodgman). Les arêtes de coupure sont des
+/// segments droits le long des bords du rectangle.
+fn clip_polygon_to_rect(
+    points: &[Vec2],
+    min_x: f32,
+    min_y: f32,
+    max_x: f32,
+    max_y: f32,
+) -> Vec<Vec2> {
+    if points.is_empty() {
+        return Vec::new();
+    }
+    let clip_edge = |input: &[Vec2],
+                     inside: &dyn Fn(Vec2) -> bool,
+                     intersect: &dyn Fn(Vec2, Vec2) -> Vec2|
+     -> Vec<Vec2> {
+        let mut output = Vec::new();
+        if input.is_empty() {
+            return output;
+        }
+        let mut previous = *input.last().expect("polygone non vide");
+        let mut previous_inside = inside(previous);
+        for &current in input {
+            let current_inside = inside(current);
+            if current_inside {
+                if !previous_inside {
+                    output.push(intersect(previous, current));
+                }
+                output.push(current);
+            } else if previous_inside {
+                output.push(intersect(previous, current));
+            }
+            previous = current;
+            previous_inside = current_inside;
+        }
+        output
+    };
+    let mut polygon = points.to_vec();
+    polygon = clip_edge(&polygon, &|p| p.x >= min_x, &|a, b| {
+        intersect_vertical(a, b, min_x)
+    });
+    polygon = clip_edge(&polygon, &|p| p.x <= max_x, &|a, b| {
+        intersect_vertical(a, b, max_x)
+    });
+    polygon = clip_edge(&polygon, &|p| p.y >= min_y, &|a, b| {
+        intersect_horizontal(a, b, min_y)
+    });
+    polygon = clip_edge(&polygon, &|p| p.y <= max_y, &|a, b| {
+        intersect_horizontal(a, b, max_y)
+    });
+    polygon
+}
+
+fn intersect_vertical(a: Vec2, b: Vec2, x: f32) -> Vec2 {
+    let dx = b.x - a.x;
+    if dx.abs() <= 1e-9 {
+        return Vec2::new(x, a.y);
+    }
+    let t = ((x - a.x) / dx).clamp(0.0, 1.0);
+    Vec2::new(x, a.y + (b.y - a.y) * t)
+}
+
+fn intersect_horizontal(a: Vec2, b: Vec2, y: f32) -> Vec2 {
+    let dy = b.y - a.y;
+    if dy.abs() <= 1e-9 {
+        return Vec2::new(a.x, y);
+    }
+    let t = ((y - a.y) / dy).clamp(0.0, 1.0);
+    Vec2::new(a.x + (b.x - a.x) * t, y)
+}
+
+fn clean_polygon(points: Vec<Vec2>) -> Vec<Vec2> {
+    let mut output: Vec<Vec2> = Vec::with_capacity(points.len());
+    for point in points {
+        if !point.is_finite() {
+            continue;
+        }
+        if output
+            .last()
+            .is_none_or(|last| last.sub(point).length() > 1e-4)
+        {
+            output.push(point);
+        }
+    }
+    if output.len() > 1
+        && output
+            .first()
+            .zip(output.last())
+            .is_some_and(|(first, last)| first.sub(*last).length() <= 1e-4)
+    {
+        output.pop();
+    }
+    output
+}
+
+fn clip_segment_to_rect(
+    a: Vec2,
+    b: Vec2,
+    min_x: f32,
+    min_y: f32,
+    max_x: f32,
+    max_y: f32,
+) -> Option<(Vec2, Vec2)> {
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    let mut t0 = 0.0_f32;
+    let mut t1 = 1.0_f32;
+    let p = [-dx, dx, -dy, dy];
+    let q = [a.x - min_x, max_x - a.x, a.y - min_y, max_y - a.y];
+    for i in 0..4 {
+        if p[i].abs() <= 1e-9 {
+            if q[i] < 0.0 {
+                return None;
+            }
+        } else {
+            let r = q[i] / p[i];
+            if p[i] < 0.0 {
+                if r > t1 {
+                    return None;
+                }
+                if r > t0 {
+                    t0 = r;
+                }
+            } else {
+                if r < t0 {
+                    return None;
+                }
+                if r < t1 {
+                    t1 = r;
+                }
+            }
+        }
+    }
+    if t0 > t1 {
+        return None;
+    }
+    Some((
+        Vec2::new(a.x + t0 * dx, a.y + t0 * dy),
+        Vec2::new(a.x + t1 * dx, a.y + t1 * dy),
+    ))
+}
+
+fn clip_polyline_to_rect(
+    points: &[Vec2],
+    min_x: f32,
+    min_y: f32,
+    max_x: f32,
+    max_y: f32,
+) -> Vec<Vec<Vec2>> {
+    let mut result: Vec<Vec<Vec2>> = Vec::new();
+    let mut current: Vec<Vec2> = Vec::new();
+    let flush = |current: &mut Vec<Vec2>, result: &mut Vec<Vec<Vec2>>| {
+        if current.len() >= 2 {
+            result.push(std::mem::take(current));
+        } else {
+            current.clear();
+        }
+    };
+    for pair in points.windows(2) {
+        match clip_segment_to_rect(pair[0], pair[1], min_x, min_y, max_x, max_y) {
+            Some((start, end)) => {
+                if !current.is_empty()
+                    && current
+                        .last()
+                        .is_some_and(|last| last.sub(start).length() <= 1e-3)
+                {
+                    if current
+                        .last()
+                        .is_some_and(|last| last.sub(end).length() > 1e-4)
+                    {
+                        current.push(end);
+                    }
+                } else {
+                    flush(&mut current, &mut result);
+                    current.push(start);
+                    if start.sub(end).length() > 1e-4 {
+                        current.push(end);
+                    }
+                }
+            }
+            None => flush(&mut current, &mut result),
+        }
+    }
+    flush(&mut current, &mut result);
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5035,6 +5503,25 @@ mod tests {
             })
             .unwrap();
         assert_eq!(state.snapshot().layers[0].id, "l-title");
+    }
+
+    #[test]
+    fn supprimer_un_groupe_supprime_tous_ses_enfants() {
+        let mut state = state();
+        // Imbrique un groupe dans « Sujet » pour vérifier toute la descendance.
+        state
+            .apply(SessionCommand::GroupLayer("l-cutout".into()))
+            .unwrap();
+        state
+            .apply(SessionCommand::DeleteLayer("l-group".into()))
+            .unwrap();
+        let layers = state.snapshot().layers;
+        assert_eq!(
+            layers.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            ["l-title", "l-bg"]
+        );
+        assert!(state.content.tiles("l-cutout").is_none());
+        assert!(state.content.mask("l-cutout").is_none());
     }
 
     #[test]

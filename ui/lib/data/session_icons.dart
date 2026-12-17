@@ -33,6 +33,7 @@ const Map<String, IconData> _iconsByName = {
   'rotate_90_degrees_cw': Icons.rotate_90_degrees_cw,
   'restart_alt': Icons.restart_alt,
   'masks': Icons.masks,
+  'merge_type': Icons.merge_type,
 };
 
 final Map<IconData, String> _namesByIcon = {

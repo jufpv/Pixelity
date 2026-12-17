@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/platform_io.dart';
 import '../../domain/catalog.dart' as catalog;
+import '../../domain/models.dart';
 import '../../domain/session.dart';
 import '../settings/settings_screen.dart';
 import 'canvas_view.dart';
@@ -54,7 +55,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   /// Le panneau Calques est un interrupteur indépendant : il reste affiché
   /// quand un outil est sélectionné ou qu'un autre panneau s'ouvre.
-  bool _layersOpen = false;
+  bool _layersOpen = true;
   final CanvasZoom _zoom = CanvasZoom();
   final ValueNotifier<int> _cropValidation = ValueNotifier<int>(0);
 
@@ -136,6 +137,7 @@ class _EditorScreenState extends State<EditorScreen> {
       s.canUndo ? 'undo' : '-',
       s.canRedo ? 'redo' : '-',
       layersLayout,
+      (s.selectedLayerIds.toList()..sort()).join(','),
     ].join('\u0002');
   }
 
@@ -149,6 +151,59 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _requestCropValidation() {
     _cropValidation.value++;
+  }
+
+  Future<void> _addLayerWithTypeChoice() async {
+    final strings = AppStrings.forLanguage(session.language);
+    final kind = await showDialog<LayerKind>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        key: const ValueKey('add-layer-type-dialog'),
+        title: Text(strings.t('newLayerType')),
+        children: [
+          SimpleDialogOption(
+            key: const ValueKey('add-layer-type-pixel'),
+            onPressed: () => Navigator.pop(dialogContext, LayerKind.raster),
+            child: Row(
+              children: [
+                const Icon(Icons.photo_size_select_actual_outlined, size: 20),
+                const SizedBox(width: 12),
+                Text(strings.t('layerPixel')),
+              ],
+            ),
+          ),
+          SimpleDialogOption(
+            key: const ValueKey('add-layer-type-vector'),
+            onPressed: () => Navigator.pop(dialogContext, LayerKind.vector),
+            child: Row(
+              children: [
+                const Icon(Icons.polyline_outlined, size: 20),
+                const SizedBox(width: 12),
+                Text(strings.t('layerVector')),
+              ],
+            ),
+          ),
+          SimpleDialogOption(
+            key: const ValueKey('add-layer-type-text'),
+            onPressed: () => Navigator.pop(dialogContext, LayerKind.text),
+            child: Row(
+              children: [
+                const Icon(Icons.title, size: 20),
+                const SizedBox(width: 12),
+                Text(strings.t('layerText')),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (kind == null || !mounted) return;
+    final name = switch (kind) {
+      LayerKind.vector => 'Vecteur',
+      LayerKind.text => 'Texte',
+      _ => 'Calque',
+    };
+    session.addLayer(kind: kind, name: name);
   }
 
   bool get _isEditingText {
@@ -343,7 +398,7 @@ class _EditorScreenState extends State<EditorScreen> {
                                 icon: Icons.add,
                                 tooltip: l10n.t('newLayer'),
                                 active: false,
-                                onTap: session.addLayer,
+                                onTap: _addLayerWithTypeChoice,
                               ),
                             ),
                           ],
@@ -543,42 +598,65 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _onRightRailPanel(String id) => _selectPanel(id, left: false);
 
+  /// Vrai si le calque sélectionné est un tracé vectoriel éditable par les
+  /// nœuds (Plume / Plume libre / tracé vectorisé).
+  bool _selectedLayerHasEditablePath() {
+    final layer = session.selectedLayer;
+    if (layer == null ||
+        layer.kind != LayerKind.vector ||
+        layer.locked ||
+        !layer.visible) {
+      return false;
+    }
+    final vector = layer.vector;
+    if (vector == null) return false;
+    return vector.path.subpaths.any((subpath) => subpath.nodes.isNotEmpty);
+  }
+
   /// Cliquer un outil ouvre systématiquement son volet de détails (en
   /// remplaçant tout autre panneau ouvert). Cliquer à nouveau sur l'outil
   /// actif alors que son volet est déjà ouvert ferme le volet sans changer
   /// d'outil : il reste prêt à l'emploi avec ses réglages conservés.
   void _onToolSelected(String id) {
-    if (usesBottomToolPill(id, migrated: widget.migratedBottomPillTools)) {
+    // Ouvrir la Plume sur un tracé vectoriel existant déclenche directement
+    // l'édition des nœuds dans le canevas.
+    final resolvedId = id == 'pen' && _selectedLayerHasEditablePath()
+        ? 'nodes'
+        : id;
+    if (usesBottomToolPill(
+      resolvedId,
+      migrated: widget.migratedBottomPillTools,
+    )) {
       // Un second appui sur le Rognage quitte l'outil et revient à la Main,
       // ce qui valide aussi le cadre de rognage en cours.
-      if (id == 'crop' && session.activeToolId == id) {
+      if (resolvedId == 'crop' && session.activeToolId == resolvedId) {
         _requestCropValidation();
       } else {
-        session.selectTool(id);
+        session.selectTool(resolvedId);
       }
       setState(() => _panel = null);
       return;
     }
-    final opensPanel = catalog.toolById(id)?.opensPanel ?? true;
+    final opensPanel = catalog.toolById(resolvedId)?.opensPanel ?? true;
     // Outil sans panneau (la Main) : il devient actif et referme tout volet
     // éventuellement ouvert, sans rien afficher à la place.
     if (!opensPanel) {
-      session.selectTool(id);
+      session.selectTool(resolvedId);
       setState(() => _panel = null);
       return;
     }
     // Les outils de la pilule de gauche (Main, Disposition, Sélection)
     // ouvrent leur panneau à gauche ; ceux des pilules de droite l'ouvrent à
     // droite. Un seul panneau à la fois : l'autre côté se ferme.
-    final panelOnLeft = catalog.isPrimaryTool(id);
-    final sameTool = session.activeToolId == id;
+    final panelOnLeft = catalog.isPrimaryTool(resolvedId);
+    final sameTool = session.activeToolId == resolvedId;
     final showingToolPanel =
         _panel == _toolPanel && _panelOnLeft == panelOnLeft;
     if (sameTool && showingToolPanel) {
       setState(() => _panel = null);
       return;
     }
-    session.selectTool(id);
+    session.selectTool(resolvedId);
     setState(() {
       _panel = _toolPanel;
       _panelOnLeft = panelOnLeft;

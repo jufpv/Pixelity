@@ -47,6 +47,10 @@ class AppStrings {
     'effects': 'Effets',
     'layers': 'Calques',
     'newLayer': 'Nouveau calque',
+    'newLayerType': 'Type de calque',
+    'layerPixel': 'Pixel',
+    'layerVector': 'Vecteur',
+    'layerText': 'Texte',
     'backToDocuments': 'Retour aux documents',
     'undo': 'Annuler',
     'undoLong': 'Annuler · appui long : historique',
@@ -95,8 +99,7 @@ class AppStrings {
     'moreStyles': 'Styles de calque',
     'moreStylesHint': 'Contour, ombre portée, remplissage',
     'moreAuto': 'Actions automatiques',
-    'moreAutoHint':
-        'Amélioration, détourage, recadrage, super-résolution',
+    'moreAutoHint': 'Amélioration, détourage, recadrage, super-résolution',
     'morePreferences': 'Préférences',
     'moreCloseDoc': 'Fermer le document',
     'saveImpossible': 'Impossible d\'enregistrer le document',
@@ -117,8 +120,7 @@ class AppStrings {
     'templates': 'Modèles et mockups',
     'templatesHint': 'Modèles livrés avec l\'app',
     'newDocument': 'Nouveau document',
-    'newDocumentSubtitle':
-        'Photo, réseaux sociaux, impression ou écran',
+    'newDocumentSubtitle': 'Photo, réseaux sociaux, impression ou écran',
     'noDocumentWorkspace': 'aucun document',
     'recoveredTitle': 'Session récupérée',
     'recoveredMessage':
@@ -153,17 +155,14 @@ class AppStrings {
     'settingWorkingFolder': 'Dossier de travail',
     'settingWorkingFolderHint':
         'Stockage interne de l\'application (non modifiable)',
-    'workingFolderUnavailable':
-        'Le dossier de travail est fixé par l\'application et ne peut pas être modifié.',
+    'workingFolderUnavailable': 'Le dossier de travail est fixé par l\'application et ne peut pas être modifié.',
     'settingPreviewCache': 'Cache des aperçus',
     'settingPreviewCacheHint':
         'Géré automatiquement par le moteur ; aucune purge manuelle',
-    'previewCacheUnavailable':
-        'Le cache d\'aperçus n\'est pas exposé : aucune purge manuelle n\'est disponible.',
+    'previewCacheUnavailable': 'Le cache d\'aperçus n\'est pas exposé : aucune purge manuelle n\'est disponible.',
     'settingImportExport': 'Importer / exporter les préférences',
     'settingImportExportHint': 'Non disponible dans cette version',
-    'settingImportExportUnavailable':
-        'L\'import / export de configuration n\'est pas disponible dans cette version.',
+    'settingImportExportUnavailable': 'L\'import / export de configuration n\'est pas disponible dans cette version.',
     'settingsAboutNotice':
         'ImagIN est un projet indépendant, non affilié à Apple. '
         'Aucun code, asset ou format propriétaire n\'est utilisé.',
@@ -223,16 +222,14 @@ class AppStrings {
     'exportCopy': 'Copier dans le presse-papiers',
     'exportCopyHint':
         'Non disponible : la copie d\'image n\'est pas prise en charge',
-    'exportCopyUnavailable':
-        'La copie d\'image dans le presse-papiers n\'est pas prise en charge dans cette version.',
+    'exportCopyUnavailable': 'La copie d\'image dans le presse-papiers n\'est pas prise en charge dans cette version.',
     'exportExperimentalBadge': 'Exp.',
     'exportExperimentalWarning':
         '{name} : format expérimental non pris en charge dans cette version.',
     'exportExperimentalError':
         'Format {name} non pris en charge dans cette version.',
     'exportNoDocument': 'Aucun document ouvert.',
-    'exportFailed':
-        'Export {format} impossible : format non pris en charge ou document indisponible.',
+    'exportFailed': 'Export {format} impossible : format non pris en charge ou document indisponible.',
     'exportError': 'Export impossible : {error}',
     'exportBusy': 'Export en cours…',
     'exportSubmit': 'Exporter · {estimate}',
@@ -249,6 +246,10 @@ class AppStrings {
     'effects': 'Effects',
     'layers': 'Layers',
     'newLayer': 'New layer',
+    'newLayerType': 'Layer type',
+    'layerPixel': 'Pixel',
+    'layerVector': 'Vector',
+    'layerText': 'Text',
     'backToDocuments': 'Back to documents',
     'undo': 'Undo',
     'undoLong': 'Undo · long press: history',
@@ -351,8 +352,7 @@ class AppStrings {
     'settingCompactPanels': 'Compact panels',
     'settingCompactPanelsHint': 'Reduced information density',
     'settingWorkingFolder': 'Working folder',
-    'settingWorkingFolderHint':
-        'Internal application storage (read-only)',
+    'settingWorkingFolderHint': 'Internal application storage (read-only)',
     'workingFolderUnavailable':
         'The working folder is fixed by the application and cannot be changed.',
     'settingPreviewCache': 'Preview cache',

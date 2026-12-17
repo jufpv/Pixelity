@@ -96,6 +96,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Démarre un geste de déplacement interactif coalescé.
   Future<void> beginLayerTransform({required String id});
 
+  /// Démarre un geste de déplacement groupé de plusieurs calques.
+  Future<void> beginLayersTransform({required List<String> ids});
+
   /// Démarre un trait avec l'outil actif.
   Future<void> beginStroke({
     required double x,
@@ -242,6 +245,10 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Convertit la sélection active en masque du calque.
   Future<void> maskFromSelection({required String layerId});
+
+  /// Fusionne les sous-tracés d'un calque vectoriel en une géométrie unifiée
+  /// (union booléenne successive des sous-tracés).
+  Future<void> mergeVectorPaths({required String id});
 
   /// Déplace un effet dans la pile ordonnée d'un calque.
   Future<void> moveEffect({

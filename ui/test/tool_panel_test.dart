@@ -4,6 +4,7 @@ import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:imagin/features/editor/bottom_tool_pill.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
+import 'package:imagin/domain/models.dart';
 import 'package:imagin/features/editor/panels/adjustments_panel.dart';
 import 'package:imagin/features/editor/panels/effects_panel.dart';
 import 'package:imagin/features/editor/panels/history_panel.dart';
@@ -19,6 +20,7 @@ void main() {
 
     final session = MockSession();
     addTearDown(session.dispose);
+    session.selectLayer('l-bg');
 
     await tester.pumpWidget(
       MaterialApp(
@@ -28,8 +30,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Rail droit : Recadrage, texte, vectoriel, dessin puis photo. En haut au
-    // centre, sous le document : Main, Disposition et Sélection.
+    // Sur un calque raster : principale, Disposition + Rognage, dessin puis
+    // photo ; les pilules texte et vectoriel ne sont pas proposées.
     expect(
       find.byKey(const ValueKey('rail-pill-drawing-tools')),
       findsOneWidget,
@@ -40,11 +42,8 @@ void main() {
     );
     expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-image-tools')), findsNothing);
-    expect(
-      find.byKey(const ValueKey('rail-pill-vector-tools')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-pill-vector-tools')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
     expect(find.byKey(const ValueKey('rail-pill-crop-tools')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('rail-pill-primary-tools')),
@@ -82,12 +81,6 @@ void main() {
     final cropSize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-crop-tools')),
     );
-    final vectorSize = tester.getSize(
-      find.byKey(const ValueKey('rail-pill-vector-tools')),
-    );
-    final textSize = tester.getSize(
-      find.byKey(const ValueKey('rail-pill-text-tools')),
-    );
     final primarySize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-primary-tools')),
     );
@@ -97,26 +90,18 @@ void main() {
     expect(drawingSize.width, 46);
     expect(photoSize.width, drawingSize.width);
     expect(cropSize.width, drawingSize.width);
-    expect(vectorSize.width, drawingSize.width);
-    expect(textSize.width, drawingSize.width);
     // La pilule principale est verticale, en tête de la zone scrollable.
     expect(primarySize.width, drawingSize.width);
     expect(primarySize.height, 126);
     // La pilule d'en-tête Calques + ajout de calque contient deux boutons.
     expect(panelsSize.width, 40 * 2 + 6);
-    // Ordre vertical à droite : principale, Disposition + Recadrage, texte,
-    // vectoriel, dessin, photo.
+    // Ordre vertical à droite : principale, Disposition + Recadrage, dessin,
+    // photo.
     final photoTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-photo-tools')))
         .dy;
     final drawingTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-drawing-tools')))
-        .dy;
-    final vectorTop = tester
-        .getTopLeft(find.byKey(const ValueKey('rail-pill-vector-tools')))
-        .dy;
-    final textTop = tester
-        .getTopLeft(find.byKey(const ValueKey('rail-pill-text-tools')))
         .dy;
     final cropTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-crop-tools')))
@@ -125,9 +110,7 @@ void main() {
         .getTopLeft(find.byKey(const ValueKey('rail-pill-primary-tools')))
         .dy;
     expect(primaryTop, lessThan(cropTop));
-    expect(cropTop, lessThan(textTop));
-    expect(textTop, lessThan(vectorTop));
-    expect(vectorTop, lessThan(drawingTop));
+    expect(cropTop, lessThan(drawingTop));
     expect(drawingTop, lessThan(photoTop));
     // Dans l'en-tête, la pilule Calques est juste à droite de Quitter ; la
     // pilule des outils principaux est en tête du rail droit scrollable.
@@ -292,62 +275,16 @@ void main() {
       const ValueKey('rail-tool-gradient'),
       const ValueKey('rail-tool-fill'),
     ]);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-vector-tools')),
-        matching: find.byKey(const ValueKey('rail-tool-pen')),
-      ),
-      findsOneWidget,
-    );
-    // Les outils texte ont leur propre pilule, séparée du vectoriel.
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-text-tools')),
-        matching: find.byKey(const ValueKey('rail-tool-text')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-text-tools')),
-        matching: find.byKey(const ValueKey('rail-tool-pathText')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-vector-tools')),
-        matching: find.byKey(const ValueKey('rail-tool-text')),
-      ),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-text-tools')),
-        matching: find.byKey(const ValueKey('rail-tool-pen')),
-      ),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
-        of: drawingPill,
-        matching: find.byKey(const ValueKey('rail-tool-pen')),
-      ),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
-        of: photoPill,
-        matching: find.byKey(const ValueKey('rail-tool-pen')),
-      ),
-      findsNothing,
-    );
+    // Les outils vectoriels et texte sont masqués sur un calque raster.
+    expect(find.byKey(const ValueKey('rail-tool-pen')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-tool-shape')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-tool-text')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-tool-pathText')), findsNothing);
     // Les boutons inactifs ont une icône blanche ; l'outil actif (pinceau)
     // a un fond rond blanc et une icône noire.
     for (final key in const [
       'rail-tool-hand',
       'rail-tool-erase',
-      'rail-panel-Calques',
       'rail-panel-Effets',
     ]) {
       final icon = tester.widget<Icon>(
@@ -358,6 +295,16 @@ void main() {
       );
       expect(icon.color, Colors.white, reason: 'icône non blanche pour $key');
     }
+    // Le panneau Calques est ouvert par défaut : son bouton est actif.
+    final activeLayers = find.byKey(const ValueKey('rail-panel-Calques'));
+    expect(
+      tester
+          .widget<Icon>(
+            find.descendant(of: activeLayers, matching: find.byType(Icon)),
+          )
+          .color,
+      Colors.black,
+    );
     final activeBrush = find.byKey(const ValueKey('rail-tool-brush'));
     final activeIcon = tester.widget<Icon>(
       find.descendant(of: activeBrush, matching: find.byType(Icon)),
@@ -376,8 +323,6 @@ void main() {
     for (final key in const [
       'rail-tool-arrange',
       'rail-tool-brush',
-      'rail-tool-pen',
-      'rail-tool-text',
       'rail-panel-Calques',
       'rail-panel-Réglages',
     ]) {
@@ -450,6 +395,8 @@ void main() {
 
     // Chaque outil porte sa propre couleur : le sélecteur est ouvert depuis
     // le contrôle de l'outil, pas depuis un panneau global.
+    session.selectLayer('l-title');
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
     await tester.pumpAndSettle();
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
@@ -486,6 +433,8 @@ void main() {
 
     // Ouvrir un autre panneau puis cliquer sur le pinceau : l'autre panneau
     // ferme, les réglages du pinceau s'ouvrent.
+    session.selectLayer('l-bg');
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsOneWidget);
@@ -642,6 +591,7 @@ void main() {
 
       final session = MockSession();
       addTearDown(session.dispose);
+      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -686,6 +636,7 @@ void main() {
 
     final session = MockSession();
     addTearDown(session.dispose);
+    session.selectLayer('l-bg');
 
     await tester.pumpWidget(
       MaterialApp(
@@ -734,6 +685,7 @@ void main() {
 
     final session = MockSession();
     addTearDown(session.dispose);
+    session.selectLayer('l-bg');
 
     await tester.pumpWidget(
       MaterialApp(
@@ -897,6 +849,9 @@ void main() {
     expect(find.text('Règles'), findsOneWidget);
     expect(find.text('Grille'), findsOneWidget);
 
+    // Les outils vectoriels n'apparaissent que pour un calque vectoriel.
+    session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-tool-shape')));
     await tester.pumpAndSettle();
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
@@ -920,6 +875,7 @@ void main() {
 
     final session = MockSession();
     addTearDown(session.dispose);
+    session.selectLayer('l-bg');
 
     await tester.pumpWidget(
       MaterialApp(
@@ -1016,6 +972,7 @@ void main() {
 
       final session = MockSession();
       addTearDown(session.dispose);
+      session.selectLayer('l-bg');
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(),
@@ -1092,6 +1049,7 @@ void main() {
 
       final session = MockSession();
       addTearDown(session.dispose);
+      session.selectLayer('l-bg');
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(),
@@ -1143,6 +1101,7 @@ void main() {
       final session = MockSession();
       addTearDown(session.dispose);
       session.selectTool('erase');
+      session.selectLayer('l-bg');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -1153,23 +1112,18 @@ void main() {
       await tester.pumpAndSettle();
 
       final layersButton = find.byKey(const ValueKey('rail-panel-Calques'));
+      // À l'ouverture d'un projet, les calques sont affichés par défaut.
       expect(find.byType(ToolSettingsPanel), findsOneWidget);
-      expect(find.byType(LayersPanel), findsNothing);
-
-      // Activer Calques affiche le panneau sans fermer celui de l'outil.
-      await tester.tap(layersButton);
-      await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsOneWidget);
-      expect(find.byType(ToolSettingsPanel), findsOneWidget);
 
-      // Ouvrir un autre outil ne ferme pas les calques.
+      // Changer d'outil ne ferme pas les calques.
       await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
       await tester.pumpAndSettle();
       expect(session.activeToolId, 'brush');
       expect(find.byType(LayersPanel), findsOneWidget);
       expect(find.byType(ToolSettingsPanel), findsOneWidget);
 
-      // Un second appui sur la pastille Calques ne ferme que les calques.
+      // Un appui sur la pastille Calques ne ferme que les calques.
       await tester.tap(layersButton);
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsNothing);
@@ -1179,6 +1133,8 @@ void main() {
       await tester.tap(layersButton);
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsOneWidget);
+      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
       await tester.pumpAndSettle();
       expect(session.activeToolId, 'pen');
@@ -1234,6 +1190,180 @@ void main() {
       await tester.tap(docPill);
       await tester.pumpAndSettle();
       expect(find.text('Exporter le document'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'le rail droit n\'affiche que les outils du type de calque sélectionné',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Aucun calque sélectionné : seul le premier groupe reste disponible.
+      session.clearLayerSelection();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('rail-pill-primary-tools')),
+        findsOneWidget,
+      );
+      for (final key in const [
+        'rail-pill-crop-tools',
+        'rail-pill-text-tools',
+        'rail-pill-vector-tools',
+        'rail-pill-drawing-tools',
+        'rail-pill-photo-tools',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+      }
+
+      // Calque raster : dessin + photo + Disposition/Rognage uniquement.
+      session.selectLayer('l-bg');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('rail-pill-drawing-tools')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('rail-pill-photo-tools')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('rail-pill-crop-tools')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('rail-pill-vector-tools')),
+        findsNothing,
+      );
+
+      // Calque vectoriel : seule la pilule vectorielle est proposée.
+      session.addLayer(kind: LayerKind.vector, name: 'Forme');
+      final vectorId = session.selectedLayer!.id;
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('rail-pill-vector-tools')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('rail-pill-drawing-tools')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
+      expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
+      expect(find.byKey(const ValueKey('rail-tool-shape')), findsOneWidget);
+
+      // Calque texte : seule la pilule texte est proposée.
+      session.selectLayer('l-title');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('rail-pill-text-tools')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('rail-pill-vector-tools')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('rail-pill-drawing-tools')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
+      expect(find.byKey(const ValueKey('rail-tool-crop')), findsOneWidget);
+
+      // Calque de réglage sans type de contenu : premier groupe seulement.
+      session.selectLayer('l-adjust');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('rail-pill-crop-tools')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('rail-pill-drawing-tools')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
+      expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('rail-pill-vector-tools')),
+        findsNothing,
+      );
+
+      // Sélection mixte raster + vectoriel : seuls les outils partagés par
+      // les deux types restent (principale + Disposition/Rognage).
+      session.selectLayers({'l-bg', vectorId}, primary: 'l-bg');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('rail-pill-crop-tools')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('rail-pill-drawing-tools')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('rail-pill-vector-tools')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'ouvrir Plume sur un tracé vectoriel déclenche l\'édition de tracé',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.addVectorLayer(
+        const VectorData(
+          path: VectorPathData([
+            SubpathData(
+              nodes: [
+                PathNodeData(point: VectorPointData(10, 10)),
+                PathNodeData(point: VectorPointData(40, 10)),
+                PathNodeData(point: VectorPointData(40, 40)),
+              ],
+            ),
+          ]),
+          stroke: PathStrokeData(colorArgb: 0xFFFFFFFF, width: 2),
+        ),
+        name: 'Tracé',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+      await tester.pumpAndSettle();
+      expect(session.activeToolId, 'nodes');
+      expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(find.byKey(const ValueKey('rail-tool-pen')), findsOneWidget);
+
+      // Sur un calque vectoriel vide (sans tracé), la Plume reste l'outil
+      // de création.
+      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+      await tester.pumpAndSettle();
+      expect(session.activeToolId, 'pen');
+      expect(find.byType(ToolSettingsPanel), findsOneWidget);
     },
   );
 }

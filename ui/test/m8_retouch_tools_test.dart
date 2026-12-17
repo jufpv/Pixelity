@@ -30,6 +30,7 @@ Future<MockSession> _pumpEditor(
   addTearDown(tester.view.reset);
   final session = MockSession();
   addTearDown(session.dispose);
+  session.selectLayer('l-bg');
   await tester.pumpWidget(
     MaterialApp(
       theme: buildTheme(),
@@ -57,11 +58,7 @@ void main() {
       for (final id in _retouchTools) {
         final tool = catalog.toolById(id)!;
         final button = find.byKey(ValueKey('rail-tool-$id'));
-        await tester.scrollUntilVisible(
-          button,
-          100,
-          scrollable: scrollable,
-        );
+        await tester.scrollUntilVisible(button, 100, scrollable: scrollable);
         await tester.pumpAndSettle();
         await tester.tap(button);
         await tester.pumpAndSettle();

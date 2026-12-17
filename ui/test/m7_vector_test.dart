@@ -56,7 +56,10 @@ class _RecordingSession extends MockSession {
 const Size _canvasSize = Size(400, 600);
 const double _docSide = 100;
 
-double _fit() => math.min((_canvasSize.width - 56) / _docSide, (_canvasSize.height - 56) / _docSide);
+double _fit() => math.min(
+  (_canvasSize.width - 56) / _docSide,
+  (_canvasSize.height - 56) / _docSide,
+);
 
 Future<_RecordingSession> _pumpCanvas(
   WidgetTester tester, {
@@ -118,10 +121,7 @@ Future<void> _dragDoc(
   await tester.pump();
 }
 
-Future<void> _pumpPanel(
-  WidgetTester tester,
-  _RecordingSession session,
-) async {
+Future<void> _pumpPanel(WidgetTester tester, _RecordingSession session) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(420, 1000);
   await tester.pumpWidget(
@@ -248,6 +248,36 @@ void main() {
     expect(session.addedVectors.single.shape!.kind, 'rectangle');
   });
 
+  testWidgets(
+    'outil Forme sur un calque vectoriel sélectionné ajoute un sous-tracé au même calque',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(10, 10),
+          VectorPointData(30, 10),
+          VectorPointData(30, 30),
+          VectorPointData(10, 30),
+        ]),
+      );
+      final layerId = session.selectedLayer!.id;
+      final countBefore = session.layers.length;
+      final addedBefore = session.addedVectors.length;
+      session.selectTool('shape');
+      await tester.pump();
+
+      await _dragDoc(tester, const Offset(40, 40), const Offset(80, 80));
+      await tester.pump();
+
+      expect(session.layers.length, countBefore);
+      expect(session.addedVectors.length, addedBefore);
+      expect(session.updatedVectorIds, contains(layerId));
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      expect(layer.vector!.shape, isNull);
+      expect(layer.vector!.path.subpaths, hasLength(2));
+    },
+  );
+
   testWidgets('outil Plume : trois taps puis Terminer crée un tracé ouvert', (
     tester,
   ) async {
@@ -255,7 +285,11 @@ void main() {
     session.selectTool('pen');
     await tester.pump();
 
-    final points = [const Offset(20, 20), const Offset(50, 20), const Offset(50, 50)];
+    final points = [
+      const Offset(20, 20),
+      const Offset(50, 20),
+      const Offset(50, 50),
+    ];
     for (final p in points) {
       await tester.tapAt(_screenOf(tester, p));
       await tester.pump(const Duration(milliseconds: 400));
@@ -426,75 +460,77 @@ void main() {
     expect(session.addedVectors, isEmpty);
   });
 
-  testWidgets('outil Nœuds : glisser une ancre déplace le point et met à jour', (
-    tester,
-  ) async {
-    final session = await _pumpCanvas(tester);
-    session.addVectorLayer(
-      _pathVector(const [
-        VectorPointData(20, 20),
-        VectorPointData(50, 20),
-        VectorPointData(50, 50),
-      ]),
-    );
-    final layerId = session.selectedLayer!.id;
-    session.selectTool('nodes');
-    await tester.pump();
+  testWidgets(
+    'outil Nœuds : glisser une ancre déplace le point et met à jour',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(20, 20),
+          VectorPointData(50, 20),
+          VectorPointData(50, 50),
+        ]),
+      );
+      final layerId = session.selectedLayer!.id;
+      session.selectTool('nodes');
+      await tester.pump();
 
-    final gesture = await tester.startGesture(
-      _screenOf(tester, const Offset(20, 20)),
-    );
-    await gesture.moveBy(Offset(10 * _fit(), 5 * _fit()));
-    await tester.pump();
-    await gesture.up();
-    await tester.pump();
+      final gesture = await tester.startGesture(
+        _screenOf(tester, const Offset(20, 20)),
+      );
+      await gesture.moveBy(Offset(10 * _fit(), 5 * _fit()));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
 
-    expect(session.updatedVectorIds, contains(layerId));
-    final layer = session.layers.firstWhere((l) => l.id == layerId);
-    final moved = layer.vector!.path.subpaths.single.nodes.first.point;
-    expect(moved.x, closeTo(30, 1));
-    expect(moved.y, closeTo(25, 1));
-  });
+      expect(session.updatedVectorIds, contains(layerId));
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      final moved = layer.vector!.path.subpaths.single.nodes.first.point;
+      expect(moved.x, closeTo(30, 1));
+      expect(moved.y, closeTo(25, 1));
+    },
+  );
 
-  testWidgets('outil Nœuds après déplacement : points et glissement suivent la transformation', (
-    tester,
-  ) async {
-    final session = await _pumpCanvas(tester);
-    session.addVectorLayer(
-      _pathVector(const [
-        VectorPointData(20, 20),
-        VectorPointData(50, 20),
-        VectorPointData(50, 50),
-      ]),
-    );
-    final layerId = session.selectedLayer!.id;
-    // Déplace la forme avec l'outil Disposition (translation +30, +10).
-    session.beginLayerTransform(layerId);
-    session.updateLayerTransform(layerId, 30, 10);
-    session.endLayerTransform();
-    session.selectTool('nodes');
-    await tester.pump();
+  testWidgets(
+    'outil Nœuds après déplacement : points et glissement suivent la transformation',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(20, 20),
+          VectorPointData(50, 20),
+          VectorPointData(50, 50),
+        ]),
+      );
+      final layerId = session.selectedLayer!.id;
+      // Déplace la forme avec l'outil Disposition (translation +30, +10).
+      session.beginLayerTransform(layerId);
+      session.updateLayerTransform(layerId, 30, 10);
+      session.endLayerTransform();
+      session.selectTool('nodes');
+      await tester.pump();
 
-    // Le premier point est désormais affiché à (50, 30) : le toucher à cette
-    // position doit sélectionner le bon nœud.
-    await tester.tapAt(_screenOf(tester, const Offset(50, 30)));
-    await tester.pump();
-    expect(selectedNodeRef.value, const NodeRef(0, 0));
+      // Le premier point est désormais affiché à (50, 30) : le toucher à cette
+      // position doit sélectionner le bon nœud.
+      await tester.tapAt(_screenOf(tester, const Offset(50, 30)));
+      await tester.pump();
+      expect(selectedNodeRef.value, const NodeRef(0, 0));
 
-    // Le glisser est converti en coordonnées locales du calque.
-    final gesture = await tester.startGesture(
-      _screenOf(tester, const Offset(50, 30)),
-    );
-    await gesture.moveBy(Offset(10 * _fit(), 5 * _fit()));
-    await tester.pump();
-    await gesture.up();
-    await tester.pump();
+      // Le glisser est converti en coordonnées locales du calque.
+      final gesture = await tester.startGesture(
+        _screenOf(tester, const Offset(50, 30)),
+      );
+      await gesture.moveBy(Offset(10 * _fit(), 5 * _fit()));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
 
-    final layer = session.layers.firstWhere((l) => l.id == layerId);
-    final moved = layer.vector!.path.subpaths.single.nodes.first.point;
-    expect(moved.x, closeTo(30, 1));
-    expect(moved.y, closeTo(25, 1));
-  });
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      final moved = layer.vector!.path.subpaths.single.nodes.first.point;
+      expect(moved.x, closeTo(30, 1));
+      expect(moved.y, closeTo(25, 1));
+    },
+  );
 
   testWidgets('outil Nœuds : double-tap sur une ancre bascule lissage', (
     tester,
@@ -562,77 +598,81 @@ void main() {
     expect(session.updatedVectorIds, contains(layerId));
   });
 
-  testWidgets('outil Nœuds : ajouter un nœud au milieu du segment sélectionné', (
-    tester,
-  ) async {
-    final session = await _pumpCanvas(tester);
-    session.addVectorLayer(
-      _pathVector(const [
-        VectorPointData(20, 20),
-        VectorPointData(50, 20),
-        VectorPointData(50, 50),
-      ]),
-    );
-    final layerId = session.selectedLayer!.id;
-    session.selectTool('nodes');
-    await tester.pump();
-    await tester.tapAt(_screenOf(tester, const Offset(20, 20)));
-    await tester.pump();
-    expect(selectedNodeRef.value, const NodeRef(0, 0));
+  testWidgets(
+    'outil Nœuds : ajouter un nœud au milieu du segment sélectionné',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(20, 20),
+          VectorPointData(50, 20),
+          VectorPointData(50, 50),
+        ]),
+      );
+      final layerId = session.selectedLayer!.id;
+      session.selectTool('nodes');
+      await tester.pump();
+      await tester.tapAt(_screenOf(tester, const Offset(20, 20)));
+      await tester.pump();
+      expect(selectedNodeRef.value, const NodeRef(0, 0));
 
-    await _pumpNodesPill(tester, session);
-    final addButton = find.byKey(const ValueKey('vector-node-add'));
-    expect(addButton, findsOneWidget);
-    await tester.ensureVisible(addButton);
-    await tester.tap(addButton);
-    await tester.pump();
+      await _pumpNodesPill(tester, session);
+      final addButton = find.byKey(const ValueKey('vector-node-add'));
+      expect(addButton, findsOneWidget);
+      await tester.ensureVisible(addButton);
+      await tester.tap(addButton);
+      await tester.pump();
 
-    final layer = session.layers.firstWhere((l) => l.id == layerId);
-    final nodes = layer.vector!.path.subpaths.single.nodes;
-    expect(nodes, hasLength(4));
-    expect(nodes[1].point.x, closeTo(35, 0.1));
-    expect(nodes[1].point.y, closeTo(20, 0.1));
-  });
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      final nodes = layer.vector!.path.subpaths.single.nodes;
+      expect(nodes, hasLength(4));
+      expect(nodes[1].point.x, closeTo(35, 0.1));
+      expect(nodes[1].point.y, closeTo(20, 0.1));
+    },
+  );
 
-  testWidgets('opérations booléennes : Union entre calques vectoriels empilés', (
-    tester,
-  ) async {
-    final session = await _pumpCanvas(tester);
-    session.addVectorLayer(
-      _pathVector(const [
-        VectorPointData(10, 10),
-        VectorPointData(40, 10),
-        VectorPointData(40, 40),
-      ]),
-    );
-    final belowId = session.selectedLayer!.id;
-    final rasterId = session.layers.firstWhere((l) => l.kind == LayerKind.raster).id;
-    session.selectLayer(rasterId);
-    session.addVectorLayer(
-      _pathVector(const [
-        VectorPointData(30, 30),
-        VectorPointData(70, 30),
-        VectorPointData(70, 70),
-      ]),
-    );
-    final baseId = session.selectedLayer!.id;
-    expect(session.layers.indexWhere((l) => l.id == baseId), 0);
-    expect(session.layers.indexWhere((l) => l.id == belowId), 1);
-    session.selectTool('nodes');
-    await tester.pump();
+  testWidgets(
+    'opérations booléennes : Union entre calques vectoriels empilés',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(10, 10),
+          VectorPointData(40, 10),
+          VectorPointData(40, 40),
+        ]),
+      );
+      final belowId = session.selectedLayer!.id;
+      final rasterId = session.layers
+          .firstWhere((l) => l.kind == LayerKind.raster)
+          .id;
+      session.selectLayer(rasterId);
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(30, 30),
+          VectorPointData(70, 30),
+          VectorPointData(70, 70),
+        ]),
+      );
+      final baseId = session.selectedLayer!.id;
+      expect(session.layers.indexWhere((l) => l.id == baseId), 0);
+      expect(session.layers.indexWhere((l) => l.id == belowId), 1);
+      session.selectTool('nodes');
+      await tester.pump();
 
-    await _pumpNodesPill(tester, session);
-    final unionButton = find.byKey(const ValueKey('vector-boolean-union'));
-    expect(unionButton, findsOneWidget);
-    await tester.ensureVisible(unionButton);
-    await tester.tap(unionButton);
-    await tester.pump();
+      await _pumpNodesPill(tester, session);
+      final unionButton = find.byKey(const ValueKey('vector-boolean-union'));
+      expect(unionButton, findsOneWidget);
+      await tester.ensureVisible(unionButton);
+      await tester.tap(unionButton);
+      await tester.pump();
 
-    expect(session.calls, contains('boolean:$baseId,$belowId,union'));
-    expect(session.layers.any((l) => l.id == belowId), isFalse);
-    final baseLayer = session.layers.firstWhere((l) => l.id == baseId);
-    expect(baseLayer.vector!.path.subpaths.length, 2);
-  });
+      expect(session.calls, contains('boolean:$baseId,$belowId,union'));
+      expect(session.layers.any((l) => l.id == belowId), isFalse);
+      final baseLayer = session.layers.firstWhere((l) => l.id == baseId);
+      expect(baseLayer.vector!.path.subpaths.length, 2);
+    },
+  );
 
   testWidgets('outil Texte : un tap crée un calque texte positionné et stylé', (
     tester,
@@ -663,37 +703,40 @@ void main() {
     expect(text.colorArgb, 0xFFABCDEF);
   });
 
-  testWidgets('outil Texte sur tracé : sélectionne le tracé sous le point et informe', (
-    tester,
-  ) async {
-    final session = await _pumpCanvas(tester);
-    session.addVectorLayer(
-      const VectorData(
-        shape: ShapeGeometryData(
-          kind: 'rectangle',
-          x: 10,
-          y: 10,
-          width: 50,
-          height: 50,
+  testWidgets(
+    'outil Texte sur tracé : sélectionne le tracé sous le point et informe',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addVectorLayer(
+        const VectorData(
+          shape: ShapeGeometryData(
+            kind: 'rectangle',
+            x: 10,
+            y: 10,
+            width: 50,
+            height: 50,
+          ),
+          fill: FillData.solid(0xFFFFFFFF),
+          path: VectorPathData([]),
         ),
-        fill: FillData.solid(0xFFFFFFFF),
-        path: VectorPathData([]),
-      ),
-    );
-    final vectorId = session.selectedLayer!.id;
-    final rasterId = session.layers.firstWhere((l) => l.kind == LayerKind.raster).id;
-    session.selectLayer(rasterId);
-    session.selectTool('pathText');
-    await tester.pump();
+      );
+      final vectorId = session.selectedLayer!.id;
+      final rasterId = session.layers
+          .firstWhere((l) => l.kind == LayerKind.raster)
+          .id;
+      session.selectLayer(rasterId);
+      session.selectTool('pathText');
+      await tester.pump();
 
-    await tester.tapAt(_screenOf(tester, const Offset(25, 25)));
-    await tester.pump(const Duration(milliseconds: 100));
+      await tester.tapAt(_screenOf(tester, const Offset(25, 25)));
+      await tester.pump(const Duration(milliseconds: 100));
 
-    expect(session.selectedLayer?.id, vectorId);
-    expect(
-      find.text('Tracé sélectionné — éditez le texte dans le panneau Texte'),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(seconds: 4));
-  });
+      expect(session.selectedLayer?.id, vectorId);
+      expect(
+        find.text('Tracé sélectionné — éditez le texte dans le panneau Texte'),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 4));
+    },
+  );
 }

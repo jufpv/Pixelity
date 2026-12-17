@@ -87,16 +87,45 @@ class ToolRail extends StatelessWidget {
   static bool _isTextTool(ToolSpec tool) => tool.group == 'Texte';
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _buildRail(context);
+
+  Widget _buildRail(BuildContext context) {
     // La Gomme et le Pinceau sont épinglés en tête de la pilule de dessin,
     // dans cet ordre : Gomme nº1, Pinceau nº2. Le reste des outils pixels
     // (photo/retouche) vit dans la pilule juste en dessous.
     const pinnedDrawingToolIds = ['erase', 'brush'];
     const drawingToolIds = {'gradient', 'fill'};
     final toolsById = {for (final tool in catalog.tools) tool.id: tool};
+    final selectedIds = session.selectedLayerIds;
+    final selectedKinds = <LayerKind>{
+      for (final layer in session.layers)
+        if (selectedIds.contains(layer.id)) layer.kind,
+    };
+    // Les groupes affichés sont l'intersection des outils partagés par tous
+    // les calques sélectionnés : un outil n'est proposé que s'il convient à
+    // chaque type présent dans la sélection.
+    final hasSelection = selectedKinds.isNotEmpty;
+    final allRaster =
+        hasSelection && selectedKinds.every((kind) => kind == LayerKind.raster);
+    final allText =
+        hasSelection && selectedKinds.every((kind) => kind == LayerKind.text);
+    final allVector =
+        hasSelection && selectedKinds.every((kind) => kind == LayerKind.vector);
+    final showRasterTools = allRaster;
+    final showTextTools = allText;
+    final showVectorTools = allVector;
+    final sharedContentTools =
+        hasSelection &&
+        selectedKinds.every(
+          (kind) =>
+              kind == LayerKind.raster ||
+              kind == LayerKind.vector ||
+              kind == LayerKind.text,
+        );
     final topTools = [
-      for (final id in catalog.topRightToolIds)
-        if (toolsById[id] != null) toolsById[id]!,
+      if (sharedContentTools)
+        for (final id in catalog.topRightToolIds)
+          if (toolsById[id] != null) toolsById[id]!,
     ];
     final pinnedDrawingTools = [
       for (final id in pinnedDrawingToolIds)
@@ -128,7 +157,9 @@ class ToolRail extends StatelessWidget {
       tooltip: tool.shortcut == null
           ? tool.name
           : '${tool.name}  ·  ${tool.shortcut}',
-      active: session.activeToolId == tool.id,
+      active:
+          session.activeToolId == tool.id ||
+          (tool.id == 'pen' && session.activeToolId == 'nodes'),
       onTap: () {
         final handler = onTool;
         if (handler != null) {
@@ -170,42 +201,41 @@ class ToolRail extends StatelessWidget {
       );
     }
 
-    return Column(
-      // Toutes les pilules occupent exactement la même largeur que le rail.
-      // Ordre : principale, Disposition + Rognage, texte, vectoriel, dessin
-      // puis photo.
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        KeyedSubtree(
-          key: const ValueKey('editor-primary-tools-pill'),
-          child: FadingPill(
-            builder: (context, fadeMask, blurFactor) => PrimaryToolsPill(
-              session: session,
-              onTool: onTool,
-              fadeMask: fadeMask,
-              blurFactor: blurFactor,
-            ),
+    final pills = <Widget>[
+      KeyedSubtree(
+        key: const ValueKey('editor-primary-tools-pill'),
+        child: FadingPill(
+          builder: (context, fadeMask, blurFactor) => PrimaryToolsPill(
+            session: session,
+            onTool: onTool,
+            fadeMask: fadeMask,
+            blurFactor: blurFactor,
           ),
         ),
+      ),
+      if (topTools.isNotEmpty) ...[
         const SizedBox(height: 6),
-        if (topTools.isNotEmpty) ...[
-          toolList(
-            key: const ValueKey('rail-pill-crop-tools'),
-            groups: const {},
-            leading: [for (final tool in topTools) toolButton(tool)],
-          ),
-          const SizedBox(height: 6),
-        ],
+        toolList(
+          key: const ValueKey('rail-pill-crop-tools'),
+          groups: const {},
+          leading: [for (final tool in topTools) toolButton(tool)],
+        ),
+      ],
+      if (showTextTools) ...[
+        const SizedBox(height: 6),
         toolList(
           key: const ValueKey('rail-pill-text-tools'),
           groups: textGroups,
         ),
+      ],
+      if (showVectorTools) ...[
         const SizedBox(height: 6),
         toolList(
           key: const ValueKey('rail-pill-vector-tools'),
           groups: vectorGroups,
         ),
+      ],
+      if (showRasterTools) ...[
         const SizedBox(height: 6),
         toolList(
           key: const ValueKey('rail-pill-drawing-tools'),
@@ -235,6 +265,14 @@ class ToolRail extends StatelessWidget {
           ],
         ),
       ],
+    ];
+
+    return Column(
+      // Toutes les pilules occupent exactement la même largeur que le rail.
+      // Chaque groupe n'est affiché que pour les types de calques concernés.
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: pills,
     );
   }
 }

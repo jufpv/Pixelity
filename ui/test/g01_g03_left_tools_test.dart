@@ -65,6 +65,7 @@ void main() {
         _useSurface(tester, const Size(1200, 900));
         final session = MockSession();
         addTearDown(session.dispose);
+        session.selectLayer('l-bg');
 
         await tester.pumpWidget(
           MaterialApp(
@@ -459,6 +460,7 @@ void main() {
         _useSurface(tester, const Size(1200, 900));
         final session = MockSession();
         addTearDown(session.dispose);
+        session.selectLayer('l-bg');
 
         await tester.pumpWidget(
           MaterialApp(

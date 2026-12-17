@@ -44,8 +44,23 @@ class FfiSession extends ImaginSession {
   _SessionViewCache? _viewCache;
   StreamSubscription<ffi.SessionEventDto>? _subscription;
 
+  bool _hadSnapshot = false;
+  bool _snapshotSelectionCleared = false;
+
   /// Remplace l'instantané courant et jette tous les modèles mis en cache.
   void _setSnapshot(ffi.SessionSnapshotDto snapshot) {
+    if (_hadSnapshot) {
+      final selected = snapshot.selectedLayer;
+      if (selected == null || selected.isEmpty) {
+        _snapshotSelectionCleared = true;
+      } else if (layerSelectionCleared && _snapshotSelectionCleared) {
+        markLayerSelectionSelected();
+        _snapshotSelectionCleared = false;
+      } else if (!layerSelectionCleared) {
+        _snapshotSelectionCleared = false;
+      }
+    }
+    _hadSnapshot = true;
     _snapshot = snapshot;
     _viewCache = null;
   }
@@ -353,7 +368,8 @@ class FfiSession extends ImaginSession {
   };
 
   @override
-  ImaginLayer? get selectedLayer => _view.selectedLayer;
+  ImaginLayer? get selectedLayer =>
+      layerSelectionCleared ? null : _view.selectedLayer;
 
   @override
   List<RecentDocument> get recents => _view.recents;
@@ -444,6 +460,12 @@ class FfiSession extends ImaginSession {
   }
 
   @override
+  void clearLayerSelection() {
+    super.clearLayerSelection();
+    unawaited(_enqueue(() => _handle.selectLayer(id: '')));
+  }
+
+  @override
   void toggleLayerVisibility(String id) =>
       unawaited(_enqueue(() => _handle.toggleLayerVisibility(id: id)));
 
@@ -497,6 +519,10 @@ class FfiSession extends ImaginSession {
   @override
   void moveLayer(String id, int delta) =>
       unawaited(_enqueue(() => _handle.moveLayer(id: id, delta: delta)));
+
+  @override
+  void mergeVectorPaths(String id) =>
+      unawaited(_enqueue(() => _handle.mergeVectorPaths(id: id)));
 
   @override
   Future<Uint8List?> layerThumbnail(String layerId, {int size = 128}) async {
@@ -1723,6 +1749,15 @@ class FfiSession extends ImaginSession {
     _beginGesture();
     _pendingLayerTransform = null;
     unawaited(_enqueue(() => _handle.beginLayerTransform(id: id)));
+  }
+
+  @override
+  void beginLayersTransform(Iterable<String> ids) {
+    final list = ids.toList();
+    if (list.isEmpty) return;
+    _beginGesture();
+    _pendingLayerTransform = null;
+    unawaited(_enqueue(() => _handle.beginLayersTransform(ids: list)));
   }
 
   /// Coalesce les mises à jour de déplacement : les événements pointeur

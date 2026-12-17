@@ -44,10 +44,7 @@ Future<void> _tapCategory(WidgetTester tester, String category) async {
   }
   var steps = 0;
   while (chip.evaluate().isEmpty && steps < 20) {
-    await tester.drag(
-      find.byType(ChoicePillScroller),
-      const Offset(-150, 0),
-    );
+    await tester.drag(find.byType(ChoicePillScroller), const Offset(-150, 0));
     await tester.pumpAndSettle();
     steps++;
   }
@@ -128,10 +125,7 @@ void main() {
         .controls
         .firstWhere((control) => control.id == 'quality');
     expect(gaussianQuality.defaultChoice, 'Normale');
-    expect(
-      session.choiceValue('effect:gaussian', gaussianQuality),
-      'Normale',
-    );
+    expect(session.choiceValue('effect:gaussian', gaussianQuality), 'Normale');
 
     final repairMode = catalog
         .toolById('repair')!
@@ -149,6 +143,7 @@ void main() {
       addTearDown(tester.view.reset);
       final session = MockSession();
       addTearDown(session.dispose);
+      session.selectLayer('l-bg');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -172,9 +167,7 @@ void main() {
       expect(find.text('Rechercher un effet'), findsOneWidget);
       expect(
         tester
-            .widget<ChoiceChip>(
-              find.widgetWithText(ChoiceChip, 'Toutes'),
-            )
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Toutes'))
             .selected,
         isTrue,
       );
@@ -265,34 +258,31 @@ void main() {
     expect(find.text('Vintage'), findsNothing);
   });
 
-  testWidgets(
-    'recherche insensible à la casse et aux accents',
-    (tester) async {
-      await _pumpPanel(tester, size: const Size(480, 1000));
-      final search = find.byType(TextField);
+  testWidgets('recherche insensible à la casse et aux accents', (tester) async {
+    await _pumpPanel(tester, size: const Size(480, 1000));
+    final search = find.byType(TextField);
 
-      // Sans accent, le nom « Sépia » est trouvé.
-      await tester.enterText(search, 'sepia');
-      await tester.pump();
-      expect(find.text('Sépia'), findsOneWidget);
-      expect(find.text('Aucun effet'), findsNothing);
+    // Sans accent, le nom « Sépia » est trouvé.
+    await tester.enterText(search, 'sepia');
+    await tester.pump();
+    expect(find.text('Sépia'), findsOneWidget);
+    expect(find.text('Aucun effet'), findsNothing);
 
-      // Casse et accents sont ignorés dans les deux sens.
-      await tester.enterText(search, 'SÉPIA');
-      await tester.pump();
-      expect(find.text('Sépia'), findsOneWidget);
-      expect(find.text('Aucun effet'), findsNothing);
+    // Casse et accents sont ignorés dans les deux sens.
+    await tester.enterText(search, 'SÉPIA');
+    await tester.pump();
+    expect(find.text('Sépia'), findsOneWidget);
+    expect(find.text('Aucun effet'), findsNothing);
 
-      await tester.enterText(search, 'SEPIA');
-      await tester.pump();
-      expect(find.text('Sépia'), findsOneWidget);
+    await tester.enterText(search, 'SEPIA');
+    await tester.pump();
+    expect(find.text('Sépia'), findsOneWidget);
 
-      // Un autre nom accentué est trouvé sans accent.
-      await tester.enterText(search, 'deplacement');
-      await tester.pump();
-      expect(find.text('Déplacement'), findsOneWidget);
-    },
-  );
+    // Un autre nom accentué est trouvé sans accent.
+    await tester.enterText(search, 'deplacement');
+    await tester.pump();
+    expect(find.text('Déplacement'), findsOneWidget);
+  });
 
   testWidgets(
     'le champ de recherche conserve son texte et son focus pendant le filtrage',
@@ -363,10 +353,7 @@ void main() {
 
       _slider(tester, 'effect:gaussian', 'radius').onChanged!(36);
       await tester.pump();
-      expect(
-        session.numberValue('effect:gaussian', radius),
-        closeTo(36, 1e-9),
-      );
+      expect(session.numberValue('effect:gaussian', radius), closeTo(36, 1e-9));
 
       await tester.tap(find.widgetWithText(ChoiceChip, 'Haute'));
       await tester.pump();
@@ -449,7 +436,10 @@ void main() {
         find.byKey(const ValueKey('control-toggle-effectMeta:gaussian-mask')),
       );
       await tester.pump();
-      expect(session.numberValue('effectMeta:gaussian', opacity), closeTo(0.4, 1e-9));
+      expect(
+        session.numberValue('effectMeta:gaussian', opacity),
+        closeTo(0.4, 1e-9),
+      );
       expect(session.numberValue('effectMeta:gaussian', mask), 0);
 
       await tester.tap(find.text('Réinitialiser'));
@@ -461,7 +451,10 @@ void main() {
         closeTo(radius.defaultValue, 1e-9),
       );
       // …ainsi que les options communes (propriétaire effectMeta:*).
-      expect(session.numberValue('effectMeta:gaussian', opacity), closeTo(1, 1e-9));
+      expect(
+        session.numberValue('effectMeta:gaussian', opacity),
+        closeTo(1, 1e-9),
+      );
       expect(session.numberValue('effectMeta:gaussian', mask), 1);
     },
   );

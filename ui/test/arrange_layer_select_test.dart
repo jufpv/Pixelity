@@ -67,7 +67,7 @@ void main() {
   }
 
   testWidgets(
-    'l\'outil Disposition sélectionne l\'Arrière-plan comme un calque normal',
+    'avec Disposition, un clic sur un autre calque n\'a aucun effet',
     (tester) async {
       final session = await pump(tester);
       // Par défaut le premier calque (Titre) est sélectionné.
@@ -78,11 +78,9 @@ void main() {
       await tester.tapAt(tester.getCenter(find.byType(CanvasPane)));
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(session.selectedLayer?.id, 'l-bg');
+      expect(session.selectedLayer?.id, 'l-title');
       final background = session.layers.firstWhere((l) => l.id == 'l-bg');
-      expect(background.name, 'Arrière-plan');
-      expect(background.width, 5472);
-      expect(background.height, 2736);
+      expect(background.transform, LayerTransform.identity);
     },
   );
 
@@ -90,6 +88,7 @@ void main() {
     'l\'outil Disposition déplace l\'Arrière-plan sélectionné au glissement',
     (tester) async {
       final session = await pump(tester);
+      session.selectLayer('l-bg');
       session.selectTool('arrange');
       await tester.pump();
       final center = tester.getCenter(find.byType(CanvasPane));
@@ -105,47 +104,43 @@ void main() {
     },
   );
 
-  testWidgets(
-    'le calque suit le pointeur pendant le geste', (tester) async {
-      final session = await pump(tester);
-      session.selectTool('arrange');
-      await tester.pump();
-      final center = tester.getCenter(find.byType(CanvasPane));
+  testWidgets('le calque suit le pointeur pendant le geste', (tester) async {
+    final session = await pump(tester);
+    session.selectLayer('l-bg');
+    session.selectTool('arrange');
+    await tester.pump();
+    final center = tester.getCenter(find.byType(CanvasPane));
 
-      final gesture = await tester.startGesture(center);
-      await gesture.moveBy(const Offset(40, 20));
-      await tester.pump();
-      // Le cœur reçoit le déplacement dès le mouvement du pointeur.
-      expect(session.transformUpdates, greaterThan(0));
-      final during = session.layers.firstWhere((l) => l.id == 'l-bg');
-      expect(during.transform.e, greaterThan(0));
-      expect(during.transform.f, greaterThan(0));
+    final gesture = await tester.startGesture(center);
+    await gesture.moveBy(const Offset(40, 20));
+    await tester.pump();
+    // Le cœur reçoit le déplacement dès le mouvement du pointeur.
+    expect(session.transformUpdates, greaterThan(0));
+    final during = session.layers.firstWhere((l) => l.id == 'l-bg');
+    expect(during.transform.e, greaterThan(0));
+    expect(during.transform.f, greaterThan(0));
 
-      await gesture.up();
-      await tester.pumpAndSettle();
-      final background = session.layers.firstWhere((l) => l.id == 'l-bg');
-      expect(background.transform.e, greaterThan(0));
-      expect(background.transform.f, greaterThan(0));
-      expect(session.history.last.label, 'Déplacer — Arrière-plan');
-    },
-  );
+    await gesture.up();
+    await tester.pumpAndSettle();
+    final background = session.layers.firstWhere((l) => l.id == 'l-bg');
+    expect(background.transform.e, greaterThan(0));
+    expect(background.transform.f, greaterThan(0));
+    expect(session.history.last.label, 'Déplacer — Arrière-plan');
+  });
 
   testWidgets(
     'un calque verrouillé n\'est pas déplacé par l\'outil Disposition',
     (tester) async {
       final session = await pump(tester);
+      session.selectLayer('l-bg');
       session.toggleLayerLock('l-bg');
       session.selectTool('arrange');
       await tester.pump();
-      final before = session.selectedLayer?.id;
 
       await tester.tapAt(tester.getCenter(find.byType(CanvasPane)));
       await tester.pump(const Duration(milliseconds: 400));
 
-      // Le calque verrouillé est ignoré ; le calque suivant sous le point
-      // (Détourage) peut être sélectionné à la place.
-      expect(session.selectedLayer?.id, isNot(before == 'l-bg' ? 'l-bg' : ''));
-      expect(session.selectedLayer?.id, isNot('l-bg'));
+      expect(session.selectedLayer?.id, 'l-bg');
       final background = session.layers.firstWhere((l) => l.id == 'l-bg');
       expect(background.transform, LayerTransform.identity);
     },
@@ -228,6 +223,26 @@ void main() {
       expect(session.history.last.label, 'Déplacer — Calque 1');
     },
   );
+
+  testWidgets('Disposition déplace ensemble tous les calques sélectionnés', (
+    tester,
+  ) async {
+    final session = await pump(tester);
+    session.selectLayers({'l-bg', 'l-cutout'}, primary: 'l-bg');
+    session.selectTool('arrange');
+    await tester.pump();
+    final center = tester.getCenter(find.byType(CanvasPane));
+
+    await tester.dragFrom(center, const Offset(40, 20));
+    await tester.pumpAndSettle();
+
+    for (final id in const ['l-bg', 'l-cutout']) {
+      final layer = session.layers.firstWhere((l) => l.id == id);
+      expect(layer.transform.e, greaterThan(0), reason: id);
+      expect(layer.transform.f, greaterThan(0), reason: id);
+    }
+    expect(session.history.last.label, 'Déplacer — 2 calques');
+  });
 
   testWidgets(
     'une poignée diagonale redimensionne en conservant l\'aspect original',
@@ -342,25 +357,23 @@ void main() {
   );
 
   testWidgets(
-    'un double appui Disposition sur un tracé vectoriel passe en édition de tracé',
+    'un double appui Disposition sur un tracé vectoriel n\'a aucun effet',
     (tester) async {
       final session = await pumpWithRect(tester);
+      final vectorId = session.selectedLayer!.id;
       final target = screenOf(tester, const Offset(50, 40));
       await tester.tapAt(target);
       await tester.pump(const Duration(milliseconds: 60));
       await tester.tapAt(target);
       await tester.pumpAndSettle();
 
-      expect(session.activeToolId, 'nodes');
-      final vector = session.layers.firstWhere(
-        (l) => l.kind == LayerKind.vector,
-      );
-      expect(session.selectedLayer?.id, vector.id);
+      expect(session.activeToolId, 'arrange');
+      expect(session.selectedLayer?.id, vectorId);
     },
   );
 
   testWidgets(
-    'un double appui Disposition sur un calque raster ne change pas d\'outil',
+    'un double appui Disposition sur un calque raster ne change rien',
     (tester) async {
       final session = await pump(tester);
       session.selectTool('arrange');
@@ -372,31 +385,30 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(session.activeToolId, 'arrange');
-      expect(session.selectedLayer?.id, 'l-bg');
+      expect(session.selectedLayer?.id, 'l-title');
     },
   );
-  testWidgets(
-    'l\'outil Sélection trace un rectangle sans déplacer le calque',
-    (tester) async {
-      final session = await pumpWithRect(tester);
-      final vectorId = session.selectedLayer!.id;
-      session.selectTool('select');
-      session.setChoice('tool:select', 'mode', 'Ajouter');
-      await tester.pump();
+  testWidgets('l\'outil Sélection trace un rectangle sans déplacer le calque', (
+    tester,
+  ) async {
+    final session = await pumpWithRect(tester);
+    final vectorId = session.selectedLayer!.id;
+    session.selectTool('select');
+    session.setChoice('tool:select', 'mode', 'Ajouter');
+    await tester.pump();
 
-      final start = screenOf(tester, const Offset(10, 20));
-      final end = screenOf(tester, const Offset(50, 40));
-      await tester.dragFrom(start, end - start);
-      await tester.pumpAndSettle();
+    final start = screenOf(tester, const Offset(10, 20));
+    final end = screenOf(tester, const Offset(50, 40));
+    await tester.dragFrom(start, end - start);
+    await tester.pumpAndSettle();
 
-      expect(session.selections, hasLength(1));
-      expect(session.selections.single, startsWith('rect:10,20,'));
-      expect(session.selections.single, endsWith(':Ajouter'));
-      final layer = session.layers.firstWhere((l) => l.id == vectorId);
-      expect(layer.transform.a, closeTo(1, 1e-6));
-      expect(layer.transform.d, closeTo(1, 1e-6));
-      expect(layer.transform.e, closeTo(0, 1e-6));
-      expect(layer.transform.f, closeTo(0, 1e-6));
-    },
-  );
+    expect(session.selections, hasLength(1));
+    expect(session.selections.single, startsWith('rect:10,20,'));
+    expect(session.selections.single, endsWith(':Ajouter'));
+    final layer = session.layers.firstWhere((l) => l.id == vectorId);
+    expect(layer.transform.a, closeTo(1, 1e-6));
+    expect(layer.transform.d, closeTo(1, 1e-6));
+    expect(layer.transform.e, closeTo(0, 1e-6));
+    expect(layer.transform.f, closeTo(0, 1e-6));
+  });
 }

@@ -30,8 +30,14 @@ void main() {
   testWidgets('éditeur — tablette / large', (tester) async {
     await _configure(tester, const Size(1360, 860));
     final session = MockSession();
-    await _pump(tester, MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: EditorScreen(session: session)));
-    await tester.tap(find.byKey(const ValueKey('rail-panel-Calques')));
+    await _pump(
+      tester,
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
     await tester.pumpAndSettle();
     await _capture(tester, '02-editeur-large.png');
   }, skip: !enabled);
@@ -39,14 +45,28 @@ void main() {
   testWidgets('éditeur — téléphone', (tester) async {
     await _configure(tester, const Size(430, 900));
     final session = MockSession();
-    await _pump(tester, MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: EditorScreen(session: session)));
+    await _pump(
+      tester,
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
     await _capture(tester, '03-editeur-phone.png');
   }, skip: !enabled);
 
   testWidgets('panneau réglages', (tester) async {
     await _configure(tester, const Size(430, 900));
     final session = MockSession();
-    await _pump(tester, MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: EditorScreen(session: session)));
+    await _pump(
+      tester,
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();
     await _capture(tester, '04-reglages.png');
@@ -55,7 +75,14 @@ void main() {
   testWidgets('panneau effets', (tester) async {
     await _configure(tester, const Size(430, 900));
     final session = MockSession();
-    await _pump(tester, MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: EditorScreen(session: session)));
+    await _pump(
+      tester,
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
     await tester.tap(find.byKey(const ValueKey('rail-panel-Effets')));
     await tester.pumpAndSettle();
     await _capture(tester, '05-effets.png');
@@ -106,7 +133,8 @@ Future<void> _loadFonts() async {
     final file = File(path);
     if (!file.existsSync()) return;
     final bytes = file.readAsBytesSync();
-    final loader = FontLoader(family)..addFont(Future.value(ByteData.view(bytes.buffer)));
+    final loader = FontLoader(family)
+      ..addFont(Future.value(ByteData.view(bytes.buffer)));
     await loader.load();
   }
 

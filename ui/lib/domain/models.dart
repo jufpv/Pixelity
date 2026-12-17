@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
@@ -36,13 +38,12 @@ class PathNodeData {
     VectorPointData? inHandle,
     VectorPointData? outHandle,
     bool? smooth,
-  }) =>
-      PathNodeData(
-        point: point ?? this.point,
-        inHandle: inHandle ?? this.inHandle,
-        outHandle: outHandle ?? this.outHandle,
-        smooth: smooth ?? this.smooth,
-      );
+  }) => PathNodeData(
+    point: point ?? this.point,
+    inHandle: inHandle ?? this.inHandle,
+    outHandle: outHandle ?? this.outHandle,
+    smooth: smooth ?? this.smooth,
+  );
 }
 
 /// Sous-tracé ouvert ou fermé.
@@ -79,17 +80,275 @@ class ShapeGeometryData {
   final int sides;
   final double innerRatio;
 
-  ShapeGeometryData copyWith({double? x, double? y, double? width, double? height, double? cornerRadius, int? sides, double? innerRatio}) =>
-      ShapeGeometryData(
-        kind: kind,
-        x: x ?? this.x,
-        y: y ?? this.y,
-        width: width ?? this.width,
-        height: height ?? this.height,
-        cornerRadius: cornerRadius ?? this.cornerRadius,
-        sides: sides ?? this.sides,
-        innerRatio: innerRatio ?? this.innerRatio,
-      );
+  /// Convertit la forme paramétrique en tracé (même géométrie que le cœur
+  /// Rust `VectorPath::from_shape`).
+  VectorPathData toPathData() {
+    const kappa = 0.5522848;
+    final left = x;
+    final top = y;
+    final w = math.max(0.0, width);
+    final h = math.max(0.0, height);
+    final right = left + w;
+    final bottom = top + h;
+    if (!left.isFinite ||
+        !top.isFinite ||
+        !w.isFinite ||
+        !h.isFinite ||
+        w <= 0 ||
+        h <= 0) {
+      return const VectorPathData([]);
+    }
+
+    SubpathData polygon(List<VectorPointData> points) => SubpathData(
+      nodes: [for (final p in points) PathNodeData(point: p)],
+      closed: true,
+    );
+
+    PathNodeData node(
+      double px,
+      double py, {
+      VectorPointData? inHandle,
+      VectorPointData? outHandle,
+      bool smooth = false,
+    }) => PathNodeData(
+      point: VectorPointData(px, py),
+      inHandle: inHandle,
+      outHandle: outHandle,
+      smooth: smooth,
+    );
+
+    SubpathData subpath;
+    switch (kind) {
+      case 'roundedRectangle':
+        final maxRadius = math.min(w, h) * 0.5;
+        final radius = cornerRadius.isFinite
+            ? cornerRadius.clamp(0.0, maxRadius).toDouble()
+            : 0.0;
+        if (radius <= 1e-6) {
+          subpath = polygon([
+            VectorPointData(left, top),
+            VectorPointData(right, top),
+            VectorPointData(right, bottom),
+            VectorPointData(left, bottom),
+          ]);
+        } else {
+          final k = radius * kappa;
+          subpath = SubpathData(
+            closed: true,
+            nodes: [
+              node(left + radius, top, inHandle: VectorPointData(-k, 0)),
+              node(right - radius, top, outHandle: VectorPointData(k, 0)),
+              node(right, top + radius, inHandle: VectorPointData(0, -k)),
+              node(right, bottom - radius, outHandle: VectorPointData(0, k)),
+              node(right - radius, bottom, inHandle: VectorPointData(k, 0)),
+              node(left + radius, bottom, outHandle: VectorPointData(-k, 0)),
+              node(left, bottom - radius, inHandle: VectorPointData(0, k)),
+              node(left, top + radius, outHandle: VectorPointData(0, -k)),
+            ],
+          );
+        }
+      case 'ellipse':
+        final cx = (left + right) * 0.5;
+        final cy = (top + bottom) * 0.5;
+        final rx = (right - left) * 0.5;
+        final ry = (bottom - top) * 0.5;
+        final kx = rx * kappa;
+        final ky = ry * kappa;
+        subpath = SubpathData(
+          closed: true,
+          nodes: [
+            node(
+              cx + rx,
+              cy,
+              inHandle: VectorPointData(0, -ky),
+              outHandle: VectorPointData(0, ky),
+              smooth: true,
+            ),
+            node(
+              cx,
+              cy + ry,
+              inHandle: VectorPointData(kx, 0),
+              outHandle: VectorPointData(-kx, 0),
+              smooth: true,
+            ),
+            node(
+              cx - rx,
+              cy,
+              inHandle: VectorPointData(0, ky),
+              outHandle: VectorPointData(0, -ky),
+              smooth: true,
+            ),
+            node(
+              cx,
+              cy - ry,
+              inHandle: VectorPointData(-kx, 0),
+              outHandle: VectorPointData(kx, 0),
+              smooth: true,
+            ),
+          ],
+        );
+      case 'line':
+        subpath = SubpathData(
+          closed: false,
+          nodes: [node(left, top), node(right, bottom)],
+        );
+      case 'triangle':
+        final cx = left + w * 0.5;
+        subpath = polygon([
+          VectorPointData(cx, top),
+          VectorPointData(right, bottom),
+          VectorPointData(left, bottom),
+        ]);
+      case 'diamond':
+        final cx = left + w * 0.5;
+        final cy = top + h * 0.5;
+        subpath = polygon([
+          VectorPointData(cx, top),
+          VectorPointData(right, cy),
+          VectorPointData(cx, bottom),
+          VectorPointData(left, cy),
+        ]);
+      case 'pentagon':
+        final sidesClamped = sides < 3 ? 3 : math.min(sides, 64);
+        final raw = <Offset>[];
+        for (var i = 0; i < sidesClamped; i++) {
+          final angle = -math.pi / 2 + 2 * math.pi * i / sidesClamped;
+          raw.add(Offset(math.cos(angle), math.sin(angle)));
+        }
+        subpath = polygon(_normalizeShapePoints(raw, left, top, right, bottom));
+      case 'star':
+        final branches = sides < 3 ? 3 : math.min(sides, 64);
+        final ratio = innerRatio.isFinite
+            ? innerRatio.clamp(0.05, 0.95).toDouble()
+            : 0.5;
+        final step = math.pi / branches;
+        final raw = <Offset>[];
+        for (var i = 0; i < branches * 2; i++) {
+          final angle = -math.pi / 2 + step * i;
+          final r = i.isEven ? 1.0 : ratio;
+          raw.add(Offset(math.cos(angle) * r, math.sin(angle) * r));
+        }
+        subpath = polygon(_normalizeShapePoints(raw, left, top, right, bottom));
+      case 'arrow':
+        final cy = (top + bottom) * 0.5;
+        final shaftHalf = h * 0.25;
+        final headBase = left + w * 0.6;
+        subpath = polygon([
+          VectorPointData(left, cy - shaftHalf),
+          VectorPointData(headBase, cy - shaftHalf),
+          VectorPointData(headBase, top),
+          VectorPointData(right, cy),
+          VectorPointData(headBase, bottom),
+          VectorPointData(headBase, cy + shaftHalf),
+          VectorPointData(left, cy + shaftHalf),
+        ]);
+      case 'heart':
+        VectorPointData p(double u, double v) =>
+            VectorPointData(left + u * w, top + v * h);
+        VectorPointData hnd(double u, double v) =>
+            VectorPointData(u * w, v * h);
+        PathNodeData heartNode(
+          double u,
+          double v,
+          double iu,
+          double iv,
+          double ou,
+          double ov,
+          bool smooth,
+        ) => PathNodeData(
+          point: p(u, v),
+          inHandle: hnd(iu, iv),
+          outHandle: hnd(ou, ov),
+          smooth: smooth,
+        );
+        subpath = SubpathData(
+          closed: true,
+          nodes: [
+            heartNode(
+              0.5,
+              1,
+              0.3333333,
+              -0.2777778,
+              -0.3333333,
+              -0.2777778,
+              false,
+            ),
+            heartNode(0, 0.2777778, 0, 0.1666667, 0, -0.2, true),
+            heartNode(0.2777778, 0, -0.1333333, 0, 0.1111111, 0, true),
+            heartNode(
+              0.5,
+              0.1888889,
+              -0.03333333,
+              -0.1111111,
+              0.03333333,
+              -0.1111111,
+              false,
+            ),
+            heartNode(0.7222222, 0, -0.1111111, 0, 0.1333333, 0, true),
+            heartNode(1, 0.2777778, 0, -0.2, 0, 0.1666667, true),
+          ],
+        );
+      default:
+        subpath = polygon([
+          VectorPointData(left, top),
+          VectorPointData(right, top),
+          VectorPointData(right, bottom),
+          VectorPointData(left, bottom),
+        ]);
+    }
+    return VectorPathData([subpath]);
+  }
+
+  static List<VectorPointData> _normalizeShapePoints(
+    List<Offset> raw,
+    double left,
+    double top,
+    double right,
+    double bottom,
+  ) {
+    var minX = double.infinity;
+    var minY = double.infinity;
+    var maxX = double.negativeInfinity;
+    var maxY = double.negativeInfinity;
+    for (final point in raw) {
+      minX = math.min(minX, point.dx);
+      minY = math.min(minY, point.dy);
+      maxX = math.max(maxX, point.dx);
+      maxY = math.max(maxY, point.dy);
+    }
+    final spanX = maxX - minX;
+    final spanY = maxY - minY;
+    return [
+      for (final point in raw)
+        () {
+          final u = spanX.abs() > 1e-6 ? (point.dx - minX) / spanX : 0.5;
+          final v = spanY.abs() > 1e-6 ? (point.dy - minY) / spanY : 0.5;
+          return VectorPointData(
+            left + u * (right - left),
+            top + v * (bottom - top),
+          );
+        }(),
+    ];
+  }
+
+  ShapeGeometryData copyWith({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? cornerRadius,
+    int? sides,
+    double? innerRatio,
+  }) => ShapeGeometryData(
+    kind: kind,
+    x: x ?? this.x,
+    y: y ?? this.y,
+    width: width ?? this.width,
+    height: height ?? this.height,
+    cornerRadius: cornerRadius ?? this.cornerRadius,
+    sides: sides ?? this.sides,
+    innerRatio: innerRatio ?? this.innerRatio,
+  );
 }
 
 /// Arrêt de dégradé.
@@ -102,28 +361,28 @@ class GradientStopData {
 /// Remplissage d'un tracé ou d'un style (couleur unie ou dégradé).
 class FillData {
   const FillData.solid(this.colorArgb)
-      : kind = 'solid',
-        start = null,
-        end = null,
-        center = null,
-        radius = 0,
-        stops = const [];
+    : kind = 'solid',
+      start = null,
+      end = null,
+      center = null,
+      radius = 0,
+      stops = const [];
   const FillData.linear({
     required this.start,
     required this.end,
     required this.stops,
-  })  : kind = 'linear',
-        colorArgb = 0,
-        center = null,
-        radius = 0;
+  }) : kind = 'linear',
+       colorArgb = 0,
+       center = null,
+       radius = 0;
   const FillData.radial({
     required this.center,
     required this.radius,
     required this.stops,
-  })  : kind = 'radial',
-        colorArgb = 0,
-        start = null,
-        end = null;
+  }) : kind = 'radial',
+       colorArgb = 0,
+       start = null,
+       end = null;
 
   final String kind;
   final int colorArgb;
@@ -172,14 +431,13 @@ class VectorData {
     PathStrokeData? stroke,
     String? fillRule,
     bool clearShape = false,
-  }) =>
-      VectorData(
-        shape: clearShape ? null : (shape ?? this.shape),
-        path: path ?? this.path,
-        fill: fill ?? this.fill,
-        stroke: stroke ?? this.stroke,
-        fillRule: fillRule ?? this.fillRule,
-      );
+  }) => VectorData(
+    shape: clearShape ? null : (shape ?? this.shape),
+    path: path ?? this.path,
+    fill: fill ?? this.fill,
+    stroke: stroke ?? this.stroke,
+    fillRule: fillRule ?? this.fillRule,
+  );
 }
 
 /// Contour de style de calque.
@@ -276,25 +534,24 @@ class TextData {
     bool? pathFlip,
     double? pathSpacing,
     bool clearPath = false,
-  }) =>
-      TextData(
-        content: content ?? this.content,
-        fontFamily: fontFamily ?? this.fontFamily,
-        fontSize: fontSize ?? this.fontSize,
-        fontWeight: fontWeight ?? this.fontWeight,
-        colorArgb: colorArgb ?? this.colorArgb,
-        align: align ?? this.align,
-        tracking: tracking ?? this.tracking,
-        lineHeight: lineHeight ?? this.lineHeight,
-        ligatures: ligatures ?? this.ligatures,
-        x: x ?? this.x,
-        y: y ?? this.y,
-        maxWidth: maxWidth ?? this.maxWidth,
-        pathLayerId: clearPath ? null : (pathLayerId ?? this.pathLayerId),
-        pathOffset: pathOffset ?? this.pathOffset,
-        pathFlip: pathFlip ?? this.pathFlip,
-        pathSpacing: pathSpacing ?? this.pathSpacing,
-      );
+  }) => TextData(
+    content: content ?? this.content,
+    fontFamily: fontFamily ?? this.fontFamily,
+    fontSize: fontSize ?? this.fontSize,
+    fontWeight: fontWeight ?? this.fontWeight,
+    colorArgb: colorArgb ?? this.colorArgb,
+    align: align ?? this.align,
+    tracking: tracking ?? this.tracking,
+    lineHeight: lineHeight ?? this.lineHeight,
+    ligatures: ligatures ?? this.ligatures,
+    x: x ?? this.x,
+    y: y ?? this.y,
+    maxWidth: maxWidth ?? this.maxWidth,
+    pathLayerId: clearPath ? null : (pathLayerId ?? this.pathLayerId),
+    pathOffset: pathOffset ?? this.pathOffset,
+    pathFlip: pathFlip ?? this.pathFlip,
+    pathSpacing: pathSpacing ?? this.pathSpacing,
+  );
 }
 
 /// Transformation affine d'un calque (`x' = a·x + c·y + e`, `y' = b·x + d·y + f`).
@@ -318,16 +575,12 @@ class LayerTransform {
   static const identity = LayerTransform();
 
   /// Applique la transformation complète à un point (ancre).
-  Offset applyPoint(Offset point) => Offset(
-        a * point.dx + c * point.dy + e,
-        b * point.dx + d * point.dy + f,
-      );
+  Offset applyPoint(Offset point) =>
+      Offset(a * point.dx + c * point.dy + e, b * point.dx + d * point.dy + f);
 
   /// Applique uniquement la partie linéaire à un vecteur (poignée relative).
-  Offset applyVector(Offset vector) => Offset(
-        a * vector.dx + c * vector.dy,
-        b * vector.dx + d * vector.dy,
-      );
+  Offset applyVector(Offset vector) =>
+      Offset(a * vector.dx + c * vector.dy, b * vector.dx + d * vector.dy);
 
   /// Inverse la transformation sur un point, ou `null` si elle est dégénérée.
   Offset? inversePoint(Offset point) {
@@ -468,7 +721,13 @@ class NewDocumentSpec {
 }
 
 class DocumentPreset {
-  const DocumentPreset(this.name, this.width, this.height, this.resolution, this.category);
+  const DocumentPreset(
+    this.name,
+    this.width,
+    this.height,
+    this.resolution,
+    this.category,
+  );
   final String name;
   final int width;
   final int height;
@@ -526,7 +785,12 @@ class BrushSpec {
 }
 
 class ExportFormat {
-  const ExportFormat(this.id, this.name, this.extension, {this.experimental = false});
+  const ExportFormat(
+    this.id,
+    this.name,
+    this.extension, {
+    this.experimental = false,
+  });
 
   final String id;
   final String name;

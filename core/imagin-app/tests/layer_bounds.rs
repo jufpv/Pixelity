@@ -337,3 +337,192 @@ fn transformation_ne_borne_pas_la_taille_locale_du_calque() {
         .expect("contenu");
     assert!(tiles.get(160, 60).a > 0);
 }
+
+#[test]
+fn rognage_d_une_forme_vectorielle_coupe_le_trace_sans_masque() {
+    let mut state = new_state(100, 100);
+    apply(
+        &mut state,
+        SessionCommand::AddVectorLayer {
+            data: VectorData {
+                shape: Some(ShapeGeometry::new(
+                    ShapeKind::Rectangle,
+                    Rect::new(10, 10, 80, 70),
+                )),
+                fill: Some(Fill::Solid(Rgba8::new(255, 0, 0, 255))),
+                ..VectorData::default()
+            },
+            name: Some("Rectangle".to_string()),
+        },
+    );
+    let id = state.snapshot().layers[0].id.clone();
+    apply(&mut state, SessionCommand::SelectLayer(id.clone()));
+    apply(
+        &mut state,
+        SessionCommand::CropLayers {
+            x: 0.0,
+            y: 0.0,
+            width: 50,
+            height: 100,
+        },
+    );
+    let snapshot = state.snapshot();
+    let layer = snapshot.layers.iter().find(|l| l.id == id).expect("calque");
+    let vector = layer.vector.as_ref().expect("vecteur");
+    // La forme paramétrique est remplacée par un tracé coupé, sans masque.
+    assert!(vector.shape.is_none());
+    assert!(!layer.has_mask);
+    assert!(state.to_archive().content.mask(&id).is_none());
+    let subpath = vector.path.subpaths.first().expect("sous-tracé");
+    assert!(subpath.closed);
+    assert_eq!(subpath.nodes.len(), 4);
+    // Les coupures sont des segments droits à x = 50 (bords du rectangle).
+    let mut cut_nodes = subpath
+        .nodes
+        .iter()
+        .filter(|node| (node.point.x - 50.0).abs() < 1e-3)
+        .map(|node| node.point.y)
+        .collect::<Vec<_>>();
+    cut_nodes.sort_by(|a, b| a.partial_cmp(b).expect("ordonné"));
+    assert_eq!(cut_nodes.len(), 2);
+    assert!((cut_nodes[0] - 10.0).abs() < 1e-3);
+    assert!((cut_nodes[1] - 80.0).abs() < 1e-3);
+    assert!(subpath.nodes.iter().all(|node| node.point.x <= 50.0 + 1e-3));
+    // Les bornes du calque suivent le tracé coupé.
+    assert!(layer.bounds.right() <= 50);
+    assert_eq!(layer.bounds.x, 10);
+    assert_eq!(layer.bounds.y, 10);
+}
+
+#[test]
+fn deplacement_groupe_deplace_tous_les_calques_et_s_annule_en_un_geste() {
+    let mut state = new_state(64, 64);
+    let first = state.snapshot().layers[0].id.clone();
+    apply(
+        &mut state,
+        SessionCommand::AddLayer {
+            kind: LayerKind::Raster,
+            name: "Second".to_string(),
+        },
+    );
+    let second = state.snapshot().layers[0].id.clone();
+    assert_ne!(first, second);
+    let before_first = state
+        .snapshot()
+        .layers
+        .iter()
+        .find(|l| l.id == first)
+        .unwrap()
+        .transform;
+    let before_second = state
+        .snapshot()
+        .layers
+        .iter()
+        .find(|l| l.id == second)
+        .unwrap()
+        .transform;
+    apply(
+        &mut state,
+        SessionCommand::BeginLayersTransform {
+            ids: vec![first.clone(), second.clone()],
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::UpdateLayerTransform {
+            id: first.clone(),
+            dx: 12.0,
+            dy: 6.0,
+        },
+    );
+    apply(&mut state, SessionCommand::EndLayerTransform);
+    let snapshot = state.snapshot();
+    for id in [&first, &second] {
+        let transform = snapshot
+            .layers
+            .iter()
+            .find(|l| &l.id == id)
+            .unwrap()
+            .transform;
+        assert!((transform.e - 12.0).abs() < 1e-6, "{transform:?}");
+        assert!((transform.f - 6.0).abs() < 1e-6, "{transform:?}");
+    }
+    assert_eq!(
+        snapshot.history.last().unwrap().label,
+        "Déplacer — 2 calques"
+    );
+    apply(&mut state, SessionCommand::Undo);
+    let undone = state.snapshot();
+    assert_eq!(
+        undone
+            .layers
+            .iter()
+            .find(|l| l.id == first)
+            .unwrap()
+            .transform,
+        before_first
+    );
+    assert_eq!(
+        undone
+            .layers
+            .iter()
+            .find(|l| l.id == second)
+            .unwrap()
+            .transform,
+        before_second
+    );
+}
+
+#[test]
+fn selection_restreint_la_peinture_dans_le_repere_du_calque_deplace() {
+    let mut state = new_state(64, 64);
+    let id = state.snapshot().layers[0].id.clone();
+    // Déplace le calque de +20 px vers la droite.
+    apply(
+        &mut state,
+        SessionCommand::SetLayerTransform {
+            id: id.clone(),
+            transform: imagin_core::Affine::translation(20.0, 0.0),
+        },
+    );
+    // Sélection en coordonnées document : x 30..40 -> local x 10..20.
+    apply(
+        &mut state,
+        SessionCommand::SelectRectangle {
+            x: 30,
+            y: 0,
+            width: 10,
+            height: 64,
+            feather: 0.0,
+            mode: "Nouveau".to_string(),
+            antialias: false,
+        },
+    );
+    for (control, value) in [
+        ("size", 20.0),
+        ("hardness", 1.0),
+        ("opacity", 1.0),
+        ("flow", 1.0),
+        ("smoothing", 0.0),
+    ] {
+        set_number(&mut state, "tool:brush", control, value);
+    }
+    // Point document (35, 20) -> local (15, 20), au centre de la sélection.
+    apply(
+        &mut state,
+        SessionCommand::BeginStroke {
+            x: 35.0,
+            y: 20.0,
+            pressure: 1.0,
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+        },
+    );
+    apply(&mut state, SessionCommand::EndStroke);
+    let archive = state.to_archive();
+    let tiles = archive.content.tiles(&id).expect("tuiles peintes");
+    // Peint dans la sélection locale (x = 15)...
+    assert!(tiles.get(15, 20).a > 0, "pixel dans la sélection non peint");
+    // ...mais pas hors de la sélection locale (x = 8, pourtant dans le dab).
+    assert_eq!(tiles.get(8, 20).a, 0, "peinture hors de la sélection");
+}

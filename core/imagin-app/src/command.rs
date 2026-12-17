@@ -288,6 +288,8 @@ pub enum SessionCommand {
     SetLayerTransform { id: String, transform: Affine },
     /// Démarre un geste de déplacement interactif coalescé (un seul historique).
     BeginLayerTransform { id: String },
+    /// Démarre un déplacement interactif groupé de plusieurs calques.
+    BeginLayersTransform { ids: Vec<String> },
     /// Met à jour le déplacement cumulé du geste en cours (coordonnées
     /// affichées, comme `TranslateLayer`).
     UpdateLayerTransform { id: String, dx: f32, dy: f32 },
@@ -336,6 +338,16 @@ pub enum SessionCommand {
         id: String,
         /// Nouvelles données vectorielles.
         data: VectorData,
+    },
+    /// Fusionne géométriquement les sous-tracés d'un calque vectoriel.
+    ///
+    /// Le tracé résultant est calculé par l'appelant FFI via
+    /// `imagin-render-cpu` (union booléenne des sous-tracés).
+    MergeVectorPaths {
+        /// Calque vectoriel dont les tracés sont fusionnés.
+        id: String,
+        /// Tracé fusionné résultant.
+        path: VectorPath,
     },
     /// Applique une opération booléenne entre deux calques vectoriels.
     ///

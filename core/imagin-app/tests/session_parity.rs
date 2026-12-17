@@ -710,10 +710,7 @@ fn add_group_insere_en_tete_et_selectionne() {
 #[test]
 fn group_layer_cree_un_groupe_et_indente_le_calque() {
     let mut state = seeded();
-    let kind = apply(
-        &mut state,
-        SessionCommand::GroupLayer("l-bg".to_string()),
-    );
+    let kind = apply(&mut state, SessionCommand::GroupLayer("l-bg".to_string()));
     assert_eq!(kind, EventKind::Layers);
     let snapshot = state.snapshot();
     assert_eq!(snapshot.layers.len(), 6);
@@ -741,10 +738,7 @@ fn group_layer_cree_un_groupe_et_indente_le_calque() {
 
     // Calque inexistant : aucun effet.
     let before = state.snapshot();
-    apply(
-        &mut state,
-        SessionCommand::GroupLayer("l-404".to_string()),
-    );
+    apply(&mut state, SessionCommand::GroupLayer("l-404".to_string()));
     assert_eq!(state.snapshot().layers.len(), before.layers.len());
     assert_eq!(state.snapshot().history.len(), before.history.len());
 }

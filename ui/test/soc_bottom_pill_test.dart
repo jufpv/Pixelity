@@ -3,6 +3,7 @@ import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/domain/controls.dart';
+import 'package:imagin/domain/models.dart';
 import 'package:imagin/features/editor/bottom_tool_controls.dart';
 import 'package:imagin/features/editor/bottom_crop_controls.dart';
 import 'package:imagin/features/editor/bottom_tool_pill.dart';
@@ -297,6 +298,7 @@ void main() {
       _useSurface(tester, const Size(1200, 1200));
       final session = MockSession();
       addTearDown(session.dispose);
+      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -319,6 +321,7 @@ void main() {
         _useSurface(tester, const Size(1200, 1200));
         final session = MockSession();
         addTearDown(session.dispose);
+        session.selectLayer('l-bg');
 
         await tester.pumpWidget(
           MaterialApp(

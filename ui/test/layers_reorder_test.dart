@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/core/widgets.dart';
 import 'package:imagin/data/mock_session.dart';
+import 'package:imagin/domain/models.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:imagin/features/editor/panels/layers_panel.dart';
 import 'package:imagin/features/editor/sidebar_groups.dart';
@@ -163,8 +164,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('rail-panel-Calques')));
-    await tester.pumpAndSettle();
     expect(find.byType(LayersPanel), findsOneWidget);
 
     final layersZone = find.byKey(const ValueKey('editor-layers-panel'));
@@ -297,7 +296,31 @@ void main() {
     final layerCount = session.layers.length;
     await tester.tap(addLayerButton);
     await tester.pumpAndSettle();
+    // Le « + » demande d'abord le type parmi Pixel, Vecteur et Texte.
+    expect(find.byKey(const ValueKey('add-layer-type-dialog')), findsOneWidget);
+    for (final key in const [
+      'add-layer-type-pixel',
+      'add-layer-type-vector',
+      'add-layer-type-text',
+    ]) {
+      expect(find.byKey(ValueKey(key)), findsOneWidget);
+    }
+    await tester.tap(find.byKey(const ValueKey('add-layer-type-pixel')));
+    await tester.pumpAndSettle();
     expect(session.layers.length, layerCount + 1);
+    expect(session.layers.first.kind, LayerKind.raster);
+
+    await tester.tap(addLayerButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('add-layer-type-vector')));
+    await tester.pumpAndSettle();
+    expect(session.layers.first.kind, LayerKind.vector);
+
+    await tester.tap(addLayerButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('add-layer-type-text')));
+    await tester.pumpAndSettle();
+    expect(session.layers.first.kind, LayerKind.text);
   });
   test(
     'glisser un calque dans un groupe et déplacer un groupe reste cohérent',
@@ -387,28 +410,119 @@ void main() {
         expect(glass.tint, isNull, reason: '$id ne doit pas être surligné');
       }
 
-      // Les enfants étant déjà sélectionnés normalement, un clic sur l'un
-      // d'eux ouvre directement son menu d'actions.
-      final childTile = find.byKey(const ValueKey('layer-tile-l-cutout'));
-      await tester.tap(childTile);
+      // Un second clic sur l'objet groupe ouvre son menu d'actions.
+      final groupTile = find.byKey(const ValueKey('layer-tile-l-group'));
+      await tester.tap(groupTile);
       await tester.pumpAndSettle();
       expect(find.text('Grouper'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('layer-menu-name')),
+          matching: find.text('Sujet'),
+        ),
+        findsOneWidget,
+      );
       await tester.tapAt(const Offset(5, 5));
       await tester.pumpAndSettle();
 
-      // Sélectionner explicitement un seul enfant ne touche pas au groupe.
-      await tester.tap(find.byKey(const ValueKey('layer-tile-l-bg')));
-      await tester.pumpAndSettle();
+      // Un clic sur un enfant d'un groupe sélectionné réduit la sélection à
+      // cet enfant sans ouvrir de menu ; le second clic ouvre son menu.
+      final childTile = find.byKey(const ValueKey('layer-tile-l-cutout'));
       await tester.tap(childTile);
       await tester.pumpAndSettle();
       expect(session.selectedLayerIds, {'l-cutout'});
       expect(session.selectedLayer?.id, 'l-cutout');
-      final groupGlass = tester.widget<GlassPanel>(
-        find.byKey(const ValueKey('layer-tile-l-group')),
-      );
+      expect(find.text('Grouper'), findsNothing);
+      final groupGlass = tester.widget<GlassPanel>(groupTile);
       expect(groupGlass.tint, isNull);
+      await tester.tap(childTile);
+      await tester.pumpAndSettle();
+      expect(find.text('Grouper'), findsOneWidget);
     },
   );
+
+  test('supprimer un groupe supprime tous ses enfants', () {
+    final session = MockSession();
+    addTearDown(session.dispose);
+
+    // Groupe imbriqué dans « Sujet » : toute la descendance doit partir.
+    session.groupLayer('l-cutout');
+    expect(session.layers.length, 6);
+    session.deleteLayer('l-group');
+    expect(session.layers.map((l) => l.id).toList(), ['l-title', 'l-bg']);
+    expect(session.selectedLayer?.id, 'l-title');
+  });
+
+  testWidgets('un calque vectoriel expose l\'action Fusionner les tracés', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 700);
+    addTearDown(tester.view.reset);
+
+    final session = MockSession();
+    addTearDown(session.dispose);
+    session.addVectorLayer(
+      const VectorData(
+        shape: ShapeGeometryData(
+          kind: 'rectangle',
+          x: 10,
+          y: 10,
+          width: 40,
+          height: 40,
+        ),
+        path: VectorPathData([
+          SubpathData(
+            nodes: [
+              PathNodeData(point: VectorPointData(10, 10)),
+              PathNodeData(point: VectorPointData(50, 10)),
+              PathNodeData(point: VectorPointData(50, 50)),
+              PathNodeData(point: VectorPointData(10, 50)),
+            ],
+            closed: true,
+          ),
+          SubpathData(
+            nodes: [
+              PathNodeData(point: VectorPointData(30, 30)),
+              PathNodeData(point: VectorPointData(70, 30)),
+              PathNodeData(point: VectorPointData(70, 70)),
+              PathNodeData(point: VectorPointData(30, 70)),
+            ],
+            closed: true,
+          ),
+        ]),
+      ),
+      name: 'Formes',
+    );
+    final layerId = session.selectedLayer!.id;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            child: ListenableBuilder(
+              listenable: session,
+              builder: (_, _) => LayersPanel(session: session),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final tile = find.byKey(ValueKey('layer-tile-$layerId'));
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(find.text('Fusionner les tracés'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('layer-menu-action-mergePaths')),
+    );
+    await tester.pumpAndSettle();
+    expect(session.history.last.label, 'Fusionner les tracés — Formes');
+    final layer = session.layers.firstWhere((l) => l.id == layerId);
+    expect(layer.vector!.shape, isNull);
+  });
 
   testWidgets(
     'chaque ligne de calque expose Dupliquer, Renommer et Supprimer',

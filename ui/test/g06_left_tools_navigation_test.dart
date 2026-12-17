@@ -17,6 +17,7 @@ Future<MockSession> _pumpEditor(WidgetTester tester, Size size) async {
   _useSurface(tester, size);
   final session = MockSession();
   addTearDown(session.dispose);
+  session.selectLayer('l-bg');
   await tester.pumpWidget(
     MaterialApp(
       theme: buildTheme(),

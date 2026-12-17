@@ -996,8 +996,6 @@ void main() {
         closeTo(140, 1e-9),
       );
 
-      await tester.tap(find.byKey(const ValueKey('rail-panel-Calques')));
-      await _pumpDirect(tester);
       expect(find.byType(LayersPanel), findsOneWidget);
       final beforeVisibility = session.presented.length;
       final titleTile = find.byKey(const ValueKey('layer-tile-l-title'));
@@ -1041,6 +1039,9 @@ void main() {
       );
       expect(session.selectedLayer!.opacity, closeTo(0.45, 1e-9));
 
+      // Les outils photo/effets sont disponibles pour un calque raster.
+      session.selectLayer('l-bg');
+      await _pumpDirect(tester);
       final selected = session.selectedLayer!;
       session.addEffect(selected.id, 'gaussian');
       await _pumpDirect(tester);

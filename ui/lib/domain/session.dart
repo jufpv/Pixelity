@@ -25,11 +25,29 @@ abstract class ImaginSession extends ChangeNotifier {
   ImaginLayer? get selectedLayer;
 
   Set<String>? _selectedLayerGroup;
+  bool _layersDeselected = false;
+
+  /// Vrai quand l'utilisateur a explicitement désélectionné tous les calques.
+  bool get layerSelectionCleared => _layersDeselected;
+
+  /// Réinitialise l'état « aucun calque sélectionné » après une sélection
+  /// explicite (utilisé aussi par les sessions adossées au cœur).
+  void markLayerSelectionSelected() {
+    _layersDeselected = false;
+  }
+
+  /// Désélectionne tous les calques.
+  void clearLayerSelection() {
+    _selectedLayerGroup = null;
+    _layersDeselected = true;
+    notifyListeners();
+  }
 
   /// Identifiants des calques actuellement sélectionnés. La sélection simple
   /// contient le calque principal ; l'outil de sélection de calque peut en
   /// sélectionner plusieurs au lasso rectangulaire.
   Set<String> get selectedLayerIds {
+    if (_layersDeselected) return const {};
     final current = selectedLayer?.id;
     final group = _selectedLayerGroup;
     if (group == null || group.isEmpty) {
@@ -46,6 +64,7 @@ abstract class ImaginSession extends ChangeNotifier {
   /// Efface la sélection multiple (retour à la sélection simple).
   void clearLayerSelectionGroup() {
     _selectedLayerGroup = null;
+    _layersDeselected = false;
   }
 
   /// Sélectionne un ensemble de calques. Le calque principal reste celui
@@ -57,6 +76,10 @@ abstract class ImaginSession extends ChangeNotifier {
       for (final layer in layers)
         if (requested.contains(layer.id)) layer.id,
     };
+    if (valid.isEmpty) {
+      clearLayerSelection();
+      return;
+    }
     final currentId = selectedLayer?.id;
     final nextPrimary = primary != null && valid.contains(primary)
         ? primary
@@ -172,6 +195,9 @@ abstract class ImaginSession extends ChangeNotifier {
   void groupLayer(String id);
   void addMask(String id);
   void moveLayer(String id, int delta);
+
+  /// Fusionne géométriquement les sous-tracés d'un calque vectoriel.
+  void mergeVectorPaths(String id);
 
   /// Rend une vignette PNG légère d'un calque isolé, calculée de façon
   /// différée (le moteur Rust la produit à basse résolution depuis la source ;
@@ -444,6 +470,14 @@ abstract class ImaginSession extends ChangeNotifier {
 
   /// Démarre un déplacement interactif (un seul geste d'historique).
   void beginLayerTransform(String id) {}
+
+  /// Démarre un déplacement groupé de plusieurs calques (même geste et même
+  /// entrée d'historique).
+  void beginLayersTransform(Iterable<String> ids) {
+    final list = ids.toList();
+    if (list.isEmpty) return;
+    beginLayerTransform(list.first);
+  }
 
   /// Met à jour le déplacement cumulé depuis le début du geste (pixels
   /// affichés) ; `dx`/`dy` sont cumulés, pas incrémentaux.

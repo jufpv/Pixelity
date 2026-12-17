@@ -236,7 +236,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   Rect? _cropDragStartRect;
   Offset? _cropDragStartDoc;
   Offset? _arrangeStart;
-  Offset? _doubleTapLocal;
   String? _arrangeLayerId;
   Offset _arrangeDelta = Offset.zero;
   _ArrangeHandle? _arrangeHandle;
@@ -1896,6 +1895,39 @@ class _CanvasPaneState extends State<CanvasPane> {
             join: 'round',
           )
         : null;
+    final selected = session.selectedLayer;
+    if (selected != null && selected.kind == LayerKind.vector) {
+      // Sur un calque vectoriel sélectionné, la nouvelle forme est ajoutée
+      // comme sous-tracé du même calque au lieu de créer un nouveau calque.
+      final existing = selected.vector ?? const VectorData();
+      var basePath = existing.path;
+      if (basePath.subpaths.isEmpty && existing.shape != null) {
+        basePath = existing.shape!.toPathData();
+      }
+      var shapePath = geometry.toPathData();
+      final transform = selected.transform;
+      final isIdentity =
+          transform.a == 1 &&
+          transform.b == 0 &&
+          transform.c == 0 &&
+          transform.d == 1 &&
+          transform.e == 0 &&
+          transform.f == 0;
+      if (!isIdentity) {
+        shapePath = _vectorPathToLayerLocal(shapePath, transform);
+      }
+      session.updateVectorLayer(
+        selected.id,
+        VectorData(
+          shape: null,
+          path: VectorPathData([...basePath.subpaths, ...shapePath.subpaths]),
+          fill: FillData.solid(fillColor),
+          stroke: stroke,
+          fillRule: existing.fillRule,
+        ),
+      );
+      return;
+    }
     session.addVectorLayer(
       VectorData(
         shape: geometry,
@@ -1904,6 +1936,51 @@ class _CanvasPaneState extends State<CanvasPane> {
         path: const VectorPathData([]),
       ),
     );
+  }
+
+  VectorPathData _vectorPathToLayerLocal(
+    VectorPathData path,
+    LayerTransform transform,
+  ) {
+    Offset applyPoint(Offset p) => transform.inversePoint(p) ?? p;
+    Offset applyVector(Offset v) {
+      final origin = applyPoint(Offset.zero);
+      final point = applyPoint(v);
+      return point - origin;
+    }
+
+    return VectorPathData([
+      for (final subpath in path.subpaths)
+        SubpathData(
+          closed: subpath.closed,
+          nodes: [
+            for (final node in subpath.nodes)
+              PathNodeData(
+                point: () {
+                  final p = applyPoint(Offset(node.point.x, node.point.y));
+                  return VectorPointData(p.dx, p.dy);
+                }(),
+                inHandle: node.inHandle == null
+                    ? null
+                    : () {
+                        final v = applyVector(
+                          Offset(node.inHandle!.x, node.inHandle!.y),
+                        );
+                        return VectorPointData(v.dx, v.dy);
+                      }(),
+                outHandle: node.outHandle == null
+                    ? null
+                    : () {
+                        final v = applyVector(
+                          Offset(node.outHandle!.x, node.outHandle!.y),
+                        );
+                        return VectorPointData(v.dx, v.dy);
+                      }(),
+                smooth: node.smooth,
+              ),
+          ],
+        ),
+    ]);
   }
 
   void _createTextLayer(ImaginSession session, Offset position) {
@@ -2632,6 +2709,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         : null;
     final handles =
         session.activeToolId == 'arrange' &&
+        session.selectedLayerIds.length <= 1 &&
         selectedLayer != null &&
         !selectedLayer.locked &&
         selectedBounds != null;
@@ -2786,9 +2864,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
 
     return GestureDetector(
-      onDoubleTapDown: (details) {
-        _doubleTapLocal = details.localPosition;
-      },
       onDoubleTap: _handleDoubleTap,
       child: Listener(
         behavior: HitTestBehavior.opaque,
@@ -2823,45 +2898,16 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _handleDoubleTap() {
     final session = widget.session;
     final tool = session.activeToolId;
-    if (tool == 'arrange') {
-      final local = _doubleTapLocal;
-      _doubleTapLocal = null;
-      final doc = session.document;
-      if (local == null || doc == null) return;
-      final point = _toDoc(local);
-      if (!_insideDoc(point, doc)) return;
-      final target = _hitTestArrangeLayer(session, point);
-      if (target == null || !_isNodeEditableLayer(target)) return;
-      if (session.selectedLayer?.id != target.id) {
-        session.selectLayer(target.id);
-      }
-      session.selectTool('nodes');
-      if (mounted) setState(() {});
-      return;
-    }
-    _doubleTapLocal = null;
     if (_isBrushTool(session)) return;
     if (_isRetouchTool(session)) return;
     if (_isM7Tool(tool)) return;
     if (_isSelectionTool(session)) return;
-    if (const {'wand', 'colorSelect', 'crop'}.contains(tool)) {
+    if (const {'wand', 'colorSelect', 'crop', 'arrange'}.contains(tool)) {
       return;
     }
     if (tool == catalog.layerSelectToolId) return;
     setState(() => _pan = Offset.zero);
     widget.zoom.fitToScreen();
-  }
-
-  bool _isNodeEditableLayer(ImaginLayer layer) {
-    if (layer.kind != LayerKind.vector ||
-        layer.locked ||
-        !layer.visible ||
-        layer.vector == null) {
-      return false;
-    }
-    return layer.vector!.path.subpaths.any(
-      (subpath) => subpath.nodes.isNotEmpty,
-    );
   }
 
   void _clearArrangeGesture() {
@@ -3011,14 +3057,63 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     if (tool == catalog.layerSelectToolId) {
-      final clamped = _clampDoc(point, doc);
+      // Le lasso reste dans le repère document sans être borné au canevas :
+      // le cadre peut être tracé et rester visible hors de l'espace de travail.
       _pointerTool = 'layerSelect';
-      _layerBandStart = clamped;
-      _layerBandCurrent = clamped;
+      _layerBandStart = point;
+      _layerBandCurrent = point;
       if (mounted) setState(() {});
       return;
     }
     if (tool == 'arrange') {
+      final selectedIds = session.selectedLayerIds;
+      if (selectedIds.length > 1) {
+        final tolerance = 6 / _safeDisplayScale;
+        final selectedLayers = [
+          for (final layer in session.layers)
+            if (selectedIds.contains(layer.id)) layer,
+        ];
+        var hitsSelection = false;
+        for (final layer in selectedLayers) {
+          if (!layer.visible) continue;
+          final bounds = _layerContentBounds(session, layer);
+          if (bounds == null) continue;
+          final local = layer.transform.inversePoint(point);
+          if (local != null && bounds.inflate(tolerance).contains(local)) {
+            hitsSelection = true;
+            break;
+          }
+        }
+        final movableIds = [
+          for (final layer in selectedLayers)
+            if (layer.visible &&
+                !layer.locked &&
+                _layerContentBounds(session, layer) != null)
+              layer.id,
+        ];
+        if (!hitsSelection || movableIds.isEmpty) {
+          _pointerTool = '';
+          return;
+        }
+        final primary = session.selectedLayer;
+        final anchor = primary != null && movableIds.contains(primary.id)
+            ? primary
+            : selectedLayers.firstWhere(
+                (layer) => layer.id == movableIds.first,
+              );
+        final anchorBounds = _layerContentBounds(session, anchor);
+        _pointerTool = 'arrange';
+        _arrangeStart = point;
+        _arrangeDelta = Offset.zero;
+        _arrangeLayerId = anchor.id;
+        _arrangeHandle = _ArrangeHandle.move;
+        _arrangeStartBounds = anchorBounds;
+        _arrangeStartTransform = anchor.transform;
+        _arrangePreviewTransform = null;
+        session.beginLayersTransform(movableIds);
+        if (mounted) setState(() {});
+        return;
+      }
       final selected = session.selectedLayer;
       final selectedBounds = _layerContentBounds(session, selected);
       final handle = _hitTestArrangeHandle(session, point);
@@ -3037,25 +3132,31 @@ class _CanvasPaneState extends State<CanvasPane> {
         if (mounted) setState(() {});
         return;
       }
-      final target = _hitTestArrangeLayer(session, point);
-      final targetBounds = _layerContentBounds(session, target);
-      if (target == null || targetBounds == null) {
-        _pointerTool = '';
-        return;
+      // Disposition n'agit que sur la sélection courante : un clic sur un
+      // autre calque ne change ni la sélection ni la transformation. Un
+      // appui dans le corps du calque déjà sélectionné le déplace.
+      if (selected != null &&
+          selectedBounds != null &&
+          selected.visible &&
+          !selected.locked) {
+        final local = selected.transform.inversePoint(point);
+        final tolerance = 6 / _safeDisplayScale;
+        if (local != null &&
+            selectedBounds.inflate(tolerance).contains(local)) {
+          _pointerTool = 'arrange';
+          _arrangeStart = point;
+          _arrangeDelta = Offset.zero;
+          _arrangeLayerId = selected.id;
+          _arrangeHandle = _ArrangeHandle.move;
+          _arrangeStartBounds = selectedBounds;
+          _arrangeStartTransform = selected.transform;
+          _arrangePreviewTransform = null;
+          session.beginLayerTransform(selected.id);
+          if (mounted) setState(() {});
+          return;
+        }
       }
-      if (session.selectedLayer?.id != target.id) {
-        session.selectLayer(target.id);
-      }
-      _pointerTool = 'arrange';
-      _arrangeStart = point;
-      _arrangeDelta = Offset.zero;
-      _arrangeLayerId = target.id;
-      _arrangeHandle = _ArrangeHandle.move;
-      _arrangeStartBounds = targetBounds;
-      _arrangeStartTransform = target.transform;
-      _arrangePreviewTransform = null;
-      session.beginLayerTransform(target.id);
-      if (mounted) setState(() {});
+      _pointerTool = '';
       return;
     }
     if (tool == 'wand' || tool == 'colorSelect') {
@@ -3440,7 +3541,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     if (_pointerTool == 'layerSelect') {
-      setState(() => _layerBandCurrent = _clampDoc(point, doc));
+      setState(() => _layerBandCurrent = point);
       return;
     }
     if (_pointerTool == 'crop') {
@@ -3573,7 +3674,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       _draftCurrent = null;
     } else if (tool == 'layerSelect') {
       final start = _layerBandStart;
-      final end = _layerBandCurrent ?? _clampDoc(point, doc);
+      final end = _layerBandCurrent ?? point;
       _layerBandStart = null;
       _layerBandCurrent = null;
       if (start != null) {
@@ -3594,10 +3695,7 @@ class _CanvasPaneState extends State<CanvasPane> {
           if (target != null) {
             session.selectLayer(target.id);
           } else {
-            final current = session.selectedLayer?.id;
-            session.selectLayers(
-              current == null ? const <String>[] : <String>[current],
-            );
+            session.clearLayerSelection();
           }
         }
       }

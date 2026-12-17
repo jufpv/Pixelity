@@ -195,6 +195,7 @@ void main() {
           greaterThan(1024),
         );
 
+        session.selectLayer('l-bg');
         session.selectTool('arrange');
         await tester.pump();
 

@@ -30,6 +30,48 @@ class _RecordingSession extends MockSession {
 }
 
 void main() {
+  test('cropLayers coupe le tracé d\'une forme vectorielle sans masque', () {
+    final session = MockSession();
+    addTearDown(session.dispose);
+    session.createDocument(
+      const NewDocumentSpec(name: 'Vecteur', width: 100, height: 100),
+    );
+    session.addVectorLayer(
+      const VectorData(
+        path: VectorPathData([
+          SubpathData(
+            nodes: [
+              PathNodeData(point: VectorPointData(10, 10)),
+              PathNodeData(point: VectorPointData(90, 10)),
+              PathNodeData(point: VectorPointData(90, 80)),
+              PathNodeData(point: VectorPointData(10, 80)),
+            ],
+            closed: true,
+          ),
+        ]),
+        fill: FillData.solid(0xFFFF0000),
+      ),
+      name: 'Rectangle',
+    );
+    final id = session.selectedLayer!.id;
+    session.cropLayers(x: 0, y: 0, width: 50, height: 100);
+    final layer = session.layers.firstWhere((l) => l.id == id);
+    expect(layer.hasMask, isFalse);
+    expect(layer.vector!.shape, isNull);
+    final nodes = layer.vector!.path.subpaths.single.nodes;
+    expect(nodes, hasLength(4));
+    expect(nodes.every((n) => n.point.x <= 50.0 + 1e-3), isTrue);
+    final cuts =
+        nodes
+            .where((n) => (n.point.x - 50.0).abs() < 1e-3)
+            .map((n) => n.point.y)
+            .toList()
+          ..sort();
+    expect(cuts, hasLength(2));
+    expect(cuts.first, closeTo(10, 1e-3));
+    expect(cuts.last, closeTo(80, 1e-3));
+  });
+
   test('cropLayers cible le calque sélectionné', () {
     final session = MockSession();
     addTearDown(session.dispose);
@@ -185,31 +227,30 @@ void main() {
     },
   );
 
-  testWidgets(
-    'le ratio ajuste le cadre à l\'intérieur du calque sélectionné',
-    (tester) async {
-      final ctx = await pump(tester);
-      final session = ctx.session;
-      final layer = session.layers.first;
-      layer.boundsX = 20;
-      layer.boundsY = 10;
-      layer.width = 40;
-      layer.height = 30;
-      session.selectTool('crop');
-      session.setChoice('tool:crop', 'ratio', '16:9');
-      await tester.pump();
+  testWidgets('le ratio ajuste le cadre à l\'intérieur du calque sélectionné', (
+    tester,
+  ) async {
+    final ctx = await pump(tester);
+    final session = ctx.session;
+    final layer = session.layers.first;
+    layer.boundsX = 20;
+    layer.boundsY = 10;
+    layer.width = 40;
+    layer.height = 30;
+    session.selectTool('crop');
+    session.setChoice('tool:crop', 'ratio', '16:9');
+    await tester.pump();
 
-      ctx.validate.value++;
-      await tester.pump();
-      expect(session.calls, hasLength(1));
-      final rect = _parseCrop(session.calls.single);
-      expect(rect.x, closeTo(20, 0.5));
-      expect(rect.y, closeTo(13.75, 0.5));
-      expect(rect.width, closeTo(40, 0.5));
-      expect(rect.height, closeTo(22.5, 0.5));
-      expect(rect.width / rect.height, closeTo(16 / 9, 0.02));
-    },
-  );
+    ctx.validate.value++;
+    await tester.pump();
+    expect(session.calls, hasLength(1));
+    final rect = _parseCrop(session.calls.single);
+    expect(rect.x, closeTo(20, 0.5));
+    expect(rect.y, closeTo(13.75, 0.5));
+    expect(rect.width, closeTo(40, 0.5));
+    expect(rect.height, closeTo(22.5, 0.5));
+    expect(rect.width / rect.height, closeTo(16 / 9, 0.02));
+  });
 
   testWidgets(
     'le cadre redimensionné peut être déplacé et un glissement extérieur ne crée plus de zone',
