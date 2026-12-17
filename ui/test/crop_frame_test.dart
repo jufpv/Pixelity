@@ -30,6 +30,22 @@ class _RecordingSession extends MockSession {
 }
 
 void main() {
+  test('cropLayers cible le calque sélectionné', () {
+    final session = MockSession();
+    addTearDown(session.dispose);
+    session.selectLayer('l-bg');
+    session.cropLayers(x: 0, y: 0, width: 10, height: 10);
+    expect(
+      session.layers.firstWhere((layer) => layer.id == 'l-bg').hasMask,
+      isFalse,
+    );
+    expect(
+      session.layers.firstWhere((layer) => layer.id == 'l-title').hasMask,
+      isFalse,
+    );
+    expect(session.history.last.label, 'Rogner — Arrière-plan');
+  });
+
   const size = Size(400, 400);
 
   Future<({_RecordingSession session, ValueNotifier<int> validate})> pump(
@@ -94,6 +110,104 @@ void main() {
       expect(rect.y, closeTo(0, 0.5));
       expect(rect.width, closeTo(71, 2));
       expect(rect.height, closeTo(71, 2));
+    },
+  );
+
+  testWidgets(
+    'le cadre par défaut enveloppe le calque sélectionné et ne peut pas en sortir',
+    (tester) async {
+      final ctx = await pump(tester);
+      final session = ctx.session;
+      final layer = session.layers.first;
+      layer.boundsX = 20;
+      layer.boundsY = 10;
+      layer.width = 40;
+      layer.height = 30;
+      session.selectTool('crop');
+      await tester.pump();
+
+      // Tenter d'agrandir depuis le coin inférieur droit au-delà du calque :
+      // le cadre reste égal aux bornes du calque.
+      final corner = screenOf(tester, const Offset(60, 40));
+      await tester.dragFrom(corner, const Offset(120, 120));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(session.calls, isEmpty);
+
+      ctx.validate.value++;
+      await tester.pump();
+      expect(
+        session.calls,
+        isEmpty,
+        reason: 'le cadre n\'a pas dépassé les bornes du calque',
+      );
+      expect(session.activeToolId, 'hand');
+    },
+  );
+
+  testWidgets(
+    'le cadre de rognage reste contraint dans le calque sélectionné',
+    (tester) async {
+      final ctx = await pump(tester);
+      final session = ctx.session;
+      final layer = session.layers.first;
+      layer.boundsX = 20;
+      layer.boundsY = 10;
+      layer.width = 40;
+      layer.height = 30;
+      session.selectTool('crop');
+      await tester.pump();
+
+      // Réduit le cadre à 30×22 depuis le coin inférieur droit.
+      final corner = screenOf(tester, const Offset(60, 40));
+      final shrunk = screenOf(tester, const Offset(50, 32));
+      await tester.dragFrom(corner, shrunk - corner);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(session.calls, isEmpty);
+
+      // Tente de déplacer le cadre hors du calque : il bute sur le bord.
+      final inside = screenOf(tester, const Offset(35, 21));
+      await tester.dragFrom(inside, const Offset(200, 200));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(session.calls, isEmpty);
+
+      ctx.validate.value++;
+      await tester.pump();
+      expect(session.calls, hasLength(1));
+      final rect = _parseCrop(session.calls.single);
+      expect(rect.x, closeTo(30, 2));
+      expect(rect.y, closeTo(18, 2));
+      expect(rect.width, closeTo(30, 2));
+      expect(rect.height, closeTo(22, 2));
+      expect(rect.x, greaterThanOrEqualTo(20 - 0.5));
+      expect(rect.y, greaterThanOrEqualTo(10 - 0.5));
+      expect(rect.x + rect.width, lessThanOrEqualTo(60 + 0.5));
+      expect(rect.y + rect.height, lessThanOrEqualTo(40 + 0.5));
+    },
+  );
+
+  testWidgets(
+    'le ratio ajuste le cadre à l\'intérieur du calque sélectionné',
+    (tester) async {
+      final ctx = await pump(tester);
+      final session = ctx.session;
+      final layer = session.layers.first;
+      layer.boundsX = 20;
+      layer.boundsY = 10;
+      layer.width = 40;
+      layer.height = 30;
+      session.selectTool('crop');
+      session.setChoice('tool:crop', 'ratio', '16:9');
+      await tester.pump();
+
+      ctx.validate.value++;
+      await tester.pump();
+      expect(session.calls, hasLength(1));
+      final rect = _parseCrop(session.calls.single);
+      expect(rect.x, closeTo(20, 0.5));
+      expect(rect.y, closeTo(13.75, 0.5));
+      expect(rect.width, closeTo(40, 0.5));
+      expect(rect.height, closeTo(22.5, 0.5));
+      expect(rect.width / rect.height, closeTo(16 / 9, 0.02));
     },
   );
 

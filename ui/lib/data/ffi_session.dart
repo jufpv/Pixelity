@@ -486,6 +486,10 @@ class FfiSession extends ImaginSession {
       unawaited(_enqueue(() => _handle.addGroup(name: name)));
 
   @override
+  void groupLayer(String id) =>
+      unawaited(_enqueue(() => _handle.groupLayer(id: id)));
+
+  @override
   void addMask(String id) => unawaited(_enqueue(() => _handle.addMask(id: id)));
 
   @override

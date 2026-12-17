@@ -71,7 +71,7 @@ void main() {
     session.selectLayer('l-bg');
 
     await _pumpEditor(tester, session);
-    await tester.tap(find.byKey(const ValueKey('editor-more-button')));
+    await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
     await _tapVisible(tester, find.text('Texte et typographie'));
 

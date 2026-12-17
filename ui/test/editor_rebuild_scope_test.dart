@@ -47,8 +47,8 @@ void main() {
       final undoPillBefore = tester.widget<Pill>(
         find.byKey(const ValueKey('editor-undo-pill')),
       );
-      final leftSidebarBefore = tester.widget<LeftSidebar>(
-        find.byType(LeftSidebar),
+      final primaryPillBefore = tester.widget<Pill>(
+        find.byKey(const ValueKey('rail-pill-primary-tools')),
       );
       final rightSidebarBefore = tester.widget<RightSidebar>(
         find.byType(RightSidebar),
@@ -105,10 +105,13 @@ void main() {
       );
       expect(
         identical(
-          tester.widget<LeftSidebar>(find.byType(LeftSidebar)),
-          leftSidebarBefore,
+          tester.widget<Pill>(
+            find.byKey(const ValueKey('rail-pill-primary-tools')),
+          ),
+          primaryPillBefore,
         ),
         isTrue,
+        reason: 'la pilule principale ne doit pas se reconstruire',
       );
       expect(
         identical(
@@ -128,7 +131,7 @@ void main() {
       addTearDown(session.dispose);
       // Document déjà modifié : le tick de contrôle ne change pas l'en-tête.
       session.document!.dirty = true;
-      session.selectTool('arrange');
+      session.selectTool('select');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -140,8 +143,8 @@ void main() {
 
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
-        findsNothing,
+        find.byKey(const ValueKey('control-choice-tool:select-mode')),
+        findsOneWidget,
       );
       final canvasBefore = tester.widget<CanvasPane>(find.byType(CanvasPane));
       final docPillBefore = tester.widget<Pill>(
@@ -151,12 +154,12 @@ void main() {
         find.byType(BottomToolPill),
       );
 
-      session.setNumber('tool:arrange', 'selectionMode', 1);
+      session.setChoice('tool:select', 'mode', 'Ajouter');
       await tester.pumpAndSettle();
 
-      // La pilule du bas affiche le contrôle secondaire à jour.
+      // La pilule du bas se reconstruit pour refléter le mode choisi.
       expect(
-        find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
+        find.byKey(const ValueKey('control-option-tool:select-mode-Ajouter')),
         findsOneWidget,
       );
       expect(

@@ -642,6 +642,55 @@ class MockSession extends ImaginSession {
     pushHistory('Nouveau groupe', Icons.create_new_folder_outlined);
   }
 
+  ImaginLayer _layerWithDepth(ImaginLayer l, int depth) => ImaginLayer(
+    id: l.id,
+    name: l.name,
+    kind: l.kind,
+    opacity: l.opacity,
+    blend: l.blend,
+    visible: l.visible,
+    locked: l.locked,
+    hasMask: l.hasMask,
+    depth: depth,
+    subtitle: l.subtitle,
+    expanded: l.expanded,
+    transform: l.transform,
+    vector: l.vector,
+    text: l.text,
+    styles: l.styles,
+    effects: l.effects,
+    boundsX: l.boundsX,
+    boundsY: l.boundsY,
+    width: l.width,
+    height: l.height,
+  );
+
+  @override
+  void groupLayer(String id) {
+    final index = _layers.indexWhere((l) => l.id == id);
+    if (index < 0) return;
+    final target = _layers[index];
+    final depth = target.depth;
+    var end = index + 1;
+    if (target.kind == LayerKind.group) {
+      while (end < _layers.length && _layers[end].depth > depth) {
+        end++;
+      }
+    }
+    for (var i = index; i < end; i++) {
+      _layers[i] = _layerWithDepth(_layers[i], _layers[i].depth + 1);
+    }
+    final group = ImaginLayer(
+      id: 'l-${++_seq}',
+      name: 'Groupe',
+      kind: LayerKind.group,
+      depth: depth,
+    );
+    _layers.insert(index, group);
+    _selectedLayerId = group.id;
+    pushHistory('Grouper — ${target.name}', Icons.create_new_folder_outlined);
+  }
+
   @override
   void addMask(String id) {
     final l = _layer(id);
@@ -1101,11 +1150,7 @@ class MockSession extends ImaginSession {
       styles: l.styles,
       effects: [
         for (final fx in l.effects)
-          EffectInstance(
-            id: fx.id,
-            effectId: fx.effectId,
-            enabled: fx.enabled,
-          ),
+          EffectInstance(id: fx.id, effectId: fx.effectId, enabled: fx.enabled),
       ],
     );
     _applyVectorBounds(converted);
@@ -1385,9 +1430,7 @@ class MockSession extends ImaginSession {
       for (final prefix in const ['effect', 'effectMeta']) {
         final from = '$prefix:${spec.id}/';
         if (key.startsWith(from)) {
-          copied[
-            '$prefix:$instanceId/${key.substring(from.length)}'
-          ] = value;
+          copied['$prefix:$instanceId/${key.substring(from.length)}'] = value;
         }
       }
     });
@@ -1406,9 +1449,7 @@ class MockSession extends ImaginSession {
     final index = layer.effects.indexWhere((fx) => fx.id == instanceId);
     if (index < 0) return;
     final removed = layer.effects[index];
-    layer.effects = [
-      ...layer.effects.where((fx) => fx.id != instanceId),
-    ];
+    layer.effects = [...layer.effects.where((fx) => fx.id != instanceId)];
     _values.removeWhere(
       (k, _) =>
           k.startsWith('effect:$instanceId/') ||
@@ -1561,14 +1602,9 @@ class MockSession extends ImaginSession {
     required double height,
   }) {
     if (_document == null || width <= 0 || height <= 0) return;
-    for (final layer in _layers) {
-      if (layer.kind == LayerKind.raster ||
-          layer.kind == LayerKind.vector ||
-          layer.kind == LayerKind.text) {
-        layer.hasMask = true;
-      }
-    }
-    pushHistory('Recadrer les calques', Icons.crop);
+    if (!canCropSelectedLayer) return;
+    final layer = selectedLayer!;
+    pushHistory('Rogner — ${layer.name}', Icons.crop);
   }
 
   static const _selectionTools = {

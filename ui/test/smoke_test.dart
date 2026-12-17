@@ -48,23 +48,28 @@ void main() {
     expect(find.byKey(const ValueKey('rail-panel-Réglages')), findsOneWidget);
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-image-tools')),
+        of: find.byKey(const ValueKey('rail-pill-photo-tools')),
         matching: find.byKey(const ValueKey('rail-panel-Effets')),
       ),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('rail-pill-colors')), findsNothing);
     expect(find.byKey(const ValueKey('rail-panel-Plus')), findsNothing);
-    expect(find.byKey(const ValueKey('editor-more-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('editor-more-button')), findsNothing);
+    expect(find.byKey(const ValueKey('editor-document-pill')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('editor-more-button')));
+    await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
     expect(find.text('Plus'), findsWidgets);
     expect(find.text('Exporter le document'), findsOneWidget);
     expect(find.text('Règles'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('editor-more-button')));
+    await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('rail-panel-Réglages')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();
 

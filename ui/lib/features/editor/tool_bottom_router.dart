@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../domain/catalog.dart';
 import '../../domain/session.dart';
 import 'bottom_arrange_controls.dart';
 import 'bottom_crop_controls.dart';
@@ -11,10 +10,10 @@ import 'bottom_tool_pill.dart';
 
 /// Outils basculés vers la nouvelle pastille d'outils en bas de l'écran.
 ///
-/// La migration est progressive : les outils de la barre latérale gauche
-/// (`hand`, `crop`, `arrange`, `nodes`, `select`) sont désormais validés sur
-/// la pastille. Les outils non migrés conservent leur panneau latéral
-/// `ToolSettingsPanel`.
+/// La migration est progressive : les outils du rail gauche (`hand`,
+/// `arrange`, `select`, `nodes`) et le Recadrage (`crop`) sont désormais
+/// validés sur la pastille. Les outils non migrés conservent leur panneau
+/// latéral `ToolSettingsPanel`.
 const Set<String> kMigratedBottomPillTools = <String>{
   'hand',
   'crop',
@@ -57,12 +56,7 @@ Widget? buildBottomToolPill(
     );
   }
   if (tool.id == 'arrange') {
-    final selectionActive =
-        session.numberValue('tool:arrange', arrangeSelectionModeControl) > 0;
     return BottomToolPill(
-      secondaryChildren: selectionActive
-          ? <Widget>[BottomSelectControls(session: session)]
-          : const <Widget>[],
       children: <Widget>[BottomArrangeControls(session: session)],
     );
   }

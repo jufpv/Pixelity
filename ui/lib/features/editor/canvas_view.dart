@@ -244,7 +244,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   Offset? _hoverDoc;
   Offset _hoverTilt = Offset.zero;
   String? _lastToolId;
-  bool _lastArrangeSelectionActive = false;
 
   // --- outils M7 : vecteur et texte --------------------------------------
   Offset? _shapeDraftStart;
@@ -323,7 +322,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     _adjustmentState = _adjustmentStateOf(session);
     _lastContentRevision = session.contentRevision;
     _lastToolId = session.activeToolId;
-    _lastArrangeSelectionActive = _arrangeSelectionActive(session);
     _lastSelectedLayerId = session.selectedLayer?.id;
     _lastSelectedVector = session.selectedLayer?.vector;
     _lastCropRatio = session.activeToolId == 'crop'
@@ -898,7 +896,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final toolId = session.activeToolId;
     var toolChanged = false;
     if (toolId != _lastToolId) {
-      // Quitter le recadrage sans validation annule le cadre en cours.
+      // Quitter le rognage sans validation annule le cadre en cours.
       _lastToolId = toolId;
       toolChanged = true;
       _clearToolDrafts();
@@ -911,24 +909,21 @@ class _CanvasPaneState extends State<CanvasPane> {
         _strokeActive = false;
       }
     }
-    final arrangeSelectionActive = _arrangeSelectionActive(session);
-    if (arrangeSelectionActive != _lastArrangeSelectionActive) {
-      _lastArrangeSelectionActive = arrangeSelectionActive;
-      if (mounted) setState(() {});
-    }
     if (toolId == 'crop') {
       final ratioLabel = _optionChoice(session, 'ratio', 'Libre');
       if (ratioLabel != _lastCropRatio) {
         _lastCropRatio = ratioLabel;
         final doc = session.document;
-        final full = _fullCropRect(doc);
-        if (doc != null && full != null) {
+        final bounds = _cropBounds(session);
+        if (doc != null && bounds != null) {
           final current = _cropFrame;
-          final base = current == null ? full : current.intersect(full);
-          final safeBase = base.width >= 1 && base.height >= 1 ? base : full;
+          final base = current == null ? bounds : current.intersect(bounds);
+          final safeBase = base.width >= 1 && base.height >= 1
+              ? base
+              : bounds;
           _cropFrame = _fitCropFrameToRatio(
             safeBase,
-            full,
+            bounds,
             _cropRatio(session, doc),
           );
           if (mounted) setState(() {});
@@ -937,9 +932,12 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
     final selectedLayer = session.selectedLayer;
     final selectedVector = selectedLayer?.vector;
+    final selectedLayerChanged = selectedLayer?.id != _lastSelectedLayerId;
     final selectionChanged =
-        selectedLayer?.id != _lastSelectedLayerId ||
-        !identical(selectedVector, _lastSelectedVector);
+        selectedLayerChanged || !identical(selectedVector, _lastSelectedVector);
+    if (toolId == 'crop' && selectedLayerChanged) {
+      _cropFrame = _initialCropFrame(session);
+    }
     if (toolId == 'nodes' && selectionChanged) {
       if (selectedLayer?.id != _lastSelectedLayerId) {
         selectedNodeRef.value = null;
@@ -954,7 +952,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (mounted &&
         ((toolChanged && (_isM7Tool(toolId) || toolId == 'crop')) ||
             (toolId == 'nodes' && selectionChanged) ||
-            (toolId == 'arrange' && selectionChanged))) {
+            (toolId == 'arrange' && selectionChanged) ||
+            (toolId == 'crop' && selectedLayerChanged))) {
       setState(() {});
     }
     final docId = _docIdOf(session.document);
@@ -1720,11 +1719,6 @@ class _CanvasPaneState extends State<CanvasPane> {
         catalog.legacySelectionTools.containsKey(id);
   }
 
-  bool _arrangeSelectionActive(ImaginSession session) =>
-      session.activeToolId == 'arrange' &&
-      session.numberValue('tool:arrange', catalog.arrangeSelectionModeControl) >
-          0;
-
   String _selectionModeChoice(ImaginSession session) {
     final tool = catalog.toolById(catalog.selectToolId);
     if (tool != null) {
@@ -2225,12 +2219,48 @@ class _CanvasPaneState extends State<CanvasPane> {
     return Rect.fromLTWH(0, 0, doc.width.toDouble(), doc.height.toDouble());
   }
 
+  /// Emprise du calque sélectionné dans le repère du document (bornes locales
+  /// transformées, sans limite au canevas : un calque flexible peut dépasser
+  /// le document). Sert de cadre initial et de limite infranchissable au
+  /// rognage.
+  Rect? _cropBounds(ImaginSession session) {
+    final doc = session.document;
+    final full = _fullCropRect(doc);
+    if (doc == null || full == null || !session.canCropSelectedLayer) {
+      return null;
+    }
+    final layer = session.selectedLayer;
+    final local = _layerContentBounds(session, layer);
+    // Calque vide : on retombe sur le canevas pour conserver un cadre utilisable.
+    if (layer == null || local == null) return full;
+    final transform = layer.transform;
+    final corners = <Offset>[
+      transform.applyPoint(local.topLeft),
+      transform.applyPoint(local.topRight),
+      transform.applyPoint(local.bottomRight),
+      transform.applyPoint(local.bottomLeft),
+    ];
+    var minX = corners.first.dx;
+    var minY = corners.first.dy;
+    var maxX = corners.first.dx;
+    var maxY = corners.first.dy;
+    for (final corner in corners.skip(1)) {
+      minX = math.min(minX, corner.dx);
+      minY = math.min(minY, corner.dy);
+      maxX = math.max(maxX, corner.dx);
+      maxY = math.max(maxY, corner.dy);
+    }
+    final world = Rect.fromLTRB(minX, minY, maxX, maxY);
+    if (world.width < 1 || world.height < 1) return full;
+    return world;
+  }
+
   Rect? _initialCropFrame(ImaginSession session) {
     if (session.activeToolId != 'crop') return null;
     final doc = session.document;
-    final full = _fullCropRect(doc);
-    if (doc == null || full == null) return null;
-    return _fitCropFrameToRatio(full, full, _cropRatio(session, doc));
+    final bounds = _cropBounds(session);
+    if (doc == null || bounds == null) return null;
+    return _fitCropFrameToRatio(bounds, bounds, _cropRatio(session, doc));
   }
 
   /// Ajuste [base] au ratio demandé sans sortir de [full], centre préservé.
@@ -2304,22 +2334,25 @@ class _CanvasPaneState extends State<CanvasPane> {
     final startRect = _cropDragStartRect;
     final startPoint = _cropDragStartDoc;
     final handle = _cropDragHandle;
-    final full = _fullCropRect(doc);
+    final bounds = _cropBounds(session);
     if (startRect == null ||
         startPoint == null ||
         handle == null ||
-        full == null) {
+        bounds == null) {
       return;
     }
-    final p = _clampDoc(point, doc);
+    final p = Offset(
+      point.dx.clamp(bounds.left, bounds.right).toDouble(),
+      point.dy.clamp(bounds.top, bounds.bottom).toDouble(),
+    );
     final Rect next;
     if (handle == _CropHandle.move) {
       final delta = p - startPoint;
       final dx = delta.dx
-          .clamp(-startRect.left, full.width - startRect.right)
+          .clamp(bounds.left - startRect.left, bounds.right - startRect.right)
           .toDouble();
       final dy = delta.dy
-          .clamp(-startRect.top, full.height - startRect.bottom)
+          .clamp(bounds.top - startRect.top, bounds.bottom - startRect.bottom)
           .toDouble();
       next = startRect.shift(Offset(dx, dy));
     } else {
@@ -2327,7 +2360,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         startRect,
         handle,
         p,
-        full,
+        bounds,
         _cropRatio(session, doc),
       );
     }
@@ -2408,7 +2441,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       var h = start.height;
       if (ratio != null && ratio > 0) {
         h = w / ratio;
-        final maxH = 2.0 * math.min(anchorY, full.height - anchorY);
+        final maxH =
+            2.0 * math.min(anchorY - full.top, full.bottom - anchorY);
         if (h > maxH) {
           h = maxH;
           w = h * ratio;
@@ -2434,7 +2468,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     var w = start.width;
     if (ratio != null && ratio > 0) {
       w = h * ratio;
-      final maxW = 2.0 * math.min(anchorX, full.width - anchorX);
+      final maxW =
+          2.0 * math.min(anchorX - full.left, full.right - anchorX);
       if (w > maxW) {
         w = maxW;
         h = w / ratio;
@@ -2472,23 +2507,22 @@ class _CanvasPaneState extends State<CanvasPane> {
     _validateCropFrame(session);
   }
 
-  /// Applique le cadre de recadrage courant puis quitte l'outil.
+  /// Applique le cadre de rognage courant au calque sélectionné puis quitte l'outil.
   void _validateCropFrame(ImaginSession session) {
     final frame = _cropFrame;
-    final doc = session.document;
-    final full = _fullCropRect(doc);
+    final bounds = _cropBounds(session);
     _clearCropDraft();
     _pointerTool = '';
     if (frame != null &&
-        full != null &&
+        bounds != null &&
         frame.width >= 1 &&
         frame.height >= 1) {
       final differs =
-          (frame.left - full.left).abs() >= 0.01 ||
-          (frame.top - full.top).abs() >= 0.01 ||
-          (frame.right - full.right).abs() >= 0.01 ||
-          (frame.bottom - full.bottom).abs() >= 0.01;
-      if (differs) {
+          (frame.left - bounds.left).abs() >= 0.01 ||
+          (frame.top - bounds.top).abs() >= 0.01 ||
+          (frame.right - bounds.right).abs() >= 0.01 ||
+          (frame.bottom - bounds.bottom).abs() >= 0.01;
+      if (differs && session.canCropSelectedLayer) {
         session.cropLayers(
           x: frame.left,
           y: frame.top,
@@ -2530,7 +2564,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         origin.dy + canvasSize.height >= viewport.height + shadowMargin;
     final draftRect = _draftRect();
     final cropFrame = session.activeToolId == 'crop'
-        ? (_cropFrame ?? _fullCropRect(doc))
+        ? (_cropFrame ?? _initialCropFrame(session))
         : null;
     final brushCursor =
         session.usesRustCore &&
@@ -2540,7 +2574,6 @@ class _CanvasPaneState extends State<CanvasPane> {
         : null;
     final handles =
         session.activeToolId == 'arrange' &&
-        !_arrangeSelectionActive(session) &&
         selectedLayer != null &&
         !selectedLayer.locked &&
         selectedBounds != null;
@@ -2731,7 +2764,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (tool == 'arrange') {
       final local = _doubleTapLocal;
       _doubleTapLocal = null;
-      if (_arrangeSelectionActive(session)) return;
       final doc = session.document;
       if (local == null || doc == null) return;
       final point = _toDoc(local);
@@ -2893,7 +2925,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     if (tool == 'crop') {
-      final frame = _cropFrame ?? _fullCropRect(doc);
+      final frame = _cropFrame ?? _initialCropFrame(session);
       final clamped = _clampDoc(point, doc);
       final handle = frame == null ? null : _hitCropHandle(frame, clamped);
       if (frame == null || handle == null) return;
@@ -2906,8 +2938,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     if (tool == catalog.selectToolId ||
-        catalog.legacySelectionTools.containsKey(tool) ||
-        _arrangeSelectionActive(session)) {
+        catalog.legacySelectionTools.containsKey(tool)) {
       _pointerTool = 'selectRect';
       _draftStart = _clampDoc(point, doc);
       _draftCurrent = _draftStart;

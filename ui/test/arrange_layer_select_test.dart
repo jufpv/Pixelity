@@ -376,11 +376,11 @@ void main() {
     },
   );
   testWidgets(
-    'la sélection multiple de Disposition trace un rectangle sans déplacer le calque',
+    'l\'outil Sélection trace un rectangle sans déplacer le calque',
     (tester) async {
       final session = await pumpWithRect(tester);
       final vectorId = session.selectedLayer!.id;
-      session.setNumber('tool:arrange', 'selectionMode', 1);
+      session.selectTool('select');
       session.setChoice('tool:select', 'mode', 'Ajouter');
       await tester.pump();
 

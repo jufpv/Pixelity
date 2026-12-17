@@ -106,6 +106,7 @@ struct DabGeometry {
 pub struct PaintStroke {
     width: u32,
     height: u32,
+    unbounded: bool,
     settings: BrushSettings,
     color: Rgba8,
     selection: Option<Arc<TileGrid>>,
@@ -138,6 +139,7 @@ impl PaintStroke {
         Self {
             width,
             height,
+            unbounded: false,
             settings,
             color,
             selection,
@@ -152,6 +154,17 @@ impl PaintStroke {
             live_preview: false,
             preview_dirty: Rect::empty(),
         }
+    }
+
+    /// Prépare un trait sur un calque non borné : aucune limite de document.
+    pub fn new_unbounded(
+        settings: BrushSettings,
+        color: Rgba8,
+        selection: Option<Arc<TileGrid>>,
+    ) -> Self {
+        let mut stroke = Self::new(u32::MAX, u32::MAX, settings, color, selection);
+        stroke.unbounded = true;
+        stroke
     }
 
     /// Active l'aperçu vivant de la touche courante pendant le trait.
@@ -296,8 +309,11 @@ impl PaintStroke {
         if dirty.is_empty() {
             return Rect::empty();
         }
-        let canvas = Rect::from_size(self.width, self.height);
-        let area = dirty.intersection(&canvas);
+        let area = if self.unbounded {
+            dirty
+        } else {
+            dirty.intersection(&Rect::from_size(self.width, self.height))
+        };
         if area.is_empty() {
             return Rect::empty();
         }
@@ -305,14 +321,14 @@ impl PaintStroke {
         let opacity = self.settings.opacity;
         let blend = self.settings.blend;
         let paint_source = PaintSource::new(self.color);
-        let first_column = area.x as u32 / TILE_SIZE;
-        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
-        let first_row = area.y as u32 / TILE_SIZE;
-        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let first_column = area.x.div_euclid(TILE_SIZE as i32);
+        let last_column = (area.right() - 1).div_euclid(TILE_SIZE as i32);
+        let first_row = area.y.div_euclid(TILE_SIZE as i32);
+        let last_row = (area.bottom() - 1).div_euclid(TILE_SIZE as i32);
         let mut bounds = DirtyBounds::default();
         for row in first_row..=last_row {
             for column in first_column..=last_column {
-                let id = TileId::new(column, row);
+                let id = TileId::from_signed(column, row);
                 let tile_rect = id.rect();
                 let sub = area.intersection(&tile_rect);
                 if sub.is_empty() {
@@ -359,7 +375,9 @@ impl PaintStroke {
                 }
             }
         }
-        bounds.to_rect()
+        let rect = bounds.to_rect();
+        target.include_content_bounds(rect);
+        rect
     }
 
     /// Géométrie et paramètres communs d'une touche à une position donnée.
@@ -369,7 +387,7 @@ impl PaintStroke {
         pressure: f32,
         tilt: (f32, f32),
     ) -> Option<DabGeometry> {
-        if self.width == 0 || self.height == 0 {
+        if !self.unbounded && (self.width == 0 || self.height == 0) {
             return None;
         }
         if !position.0.is_finite() || !position.1.is_finite() {
@@ -411,8 +429,11 @@ impl PaintStroke {
         let x1 = clamp_coord((position.0 + half_x + 1.0).ceil());
         let y1 = clamp_coord((position.1 + half_y + 1.0).ceil());
         let bounding = Rect::new(x0, y0, x1 - x0, y1 - y0);
-        let canvas = Rect::from_size(self.width, self.height);
-        let area = bounding.intersection(&canvas);
+        let area = if self.unbounded {
+            bounding
+        } else {
+            bounding.intersection(&Rect::from_size(self.width, self.height))
+        };
         if area.is_empty() {
             return None;
         }
@@ -460,14 +481,14 @@ impl PaintStroke {
         } = geometry;
         let selection = self.selection.as_deref();
         let paint_source = PaintSource::new(color);
-        let first_column = area.x as u32 / TILE_SIZE;
-        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
-        let first_row = area.y as u32 / TILE_SIZE;
-        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let first_column = area.x.div_euclid(TILE_SIZE as i32);
+        let last_column = (area.right() - 1).div_euclid(TILE_SIZE as i32);
+        let first_row = area.y.div_euclid(TILE_SIZE as i32);
+        let last_row = (area.bottom() - 1).div_euclid(TILE_SIZE as i32);
         let mut bounds = DirtyBounds::default();
         for row in first_row..=last_row {
             for column in first_column..=last_column {
-                let id = TileId::new(column, row);
+                let id = TileId::from_signed(column, row);
                 let tile_rect = id.rect();
                 let sub = area.intersection(&tile_rect);
                 if sub.is_empty() {
@@ -540,7 +561,9 @@ impl PaintStroke {
                 }
             }
         }
-        bounds.to_rect()
+        let rect = bounds.to_rect();
+        target.include_content_bounds(rect);
+        rect
     }
 
     fn stamp_dab(
@@ -571,15 +594,15 @@ impl PaintStroke {
         } = geometry;
         let selection = self.selection.as_deref();
         let paint_source = PaintSource::new(color);
-        let first_column = area.x as u32 / TILE_SIZE;
-        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
-        let first_row = area.y as u32 / TILE_SIZE;
-        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let first_column = area.x.div_euclid(TILE_SIZE as i32);
+        let last_column = (area.right() - 1).div_euclid(TILE_SIZE as i32);
+        let first_row = area.y.div_euclid(TILE_SIZE as i32);
+        let last_row = (area.bottom() - 1).div_euclid(TILE_SIZE as i32);
         let mut bounds = DirtyBounds::default();
 
         for row in first_row..=last_row {
             for column in first_column..=last_column {
-                let id = TileId::new(column, row);
+                let id = TileId::from_signed(column, row);
                 let tile_rect = id.rect();
                 let sub = area.intersection(&tile_rect);
                 if sub.is_empty() {
@@ -593,7 +616,7 @@ impl PaintStroke {
                     None => None,
                 };
                 let base_tile = base.tile(id).map(|tile| tile.as_bytes());
-                let in_grid = id.x < target.tile_columns() && id.y < target.tile_rows();
+                let in_grid = target.allows_tile(id);
                 let unique_tile = in_grid
                     && target
                         .tile(id)
@@ -700,7 +723,9 @@ impl PaintStroke {
                 }
             }
         }
-        bounds.to_rect()
+        let rect = bounds.to_rect();
+        target.include_content_bounds(rect);
+        rect
     }
 }
 

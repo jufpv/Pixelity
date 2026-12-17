@@ -478,6 +478,10 @@ impl TileReader<'_> {
         self.grid.height()
     }
 
+    fn is_unbounded(&self) -> bool {
+        self.grid.is_unbounded()
+    }
+
     fn is_empty(&self) -> bool {
         self.effect.is_none() && self.grid.is_empty()
     }
@@ -528,16 +532,23 @@ fn bilinear_cell(x: f32, y: f32) -> Option<(i64, i64, f32, f32)> {
 /// transparent hors bornes.
 #[inline]
 fn linear_pixel(tiles: &TileReader<'_>, x: i64, y: i64, profile: ColorProfile) -> LinRgba {
-    if x < 0 || y < 0 || x >= tiles.width() as i64 || y >= tiles.height() as i64 {
-        LinRgba::TRANSPARENT
-    } else {
-        let id = TileId::of_pixel(x as u32, y as u32);
-        match tiles.tile(id) {
-            Some(tile) => tile
-                .get(x as u32 % TILE_SIZE, y as u32 % TILE_SIZE)
-                .to_linear_premultiplied_in(profile),
-            None => LinRgba::TRANSPARENT,
-        }
+    if x < i32::MIN as i64 || x > i32::MAX as i64 || y < i32::MIN as i64 || y > i32::MAX as i64 {
+        return LinRgba::TRANSPARENT;
+    }
+    if !tiles.is_unbounded()
+        && (x < 0 || y < 0 || x >= tiles.width() as i64 || y >= tiles.height() as i64)
+    {
+        return LinRgba::TRANSPARENT;
+    }
+    let x = x as i32;
+    let y = y as i32;
+    let id = TileId::of_pixel_signed(x, y);
+    let (local_x, local_y) = TileId::local_pixel(x, y);
+    match tiles.tile(id) {
+        Some(tile) => tile
+            .get(local_x, local_y)
+            .to_linear_premultiplied_in(profile),
+        None => LinRgba::TRANSPARENT,
     }
 }
 
@@ -952,6 +963,7 @@ fn composite_node(
             let combined = inverse * view;
             let combined_identity = combined.is_identity();
             let exact = combined.is_integer_translation();
+            let grid_unbounded = tiles.is_unbounded();
             let grid_width = tiles.width() as i32;
             let grid_height = tiles.height() as i32;
             let mask = node.mask.as_deref();
@@ -1060,15 +1072,18 @@ fn composite_node(
                             let (fx, fy) = combined.apply(x as f32 + 0.5, y as f32 + 0.5);
                             (fx.floor() as i32, fy.floor() as i32)
                         };
-                        if content_x < 0
-                            || content_y < 0
-                            || content_x >= grid_width
-                            || content_y >= grid_height
+                        if !grid_unbounded
+                            && (content_x < 0
+                                || content_y < 0
+                                || content_x >= grid_width
+                                || content_y >= grid_height)
                         {
                             continue;
                         }
+                        let (content_local_x, content_local_y) =
+                            TileId::local_pixel(content_x, content_y);
                         if let Some(mask_tiles) = mask {
-                            let mask_tile = TileId::of_pixel(content_x as u32, content_y as u32);
+                            let mask_tile = TileId::of_pixel_signed(content_x, content_y);
                             if mask_cached.map(|(id, _)| id) != Some(mask_tile) {
                                 mask_cached = Some((
                                     mask_tile,
@@ -1078,23 +1093,20 @@ fn composite_node(
                             let Some(Some(mask_value)) = mask_cached.map(|(_, tile)| tile) else {
                                 continue;
                             };
-                            factor *= mask_value
-                                .get(content_x as u32 % TILE_SIZE, content_y as u32 % TILE_SIZE)
-                                .r as f32
+                            factor *= mask_value.get(content_local_x, content_local_y).r as f32
                                 * (1.0 / 255.0);
                             if factor <= 0.0 {
                                 continue;
                             }
                         }
-                        let source_tile = TileId::of_pixel(content_x as u32, content_y as u32);
+                        let source_tile = TileId::of_pixel_signed(content_x, content_y);
                         if cached.as_ref().map(|(id, _)| *id) != Some(source_tile) {
                             cached = tiles.tile(source_tile).map(|tile| (source_tile, tile));
                         }
                         let Some((_, tile)) = &cached else {
                             continue;
                         };
-                        let color =
-                            tile.get(content_x as u32 % TILE_SIZE, content_y as u32 % TILE_SIZE);
+                        let color = tile.get(content_local_x, content_local_y);
                         if color.a == 0 {
                             continue;
                         }

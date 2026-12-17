@@ -416,3 +416,18 @@ fn revision_propagee_dans_la_frame() {
 
     assert_eq!(compose_document(&DocModel::empty(64, 64, 7)).revision, 7);
 }
+
+#[test]
+fn calque_non_borne_deplace_rend_le_contenu_hors_document() {
+    let mut content = ContentMap::new();
+    let mut grid = TileGrid::new_unbounded();
+    grid.set(300, 300, Rgba8::rgb(200, 40, 60));
+    content.set_raster("libre", Arc::new(grid));
+    let mut layer = support::raster("libre");
+    layer.transform = imagin_core::Affine::translation(-290.0, -290.0);
+    let layers = [layer];
+    let doc = support::document(64, 64, &layers, &content, 1);
+    let frame = compose_document(&doc);
+    assert_eq!(frame_pixel(&frame, 10, 10), Rgba8::rgb(200, 40, 60));
+    assert_eq!(frame_pixel(&frame, 9, 10).a, 0);
+}

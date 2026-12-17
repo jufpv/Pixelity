@@ -3809,6 +3809,13 @@ fn hash_node_signature(hasher: &mut SignatureHasher, node: &LayerNode) {
             hasher.mix_ptr(Arc::as_ptr(grid) as *const () as usize);
             hasher.mix_u32(grid.width());
             hasher.mix_u32(grid.height());
+            hasher.mix_bool(grid.is_unbounded());
+            let (origin_x, origin_y) = grid.texture_origin();
+            let (width, height) = grid.texture_size();
+            hasher.mix_u32(origin_x as u32);
+            hasher.mix_u32(origin_y as u32);
+            hasher.mix_u32(width);
+            hasher.mix_u32(height);
         }
     }
     match &node.mask {
@@ -4074,15 +4081,22 @@ fn collect_node(
             let inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
             let combined = inverse * context.document.view;
             let exact = combined.is_integer_translation();
-            let out_to_content = output_affine(combined, context.viewport);
-            let content_width = content.width() as f32;
-            let content_height = content.height() as f32;
+            let mut out_to_content = output_affine(combined, context.viewport);
+            let (content_origin_x, content_origin_y) = content.texture_origin();
+            out_to_content.e -= content_origin_x as f32;
+            out_to_content.f -= content_origin_y as f32;
+            let (content_width, content_height) = content.texture_size();
+            let content_width = content_width as f32;
+            let content_height = content_height as f32;
             let (mask_width, mask_height) = node.mask.as_ref().map_or((0.0, 0.0), |mask| {
                 (mask.width() as f32, mask.height() as f32)
             });
+            let mask_to_local = output_affine(combined, context.viewport);
             let uniforms = LayerUniforms {
                 content_row_x: [out_to_content.a, out_to_content.c, out_to_content.e, 0.0],
                 content_row_y: [out_to_content.b, out_to_content.d, out_to_content.f, 0.0],
+                mask_row_x: [mask_to_local.a, mask_to_local.c, mask_to_local.e, 0.0],
+                mask_row_y: [mask_to_local.b, mask_to_local.d, mask_to_local.f, 0.0],
                 source_row_x: [
                     context.out_to_source.a,
                     context.out_to_source.c,

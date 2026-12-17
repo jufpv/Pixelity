@@ -108,24 +108,24 @@ struct ViewportCache {
 
 /// Compteurs de diagnostic du transport FFI des frames viewport.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct ViewportTransportStats {
+pub(crate) struct ViewportTransportStats {
     /// Frames complètes envoyées au client.
-    full_frames: u64,
+    pub(crate) full_frames: u64,
     /// Frames partielles (patch) envoyées au client.
-    partial_frames: u64,
+    pub(crate) partial_frames: u64,
     /// Octets de pixels transférés dans les frames complètes.
-    full_bytes: u64,
+    pub(crate) full_bytes: u64,
     /// Octets de pixels transférés dans les frames partielles.
-    partial_bytes: u64,
+    pub(crate) partial_bytes: u64,
     /// Passes de prémultiplication CPU plein cadre (repli/legacy GPU).
-    premultiply_passes: u64,
+    pub(crate) premultiply_passes: u64,
     /// Octets prémultipliés côté CPU.
-    premultiply_bytes: u64,
+    pub(crate) premultiply_bytes: u64,
     /// Clones/copies du tampon de base dans le cache (doit rester 0).
-    full_cache_clones: u64,
+    pub(crate) full_cache_clones: u64,
     /// Crop de patch effectué en place dans le tampon de la frame (sans
     /// réallocation), par opposition à une copie vers un nouveau tampon.
-    partial_crops_in_place: u64,
+    pub(crate) partial_crops_in_place: u64,
 }
 
 fn viewport_key(request: &ViewportRequestDto) -> ViewportKey {
@@ -1024,6 +1024,11 @@ impl SessionHandle {
         self.dispatch(SessionCommand::AddGroup(name))
     }
 
+    /// Crée un groupe et place le calque ciblé dedans.
+    pub fn group_layer(&self, id: String) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::GroupLayer(id))
+    }
+
     /// Ajoute un masque à un calque.
     pub fn add_mask(&self, id: String) -> Result<(), ImaginError> {
         self.dispatch(SessionCommand::AddMask(id))
@@ -1388,7 +1393,8 @@ impl SessionHandle {
         self.dispatch(SessionCommand::ClearCrop)
     }
 
-    /// Recadre les calques (masque rectangulaire) sans redimensionner le document.
+    /// Rogne le calque sélectionné (masque rectangulaire) sans redimensionner
+    /// le document.
     pub fn crop_layers(&self, x: f32, y: f32, width: u32, height: u32) -> Result<(), ImaginError> {
         self.dispatch(SessionCommand::CropLayers {
             x,

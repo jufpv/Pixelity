@@ -23,6 +23,23 @@ abstract class ImaginSession extends ChangeNotifier {
   ImaginDocument? get document;
   List<ImaginLayer> get layers;
   ImaginLayer? get selectedLayer;
+
+  /// Nombre de calques sélectionnés (0 ou 1 avec la sélection simple actuelle).
+  ///
+  /// Une future multi-sélection pourra dépasser 1 : les actions qui exigent
+  /// un calque cible unique, comme le Rognage, restent alors inactives.
+  int get selectedLayerCount => selectedLayer == null ? 0 : 1;
+
+  /// Vrai si exactement un calque de contenu peut être rogné.
+  bool get canCropSelectedLayer {
+    if (selectedLayerCount != 1) return false;
+    final layer = selectedLayer;
+    if (layer == null) return false;
+    return layer.kind == LayerKind.raster ||
+        layer.kind == LayerKind.vector ||
+        layer.kind == LayerKind.text;
+  }
+
   List<RecentDocument> get recents;
 
   void createDocument(NewDocumentSpec spec);
@@ -59,6 +76,7 @@ abstract class ImaginSession extends ChangeNotifier {
   void duplicateLayer(String id);
   void deleteLayer(String id);
   void addGroup(String name);
+  void groupLayer(String id);
   void addMask(String id);
   void moveLayer(String id, int delta);
 
@@ -313,8 +331,8 @@ abstract class ImaginSession extends ChangeNotifier {
   }) {}
   void clearCrop() {}
 
-  /// Recadre les calques de contenu via un masque rectangulaire, sans
-  /// modifier les dimensions du document.
+  /// Rogne le calque sélectionné via un masque rectangulaire, sans modifier
+  /// les dimensions du document.
   void cropLayers({
     required double x,
     required double y,

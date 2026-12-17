@@ -388,6 +388,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ViewportRequestDto dco_decode_viewport_request_dto(dynamic raw);
 
   @protected
+  ViewportTransportStats dco_decode_viewport_transport_stats(dynamic raw);
+
+  @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
@@ -824,6 +827,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ViewportRequestDto sse_decode_viewport_request_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ViewportTransportStats sse_decode_viewport_transport_stats(
     SseDeserializer deserializer,
   );
 
@@ -1373,6 +1381,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_viewport_request_dto(
     ViewportRequestDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_viewport_transport_stats(
+    ViewportTransportStats self,
     SseSerializer serializer,
   );
 }

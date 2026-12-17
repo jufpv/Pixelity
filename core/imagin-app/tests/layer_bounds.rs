@@ -224,3 +224,116 @@ fn pinceau_sur_un_calque_deplace_ecrit_sous_le_doigt() {
     let local_offset = (40usize * 128 + 50) * 4;
     assert_eq!(frame.pixels[local_offset + 3], 0);
 }
+
+#[test]
+fn rognage_puis_peinture_laisse_le_calque_grandir_dynamiquement() {
+    let mut state = new_state(64, 64);
+    set_number(&mut state, "tool:brush", "size", 12.0);
+    set_number(&mut state, "tool:brush", "hardness", 1.0);
+    set_number(&mut state, "tool:brush", "opacity", 1.0);
+    set_number(&mut state, "tool:brush", "flow", 1.0);
+    set_number(&mut state, "tool:brush", "smoothing", 0.0);
+    paint_stroke(&mut state, 10.0, 10.0);
+    let id = state.snapshot().layers[0].id.clone();
+    apply(&mut state, SessionCommand::SelectLayer(id.clone()));
+    apply(
+        &mut state,
+        SessionCommand::CropLayers {
+            x: 0.0,
+            y: 0.0,
+            width: 24,
+            height: 24,
+        },
+    );
+    let cropped = state.snapshot();
+    let cropped_bounds = cropped.layers[0].bounds;
+    assert!(cropped_bounds.right() <= 24, "bounds = {cropped_bounds:?}");
+    assert!(cropped_bounds.bottom() <= 24, "bounds = {cropped_bounds:?}");
+
+    // Après rognage, peindre ailleurs dans le document doit encore agrandir
+    // le calque (aucun masque de rognage permanent ne fige sa zone).
+    paint_stroke(&mut state, 48.0, 48.0);
+    let grown = state.snapshot();
+    let bounds = grown.layers[0].bounds;
+    assert!(bounds.right() > 48, "bounds = {bounds:?}");
+    assert!(bounds.bottom() > 48, "bounds = {bounds:?}");
+    let model = state.document_model();
+    let tiles = model
+        .find(&id)
+        .and_then(|node| node.content.tiles())
+        .expect("contenu");
+    assert!(tiles.get(50, 50).a > 0);
+}
+
+#[test]
+fn peinture_hors_document_etend_le_calque_sans_limite() {
+    let mut state = new_state(64, 64);
+    set_number(&mut state, "tool:brush", "size", 12.0);
+    set_number(&mut state, "tool:brush", "hardness", 1.0);
+    set_number(&mut state, "tool:brush", "opacity", 1.0);
+    set_number(&mut state, "tool:brush", "flow", 1.0);
+    set_number(&mut state, "tool:brush", "smoothing", 0.0);
+    let id = state.snapshot().layers[0].id.clone();
+
+    // Hors document à gauche/haut (coordonnées négatives).
+    paint_stroke(&mut state, -20.0, -10.0);
+    let bounds = state.snapshot().layers[0].bounds;
+    assert!(bounds.x < 0, "bounds = {bounds:?}");
+    assert!(bounds.y < 0, "bounds = {bounds:?}");
+    let model = state.document_model();
+    let tiles = model
+        .find(&id)
+        .and_then(|node| node.content.tiles())
+        .expect("contenu");
+    assert!(tiles.get(-20, -10).a > 0);
+
+    // Hors document à droite/bas.
+    paint_stroke(&mut state, 110.0, 90.0);
+    let bounds = state.snapshot().layers[0].bounds;
+    assert!(bounds.right() > 100, "bounds = {bounds:?}");
+    assert!(bounds.bottom() > 80, "bounds = {bounds:?}");
+    let model = state.document_model();
+    let tiles = model
+        .find(&id)
+        .and_then(|node| node.content.tiles())
+        .expect("contenu");
+    assert!(tiles.get(112, 92).a > 0);
+}
+
+#[test]
+fn transformation_ne_borne_pas_la_taille_locale_du_calque() {
+    let mut state = new_state(64, 64);
+    set_number(&mut state, "tool:brush", "size", 10.0);
+    set_number(&mut state, "tool:brush", "hardness", 1.0);
+    set_number(&mut state, "tool:brush", "opacity", 1.0);
+    set_number(&mut state, "tool:brush", "flow", 1.0);
+    set_number(&mut state, "tool:brush", "smoothing", 0.0);
+    let id = state.snapshot().layers[0].id.clone();
+    paint_stroke(&mut state, 10.0, 10.0);
+    let before = state.snapshot().layers[0].bounds;
+
+    apply(
+        &mut state,
+        SessionCommand::SetLayerTransform {
+            id: id.clone(),
+            transform: imagin_core::Affine::scale_xy(0.5, 0.5),
+        },
+    );
+    let after_transform = state.snapshot().layers[0].bounds;
+    assert_eq!(
+        after_transform, before,
+        "la transformation ne doit pas modifier les bornes locales du contenu"
+    );
+
+    // Un point de sortie proche du document correspond à une coordonnée locale
+    // > taille du document : le calque doit quand même s'y étendre.
+    paint_stroke(&mut state, 80.0, 30.0);
+    let grown = state.snapshot().layers[0].bounds;
+    assert!(grown.right() > 100, "bounds = {grown:?}");
+    let model = state.document_model();
+    let tiles = model
+        .find(&id)
+        .and_then(|node| node.content.tiles())
+        .expect("contenu");
+    assert!(tiles.get(160, 60).a > 0);
+}

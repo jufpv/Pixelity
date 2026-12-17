@@ -46,6 +46,7 @@ class AppStrings {
     'settings': 'Réglages',
     'effects': 'Effets',
     'layers': 'Calques',
+    'newLayer': 'Nouveau calque',
     'backToDocuments': 'Retour aux documents',
     'undo': 'Annuler',
     'undoLong': 'Annuler · appui long : historique',
@@ -235,7 +236,7 @@ class AppStrings {
     'exportError': 'Export impossible : {error}',
     'exportBusy': 'Export en cours…',
     'exportSubmit': 'Exporter · {estimate}',
-    'cropValidate': 'Valider le recadrage',
+    'cropValidate': 'Valider le rognage',
     'panelClose': 'Fermer',
   };
 
@@ -247,6 +248,7 @@ class AppStrings {
     'settings': 'Adjustments',
     'effects': 'Effects',
     'layers': 'Layers',
+    'newLayer': 'New layer',
     'backToDocuments': 'Back to documents',
     'undo': 'Undo',
     'undoLong': 'Undo · long press: history',

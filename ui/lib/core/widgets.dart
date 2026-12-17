@@ -19,11 +19,19 @@ class GlassPanel extends StatelessWidget {
     required this.child,
     this.radius = Radii.l,
     this.blur = 26,
+    this.tint,
+    this.borderColor,
   });
 
   final Widget child;
   final double radius;
   final double blur;
+
+  /// Teinte de fond personnalisée (par défaut le verre sombre standard).
+  final Color? tint;
+
+  /// Couleur de bordure personnalisée (par défaut `Pal.glassBorder`).
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +52,13 @@ class GlassPanel extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: shape,
-        child: _GlassLayer(sigma: sigma, radius: shape, child: child),
+        child: _GlassLayer(
+          sigma: sigma,
+          radius: shape,
+          tint: tint,
+          borderColor: borderColor,
+          child: child,
+        ),
       ),
     );
   }
@@ -55,19 +69,23 @@ class _GlassLayer extends StatelessWidget {
     required this.sigma,
     required this.radius,
     required this.child,
+    this.tint,
+    this.borderColor,
   });
 
   final double sigma;
   final BorderRadius radius;
   final Widget child;
+  final Color? tint;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
     final content = DecoratedBox(
       decoration: BoxDecoration(
-        color: Pal.glass.withValues(alpha: 0.58),
+        color: tint ?? Pal.glass.withValues(alpha: 0.58),
         borderRadius: radius,
-        border: Border.all(color: Pal.glassBorder),
+        border: Border.all(color: borderColor ?? Pal.glassBorder),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,

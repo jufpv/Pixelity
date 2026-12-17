@@ -65,7 +65,7 @@ void _expectLeftToolState(WidgetTester tester, MockSession session, String id) {
 }
 
 void main() {
-  const leftTools = <String>['hand', 'arrange', 'crop'];
+  const leftTools = <String>['hand', 'arrange', 'select'];
 
   testWidgets(
     'les outils de gauche n\'ouvrent plus de panneau latéral et Réglages se referme au suivant',
@@ -104,7 +104,7 @@ void main() {
       final session = await _pumpEditor(tester, const Size(1200, 900));
 
       const cases = <(String, String)>[
-        ('crop', 'control-choice-tool:crop-ratio'),
+        ('select', 'control-choice-tool:select-mode'),
         ('arrange', 'control-action-tool:arrange-align'),
         ('crop', 'control-choice-tool:crop-ratio'),
       ];
@@ -144,10 +144,10 @@ void main() {
     (tester) async {
       final session = await _pumpEditor(tester, const Size(1200, 900));
 
-      // On part d'un outil de gauche pour éviter que le pinceau, déjà actif
-      // au démarrage, ne referme simplement son panneau.
-      await _tapKey(tester, 'rail-tool-crop');
-      _expectLeftToolState(tester, session, 'crop');
+      // On part d'un outil à pilule du bas pour éviter que le pinceau, déjà
+      // actif au démarrage, ne referme simplement son panneau.
+      await _tapKey(tester, 'rail-tool-select');
+      _expectLeftToolState(tester, session, 'select');
 
       await _tapKey(tester, 'rail-tool-brush');
       expect(session.activeToolId, 'brush');
@@ -174,31 +174,36 @@ void main() {
     },
   );
   testWidgets(
-    'Disposition active la sélection multiple et sa deuxième pilule',
+    'Sélection est un outil distinct de Disposition dans la pilule principale',
     (tester) async {
       final session = await _pumpEditor(tester, const Size(1200, 900));
-      expect(find.byKey(const ValueKey('rail-tool-select')), findsNothing);
-      await _tapKey(tester, 'rail-tool-arrange');
-      final toggle = find.byKey(const ValueKey('arrange-selection-toggle'));
-      expect(toggle, findsOneWidget);
+      final selectButton = find.byKey(const ValueKey('rail-tool-select'));
+      expect(selectButton, findsOneWidget);
       expect(
         find.descendant(
-          of: toggle,
-          matching: find.byKey(const ValueKey('arrange-selection-icon')),
+          of: find.byKey(const ValueKey('rail-pill-primary-tools')),
+          matching: selectButton,
         ),
         findsOneWidget,
+      );
+
+      await _tapKey(tester, 'rail-tool-arrange');
+      expect(find.byKey(const ValueKey('arrange-selection-toggle')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('control-action-tool:arrange-align')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('control-choice-tool:select-mode')),
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
         findsNothing,
       );
 
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
-        findsOneWidget,
-      );
+      await _tapKey(tester, 'rail-tool-select');
+      expect(session.activeToolId, 'select');
       final modeChoice = find.byKey(
         const ValueKey('control-choice-tool:select-mode'),
       );
@@ -213,9 +218,6 @@ void main() {
           findsOneWidget,
         );
       }
-      expect(session.activeToolId, 'arrange');
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
         findsNothing,

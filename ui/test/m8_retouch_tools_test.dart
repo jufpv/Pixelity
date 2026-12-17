@@ -48,11 +48,11 @@ void main() {
     'les 9 outils de retouche sont accessibles depuis le rail et ouvrent leurs réglages',
     (tester) async {
       final session = await _pumpEditor(tester);
-      final imageTools = find.byKey(const ValueKey('rail-pill-image-tools'));
       final scrollable = find.descendant(
-        of: imageTools,
+        of: find.byKey(const ValueKey('editor-rail')),
         matching: find.byType(Scrollable),
       );
+      expect(scrollable, findsOneWidget);
 
       for (final id in _retouchTools) {
         final tool = catalog.toolById(id)!;

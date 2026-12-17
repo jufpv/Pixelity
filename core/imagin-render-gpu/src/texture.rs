@@ -37,6 +37,10 @@ pub(crate) struct CachedTexture {
     grid: Arc<TileGrid>,
     width: u32,
     height: u32,
+    /// Origine (pixels locaux) de la texture : non nulle pour une grille non
+    /// bornée dont les tuiles peuvent être négatives.
+    origin_x: i32,
+    origin_y: i32,
     /// Texture GPU sous-jacente (cible des mises à jour partielles).
     texture: wgpu::Texture,
     /// Vue de la texture, liée au bind group de composition.
@@ -142,8 +146,8 @@ impl TextureCache {
         grid: &Arc<TileGrid>,
         max_dimension: u32,
     ) -> Result<&wgpu::TextureView, GpuError> {
-        let width = grid.width();
-        let height = grid.height();
+        let (width, height) = grid.texture_size();
+        let (origin_x, origin_y) = grid.texture_origin();
         if width == 0 || height == 0 {
             return Err(GpuError::InvalidDimensions {
                 width,
@@ -161,7 +165,12 @@ impl TextureCache {
         let generation = self.generation;
         let existing = self.take_entry(node, slot);
         let (entry, outcome) = match existing {
-            Some(mut entry) if entry.width == width && entry.height == height => {
+            Some(mut entry)
+                if entry.width == width
+                    && entry.height == height
+                    && entry.origin_x == origin_x
+                    && entry.origin_y == origin_y =>
+            {
                 if Arc::ptr_eq(&entry.grid, grid) {
                     entry.last_used = generation;
                     (entry, UploadOutcome::Unchanged)
@@ -171,6 +180,8 @@ impl TextureCache {
                         &entry.texture,
                         width,
                         height,
+                        origin_x,
+                        origin_y,
                         &entry.grid,
                         grid,
                         &self.zero_tile,
@@ -300,9 +311,9 @@ fn create_full_texture(
     grid: &Arc<TileGrid>,
     generation: u64,
 ) -> Result<CachedTexture, GpuError> {
-    let width = grid.width();
-    let height = grid.height();
-    let pixels = flatten_grid(grid)?;
+    let (width, height) = grid.texture_size();
+    let (origin_x, origin_y) = grid.texture_origin();
+    let pixels = flatten_grid(grid, width, height, origin_x, origin_y)?;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("imagin layer texture"),
         size: wgpu::Extent3d {
@@ -341,6 +352,8 @@ fn create_full_texture(
         grid: Arc::clone(grid),
         width,
         height,
+        origin_x,
+        origin_y,
         texture,
         view,
         bytes: pixels.len(),
@@ -350,11 +363,14 @@ fn create_full_texture(
 
 /// Compare deux grilles et n'écrit que les tuiles ajoutées, remplacées
 /// (pointeur `Arc<Tile>` différent) ou retirées (effacées en transparent).
+#[allow(clippy::too_many_arguments)]
 fn partial_update(
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
     texture_width: u32,
     texture_height: u32,
+    origin_x: i32,
+    origin_y: i32,
     old_grid: &TileGrid,
     new_grid: &TileGrid,
     zero_tile: &[u8],
@@ -373,6 +389,8 @@ fn partial_update(
                     texture,
                     texture_width,
                     texture_height,
+                    origin_x,
+                    origin_y,
                     id,
                     new_tile.as_bytes(),
                 ) {
@@ -381,9 +399,16 @@ fn partial_update(
                 }
             }
             None => {
-                if let Some(region) =
-                    write_tile_region(queue, texture, texture_width, texture_height, id, zero_tile)
-                {
+                if let Some(region) = write_tile_region(
+                    queue,
+                    texture,
+                    texture_width,
+                    texture_height,
+                    origin_x,
+                    origin_y,
+                    id,
+                    zero_tile,
+                ) {
                     tiles += 1;
                     bytes += region;
                 }
@@ -400,6 +425,8 @@ fn partial_update(
             texture,
             texture_width,
             texture_height,
+            origin_x,
+            origin_y,
             id,
             new_tile.as_bytes(),
         ) {
@@ -412,16 +439,25 @@ fn partial_update(
 
 /// Écrit une tuile (ou sa portion de bord) à ses coordonnées dans la texture.
 /// Retourne le nombre d'octets de pixels écrits, ou `None` si hors grille.
+#[allow(clippy::too_many_arguments)]
 fn write_tile_region(
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
     texture_width: u32,
     texture_height: u32,
+    origin_x: i32,
+    origin_y: i32,
     id: TileId,
     tile_bytes: &[u8],
 ) -> Option<u64> {
-    let origin_x = id.x.checked_mul(TILE_SIZE)?;
-    let origin_y = id.y.checked_mul(TILE_SIZE)?;
+    let rect = id.rect();
+    let relative_x = rect.x.checked_sub(origin_x)?;
+    let relative_y = rect.y.checked_sub(origin_y)?;
+    if relative_x < 0 || relative_y < 0 {
+        return None;
+    }
+    let origin_x = relative_x as u32;
+    let origin_y = relative_y as u32;
     if origin_x >= texture_width || origin_y >= texture_height {
         return None;
     }
@@ -460,9 +496,13 @@ fn write_tile_region(
     Some(u64::from(copy_width) * u64::from(copy_height) * 4)
 }
 
-fn flatten_grid(grid: &TileGrid) -> Result<Vec<u8>, GpuError> {
-    let width = grid.width();
-    let height = grid.height();
+fn flatten_grid(
+    grid: &TileGrid,
+    width: u32,
+    height: u32,
+    origin_x: i32,
+    origin_y: i32,
+) -> Result<Vec<u8>, GpuError> {
     let len = (width as usize)
         .checked_mul(height as usize)
         .and_then(|pixels| pixels.checked_mul(4))
@@ -474,8 +514,14 @@ fn flatten_grid(grid: &TileGrid) -> Result<Vec<u8>, GpuError> {
     let mut output = vec![0u8; len];
     let stride = width as usize * 4;
     for (id, tile) in grid.iter_tiles() {
-        let origin_x = (id.x * TILE_SIZE) as usize;
-        let origin_y = (id.y * TILE_SIZE) as usize;
+        let rect = id.rect();
+        let relative_x = rect.x as i64 - origin_x as i64;
+        let relative_y = rect.y as i64 - origin_y as i64;
+        if relative_x < 0 || relative_y < 0 {
+            continue;
+        }
+        let origin_x = relative_x as usize;
+        let origin_y = relative_y as usize;
         if origin_x >= width as usize || origin_y >= height as usize {
             continue;
         }

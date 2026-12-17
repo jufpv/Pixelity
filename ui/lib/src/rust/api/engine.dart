@@ -8,9 +8,9 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive`, `create_session_with_renderer`, `crop_pixels_to_region`, `dirty_bounds`, `dispatch`, `find_vector_data`, `no_document`, `premultiply_rgba_in_place`, `prepare_viewport_frame`, `registered_surface_size`, `renderer_dto`, `session_closed`, `viewport_key`, `viewport_surface_target`
+// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive`, `create_session_with_renderer`, `crop_pixels_to_region_in_place`, `dirty_bounds`, `dispatch`, `find_vector_data`, `latest_generation`, `no_document`, `premultiply_rgba_in_place`, `prepare_viewport_frame`, `registered_surface_size`, `renderer_dto`, `session_closed`, `viewport_key`, `viewport_surface_target`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AttachedSurfaceState`, `ViewportCache`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///
@@ -67,9 +67,10 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Attache une surface native Android déjà enregistrée côté JNI
   /// (`nativeRegisterSurface`) pour la présentation zéro-copie.
   ///
-  /// Retourne `Ok(false)` si la surface est inconnue, si la plateforme ne
-  /// l'expose pas (hôte) ou si le renderer GPU ne peut pas la configurer :
-  /// le client reste alors sur `request_viewport`.
+  /// Retourne `Ok(false)` sur hôte si la surface est inconnue ou si le
+  /// renderer GPU ne peut pas la configurer. Sur Android (mode strict
+  /// zéro-copie), toute indisponibilité renvoie une erreur typée explicite
+  /// afin que Dart affiche un diagnostic au lieu de retomber sur le readback.
   Future<bool> attachViewportSurface({
     required BigInt surfaceId,
     required int width,
@@ -153,7 +154,8 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Crée un document et réinitialise la session.
   Future<void> createDocument({required NewDocumentSpecDto spec});
 
-  /// Recadre les calques (masque rectangulaire) sans redimensionner le document.
+  /// Rogne le calque sélectionné (masque rectangulaire) sans redimensionner
+  /// le document.
   Future<void> cropLayers({
     required double x,
     required double y,
@@ -198,6 +200,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Force l'écriture immédiate de l'instantané d'autosave en attente.
   Future<void> flushAutosave();
+
+  /// Crée un groupe et place le calque ciblé dedans.
+  Future<void> groupLayer({required String id});
 
   /// Dilate la sélection active.
   Future<void> growSelection({required int radius});
@@ -253,9 +258,12 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// surface attachée, sans copie de pixels.
   ///
   /// Retourne un signal léger `ViewportPresentDto`. Si `presented` est faux
-  /// (aucune surface, erreur transitoire, repli GPU…), le client appelle
-  /// `request_viewport` comme avant. En cas de redimensionnement natif
-  /// enregistré via JNI, la surface est reconfigurée avant la présentation.
+  /// sur hôte (aucune surface, erreur transitoire, repli GPU…), le client
+  /// appelle `request_viewport` comme avant. Sur Android (mode strict
+  /// zéro-copie), une erreur GPU remonte en `ImaginError` typée et aucune
+  /// surface attachée produit un signal explicite `surface_not_attached`.
+  /// En cas de redimensionnement natif enregistré via JNI, la surface est
+  /// reconfigurée avant la présentation.
   Future<ViewportPresentDto> presentViewport({
     required ViewportRequestDto request,
   });
@@ -529,4 +537,71 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required String id,
     required VectorDataDto data,
   });
+}
+
+/// Compteurs de diagnostic du transport FFI des frames viewport.
+class ViewportTransportStats {
+  /// Frames complètes envoyées au client.
+  final BigInt fullFrames;
+
+  /// Frames partielles (patch) envoyées au client.
+  final BigInt partialFrames;
+
+  /// Octets de pixels transférés dans les frames complètes.
+  final BigInt fullBytes;
+
+  /// Octets de pixels transférés dans les frames partielles.
+  final BigInt partialBytes;
+
+  /// Passes de prémultiplication CPU plein cadre (repli/legacy GPU).
+  final BigInt premultiplyPasses;
+
+  /// Octets prémultipliés côté CPU.
+  final BigInt premultiplyBytes;
+
+  /// Clones/copies du tampon de base dans le cache (doit rester 0).
+  final BigInt fullCacheClones;
+
+  /// Crop de patch effectué en place dans le tampon de la frame (sans
+  /// réallocation), par opposition à une copie vers un nouveau tampon.
+  final BigInt partialCropsInPlace;
+
+  const ViewportTransportStats({
+    required this.fullFrames,
+    required this.partialFrames,
+    required this.fullBytes,
+    required this.partialBytes,
+    required this.premultiplyPasses,
+    required this.premultiplyBytes,
+    required this.fullCacheClones,
+    required this.partialCropsInPlace,
+  });
+
+  static Future<ViewportTransportStats> default_() =>
+      RustLib.instance.api.crateApiEngineViewportTransportStatsDefault();
+
+  @override
+  int get hashCode =>
+      fullFrames.hashCode ^
+      partialFrames.hashCode ^
+      fullBytes.hashCode ^
+      partialBytes.hashCode ^
+      premultiplyPasses.hashCode ^
+      premultiplyBytes.hashCode ^
+      fullCacheClones.hashCode ^
+      partialCropsInPlace.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ViewportTransportStats &&
+          runtimeType == other.runtimeType &&
+          fullFrames == other.fullFrames &&
+          partialFrames == other.partialFrames &&
+          fullBytes == other.fullBytes &&
+          partialBytes == other.partialBytes &&
+          premultiplyPasses == other.premultiplyPasses &&
+          premultiplyBytes == other.premultiplyBytes &&
+          fullCacheClones == other.fullCacheClones &&
+          partialCropsInPlace == other.partialCropsInPlace;
 }

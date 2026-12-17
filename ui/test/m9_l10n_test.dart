@@ -94,7 +94,7 @@ void main() {
     expect(find.byTooltip('More'), findsOneWidget);
     expect(find.byTooltip('Effects'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('editor-more-button')));
+    await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
 
     expect(find.text('More'), findsWidgets);
@@ -102,7 +102,7 @@ void main() {
     expect(find.text('Rulers'), findsOneWidget);
     expect(find.text('Close document'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('editor-more-button')));
+    await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();
@@ -129,7 +129,7 @@ void main() {
     expect(find.byTooltip('Plus'), findsOneWidget);
     expect(find.byTooltip('Effets'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('editor-more-button')));
+    await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
     expect(find.text('Exporter le document'), findsOneWidget);
     expect(find.text('Règles'), findsOneWidget);

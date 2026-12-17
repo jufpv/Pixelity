@@ -47,6 +47,16 @@ Future<void> _tapKey(WidgetTester tester, Key key) async {
   await tester.pumpAndSettle();
 }
 
+class _NoSelectedLayerSession extends MockSession {
+  @override
+  int get selectedLayerCount => 0;
+}
+
+class _MultiSelectedLayerSession extends MockSession {
+  @override
+  int get selectedLayerCount => 2;
+}
+
 void main() {
   group('G-01 Main dans la pilule du bas', () {
     testWidgets(
@@ -82,9 +92,9 @@ void main() {
     );
   });
 
-  group('G-02 Recadrage dans la pilule du bas', () {
+  group('G-02 Rognage dans la pilule du bas', () {
     testWidgets(
-      'expose les contrôles du Recadrage dans la pilule et les pilote',
+      'expose les contrôles du Rognage dans la pilule et les pilote',
       (tester) async {
         _useSurface(tester, const Size(1200, 900));
         final session = MockSession();
@@ -103,6 +113,7 @@ void main() {
 
         await _tapKey(tester, const ValueKey('rail-tool-crop'));
         expect(session.activeToolId, 'crop');
+        expect(catalog.toolById('crop')!.name, 'Rognage');
         expect(find.byType(BottomToolPill), findsOneWidget);
         expect(find.byType(ToolSettingsPanel), findsNothing);
 
@@ -150,7 +161,7 @@ void main() {
           tester.getCenter(originalIcon).dx,
           lessThan(tester.getCenter(libreIcon).dx),
         );
-        // Plus aucun autre réglage de recadrage dans la pilule.
+        // Plus aucun autre réglage de rognage dans la pilule.
         for (final key in const [
           'control-slider-tool:crop-straighten',
           'control-choice-tool:crop-cropOverlay',
@@ -180,7 +191,7 @@ void main() {
       },
     );
 
-    testWidgets('ne déborde pas au format téléphone avec le Recadrage actif', (
+    testWidgets('ne déborde pas au format téléphone avec le Rognage actif', (
       tester,
     ) async {
       _useSurface(tester, const Size(390, 844));
@@ -203,7 +214,7 @@ void main() {
     });
 
     testWidgets(
-      'un second appui sur le Recadrage sélectionné quitte l\'outil',
+      'un second appui sur le Rognage sélectionné quitte l\'outil',
       (tester) async {
         _useSurface(tester, const Size(1200, 900));
         final session = MockSession();
@@ -257,6 +268,41 @@ void main() {
       expect(find.byType(BottomToolPill), findsNothing);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'le bouton de validation est inactif sans calque unique sélectionné',
+      (tester) async {
+        for (final session in <MockSession>[
+          _NoSelectedLayerSession(),
+          _MultiSelectedLayerSession(),
+        ]) {
+          addTearDown(session.dispose);
+          _useSurface(tester, const Size(1200, 900));
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildTheme(),
+              home: EditorScreen(session: session),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await _tapKey(tester, const ValueKey('rail-tool-crop'));
+          expect(find.byType(BottomToolPill), findsOneWidget);
+          final validate = tester.widget<InkWell>(
+            find.byKey(const ValueKey('crop-validate-button')),
+          );
+          expect(validate.onTap, isNull);
+          expect(find.byTooltip('Valider le rognage'), findsOneWidget);
+          final material = tester.widget<Material>(
+            find.ancestor(
+              of: find.byKey(const ValueKey('crop-validate-button')),
+              matching: find.byType(Material),
+            ).first,
+          );
+          expect(material.color, isNot(const Color(0xFF2ECC71)));
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 
   group('G-03 Disposition dans la pilule du bas', () {

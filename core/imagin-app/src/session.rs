@@ -955,6 +955,10 @@ impl SessionState {
                 self.add_group(&name);
                 Ok(EventKind::Layers)
             }
+            C::GroupLayer(id) => {
+                self.group_layer(&id);
+                Ok(EventKind::Layers)
+            }
             C::AddMask(id) => {
                 if self.layer_index(&id).is_some() {
                     let old_bounds = self.layer_world_bounds(&id);
@@ -2644,8 +2648,6 @@ impl SessionState {
                 )
             };
         let (sx, sy) = self.output_to_layer_point(&layer_id, x, y);
-        let width = self.source_width;
-        let height = self.source_height;
         if self.demo_enabled {
             let radius = stroke_size.max(1.0) * 1.5 + 4.0;
             let region = Rect::new(
@@ -2656,11 +2658,11 @@ impl SessionState {
             );
             self.ensure_demo_region(region);
         }
-        let base = self
-            .content
-            .tiles(&layer_id)
-            .cloned()
-            .unwrap_or_else(|| Arc::new(TileGrid::new(width, height)));
+        let base: Arc<TileGrid> = match self.content.tiles(&layer_id) {
+            Some(grid) if grid.is_unbounded() => Arc::clone(grid),
+            Some(grid) => Arc::new(grid.as_ref().clone().into_unbounded()),
+            None => Arc::new(TileGrid::new_unbounded()),
+        };
         let mut target = (*base).clone();
         let color = self.brush_color();
         let mut clone_aligned = None;
@@ -2670,7 +2672,7 @@ impl SessionState {
                 let aligned = settings.aligned;
                 let sample_all = settings.sample_all;
                 let mut retouch =
-                    RetouchStroke::new(width, height, settings, color, self.selection.clone())
+                    RetouchStroke::new_unbounded(settings, color, self.selection.clone())
                         .with_live_preview(true);
                 if sample_all {
                     retouch = retouch.with_sample_source(self.retouch_sample_source());
@@ -2694,7 +2696,7 @@ impl SessionState {
                 StrokeEngine::Retouch(Box::new(retouch))
             }
             PreparedStroke::Paint(settings) => StrokeEngine::Paint(
-                PaintStroke::new(width, height, settings, color, self.selection.clone())
+                PaintStroke::new_unbounded(settings, color, self.selection.clone())
                     .with_live_preview(true),
             ),
         };
@@ -3408,44 +3410,108 @@ impl SessionState {
         self.push_history("Rétablir le canevas", "crop");
     }
 
-    /// Applique le recadrage aux calques de contenu via un masque rectangulaire.
+    /// Rogne le calque sélectionné.
     ///
-    /// Le document garde ses dimensions ; chaque calque raster, vectoriel ou
-    /// texte voit son masque existant intersecté avec la fenêtre de recadrage.
+    /// Pour un calque raster, le contenu hors de la fenêtre est réellement
+    /// retiré de la grille non bornée : le calque reste ensuite libre de
+    /// grandir dans toutes les directions lors des peintures suivantes (aucun
+    /// masque permanent ne fige ses bornes). Pour les calques vectoriels et
+    /// texte, la fenêtre est conservée via un masque borné au document, comme
+    /// précédemment.
     fn crop_layers(&mut self, x: f32, y: f32, width: u32, height: u32) {
         if self.document.is_none() || width == 0 || height == 0 {
             return;
         }
+        let Some(layer) = self.effective_selected_layer() else {
+            return;
+        };
+        if !matches!(
+            layer.kind,
+            LayerKind::Raster | LayerKind::Vector | LayerKind::Text
+        ) {
+            return;
+        }
+        let layer_id = layer.id.clone();
+        let layer_name = layer.name.clone();
+        let layer_kind = layer.kind;
+        let transform = layer.transform;
         let output_rect = Rect::new(
             x.round() as i32,
             y.round() as i32,
             width as i32,
             height as i32,
         );
-        let source_rect = self
-            .output_rect_to_source_rect(output_rect)
-            .clip(self.source_width, self.source_height);
+        let mut source_rect = self.output_rect_to_source_rect(output_rect);
+        if layer_kind != LayerKind::Raster {
+            source_rect = source_rect.clip(self.source_width, self.source_height);
+        }
         if source_rect.is_empty() {
             return;
         }
-        let source_width = self.source_width;
-        let source_height = self.source_height;
-        let targets: Vec<(String, Affine)> = self
-            .layers
-            .iter()
-            .filter(|layer| {
-                matches!(
-                    layer.kind,
-                    LayerKind::Raster | LayerKind::Vector | LayerKind::Text
-                )
-            })
-            .map(|layer| (layer.id.clone(), layer.transform))
-            .collect();
-        let mut old_region = Rect::empty();
-        for (layer_id, _) in &targets {
-            old_region = old_region.union(&self.layer_world_bounds(layer_id));
-        }
-        for (layer_id, transform) in targets {
+        let old_bounds = self.layer_world_bounds(&layer_id);
+        if layer_kind == LayerKind::Raster {
+            let Some(old_grid) = self.content.tiles(&layer_id).cloned() else {
+                return;
+            };
+            let mut grid = TileGrid::new_unbounded();
+            let mut min_x = i32::MAX;
+            let mut min_y = i32::MAX;
+            let mut max_x = i32::MIN;
+            let mut max_y = i32::MIN;
+            let mut any = false;
+            for (id, tile) in old_grid.iter_tiles() {
+                if tile.is_empty() {
+                    continue;
+                }
+                let tile_rect = id.rect();
+                if !transform.transform_rect(tile_rect).intersects(&source_rect) {
+                    continue;
+                }
+                let mut kept = Tile::transparent();
+                let mut tile_any = false;
+                for ly in 0..imagin_core::TILE_SIZE {
+                    for lx in 0..imagin_core::TILE_SIZE {
+                        let color = tile.get(lx, ly);
+                        if color.a == 0 {
+                            continue;
+                        }
+                        let px = tile_rect.x + lx as i32;
+                        let py = tile_rect.y + ly as i32;
+                        let (sx, sy) = transform.apply(px as f32 + 0.5, py as f32 + 0.5);
+                        if sx < source_rect.x as f32
+                            || sy < source_rect.y as f32
+                            || sx >= source_rect.right() as f32
+                            || sy >= source_rect.bottom() as f32
+                        {
+                            continue;
+                        }
+                        kept.set(lx, ly, color);
+                        tile_any = true;
+                        min_x = min_x.min(px);
+                        min_y = min_y.min(py);
+                        max_x = max_x.max(px);
+                        max_y = max_y.max(py);
+                        any = true;
+                    }
+                }
+                if tile_any {
+                    grid.set_tile(id, Arc::new(kept));
+                }
+            }
+            if any {
+                grid.set_content_bounds(Some(Rect::new(
+                    min_x,
+                    min_y,
+                    max_x - min_x + 1,
+                    max_y - min_y + 1,
+                )));
+            } else {
+                grid.set_content_bounds(None);
+            }
+            self.content.set_raster(layer_id.clone(), Arc::new(grid));
+        } else {
+            let source_width = self.source_width;
+            let source_height = self.source_height;
             let inverse = transform.inverse().unwrap_or(Affine::IDENTITY);
             let local_box = inverse.transform_rect(source_rect);
             let local_rect = local_box.clip(source_width, source_height);
@@ -3479,24 +3545,17 @@ impl SessionState {
                 .get(&layer_id)
                 .map(|old| old.intersection(&local_rect))
                 .unwrap_or(local_rect);
-            self.mask_clips.insert(layer_id, clip);
+            self.mask_clips.insert(layer_id.clone(), clip);
         }
         self.content_version += 1;
-        let mut new_region = old_region;
-        for layer in &self.layers {
-            if matches!(
-                layer.kind,
-                LayerKind::Raster | LayerKind::Vector | LayerKind::Text
-            ) {
-                new_region = new_region.union(&self.layer_world_bounds(&layer.id));
-            }
-        }
-        let region = if new_region.is_empty() {
+        let new_bounds = self.layer_world_bounds(&layer_id);
+        let region = old_bounds.union(&new_bounds);
+        let region = if region.is_empty() {
             self.full_source_bounds()
         } else {
-            new_region
+            region
         };
-        self.push_history_region("Recadrer les calques", "crop", region);
+        self.push_history_region(format!("Rogner — {layer_name}"), "crop", region);
     }
 
     fn layer_center(&self, id: &str) -> Option<(f32, f32)> {
@@ -4431,6 +4490,42 @@ impl SessionState {
         self.push_history_region("Nouveau groupe", "create_new_folder_outlined", region);
     }
 
+    fn group_layer(&mut self, id: &str) {
+        let Some(index) = self.layer_index(id) else {
+            return;
+        };
+        let depth = self.layers[index].depth;
+        let target_name = self.layers[index].name.clone();
+        let old_bounds = self.layer_world_bounds(id);
+        let is_group = self.layers[index].kind == LayerKind::Group;
+        // Pour un groupe existant, ses descendants doivent aussi être
+        // décalés afin de rester dans son sous-arbre une fois imbriqué.
+        let mut end = index + 1;
+        if is_group {
+            while end < self.layers.len() && self.layers[end].depth > depth {
+                end += 1;
+            }
+        }
+        for layer in &mut self.layers[index..end] {
+            layer.depth = layer.depth.saturating_add(1);
+        }
+        let group_id = self.next_layer_id();
+        let mut group = Layer::new(group_id.clone(), "Groupe", LayerKind::Group);
+        group.depth = depth;
+        self.layers.insert(index, group);
+        self.selected_layer = Some(group_id);
+        let region = if old_bounds.is_empty() {
+            self.full_source_bounds()
+        } else {
+            old_bounds
+        };
+        self.push_history_region(
+            format!("Grouper — {target_name}"),
+            "create_new_folder_outlined",
+            region,
+        );
+    }
+
     fn move_layer(&mut self, id: &str, delta: i32) {
         let Some(index) = self.layer_index(id) else {
             return;
@@ -5106,9 +5201,12 @@ mod tests {
     }
 
     #[test]
-    fn recadrage_calques_masque_sans_redimensionner() {
+    fn rognage_retire_le_contenu_hors_fenetre_du_calque_selectionne() {
         let mut state = state();
         state.ensure_demo_region(Rect::new(0, 0, 200, 200));
+        state
+            .apply(SessionCommand::SelectLayer("l-bg".into()))
+            .unwrap();
         state
             .apply(SessionCommand::CropLayers {
                 x: 0.0,
@@ -5122,20 +5220,50 @@ mod tests {
         assert_eq!((document.width, document.height), (5472, 2736));
         assert_eq!(
             snapshot.history.last().unwrap().label,
-            "Recadrer les calques"
+            "Rogner — Arrière-plan"
         );
         let background = snapshot
             .layers
             .iter()
             .find(|layer| layer.id == "l-bg")
             .expect("arrière-plan");
-        assert!(background.has_mask);
+        assert!(!background.has_mask);
         assert_eq!(background.bounds, Rect::new(0, 0, 100, 80));
-        let mask = state.content.mask("l-bg").expect("masque de recadrage");
-        assert_eq!(mask.get(50, 50).r, 255);
-        assert_eq!(mask.get(120, 50).r, 0);
+        let tiles = state.content.tiles("l-bg").expect("tuiles");
+        assert!(tiles.is_unbounded());
+        assert!(tiles.get(50, 50).a > 0);
+        assert_eq!(tiles.get(120, 50).a, 0);
+        let title = snapshot
+            .layers
+            .iter()
+            .find(|layer| layer.id == "l-title")
+            .expect("titre");
+        assert!(!title.has_mask);
+        assert!(state.content.mask("l-title").is_none());
         state.apply(SessionCommand::Undo).unwrap();
+        let restored = state.content.tiles("l-bg").expect("tuiles restaurées");
+        assert!(restored.get(120, 50).a > 0);
+    }
+
+    #[test]
+    fn rognage_ignore_une_selection_non_contenu() {
+        let mut state = state();
+        state
+            .apply(SessionCommand::SelectLayer("l-group".into()))
+            .unwrap();
+        let before = state.snapshot().history.len();
+        state
+            .apply(SessionCommand::CropLayers {
+                x: 0.0,
+                y: 0.0,
+                width: 100,
+                height: 80,
+            })
+            .unwrap();
+        assert_eq!(state.snapshot().history.len(), before);
+        assert!(state.content.mask("l-group").is_none());
         assert!(state.content.mask("l-bg").is_none());
+        assert!(state.content.mask("l-title").is_none());
     }
     fn dirty_raster_state_with(offset: (f32, f32)) -> (SessionState, String) {
         let mut state = SessionState::seeded();

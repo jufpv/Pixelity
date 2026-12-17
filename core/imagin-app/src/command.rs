@@ -122,6 +122,8 @@ pub enum SessionCommand {
     DeleteLayer(String),
     /// Ajoute un groupe en tête.
     AddGroup(String),
+    /// Crée un groupe et place le calque ciblé dedans.
+    GroupLayer(String),
     /// Ajoute un masque à un calque.
     AddMask(String),
     /// Déplace un calque dans la pile.
@@ -274,8 +276,8 @@ pub enum SessionCommand {
         /// `Local` en M8 ; `Serveur` est refusé.
         engine: String,
     },
-    /// Applique un recadrage aux calques (masque rectangulaire) sans modifier
-    /// les dimensions du document.
+    /// Rogne le calque sélectionné (masque rectangulaire) sans modifier les
+    /// dimensions du document.
     CropLayers {
         x: f32,
         y: f32,

@@ -58,7 +58,7 @@ pub(crate) fn blend_code(mode: BlendMode) -> f32 {
     }
 }
 
-/// Uniforme d'un calque (7 `vec4`, 112 octets, aligné 16).
+/// Uniforme d'un calque (9 `vec4`, 144 octets, aligné 16).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub(crate) struct LayerUniforms {
@@ -66,6 +66,10 @@ pub(crate) struct LayerUniforms {
     pub content_row_x: [f32; 4],
     /// `(b, d, f, 0)` de l'affine sortie → contenu (`y' = b·x + d·y + f`).
     pub content_row_y: [f32; 4],
+    /// `(a, c, e, 0)` de l'affine sortie → masque local du calque.
+    pub mask_row_x: [f32; 4],
+    /// `(b, d, f, 0)` de l'affine sortie → masque local du calque.
+    pub mask_row_y: [f32; 4],
     /// `(a, c, e, 0)` de l'affine sortie → source (vue du document).
     pub source_row_x: [f32; 4],
     /// `(b, d, f, 0)` de l'affine sortie → source.

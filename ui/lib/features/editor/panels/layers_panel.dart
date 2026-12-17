@@ -6,257 +6,351 @@ import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
 
+/// Largeur nécessaire pour envelopper la ligne de calque la plus large
+/// (icônes, vignette, menu et indentation comprises).
+double layersPanelWidth(List<ImaginLayer> layers) {
+  var maxWidth = 72.0;
+  for (final layer in layers) {
+    var width = 8.0; // padding intérieur gauche + droit
+    if (layer.isGroup) width += 20;
+    width += 68; // vignette (carré ×2)
+    if (layer.hasMask) width += 4 + 12;
+    if (layer.styles != null) width += 4 + 12;
+    if (layer.effects.isNotEmpty) width += 4 + 32;
+    if (layer.locked) width += 4 + 12;
+    width += 2 + 28; // menu d'actions
+    width += layer.depth * 12.0;
+    if (width > maxWidth) maxWidth = width;
+  }
+  return maxWidth + 8; // padding horizontal de la liste
+}
+
 class LayersPanel extends StatelessWidget {
-  const LayersPanel({super.key, required this.session, this.onClose});
+  const LayersPanel({
+    super.key,
+    required this.session,
+    this.onClose,
+    this.shrinkWrap = false,
+  });
 
   final ImaginSession session;
   final VoidCallback? onClose;
+  final bool shrinkWrap;
 
   @override
   Widget build(BuildContext context) {
     final selected = session.selectedLayer;
 
-    return Column(
-      children: [
-        PanelHeader(
-          title: 'Calques',
-          subtitle: '${session.layers.length} éléments · ${session.document?.colorSpace ?? 'sRGB'}',
-          onClose: onClose,
-          actions: [
-            IconAction(icon: Icons.add, tooltip: 'Nouveau calque', onPressed: () => session.addLayer()),
-            IconAction(icon: Icons.create_new_folder_outlined, tooltip: 'Nouveau groupe', onPressed: () => session.addGroup('Groupe')),
-            IconAction(icon: Icons.masks_outlined, tooltip: 'Ajouter un masque', onPressed: selected == null ? null : () => session.addMask(selected.id)),
-          ],
-        ),
-        if (selected != null) _SelectedLayerHeader(session: session, layer: selected),
-        const Divider(height: 1),
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            itemCount: session.layers.length,
-            itemBuilder: (context, i) {
-              final layer = session.layers[i];
-              return _LayerTile(
-                layer: layer,
-                selected: selected?.id == layer.id,
-                onTap: () => session.selectLayer(layer.id),
-                session: session,
-              );
-            },
-          ),
-        ),
-        const Divider(height: 1),
-        _LayersFooter(session: session, selected: selected),
-      ],
-    );
-  }
-}
-
-class _SelectedLayerHeader extends StatelessWidget {
-  const _SelectedLayerHeader({required this.session, required this.layer});
-
-  final ImaginSession session;
-  final ImaginLayer layer;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Gaps.s, 0, Gaps.s, Gaps.xs),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              const SizedBox(width: Gaps.xs),
-              Expanded(
-                child: PopupMenuButton<String>(
-                  tooltip: 'Mode de fusion',
-                  initialValue: layer.blend,
-                  onSelected: (v) => session.setLayerBlend(layer.id, v),
-                  color: Pal.surfaceHigh,
-                  constraints: const BoxConstraints(maxHeight: 380, maxWidth: 240),
-                  itemBuilder: (_) => [
-                    for (final m in catalog.blendModes)
-                      PopupMenuItem(
-                        value: m,
-                        height: 32,
-                        child: Row(
-                          children: [
-                            Icon(m == layer.blend ? Icons.check : Icons.circle, size: m == layer.blend ? 14 : 4, color: m == layer.blend ? Pal.accent : Pal.textFaint),
-                            const SizedBox(width: 8),
-                            Text(m, style: const TextStyle(fontSize: 12)),
-                          ],
-                        ),
-                      ),
-                  ],
-                  child: Container(
-                    height: 30,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    decoration: BoxDecoration(
-                      color: Pal.surfaceAlt,
-                      borderRadius: BorderRadius.circular(Radii.s),
-                      border: Border.all(color: Pal.border),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            layer.blend,
-                            style: const TextStyle(fontSize: 11.5),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const Icon(Icons.expand_more, size: 14, color: Pal.textFaint),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: Gaps.s),
-              SizedBox(
-                width: 132,
-                child: Row(
-                  children: [
-                    const Text('Opacité', style: TextStyle(fontSize: 10.5, color: Pal.textDim)),
-                    const Spacer(),
-                    Text(
-                      '${(layer.opacity * 100).round()} %',
-                      style: const TextStyle(fontSize: 10.5, fontFeatures: [FontFeature.tabularFigures()]),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(trackHeight: 2, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5)),
-            child: SizedBox(
-              height: 24,
-              child: Slider(
-                value: layer.opacity,
-                onChanged: (v) => session.setLayerOpacity(layer.id, v),
-              ),
-            ),
-          ),
-        ],
+    return ReorderableListView.builder(
+      shrinkWrap: shrinkWrap,
+      padding: EdgeInsets.symmetric(
+        vertical: shrinkWrap ? 0 : 28,
+        horizontal: 4,
       ),
+      physics: shrinkWrap
+          ? const NeverScrollableScrollPhysics()
+          : const ClampingScrollPhysics(),
+      buildDefaultDragHandles: false,
+      itemCount: session.layers.length,
+      onReorderItem: (oldIndex, newIndex) {
+        if (oldIndex == newIndex) return;
+        final layers = session.layers;
+        if (oldIndex < 0 || oldIndex >= layers.length) return;
+        session.moveLayer(layers[oldIndex].id, newIndex - oldIndex);
+      },
+      itemBuilder: (context, i) {
+        final layer = session.layers[i];
+        // Un appui long sur un calque démarre sa réorganisation.
+        return ReorderableDelayedDragStartListener(
+          key: ValueKey('layer-item-${layer.id}'),
+          index: i,
+          child: _LayerTile(
+            layer: layer,
+            selected: selected?.id == layer.id,
+            onTap: () => session.selectLayer(layer.id),
+            session: session,
+          ),
+        );
+      },
     );
   }
 }
 
 class _LayerTile extends StatelessWidget {
-  const _LayerTile({required this.layer, required this.selected, required this.onTap, required this.session});
+  const _LayerTile({
+    required this.layer,
+    required this.selected,
+    required this.onTap,
+    required this.session,
+  });
 
   final ImaginLayer layer;
   final bool selected;
   final VoidCallback onTap;
   final ImaginSession session;
 
+  void _onMenuAction(BuildContext context, String action) {
+    switch (action) {
+      case 'visibility':
+        session.toggleLayerVisibility(layer.id);
+      case 'blend':
+        _editBlendMode(context, session, layer);
+      case 'opacity':
+        _editOpacity(context, session, layer);
+      case 'duplicate':
+        session.duplicateLayer(layer.id);
+      case 'rename':
+        _renameLayer(context, session, layer);
+      case 'group':
+        session.groupLayer(layer.id);
+      case 'delete':
+        session.deleteLayer(layer.id);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-      child: Material(
-        color: selected ? Pal.accentSoft : Colors.transparent,
-        borderRadius: BorderRadius.circular(Radii.s),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(Radii.s),
-          child: Container(
-            padding: EdgeInsets.fromLTRB(4 + layer.depth * 14.0, 5, 4, 5),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(Radii.s),
-              border: Border.all(color: selected ? Pal.accent.withValues(alpha: 0.55) : Colors.transparent),
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 18,
-                  child: layer.isGroup
-                      ? InkWell(
-                          onTap: () => session.toggleLayerExpanded(layer.id),
+    return ColoredBox(
+      color: Colors.transparent,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: EdgeInsets.only(left: layer.depth * 12.0, top: 2, bottom: 2),
+          child: GlassPanel(
+            key: ValueKey('layer-tile-${layer.id}'),
+            radius: 12,
+            blur: 22,
+            tint: selected ? Colors.white.withValues(alpha: 0.75) : null,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                key: ValueKey('layer-content-${layer.id}'),
+                padding: const EdgeInsets.all(4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (layer.isGroup)
+                      InkWell(
+                        onTap: () => session.toggleLayerExpanded(layer.id),
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(
+                          width: 20,
+                          height: 34,
                           child: Icon(
-                            layer.expanded ? Icons.expand_more : Icons.chevron_right,
+                            layer.expanded
+                                ? Icons.expand_more
+                                : Icons.chevron_right,
                             size: 15,
                             color: Pal.textDim,
                           ),
-                        )
-                      : null,
-                ),
-                _Thumbnail(layer: layer),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              layer.name,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                                color: layer.visible ? Pal.text : Pal.textFaint,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (layer.hasMask) ...[
-                            const SizedBox(width: 4),
-                            const Icon(Icons.masks, size: 11, color: Pal.textDim),
-                          ],
-                          if (layer.styles != null) ...[
-                            const SizedBox(width: 4),
-                            const Icon(Icons.auto_awesome, size: 11, color: Pal.accent),
-                          ],
-                          if (layer.effects.isNotEmpty) ...[
-                            const SizedBox(width: 4),
-                            Tooltip(
-                              message:
-                                  '${layer.effects.length} effet${layer.effects.length > 1 ? 's' : ''}',
-                              child: Row(
-                                key: ValueKey('layer-effects-${layer.id}'),
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.auto_awesome_outlined, size: 11, color: Pal.accent),
-                                  const SizedBox(width: 1),
-                                  Text(
-                                    '${layer.effects.length}',
-                                    style: const TextStyle(fontSize: 9.5, color: Pal.accent, fontWeight: FontWeight.w600),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      if (layer.subtitle != null)
-                        Text(
-                          layer.subtitle!,
-                          style: const TextStyle(fontSize: 10, color: Pal.textFaint),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
+                      ),
+                    Opacity(
+                      opacity: layer.visible ? 1 : 0.4,
+                      child: _Thumbnail(layer: layer),
+                    ),
+                    if (layer.hasMask) ...[
+                      const SizedBox(width: 4),
+                      const Icon(Icons.masks, size: 12, color: Pal.textDim),
                     ],
-                  ),
+                    if (layer.styles != null) ...[
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.auto_awesome,
+                        size: 12,
+                        color: Pal.accent,
+                      ),
+                    ],
+                    if (layer.effects.isNotEmpty) ...[
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message:
+                            '${layer.effects.length} effet${layer.effects.length > 1 ? 's' : ''}',
+                        child: Row(
+                          key: ValueKey('layer-effects-${layer.id}'),
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.auto_awesome_outlined,
+                              size: 11,
+                              color: Pal.accent,
+                            ),
+                            const SizedBox(width: 1),
+                            Text(
+                              '${layer.effects.length}',
+                              style: const TextStyle(
+                                fontSize: 9.5,
+                                color: Pal.accent,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (layer.locked) ...[
+                      const SizedBox(width: 4),
+                      const Icon(Icons.lock_outline, size: 12, color: Pal.warn),
+                    ],
+                    const SizedBox(width: 2),
+                    PopupMenuButton<String>(
+                      key: ValueKey('layer-menu-${layer.id}'),
+                      tooltip: 'Options du calque',
+                      padding: EdgeInsets.zero,
+                      color: Pal.surfaceHigh,
+                      constraints: const BoxConstraints(
+                        maxHeight: 360,
+                        maxWidth: 220,
+                      ),
+                      onSelected: (action) => _onMenuAction(context, action),
+                      itemBuilder: (_) => [
+                        PopupMenuItem<String>(
+                          key: const ValueKey('layer-menu-name'),
+                          enabled: false,
+                          height: 34,
+                          child: Text(
+                            layer.name,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          key: const ValueKey('layer-menu-action-visibility'),
+                          value: 'visibility',
+                          height: 34,
+                          child: Row(
+                            children: [
+                              Icon(
+                                layer.visible
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                size: 15,
+                                color: Pal.textDim,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                layer.visible ? 'Masquer' : 'Afficher',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          key: ValueKey('layer-menu-action-group'),
+                          value: 'group',
+                          height: 34,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.create_new_folder_outlined,
+                                size: 15,
+                                color: Pal.textDim,
+                              ),
+                              SizedBox(width: 8),
+                              Text('Grouper', style: TextStyle(fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          key: ValueKey('layer-menu-action-blend'),
+                          value: 'blend',
+                          height: 34,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.merge_type,
+                                size: 15,
+                                color: Pal.textDim,
+                              ),
+                              SizedBox(width: 8),
+                              Text(
+                                'Mode de fusion',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          key: ValueKey('layer-menu-action-opacity'),
+                          value: 'opacity',
+                          height: 34,
+                          child: Row(
+                            children: [
+                              Icon(Icons.opacity, size: 15, color: Pal.textDim),
+                              SizedBox(width: 8),
+                              Text('Opacité', style: TextStyle(fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          key: ValueKey('layer-menu-action-duplicate'),
+                          value: 'duplicate',
+                          height: 34,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.copy_all_outlined,
+                                size: 15,
+                                color: Pal.textDim,
+                              ),
+                              SizedBox(width: 8),
+                              Text('Dupliquer', style: TextStyle(fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          key: ValueKey('layer-menu-action-rename'),
+                          value: 'rename',
+                          height: 34,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.drive_file_rename_outline,
+                                size: 15,
+                                color: Pal.textDim,
+                              ),
+                              SizedBox(width: 8),
+                              Text('Renommer', style: TextStyle(fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          key: ValueKey('layer-menu-action-delete'),
+                          value: 'delete',
+                          height: 34,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.delete_outline,
+                                size: 15,
+                                color: Pal.warn,
+                              ),
+                              SizedBox(width: 8),
+                              Text('Supprimer', style: TextStyle(fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                      ],
+                      child: const SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: Center(
+                          child: Icon(
+                            Icons.more_horiz,
+                            size: 16,
+                            color: Pal.textDim,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                if (layer.locked)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 2),
-                    child: Icon(Icons.lock_outline, size: 12, color: Pal.warn),
-                  ),
-                IconButton(
-                  onPressed: () => session.toggleLayerVisibility(layer.id),
-                  icon: Icon(layer.visible ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 15),
-                  color: layer.visible ? Pal.textDim : Pal.textFaint,
-                  tooltip: layer.visible ? 'Masquer' : 'Afficher',
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-                  padding: EdgeInsets.zero,
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -273,129 +367,232 @@ class _Thumbnail extends StatelessWidget {
   Widget build(BuildContext context) {
     final hue = (layer.id.hashCode % 360).abs().toDouble();
     return Container(
-      width: 34,
-      height: 34,
+      key: ValueKey('layer-thumbnail-${layer.id}'),
+      width: 68,
+      height: 68,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Pal.border),
       ),
       child: layer.isGroup
           ? Container(
               color: Pal.surfaceHigh,
-              child: const Icon(Icons.folder_outlined, size: 15, color: Pal.textDim),
+              child: const Icon(
+                Icons.folder_outlined,
+                size: 30,
+                color: Pal.textDim,
+              ),
             )
           : layer.kind == LayerKind.adjustment
-              ? Container(
-                  color: Pal.surfaceHigh,
-                  child: const Icon(Icons.tune, size: 15, color: Pal.accent),
-                )
-              : layer.kind == LayerKind.text
-                  ? Container(
-                      color: Pal.surfaceHigh,
-                      child: const Icon(Icons.title, size: 16, color: Pal.textDim),
-                    )
-                  : DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            HSLColor.fromAHSL(1, hue, 0.4, 0.35).toColor(),
-                            HSLColor.fromAHSL(1, (hue + 40) % 360, 0.45, 0.22).toColor(),
-                          ],
+          ? Container(
+              color: Pal.surfaceHigh,
+              child: const Icon(Icons.tune, size: 30, color: Pal.accent),
+            )
+          : layer.kind == LayerKind.text
+          ? Container(
+              color: Pal.surfaceHigh,
+              child: const Icon(Icons.title, size: 32, color: Pal.textDim),
+            )
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    HSLColor.fromAHSL(1, hue, 0.4, 0.35).toColor(),
+                    HSLColor.fromAHSL(
+                      1,
+                      (hue + 40) % 360,
+                      0.45,
+                      0.22,
+                    ).toColor(),
+                  ],
+                ),
+              ),
+              child: layer.hasMask
+                  ? Align(
+                      alignment: Alignment.bottomRight,
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        margin: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: const Icon(
+                          Icons.masks,
+                          size: 15,
+                          color: Colors.black87,
                         ),
                       ),
-                      child: layer.hasMask
-                          ? Align(
-                              alignment: Alignment.bottomRight,
-                              child: Container(
-                                width: 14,
-                                height: 14,
-                                margin: const EdgeInsets.all(2),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                                child: const Icon(Icons.masks, size: 9, color: Colors.black87),
-                              ),
-                            )
-                          : null,
-                    ),
+                    )
+                  : null,
+            ),
     );
   }
 }
 
-class _LayersFooter extends StatelessWidget {
-  const _LayersFooter({required this.session, required this.selected});
+Future<void> _editBlendMode(
+  BuildContext context,
+  ImaginSession session,
+  ImaginLayer layer,
+) async {
+  final mode = await showDialog<String>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Mode de fusion'),
+      content: SizedBox(
+        width: 260,
+        height: 360,
+        child: ListView(
+          children: [
+            for (final m in catalog.blendModes)
+              ListTile(
+                key: ValueKey('layer-blend-option-$m'),
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: Icon(
+                  m == layer.blend ? Icons.check : Icons.circle,
+                  size: m == layer.blend ? 16 : 6,
+                  color: m == layer.blend ? Pal.accent : Pal.textFaint,
+                ),
+                title: Text(m, style: const TextStyle(fontSize: 12)),
+                onTap: () => Navigator.pop(dialogContext, m),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('Annuler'),
+        ),
+      ],
+    ),
+  );
+  if (mode != null) session.setLayerBlend(layer.id, mode);
+}
 
-  final ImaginSession session;
-  final ImaginLayer? selected;
+Future<void> _editOpacity(
+  BuildContext context,
+  ImaginSession session,
+  ImaginLayer layer,
+) async {
+  final value = await showDialog<double>(
+    context: context,
+    builder: (_) => _LayerOpacityDialog(initialOpacity: layer.opacity),
+  );
+  if (value != null) session.setLayerOpacity(layer.id, value);
+}
+
+class _LayerOpacityDialog extends StatefulWidget {
+  const _LayerOpacityDialog({required this.initialOpacity});
+
+  final double initialOpacity;
+
+  @override
+  State<_LayerOpacityDialog> createState() => _LayerOpacityDialogState();
+}
+
+class _LayerOpacityDialogState extends State<_LayerOpacityDialog> {
+  late double _value = widget.initialOpacity.clamp(0.0, 1.0);
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      child: Row(
-        children: [
-          IconAction(
-            icon: Icons.copy_all_outlined,
-            tooltip: 'Dupliquer',
-            onPressed: selected == null ? null : () => session.duplicateLayer(selected!.id),
-          ),
-          IconAction(
-            icon: Icons.arrow_upward,
-            tooltip: 'Monter',
-            onPressed: selected == null ? null : () => session.moveLayer(selected!.id, -1),
-          ),
-          IconAction(
-            icon: Icons.arrow_downward,
-            tooltip: 'Descendre',
-            onPressed: selected == null ? null : () => session.moveLayer(selected!.id, 1),
-          ),
-          IconAction(
-            icon: selected?.locked == true ? Icons.lock : Icons.lock_open_outlined,
-            tooltip: 'Verrouiller',
-            active: selected?.locked == true,
-            onPressed: selected == null ? null : () => session.toggleLayerLock(selected!.id),
-          ),
-          const Spacer(),
-          IconAction(
-            icon: Icons.drive_file_rename_outline,
-            tooltip: 'Renommer',
-            onPressed: selected == null
-                ? null
-                : () => _rename(context, selected!),
-          ),
-          IconAction(
-            icon: Icons.delete_outline,
-            tooltip: 'Supprimer',
-            onPressed: selected == null ? null : () => session.deleteLayer(selected!.id),
-          ),
-        ],
+    return AlertDialog(
+      title: const Text('Opacité'),
+      content: SizedBox(
+        width: 260,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '${(_value * 100).round()} %',
+              style: const TextStyle(
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+            Slider(
+              key: const ValueKey('layer-opacity-slider'),
+              value: _value,
+              onChanged: (v) => setState(() => _value = v),
+            ),
+          ],
+        ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _value),
+          child: const Text('Appliquer'),
+        ),
+      ],
     );
   }
+}
 
-  Future<void> _rename(BuildContext context, ImaginLayer layer) async {
-    final controller = TextEditingController(text: layer.name);
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Renommer le calque'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Nom', border: OutlineInputBorder()),
-          onSubmitted: (v) => Navigator.pop(context, v),
+Future<void> _renameLayer(
+  BuildContext context,
+  ImaginSession session,
+  ImaginLayer layer,
+) async {
+  final name = await showDialog<String>(
+    context: context,
+    builder: (_) => _RenameLayerDialog(initialName: layer.name),
+  );
+  if (name != null && name.trim().isNotEmpty) {
+    session.renameLayer(layer.id, name.trim());
+  }
+}
+
+class _RenameLayerDialog extends StatefulWidget {
+  const _RenameLayerDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_RenameLayerDialog> createState() => _RenameLayerDialogState();
+}
+
+class _RenameLayerDialogState extends State<_RenameLayerDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialName,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Renommer le calque'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Nom',
+          border: OutlineInputBorder(),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('Renommer')),
-        ],
+        onSubmitted: (v) => Navigator.pop(context, v),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text),
+          child: const Text('Renommer'),
+        ),
+      ],
     );
-    if (name != null && name.trim().isNotEmpty) session.renameLayer(layer.id, name.trim());
-    controller.dispose();
   }
 }

@@ -37,9 +37,28 @@ pub struct TileId {
 }
 
 impl TileId {
-    /// Construit une coordonnée de tuile.
+    /// Construit une coordonnée de tuile (coordonnées positives du document).
     pub const fn new(x: u32, y: u32) -> Self {
         Self { x, y }
+    }
+
+    /// Construit une coordonnée signée (calques non bornés, coordonnées
+    /// négatives possibles). L'encodage conserve les bits du `i32`.
+    pub const fn from_signed(x: i32, y: i32) -> Self {
+        Self {
+            x: x as u32,
+            y: y as u32,
+        }
+    }
+
+    /// Coordonnée signée en `i32`.
+    pub const fn signed_x(self) -> i32 {
+        self.x as i32
+    }
+
+    /// Coordonnée signée en `i32`.
+    pub const fn signed_y(self) -> i32 {
+        self.y as i32
     }
 
     /// Tuile contenant un pixel du document.
@@ -50,11 +69,27 @@ impl TileId {
         }
     }
 
+    /// Tuile contenant un pixel de coordonnées signées.
+    pub fn of_pixel_signed(x: i32, y: i32) -> Self {
+        Self::from_signed(
+            x.div_euclid(TILE_SIZE as i32),
+            y.div_euclid(TILE_SIZE as i32),
+        )
+    }
+
+    /// Coordonnées locales d'un pixel dans sa tuile (`[0, 256)`).
+    pub fn local_pixel(x: i32, y: i32) -> (u32, u32) {
+        (
+            x.rem_euclid(TILE_SIZE as i32) as u32,
+            y.rem_euclid(TILE_SIZE as i32) as u32,
+        )
+    }
+
     /// Rectangle du document couvert par la tuile.
     pub const fn rect(&self) -> Rect {
         Rect::new(
-            (self.x * TILE_SIZE) as i32,
-            (self.y * TILE_SIZE) as i32,
+            self.signed_x().wrapping_mul(TILE_SIZE as i32),
+            self.signed_y().wrapping_mul(TILE_SIZE as i32),
             TILE_SIZE as i32,
             TILE_SIZE as i32,
         )
@@ -163,22 +198,95 @@ impl Tile {
     }
 }
 
-/// Grille creuse de tuiles couvrant un rectangle du document.
+/// Grille creuse de tuiles.
+///
+/// Une grille **bornée** (`new`) couvre `[0, width) × [0, height)` pour les
+/// masques, sélections et contenus générés à la taille du document.
+///
+/// Une grille **non bornée** (`new_unbounded`) représente le contenu propre
+/// d'un calque : aucune limite de taille ni de position, coordonnées signées
+/// possibles, et bornes de contenu adaptées aux pixels réellement présents.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TileGrid {
     width: u32,
     height: u32,
+    unbounded: bool,
+    content_bounds: Option<Rect>,
     tiles: BTreeMap<TileId, Arc<Tile>>,
 }
 
 impl TileGrid {
-    /// Grille vide (toutes les tuiles sont transparentes).
+    /// Grille vide bornée (toutes les tuiles sont transparentes).
     pub fn new(width: u32, height: u32) -> Self {
         Self {
             width,
             height,
+            unbounded: false,
+            content_bounds: None,
             tiles: BTreeMap::new(),
         }
+    }
+
+    /// Grille vide non bornée (contenu de calque flexible).
+    pub fn new_unbounded() -> Self {
+        Self {
+            width: 0,
+            height: 0,
+            unbounded: true,
+            content_bounds: None,
+            tiles: BTreeMap::new(),
+        }
+    }
+
+    /// Vrai si la grille n'a aucune limite de taille ni de coordonnées.
+    pub const fn is_unbounded(&self) -> bool {
+        self.unbounded
+    }
+
+    /// Convertit une grille bornée en grille non bornée sans perdre de pixels.
+    pub fn into_unbounded(mut self) -> Self {
+        if self.unbounded {
+            return self;
+        }
+        let bounds = if self.tiles.is_empty() {
+            None
+        } else {
+            Some(self.content_rect())
+        };
+        self.width = 0;
+        self.height = 0;
+        self.unbounded = true;
+        self.content_bounds = bounds;
+        self
+    }
+
+    /// Met à jour les bornes de contenu d'une grille non bornée.
+    pub fn include_content_bounds(&mut self, rect: Rect) {
+        if !self.unbounded || rect.is_empty() {
+            return;
+        }
+        self.content_bounds = Some(match self.content_bounds {
+            Some(existing) => existing.union(&rect),
+            None => rect,
+        });
+    }
+
+    /// Fixe explicitement les bornes de contenu d'une grille non bornée
+    /// (`None` pour un calque devenu vide).
+    pub fn set_content_bounds(&mut self, rect: Option<Rect>) {
+        if !self.unbounded {
+            return;
+        }
+        self.content_bounds = rect.filter(|value| !value.is_empty());
+    }
+
+    /// Vrai si la tuile peut être stockée dans cette grille.
+    pub fn allows_tile(&self, id: TileId) -> bool {
+        self.unbounded
+            || (id.signed_x() >= 0
+                && id.signed_y() >= 0
+                && id.signed_x() < self.tile_columns() as i32
+                && id.signed_y() < self.tile_rows() as i32)
     }
 
     /// Grille remplie de pixels générés par une fonction.
@@ -246,9 +354,10 @@ impl TileGrid {
 
     /// Tuile mutable, créée au besoin (déclenche une copie COW de la tuile).
     ///
-    /// Renvoie `None` si la tuile sort de la grille.
+    /// Renvoie `None` si la tuile sort d'une grille bornée ; une grille non
+    /// bornée accepte toute tuile.
     pub fn tile_mut(&mut self, id: TileId) -> Option<&mut Tile> {
-        if id.x >= self.tile_columns() || id.y >= self.tile_rows() {
+        if !self.allows_tile(id) {
             return None;
         }
         let entry = self
@@ -268,26 +377,34 @@ impl TileGrid {
         self.tiles.remove(&id);
     }
 
-    /// Lit un pixel du document ; hors grille ou tuile absente → transparent.
+    /// Lit un pixel ; hors grille bornée ou tuile absente → transparent.
     pub fn get(&self, x: i32, y: i32) -> Rgba8 {
-        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+        if !self.unbounded && (x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32)
+        {
             return Rgba8::TRANSPARENT;
         }
-        let id = TileId::of_pixel(x as u32, y as u32);
+        let id = TileId::of_pixel_signed(x, y);
+        let (local_x, local_y) = TileId::local_pixel(x, y);
         match self.tiles.get(&id) {
-            Some(tile) => tile.get(x as u32 % TILE_SIZE, y as u32 % TILE_SIZE),
+            Some(tile) => tile.get(local_x, local_y),
             None => Rgba8::TRANSPARENT,
         }
     }
 
-    /// Écrit un pixel du document ; hors grille, sans effet.
+    /// Écrit un pixel ; hors grille bornée, sans effet. Une grille non bornée
+    /// s'étend dynamiquement pour accueillir le pixel.
     pub fn set(&mut self, x: i32, y: i32, color: Rgba8) {
-        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+        if !self.unbounded && (x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32)
+        {
             return;
         }
-        let id = TileId::of_pixel(x as u32, y as u32);
+        let id = TileId::of_pixel_signed(x, y);
+        let (local_x, local_y) = TileId::local_pixel(x, y);
         if let Some(tile) = self.tile_mut(id) {
-            tile.set(x as u32 % TILE_SIZE, y as u32 % TILE_SIZE, color);
+            tile.set(local_x, local_y, color);
+            if self.unbounded && color.a > 0 {
+                self.include_content_bounds(Rect::new(x, y, 1, 1));
+            }
         }
     }
 
@@ -325,13 +442,81 @@ impl TileGrid {
         bytes
     }
 
-    /// Rectangle englobant les tuiles présentes, borné au canevas.
+    /// Rectangle englobant le contenu.
+    ///
+    /// Grille bornée : union des tuiles présentes bornée au canevas (contrat
+    /// historique). Grille non bornée : bornes de pixels réellement écrites,
+    /// sans limite de document.
     pub fn content_rect(&self) -> Rect {
+        if self.unbounded {
+            if self.tiles.is_empty() {
+                return Rect::empty();
+            }
+            if let Some(bounds) = self.content_bounds {
+                return bounds;
+            }
+            let mut rect = Rect::empty();
+            for (id, tile) in &self.tiles {
+                if !tile.is_empty() {
+                    rect = rect.union(&id.rect());
+                }
+            }
+            return rect;
+        }
         let mut rect = Rect::empty();
         for id in self.tiles.keys() {
             rect = rect.union(&id.rect());
         }
         rect.clip(self.width, self.height)
+    }
+
+    /// Origine (en pixels) de la texture couvrant toutes les tuiles présentes.
+    /// Pour une grille bornée, l'origine est `(0, 0)` (contrat historique).
+    pub fn texture_origin(&self) -> (i32, i32) {
+        if !self.unbounded {
+            return (0, 0);
+        }
+        let mut min_x = i32::MAX;
+        let mut min_y = i32::MAX;
+        for id in self.tiles.keys() {
+            min_x = min_x.min(id.signed_x());
+            min_y = min_y.min(id.signed_y());
+        }
+        if min_x == i32::MAX || min_y == i32::MAX {
+            return (0, 0);
+        }
+        (
+            min_x.wrapping_mul(TILE_SIZE as i32),
+            min_y.wrapping_mul(TILE_SIZE as i32),
+        )
+    }
+
+    /// Dimensions (en pixels) de la texture couvrant toutes les tuiles présentes.
+    pub fn texture_size(&self) -> (u32, u32) {
+        if !self.unbounded {
+            return (self.width, self.height);
+        }
+        let mut min_x = i32::MAX;
+        let mut max_x = i32::MIN;
+        let mut min_y = i32::MAX;
+        let mut max_y = i32::MIN;
+        for id in self.tiles.keys() {
+            let x = id.signed_x();
+            let y = id.signed_y();
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+        }
+        if min_x == i32::MAX || min_y == i32::MAX {
+            return (0, 0);
+        }
+        let columns = (max_x as i64 - min_x as i64 + 1).max(0) as u32;
+        let rows = (max_y as i64 - min_y as i64 + 1).max(0) as u32;
+        (
+            columns.saturating_mul(TILE_SIZE),
+            rows.saturating_mul(TILE_SIZE),
+        )
     }
 }
 
@@ -669,6 +854,22 @@ mod tests {
         cache.set_budget(0);
         assert!(cache.is_empty());
         assert_eq!(cache.used(), 0);
+    }
+
+    #[test]
+    fn grille_non_bornee_s_adapte_au_contenu_signe() {
+        let mut grid = TileGrid::new_unbounded();
+        assert!(grid.is_unbounded());
+        grid.set(-10, -5, Rgba8::WHITE);
+        grid.set(300, 200, Rgba8::BLACK);
+        assert_eq!(grid.get(-10, -5), Rgba8::WHITE);
+        assert_eq!(grid.get(300, 200), Rgba8::BLACK);
+        assert_eq!(grid.get(0, 0), Rgba8::TRANSPARENT);
+        assert_eq!(grid.content_rect(), Rect::new(-10, -5, 311, 206));
+        let (origin_x, origin_y) = grid.texture_origin();
+        assert_eq!((origin_x, origin_y), (-256, -256));
+        let (width, height) = grid.texture_size();
+        assert_eq!((width, height), (768, 512));
     }
 
     #[test]

@@ -7,6 +7,7 @@ import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/features/editor/panels/adjustments_panel.dart';
 import 'package:imagin/features/editor/panels/effects_panel.dart';
 import 'package:imagin/features/editor/panels/history_panel.dart';
+import 'package:imagin/features/editor/panels/layers_panel.dart';
 import 'package:imagin/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -27,18 +28,27 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Rail droit : outils images, outils vectoriels, outils texte.
-    // Rail gauche : panneaux, outils principaux puis pilule secondaire.
-    expect(find.byKey(const ValueKey('rail-pill-image-tools')), findsOneWidget);
+    // Rail droit : Recadrage, outils texte, outils vectoriels, dessin puis
+    // photo. En haut au centre, sous le document : outils principaux.
+    expect(find.byKey(const ValueKey('rail-pill-drawing-tools')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-pill-image-tools')), findsNothing);
     expect(find.byKey(const ValueKey('rail-pill-vector-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-pill-crop-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-primary-tools')), findsOneWidget);
-    expect(find.byKey(const ValueKey('rail-pill-lower-tools')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-pill-lower-tools')), findsNothing);
     expect(find.byKey(const ValueKey('editor-layers-pill')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-colors')), findsNothing);
     // Toutes les pilules ont la même largeur (celle du rail).
-    final imageSize = tester.getSize(
-      find.byKey(const ValueKey('rail-pill-image-tools')),
+    final drawingSize = tester.getSize(
+      find.byKey(const ValueKey('rail-pill-drawing-tools')),
+    );
+    final photoSize = tester.getSize(
+      find.byKey(const ValueKey('rail-pill-photo-tools')),
+    );
+    final cropSize = tester.getSize(
+      find.byKey(const ValueKey('rail-pill-crop-tools')),
     );
     final vectorSize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-vector-tools')),
@@ -49,19 +59,23 @@ void main() {
     final primarySize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-primary-tools')),
     );
-    final lowerSize = tester.getSize(
-      find.byKey(const ValueKey('rail-pill-lower-tools')),
-    );
     final panelsSize = tester.getSize(find.byKey(const ValueKey('editor-layers-pill')));
-    expect(imageSize.width, 46);
-    expect(vectorSize.width, imageSize.width);
-    expect(textSize.width, imageSize.width);
-    expect(primarySize.width, imageSize.width);
-    expect(lowerSize.width, imageSize.width);
-    expect(panelsSize.width, imageSize.width);
-    // Ordre vertical à droite : texte, vectoriel, pixels.
-    final imageTop = tester.getTopLeft(
-      find.byKey(const ValueKey('rail-pill-image-tools')),
+    expect(drawingSize.width, 46);
+    expect(photoSize.width, drawingSize.width);
+    expect(cropSize.width, drawingSize.width);
+    expect(vectorSize.width, drawingSize.width);
+    expect(textSize.width, drawingSize.width);
+    // La pilule principale est horizontale et centrée sous le document.
+    expect(primarySize.width, greaterThan(drawingSize.width));
+    expect(primarySize.height, 48);
+    // La pilule d'en-tête Calques + ajout de calque contient deux boutons.
+    expect(panelsSize.width, drawingSize.width * 2 + 8);
+    // Ordre vertical à droite : Recadrage, texte, vectoriel, dessin, photo.
+    final photoTop = tester.getTopLeft(
+      find.byKey(const ValueKey('rail-pill-photo-tools')),
+    ).dy;
+    final drawingTop = tester.getTopLeft(
+      find.byKey(const ValueKey('rail-pill-drawing-tools')),
     ).dy;
     final vectorTop = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-vector-tools')),
@@ -69,67 +83,104 @@ void main() {
     final textTop = tester.getTopLeft(
       find.byKey(const ValueKey('rail-pill-text-tools')),
     ).dy;
+    final cropTop = tester.getTopLeft(
+      find.byKey(const ValueKey('rail-pill-crop-tools')),
+    ).dy;
+    expect(cropTop, lessThan(textTop));
     expect(textTop, lessThan(vectorTop));
-    expect(vectorTop, lessThan(imageTop));
-    // Dans l'en-tête, la pilule Calques est juste à droite de Quitter ;
-    // les outils principaux et la pilule secondaire restent dans le rail gauche.
+    expect(vectorTop, lessThan(drawingTop));
+    expect(drawingTop, lessThan(photoTop));
+    // Dans l'en-tête, la pilule Calques est juste à droite de Quitter ; la
+    // pilule des outils principaux est centrée en haut, sous celle du
+    // document.
     final backTopLeft = tester.getTopLeft(
       find.byKey(const ValueKey('editor-back-pill')),
     );
     final layersTopLeft = tester.getTopLeft(
       find.byKey(const ValueKey('editor-layers-pill')),
     );
-    final primaryTopLeft = tester.getTopLeft(
+    final primaryRect = tester.getRect(
       find.byKey(const ValueKey('rail-pill-primary-tools')),
     );
-    final lowerTopLeft = tester.getTopLeft(
-      find.byKey(const ValueKey('rail-pill-lower-tools')),
+    final docRect = tester.getRect(
+      find.byKey(const ValueKey('editor-document-pill')),
     );
     final railLeft = tester.getTopLeft(
-      find.byKey(const ValueKey('rail-pill-image-tools')),
+      find.byKey(const ValueKey('rail-pill-photo-tools')),
     ).dx;
     expect(layersTopLeft.dx, greaterThan(backTopLeft.dx));
     expect(layersTopLeft.dy, backTopLeft.dy);
     expect(backTopLeft.dx, lessThan(railLeft));
-    expect(primaryTopLeft.dx, backTopLeft.dx);
-    expect(lowerTopLeft.dx, backTopLeft.dx);
-    expect(primaryTopLeft.dy, greaterThan(layersTopLeft.dy));
-    expect(lowerTopLeft.dy, greaterThan(primaryTopLeft.dy));
-    // La pilule inférieure gauche porte Réglages puis Recadrage.
-    final lowerPill = find.byKey(const ValueKey('rail-pill-lower-tools'));
+    expect(primaryRect.center.dx, closeTo(600, 1));
+    expect(primaryRect.top, greaterThanOrEqualTo(docRect.bottom));
+    // La pilule secondaire gauche a disparu ; Réglages vit dans la pilule photo.
+    final photoPill = find.byKey(const ValueKey('rail-pill-photo-tools'));
     expect(
       find.descendant(
-        of: lowerPill,
+        of: photoPill,
         matching: find.byKey(const ValueKey('rail-panel-Réglages')),
       ),
       findsOneWidget,
     );
+    final cropPill = find.byKey(const ValueKey('rail-pill-crop-tools'));
     expect(
       find.descendant(
-        of: lowerPill,
+        of: cropPill,
         matching: find.byKey(const ValueKey('rail-tool-crop')),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
+        of: cropPill,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget.key is ValueKey<String> &&
+              (widget.key! as ValueKey<String>).value.startsWith('rail-'),
+        ),
+      ),
+      findsOneWidget,
+      reason: 'la pillule du haut ne contient que le Recadrage',
+    );
+    expect(
+      find.descendant(
         of: find.byKey(const ValueKey('editor-layers-pill')),
         matching: find.byKey(const ValueKey('rail-panel-Réglages')),
       ),
       findsNothing,
     );
-    // Les outils bruts et vectoriels sont répartis dans les deux pilules.
+    // Les outils pixels sont répartis en deux pilules : dessin puis photo.
+    final drawingPill = find.byKey(const ValueKey('rail-pill-drawing-tools'));
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-image-tools')),
+        of: drawingPill,
         matching: find.byKey(const ValueKey('rail-tool-brush')),
       ),
       findsOneWidget,
     );
-    // Le panneau Effets est dans la pilule des outils images, plus à gauche.
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-image-tools')),
+        of: photoPill,
+        matching: find.byKey(const ValueKey('rail-tool-brush')),
+      ),
+      findsNothing,
+    );
+    for (final id in const ['wand']) {
+      expect(
+        find.descendant(of: photoPill, matching: find.byKey(ValueKey('rail-tool-$id'))),
+        findsOneWidget,
+        reason: '$id doit être dans la pilule photo',
+      );
+      expect(
+        find.descendant(of: drawingPill, matching: find.byKey(ValueKey('rail-tool-$id'))),
+        findsNothing,
+        reason: '$id ne doit pas être dans la pilule dessin',
+      );
+    }
+    // Le panneau Effets est dans la pilule photo, plus à gauche.
+    expect(
+      find.descendant(
+        of: photoPill,
         matching: find.byKey(const ValueKey('rail-panel-Effets')),
       ),
       findsOneWidget,
@@ -141,11 +192,11 @@ void main() {
       ),
       findsNothing,
     );
-    // En tête des outils images : Gomme nº1, Pinceau nº2.
-    final imagePill = find.byKey(const ValueKey('rail-pill-image-tools'));
-    final imageToolButtons = find
+    // La pilule dessin contient Gomme, Pinceau, Dégradé et Remplissage,
+    // avec Gomme nº1 et Pinceau nº2 en tête.
+    final drawingToolButtons = find
         .descendant(
-          of: imagePill,
+          of: drawingPill,
           matching: find.byWidgetPredicate(
             (widget) =>
                 widget.key is ValueKey<String> &&
@@ -161,10 +212,12 @@ void main() {
             .compareTo(tester.getTopLeft(find.byKey(b.widget.key!)).dy),
       );
     expect(
-      imageToolButtons.take(2).map((element) => element.widget.key),
+      drawingToolButtons.map((element) => element.widget.key).toList(),
       [
         const ValueKey('rail-tool-erase'),
         const ValueKey('rail-tool-brush'),
+        const ValueKey('rail-tool-gradient'),
+        const ValueKey('rail-tool-fill'),
       ],
     );
     expect(
@@ -205,7 +258,14 @@ void main() {
     );
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-image-tools')),
+        of: drawingPill,
+        matching: find.byKey(const ValueKey('rail-tool-pen')),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: photoPill,
         matching: find.byKey(const ValueKey('rail-tool-pen')),
       ),
       findsNothing,
@@ -250,11 +310,10 @@ void main() {
       final size = tester.getSize(find.byKey(ValueKey(key)));
       expect(size, handSize, reason: 'taille de bouton différente pour $key');
     }
-    // La pilule principale gauche contient Main, Disposition et Sélection,
-    // dans cet ordre, sans doublon ailleurs. Édition de tracés en est retirée.
+    // La pilule principale contient Main, Disposition et Sélection, dans cet
+    // ordre, sans doublon ailleurs. Édition de tracés en est retirée.
     final primaryPill = find.byKey(const ValueKey('rail-pill-primary-tools'));
-    final primaryIds = ['hand', 'arrange'];
-    expect(find.byKey(const ValueKey('rail-tool-select')), findsNothing);
+    final primaryIds = ['hand', 'arrange', 'select'];
     expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
     for (final id in primaryIds) {
       expect(
@@ -263,7 +322,14 @@ void main() {
       );
       expect(
         find.descendant(
-          of: find.byKey(const ValueKey('rail-pill-image-tools')),
+          of: drawingPill,
+          matching: find.byKey(ValueKey('rail-tool-$id')),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: photoPill,
           matching: find.byKey(ValueKey('rail-tool-$id')),
         ),
         findsNothing,
@@ -279,10 +345,10 @@ void main() {
     for (var i = 1; i < primaryIds.length; i++) {
       final prev = tester
           .getTopLeft(find.byKey(ValueKey('rail-tool-${primaryIds[i - 1]}')))
-          .dy;
+          .dx;
       final curr = tester
           .getTopLeft(find.byKey(ValueKey('rail-tool-${primaryIds[i]}')))
-          .dy;
+          .dx;
       expect(prev, lessThan(curr));
     }
     expect(
@@ -346,10 +412,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    // Un panneau de la pilule gauche s'ouvre à gauche.
+    // Réglages vit dans la pilule photo : son panneau s'ouvre à droite.
     expect(
       tester.getCenter(find.byType(AdjustmentsPanel)).dx,
-      lessThan(600),
+      greaterThan(600),
     );
 
     await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
@@ -379,9 +445,10 @@ void main() {
       greaterThan(600),
     );
 
-    // L'outil de sélection est fusionné dans Disposition : plus de bouton
-    // Sélection dans le rail, activation via la pilule de Disposition.
-    expect(find.byKey(const ValueKey('rail-tool-select')), findsNothing);
+    // L'outil de sélection est un outil distinct dans la pilule principale,
+    // avec sa propre pilule du bas ; Disposition n'a plus de bascule Sélection.
+    final selectRailButton = find.byKey(const ValueKey('rail-tool-select'));
+    expect(selectRailButton, findsOneWidget);
     for (final legacy in ['selectRect', 'selectEllipse', 'lasso', 'polygon']) {
       expect(find.byKey(ValueKey('rail-tool-$legacy')), findsNothing);
     }
@@ -393,11 +460,23 @@ void main() {
     expect(session.activeToolId, 'arrange');
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('arrange-selection-toggle')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('arrange-selection-toggle')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('control-action-tool:arrange-align')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
-      findsOneWidget,
+      findsNothing,
+    );
+    await tester.tap(selectRailButton);
+    await tester.pumpAndSettle();
+    expect(session.activeToolId, 'select');
+    expect(find.byType(BottomToolPill), findsOneWidget);
+    expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(
+      find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
+      findsNothing,
     );
     expect(
       find.byKey(const ValueKey('control-choice-tool:select-shape')),
@@ -529,11 +608,11 @@ void main() {
 
     expect(find.byKey(const ValueKey('rail-tool-zoom')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-hand')), findsOneWidget);
-    final handTop =
-        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-hand'))).dy;
-    final nextTop =
-        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-arrange'))).dy;
-    expect(handTop, lessThan(nextTop));
+    final handLeft =
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-hand'))).dx;
+    final nextLeft =
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-arrange'))).dx;
+    expect(handLeft, lessThan(nextLeft));
 
     // L'outil par défaut (pinceau) expose son panneau ; cliquer la Main la
     // sélectionne et ferme le panneau sans en ouvrir un autre.
@@ -573,11 +652,49 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final toolsPill = find.byKey(const ValueKey('rail-pill-image-tools'));
+    final rightRail = find.byKey(const ValueKey('editor-rail'));
     final scrollable = find.descendant(
-      of: toolsPill,
+      of: rightRail,
       matching: find.byType(Scrollable),
     );
+    expect(scrollable, findsOneWidget);
+    final scrollView = tester.widget<SingleChildScrollView>(
+      find.descendant(
+        of: rightRail,
+        matching: find.byType(SingleChildScrollView),
+      ),
+    );
+    expect(scrollView.clipBehavior, Clip.none);
+    expect(scrollView.physics, isA<ClampingScrollPhysics>());
+    final shaderMask = find.ancestor(
+      of: find.byWidget(scrollView),
+      matching: find.byType(ShaderMask),
+    );
+    expect(shaderMask, findsOneWidget);
+    expect(tester.widget<ShaderMask>(shaderMask).blendMode, BlendMode.dstIn);
+    expect(
+      find.ancestor(
+        of: find.byWidget(scrollView),
+        matching: find.byType(NotificationListener<OverscrollIndicatorNotification>),
+      ),
+      findsOneWidget,
+    );
+    for (final key in const [
+      'rail-pill-crop-tools',
+      'rail-pill-text-tools',
+      'rail-pill-vector-tools',
+      'rail-pill-drawing-tools',
+      'rail-pill-photo-tools',
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byType(Scrollable),
+        ),
+        findsNothing,
+        reason: '$key ne doit pas défiler intérieurement',
+      );
+    }
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('rail-tool-warp')),
       120,
@@ -668,7 +785,7 @@ void main() {
 
     // La bibliothèque de formes n'est plus un panneau séparé : elle vit dans
     // l'outil Forme de la barre d'outils de droite.
-    await tester.tap(find.byKey(const ValueKey('editor-more-button')));
+    await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
     expect(find.text('Bibliothèque de formes'), findsNothing);
     expect(find.text('Règles'), findsOneWidget);
@@ -689,7 +806,7 @@ void main() {
   });
 
 
-  testWidgets('le panneau Effets s\'ouvre à droite depuis la pilule images', (
+  testWidgets('le panneau Effets s\'ouvre à droite depuis la pilule photo', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -793,10 +910,11 @@ void main() {
       expect(find.byTooltip('Rétablir'), findsNothing);
       final undoPill = find.byKey(const ValueKey('editor-undo-pill'));
       final undoButton = find.byKey(const ValueKey('editor-undo-button'));
-      final moreButton = find.byKey(const ValueKey('editor-more-button'));
+      final docPill = find.byKey(const ValueKey('editor-document-pill'));
       final zoomChip = find.byKey(const ValueKey('editor-zoom-chip'));
       expect(undoPill, findsOneWidget);
-      expect(moreButton, findsOneWidget);
+      expect(find.byKey(const ValueKey('editor-more-button')), findsNothing);
+      expect(docPill, findsOneWidget);
       expect(zoomChip, findsOneWidget);
       expect(
         find.descendant(of: undoPill, matching: zoomChip),
@@ -814,16 +932,15 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: undoPill, matching: moreButton),
-        findsOneWidget,
+        find.descendant(of: undoPill, matching: docPill),
+        findsNothing,
       );
-      // Les trois boutons de la pastille ont la taille standard des boutons
-      // de pilule (46 × 40) ; le zoom n'a pas de fond décoré.
+      // Les boutons de la pastille ont la taille standard des boutons de
+      // pilule (46 × 40) ; le zoom n'a pas de fond décoré.
       final standardButtonSize = tester.getSize(
         find.byKey(const ValueKey('rail-tool-hand')),
       );
       expect(tester.getSize(undoButton), standardButtonSize);
-      expect(tester.getSize(moreButton), standardButtonSize);
       expect(tester.getSize(zoomChip), standardButtonSize);
       expect(
         find.descendant(
@@ -834,11 +951,8 @@ void main() {
       );
       final undoCenter = tester.getCenter(undoButton);
       final zoomCenter = tester.getCenter(zoomChip);
-      final moreCenter = tester.getCenter(moreButton);
-      expect((undoCenter.dy - moreCenter.dy).abs(), lessThan(1));
-      expect((zoomCenter.dy - moreCenter.dy).abs(), lessThan(1));
+      expect((undoCenter.dy - zoomCenter.dy).abs(), lessThan(1));
       expect(undoCenter.dx, lessThan(zoomCenter.dx));
-      expect(zoomCenter.dx, lessThan(moreCenter.dx));
 
       final before = session.historyIndex;
       await tester.longPress(undoButton);
@@ -854,7 +968,7 @@ void main() {
       expect(session.historyIndex, before - 1);
 
       // L'entrée Historique a quitté le menu Plus.
-      await tester.tap(find.byKey(const ValueKey('editor-more-button')));
+      await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
       await tester.pumpAndSettle();
       expect(find.text('Historique'), findsNothing);
       expect(find.text('Exporter le document'), findsOneWidget);
@@ -862,7 +976,7 @@ void main() {
   );
 
   testWidgets(
-    'les groupes de pilules gauche et droite sont centrés verticalement sous le header',
+    'la pilule principale est centrée sous le document et le rail droit verticalement',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 1400);
@@ -882,21 +996,77 @@ void main() {
       // y=1392 sur cet écran sans barre système.
       const contentCenter = (62.0 + 1392.0) / 2;
 
-      final leftTop = tester
-          .getTopLeft(find.byKey(const ValueKey('rail-pill-primary-tools')))
-          .dy;
-      final leftBottom = tester
-          .getBottomLeft(find.byKey(const ValueKey('rail-pill-lower-tools')))
-          .dy;
-      expect((leftTop + leftBottom) / 2, closeTo(contentCenter, 1.5));
+      final primaryRect = tester.getRect(
+        find.byKey(const ValueKey('rail-pill-primary-tools')),
+      );
+      final docRect = tester.getRect(
+        find.byKey(const ValueKey('editor-document-pill')),
+      );
+      expect(primaryRect.center.dx, closeTo(600, 1));
+      expect(primaryRect.top, greaterThanOrEqualTo(docRect.bottom));
+      expect(primaryRect.top, closeTo(62.0, 1.5));
 
       final rightTop = tester
-          .getTopLeft(find.byKey(const ValueKey('rail-pill-text-tools')))
+          .getTopLeft(find.byKey(const ValueKey('rail-pill-crop-tools')))
           .dy;
       final rightBottom = tester
-          .getBottomLeft(find.byKey(const ValueKey('rail-pill-image-tools')))
+          .getBottomLeft(find.byKey(const ValueKey('rail-pill-photo-tools')))
           .dy;
       expect((rightTop + rightBottom) / 2, closeTo(contentCenter, 1.5));
     },
   );
+  testWidgets(
+    'le bouton Calques est un interrupteur indépendant des panneaux outils',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectTool('erase');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final layersButton = find.byKey(const ValueKey('rail-panel-Calques'));
+      expect(find.byType(ToolSettingsPanel), findsOneWidget);
+      expect(find.byType(LayersPanel), findsNothing);
+
+      // Activer Calques affiche le panneau sans fermer celui de l'outil.
+      await tester.tap(layersButton);
+      await tester.pumpAndSettle();
+      expect(find.byType(LayersPanel), findsOneWidget);
+      expect(find.byType(ToolSettingsPanel), findsOneWidget);
+
+      // Ouvrir un autre outil ne ferme pas les calques.
+      await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
+      await tester.pumpAndSettle();
+      expect(session.activeToolId, 'brush');
+      expect(find.byType(LayersPanel), findsOneWidget);
+      expect(find.byType(ToolSettingsPanel), findsOneWidget);
+
+      // Un second appui sur la pastille Calques ne ferme que les calques.
+      await tester.tap(layersButton);
+      await tester.pumpAndSettle();
+      expect(find.byType(LayersPanel), findsNothing);
+      expect(find.byType(ToolSettingsPanel), findsOneWidget);
+
+      // Rouvrir les calques puis changer d'outil sans effet de bord.
+      await tester.tap(layersButton);
+      await tester.pumpAndSettle();
+      expect(find.byType(LayersPanel), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+      await tester.pumpAndSettle();
+      expect(session.activeToolId, 'pen');
+      expect(find.byType(LayersPanel), findsOneWidget);
+      expect(find.byType(ToolSettingsPanel), findsOneWidget);
+    },
+  );
+
 }

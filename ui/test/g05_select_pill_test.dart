@@ -212,7 +212,9 @@ void main() {
   });
 
   group('EditorScreen — Sélection dans la pilule du bas', () {
-    testWidgets('migre select par défaut vers BottomToolPill', (tester) async {
+    testWidgets('sélectionne l\'outil Sélection depuis la pilule principale', (
+      tester,
+    ) async {
       _useSurface(tester, const Size(1200, 900));
       final session = MockSession();
       addTearDown(session.dispose);
@@ -225,25 +227,29 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('rail-tool-select')), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('rail-tool-arrange')));
+      final selectRailButton = find.byKey(
+        const ValueKey('rail-tool-select'),
+      );
+      expect(selectRailButton, findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('rail-pill-primary-tools')),
+          matching: selectRailButton,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(selectRailButton);
       await tester.pumpAndSettle();
-      expect(session.activeToolId, 'arrange');
+      expect(session.activeToolId, 'select');
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(
-        find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
+        find.byKey(const ValueKey('arrange-selection-toggle')),
         findsNothing,
       );
-
-      final toggle = find.byKey(const ValueKey('arrange-selection-toggle'));
-      expect(toggle, findsOneWidget);
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      expect(session.activeToolId, 'arrange');
       expect(
         find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('control-choice-tool:select-shape')),
@@ -278,16 +284,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('rail-tool-arrange')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('arrange-selection-toggle')));
+      await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
       await tester.pumpAndSettle();
 
-      expect(session.activeToolId, 'arrange');
+      expect(session.activeToolId, 'select');
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(
         find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('control-choice-tool:select-mode')),

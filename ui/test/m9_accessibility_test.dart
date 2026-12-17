@@ -199,7 +199,7 @@ void main() {
 
     final validate = find.byKey(const ValueKey('crop-validate-button'));
     expect(tester.getSize(validate), const Size(48, 48));
-    expect(find.byTooltip('Valider le recadrage'), findsOneWidget);
+    expect(find.byTooltip('Valider le rognage'), findsOneWidget);
 
     await tester.pumpWidget(
       MaterialApp(

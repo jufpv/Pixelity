@@ -11,15 +11,9 @@ import '../../core/widgets.dart';
 /// (`MediaQuery.viewPaddingOf(context).bottom`). Seule la surface de la
 /// pilule intercepte les interactions : le reste de l'écran reste réactif.
 class BottomToolPill extends StatelessWidget {
-  const BottomToolPill({
-    super.key,
-    required this.children,
-    this.secondaryChildren = const [],
-    this.maxWidth = 920,
-  });
+  const BottomToolPill({super.key, required this.children, this.maxWidth = 920});
 
   final List<Widget> children;
-  final List<Widget> secondaryChildren;
   final double maxWidth;
 
   Widget _pill({
@@ -68,13 +62,6 @@ class BottomToolPill extends StatelessWidget {
       surfaceKey: const ValueKey('bottom-tool-pill-surface'),
       scrollKey: const ValueKey('bottom-tool-pill-scroll'),
     );
-    final secondary = secondaryChildren.isEmpty
-        ? null
-        : _pill(
-            items: secondaryChildren,
-            surfaceKey: const ValueKey('bottom-tool-pill-secondary-surface'),
-            scrollKey: const ValueKey('bottom-tool-pill-secondary-scroll'),
-          );
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -83,16 +70,7 @@ class BottomToolPill extends StatelessWidget {
         Gaps.m + safeRight,
         Gaps.m + navBottom,
       ),
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (secondary != null) ...[secondary, const SizedBox(height: 6)],
-            primary,
-          ],
-        ),
-      ),
+      child: Align(alignment: Alignment.bottomCenter, child: primary),
     );
   }
 }

@@ -572,7 +572,8 @@ class FrameDto {
   /// Hauteur en pixels écran.
   final int height;
 
-  /// Pixels RGBA8 sRGB non prémultipliés, ligne par ligne.
+  /// Pixels RGBA8 sRGB ligne par ligne : droits par défaut, ou prémultipliés
+  /// quand [`FrameDto::premultiplied`] est vrai.
   final Uint8List pixels;
 
   /// Révision du document composé.

@@ -458,13 +458,29 @@ struct RgbaManifest {
 struct TilesIndex {
     width: u32,
     height: u32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    unbounded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    content_bounds: Option<GridBoundsManifest>,
     tiles: Vec<TileRef>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct GridBoundsManifest {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct TileRef {
-    x: u32,
-    y: u32,
+    x: i32,
+    y: i32,
     path: String,
 }
 
@@ -1367,19 +1383,34 @@ fn classify_entry(name: &str) -> IoResult<EntryNameKind> {
     }
 }
 
-fn parse_tile_file(file: &str) -> Option<(u32, u32)> {
-    let stem = file.strip_suffix(&format!(".{TILE_EXTENSION}"))?;
-    let (x, y) = stem.split_once('_')?;
-    if x.is_empty()
-        || y.is_empty()
-        || !x.bytes().all(|byte| byte.is_ascii_digit())
-        || !y.bytes().all(|byte| byte.is_ascii_digit())
-    {
+fn parse_tile_coord(value: &str) -> Option<i32> {
+    if value.is_empty() {
         return None;
     }
-    let x = x.parse::<u32>().ok()?;
-    let y = y.parse::<u32>().ok()?;
-    // Forme canonique (pas de zéros de tête).
+    let (negative, digits) = match value.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, value),
+    };
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let parsed = value.parse::<i32>().ok()?;
+    let canonical = if negative {
+        format!("-{digits}")
+    } else {
+        digits.to_string()
+    };
+    if format!("{parsed}") != canonical {
+        return None;
+    }
+    Some(parsed)
+}
+
+fn parse_tile_file(file: &str) -> Option<(i32, i32)> {
+    let stem = file.strip_suffix(&format!(".{TILE_EXTENSION}"))?;
+    let (x, y) = stem.split_once('_')?;
+    let x = parse_tile_coord(x)?;
+    let y = parse_tile_coord(y)?;
     if format!("{x}_{y}.{TILE_EXTENSION}") != file {
         return None;
     }
@@ -1412,19 +1443,43 @@ fn write_grid<W: Write + std::io::Seek>(
     prefix: &str,
     grid: &TileGrid,
 ) -> IoResult<()> {
+    let unbounded = grid.is_unbounded();
     let mut tiles = Vec::new();
     for (id, tile) in grid.iter_tiles() {
-        let path = format!("{prefix}/{}_{}.{TILE_EXTENSION}", id.x, id.y);
+        let x = if unbounded {
+            id.signed_x()
+        } else {
+            id.x as i32
+        };
+        let y = if unbounded {
+            id.signed_y()
+        } else {
+            id.y as i32
+        };
+        let path = format!("{prefix}/{x}_{y}.{TILE_EXTENSION}");
         tiles.push(TileRef {
-            x: id.x,
-            y: id.y,
+            x,
+            y,
             path: path.clone(),
         });
         write_zip_entry(zip, &path, tile.as_bytes())?;
     }
+    let content_bounds = if unbounded {
+        let rect = grid.content_rect();
+        (!rect.is_empty()).then_some(GridBoundsManifest {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        })
+    } else {
+        None
+    };
     let index = TilesIndex {
-        width: grid.width(),
-        height: grid.height(),
+        width: if unbounded { 0 } else { grid.width() },
+        height: if unbounded { 0 } else { grid.height() },
+        unbounded,
+        content_bounds,
         tiles,
     };
     let index_json = serde_json::to_vec_pretty(&index)
@@ -1456,17 +1511,28 @@ fn read_grid(
     })?;
     let index: TilesIndex = serde_json::from_str(&index_text)
         .map_err(|error| corrupt(format!("index de tuiles invalide ({index_path}) : {error}")))?;
-    validate_archive_dimensions(index.width, index.height, &index_path)?;
+    if !index.unbounded {
+        validate_archive_dimensions(index.width, index.height, &index_path)?;
+    }
     if index.tiles.len() > MAX_ARCHIVE_ENTRIES {
         return Err(archive_too_large(format!(
             "{index_path} : {} tuiles annoncées, limite {MAX_ARCHIVE_ENTRIES}",
             index.tiles.len()
         )));
     }
-    let mut grid = TileGrid::new(index.width, index.height);
+    let mut grid = if index.unbounded {
+        TileGrid::new_unbounded()
+    } else {
+        TileGrid::new(index.width, index.height)
+    };
     let mut seen = HashSet::new();
     for tile_ref in index.tiles {
-        if tile_ref.x >= grid.tile_columns() || tile_ref.y >= grid.tile_rows() {
+        if !index.unbounded
+            && (tile_ref.x < 0
+                || tile_ref.y < 0
+                || tile_ref.x as u32 >= grid.tile_columns()
+                || tile_ref.y as u32 >= grid.tile_rows())
+        {
             return Err(invalid_tile(format!(
                 "tuile hors grille ({}, {}) pour {}×{}",
                 tile_ref.x, tile_ref.y, index.width, index.height
@@ -1510,7 +1576,24 @@ fn read_grid(
         budget.consume(bytes.len() as u64, &expected)?;
         let mut tile = Tile::transparent();
         tile.as_bytes_mut().copy_from_slice(&bytes);
-        grid.set_tile(TileId::new(tile_ref.x, tile_ref.y), Arc::new(tile));
+        let id = if index.unbounded {
+            TileId::from_signed(tile_ref.x, tile_ref.y)
+        } else {
+            TileId::new(tile_ref.x as u32, tile_ref.y as u32)
+        };
+        grid.set_tile(id, Arc::new(tile));
+    }
+    if index.unbounded {
+        if let Some(bounds) = index.content_bounds {
+            if bounds.width > 0 && bounds.height > 0 {
+                grid.set_content_bounds(Some(Rect::new(
+                    bounds.x,
+                    bounds.y,
+                    bounds.width,
+                    bounds.height,
+                )));
+            }
+        }
     }
     Ok(Arc::new(grid))
 }

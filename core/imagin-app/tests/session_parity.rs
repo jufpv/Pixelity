@@ -708,6 +708,49 @@ fn add_group_insere_en_tete_et_selectionne() {
 }
 
 #[test]
+fn group_layer_cree_un_groupe_et_indente_le_calque() {
+    let mut state = seeded();
+    let kind = apply(
+        &mut state,
+        SessionCommand::GroupLayer("l-bg".to_string()),
+    );
+    assert_eq!(kind, EventKind::Layers);
+    let snapshot = state.snapshot();
+    assert_eq!(snapshot.layers.len(), 6);
+    // Le nouveau groupe prend la position du calque ciblé.
+    assert_eq!(snapshot.layers[1].name, "Groupe");
+    assert_eq!(snapshot.layers[1].kind, LayerKind::Group);
+    assert_eq!(snapshot.layers[1].depth, 0);
+    // Le calque ciblé devient son enfant.
+    assert_eq!(snapshot.layers[2].id, "l-bg");
+    assert_eq!(snapshot.layers[2].depth, 1);
+    // Les voisins ne sont pas décalés.
+    assert_eq!(snapshot.layers[0].id, "l-title");
+    assert_eq!(snapshot.layers[0].depth, 0);
+    assert_eq!(snapshot.layers[3].id, "l-group");
+    assert_eq!(snapshot.layers[3].depth, 0);
+    assert_eq!(snapshot.layers[4].depth, 1);
+    assert_eq!(snapshot.layers[5].depth, 1);
+    assert_eq!(
+        snapshot.selected_layer.as_deref(),
+        Some(snapshot.layers[1].id.as_str())
+    );
+    assert_eq!(
+        snapshot.history.last().expect("entrée").label,
+        "Grouper — Arrière-plan"
+    );
+
+    // Calque inexistant : aucun effet.
+    let before = state.snapshot();
+    apply(
+        &mut state,
+        SessionCommand::GroupLayer("l-404".to_string()),
+    );
+    assert_eq!(state.snapshot().layers.len(), before.layers.len());
+    assert_eq!(state.snapshot().history.len(), before.history.len());
+}
+
+#[test]
 fn add_mask_ajoute_le_masque_et_l_historique() {
     let mut state = seeded();
     let kind = apply(&mut state, SessionCommand::AddMask("l-bg".to_string()));

@@ -351,6 +351,8 @@ const COMPOSITION_BODY: &str = r#"
 struct Layer {
     content0: vec4<f32>,
     content1: vec4<f32>,
+    mask0: vec4<f32>,
+    mask1: vec4<f32>,
     source0: vec4<f32>,
     source1: vec4<f32>,
     params0: vec4<f32>,
@@ -431,6 +433,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
     let cx = layer.content0.x * pixel.x + layer.content0.y * pixel.y + layer.content0.z;
     let cy = layer.content1.x * pixel.x + layer.content1.y * pixel.y + layer.content1.z;
+    let mx = layer.mask0.x * pixel.x + layer.mask0.y * pixel.y + layer.mask0.z;
+    let my = layer.mask1.x * pixel.x + layer.mask1.y * pixel.y + layer.mask1.z;
     let exact = layer.params1.w > 0.5;
     let has_mask = layer.params2.x > 0.5;
 
@@ -441,13 +445,13 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let iy = i32(floor(cy));
         sample = load_content(ix, iy);
         if (has_mask) {
-            mask_value = load_mask(ix, iy);
+            mask_value = load_mask(i32(floor(mx)), i32(floor(my)));
         }
     } else {
         let point = vec2<f32>(cx, cy);
         sample = sample_content_bilinear(point);
         if (has_mask) {
-            mask_value = sample_mask_bilinear(point);
+            mask_value = sample_mask_bilinear(vec2<f32>(mx, my));
         }
     }
 

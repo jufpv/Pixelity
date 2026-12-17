@@ -920,6 +920,9 @@ void main() {
       await _expectDirectProgress(tester, session, before, 'sélection');
       expect(session.selectionCalls, isNotEmpty);
 
+      // Le rognage cible le calque sélectionné : choisir le fond plein
+      // document pour tester le cadre aux coins du canevas.
+      session.selectLayer(session.layers.last.id);
       session.selectTool('crop');
       await tester.pump();
       expect(session.cropCalls, isEmpty);
@@ -997,13 +1000,10 @@ void main() {
       await _pumpDirect(tester);
       expect(find.byType(LayersPanel), findsOneWidget);
       final beforeVisibility = session.presented.length;
+      await tester.tap(find.byKey(const ValueKey('layer-menu-l-title')));
+      await _pumpDirect(tester, frames: 25);
       await tester.tap(
-        find
-            .descendant(
-              of: find.byType(LayersPanel),
-              matching: find.byTooltip('Masquer'),
-            )
-            .first,
+        find.byKey(const ValueKey('layer-menu-action-visibility')),
       );
       await _expectDirectProgress(
         tester,
@@ -1017,12 +1017,15 @@ void main() {
       );
 
       final beforeOpacity = session.presented.length;
-      final opacity = find.descendant(
-        of: find.byType(LayersPanel),
-        matching: find.byType(Slider),
-      );
+      await tester.tap(find.byKey(const ValueKey('layer-menu-l-title')));
+      await _pumpDirect(tester, frames: 25);
+      await tester.tap(find.byKey(const ValueKey('layer-menu-action-opacity')));
+      await _pumpDirect(tester, frames: 25);
+      final opacity = find.byKey(const ValueKey('layer-opacity-slider'));
       expect(opacity, findsOneWidget);
       tester.widget<Slider>(opacity).onChanged!(0.45);
+      await _pumpDirect(tester);
+      await tester.tap(find.text('Appliquer'));
       await _expectDirectProgress(
         tester,
         session,

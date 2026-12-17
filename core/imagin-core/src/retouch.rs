@@ -235,14 +235,12 @@ impl WarpField {
     }
 
     fn get(&self, x: i32, y: i32) -> [f32; 2] {
-        if x < 0 || y < 0 {
-            return [0.0, 0.0];
-        }
-        let id = TileId::of_pixel(x as u32, y as u32);
+        let id = TileId::of_pixel_signed(x, y);
         let Some(tile) = self.tiles.get(&id) else {
             return [0.0, 0.0];
         };
-        let index = ((y as u32 % TILE_SIZE) * TILE_SIZE + (x as u32 % TILE_SIZE)) as usize;
+        let (local_x, local_y) = TileId::local_pixel(x, y);
+        let index = (local_y * TILE_SIZE + local_x) as usize;
         tile[index]
     }
 
@@ -339,6 +337,7 @@ fn supports_live_preview(kind: RetouchKind) -> bool {
 pub struct RetouchStroke {
     width: u32,
     height: u32,
+    unbounded: bool,
     settings: RetouchSettings,
     color: Rgba8,
     selection: Option<Arc<TileGrid>>,
@@ -391,6 +390,7 @@ impl RetouchStroke {
         Self {
             width,
             height,
+            unbounded: false,
             settings,
             color,
             selection,
@@ -415,6 +415,25 @@ impl RetouchStroke {
             live_preview: false,
             preview_dirty: Rect::empty(),
             preview_restore: Vec::new(),
+        }
+    }
+
+    /// Prépare un trait de retouche sur un calque non borné.
+    pub fn new_unbounded(
+        settings: RetouchSettings,
+        color: Rgba8,
+        selection: Option<Arc<TileGrid>>,
+    ) -> Self {
+        let mut stroke = Self::new(u32::MAX, u32::MAX, settings, color, selection);
+        stroke.unbounded = true;
+        stroke
+    }
+
+    fn clip_to_canvas(&self, rect: Rect) -> Rect {
+        if self.unbounded {
+            rect
+        } else {
+            rect.intersection(&Rect::from_size(self.width, self.height))
         }
     }
 
@@ -499,9 +518,13 @@ impl RetouchStroke {
                 let offset = match self.clone_source {
                     Some(CloneSource::Delta((dx, dy))) => (dx, dy),
                     Some(CloneSource::Point((sx, sy))) => clone_offset_from_point(sx, sy, position),
-                    None => {
-                        compute_clone_offset(self.width, self.height, self.settings.size, position)
-                    }
+                    None => compute_clone_offset(
+                        self.unbounded,
+                        self.width,
+                        self.height,
+                        self.settings.size,
+                        position,
+                    ),
                 };
                 self.clone_offset = Some(offset);
             }
@@ -638,7 +661,13 @@ impl RetouchStroke {
     fn effective_clone_offset(&self, kind: RetouchKind, position: (f32, f32)) -> (i32, i32) {
         match kind {
             RetouchKind::Clone => self.clone_offset.unwrap_or_else(|| {
-                compute_clone_offset(self.width, self.height, self.settings.size, position)
+                compute_clone_offset(
+                    self.unbounded,
+                    self.width,
+                    self.height,
+                    self.settings.size,
+                    position,
+                )
             }),
             _ => (0, 0),
         }
@@ -659,8 +688,7 @@ impl RetouchStroke {
         if self.settings.kind == RetouchKind::Smudge {
             return self.restore_smudge_preview(target);
         }
-        let canvas = Rect::from_size(self.width, self.height);
-        let area = dirty.intersection(&canvas);
+        let area = self.clip_to_canvas(dirty);
         if area.is_empty() {
             return Rect::empty();
         }
@@ -699,14 +727,14 @@ impl RetouchStroke {
             (0, 0)
         };
         let area_width = area.width as usize;
-        let first_column = area.x as u32 / TILE_SIZE;
-        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
-        let first_row = area.y as u32 / TILE_SIZE;
-        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let first_column = area.x.div_euclid(TILE_SIZE as i32);
+        let last_column = (area.right() - 1).div_euclid(TILE_SIZE as i32);
+        let first_row = area.y.div_euclid(TILE_SIZE as i32);
+        let last_row = (area.bottom() - 1).div_euclid(TILE_SIZE as i32);
         let mut bounds = DirtyBounds::default();
         for row in first_row..=last_row {
             for column in first_column..=last_column {
-                let id = TileId::new(column, row);
+                let id = TileId::from_signed(column, row);
                 let tile_rect = id.rect();
                 let sub = area.intersection(&tile_rect);
                 if sub.is_empty() {
@@ -787,7 +815,9 @@ impl RetouchStroke {
                 }
             }
         }
-        bounds.to_rect()
+        let rect = bounds.to_rect();
+        target.include_content_bounds(rect);
+        rect
     }
 
     /// Restaure les pixels modifiés par l'aperçu d'étalement et retire les
@@ -804,8 +834,8 @@ impl RetouchStroke {
                     for (local_x, local_y, pixel) in entry.pixels {
                         let current = tile.get(local_x, local_y);
                         if current != pixel {
-                            let x = (entry.id.x * TILE_SIZE + local_x) as i32;
-                            let y = (entry.id.y * TILE_SIZE + local_y) as i32;
+                            let x = entry.id.rect().x + local_x as i32;
+                            let y = entry.id.rect().y + local_y as i32;
                             bounds.include(x, y);
                             tile.set(local_x, local_y, pixel);
                         }
@@ -813,14 +843,16 @@ impl RetouchStroke {
                 }
             } else {
                 for (local_x, local_y, _) in entry.pixels {
-                    let x = (entry.id.x * TILE_SIZE + local_x) as i32;
-                    let y = (entry.id.y * TILE_SIZE + local_y) as i32;
+                    let x = entry.id.rect().x + local_x as i32;
+                    let y = entry.id.rect().y + local_y as i32;
                     bounds.include(x, y);
                 }
                 target.remove_tile(entry.id);
             }
         }
-        bounds.to_rect()
+        let rect = bounds.to_rect();
+        target.include_content_bounds(rect);
+        rect
     }
 
     /// Dessine une touche provisoire non committée à la position courante.
@@ -842,7 +874,7 @@ impl RetouchStroke {
         if !supports_live_preview(kind) {
             return Rect::empty();
         }
-        if self.width == 0 || self.height == 0 {
+        if !self.unbounded && (self.width == 0 || self.height == 0) {
             return Rect::empty();
         }
         if !position.0.is_finite() || !position.1.is_finite() {
@@ -855,8 +887,6 @@ impl RetouchStroke {
         let finger = self.settings.finger;
         let range = self.range;
         let warp_mode = self.warp_mode;
-        let width = self.width;
-        let height = self.height;
         let sample_all = self.settings.sample_all;
         let selection = self.selection.as_deref();
         let pressure_scale = 1.0 - pressure_sensitivity + pressure_sensitivity * pressure;
@@ -897,8 +927,7 @@ impl RetouchStroke {
         let x1 = clamp_coord((position.0 + half + 1.0).ceil());
         let y1 = clamp_coord((position.1 + half + 1.0).ceil());
         let bounding = Rect::new(x0, y0, x1 - x0, y1 - y0);
-        let canvas = Rect::from_size(width, height);
-        let area = bounding.intersection(&canvas);
+        let area = self.clip_to_canvas(bounding);
         if area.is_empty() {
             return Rect::empty();
         }
@@ -933,17 +962,17 @@ impl RetouchStroke {
             range,
         };
         let area_width = area.width as usize;
-        let first_column = area.x as u32 / TILE_SIZE;
-        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
-        let first_row = area.y as u32 / TILE_SIZE;
-        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let first_column = area.x.div_euclid(TILE_SIZE as i32);
+        let last_column = (area.right() - 1).div_euclid(TILE_SIZE as i32);
+        let first_row = area.y.div_euclid(TILE_SIZE as i32);
+        let last_row = (area.bottom() - 1).div_euclid(TILE_SIZE as i32);
         let mut bounds = DirtyBounds::default();
         let mut restore_tiles: Vec<PreviewTileRestore> = Vec::new();
         let mut writes: Vec<(u32, u32, Rgba8)> = Vec::new();
         let mut old_pixels: Vec<(u32, u32, Rgba8)> = Vec::new();
         for row in first_row..=last_row {
             for column in first_column..=last_column {
-                let id = TileId::new(column, row);
+                let id = TileId::from_signed(column, row);
                 let tile_rect = id.rect();
                 let sub = area.intersection(&tile_rect);
                 if sub.is_empty() {
@@ -1072,7 +1101,9 @@ impl RetouchStroke {
         if kind == RetouchKind::Smudge {
             self.preview_restore = restore_tiles;
         }
-        bounds.to_rect()
+        let rect = bounds.to_rect();
+        target.include_content_bounds(rect);
+        rect
     }
 
     fn stamp_dab(
@@ -1084,7 +1115,7 @@ impl RetouchStroke {
         target: &mut TileGrid,
     ) -> Rect {
         self.dabs = self.dabs.saturating_add(1);
-        if self.width == 0 || self.height == 0 {
+        if !self.unbounded && (self.width == 0 || self.height == 0) {
             return Rect::empty();
         }
         if !position.0.is_finite() || !position.1.is_finite() {
@@ -1152,8 +1183,7 @@ impl RetouchStroke {
         let x1 = clamp_coord((position.0 + half + 1.0).ceil());
         let y1 = clamp_coord((position.1 + half + 1.0).ceil());
         let bounding = Rect::new(x0, y0, x1 - x0, y1 - y0);
-        let canvas = Rect::from_size(width, height);
-        let area = bounding.intersection(&canvas);
+        let area = self.clip_to_canvas(bounding);
         if area.is_empty() {
             return Rect::empty();
         }
@@ -1191,10 +1221,10 @@ impl RetouchStroke {
             None
         };
 
-        let first_column = area.x as u32 / TILE_SIZE;
-        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
-        let first_row = area.y as u32 / TILE_SIZE;
-        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let first_column = area.x.div_euclid(TILE_SIZE as i32);
+        let last_column = (area.right() - 1).div_euclid(TILE_SIZE as i32);
+        let first_row = area.y.div_euclid(TILE_SIZE as i32);
+        let last_row = (area.bottom() - 1).div_euclid(TILE_SIZE as i32);
         let mut bounds = DirtyBounds::default();
         let area_width = area.width as usize;
         let blur_scratch = &self.blur_scratch;
@@ -1207,7 +1237,7 @@ impl RetouchStroke {
 
         for row in first_row..=last_row {
             for column in first_column..=last_column {
-                let id = TileId::new(column, row);
+                let id = TileId::from_signed(column, row);
                 let tile_rect = id.rect();
                 let sub = area.intersection(&tile_rect);
                 if sub.is_empty() {
@@ -1221,7 +1251,7 @@ impl RetouchStroke {
                     None => None,
                 };
                 let base_tile = base.tile(id).map(|tile| tile.as_bytes());
-                let in_grid = id.x < target.tile_columns() && id.y < target.tile_rows();
+                let in_grid = target.allows_tile(id);
                 let unique_tile = in_grid
                     && target
                         .tile(id)
@@ -1373,7 +1403,9 @@ impl RetouchStroke {
                 }
             }
         }
-        bounds.to_rect()
+        let rect = bounds.to_rect();
+        target.include_content_bounds(rect);
+        rect
     }
 
     /// Accumule la contribution d'une touche au champ de déplacement du trait.
@@ -1393,15 +1425,18 @@ impl RetouchStroke {
         let x1 = clamp_coord((position.0 + half + 1.0).ceil());
         let y1 = clamp_coord((position.1 + half + 1.0).ceil());
         let bounding = Rect::new(x0, y0, x1 - x0, y1 - y0);
-        let canvas = Rect::from_size(width, height);
-        let area = bounding.intersection(&canvas);
+        let area = if self.unbounded {
+            bounding
+        } else {
+            bounding.intersection(&Rect::from_size(width, height))
+        };
         if area.is_empty() {
             return;
         }
-        let first_column = area.x as u32 / TILE_SIZE;
-        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
-        let first_row = area.y as u32 / TILE_SIZE;
-        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let first_column = area.x.div_euclid(TILE_SIZE as i32);
+        let last_column = (area.right() - 1).div_euclid(TILE_SIZE as i32);
+        let first_row = area.y.div_euclid(TILE_SIZE as i32);
+        let last_row = (area.bottom() - 1).div_euclid(TILE_SIZE as i32);
         let mut changed = false;
         let mut min_x = i32::MAX;
         let mut min_y = i32::MAX;
@@ -1409,7 +1444,7 @@ impl RetouchStroke {
         let mut max_y = i32::MIN;
         for row in first_row..=last_row {
             for column in first_column..=last_column {
-                let id = TileId::new(column, row);
+                let id = TileId::from_signed(column, row);
                 let tile_rect = id.rect();
                 let sub = area.intersection(&tile_rect);
                 if sub.is_empty() {
@@ -1493,22 +1528,21 @@ impl RetouchStroke {
             footprint.width.saturating_add(pad.saturating_mul(2)),
             footprint.height.saturating_add(pad.saturating_mul(2)),
         );
-        let canvas = Rect::from_size(self.width, self.height);
-        let area = expanded.intersection(&canvas);
+        let area = self.clip_to_canvas(expanded);
         if area.is_empty() {
             self.warp_field = WarpField::default();
             self.warp_bounds = None;
             return Rect::empty();
         }
         let selection = self.selection.clone();
-        let first_column = area.x as u32 / TILE_SIZE;
-        let last_column = (area.right() - 1) as u32 / TILE_SIZE;
-        let first_row = area.y as u32 / TILE_SIZE;
-        let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
+        let first_column = area.x.div_euclid(TILE_SIZE as i32);
+        let last_column = (area.right() - 1).div_euclid(TILE_SIZE as i32);
+        let first_row = area.y.div_euclid(TILE_SIZE as i32);
+        let last_row = (area.bottom() - 1).div_euclid(TILE_SIZE as i32);
         let mut bounds = DirtyBounds::default();
         for row in first_row..=last_row {
             for column in first_column..=last_column {
-                let id = TileId::new(column, row);
+                let id = TileId::from_signed(column, row);
                 let tile_rect = id.rect();
                 let sub = area.intersection(&tile_rect);
                 if sub.is_empty() {
@@ -1589,7 +1623,9 @@ impl RetouchStroke {
         }
         self.warp_field = WarpField::default();
         self.warp_bounds = None;
-        bounds.to_rect()
+        let rect = bounds.to_rect();
+        target.include_content_bounds(rect);
+        rect
     }
 
     /// Applique la réparation PatchMatch de tout le geste à la fin de celui-ci.
@@ -1601,7 +1637,7 @@ impl RetouchStroke {
         self.repair_skipped = false;
         let width = self.width;
         let height = self.height;
-        if width == 0 || height == 0 || self.accum.is_empty() {
+        if (!self.unbounded && (width == 0 || height == 0)) || self.accum.is_empty() {
             return Rect::empty();
         }
 
@@ -1612,8 +1648,8 @@ impl RetouchStroke {
         let limit_x = width as i32;
         let limit_y = height as i32;
         for (id, tile) in &self.accum {
-            let tile_x = (id.x * TILE_SIZE) as i32;
-            let tile_y = (id.y * TILE_SIZE) as i32;
+            let tile_x = id.rect().x;
+            let tile_y = id.rect().y;
             for (index, &value) in tile.iter().enumerate() {
                 if value <= REPAIR_MASK_EPS {
                     continue;
@@ -1622,7 +1658,7 @@ impl RetouchStroke {
                 let local_y = (index / TILE_SIZE as usize) as i32;
                 let x = tile_x + local_x;
                 let y = tile_y + local_y;
-                if x < 0 || y < 0 || x >= limit_x || y >= limit_y {
+                if !self.unbounded && (x < 0 || y < 0 || x >= limit_x || y >= limit_y) {
                     continue;
                 }
                 min_x = min_x.min(x);
@@ -1643,10 +1679,26 @@ impl RetouchStroke {
             RepairMode::Object => (base_margin * 1.5).ceil().min(192.0),
             RepairMode::Standard | RepairMode::Heal => base_margin,
         } as i32;
-        let roi_x0 = (min_x - margin).max(0);
-        let roi_y0 = (min_y - margin).max(0);
-        let roi_x1 = (max_x + 1 + margin).min(limit_x);
-        let roi_y1 = (max_y + 1 + margin).min(limit_y);
+        let roi_x0 = if self.unbounded {
+            min_x - margin
+        } else {
+            (min_x - margin).max(0)
+        };
+        let roi_y0 = if self.unbounded {
+            min_y - margin
+        } else {
+            (min_y - margin).max(0)
+        };
+        let roi_x1 = if self.unbounded {
+            max_x + 1 + margin
+        } else {
+            (max_x + 1 + margin).min(limit_x)
+        };
+        let roi_y1 = if self.unbounded {
+            max_y + 1 + margin
+        } else {
+            (max_y + 1 + margin).min(limit_y)
+        };
         if roi_x1 <= roi_x0 || roi_y1 <= roi_y0 {
             return Rect::empty();
         }
@@ -1732,6 +1784,7 @@ impl RetouchStroke {
                     && x < rw as i32 - radius
                     && y < rh as i32 - radius
                     && count == 0
+                    && alpha[idx] > 0.0
                 {
                     valid_source[idx] = true;
                     if first_valid.is_none() {
@@ -1741,7 +1794,6 @@ impl RetouchStroke {
             }
         }
         let Some(first_valid) = first_valid else {
-            // Aucun patch source valide : conservation exacte des pixels.
             return Rect::empty();
         };
 
@@ -1843,9 +1895,10 @@ impl RetouchStroke {
                 );
                 let current = target.get(gx, gy);
                 if next_pixel != current {
-                    let id = TileId::of_pixel(gx as u32, gy as u32);
+                    let id = TileId::of_pixel_signed(gx, gy);
+                    let (local_x, local_y) = TileId::local_pixel(gx, gy);
                     if let Some(tile) = target.tile_mut(id) {
-                        tile.set(gx as u32 % TILE_SIZE, gy as u32 % TILE_SIZE, next_pixel);
+                        tile.set(local_x, local_y, next_pixel);
                     }
                     bounds.include(gx, gy);
                     any_written = true;
@@ -1853,7 +1906,9 @@ impl RetouchStroke {
             }
         }
         if any_written {
-            bounds.to_rect()
+            let rect = bounds.to_rect();
+            target.include_content_bounds(rect);
+            rect
         } else {
             Rect::empty()
         }
@@ -1987,19 +2042,30 @@ fn prepare_blur_scratch(
     let radius = kernel.len() / 2;
     let source_width = area_width + 2 * radius;
     let source_height = area_height + 2 * radius;
+    let unbounded = base.is_unbounded();
     let canvas_width = base.width() as i32;
     let canvas_height = base.height() as i32;
-    if canvas_width <= 0 || canvas_height <= 0 {
+    if !unbounded && (canvas_width <= 0 || canvas_height <= 0) {
         return;
     }
     scratch
         .source
         .resize(source_width * source_height, [0.0; 3]);
     for iy in 0..source_height {
-        let sy = (area.y - radius as i32 + iy as i32).clamp(0, canvas_height - 1);
+        let raw_y = area.y - radius as i32 + iy as i32;
+        let sy = if unbounded {
+            raw_y
+        } else {
+            raw_y.clamp(0, canvas_height - 1)
+        };
         let row = iy * source_width;
         for ix in 0..source_width {
-            let sx = (area.x - radius as i32 + ix as i32).clamp(0, canvas_width - 1);
+            let raw_x = area.x - radius as i32 + ix as i32;
+            let sx = if unbounded {
+                raw_x
+            } else {
+                raw_x.clamp(0, canvas_width - 1)
+            };
             scratch.source[row + ix] = linear_rgb(base.get(sx, sy));
         }
     }
@@ -2168,10 +2234,10 @@ impl<'a> CloneSourceTiles<'a> {
             for column_offset in 0..2 {
                 let column = base_column + column_offset;
                 let row = base_row + row_offset;
-                if column >= 0 && row >= 0 {
-                    tiles[(row_offset * 2 + column_offset) as usize] = grid
-                        .tile(TileId::new(column as u32, row as u32))
-                        .map(|tile| tile.as_bytes());
+                let id = TileId::from_signed(column, row);
+                if grid.allows_tile(id) {
+                    tiles[(row_offset * 2 + column_offset) as usize] =
+                        grid.tile(id).map(|tile| tile.as_bytes());
                 }
             }
         }
@@ -2184,19 +2250,20 @@ impl<'a> CloneSourceTiles<'a> {
     }
 
     fn get(&self, x: i32, y: i32) -> Rgba8 {
-        if x < 0 || y < 0 || x >= self.grid.width() as i32 || y >= self.grid.height() as i32 {
+        if !self.grid.is_unbounded()
+            && (x < 0 || y < 0 || x >= self.grid.width() as i32 || y >= self.grid.height() as i32)
+        {
             return Rgba8::TRANSPARENT;
         }
-        let column = x / TILE_SIZE as i32 - self.base_column;
-        let row = y / TILE_SIZE as i32 - self.base_row;
+        let column = x.div_euclid(TILE_SIZE as i32) - self.base_column;
+        let row = y.div_euclid(TILE_SIZE as i32) - self.base_row;
         if !(0..2).contains(&column) || !(0..2).contains(&row) {
             return self.grid.get(x, y);
         }
         match self.tiles[(row * 2 + column) as usize] {
             Some(bytes) => {
-                let local_x = (x as u32 % TILE_SIZE) as usize;
-                let local_y = (y as u32 % TILE_SIZE) as usize;
-                let offset = (local_y * TILE_SIZE as usize + local_x) * 4;
+                let (local_x, local_y) = TileId::local_pixel(x, y);
+                let offset = ((local_y * TILE_SIZE + local_x) as usize) * 4;
                 read_rgba(bytes, offset)
             }
             None => Rgba8::TRANSPARENT,
@@ -2254,12 +2321,14 @@ fn next_smudge_buffer(
 fn sample_grid_linear(grid: &TileGrid, coord_x: f32, coord_y: f32, clamp_edges: bool) -> LinRgba {
     let width = grid.width();
     let height = grid.height();
-    if width == 0 || height == 0 || !coord_x.is_finite() || !coord_y.is_finite() {
+    let unbounded = grid.is_unbounded();
+    if (!unbounded && (width == 0 || height == 0)) || !coord_x.is_finite() || !coord_y.is_finite() {
         return LinRgba::TRANSPARENT;
     }
     let max_x = width as f32 - 1.0;
     let max_y = height as f32 - 1.0;
-    let (sx, sy) = if clamp_edges {
+    let clamp = clamp_edges && !unbounded;
+    let (sx, sy) = if clamp {
         (
             (coord_x - 0.5).clamp(0.0, max_x),
             (coord_y - 0.5).clamp(0.0, max_y),
@@ -2269,12 +2338,12 @@ fn sample_grid_linear(grid: &TileGrid, coord_x: f32, coord_y: f32, clamp_edges: 
     };
     let x0 = sx.floor() as i32;
     let y0 = sy.floor() as i32;
-    let x1 = if clamp_edges {
+    let x1 = if clamp {
         x0.saturating_add(1).min(width as i32 - 1)
     } else {
         x0.saturating_add(1)
     };
-    let y1 = if clamp_edges {
+    let y1 = if clamp {
         y0.saturating_add(1).min(height as i32 - 1)
     } else {
         y0.saturating_add(1)
@@ -2322,11 +2391,20 @@ fn smudge_pixel(
 }
 
 /// Décalage de clonage stable choisi depuis la position initiale du trait.
-fn compute_clone_offset(width: u32, height: u32, size: f32, position: (f32, f32)) -> (i32, i32) {
+fn compute_clone_offset(
+    unbounded: bool,
+    width: u32,
+    height: u32,
+    size: f32,
+    position: (f32, f32),
+) -> (i32, i32) {
+    let distance = size.round().clamp(8.0, 1.0e6) as i32;
+    if unbounded {
+        return (distance, 0);
+    }
     if width == 0 || height == 0 {
         return (0, 0);
     }
-    let distance = size.round().clamp(8.0, 1.0e6) as i32;
     let px = position.0.floor() as i32;
     let py = position.1.floor() as i32;
     let candidates = [(distance, 0), (-distance, 0), (0, distance), (0, -distance)];

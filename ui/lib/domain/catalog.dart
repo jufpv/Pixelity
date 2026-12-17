@@ -81,22 +81,14 @@ const Map<String, String> legacySelectionTools = {
 };
 
 /// Outils épinglés dans la pilule principale à gauche, dans cet ordre.
-const List<String> primaryToolIds = ['hand', 'arrange'];
+const List<String> primaryToolIds = ['hand', 'arrange', selectToolId];
 
-/// Outils épinglés dans la pilule secondaire à gauche, sous la principale.
-const List<String> secondaryToolIds = ['crop'];
+/// Outils épinglés seuls dans la pilule en tête du rail droit.
+const List<String> topRightToolIds = ['crop'];
 
 /// Outils retirés des rails : Édition de tracés via un double appui avec
-/// Disposition, Sélection via l'activation « Sélection multiple » de Disposition.
-const Set<String> hiddenRailToolIds = {'nodes', selectToolId};
-
-/// Activation de la sélection multiple dans l'outil Disposition.
-const ControlSpec arrangeSelectionModeControl = ControlSpec(
-  id: 'selectionMode',
-  label: 'Sélection multiple',
-  kind: ControlKind.toggle,
-  defaultValue: 0,
-);
+/// Disposition.
+const Set<String> hiddenRailToolIds = {'nodes'};
 
 const List<ToolSpec> tools = [
   ToolSpec(
@@ -352,7 +344,7 @@ const List<ToolSpec> tools = [
   ),
   ToolSpec(
     id: 'crop',
-    name: 'Recadrage',
+    name: 'Rognage',
     group: 'Sélection',
     icon: Icons.crop,
     shortcut: 'C',
@@ -491,9 +483,8 @@ ToolSpec? toolById(String id) {
 /// Identifiant de propriétaire des réglages d'un outil.
 String toolOwnerId(String id) => 'tool:$id';
 
-/// Vrai si [id] fait partie des outils épinglés dans une pilule de gauche.
-bool isPrimaryTool(String id) =>
-    primaryToolIds.contains(id) || secondaryToolIds.contains(id);
+/// Vrai si [id] fait partie des outils épinglés dans la pilule de gauche.
+bool isPrimaryTool(String id) => primaryToolIds.contains(id);
 
 // ---------------------------------------------------------------------------
 // Modes de fusion

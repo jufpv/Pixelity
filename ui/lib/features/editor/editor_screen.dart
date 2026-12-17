@@ -45,18 +45,23 @@ class _EditorScreenState extends State<EditorScreen> {
   /// dédié dans le rail : il s'ouvre en cliquant sur l'outil lui-même).
   static const String _toolPanel = 'Outil';
 
-  /// Panneau actif et son côté : les panneaux de la pilule gauche s'ouvrent à
-  /// gauche, ceux des outils et de la couleur à droite. Un seul panneau à la
-  /// fois, donc ouvrir d'un côté referme toujours un panneau ouvert de l'autre.
+  /// Panneau actif et son côté : les panneaux des outils principaux s'ouvrent
+  /// à gauche, ceux des autres outils et panneaux à droite. Un seul panneau
+  /// de ce type à la fois ; le panneau Calques a son propre interrupteur
+  /// indépendant (_layersOpen).
   String? _panel = _toolPanel;
   bool _panelOnLeft = false;
+
+  /// Le panneau Calques est un interrupteur indépendant : il reste affiché
+  /// quand un outil est sélectionné ou qu'un autre panneau s'ouvre.
+  bool _layersOpen = false;
   final CanvasZoom _zoom = CanvasZoom();
   final ValueNotifier<int> _cropValidation = ValueNotifier<int>(0);
 
   static const double _headerRowHeight = 48;
   static const double _railWidth = 46;
   static const double _railInset = Gaps.s + _railWidth + Gaps.s;
-  static const double _rightHeaderPillWidth = 148;
+  static const double _rightHeaderPillWidth = 101;
 
   /// Dernière empreinte de l'état qui pilote la coque (en-tête, rails et
   /// présence de la pilule du bas). Les réglages de panneau et les valeurs de
@@ -110,6 +115,14 @@ class _EditorScreenState extends State<EditorScreen> {
     final hasBottomPill =
         usesBottomToolPill(toolId, migrated: widget.migratedBottomPillTools) &&
         s.activeTool.options.isNotEmpty;
+    final layersLayout = s.layers
+        .map(
+          (l) =>
+              '${l.id}:${l.depth}:${l.isGroup ? 1 : 0}:${l.hasMask ? 1 : 0}:'
+              '${l.styles != null ? 1 : 0}:${l.effects.isNotEmpty ? 1 : 0}:'
+              '${l.locked ? 1 : 0}',
+        )
+        .join(',');
     return [
       s.language,
       document,
@@ -117,6 +130,7 @@ class _EditorScreenState extends State<EditorScreen> {
       hasBottomPill ? 'bottom' : 'panel',
       s.canUndo ? 'undo' : '-',
       s.canRedo ? 'redo' : '-',
+      layersLayout,
     ].join('\u0002');
   }
 
@@ -161,7 +175,11 @@ class _EditorScreenState extends State<EditorScreen> {
       if (!_isEditingText && session.canRedo) session.redo();
     },
     const SingleActivator(LogicalKeyboardKey.escape): () {
-      if (_panel != null) setState(() => _panel = null);
+      if (_panel != null) {
+        setState(() => _panel = null);
+      } else if (_layersOpen) {
+        setState(() => _layersOpen = false);
+      }
     },
   };
 
@@ -190,8 +208,9 @@ class _EditorScreenState extends State<EditorScreen> {
     final panelTop = controlsTop + _headerRowHeight + 6;
     // Quitter + Calques occupent la gauche, Annuler|Zoom|Plus la droite :
     // on borne la pastille document centrée pour éviter les chevauchements.
+    // La pilule Calques + ajout de calque est horizontale (deux boutons).
     final leftHeaderEdge =
-        safeLeft + 8.0 + _railWidth + 6.0 + _railWidth;
+        safeLeft + 8.0 + _railWidth + 6.0 + (_railWidth * 2 + 8.0);
     final halfWidth = media.size.width / 2;
     final docPillMaxWidth = math.max(
       90.0,
@@ -235,6 +254,16 @@ class _EditorScreenState extends State<EditorScreen> {
       media.size.width - safeLeft - safeRight - _railInset - _railInset - 8.0,
     );
     final panelWidth = math.min(requestedPanelWidth, availablePanelWidth);
+    // Zone de calques à gauche : sa largeur s'adapte aux lignes de calques,
+    // sans dépasser l'espace disponible avant le rail droit.
+    final availableLayersWidth = math.max(
+      72.0,
+      media.size.width - safeLeft - safeRight - 8.0 - 8.0 - _railWidth - 8.0,
+    );
+    final layersSidebarWidth = math.min(
+      layersPanelWidth(session.layers),
+      availableLayersWidth,
+    );
     final panel = activeUsesBottomPill && _panel == _toolPanel ? null : _panel;
     final panelOnLeft = _panelOnLeft;
     final panelBottom =
@@ -286,16 +315,33 @@ class _EditorScreenState extends State<EditorScreen> {
                       Positioned(
                         left: 60 + safeLeft,
                         top: 0,
-                        width: _railWidth,
                         child: Pill(
                           key: const ValueKey('editor-layers-pill'),
-                          child: PillButton(
-                            key: const ValueKey('rail-panel-Calques'),
-                            icon: Icons.layers_outlined,
-                            tooltip: l10n.t('layers'),
-                            active: _panel == 'Calques' && _panelOnLeft,
-                            onTap: () => _onRailPanel('Calques'),
-                          ),
+                          axis: Axis.horizontal,
+                          children: [
+                            SizedBox(
+                              width: _railWidth,
+                              child: PillButton(
+                                key: const ValueKey('rail-panel-Calques'),
+                                icon: Icons.layers_outlined,
+                                tooltip: l10n.t('layers'),
+                                active: _layersOpen,
+                                onTap: () => setState(() {
+                                  _layersOpen = !_layersOpen;
+                                }),
+                              ),
+                            ),
+                            SizedBox(
+                              width: _railWidth,
+                              child: PillButton(
+                                key: const ValueKey('editor-add-layer-button'),
+                                icon: Icons.add,
+                                tooltip: l10n.t('newLayer'),
+                                active: false,
+                                onTap: session.addLayer,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       Positioned.fill(
@@ -304,70 +350,81 @@ class _EditorScreenState extends State<EditorScreen> {
                             constraints: BoxConstraints(
                               maxWidth: docPillMaxWidth,
                             ),
-                            child: Pill(
-                              key: const ValueKey('editor-document-pill'),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 6,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.insert_drive_file_outlined,
-                                    size: 16,
-                                    color: Pal.textDim,
+                            child: Tooltip(
+                              message: l10n.t('more'),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(23),
+                                onTap: () => _selectPanel('Plus', left: false),
+                                child: Pill(
+                                  key: const ValueKey('editor-document-pill'),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 6,
                                   ),
-                                  const SizedBox(width: 8),
-                                  Flexible(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.insert_drive_file_outlined,
+                                        size: 16,
+                                        color: Pal.textDim,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Column(
                                           mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
                                           children: [
-                                            Flexible(
-                                              child: Text(
-                                                doc.name,
-                                                style: const TextStyle(
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.w600,
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    doc.name,
+                                                    style: const TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
                                                 ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
+                                                if (doc.dirty) ...[
+                                                  const SizedBox(width: 5),
+                                                  Container(
+                                                    width: 5,
+                                                    height: 5,
+                                                    decoration:
+                                                        const BoxDecoration(
+                                                          color: Pal.warn,
+                                                          shape:
+                                                              BoxShape.circle,
+                                                        ),
+                                                  ),
+                                                ],
+                                              ],
                                             ),
-                                            if (doc.dirty) ...[
-                                              const SizedBox(width: 5),
-                                              Container(
-                                                width: 5,
-                                                height: 5,
-                                                decoration: const BoxDecoration(
-                                                  color: Pal.warn,
-                                                  shape: BoxShape.circle,
-                                                ),
+                                            Text(
+                                              '${doc.sizeLabel} · ${doc.resolution.round()} dpi · ${doc.colorSpace}',
+                                              style: const TextStyle(
+                                                fontSize: 10,
+                                                color: Pal.textFaint,
+                                                fontFeatures: [
+                                                  FontFeature.tabularFigures(),
+                                                ],
                                               ),
-                                            ],
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
                                           ],
                                         ),
-                                        Text(
-                                          '${doc.sizeLabel} · ${doc.resolution.round()} dpi · ${doc.colorSpace}',
-                                          style: const TextStyle(
-                                            fontSize: 10,
-                                            color: Pal.textFaint,
-                                            fontFeatures: [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -405,21 +462,6 @@ class _EditorScreenState extends State<EditorScreen> {
                               height: 40,
                               child: _ZoomChip(zoom: _zoom),
                             ),
-                            Container(
-                              width: 1,
-                              height: 22,
-                              color: Pal.glassBorder,
-                            ),
-                            SizedBox(
-                              width: _railWidth,
-                              child: PillButton(
-                                key: const ValueKey('editor-more-button'),
-                                icon: Icons.more_horiz,
-                                tooltip: l10n.t('more'),
-                                active: _panel == 'Plus' && !_panelOnLeft,
-                                onTap: () => _selectPanel('Plus', left: false),
-                              ),
-                            ),
                           ],
                         ),
                       ),
@@ -429,6 +471,15 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
             ),
           ),
+          if (_layersOpen)
+            Positioned(
+              key: const ValueKey('editor-layers-panel'),
+              left: 8 + safeLeft,
+              top: panelTop,
+              bottom: 8 + navBottom,
+              width: layersSidebarWidth,
+              child: LayersSidebar(session: session),
+            ),
           if (panel != null)
             Positioned(
               key: ValueKey(
@@ -450,17 +501,15 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
             ),
           Positioned(
-            key: const ValueKey('editor-left-rail'),
-            left: 8 + safeLeft,
+            key: const ValueKey('editor-primary-tools-pill'),
+            left: 0,
+            right: 0,
             top: panelTop,
-            bottom: 8 + navBottom,
-            width: _railWidth,
-            child: LeftSidebar(
-              session: session,
-              lowerPanelActions: _lowerPanelActions(l10n),
-              activePanels: _activePanels(),
-              onPanel: _onRailPanel,
-              onTool: _onToolSelected,
+            child: Center(
+              child: PrimaryToolsPill(
+                session: session,
+                onTool: _onToolSelected,
+              ),
             ),
           ),
           Positioned(
@@ -474,6 +523,9 @@ class _EditorScreenState extends State<EditorScreen> {
               onTool: _onToolSelected,
               onEffects: () => _selectPanel('Effets', left: false),
               effectsActive: _panel == 'Effets' && !_panelOnLeft,
+              panelActions: _rightPanelActions(l10n),
+              activePanels: _activeRightPanels(),
+              onPanel: _onRightRailPanel,
             ),
           ),
         ],
@@ -489,7 +541,7 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
-  List<RailPanelAction> _lowerPanelActions(AppStrings l10n) => [
+  List<RailPanelAction> _rightPanelActions(AppStrings l10n) => [
     RailPanelAction(
       id: 'Réglages',
       icon: Icons.tune,
@@ -497,9 +549,9 @@ class _EditorScreenState extends State<EditorScreen> {
     ),
   ];
 
-  Set<String> _activePanels() => _panelOnLeft ? {?_panel} : const {};
+  Set<String> _activeRightPanels() => _panelOnLeft ? const {} : {?_panel};
 
-  void _onRailPanel(String id) => _selectPanel(id, left: true);
+  void _onRightRailPanel(String id) => _selectPanel(id, left: false);
 
   /// Cliquer un outil ouvre systématiquement son volet de détails (en
   /// remplaçant tout autre panneau ouvert). Cliquer à nouveau sur l'outil
@@ -507,8 +559,8 @@ class _EditorScreenState extends State<EditorScreen> {
   /// d'outil : il reste prêt à l'emploi avec ses réglages conservés.
   void _onToolSelected(String id) {
     if (usesBottomToolPill(id, migrated: widget.migratedBottomPillTools)) {
-      // Un second appui sur le Recadrage quitte l'outil et revient à la Main,
-      // ce qui valide aussi le cadre de recadrage en cours.
+      // Un second appui sur le Rognage quitte l'outil et revient à la Main,
+      // ce qui valide aussi le cadre de rognage en cours.
       if (id == 'crop' && session.activeToolId == id) {
         _requestCropValidation();
       } else {
@@ -525,9 +577,9 @@ class _EditorScreenState extends State<EditorScreen> {
       setState(() => _panel = null);
       return;
     }
-    // Les outils de la pilule de gauche (Main, Disposition, Sélection,
-    // Recadrage) ouvrent leur panneau à gauche ; ceux des pilules de droite
-    // l'ouvrent à droite. Un seul panneau à la fois : l'autre côté se ferme.
+    // Les outils de la pilule de gauche (Main, Disposition, Sélection)
+    // ouvrent leur panneau à gauche ; ceux des pilules de droite l'ouvrent à
+    // droite. Un seul panneau à la fois : l'autre côté se ferme.
     final panelOnLeft = catalog.isPrimaryTool(id);
     final sameTool = session.activeToolId == id;
     final showingToolPanel =
@@ -561,7 +613,6 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget _panelWidget(BuildContext context, String id, AppStrings l10n) {
     final close = _closePanel;
     return switch (id) {
-      'Calques' => LayersPanel(session: session, onClose: close),
       'Réglages' => AdjustmentsPanel(session: session, onClose: close),
       'Effets' => EffectsPanel(session: session, onClose: close),
       'Automatique' => AutoActionsPanel(session: session, onClose: close),
@@ -616,7 +667,7 @@ class _EditorScreenState extends State<EditorScreen> {
         session.closeDocument();
         Navigator.of(context).maybePop();
       default:
-        // Le panneau Plus est ouvert depuis l'en-tête à droite : ses
+        // Le panneau Plus est ouvert depuis la pastille du document : ses
         // sous-panneaux s'ouvrent du même côté.
         setState(() {
           _panel = action;

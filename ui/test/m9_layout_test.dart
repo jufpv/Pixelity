@@ -48,8 +48,8 @@ void main() {
       final undoPill = tester.getRect(
         find.byKey(const ValueKey('editor-undo-pill')),
       );
-      final leftRail = tester.getRect(
-        find.byKey(const ValueKey('editor-left-rail')),
+      final primaryPill = tester.getRect(
+        find.byKey(const ValueKey('rail-pill-primary-tools')),
       );
       final rightRail = tester.getRect(
         find.byKey(const ValueKey('editor-rail')),
@@ -58,23 +58,31 @@ void main() {
       expect(back.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(back.top, greaterThanOrEqualTo(24));
       expect(undoPill.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
-      expect(leftRail.left, greaterThanOrEqualTo(44 + 8 - 0.5));
+      expect(primaryPill.left, greaterThanOrEqualTo(44 + 8 - 0.5));
+      expect(primaryPill.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
+      expect(primaryPill.top, greaterThanOrEqualTo(24 + 48));
+      expect(primaryPill.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
       expect(rightRail.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
-      expect(leftRail.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
 
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('rail-panel-Réglages')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
       final panel = tester.getRect(
-        find.byKey(const ValueKey('editor-panel-left')),
+        find.byKey(const ValueKey('editor-panel-right')),
       );
-      expect(panel.left, greaterThanOrEqualTo(44 + 62 - 0.5));
+      expect(panel.right, lessThanOrEqualTo(844 - 44 - 62 + 0.5));
+      expect(panel.left, greaterThanOrEqualTo(0));
       expect(panel.top, greaterThanOrEqualTo(24 + 48 + 8));
       expect(panel.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
-      expect(panel.right, lessThanOrEqualTo(844 - 44 + 0.5));
 
       // La pilule du bas (Recadrage) respecte aussi les marges latérales sûres.
+      await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-crop')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -127,7 +135,7 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'recadrage $size');
       expect(find.byKey(const ValueKey('crop-validate-button')), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('editor-more-button')));
+      await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'menu Plus $size');
       expect(find.text('Exporter le document'), findsOneWidget);

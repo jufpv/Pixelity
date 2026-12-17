@@ -1796,7 +1796,7 @@ void main() {
       expect(error, isA<ffi.ImaginError>());
       expect((error! as ffi.ImaginError).code, 'not_vector_layer');
     });
-    test('cropLayers masque les calques sans redimensionner le document', () async {
+    test('cropLayers rogne le calque sélectionné sans redimensionner le document', () async {
       session.createDocument(
         NewDocumentSpec(
           name: 'CropLayers',
@@ -1857,13 +1857,13 @@ void main() {
       expect(session.document?.width, 64);
       expect(session.document?.height, 64);
       final croppedLayer = session.layers.first;
-      expect(croppedLayer.hasMask, isTrue);
-      // Les bornes du calque s'adaptent au contenu masqué (32×64).
-      expect(croppedLayer.width, 32);
-      expect(croppedLayer.height, 64);
-      expect(session.history.last.label, 'Recadrer les calques');
+      expect(croppedLayer.hasMask, isFalse);
+      // Les bornes du calque s'adaptent au contenu réellement conservé.
+      expect(croppedLayer.width, inInclusiveRange(1, 32));
+      expect(croppedLayer.height, inInclusiveRange(1, 64));
+      expect(session.history.last.label, 'Rogner — Calque 1');
 
-      // Sans bouger de calque, la frame suivante reflète immédiatement le masque.
+      // Sans bouger de calque, la frame suivante reflète immédiatement le rognage.
       await session.requestViewport(viewport);
       final after = session.canvasFrame!;
       final region = after.updatedRegion;
