@@ -7,6 +7,7 @@ import '../domain/catalog.dart' as catalog;
 import '../domain/controls.dart';
 import '../domain/models.dart';
 import '../domain/session.dart';
+import 'mock_thumbnail.dart';
 
 /// Implémentation locale de la session, conservée comme double de test.
 ///
@@ -429,6 +430,7 @@ class MockSession extends ImaginSession {
     _layers.clear();
     _applied.clear();
     _values.clear();
+    clearLayerSelectionGroup();
     _selectedLayerId = null;
     _history.clear();
     _effectStates.clear();
@@ -478,6 +480,7 @@ class MockSession extends ImaginSession {
   // --- calques ------------------------------------------------------------
   @override
   void selectLayer(String id) {
+    clearLayerSelectionGroup();
     _selectedLayerId = id;
     notifyListeners();
   }
@@ -687,7 +690,12 @@ class MockSession extends ImaginSession {
       depth: depth,
     );
     _layers.insert(index, group);
-    _selectedLayerId = group.id;
+    final children = descendantLayerIds(group.id);
+    if (children.isNotEmpty) {
+      selectGroupChildren(group.id);
+    } else {
+      _selectedLayerId = group.id;
+    }
     pushHistory('Grouper — ${target.name}', Icons.create_new_folder_outlined);
   }
 
@@ -700,14 +708,71 @@ class MockSession extends ImaginSession {
   }
 
   @override
+  Future<Uint8List?> layerThumbnail(String layerId, {int size = 128}) async {
+    final layer = _layer(layerId);
+    if (layer == null) return null;
+    if (layer.kind == LayerKind.raster &&
+        (layer.width <= 0 || layer.height <= 0)) {
+      return null;
+    }
+    if (layer.kind == LayerKind.vector &&
+        layer.vector == null &&
+        (layer.width <= 0 || layer.height <= 0)) {
+      return null;
+    }
+    if (layer.kind == LayerKind.text &&
+        layer.text == null &&
+        layer.subtitle == null) {
+      return null;
+    }
+    if (layer.kind == LayerKind.group) {
+      final index = _layers.indexWhere((item) => item.id == layerId);
+      final hasChild =
+          index >= 0 &&
+          index + 1 < _layers.length &&
+          _layers[index + 1].depth > layer.depth;
+      if (!hasChild) return null;
+    }
+    return mockLayerThumbnailPng(layer, size: size);
+  }
+
+  @override
   void moveLayer(String id, int delta) {
     final i = _layers.indexWhere((l) => l.id == id);
     if (i < 0) return;
-    final j = (i + delta).clamp(0, _layers.length - 1);
-    if (i == j) return;
-    final l = _layers.removeAt(i);
-    _layers.insert(j, l);
-    pushHistory('Réorganiser — ${l.name}', Icons.swap_vert);
+    final depth = _layers[i].depth;
+    var end = i + 1;
+    while (end < _layers.length && _layers[end].depth > depth) {
+      end++;
+    }
+    final blockLength = end - i;
+    final remainingLength = _layers.length - blockLength;
+    final target = (i + delta).clamp(0, remainingLength);
+    final block = _layers.sublist(i, end);
+    final name = block.first.name;
+    _layers.removeRange(i, end);
+    final newDepth = _insertionDepth(target);
+    if (target == i && newDepth == depth) {
+      _layers.insertAll(i, block);
+      return;
+    }
+    final shifted = [
+      for (final layer in block)
+        _layerWithDepth(layer, layer.depth + newDepth - depth),
+    ];
+    _layers.insertAll(target, shifted);
+    pushHistory('Réorganiser — $name', Icons.swap_vert);
+  }
+
+  /// Profondeur d'insertion à [index] dans la pile courante : sous un groupe
+  /// si l'on arrive juste après son en-tête, sinon au niveau du calque
+  /// suivant (ou du calque précédent en fin de liste).
+  int _insertionDepth(int index) {
+    if (index <= 0) return 0;
+    final previous = _layers[index - 1];
+    if (previous.kind == LayerKind.group) return previous.depth + 1;
+    if (index < _layers.length) return _layers[index].depth;
+    return previous.depth;
   }
 
   // --- descripteurs -------------------------------------------------------

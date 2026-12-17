@@ -137,6 +137,51 @@ void main() {
             findsOneWidget,
           );
         }
+        // La pilule du Rognage utilise les mêmes boutons circulaires 40×40
+        // que Disposition, sans séparateur ni pastille personnalisée.
+        final standardSize = tester.getSize(
+          find.byKey(const ValueKey('rail-tool-crop')),
+        );
+        expect(standardSize, const Size(40, 40));
+        final ratioOptions = const [
+          'Original',
+          'Libre',
+          '1:1',
+          '4:3',
+          '3:2',
+          '16:9',
+          '9:16',
+        ];
+        for (final option in ratioOptions) {
+          final button = find.byKey(
+            ValueKey('control-option-tool:crop-ratio-$option'),
+          );
+          expect(button, findsOneWidget);
+          expect(tester.getSize(button), standardSize);
+          final material = tester.widget<Material>(
+            find.descendant(of: button, matching: find.byType(Material)).first,
+          );
+          expect(material.shape, const CircleBorder());
+          expect(
+            material.color,
+            option == 'Libre' ? Colors.white : Colors.transparent,
+          );
+        }
+        expect(tester.getSize(validateButton), standardSize);
+        final validateMaterial = tester.widget<Material>(
+          find
+              .descendant(of: validateButton, matching: find.byType(Material))
+              .first,
+        );
+        expect(validateMaterial.shape, const CircleBorder());
+        expect(validateMaterial.color, Colors.transparent);
+        expect(
+          find.descendant(
+            of: find.byType(BottomToolPill),
+            matching: find.byType(BottomControlDivider),
+          ),
+          findsNothing,
+        );
         // Libre et Original n'affichent que leur icône, avec un libellé
         // accessible en infobulle.
         for (final hidden in const ['Libre', 'Original']) {
@@ -213,32 +258,31 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets(
-      'un second appui sur le Rognage sélectionné quitte l\'outil',
-      (tester) async {
-        _useSurface(tester, const Size(1200, 900));
-        final session = MockSession();
-        addTearDown(session.dispose);
+    testWidgets('un second appui sur le Rognage sélectionné quitte l\'outil', (
+      tester,
+    ) async {
+      _useSurface(tester, const Size(1200, 900));
+      final session = MockSession();
+      addTearDown(session.dispose);
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: buildTheme(),
-            home: EditorScreen(session: session),
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        await _tapKey(tester, const ValueKey('rail-tool-crop'));
-        expect(session.activeToolId, 'crop');
-        expect(find.byType(BottomToolPill), findsOneWidget);
+      await _tapKey(tester, const ValueKey('rail-tool-crop'));
+      expect(session.activeToolId, 'crop');
+      expect(find.byType(BottomToolPill), findsOneWidget);
 
-        await _tapKey(tester, const ValueKey('rail-tool-crop'));
-        expect(session.activeToolId, 'hand');
-        expect(find.byType(BottomToolPill), findsNothing);
-        expect(find.byType(ToolSettingsPanel), findsNothing);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      await _tapKey(tester, const ValueKey('rail-tool-crop'));
+      expect(session.activeToolId, 'hand');
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byType(ToolSettingsPanel), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('le bouton vert de validation applique et quitte l\'outil', (
       tester,
@@ -287,16 +331,18 @@ void main() {
           await tester.pumpAndSettle();
           await _tapKey(tester, const ValueKey('rail-tool-crop'));
           expect(find.byType(BottomToolPill), findsOneWidget);
+          final validateButton = find.byKey(
+            const ValueKey('crop-validate-button'),
+          );
           final validate = tester.widget<InkWell>(
-            find.byKey(const ValueKey('crop-validate-button')),
+            find.descendant(of: validateButton, matching: find.byType(InkWell)),
           );
           expect(validate.onTap, isNull);
           expect(find.byTooltip('Valider le rognage'), findsOneWidget);
           final material = tester.widget<Material>(
-            find.ancestor(
-              of: find.byKey(const ValueKey('crop-validate-button')),
-              matching: find.byType(Material),
-            ).first,
+            find
+                .descendant(of: validateButton, matching: find.byType(Material))
+                .first,
           );
           expect(material.color, isNot(const Color(0xFF2ECC71)));
           expect(tester.takeException(), isNull);
@@ -324,7 +370,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('rail-tool-arrange')),
-          matching: find.byKey(const ValueKey('arrange-pointer-icon')),
+          matching: find.byIcon(Icons.open_with),
         ),
         findsOneWidget,
       );
@@ -347,7 +393,7 @@ void main() {
       final standardSize = tester.getSize(
         find.byKey(const ValueKey('rail-tool-arrange')),
       );
-      expect(standardSize, const Size(46, 40));
+      expect(standardSize, const Size(40, 40));
       for (final entry in actions.entries) {
         final button = find.byKey(
           ValueKey('control-action-tool:arrange-${entry.key}'),

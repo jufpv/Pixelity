@@ -438,8 +438,10 @@ class FfiSession extends ImaginSession {
   // --- calques ------------------------------------------------------------
 
   @override
-  void selectLayer(String id) =>
-      unawaited(_enqueue(() => _handle.selectLayer(id: id)));
+  void selectLayer(String id) {
+    clearLayerSelectionGroup();
+    unawaited(_enqueue(() => _handle.selectLayer(id: id)));
+  }
 
   @override
   void toggleLayerVisibility(String id) =>
@@ -495,6 +497,21 @@ class FfiSession extends ImaginSession {
   @override
   void moveLayer(String id, int delta) =>
       unawaited(_enqueue(() => _handle.moveLayer(id: id, delta: delta)));
+
+  @override
+  Future<Uint8List?> layerThumbnail(String layerId, {int size = 128}) async {
+    if (_disposed) return null;
+    try {
+      // Rendu différé hors file de commandes : l'acteur ne sert que le modèle
+      // du calque, le renderer CPU dédié produit la vignette en parallèle du
+      // viewport et le cache de l'interface ne redemande qu'après stabilisation.
+      final bytes = await _handle.layerThumbnail(id: layerId, size: size);
+      if (bytes.isEmpty) return null;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
 
   // --- vecteur, texte et styles de calque (M7) ----------------------------
 

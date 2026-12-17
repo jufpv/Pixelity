@@ -228,6 +228,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   // Aperçus locaux des gestes en cours (coordonnées document).
   Offset? _draftStart;
   Offset? _draftCurrent;
+  Offset? _layerBandStart;
+  Offset? _layerBandCurrent;
   Rect? _cropFrame;
   String? _lastCropRatio;
   _CropHandle? _cropDragHandle;
@@ -266,6 +268,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   NodeRef? _lastNodeTapRef;
 
   String? _lastSelectedLayerId;
+  String _lastSelectedLayerIdsKey = '';
   VectorData? _lastSelectedVector;
 
   void _attachSessionListeners(ImaginSession session) {
@@ -323,6 +326,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastContentRevision = session.contentRevision;
     _lastToolId = session.activeToolId;
     _lastSelectedLayerId = session.selectedLayer?.id;
+    _lastSelectedLayerIdsKey = _selectionIdsKey(session);
     _lastSelectedVector = session.selectedLayer?.vector;
     _lastCropRatio = session.activeToolId == 'crop'
         ? _optionChoice(session, 'ratio', 'Libre')
@@ -647,7 +651,8 @@ class _CanvasPaneState extends State<CanvasPane> {
         // présentée) : si la vue a bougé depuis, la frame reste collée au
         // document au lieu d'être étirée dans la nouvelle zone visible
         // (déformation au débordement).
-        final directTextureId = _directPresentationActive && _directFramePresented
+        final directTextureId =
+            _directPresentationActive && _directFramePresented
             ? _directSurface!.textureId
             : null;
         final frameViewport = directTextureId != null
@@ -918,9 +923,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         if (doc != null && bounds != null) {
           final current = _cropFrame;
           final base = current == null ? bounds : current.intersect(bounds);
-          final safeBase = base.width >= 1 && base.height >= 1
-              ? base
-              : bounds;
+          final safeBase = base.width >= 1 && base.height >= 1 ? base : bounds;
           _cropFrame = _fitCropFrameToRatio(
             safeBase,
             bounds,
@@ -933,6 +936,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     final selectedLayer = session.selectedLayer;
     final selectedVector = selectedLayer?.vector;
     final selectedLayerChanged = selectedLayer?.id != _lastSelectedLayerId;
+    final selectionIdsKey = _selectionIdsKey(session);
+    final multiSelectionChanged = selectionIdsKey != _lastSelectedLayerIdsKey;
     final selectionChanged =
         selectedLayerChanged || !identical(selectedVector, _lastSelectedVector);
     if (toolId == 'crop' && selectedLayerChanged) {
@@ -948,11 +953,17 @@ class _CanvasPaneState extends State<CanvasPane> {
       }
     }
     _lastSelectedLayerId = selectedLayer?.id;
+    _lastSelectedLayerIdsKey = selectionIdsKey;
     _lastSelectedVector = selectedVector;
     if (mounted &&
-        ((toolChanged && (_isM7Tool(toolId) || toolId == 'crop')) ||
+        ((toolChanged &&
+                (_isM7Tool(toolId) ||
+                    toolId == 'crop' ||
+                    toolId == catalog.layerSelectToolId)) ||
             (toolId == 'nodes' && selectionChanged) ||
             (toolId == 'arrange' && selectionChanged) ||
+            (toolId == catalog.layerSelectToolId &&
+                (selectionChanged || multiSelectionChanged)) ||
             (toolId == 'crop' && selectedLayerChanged))) {
       setState(() {});
     }
@@ -1713,6 +1724,11 @@ class _CanvasPaneState extends State<CanvasPane> {
   bool _isRetouchTool(ImaginSession session) =>
       _retouchToolIds.contains(session.activeToolId);
 
+  String _selectionIdsKey(ImaginSession session) {
+    final ids = session.selectedLayerIds.toList()..sort();
+    return ids.join(',');
+  }
+
   bool _isSelectionTool(ImaginSession session) {
     final id = session.activeToolId;
     return id == catalog.selectToolId ||
@@ -1986,11 +2002,36 @@ class _CanvasPaneState extends State<CanvasPane> {
     return null;
   }
 
+  /// Emprise document (transformée) d'un calque pour le lasso de calques.
+  Rect? _layerDocumentBounds(ImaginSession session, ImaginLayer? layer) {
+    if (layer == null) return null;
+    final bounds = _layerContentBounds(session, layer);
+    if (bounds == null) return null;
+    final t = layer.transform;
+    final corners = <Offset>[
+      t.applyPoint(bounds.topLeft),
+      t.applyPoint(bounds.topRight),
+      t.applyPoint(bounds.bottomRight),
+      t.applyPoint(bounds.bottomLeft),
+    ];
+    var minX = corners.first.dx;
+    var maxX = corners.first.dx;
+    var minY = corners.first.dy;
+    var maxY = corners.first.dy;
+    for (final point in corners.skip(1)) {
+      if (point.dx < minX) minX = point.dx;
+      if (point.dx > maxX) maxX = point.dx;
+      if (point.dy < minY) minY = point.dy;
+      if (point.dy > maxY) maxY = point.dy;
+    }
+    return Rect.fromLTRB(minX, minY, maxX, maxY);
+  }
+
   /// Calque visible non verrouillé le plus haut sous [point] (document).
   ImaginLayer? _hitTestArrangeLayer(ImaginSession session, Offset point) {
     final tolerance = 6 / _safeDisplayScale;
     for (final layer in session.layers) {
-      if (!layer.visible || layer.locked) continue;
+      if (layer.isGroup || !layer.visible || layer.locked) continue;
       final bounds = _layerContentBounds(session, layer);
       if (bounds == null) continue;
       final local = layer.transform.inversePoint(point);
@@ -2002,7 +2043,9 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   _ArrangeHandle? _hitTestArrangeHandle(ImaginSession session, Offset point) {
     final layer = session.selectedLayer;
-    if (layer == null || layer.locked || !layer.visible) return null;
+    if (layer == null || layer.isGroup || layer.locked || !layer.visible) {
+      return null;
+    }
     final bounds = _layerContentBounds(session, layer);
     if (bounds == null) return null;
     final transform = layer.transform;
@@ -2210,6 +2253,13 @@ class _CanvasPaneState extends State<CanvasPane> {
   Rect? _draftRect() {
     final start = _draftStart;
     final current = _draftCurrent;
+    if (start == null || current == null) return null;
+    return Rect.fromPoints(start, current);
+  }
+
+  Rect? _layerBandRect() {
+    final start = _layerBandStart;
+    final current = _layerBandCurrent;
     if (start == null || current == null) return null;
     return Rect.fromPoints(start, current);
   }
@@ -2441,8 +2491,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       var h = start.height;
       if (ratio != null && ratio > 0) {
         h = w / ratio;
-        final maxH =
-            2.0 * math.min(anchorY - full.top, full.bottom - anchorY);
+        final maxH = 2.0 * math.min(anchorY - full.top, full.bottom - anchorY);
         if (h > maxH) {
           h = maxH;
           w = h * ratio;
@@ -2468,8 +2517,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     var w = start.width;
     if (ratio != null && ratio > 0) {
       w = h * ratio;
-      final maxW =
-          2.0 * math.min(anchorX - full.left, full.right - anchorX);
+      final maxW = 2.0 * math.min(anchorX - full.left, full.right - anchorX);
       if (w > maxW) {
         w = maxW;
         h = w / ratio;
@@ -2563,6 +2611,16 @@ class _CanvasPaneState extends State<CanvasPane> {
         origin.dx + canvasSize.width >= viewport.width + shadowMargin &&
         origin.dy + canvasSize.height >= viewport.height + shadowMargin;
     final draftRect = _draftRect();
+    final layerBandRect = _layerBandRect();
+    final selectedLayerOutlines = <Rect>[];
+    if (session.activeToolId == catalog.layerSelectToolId ||
+        session.selectedLayerIds.length > 1) {
+      for (final layer in session.layers) {
+        if (!session.selectedLayerIds.contains(layer.id)) continue;
+        final bounds = _layerDocumentBounds(session, layer);
+        if (bounds != null) selectedLayerOutlines.add(bounds);
+      }
+    }
     final cropFrame = session.activeToolId == 'crop'
         ? (_cropFrame ?? _initialCropFrame(session))
         : null;
@@ -2599,6 +2657,8 @@ class _CanvasPaneState extends State<CanvasPane> {
         legacySelection ||
         selection != null ||
         draftRect != null ||
+        layerBandRect != null ||
+        selectedLayerOutlines.isNotEmpty ||
         cropFrame != null ||
         brushCursor != null ||
         (handles && !selectedBounds.isEmpty) ||
@@ -2617,6 +2677,8 @@ class _CanvasPaneState extends State<CanvasPane> {
                   legacySelection: legacySelection,
                   selection: selection,
                   draftRect: draftRect,
+                  layerBandRect: layerBandRect,
+                  selectedLayerOutlines: selectedLayerOutlines,
                   cropFrame: cropFrame,
                   brushCursor: brushCursor,
                   brushRadiusDoc: _optionNumber(session, 'size', 40) / 2,
@@ -2785,6 +2847,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (const {'wand', 'colorSelect', 'crop'}.contains(tool)) {
       return;
     }
+    if (tool == catalog.layerSelectToolId) return;
     setState(() => _pan = Offset.zero);
     widget.zoom.fitToScreen();
   }
@@ -2814,6 +2877,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _clearToolDrafts() {
     _draftStart = null;
     _draftCurrent = null;
+    _layerBandStart = null;
+    _layerBandCurrent = null;
     _clearCropDraft();
     _clearArrangeGesture();
     _shapeDraftStart = null;
@@ -2942,6 +3007,14 @@ class _CanvasPaneState extends State<CanvasPane> {
       _pointerTool = 'selectRect';
       _draftStart = _clampDoc(point, doc);
       _draftCurrent = _draftStart;
+      if (mounted) setState(() {});
+      return;
+    }
+    if (tool == catalog.layerSelectToolId) {
+      final clamped = _clampDoc(point, doc);
+      _pointerTool = 'layerSelect';
+      _layerBandStart = clamped;
+      _layerBandCurrent = clamped;
       if (mounted) setState(() {});
       return;
     }
@@ -3366,6 +3439,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       setState(() => _draftCurrent = _clampDoc(point, doc));
       return;
     }
+    if (_pointerTool == 'layerSelect') {
+      setState(() => _layerBandCurrent = _clampDoc(point, doc));
+      return;
+    }
     if (_pointerTool == 'crop') {
       _updateCropDrag(session, doc, point);
       return;
@@ -3494,6 +3571,36 @@ class _CanvasPaneState extends State<CanvasPane> {
       }
       _draftStart = null;
       _draftCurrent = null;
+    } else if (tool == 'layerSelect') {
+      final start = _layerBandStart;
+      final end = _layerBandCurrent ?? _clampDoc(point, doc);
+      _layerBandStart = null;
+      _layerBandCurrent = null;
+      if (start != null) {
+        final rect = Rect.fromPoints(start, end);
+        final minDrag = 3 / _safeDisplayScale;
+        final isBand =
+            moved && (rect.width >= minDrag || rect.height >= minDrag);
+        if (isBand) {
+          final ids = <String>[];
+          for (final layer in session.layers) {
+            if (layer.isGroup || !layer.visible || layer.locked) continue;
+            final bounds = _layerDocumentBounds(session, layer);
+            if (bounds != null && rect.overlaps(bounds)) ids.add(layer.id);
+          }
+          session.selectLayers(ids);
+        } else {
+          final target = _hitTestArrangeLayer(session, start);
+          if (target != null) {
+            session.selectLayer(target.id);
+          } else {
+            final current = session.selectedLayer?.id;
+            session.selectLayers(
+              current == null ? const <String>[] : <String>[current],
+            );
+          }
+        }
+      }
     } else if (tool == 'crop') {
       _finishCropDrag();
     } else if (tool == 'arrange') {
@@ -4237,6 +4344,8 @@ class _OverlayPainter extends CustomPainter {
     required this.legacySelection,
     required this.selection,
     required this.draftRect,
+    this.layerBandRect,
+    this.selectedLayerOutlines = const [],
     required this.cropFrame,
     required this.brushCursor,
     required this.brushRadiusDoc,
@@ -4263,6 +4372,8 @@ class _OverlayPainter extends CustomPainter {
   final bool legacySelection;
   final SelectionSummary? selection;
   final Rect? draftRect;
+  final Rect? layerBandRect;
+  final List<Rect> selectedLayerOutlines;
   final Rect? cropFrame;
   final Offset? brushCursor;
   final double brushRadiusDoc;
@@ -4348,6 +4459,32 @@ class _OverlayPainter extends CustomPainter {
       final rect = mapRect(draft);
       _drawDashed(canvas, rect, Colors.black, 4, offset: 4);
       _drawDashed(canvas, rect, Colors.white, 4);
+    }
+
+    const layerSelectionBlue = Color(0xFF3B82F6);
+    if (selectedLayerOutlines.isNotEmpty) {
+      final outline = Paint()
+        ..color = layerSelectionBlue
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6;
+      for (final bounds in selectedLayerOutlines) {
+        canvas.drawRect(mapRect(bounds), outline);
+      }
+    }
+    final band = layerBandRect;
+    if (band != null) {
+      final rect = mapRect(band);
+      canvas.drawRect(
+        rect,
+        Paint()..color = layerSelectionBlue.withValues(alpha: 0.16),
+      );
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..color = layerSelectionBlue
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
     }
 
     final crop = cropFrame;
@@ -4750,6 +4887,8 @@ class _OverlayPainter extends CustomPainter {
       old.legacySelection != legacySelection ||
       old.selection != selection ||
       old.draftRect != draftRect ||
+      old.layerBandRect != layerBandRect ||
+      old.selectedLayerOutlines != selectedLayerOutlines ||
       old.cropFrame != cropFrame ||
       old.brushCursor != brushCursor ||
       old.brushRadiusDoc != brushRadiusDoc ||

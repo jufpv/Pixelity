@@ -1,74 +1,146 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/pill.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
+import 'layer_thumbnail_cache.dart';
 
 /// Largeur nécessaire pour envelopper la ligne de calque la plus large
 /// (icônes, vignette, menu et indentation comprises).
 double layersPanelWidth(List<ImaginLayer> layers) {
   var maxWidth = 72.0;
   for (final layer in layers) {
-    var width = 8.0; // padding intérieur gauche + droit
+    var width = 6.0; // padding intérieur uniforme (3 px × 2)
     if (layer.isGroup) width += 20;
     width += 68; // vignette (carré ×2)
     if (layer.hasMask) width += 4 + 12;
     if (layer.styles != null) width += 4 + 12;
     if (layer.effects.isNotEmpty) width += 4 + 32;
     if (layer.locked) width += 4 + 12;
-    width += 2 + 28; // menu d'actions
     width += layer.depth * 12.0;
     if (width > maxWidth) maxWidth = width;
   }
   return maxWidth + 8; // padding horizontal de la liste
 }
 
-class LayersPanel extends StatelessWidget {
+class LayersPanel extends StatefulWidget {
   const LayersPanel({
     super.key,
     required this.session,
     this.onClose,
     this.shrinkWrap = false,
+    this.thumbnailDebounce = const Duration(milliseconds: 200),
   });
 
   final ImaginSession session;
   final VoidCallback? onClose;
   final bool shrinkWrap;
+  final Duration thumbnailDebounce;
+
+  @override
+  State<LayersPanel> createState() => _LayersPanelState();
+}
+
+class _LayersPanelState extends State<LayersPanel> {
+  late final LayerThumbnailCache _thumbnails = LayerThumbnailCache(
+    debounce: widget.thumbnailDebounce,
+  );
+
+  @override
+  void didUpdateWidget(covariant LayersPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      _thumbnails.reset();
+    }
+  }
+
+  @override
+  void dispose() {
+    _thumbnails.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final selected = session.selectedLayer;
+    final session = widget.session;
+    _thumbnails.sync(session);
+    final selectedIds = session.selectedLayerIds;
+    // La surbrillance blanche d'un groupe s'étend à tous ses descendants
+    // (calques de profondeur supérieure qui le suivent dans la pile).
+    final highlightedIds = <String>{...selectedIds};
+    final layers = session.layers;
+    for (final layer in layers) {
+      if (!layer.isGroup) continue;
+      final children = session.descendantLayerIds(layer.id);
+      if (children.isEmpty) continue;
+      if (selectedIds.contains(layer.id)) {
+        // Ancien état ou restauration : un groupe sélectionné met aussi ses
+        // enfants en surbrillance.
+        highlightedIds.addAll(children);
+      } else if (children.every(selectedIds.contains)) {
+        // Un groupe dont tous les enfants sont sélectionnés normalement
+        // reste surligné comme conteneur.
+        highlightedIds.add(layer.id);
+      }
+    }
 
     return ReorderableListView.builder(
-      shrinkWrap: shrinkWrap,
+      shrinkWrap: widget.shrinkWrap,
       padding: EdgeInsets.symmetric(
-        vertical: shrinkWrap ? 0 : 28,
+        vertical: widget.shrinkWrap ? 0 : 28,
         horizontal: 4,
       ),
-      physics: shrinkWrap
+      physics: widget.shrinkWrap
           ? const NeverScrollableScrollPhysics()
           : const ClampingScrollPhysics(),
       buildDefaultDragHandles: false,
       itemCount: session.layers.length,
       onReorderItem: (oldIndex, newIndex) {
-        if (oldIndex == newIndex) return;
         final layers = session.layers;
         if (oldIndex < 0 || oldIndex >= layers.length) return;
-        session.moveLayer(layers[oldIndex].id, newIndex - oldIndex);
+        // Un groupe déplace tout son sous-arbre : on retire ses descendants
+        // du calcul de l'indice cible pour obtenir la position finale dans la
+        // liste sans ce bloc.
+        final depth = layers[oldIndex].depth;
+        var end = oldIndex + 1;
+        while (end < layers.length && layers[end].depth > depth) {
+          end++;
+        }
+        final descendantsBefore = (newIndex - oldIndex).clamp(
+          0,
+          end - oldIndex - 1,
+        );
+        final target = (newIndex - descendantsBefore).clamp(
+          0,
+          layers.length - (end - oldIndex),
+        );
+        if (target == oldIndex) return;
+        session.moveLayer(layers[oldIndex].id, target - oldIndex);
       },
       itemBuilder: (context, i) {
-        final layer = session.layers[i];
+        final layer = layers[i];
         // Un appui long sur un calque démarre sa réorganisation.
         return ReorderableDelayedDragStartListener(
           key: ValueKey('layer-item-${layer.id}'),
           index: i,
           child: _LayerTile(
             layer: layer,
-            selected: selected?.id == layer.id,
-            onTap: () => session.selectLayer(layer.id),
+            selected: highlightedIds.contains(layer.id),
+            explicitlySelected:
+                selectedIds.contains(layer.id) ||
+                (layer.isGroup && highlightedIds.contains(layer.id)),
+            onTap: () {
+              if (layer.isGroup) {
+                session.selectGroupChildren(layer.id);
+              } else {
+                session.selectLayer(layer.id);
+              }
+            },
             session: session,
+            thumbnailCache: _thumbnails,
           ),
         );
       },
@@ -80,14 +152,22 @@ class _LayerTile extends StatelessWidget {
   const _LayerTile({
     required this.layer,
     required this.selected,
+    required this.explicitlySelected,
     required this.onTap,
     required this.session,
+    required this.thumbnailCache,
   });
 
   final ImaginLayer layer;
+
+  /// Surbrillance visuelle (inclut les enfants d'un groupe sélectionné).
   final bool selected;
+
+  /// Calque directement sélectionné (contrôle le menu au second clic).
+  final bool explicitlySelected;
   final VoidCallback onTap;
   final ImaginSession session;
+  final LayerThumbnailCache thumbnailCache;
 
   void _onMenuAction(BuildContext context, String action) {
     switch (action) {
@@ -108,6 +188,151 @@ class _LayerTile extends StatelessWidget {
     }
   }
 
+  Future<void> _showMenu(BuildContext anchorContext) async {
+    final box = anchorContext.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(anchorContext).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final bottomRight = box.localToGlobal(
+      box.size.bottomRight(Offset.zero),
+      ancestor: overlay,
+    );
+    final action = await showMenu<String>(
+      context: anchorContext,
+      position: RelativeRect.fromRect(
+        Rect.fromPoints(topLeft, bottomRight),
+        Offset.zero & overlay.size,
+      ),
+      color: Pal.surfaceHigh,
+      constraints: const BoxConstraints(maxHeight: 360, maxWidth: 220),
+      items: _menuItems(),
+    );
+    if (action == null || !anchorContext.mounted) return;
+    _onMenuAction(anchorContext, action);
+  }
+
+  void _handleTileTap(BuildContext anchorContext) {
+    if (explicitlySelected) {
+      _showMenu(anchorContext);
+    } else {
+      onTap();
+    }
+  }
+
+  List<PopupMenuEntry<String>> _menuItems() {
+    return [
+      PopupMenuItem<String>(
+        key: const ValueKey('layer-menu-name'),
+        enabled: false,
+        height: 34,
+        child: Text(
+          layer.name,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+      PopupMenuItem(
+        key: const ValueKey('layer-menu-action-visibility'),
+        value: 'visibility',
+        height: 34,
+        child: Row(
+          children: [
+            Icon(
+              layer.visible
+                  ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined,
+              size: 15,
+              color: Pal.textDim,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              layer.visible ? 'Masquer' : 'Afficher',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+      const PopupMenuItem(
+        key: ValueKey('layer-menu-action-group'),
+        value: 'group',
+        height: 34,
+        child: Row(
+          children: [
+            Icon(
+              Icons.create_new_folder_outlined,
+              size: 15,
+              color: Pal.textDim,
+            ),
+            SizedBox(width: 8),
+            Text('Grouper', style: TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
+      const PopupMenuItem(
+        key: ValueKey('layer-menu-action-blend'),
+        value: 'blend',
+        height: 34,
+        child: Row(
+          children: [
+            Icon(Icons.merge_type, size: 15, color: Pal.textDim),
+            SizedBox(width: 8),
+            Text('Mode de fusion', style: TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
+      const PopupMenuItem(
+        key: ValueKey('layer-menu-action-opacity'),
+        value: 'opacity',
+        height: 34,
+        child: Row(
+          children: [
+            Icon(Icons.opacity, size: 15, color: Pal.textDim),
+            SizedBox(width: 8),
+            Text('Opacité', style: TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
+      const PopupMenuItem(
+        key: ValueKey('layer-menu-action-duplicate'),
+        value: 'duplicate',
+        height: 34,
+        child: Row(
+          children: [
+            Icon(Icons.copy_all_outlined, size: 15, color: Pal.textDim),
+            SizedBox(width: 8),
+            Text('Dupliquer', style: TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
+      const PopupMenuItem(
+        key: ValueKey('layer-menu-action-rename'),
+        value: 'rename',
+        height: 34,
+        child: Row(
+          children: [
+            Icon(Icons.drive_file_rename_outline, size: 15, color: Pal.textDim),
+            SizedBox(width: 8),
+            Text('Renommer', style: TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
+      const PopupMenuItem(
+        key: ValueKey('layer-menu-action-delete'),
+        value: 'delete',
+        height: 34,
+        child: Row(
+          children: [
+            Icon(Icons.delete_outline, size: 15, color: Pal.warn),
+            SizedBox(width: 8),
+            Text('Supprimer', style: TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
@@ -120,235 +345,86 @@ class _LayerTile extends StatelessWidget {
             key: ValueKey('layer-tile-${layer.id}'),
             radius: 12,
             blur: 22,
-            tint: selected ? Colors.white.withValues(alpha: 0.75) : null,
-            child: InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                key: ValueKey('layer-content-${layer.id}'),
-                padding: const EdgeInsets.all(4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (layer.isGroup)
-                      InkWell(
-                        onTap: () => session.toggleLayerExpanded(layer.id),
-                        borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(
-                          width: 20,
-                          height: 34,
-                          child: Icon(
-                            layer.expanded
-                                ? Icons.expand_more
-                                : Icons.chevron_right,
-                            size: 15,
-                            color: Pal.textDim,
-                          ),
+            tint: selected ? Colors.white.withValues(alpha: 0.35) : null,
+            child: Builder(
+              builder: (tileContext) => InkWell(
+                onTap: () => _handleTileTap(tileContext),
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  key: ValueKey('layer-content-${layer.id}'),
+                  padding: Pill.defaultPadding,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Opacity(
+                        opacity: layer.visible ? 1 : 0.4,
+                        child: _Thumbnail(layer: layer, cache: thumbnailCache),
+                      ),
+                      if (layer.hasMask) ...[
+                        const SizedBox(width: 4),
+                        const Icon(Icons.masks, size: 12, color: Pal.textDim),
+                      ],
+                      if (layer.styles != null) ...[
+                        const SizedBox(width: 4),
+                        const Icon(
+                          Icons.auto_awesome,
+                          size: 12,
+                          color: Pal.accent,
                         ),
-                      ),
-                    Opacity(
-                      opacity: layer.visible ? 1 : 0.4,
-                      child: _Thumbnail(layer: layer),
-                    ),
-                    if (layer.hasMask) ...[
-                      const SizedBox(width: 4),
-                      const Icon(Icons.masks, size: 12, color: Pal.textDim),
-                    ],
-                    if (layer.styles != null) ...[
-                      const SizedBox(width: 4),
-                      const Icon(
-                        Icons.auto_awesome,
-                        size: 12,
-                        color: Pal.accent,
-                      ),
-                    ],
-                    if (layer.effects.isNotEmpty) ...[
-                      const SizedBox(width: 4),
-                      Tooltip(
-                        message:
-                            '${layer.effects.length} effet${layer.effects.length > 1 ? 's' : ''}',
-                        child: Row(
-                          key: ValueKey('layer-effects-${layer.id}'),
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.auto_awesome_outlined,
-                              size: 11,
-                              color: Pal.accent,
-                            ),
-                            const SizedBox(width: 1),
-                            Text(
-                              '${layer.effects.length}',
-                              style: const TextStyle(
-                                fontSize: 9.5,
+                      ],
+                      if (layer.effects.isNotEmpty) ...[
+                        const SizedBox(width: 4),
+                        Tooltip(
+                          message:
+                              '${layer.effects.length} effet${layer.effects.length > 1 ? 's' : ''}',
+                          child: Row(
+                            key: ValueKey('layer-effects-${layer.id}'),
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.auto_awesome_outlined,
+                                size: 11,
                                 color: Pal.accent,
-                                fontWeight: FontWeight.w600,
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    if (layer.locked) ...[
-                      const SizedBox(width: 4),
-                      const Icon(Icons.lock_outline, size: 12, color: Pal.warn),
-                    ],
-                    const SizedBox(width: 2),
-                    PopupMenuButton<String>(
-                      key: ValueKey('layer-menu-${layer.id}'),
-                      tooltip: 'Options du calque',
-                      padding: EdgeInsets.zero,
-                      color: Pal.surfaceHigh,
-                      constraints: const BoxConstraints(
-                        maxHeight: 360,
-                        maxWidth: 220,
-                      ),
-                      onSelected: (action) => _onMenuAction(context, action),
-                      itemBuilder: (_) => [
-                        PopupMenuItem<String>(
-                          key: const ValueKey('layer-menu-name'),
-                          enabled: false,
-                          height: 34,
-                          child: Text(
-                            layer.name,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        PopupMenuItem(
-                          key: const ValueKey('layer-menu-action-visibility'),
-                          value: 'visibility',
-                          height: 34,
-                          child: Row(
-                            children: [
-                              Icon(
-                                layer.visible
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
-                                size: 15,
-                                color: Pal.textDim,
-                              ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 1),
                               Text(
-                                layer.visible ? 'Masquer' : 'Afficher',
-                                style: const TextStyle(fontSize: 12),
+                                '${layer.effects.length}',
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  color: Pal.accent,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          key: ValueKey('layer-menu-action-group'),
-                          value: 'group',
-                          height: 34,
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.create_new_folder_outlined,
-                                size: 15,
-                                color: Pal.textDim,
-                              ),
-                              SizedBox(width: 8),
-                              Text('Grouper', style: TextStyle(fontSize: 12)),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          key: ValueKey('layer-menu-action-blend'),
-                          value: 'blend',
-                          height: 34,
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.merge_type,
-                                size: 15,
-                                color: Pal.textDim,
-                              ),
-                              SizedBox(width: 8),
-                              Text(
-                                'Mode de fusion',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          key: ValueKey('layer-menu-action-opacity'),
-                          value: 'opacity',
-                          height: 34,
-                          child: Row(
-                            children: [
-                              Icon(Icons.opacity, size: 15, color: Pal.textDim),
-                              SizedBox(width: 8),
-                              Text('Opacité', style: TextStyle(fontSize: 12)),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          key: ValueKey('layer-menu-action-duplicate'),
-                          value: 'duplicate',
-                          height: 34,
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.copy_all_outlined,
-                                size: 15,
-                                color: Pal.textDim,
-                              ),
-                              SizedBox(width: 8),
-                              Text('Dupliquer', style: TextStyle(fontSize: 12)),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          key: ValueKey('layer-menu-action-rename'),
-                          value: 'rename',
-                          height: 34,
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.drive_file_rename_outline,
-                                size: 15,
-                                color: Pal.textDim,
-                              ),
-                              SizedBox(width: 8),
-                              Text('Renommer', style: TextStyle(fontSize: 12)),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          key: ValueKey('layer-menu-action-delete'),
-                          value: 'delete',
-                          height: 34,
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.delete_outline,
-                                size: 15,
-                                color: Pal.warn,
-                              ),
-                              SizedBox(width: 8),
-                              Text('Supprimer', style: TextStyle(fontSize: 12)),
                             ],
                           ),
                         ),
                       ],
-                      child: const SizedBox(
-                        width: 28,
-                        height: 28,
-                        child: Center(
-                          child: Icon(
-                            Icons.more_horiz,
-                            size: 16,
-                            color: Pal.textDim,
+                      if (layer.locked) ...[
+                        const SizedBox(width: 4),
+                        const Icon(
+                          Icons.lock_outline,
+                          size: 12,
+                          color: Pal.warn,
+                        ),
+                      ],
+                      if (layer.isGroup)
+                        InkWell(
+                          onTap: () => session.toggleLayerExpanded(layer.id),
+                          borderRadius: BorderRadius.circular(12),
+                          child: SizedBox(
+                            width: 20,
+                            height: 34,
+                            child: Icon(
+                              layer.expanded
+                                  ? Icons.expand_more
+                                  : Icons.chevron_right,
+                              size: 15,
+                              color: Pal.textDim,
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -360,76 +436,39 @@ class _LayerTile extends StatelessWidget {
 }
 
 class _Thumbnail extends StatelessWidget {
-  const _Thumbnail({required this.layer});
+  const _Thumbnail({required this.layer, required this.cache});
+
   final ImaginLayer layer;
+  final LayerThumbnailCache cache;
 
   @override
   Widget build(BuildContext context) {
-    final hue = (layer.id.hashCode % 360).abs().toDouble();
-    return Container(
+    // Le contenu de la vignette est affiché directement dans la pilule du
+    // calque : celle-ci porte déjà le flou, la bordure et le rayon. Pas de
+    // cadre intérieur imbriqué qui créerait une double bordure.
+    return SizedBox(
       key: ValueKey('layer-thumbnail-${layer.id}'),
       width: 68,
       height: 68,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Pal.border),
+      child: ListenableBuilder(
+        listenable: cache,
+        builder: (context, _) {
+          final bytes = cache.bytesFor(layer.id);
+          if (bytes != null) {
+            return Image.memory(
+              bytes,
+              key: ValueKey('layer-thumbnail-image-${layer.id}'),
+              fit: BoxFit.contain,
+              gaplessPlayback: true,
+              filterQuality: FilterQuality.medium,
+            );
+          }
+          // Tant qu'aucune vignette n'est disponible (calque vide, réglage
+          // sans pixels ou chargement en cours), la case reste transparente :
+          // pas de carré coloré factice.
+          return const SizedBox.expand();
+        },
       ),
-      child: layer.isGroup
-          ? Container(
-              color: Pal.surfaceHigh,
-              child: const Icon(
-                Icons.folder_outlined,
-                size: 30,
-                color: Pal.textDim,
-              ),
-            )
-          : layer.kind == LayerKind.adjustment
-          ? Container(
-              color: Pal.surfaceHigh,
-              child: const Icon(Icons.tune, size: 30, color: Pal.accent),
-            )
-          : layer.kind == LayerKind.text
-          ? Container(
-              color: Pal.surfaceHigh,
-              child: const Icon(Icons.title, size: 32, color: Pal.textDim),
-            )
-          : DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    HSLColor.fromAHSL(1, hue, 0.4, 0.35).toColor(),
-                    HSLColor.fromAHSL(
-                      1,
-                      (hue + 40) % 360,
-                      0.45,
-                      0.22,
-                    ).toColor(),
-                  ],
-                ),
-              ),
-              child: layer.hasMask
-                  ? Align(
-                      alignment: Alignment.bottomRight,
-                      child: Container(
-                        width: 24,
-                        height: 24,
-                        margin: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: const Icon(
-                          Icons.masks,
-                          size: 15,
-                          color: Colors.black87,
-                        ),
-                      ),
-                    )
-                  : null,
-            ),
     );
   }
 }

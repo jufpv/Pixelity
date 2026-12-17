@@ -118,17 +118,15 @@ void main() {
       expect(size.width, greaterThanOrEqualTo(48), reason: '$key largeur');
       expect(size.height, greaterThanOrEqualTo(48), reason: '$key hauteur');
     }
-    expect(tester.getSize(find.byKey(const ValueKey('m9-bottom-color'))).height,
-        greaterThanOrEqualTo(48));
+    expect(
+      tester.getSize(find.byKey(const ValueKey('m9-bottom-color'))).height,
+      greaterThanOrEqualTo(48),
+    );
     expect(find.byTooltip('Action critique'), findsOneWidget);
 
     expect(
       tester.getSemantics(find.byKey(const ValueKey('m9-icon-action'))),
-      isSemantics(
-        label: 'Action critique',
-        isButton: true,
-        isEnabled: true,
-      ),
+      isSemantics(label: 'Action critique', isButton: true, isEnabled: true),
     );
     semantics.dispose();
   });
@@ -171,56 +169,57 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('la validation de recadrage et les pastilles de couleur font 48 dp', (
-    tester,
-  ) async {
-    _useSurface(tester, const Size(430, 900));
-    final session = MockSession();
-    addTearDown(session.dispose);
-    session.openRecent(session.recents.first);
-    session.selectTool('crop');
+  testWidgets(
+    'la validation de recadrage suit les boutons de pilule 40 dp et les pastilles de couleur font 48 dp',
+    (tester) async {
+      _useSurface(tester, const Size(430, 900));
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.openRecent(session.recents.first);
+      session.selectTool('crop');
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: Scaffold(
-          body: Align(
-            alignment: Alignment.bottomCenter,
-            child: BottomToolPill(
-              children: [
-                BottomCropControls(session: session, onValidate: () {}),
-              ],
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: BottomToolPill(
+                children: [
+                  BottomCropControls(session: session, onValidate: () {}),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    final validate = find.byKey(const ValueKey('crop-validate-button'));
-    expect(tester.getSize(validate), const Size(48, 48));
-    expect(find.byTooltip('Valider le rognage'), findsOneWidget);
+      final validate = find.byKey(const ValueKey('crop-validate-button'));
+      expect(tester.getSize(validate), const Size(40, 40));
+      expect(find.byTooltip('Valider le rognage'), findsOneWidget);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: Scaffold(
-          body: ColorPicker(
-            title: 'Couleur',
-            initialColor: 0xFFF2E6D8,
-            onChanged: (_) {},
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: ColorPicker(
+              title: 'Couleur',
+              initialColor: 0xFFF2E6D8,
+              onChanged: (_) {},
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final swatch = find.byKey(
-      const ValueKey('color-picker-swatch-${0xFFE4572E}'),
-    );
-    final swatchSize = tester.getSize(swatch);
-    expect(swatchSize.width, greaterThanOrEqualTo(48));
-    expect(swatchSize.height, greaterThanOrEqualTo(48));
-  });
+      );
+      await tester.pumpAndSettle();
+      final swatch = find.byKey(
+        const ValueKey('color-picker-swatch-${0xFFE4572E}'),
+      );
+      final swatchSize = tester.getSize(swatch);
+      expect(swatchSize.width, greaterThanOrEqualTo(48));
+      expect(swatchSize.height, greaterThanOrEqualTo(48));
+    },
+  );
 
   testWidgets('raccourcis clavier : Échap ferme le volet, Ctrl+Z annule', (
     tester,

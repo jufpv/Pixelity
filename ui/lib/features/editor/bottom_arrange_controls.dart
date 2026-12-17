@@ -25,7 +25,7 @@ class BottomArrangeControls extends StatelessWidget {
           children: [
             for (final control in controls)
               SizedBox(
-                width: 46,
+                width: 40,
                 child: PillButton(
                   key: ValueKey('control-action-tool:arrange-${control.id}'),
                   icon: control.icon ?? Icons.play_circle_outline,

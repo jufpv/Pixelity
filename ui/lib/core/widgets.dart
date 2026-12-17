@@ -13,6 +13,15 @@ import 'theme.dart';
 /// le canevas reste visible et réactif derrière les panneaux.
 /// Coût : un `BackdropFilter` par panneau ouvert; il est retiré quand le
 /// panneau est fermé (voir docs/adr/0009-panneaux-flottants.md).
+/// Masque de fondu vertical appliqué au contenu d'un panneau de verre, à
+/// l'intérieur du `BackdropFilter` pour ne pas casser le flou d'arrière-plan.
+class GlassFadeMask {
+  const GlassFadeMask({required this.colors, required this.stops});
+
+  final List<Color> colors;
+  final List<double> stops;
+}
+
 class GlassPanel extends StatelessWidget {
   const GlassPanel({
     super.key,
@@ -21,6 +30,8 @@ class GlassPanel extends StatelessWidget {
     this.blur = 26,
     this.tint,
     this.borderColor,
+    this.fadeMask,
+    this.blurFactor = 1.0,
   });
 
   final Widget child;
@@ -32,6 +43,12 @@ class GlassPanel extends StatelessWidget {
 
   /// Couleur de bordure personnalisée (par défaut `Pal.glassBorder`).
   final Color? borderColor;
+
+  /// Masque alpha optionnel appliqué au contenu et à la teinte.
+  final GlassFadeMask? fadeMask;
+
+  /// Atténuation du flou d'arrière-plan (0 = aucun flou, 1 = nominal).
+  final double blurFactor;
 
   @override
   Widget build(BuildContext context) {
@@ -53,10 +70,11 @@ class GlassPanel extends StatelessWidget {
       child: ClipRRect(
         borderRadius: shape,
         child: _GlassLayer(
-          sigma: sigma,
+          sigma: sigma * blurFactor.clamp(0.0, 1.0),
           radius: shape,
           tint: tint,
           borderColor: borderColor,
+          fadeMask: fadeMask,
           child: child,
         ),
       ),
@@ -71,6 +89,7 @@ class _GlassLayer extends StatelessWidget {
     required this.child,
     this.tint,
     this.borderColor,
+    this.fadeMask,
   });
 
   final double sigma;
@@ -78,6 +97,7 @@ class _GlassLayer extends StatelessWidget {
   final Widget child;
   final Color? tint;
   final Color? borderColor;
+  final GlassFadeMask? fadeMask;
 
   @override
   Widget build(BuildContext context) {
@@ -86,21 +106,40 @@ class _GlassLayer extends StatelessWidget {
         color: tint ?? Pal.glass.withValues(alpha: 0.58),
         borderRadius: radius,
         border: Border.all(color: borderColor ?? Pal.glassBorder),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withValues(alpha: 0.055),
-            Colors.white.withValues(alpha: 0.012),
-            Colors.transparent,
-          ],
-          stops: const [0, 0.45, 1],
-        ),
+        // En Flutter, un gradient remplace la couleur de fond : on ne peint
+        // le reflet diagonal que pour le verre standard afin qu'une teinte
+        // explicite (ex. sélection blanche) soit réellement visible.
+        gradient: tint == null
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withValues(alpha: 0.055),
+                  Colors.white.withValues(alpha: 0.012),
+                  Colors.transparent,
+                ],
+                stops: const [0, 0.45, 1],
+              )
+            : null,
       ),
       child: Material(type: MaterialType.transparency, child: child),
     );
 
-    if (sigma <= 0) return content;
+    Widget masked = content;
+    final mask = fadeMask;
+    if (mask != null) {
+      masked = ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) => LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: mask.colors,
+          stops: mask.stops,
+        ).createShader(bounds),
+        child: content,
+      );
+    }
+    if (sigma <= 0) return masked;
 
     return BackdropFilter(
       filter: ImageFilter.blur(
@@ -108,7 +147,7 @@ class _GlassLayer extends StatelessWidget {
         sigmaY: sigma,
         tileMode: TileMode.clamp,
       ),
-      child: content,
+      child: masked,
     );
   }
 }

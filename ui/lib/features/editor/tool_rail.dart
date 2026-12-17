@@ -5,15 +5,16 @@ import '../../core/pill.dart';
 import '../../core/pointer_cursor_icon.dart';
 import '../../core/selection_frame_icon.dart';
 import '../../core/theme.dart';
+import '../../core/widgets.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
-
+import 'sidebar_fade.dart';
 
 Widget Function(Color)? _toolIconBuilder(String toolId) {
-  if (toolId == 'arrange') {
+  if (toolId == catalog.layerSelectToolId) {
     return (Color color) => PointerCursorIcon(
-      key: const ValueKey('arrange-pointer-icon'),
+      key: const ValueKey('layer-select-pointer-icon'),
       size: 18,
       color: color,
     );
@@ -30,25 +31,30 @@ Widget Function(Color)? _toolIconBuilder(String toolId) {
 
 /// Panneau déclenché depuis le rail (remplace le dock).
 class RailPanelAction {
-  const RailPanelAction({required this.id, required this.icon, required this.tooltip});
+  const RailPanelAction({
+    required this.id,
+    required this.icon,
+    required this.tooltip,
+  });
 
   final String id;
   final IconData icon;
   final String tooltip;
 }
 
-/// Rail d'outils flottant (bord droit), découpé en **cinq pilules** en verre :
-/// 1. le Rognage seul, en haut ;
-/// 2. les outils texte (texte et texte sur tracé) ;
-/// 3. les outils plutôt vectoriels (plumes et formes) ;
-/// 4. les outils de dessin : Gomme, Pinceau, Dégradé et Remplissage ;
-/// 5. les outils plutôt photo : bouton du panneau Effets, sélection
+/// Rail d'outils flottant (bord droit), découpé en **six pilules** en verre :
+/// 1. les outils principaux (Main, Sélection de calque, Sélection) ;
+/// 2. Disposition puis Recadrage ;
+/// 3. les outils texte (texte et texte sur tracé) ;
+/// 4. les outils plutôt vectoriels (plumes et formes) ;
+/// 5. les outils de dessin : Gomme, Pinceau, Dégradé et Remplissage ;
+/// 6. les outils plutôt photo : bouton du panneau Effets, sélection
 ///    automatique, clonage et retouche.
 ///
 /// Les couleurs appartiennent aux outils (réglage `tool:<id>/color`) et non
 /// plus à une pastille globale du rail. La pilule des outils principaux
-/// (Main, Disposition, Sélection) est centrée en haut, sous la pilule du
-/// document, [`PrimaryToolsPill`].
+/// (Main, Sélection de calque, Sélection), [`PrimaryToolsPill`], ouvre la zone
+/// scrollable du rail droit, suivie de la pilule Disposition + Recadrage.
 class ToolRail extends StatelessWidget {
   const ToolRail({
     super.key,
@@ -143,11 +149,11 @@ class ToolRail extends StatelessWidget {
       required Map<String, List<ToolSpec>> groups,
       List<Widget> leading = const [],
     }) {
-      return Pill(
-        key: key,
-        padding: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
+      return FadingPill(
+        builder: (context, fadeMask, blurFactor) => Pill(
+          key: key,
+          fadeMask: fadeMask,
+          blurFactor: blurFactor,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -166,10 +172,23 @@ class ToolRail extends StatelessWidget {
 
     return Column(
       // Toutes les pilules occupent exactement la même largeur que le rail.
-      // Ordre : Rognage, texte, vectoriel, dessin puis photo/retouche.
+      // Ordre : principale, Disposition + Rognage, texte, vectoriel, dessin
+      // puis photo.
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        KeyedSubtree(
+          key: const ValueKey('editor-primary-tools-pill'),
+          child: FadingPill(
+            builder: (context, fadeMask, blurFactor) => PrimaryToolsPill(
+              session: session,
+              onTool: onTool,
+              fadeMask: fadeMask,
+              blurFactor: blurFactor,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
         if (topTools.isNotEmpty) ...[
           toolList(
             key: const ValueKey('rail-pill-crop-tools'),
@@ -220,17 +239,21 @@ class ToolRail extends StatelessWidget {
   }
 }
 
-/// Pilule flottante centrée en haut de l'éditeur, sous la pilule du
-/// document : outils principaux (Main, Disposition, Sélection).
+/// Pilule verticale accrochée en haut du rail droit, sous l'en-tête :
+/// outils principaux (Main, Sélection de calque, Sélection).
 class PrimaryToolsPill extends StatelessWidget {
   const PrimaryToolsPill({
     super.key,
     required this.session,
     this.onTool,
+    this.fadeMask,
+    this.blurFactor = 1.0,
   });
 
   final ImaginSession session;
   final ValueChanged<String>? onTool;
+  final GlassFadeMask? fadeMask;
+  final double blurFactor;
 
   @override
   Widget build(BuildContext context) {
@@ -241,28 +264,26 @@ class PrimaryToolsPill extends StatelessWidget {
     ];
     return Pill(
       key: const ValueKey('rail-pill-primary-tools'),
-      axis: Axis.horizontal,
+      fadeMask: fadeMask,
+      blurFactor: blurFactor,
       children: [
         for (final tool in primaryTools)
-          SizedBox(
-            width: 46,
-            child: PillButton(
-              key: ValueKey('rail-tool-${tool.id}'),
-              icon: tool.icon,
-              iconBuilder: _toolIconBuilder(tool.id),
-              tooltip: tool.shortcut == null
-                  ? tool.name
-                  : '${tool.name}  ·  ${tool.shortcut}',
-              active: session.activeToolId == tool.id,
-              onTap: () {
-                final onToolHandler = onTool;
-                if (onToolHandler != null) {
-                  onToolHandler(tool.id);
-                } else {
-                  session.selectTool(tool.id);
-                }
-              },
-            ),
+          PillButton(
+            key: ValueKey('rail-tool-${tool.id}'),
+            icon: tool.icon,
+            iconBuilder: _toolIconBuilder(tool.id),
+            tooltip: tool.shortcut == null
+                ? tool.name
+                : '${tool.name}  ·  ${tool.shortcut}',
+            active: session.activeToolId == tool.id,
+            onTap: () {
+              final onToolHandler = onTool;
+              if (onToolHandler != null) {
+                onToolHandler(tool.id);
+              } else {
+                session.selectTool(tool.id);
+              }
+            },
           ),
       ],
     );

@@ -50,7 +50,7 @@ class BottomSelectControls extends StatelessWidget {
                 children: [
                   for (final option in mode.options)
                     SizedBox(
-                      width: 46,
+                      width: 40,
                       child: PillButton(
                         key: ValueKey(
                           'control-option-$_ownerId-${mode.id}-$option',
@@ -66,7 +66,7 @@ class BottomSelectControls extends StatelessWidget {
               ),
             for (final spec in actions)
               SizedBox(
-                width: 46,
+                width: 40,
                 child: PillButton(
                   key: ValueKey('control-action-$_ownerId-${spec.id}'),
                   icon: _actionIcons[spec.id] ?? Icons.play_circle_outline,

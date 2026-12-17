@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/pill.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 
@@ -11,7 +12,11 @@ import '../../core/widgets.dart';
 /// (`MediaQuery.viewPaddingOf(context).bottom`). Seule la surface de la
 /// pilule intercepte les interactions : le reste de l'écran reste réactif.
 class BottomToolPill extends StatelessWidget {
-  const BottomToolPill({super.key, required this.children, this.maxWidth = 920});
+  const BottomToolPill({
+    super.key,
+    required this.children,
+    this.maxWidth = 920,
+  });
 
   final List<Widget> children;
   final double maxWidth;
@@ -30,10 +35,7 @@ class BottomToolPill extends StatelessWidget {
           radius: 28,
           blur: 22,
           child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: Gaps.s,
-              vertical: Gaps.xs,
-            ),
+            padding: Pill.defaultPadding,
             child: SingleChildScrollView(
               key: scrollKey,
               scrollDirection: Axis.horizontal,

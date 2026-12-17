@@ -556,6 +556,94 @@ impl SessionState {
         }
     }
 
+    /// Modèle de rendu miniature d'un calque isolé, cadré sur son contenu.
+    ///
+    /// Retourne `None` si le document ou le contenu du calque est absent. La
+    /// vignette est calculée à la taille demandée (une tuile au plus) depuis
+    /// les données source ; elle ne dépend ni du viewport affiché ni du frame
+    /// courant, et reste ainsi bon marché à produire de façon différée.
+    pub fn layer_preview_model(&mut self, layer_id: &str, size: u32) -> Option<DocModel> {
+        let index = self.layer_index(layer_id)?;
+        let document = self.document.clone()?;
+        let size = size.clamp(8, 256);
+        // Sans premier rendu de viewport, le contenu de démonstration n'est
+        // pas encore matérialisé : on le génère une seule fois à la demande.
+        if self.demo_enabled {
+            // Complète aussi les tuiles manquantes si seul un viewport partiel
+            // avait déjà été rendu.
+            self.ensure_demo_region(Rect::from_size(self.source_width, self.source_height));
+        }
+        let local = self.layer_bounds_at(&self.layers, index);
+        if local.is_empty() {
+            return None;
+        }
+        let world = self.layer_world_transform(layer_id);
+        let bounds = world.transform_rect(local);
+        if bounds.width <= 0 || bounds.height <= 0 {
+            return None;
+        }
+        let pad = ((bounds.width.max(bounds.height) as f32) * 0.04).max(1.0);
+        let framed = Rect::new(
+            bounds.x - pad.round() as i32,
+            bounds.y - pad.round() as i32,
+            bounds.width + pad.round() as i32 * 2,
+            bounds.height + pad.round() as i32 * 2,
+        );
+        let target = &self.layers[index];
+        let depth = target.depth;
+        let mut end = index + 1;
+        if target.kind == LayerKind::Group {
+            while end < self.layers.len() && self.layers[end].depth > depth {
+                end += 1;
+            }
+        }
+        let mut filtered = Vec::with_capacity(end - index);
+        for (offset, source) in self.layers[index..end].iter().enumerate() {
+            let mut copy = source.clone();
+            copy.depth = source.depth.saturating_sub(depth);
+            if offset == 0 {
+                copy.transform = world;
+                // L'aperçu montre le contenu du calque même masqué ou
+                // transparent ; la ligne de la liste signale ces états.
+                copy.visible = true;
+                copy.opacity = 1.0;
+            }
+            filtered.push(copy);
+        }
+        let fw = framed.width.max(1) as f32;
+        let fh = framed.height.max(1) as f32;
+        let out = size as f32;
+        let scale = (out / fw).min(out / fh).max(f32::EPSILON);
+        let draw_w = fw * scale;
+        let draw_h = fh * scale;
+        let offset_x = (out - draw_w) * 0.5;
+        let offset_y = (out - draw_h) * 0.5;
+        let inv = 1.0 / scale;
+        let view = Affine {
+            a: inv,
+            b: 0.0,
+            c: 0.0,
+            d: inv,
+            e: framed.x as f32 - offset_x * inv,
+            f: framed.y as f32 - offset_y * inv,
+        };
+        let profile = ColorProfile::parse_label(&document.color_space).unwrap_or_default();
+        let model = DocModel::from_layers_with_render(
+            size,
+            size,
+            self.source_width.max(1),
+            self.source_height.max(1),
+            view,
+            profile,
+            &filtered,
+            &self.content,
+            &[],
+            self.render_revision,
+        )
+        .with_effect_controls(self.controls.clone());
+        Some(model)
+    }
+
     /// Zones du document modifiées depuis le dernier rendu.
     pub fn take_dirty(&mut self) -> Vec<Rect> {
         let mut rects = self.dirty.take();
@@ -4513,7 +4601,14 @@ impl SessionState {
         let mut group = Layer::new(group_id.clone(), "Groupe", LayerKind::Group);
         group.depth = depth;
         self.layers.insert(index, group);
-        self.selected_layer = Some(group_id);
+        // Le groupe n'est pas une cible d'outil : on sélectionne normalement
+        // son premier calque enfant de contenu s'il existe.
+        let selected_child = self.layers[index + 1..]
+            .iter()
+            .take_while(|layer| layer.depth > depth)
+            .find(|layer| layer.kind != LayerKind::Group)
+            .map(|layer| layer.id.clone());
+        self.selected_layer = Some(selected_child.unwrap_or(group_id));
         let region = if old_bounds.is_empty() {
             self.full_source_bounds()
         } else {
@@ -4530,22 +4625,48 @@ impl SessionState {
         let Some(index) = self.layer_index(id) else {
             return;
         };
-        let target = (index as i32 + delta).clamp(0, self.layers.len() as i32 - 1) as usize;
-        if target == index {
-            return;
+        let depth = self.layers[index].depth;
+        // Un groupe déplace tout son sous-arbre (descendants de profondeur
+        // supérieure qui le suivent immédiatement).
+        let mut end = index + 1;
+        while end < self.layers.len() && self.layers[end].depth > depth {
+            end += 1;
         }
+        let block_len = end - index;
+        let remaining_len = self.layers.len() - block_len;
+        let target = (index as i32 + delta).clamp(0, remaining_len as i32) as usize;
+        let name = self.layers[index].name.clone();
         let low = index.min(target);
-        let high = index.max(target);
+        let high = end.max((target + block_len).min(self.layers.len()));
         let mut region = Rect::empty();
-        for layer in &self.layers[low..=high] {
+        for layer in &self.layers[low..high] {
             region = region.union(&self.layer_world_bounds(&layer.id));
         }
         if region.is_empty() {
             region = self.full_source_bounds();
         }
-        let layer = self.layers.remove(index);
-        let name = layer.name.clone();
-        self.layers.insert(target, layer);
+        let mut block: Vec<Layer> = self.layers.drain(index..end).collect();
+        let new_depth = if target == 0 {
+            0
+        } else {
+            let previous = &self.layers[target - 1];
+            if previous.kind == LayerKind::Group {
+                previous.depth.saturating_add(1)
+            } else if target < self.layers.len() {
+                self.layers[target].depth
+            } else {
+                previous.depth
+            }
+        };
+        if target == index && new_depth == depth {
+            self.layers.splice(index..index, block);
+            return;
+        }
+        let depth_delta = new_depth as i64 - depth as i64;
+        for layer in &mut block {
+            layer.depth = ((layer.depth as i64) + depth_delta).max(0) as u32;
+        }
+        self.layers.splice(target..target, block);
         self.push_history_region(format!("Réorganiser — {name}"), "swap_vert", region);
     }
 
@@ -4914,6 +5035,62 @@ mod tests {
             })
             .unwrap();
         assert_eq!(state.snapshot().layers[0].id, "l-title");
+    }
+
+    #[test]
+    fn deplacer_dans_un_groupe_preserve_la_hierarchie() {
+        let mut state = state();
+        // Dépose l'arrière-plan juste après l'en-tête du groupe : il devient
+        // son premier enfant.
+        state
+            .apply(SessionCommand::MoveLayer {
+                id: "l-bg".into(),
+                delta: 1,
+            })
+            .unwrap();
+        let layers = state.snapshot().layers;
+        assert_eq!(
+            layers.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            ["l-title", "l-group", "l-bg", "l-adjust", "l-cutout"]
+        );
+        assert_eq!(
+            layers.iter().map(|l| l.depth).collect::<Vec<_>>(),
+            [0, 0, 1, 1, 1]
+        );
+
+        // Déplacer le groupe déplace tout son sous-arbre.
+        state
+            .apply(SessionCommand::MoveLayer {
+                id: "l-group".into(),
+                delta: -1,
+            })
+            .unwrap();
+        let layers = state.snapshot().layers;
+        assert_eq!(
+            layers.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            ["l-group", "l-bg", "l-adjust", "l-cutout", "l-title"]
+        );
+        assert_eq!(
+            layers.iter().map(|l| l.depth).collect::<Vec<_>>(),
+            [0, 1, 1, 1, 0]
+        );
+
+        // Sortir un enfant du groupe le remet à la profondeur 0.
+        state
+            .apply(SessionCommand::MoveLayer {
+                id: "l-bg".into(),
+                delta: -1,
+            })
+            .unwrap();
+        let layers = state.snapshot().layers;
+        assert_eq!(
+            layers.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            ["l-bg", "l-group", "l-adjust", "l-cutout", "l-title"]
+        );
+        assert_eq!(
+            layers.iter().map(|l| l.depth).collect::<Vec<_>>(),
+            [0, 0, 1, 1, 0]
+        );
     }
 
     #[test]

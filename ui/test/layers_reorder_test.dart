@@ -4,6 +4,7 @@ import 'package:imagin/core/widgets.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:imagin/features/editor/panels/layers_panel.dart';
+import 'package:imagin/features/editor/sidebar_groups.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -72,6 +73,78 @@ void main() {
     expect(session.layers.indexWhere((l) => l.id == 'l-title'), greaterThan(0));
   });
 
+  testWidgets(
+    'la zone de scroll des calques ne prend que leur hauteur et laisse passer les gestes vides',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 700);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      var backgroundTaps = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned.fill(
+                  child: GestureDetector(
+                    key: const ValueKey('layers-test-background'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => backgroundTaps++,
+                    child: const ColoredBox(color: Colors.black),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(
+                    width: 260,
+                    height: 600,
+                    child: LayersSidebar(session: session),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final sidebarRect = tester.getRect(find.byType(LayersSidebar));
+      final scrollRect = tester.getRect(
+        find.descendant(
+          of: find.byType(LayersSidebar),
+          matching: find.byType(SingleChildScrollView),
+        ),
+      );
+      // La zone scrollable est centrée verticalement et plus courte que la
+      // sidebar tant que les calques tiennent à l'écran.
+      expect(scrollRect.height, lessThan(sidebarRect.height * 0.75));
+      expect(scrollRect.center.dy, closeTo(sidebarRect.center.dy, 1));
+
+      // Un appui dans la zone vide au-dessus des calques atteint le canevas.
+      final topEmpty = Offset(scrollRect.center.dx, sidebarRect.top + 20);
+      await tester.tapAt(topEmpty);
+      await tester.pumpAndSettle();
+      expect(backgroundTaps, 1);
+
+      // Un appui dans la zone vide sous les calques atteint aussi le canevas.
+      final bottomEmpty = Offset(scrollRect.center.dx, sidebarRect.bottom - 20);
+      await tester.tapAt(bottomEmpty);
+      await tester.pumpAndSettle();
+      expect(backgroundTaps, 2);
+
+      // Un appui sur un calque reste capté par sa ligne.
+      await tester.tap(find.byKey(const ValueKey('layer-tile-l-bg')));
+      await tester.pumpAndSettle();
+      expect(session.selectedLayer?.id, 'l-bg');
+      expect(backgroundTaps, 2);
+    },
+  );
+
   testWidgets('les calques vivent dans une zone scrollable large à gauche', (
     tester,
   ) async {
@@ -102,13 +175,18 @@ void main() {
     expect(rect.width, lessThan(160));
     expect(rect.top, 62);
     expect(rect.bottom, lessThanOrEqualTo(900 - 8 + 0.5));
-    // Même fondu progressif et même défilement borné que la zone de droite.
-    final mask = find.descendant(
-      of: layersZone,
-      matching: find.byType(ShaderMask),
+    // Défilement borné et aucun ShaderMask ancêtre qui casserait le
+    // BackdropFilter des lignes.
+    expect(
+      find.ancestor(
+        of: find.descendant(
+          of: layersZone,
+          matching: find.byType(BackdropFilter),
+        ),
+        matching: find.byType(ShaderMask),
+      ),
+      findsNothing,
     );
-    expect(mask, findsOneWidget);
-    expect(tester.widget<ShaderMask>(mask).blendMode, BlendMode.dstIn);
     // Aucun fond de zone : seules les lignes de calques sont des pilules.
     final rowGlass = tester.widgetList<GlassPanel>(
       find.descendant(of: layersZone, matching: find.byType(GlassPanel)),
@@ -145,6 +223,22 @@ void main() {
       greaterThan(tester.getCenter(layersToggle).dx),
     );
 
+    // La flèche de déroulage d'un groupe est à droite de sa vignette.
+    final groupTile = find.byKey(const ValueKey('layer-tile-l-group'));
+    final groupArrow = find.descendant(
+      of: groupTile,
+      matching: find.byIcon(Icons.expand_more),
+    );
+    expect(groupArrow, findsOneWidget);
+    expect(
+      tester.getCenter(groupArrow).dx,
+      greaterThan(
+        tester
+            .getCenter(find.byKey(const ValueKey('layer-thumbnail-l-group')))
+            .dx,
+      ),
+    );
+
     // Les lignes sont compactes, sans nom ni sous-titre, et en style pilule.
     final titleTile = find.byKey(const ValueKey('layer-tile-l-title'));
     final bgTile = find.byKey(const ValueKey('layer-tile-l-bg'));
@@ -164,13 +258,27 @@ void main() {
     final selectedGlass = tester.widget<GlassPanel>(titleTile);
     final normalGlass = tester.widget<GlassPanel>(bgTile);
     expect(selectedGlass.tint, isNotNull);
-    expect(selectedGlass.tint!.a, closeTo(0.75, 0.01));
+    expect(selectedGlass.tint!.a, closeTo(0.35, 0.01));
     expect(selectedGlass.tint!.r, 1);
     expect(selectedGlass.tint!.g, 1);
     expect(selectedGlass.tint!.b, 1);
     expect(selectedGlass.borderColor, isNull);
     expect(normalGlass.tint, isNull);
     expect(normalGlass.borderColor, isNull);
+    // Le fond explicitement teinté est bien peint (sans gradient qui
+    // l'écraserait) pour la ligne sélectionnée.
+    final selectedBackground = find.descendant(
+      of: titleTile,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration as BoxDecoration).gradient == null &&
+            (widget.decoration as BoxDecoration).color ==
+                Colors.white.withValues(alpha: 0.35),
+      ),
+    );
+    expect(selectedBackground, findsOneWidget);
     final content = tester.widget<Padding>(
       find.byKey(const ValueKey('layer-content-l-title')),
     );
@@ -191,6 +299,117 @@ void main() {
     await tester.pumpAndSettle();
     expect(session.layers.length, layerCount + 1);
   });
+  test(
+    'glisser un calque dans un groupe et déplacer un groupe reste cohérent',
+    () {
+      final session = MockSession();
+      addTearDown(session.dispose);
+
+      // Dépose l'arrière-plan juste après l'en-tête du groupe : il devient son
+      // premier enfant (profondeur 1).
+      session.moveLayer('l-bg', 1);
+      expect(session.layers.map((l) => l.id).toList(), [
+        'l-title',
+        'l-group',
+        'l-bg',
+        'l-adjust',
+        'l-cutout',
+      ]);
+      expect(session.layers.map((l) => l.depth).toList(), [0, 0, 1, 1, 1]);
+
+      // Déplacer le groupe déplace tout son sous-arbre sans le casser.
+      session.moveLayer('l-group', -1);
+      expect(session.layers.map((l) => l.id).toList(), [
+        'l-group',
+        'l-bg',
+        'l-adjust',
+        'l-cutout',
+        'l-title',
+      ]);
+      expect(session.layers.map((l) => l.depth).toList(), [0, 1, 1, 1, 0]);
+
+      // Sortir un enfant du groupe le remet à la profondeur 0.
+      session.moveLayer('l-bg', -1);
+      expect(session.layers.map((l) => l.id).toList(), [
+        'l-bg',
+        'l-group',
+        'l-adjust',
+        'l-cutout',
+        'l-title',
+      ]);
+      expect(session.layers.map((l) => l.depth).toList(), [0, 0, 1, 1, 0]);
+    },
+  );
+
+  testWidgets(
+    'sélectionner un groupe dans la liste sélectionne normalement ses enfants',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 700);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 320,
+              child: ListenableBuilder(
+                listenable: session,
+                builder: (_, _) => LayersPanel(session: session),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('layer-tile-l-group')));
+      await tester.pumpAndSettle();
+      expect(session.selectedLayerIds, {'l-adjust', 'l-cutout'});
+      expect(session.selectedLayerIds.contains('l-group'), isFalse);
+      // Le calque raster enfant est choisi comme cible principale des outils.
+      expect(session.selectedLayer?.id, 'l-cutout');
+
+      for (final id in const ['l-group', 'l-adjust', 'l-cutout']) {
+        final glass = tester.widget<GlassPanel>(
+          find.byKey(ValueKey('layer-tile-$id')),
+        );
+        expect(glass.tint, isNotNull, reason: '$id doit être surligné');
+      }
+      for (final id in const ['l-title', 'l-bg']) {
+        final glass = tester.widget<GlassPanel>(
+          find.byKey(ValueKey('layer-tile-$id')),
+        );
+        expect(glass.tint, isNull, reason: '$id ne doit pas être surligné');
+      }
+
+      // Les enfants étant déjà sélectionnés normalement, un clic sur l'un
+      // d'eux ouvre directement son menu d'actions.
+      final childTile = find.byKey(const ValueKey('layer-tile-l-cutout'));
+      await tester.tap(childTile);
+      await tester.pumpAndSettle();
+      expect(find.text('Grouper'), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
+      // Sélectionner explicitement un seul enfant ne touche pas au groupe.
+      await tester.tap(find.byKey(const ValueKey('layer-tile-l-bg')));
+      await tester.pumpAndSettle();
+      await tester.tap(childTile);
+      await tester.pumpAndSettle();
+      expect(session.selectedLayerIds, {'l-cutout'});
+      expect(session.selectedLayer?.id, 'l-cutout');
+      final groupGlass = tester.widget<GlassPanel>(
+        find.byKey(const ValueKey('layer-tile-l-group')),
+      );
+      expect(groupGlass.tint, isNull);
+    },
+  );
+
   testWidgets(
     'chaque ligne de calque expose Dupliquer, Renommer et Supprimer',
     (tester) async {
@@ -217,14 +436,37 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('layer-menu-l-title')), findsOneWidget);
+      // Plus de bouton « … » : le menu s'ouvre au second clic sur le calque
+      // déjà sélectionné.
+      expect(find.byIcon(Icons.more_horiz), findsNothing);
+      expect(find.byTooltip('Options du calque'), findsNothing);
       expect(find.byTooltip('Dupliquer'), findsNothing);
       expect(find.byTooltip('Renommer'), findsNothing);
       expect(find.byTooltip('Supprimer'), findsNothing);
 
-      final menu = find.byKey(const ValueKey('layer-menu-l-title'));
+      final menu = find.byKey(const ValueKey('layer-tile-l-title'));
+      Future<void> openMenu() async {
+        if (!session.selectedLayerIds.contains('l-title')) {
+          await tester.tap(menu);
+          await tester.pumpAndSettle();
+          expect(find.text('Grouper'), findsNothing);
+        }
+        await tester.tap(menu);
+        await tester.pumpAndSettle();
+      }
+
+      // Un premier clic sur un autre calque le sélectionne sans ouvrir de menu.
+      await tester.tap(find.byKey(const ValueKey('layer-tile-l-bg')));
+      await tester.pumpAndSettle();
+      expect(session.selectedLayer?.id, 'l-bg');
+      expect(find.text('Grouper'), findsNothing);
+      // Premier clic sur l-title : sélection seule.
       await tester.tap(menu);
       await tester.pumpAndSettle();
+      expect(session.selectedLayer?.id, 'l-title');
+      expect(find.text('Grouper'), findsNothing);
+      // Deuxième clic sur le calque sélectionné : menu d'actions.
+      await openMenu();
       expect(find.text('Grouper'), findsOneWidget);
       expect(find.text('Dupliquer'), findsOneWidget);
       expect(find.text('Renommer'), findsOneWidget);
@@ -243,8 +485,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(session.layers.first.visible, isFalse);
-      await tester.tap(menu);
-      await tester.pumpAndSettle();
+      await openMenu();
       expect(find.text('Afficher'), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('layer-menu-action-visibility')),
@@ -253,8 +494,7 @@ void main() {
       expect(session.layers.first.visible, isTrue);
 
       // Le réglage du mode de fusion est accessible depuis le menu.
-      await tester.tap(menu);
-      await tester.pumpAndSettle();
+      await openMenu();
       await tester.tap(find.byKey(const ValueKey('layer-menu-action-blend')));
       await tester.pumpAndSettle();
       expect(
@@ -268,8 +508,7 @@ void main() {
       expect(session.layers.first.blend, 'Produit');
 
       // Le réglage de l'opacité est accessible depuis le menu.
-      await tester.tap(menu);
-      await tester.pumpAndSettle();
+      await openMenu();
       await tester.tap(find.byKey(const ValueKey('layer-menu-action-opacity')));
       await tester.pumpAndSettle();
       final slider = find.byKey(const ValueKey('layer-opacity-slider'));
@@ -280,8 +519,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.layers.first.opacity, closeTo(0.4, 1e-9));
 
-      await tester.tap(menu);
-      await tester.pumpAndSettle();
+      await openMenu();
       await tester.tap(find.byKey(const ValueKey('layer-menu-action-rename')));
       await tester.pumpAndSettle();
       expect(find.text('Renommer le calque'), findsOneWidget);
@@ -289,16 +527,14 @@ void main() {
       await tester.pumpAndSettle();
 
       final count = session.layers.length;
-      await tester.tap(menu);
-      await tester.pumpAndSettle();
+      await openMenu();
       await tester.tap(
         find.byKey(const ValueKey('layer-menu-action-duplicate')),
       );
       await tester.pumpAndSettle();
       expect(session.layers.length, count + 1);
 
-      await tester.tap(menu);
-      await tester.pumpAndSettle();
+      await openMenu();
       await tester.tap(find.byKey(const ValueKey('layer-menu-action-delete')));
       await tester.pumpAndSettle();
       expect(session.layers.length, count);
@@ -331,7 +567,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('layer-menu-l-bg')));
+    final bgTile = find.byKey(const ValueKey('layer-tile-l-bg'));
+    await tester.tap(bgTile);
+    await tester.pumpAndSettle();
+    expect(session.selectedLayer?.id, 'l-bg');
+    expect(find.text('Grouper'), findsNothing);
+    await tester.tap(bgTile);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('layer-menu-action-group')));
     await tester.pumpAndSettle();
@@ -339,6 +580,7 @@ void main() {
     expect(session.layers.length, 6);
     final group = session.layers[1];
     expect(group.isGroup, isTrue);
+    expect(session.selectedLayerIds, {'l-bg'});
     expect(group.name, 'Groupe');
     expect(group.depth, 0);
     expect(session.layers[2].id, 'l-bg');
@@ -349,6 +591,6 @@ void main() {
     expect(session.layers[3].depth, 0);
     expect(session.layers[4].depth, 1);
     expect(session.layers[5].depth, 1);
-    expect(session.selectedLayer?.id, group.id);
+    expect(session.selectedLayer?.id, 'l-bg');
   });
 }

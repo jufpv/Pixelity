@@ -188,7 +188,10 @@ void main() {
       );
 
       await _tapKey(tester, 'rail-tool-arrange');
-      expect(find.byKey(const ValueKey('arrange-selection-toggle')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('arrange-selection-toggle')),
+        findsNothing,
+      );
       expect(
         find.byKey(const ValueKey('control-action-tool:arrange-align')),
         findsOneWidget,
@@ -208,11 +211,7 @@ void main() {
         const ValueKey('control-choice-tool:select-mode'),
       );
       expect(modeChoice, findsOneWidget);
-      for (final icon in const [
-        Icons.drag_handle,
-        Icons.add,
-        Icons.remove,
-      ]) {
+      for (final icon in const [Icons.drag_handle, Icons.add, Icons.remove]) {
         expect(
           find.descendant(of: modeChoice, matching: find.byIcon(icon)),
           findsOneWidget,

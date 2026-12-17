@@ -147,8 +147,8 @@ void main() {
           findsNothing,
         );
 
-        final standardSize = const Size(46, 40);
-        expect(tester.getSize(modeControl), const Size(138, 40));
+        final standardSize = const Size(40, 40);
+        expect(tester.getSize(modeControl), const Size(120, 40));
         for (final id in actionIds) {
           final button = find.byKey(ValueKey('control-action-tool:select-$id'));
           expect(button, findsOneWidget, reason: 'Action $id');
@@ -227,9 +227,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final selectRailButton = find.byKey(
-        const ValueKey('rail-tool-select'),
-      );
+      final selectRailButton = find.byKey(const ValueKey('rail-tool-select'));
       expect(selectRailButton, findsOneWidget);
       expect(
         find.descendant(

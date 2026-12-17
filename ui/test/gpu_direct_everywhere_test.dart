@@ -1000,7 +1000,14 @@ void main() {
       await _pumpDirect(tester);
       expect(find.byType(LayersPanel), findsOneWidget);
       final beforeVisibility = session.presented.length;
-      await tester.tap(find.byKey(const ValueKey('layer-menu-l-title')));
+      final titleTile = find.byKey(const ValueKey('layer-tile-l-title'));
+      if (session.selectedLayer?.id != 'l-title') {
+        // Premier clic : sélection du calque.
+        await tester.tap(titleTile);
+        await _pumpDirect(tester);
+      }
+      // Second clic sur le calque sélectionné : menu d'actions.
+      await tester.tap(titleTile);
       await _pumpDirect(tester, frames: 25);
       await tester.tap(
         find.byKey(const ValueKey('layer-menu-action-visibility')),
@@ -1017,7 +1024,7 @@ void main() {
       );
 
       final beforeOpacity = session.presented.length;
-      await tester.tap(find.byKey(const ValueKey('layer-menu-l-title')));
+      await tester.tap(titleTile);
       await _pumpDirect(tester, frames: 25);
       await tester.tap(find.byKey(const ValueKey('layer-menu-action-opacity')));
       await _pumpDirect(tester, frames: 25);

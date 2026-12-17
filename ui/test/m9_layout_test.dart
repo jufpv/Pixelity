@@ -96,51 +96,59 @@ void main() {
     },
   );
 
-  testWidgets('éditeur : aucun débordement sur téléphone, paysage et tablette', (
-    tester,
-  ) async {
-    for (final size in const [
-      Size(320, 568),
-      Size(568, 320),
-      Size(844, 390),
-      Size(1024, 768),
-    ]) {
-      _configureView(tester, size);
-      final session = MockSession();
-      addTearDown(session.dispose);
-      session.openRecent(session.recents.first);
+  testWidgets(
+    'éditeur : aucun débordement sur téléphone, paysage et tablette',
+    (tester) async {
+      for (final size in const [
+        Size(320, 568),
+        Size(568, 320),
+        Size(844, 390),
+        Size(1024, 768),
+      ]) {
+        _configureView(tester, size);
+        final session = MockSession();
+        addTearDown(session.dispose);
+        session.openRecent(session.recents.first);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: EditorScreen(session: session),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull, reason: 'ouverture $size');
-
-      final panel = find.byKey(const ValueKey('editor-panel-right'));
-      if (panel.evaluate().isNotEmpty) {
-        final panelRect = tester.getRect(panel);
-        final railRect = tester.getRect(
-          find.byKey(const ValueKey('editor-rail')),
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildTheme(),
+            home: EditorScreen(session: session),
+          ),
         );
-        expect(panelRect.overlaps(railRect), isFalse, reason: 'panneau $size');
-        expect(panelRect.left, greaterThanOrEqualTo(0));
-        expect(panelRect.right, lessThanOrEqualTo(size.width));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'ouverture $size');
+
+        final panel = find.byKey(const ValueKey('editor-panel-right'));
+        if (panel.evaluate().isNotEmpty) {
+          final panelRect = tester.getRect(panel);
+          final railRect = tester.getRect(
+            find.byKey(const ValueKey('editor-rail')),
+          );
+          expect(
+            panelRect.overlaps(railRect),
+            isFalse,
+            reason: 'panneau $size',
+          );
+          expect(panelRect.left, greaterThanOrEqualTo(0));
+          expect(panelRect.right, lessThanOrEqualTo(size.width));
+        }
+
+        await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'recadrage $size');
+        expect(
+          find.byKey(const ValueKey('crop-validate-button')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'menu Plus $size');
+        expect(find.text('Exporter le document'), findsOneWidget);
       }
-
-      await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull, reason: 'recadrage $size');
-      expect(find.byKey(const ValueKey('crop-validate-button')), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull, reason: 'menu Plus $size');
-      expect(find.text('Exporter le document'), findsOneWidget);
-    }
-  });
+    },
+  );
 
   testWidgets('feuilles et préférences en paysage avec clavier et safe area', (
     tester,

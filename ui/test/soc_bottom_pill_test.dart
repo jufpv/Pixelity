@@ -4,6 +4,7 @@ import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/domain/controls.dart';
 import 'package:imagin/features/editor/bottom_tool_controls.dart';
+import 'package:imagin/features/editor/bottom_crop_controls.dart';
 import 'package:imagin/features/editor/bottom_tool_pill.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:imagin/features/editor/tool_bottom_router.dart';
@@ -280,7 +281,7 @@ void main() {
         await buildFor(const {'crop'});
         expect(built, isA<BottomToolPill>());
         expect(find.byType(BottomToolPill), findsOneWidget);
-        expect(find.byType(BottomControlList), findsOneWidget);
+        expect(find.byType(BottomCropControls), findsOneWidget);
         expect(
           find.byKey(const ValueKey('control-choice-tool:crop-ratio')),
           findsOneWidget,

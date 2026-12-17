@@ -2,11 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/session.dart';
 import 'panels/layers_panel.dart';
+import 'sidebar_fade.dart';
 import 'tool_rail.dart';
 
 const double _sidebarWidth = 46;
 const double _sidebarShadowOverflow = 96;
-const double _sidebarFadeExtent = 24;
 
 /// Groupe de pilules de la sidebar droite (Rognage, texte, vectoriel,
 /// dessin puis photo/retouche), centré verticalement sous l'en-tête, qui
@@ -64,6 +64,11 @@ class LayersSidebar extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final expandedWidth = constraints.maxWidth + _sidebarShadowOverflow * 2;
+        // La zone de scroll ne prend que la hauteur réelle des calques tant
+        // qu'ils tiennent dans l'espace disponible : les zones vides au-dessus
+        // et au-dessous laissent passer les gestes vers le canevas. Elle ne
+        // s'étire jusqu'à la hauteur maximale que lorsque les calques
+        // débordent et doivent défiler.
         final scroll = NotificationListener<OverscrollIndicatorNotification>(
           onNotification: (notification) {
             notification.disallowIndicator();
@@ -72,22 +77,11 @@ class LayersSidebar extends StatelessWidget {
           child: SingleChildScrollView(
             physics: const ClampingScrollPhysics(),
             clipBehavior: Clip.none,
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: constraints.maxHeight > 56
-                    ? constraints.maxHeight - 56
-                    : 0,
-              ),
-              // Le bloc de calques est centré verticalement lorsqu'il tient
-              // dans la zone et défile en bloc lorsqu'il la dépasse.
-              child: Center(
-                child: ListenableBuilder(
-                  listenable: session,
-                  builder: (context, _) =>
-                      LayersPanel(session: session, shrinkWrap: true),
-                ),
-              ),
+            padding: EdgeInsets.zero,
+            child: ListenableBuilder(
+              listenable: session,
+              builder: (context, _) =>
+                  LayersPanel(session: session, shrinkWrap: true),
             ),
           ),
         );
@@ -102,31 +96,10 @@ class LayersSidebar extends StatelessWidget {
             child: SizedBox(
               width: expandedWidth,
               height: constraints.maxHeight,
-              child: ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (bounds) {
-                  final ratio = (_sidebarFadeExtent / bounds.height).clamp(
-                    0.0,
-                    0.5,
-                  );
-                  return LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: const [
-                      Colors.transparent,
-                      Colors.black,
-                      Colors.black,
-                      Colors.transparent,
-                    ],
-                    stops: [0, ratio, 1 - ratio, 1],
-                  ).createShader(bounds);
-                },
-                child: Center(
-                  child: SizedBox(
-                    width: constraints.maxWidth,
-                    height: constraints.maxHeight,
-                    child: scroll,
-                  ),
+              child: Center(
+                child: SizedBox(
+                  width: constraints.maxWidth,
+                  child: Center(child: scroll),
                 ),
               ),
             ),
@@ -137,14 +110,30 @@ class LayersSidebar extends StatelessWidget {
   }
 }
 
-class _CenteredSidebar extends StatelessWidget {
+class _CenteredSidebar extends StatefulWidget {
   const _CenteredSidebar({required this.child, this.scrollable = false});
 
   final Widget child;
   final bool scrollable;
 
   @override
+  State<_CenteredSidebar> createState() => _CenteredSidebarState();
+}
+
+class _CenteredSidebarState extends State<_CenteredSidebar> {
+  final ScrollController _controller = ScrollController();
+  final GlobalKey _viewportKey = GlobalKey();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final child = widget.child;
+    final scrollable = widget.scrollable;
     return LayoutBuilder(
       builder: (context, constraints) {
         final content = SizedBox(width: _sidebarWidth, child: child);
@@ -160,6 +149,7 @@ class _CenteredSidebar extends StatelessWidget {
             return true;
           },
           child: SingleChildScrollView(
+            controller: _controller,
             physics: const ClampingScrollPhysics(),
             clipBehavior: Clip.none,
             padding: const EdgeInsets.symmetric(vertical: 28),
@@ -174,41 +164,23 @@ class _CenteredSidebar extends StatelessWidget {
           ),
         );
         final expandedWidth = _sidebarWidth + _sidebarShadowOverflow * 2;
-        return ClipRect(
-          clipper: const _SidebarShadowClipper(),
-          // Le masque progressif atténue le contenu aux extrémités haute et
-          // basse du viewport de défilement. L'OverflowBox élargit le masque
-          // pour ne pas couper les ombres horizontales des pilules.
-          child: OverflowBox(
-            minWidth: expandedWidth,
-            maxWidth: expandedWidth,
-            minHeight: constraints.maxHeight,
-            maxHeight: constraints.maxHeight,
-            alignment: Alignment.center,
-            child: SizedBox(
-              width: expandedWidth,
-              height: constraints.maxHeight,
-              child: ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (bounds) {
-                  final ratio = (_sidebarFadeExtent / bounds.height).clamp(
-                    0.0,
-                    0.5,
-                  );
-                  return LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: const [
-                      Colors.transparent,
-                      Colors.black,
-                      Colors.black,
-                      Colors.transparent,
-                    ],
-                    stops: [0, ratio, 1 - ratio, 1],
-                  ).createShader(bounds);
-                },
+        return SidebarFadeScope(
+          viewportKey: _viewportKey,
+          controller: _controller,
+          child: ClipRect(
+            clipper: const _SidebarShadowClipper(),
+            child: OverflowBox(
+              minWidth: expandedWidth,
+              maxWidth: expandedWidth,
+              minHeight: constraints.maxHeight,
+              maxHeight: constraints.maxHeight,
+              alignment: Alignment.center,
+              child: SizedBox(
+                width: expandedWidth,
+                height: constraints.maxHeight,
                 child: Center(
                   child: SizedBox(
+                    key: _viewportKey,
                     width: _sidebarWidth,
                     height: constraints.maxHeight,
                     child: scroll,

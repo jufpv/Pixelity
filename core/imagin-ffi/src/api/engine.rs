@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use imagin_app::ports::{
-    DocumentJournal, RenderRequest, RendererBackend, RendererDiagnostics, ViewportPresent,
-    ViewportSurfaceTarget,
+    DocumentJournal, RenderRequest, Renderer, RendererBackend, RendererDiagnostics,
+    ViewportPresent, ViewportSurfaceTarget,
 };
 use imagin_app::{SessionActor, SessionArchive, SessionCommand, SessionSnapshot, SessionState};
 use imagin_core::{
@@ -59,6 +59,8 @@ pub struct SessionHandle {
     /// Compteurs de diagnostic du transport viewport (octets pleins/partiels,
     /// passes de prémultiplication CPU, réutilisations du cache).
     viewport_transport: Mutex<ViewportTransportStats>,
+    /// Renderer CPU dédié aux vignettes de calques (hors chemin viewport).
+    thumbnail_renderer: Mutex<imagin_render_cpu::CpuRenderer>,
 }
 
 /// État de la surface zéro-copie attachée à la session.
@@ -232,6 +234,7 @@ fn create_session_with_renderer(
         viewport_cache: Mutex::new(None),
         attached_surface: Mutex::new(None),
         viewport_transport: Mutex::new(ViewportTransportStats::default()),
+        thumbnail_renderer: Mutex::new(imagin_render_cpu::CpuRenderer::new()),
     })
 }
 
@@ -537,6 +540,47 @@ impl SessionHandle {
                 .map_err(ImaginError::from)?;
         }
         Ok(())
+    }
+
+    /// Rend une vignette PNG d'un calque isolé, à la taille demandée.
+    ///
+    /// Le rendu est différé et calculé à basse résolution (une tuile au plus)
+    /// depuis les données source du calque, avec un renderer CPU dédié qui ne
+    /// touche ni au cache du viewport ni au chemin zéro-copie. Retourne un
+    /// vecteur vide si le calque n'a pas de contenu affichable (réglage vide).
+    pub fn layer_thumbnail(&self, id: String, size: u32) -> Result<Vec<u8>, ImaginError> {
+        let size = size.clamp(8, 256);
+        let model = {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            actor
+                .layer_preview_model(&id, size)
+                .map_err(ImaginError::from)?
+        };
+        let Some(model) = model else {
+            return Ok(Vec::new());
+        };
+        let frame = {
+            let mut renderer = self
+                .thumbnail_renderer
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            renderer
+                .render_document(&model)
+                .map_err(ImaginError::from)?
+        };
+        let options = EncodeOptions {
+            format: ImageFormat::Png,
+            quality: 1.0,
+            keep_metadata: false,
+            transparent: true,
+        };
+        imagin_io::encode_image(size, size, &frame.pixels, &options).map_err(ImaginError::from)
     }
 
     /// Compose une frame du viewport demandé.
@@ -1965,9 +2009,30 @@ mod tests {
                 viewport_cache: Mutex::new(None),
                 attached_surface: Mutex::new(None),
                 viewport_transport: Mutex::new(ViewportTransportStats::default()),
+                thumbnail_renderer: Mutex::new(imagin_render_cpu::CpuRenderer::new()),
             },
             rx,
         )
+    }
+
+    #[test]
+    fn layer_thumbnail_renvoie_un_png_pour_un_calque_de_contenu() {
+        let handle = create_cpu_session().expect("session CPU");
+        let bytes = handle
+            .layer_thumbnail("l-bg".to_string(), 64)
+            .expect("vignette");
+        assert!(!bytes.is_empty());
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        // Calque de réglage sans pixels : aucun contenu à afficher.
+        let empty = handle
+            .layer_thumbnail("l-adjust".to_string(), 64)
+            .expect("vignette vide");
+        assert!(empty.is_empty());
+        // Calque inexistant : vecteur vide également.
+        let missing = handle
+            .layer_thumbnail("l-404".to_string(), 64)
+            .expect("calque absent");
+        assert!(missing.is_empty());
     }
 
     fn create_cpu_session() -> Result<SessionHandle, ImaginError> {

@@ -213,6 +213,14 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Saute à un état d'historique.
   Future<void> jumpHistory({required PlatformInt64 index});
 
+  /// Rend une vignette PNG d'un calque isolé, à la taille demandée.
+  ///
+  /// Le rendu est différé et calculé à basse résolution (une tuile au plus)
+  /// depuis les données source du calque, avec un renderer CPU dédié qui ne
+  /// touche ni au cache du viewport ni au chemin zéro-copie. Retourne un
+  /// vecteur vide si le calque n'a pas de contenu affichable (réglage vide).
+  Future<Uint8List> layerThumbnail({required String id, required int size});
+
   /// Enregistre le puits du flux d'événements.
   ///
   /// `flutter_rust_bridge` transforme cette méthode en

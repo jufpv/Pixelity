@@ -38,6 +38,11 @@ enum ActorRequest {
     DocumentFrame {
         reply: Sender<Result<Frame, SessionError>>,
     },
+    LayerPreviewModel {
+        layer_id: String,
+        size: u32,
+        reply: Sender<Result<Option<imagin_core::DocModel>, SessionError>>,
+    },
     Archive {
         reply: Sender<Result<SessionArchive, SessionError>>,
     },
@@ -441,6 +446,23 @@ impl SessionActor {
         response.recv().map_err(|_| session_closed())?
     }
 
+    /// Modèle de rendu isolé d'un calque pour une vignette différée.
+    pub fn layer_preview_model(
+        &self,
+        layer_id: &str,
+        size: u32,
+    ) -> Result<Option<imagin_core::DocModel>, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::LayerPreviewModel {
+                layer_id: layer_id.to_string(),
+                size,
+                reply,
+            })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
     /// Archive documentaire complète de l'état courant (`.imgn`, WAL, M6).
     pub fn archive(&self) -> Result<SessionArchive, SessionError> {
         let (reply, response) = mpsc::channel();
@@ -709,6 +731,16 @@ fn run<F>(
                     snapshot_fresh = false;
                     let result = render_document(&mut state, &mut *renderer);
                     let _ = reply.send(result);
+                }
+                ActorRequest::LayerPreviewModel {
+                    layer_id,
+                    size,
+                    reply,
+                } => {
+                    // Peut matérialiser le contenu de démonstration à la
+                    // demande ; l'instantané sera rafraîchi au prochain lot.
+                    let model = state.layer_preview_model(&layer_id, size);
+                    let _ = reply.send(Ok(model));
                 }
                 ActorRequest::Archive { reply } => {
                     let _ = reply.send(Ok(state.to_archive()));

@@ -59,9 +59,14 @@ class _EditorScreenState extends State<EditorScreen> {
   final ValueNotifier<int> _cropValidation = ValueNotifier<int>(0);
 
   static const double _headerRowHeight = 48;
-  static const double _railWidth = 46;
-  static const double _railInset = Gaps.s + _railWidth + Gaps.s;
-  static const double _rightHeaderPillWidth = 101;
+  static const double _railWidth = 40;
+  static const double _pillWidth = _railWidth + 6;
+  static const double _rightRailWidth = _pillWidth;
+  static const double _horizontalPillChrome = 6;
+  static const double _railInset = Gaps.s + _rightRailWidth + Gaps.s;
+  static const double _rightHeaderPillWidth =
+      _railWidth * 2 + 1 + _horizontalPillChrome;
+  static const double _filePillMinExpandedWidth = 130;
 
   /// Dernière empreinte de l'état qui pilote la coque (en-tête, rails et
   /// présence de la pilule du bas). Les réglages de panneau et les valeurs de
@@ -206,25 +211,19 @@ class _EditorScreenState extends State<EditorScreen> {
     // sous la barre d'état ; les rails et panneaux commencent en dessous.
     final controlsTop = statusTop + Gaps.s;
     final panelTop = controlsTop + _headerRowHeight + 6;
-    // Quitter + Calques occupent la gauche, Annuler|Zoom|Plus la droite :
-    // on borne la pastille document centrée pour éviter les chevauchements.
-    // La pilule Calques + ajout de calque est horizontale (deux boutons).
-    final leftHeaderEdge =
-        safeLeft + 8.0 + _railWidth + 6.0 + (_railWidth * 2 + 8.0);
-    final halfWidth = media.size.width / 2;
-    final docPillMaxWidth = math.max(
-      90.0,
-      math.min(
-            halfWidth - leftHeaderEdge - 6.0,
-            media.size.width -
-                safeRight -
-                8.0 -
-                _rightHeaderPillWidth -
-                6.0 -
-                halfWidth,
-          ) *
-          2,
+    // Quitter + Calques occupent la gauche ; la pilule Fichier est calée à
+    // gauche à leur suite. Son nom et son sous-titre ne s'affichent que si la
+    // place reste disponible avant la pastille Annuler/Zoom à droite.
+    final layersPillLeft = 8.0 + _pillWidth + 6.0;
+    final layersPillWidth = _railWidth * 2 + _horizontalPillChrome;
+    final filePillLeft = safeLeft + layersPillLeft + layersPillWidth + 6.0;
+    final undoPillLeft =
+        media.size.width - safeRight - 8.0 - _rightHeaderPillWidth;
+    final filePillAvailableWidth = math.max(
+      _pillWidth,
+      undoPillLeft - 6.0 - filePillLeft,
     );
+    final showFileDetails = filePillAvailableWidth >= _filePillMinExpandedWidth;
     final activeUsesBottomPill = usesBottomToolPill(
       session.activeToolId,
       migrated: widget.migratedBottomPillTools,
@@ -258,7 +257,13 @@ class _EditorScreenState extends State<EditorScreen> {
     // sans dépasser l'espace disponible avant le rail droit.
     final availableLayersWidth = math.max(
       72.0,
-      media.size.width - safeLeft - safeRight - 8.0 - 8.0 - _railWidth - 8.0,
+      media.size.width -
+          safeLeft -
+          safeRight -
+          8.0 -
+          8.0 -
+          _rightRailWidth -
+          8.0,
     );
     final layersSidebarWidth = math.min(
       layersPanelWidth(session.layers),
@@ -300,7 +305,7 @@ class _EditorScreenState extends State<EditorScreen> {
                       Positioned(
                         left: 8 + safeLeft,
                         top: 0,
-                        width: _railWidth,
+                        width: _pillWidth,
                         child: Pill(
                           key: const ValueKey('editor-back-pill'),
                           child: PillButton(
@@ -313,7 +318,7 @@ class _EditorScreenState extends State<EditorScreen> {
                         ),
                       ),
                       Positioned(
-                        left: 60 + safeLeft,
+                        left: layersPillLeft + safeLeft,
                         top: 0,
                         child: Pill(
                           key: const ValueKey('editor-layers-pill'),
@@ -344,88 +349,85 @@ class _EditorScreenState extends State<EditorScreen> {
                           ],
                         ),
                       ),
-                      Positioned.fill(
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: docPillMaxWidth,
-                            ),
-                            child: Tooltip(
-                              message: l10n.t('more'),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(23),
-                                onTap: () => _selectPanel('Plus', left: false),
-                                child: Pill(
-                                  key: const ValueKey('editor-document-pill'),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 6,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(
-                                        Icons.insert_drive_file_outlined,
-                                        size: 16,
-                                        color: Pal.textDim,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Flexible(
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Flexible(
-                                                  child: Text(
-                                                    doc.name,
-                                                    style: const TextStyle(
-                                                      fontSize: 12.5,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                    ),
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
-                                                ),
-                                                if (doc.dirty) ...[
-                                                  const SizedBox(width: 5),
-                                                  Container(
-                                                    width: 5,
-                                                    height: 5,
-                                                    decoration:
-                                                        const BoxDecoration(
-                                                          color: Pal.warn,
-                                                          shape:
-                                                              BoxShape.circle,
-                                                        ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                            Text(
-                                              '${doc.sizeLabel} · ${doc.resolution.round()} dpi · ${doc.colorSpace}',
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                color: Pal.textFaint,
-                                                fontFeatures: [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
+                      Positioned(
+                        left: filePillLeft,
+                        top: 0,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: filePillAvailableWidth,
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(23),
+                            onTap: () => _selectPanel('Plus', left: false),
+                            child: Pill(
+                              key: const ValueKey('editor-document-pill'),
+                              axis: Axis.horizontal,
+                              children: [
+                                SizedBox(
+                                  width: _railWidth,
+                                  child: PillButton(
+                                    key: const ValueKey(
+                                      'editor-document-button',
+                                    ),
+                                    icon: Icons.insert_drive_file_outlined,
+                                    tooltip: l10n.t('more'),
+                                    active: _panel == 'Plus' && !_panelOnLeft,
+                                    onTap: () =>
+                                        _selectPanel('Plus', left: false),
                                   ),
                                 ),
-                              ),
+                                if (showFileDetails) ...[
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                doc.name,
+                                                style: const TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            if (doc.dirty) ...[
+                                              const SizedBox(width: 5),
+                                              Container(
+                                                width: 5,
+                                                height: 5,
+                                                decoration: const BoxDecoration(
+                                                  color: Pal.warn,
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        Text(
+                                          '${doc.sizeLabel} · ${doc.resolution.round()} dpi · ${doc.colorSpace}',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            color: Pal.textFaint,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
                         ),
@@ -501,23 +503,11 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
             ),
           Positioned(
-            key: const ValueKey('editor-primary-tools-pill'),
-            left: 0,
-            right: 0,
-            top: panelTop,
-            child: Center(
-              child: PrimaryToolsPill(
-                session: session,
-                onTool: _onToolSelected,
-              ),
-            ),
-          ),
-          Positioned(
             key: const ValueKey('editor-rail'),
             right: 8 + safeRight,
             top: panelTop,
             bottom: 8 + navBottom,
-            width: _railWidth,
+            width: _rightRailWidth,
             child: RightSidebar(
               session: session,
               onTool: _onToolSelected,

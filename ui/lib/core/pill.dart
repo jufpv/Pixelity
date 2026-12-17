@@ -15,12 +15,19 @@ class Pill extends StatelessWidget {
     this.children,
     this.axis = Axis.vertical,
     this.padding,
+    this.fadeMask,
+    this.blurFactor = 1.0,
   }) : assert(child != null || children != null);
+
+  /// Padding uniforme commun à toutes les pilules de l'éditeur.
+  static const EdgeInsets defaultPadding = EdgeInsets.all(3);
 
   final Widget? child;
   final List<Widget>? children;
   final Axis axis;
   final EdgeInsetsGeometry? padding;
+  final GlassFadeMask? fadeMask;
+  final double blurFactor;
 
   @override
   Widget build(BuildContext context) {
@@ -34,13 +41,12 @@ class Pill extends StatelessWidget {
                 : CrossAxisAlignment.stretch,
             children: children!,
           );
-    final resolvedPadding = padding ??
-        (axis == Axis.horizontal
-            ? const EdgeInsets.all(4)
-            : const EdgeInsets.symmetric(vertical: 4));
+    final resolvedPadding = padding ?? defaultPadding;
     return GlassPanel(
       radius: 23,
       blur: 22,
+      fadeMask: fadeMask,
+      blurFactor: blurFactor,
       child: Padding(padding: resolvedPadding, child: content),
     );
   }
@@ -69,8 +75,8 @@ class PillButton extends StatelessWidget {
   final VoidCallback? onLongPress;
   final Widget Function(Color color)? iconBuilder;
 
-  static const double height = 38;
-  static const double horizontalPadding = 3;
+  static const double height = 40;
+  static const double width = 40;
 
   @override
   Widget build(BuildContext context) {
@@ -81,36 +87,30 @@ class PillButton extends StatelessWidget {
       selected: active,
       label: tooltip,
       excludeSemantics: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: horizontalPadding,
-          vertical: 1,
-        ),
-        child: Tooltip(
-          message: tooltip,
-          child: Material(
-            color: active ? Colors.white : Colors.transparent,
-            shape: const CircleBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              onLongPress: onLongPress,
-              canRequestFocus: onTap != null,
-              customBorder: const CircleBorder(),
-              focusColor: Pal.accent.withValues(alpha: 0.48),
-              hoverColor: Colors.white.withValues(alpha: 0.14),
-              child: SizedBox(
-                width: double.infinity,
-                height: height,
-                child: Center(
-                  child: iconBuilder != null
-                      ? iconBuilder!(active ? Colors.black : Colors.white)
-                      : Icon(
-                          icon,
-                          size: 18,
-                          color: active ? Colors.black : Colors.white,
-                        ),
-                ),
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: active ? Colors.white : Colors.transparent,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            onLongPress: onLongPress,
+            canRequestFocus: onTap != null,
+            customBorder: const CircleBorder(),
+            focusColor: Pal.accent.withValues(alpha: 0.48),
+            hoverColor: Colors.white.withValues(alpha: 0.14),
+            child: SizedBox(
+              width: double.infinity,
+              height: height,
+              child: Center(
+                child: iconBuilder != null
+                    ? iconBuilder!(active ? Colors.black : Colors.white)
+                    : Icon(
+                        icon,
+                        size: 18,
+                        color: active ? Colors.black : Colors.white,
+                      ),
               ),
             ),
           ),

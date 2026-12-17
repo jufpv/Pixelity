@@ -731,10 +731,9 @@ fn group_layer_cree_un_groupe_et_indente_le_calque() {
     assert_eq!(snapshot.layers[3].depth, 0);
     assert_eq!(snapshot.layers[4].depth, 1);
     assert_eq!(snapshot.layers[5].depth, 1);
-    assert_eq!(
-        snapshot.selected_layer.as_deref(),
-        Some(snapshot.layers[1].id.as_str())
-    );
+    // Le groupe n'est pas la cible : c'est son calque enfant qui reste
+    // sélectionné.
+    assert_eq!(snapshot.selected_layer.as_deref(), Some("l-bg"));
     assert_eq!(
         snapshot.history.last().expect("entrée").label,
         "Grouper — Arrière-plan"

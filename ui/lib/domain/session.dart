@@ -24,11 +24,104 @@ abstract class ImaginSession extends ChangeNotifier {
   List<ImaginLayer> get layers;
   ImaginLayer? get selectedLayer;
 
-  /// Nombre de calques sélectionnés (0 ou 1 avec la sélection simple actuelle).
-  ///
-  /// Une future multi-sélection pourra dépasser 1 : les actions qui exigent
-  /// un calque cible unique, comme le Rognage, restent alors inactives.
-  int get selectedLayerCount => selectedLayer == null ? 0 : 1;
+  Set<String>? _selectedLayerGroup;
+
+  /// Identifiants des calques actuellement sélectionnés. La sélection simple
+  /// contient le calque principal ; l'outil de sélection de calque peut en
+  /// sélectionner plusieurs au lasso rectangulaire.
+  Set<String> get selectedLayerIds {
+    final current = selectedLayer?.id;
+    final group = _selectedLayerGroup;
+    if (group == null || group.isEmpty) {
+      return current == null ? const {} : {current};
+    }
+    final valid = <String>{
+      for (final layer in layers)
+        if (group.contains(layer.id)) layer.id,
+    };
+    if (valid.isEmpty) return current == null ? const {} : {current};
+    return valid;
+  }
+
+  /// Efface la sélection multiple (retour à la sélection simple).
+  void clearLayerSelectionGroup() {
+    _selectedLayerGroup = null;
+  }
+
+  /// Sélectionne un ensemble de calques. Le calque principal reste celui
+  /// demandé, sinon le calque déjà sélectionné s'il en fait partie, sinon le
+  /// premier de l'ensemble.
+  void selectLayers(Iterable<String> ids, {String? primary}) {
+    final requested = ids.toSet();
+    final valid = <String>{
+      for (final layer in layers)
+        if (requested.contains(layer.id)) layer.id,
+    };
+    final currentId = selectedLayer?.id;
+    final nextPrimary = primary != null && valid.contains(primary)
+        ? primary
+        : (currentId != null && valid.contains(currentId)
+              ? currentId
+              : (valid.isEmpty ? null : valid.first));
+    if (nextPrimary != null && nextPrimary != currentId) {
+      selectLayer(nextPrimary);
+    }
+    _selectedLayerGroup = valid.length > 1 ? valid : null;
+    notifyListeners();
+  }
+
+  /// Identifiants des calques enfants d'un groupe (descendants par
+  /// profondeur). Par défaut seuls les calques de contenu sont retournés :
+  /// un groupe n'est jamais une cible d'outil.
+  Set<String> descendantLayerIds(String groupId, {bool includeGroups = false}) {
+    final layers = this.layers;
+    final index = layers.indexWhere((layer) => layer.id == groupId);
+    if (index < 0 || !layers[index].isGroup) return const {};
+    final baseDepth = layers[index].depth;
+    final ids = <String>{};
+    for (var i = index + 1; i < layers.length; i++) {
+      final layer = layers[i];
+      if (layer.depth <= baseDepth) break;
+      if (includeGroups || !layer.isGroup) ids.add(layer.id);
+    }
+    return ids;
+  }
+
+  /// Sélectionne « normalement » tous les calques enfants d'un groupe :
+  /// le groupe n'est pas la cible, ce sont ses enfants qui sont sélectionnés
+  /// et modifiables par les outils.
+  void selectGroupChildren(String groupId) {
+    final ids = descendantLayerIds(groupId);
+    if (ids.isEmpty) return;
+    final byId = {for (final layer in layers) layer.id: layer};
+    final currentId = selectedLayer?.id;
+    String? primary;
+    if (currentId != null && ids.contains(currentId)) {
+      primary = currentId;
+    } else {
+      // Préfère un calque raster visible et déverrouillé pour les outils de
+      // peinture, sinon le premier calque de contenu non-réglage.
+      for (final layer in layers) {
+        if (!ids.contains(layer.id)) continue;
+        if (layer.kind == LayerKind.raster &&
+            layer.visible &&
+            !layer.locked &&
+            byId.containsKey(layer.id)) {
+          primary = layer.id;
+          break;
+        }
+      }
+      primary ??= ids.firstWhere(
+        (id) => byId[id]?.kind != LayerKind.adjustment,
+        orElse: () => ids.first,
+      );
+    }
+    selectLayers(ids, primary: primary);
+  }
+
+  /// Nombre de calques sélectionnés (0 ou 1 avec la sélection simple, ou
+  /// davantage après un lasso de calques ou la sélection d'un groupe).
+  int get selectedLayerCount => selectedLayerIds.length;
 
   /// Vrai si exactement un calque de contenu peut être rogné.
   bool get canCropSelectedLayer {
@@ -79,6 +172,13 @@ abstract class ImaginSession extends ChangeNotifier {
   void groupLayer(String id);
   void addMask(String id);
   void moveLayer(String id, int delta);
+
+  /// Rend une vignette PNG légère d'un calque isolé, calculée de façon
+  /// différée (le moteur Rust la produit à basse résolution depuis la source ;
+  /// le double local fournit un motif de test). Retourne `null` si le calque
+  /// n'a pas de contenu affichable.
+  Future<Uint8List?> layerThumbnail(String layerId, {int size = 128}) async =>
+      null;
 
   // --- descripteurs -------------------------------------------------------
   num numberValue(String ownerId, ControlSpec control);
