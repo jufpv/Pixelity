@@ -22,6 +22,11 @@ abstract final class Pal {
   static const glass = Color(0xFF0F1117);
   static const glassBorder = Color(0x26FFFFFF);
 
+  /// Teinte des pilules d'interface : fond du panneau Couleurs
+  /// (`surfaceAlt`) conservé en transparence (~70 %), le flou restant porté
+  /// par le `BackdropFilter` du groupe partagé.
+  static const pillTint = Color(0xB31C1F29);
+
   static const accent = Color(0xFF7C5CFF);
   static const accentSoft = Color(0x2E7C5CFF);
   static const good = Color(0xFF2DD4BF);

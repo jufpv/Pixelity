@@ -139,5 +139,12 @@ void main() {
       ),
       findsOneWidget,
     );
+    final glass = tester.widget<GlassPanel>(
+      find.descendant(of: find.byType(Pill), matching: find.byType(GlassPanel)),
+    );
+    expect(glass.tint, Pal.pillTint);
+    expect(glass.tint!.withValues(alpha: 1), Pal.surfaceAlt);
+    expect(glass.tint!.a, lessThan(1));
+    expect(glass.blur, greaterThan(0));
   });
 }

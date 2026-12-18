@@ -18,6 +18,7 @@ class BottomPill extends StatelessWidget {
     return GlassPanel(
       radius: 28,
       blur: 22,
+      tint: Pal.pillTint,
       grouped: true,
       child: Padding(padding: Pill.defaultPadding, child: child),
     );
@@ -77,6 +78,7 @@ class BottomToolPill extends StatelessWidget {
           key: const ValueKey('bottom-tool-pill-surface'),
           radius: 28,
           blur: 22,
+          tint: Pal.pillTint,
           grouped: true,
           child: Padding(
             padding: Pill.defaultPadding,

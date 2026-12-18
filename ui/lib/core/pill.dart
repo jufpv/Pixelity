@@ -45,6 +45,7 @@ class Pill extends StatelessWidget {
     return GlassPanel(
       radius: 23,
       blur: 22,
+      tint: Pal.pillTint,
       fadeMask: fadeMask,
       blurFactor: blurFactor,
       grouped: true,

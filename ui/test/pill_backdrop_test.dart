@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/core/floating_window.dart';
 import 'package:imagin/core/pill.dart';
 import 'package:imagin/core/theme.dart';
+import 'package:imagin/core/widgets.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/models.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
@@ -110,13 +111,29 @@ void main() {
         expect(identical(render.backdropKey, rootKey), isTrue, reason: '$scope');
       }
 
-      // Pilule du bas elle-même.
-      expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-brush')));
+      // Pilule du bas elle-même : teinte grise translucide issue du panneau
+      // Couleurs, flou conservé dans le groupe partagé.
+      final bottomPill = find.byKey(const ValueKey('bottom-pill-brush'));
+      expectSameBackdrop(bottomPill);
+      final bottomGlass = tester.widget<GlassPanel>(
+        find.descendant(of: bottomPill, matching: find.byType(GlassPanel)),
+      );
+      expect(bottomGlass.tint, Pal.pillTint);
+      expect(bottomGlass.tint!.withValues(alpha: 1), Pal.surfaceAlt);
+      expect(bottomGlass.tint!.a, lessThan(1));
+      expect(bottomGlass.blur, greaterThan(0));
 
       // Popup Type de pinceau.
       await tester.tap(find.byKey(const ValueKey('brush-type-selector')));
       await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('brush-type-pill')));
+      final typePill = find.byKey(const ValueKey('brush-type-pill'));
+      expectSameBackdrop(typePill);
+      expect(
+        tester.widget<GlassPanel>(
+          find.descendant(of: typePill, matching: find.byType(GlassPanel)),
+        ).tint,
+        Pal.pillTint,
+      );
       await tester.tap(find.byKey(const ValueKey('brush-type-selector')));
       await tester.pumpAndSettle();
 
