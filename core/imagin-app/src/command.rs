@@ -4,6 +4,7 @@
 //! `ImaginSession` côté Flutter. Elle est appliquée par l'acteur puis diffusée
 //! sous forme d'événement contenant un instantané complet.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use imagin_core::{
@@ -87,6 +88,13 @@ pub enum SessionCommand {
     OpenArchive(SessionArchive),
     /// Ferme le document courant.
     CloseDocument,
+    /// Restaure la liste des projets récents persistés et leurs archives.
+    RestoreRecents {
+        /// Entrées récentes dans l'ordre d'affichage.
+        recents: Vec<RecentDocument>,
+        /// Archives réelles indexées par nom de projet.
+        archives: BTreeMap<String, SessionArchive>,
+    },
 
     /// Sélectionne un outil.
     SelectTool(String),

@@ -31,7 +31,8 @@ void main() {
 
       final session = MockSession();
       addTearDown(session.dispose);
-      session.openRecent(session.recents.first);
+      session.selectTool('hand');
+      session.selectLayer('l-bg');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -108,7 +109,8 @@ void main() {
         _configureView(tester, size);
         final session = MockSession();
         addTearDown(session.dispose);
-        session.openRecent(session.recents.first);
+        session.selectTool('hand');
+        session.selectLayer('l-bg');
 
         await tester.pumpWidget(
           MaterialApp(
@@ -164,6 +166,8 @@ void main() {
 
     final session = MockSession();
     addTearDown(session.dispose);
+    session.selectTool('hand');
+    session.selectLayer('l-bg');
 
     await tester.pumpWidget(ImaginApp(session: session));
     await tester.pumpAndSettle();

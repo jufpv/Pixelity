@@ -23,7 +23,7 @@ class MockSession extends ImaginSession {
   // --- état ---------------------------------------------------------------
   ImaginDocument? _document;
   final List<ImaginLayer> _layers = [];
-  final List<RecentDocument> _recents = [...catalog.recentDocuments];
+  final List<RecentDocument> _recents = [];
 
   /// Snapshots des projets récents réels (ouverts ou créés) pour restaurer
   /// leur contenu exact, comme le cache d'archives du cœur Rust.
@@ -381,8 +381,7 @@ class MockSession extends ImaginSession {
     _effectStates
       ..clear()
       ..add(_captureEffects());
-    _recents.insert(
-      0,
+    _recordRecent(
       RecentDocument(
         spec.name,
         '${spec.width} × ${spec.height} px',
@@ -392,6 +391,18 @@ class MockSession extends ImaginSession {
     );
     _recentSnapshots[spec.name] = _captureRecentSnapshot();
     notifyListeners();
+  }
+
+  void _recordRecent(RecentDocument recent) {
+    _recents.removeWhere((item) => item.name == recent.name);
+    _recents.insert(0, recent);
+    if (_recents.length > 20) {
+      final dropped = _recents.sublist(20);
+      _recents.removeRange(20, _recents.length);
+      for (final item in dropped) {
+        _recentSnapshots.remove(item.name);
+      }
+    }
   }
 
   void _rememberCurrentRecent() {
@@ -473,6 +484,9 @@ class MockSession extends ImaginSession {
     final snapshot = _recentSnapshots[recent.name];
     if (snapshot != null) {
       _restoreRecentSnapshot(snapshot);
+      _recordRecent(
+        RecentDocument(recent.name, recent.size, 'à l\'instant', recent.seed),
+      );
       _activeToolId = 'hand';
       _history
         ..clear()
@@ -825,6 +839,22 @@ class MockSession extends ImaginSession {
     if (l == null) return;
     l.hasMask = true;
     pushHistory('Ajouter un masque — ${l.name}', Icons.masks_outlined);
+  }
+
+  @override
+  Future<Uint8List?> recentThumbnail(String name, {int size = 128}) async {
+    final side = size.clamp(16, 256);
+    final document = _document;
+    if (document != null && document.name == name) {
+      return mockProjectThumbnailPng(document, _layers, size: side);
+    }
+    final snapshot = _recentSnapshots[name];
+    if (snapshot == null) return null;
+    return mockProjectThumbnailPng(
+      snapshot.document,
+      snapshot.layers,
+      size: side,
+    );
   }
 
   @override
@@ -2352,9 +2382,7 @@ class MockSession extends ImaginSession {
     _effectStates
       ..clear()
       ..add(_captureEffects());
-    _recents.removeWhere((recent) => recent.name == _document!.name);
-    _recents.insert(
-      0,
+    _recordRecent(
       RecentDocument(_document!.name, '512 × 512 px', 'à l\'instant', 4),
     );
     _recentSnapshots[_document!.name] = _captureRecentSnapshot();

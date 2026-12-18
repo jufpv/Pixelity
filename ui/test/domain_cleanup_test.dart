@@ -7,13 +7,16 @@ void main() {
   setUp(AdjustmentClipboard.clear);
   tearDown(AdjustmentClipboard.clear);
 
-  test('helpers de catalogue : recherche, propriétaire et outils primaires', () {
-    expect(catalog.toolById('brush')?.name, 'Pinceau');
-    expect(catalog.toolById('inconnu'), isNull);
-    expect(catalog.toolOwnerId('brush'), 'tool:brush');
-    expect(catalog.isPrimaryTool('hand'), isTrue);
-    expect(catalog.isPrimaryTool('brush'), isFalse);
-  });
+  test(
+    'helpers de catalogue : recherche, propriétaire et outils primaires',
+    () {
+      expect(catalog.toolById('brush')?.name, 'Pinceau');
+      expect(catalog.toolById('inconnu'), isNull);
+      expect(catalog.toolOwnerId('brush'), 'tool:brush');
+      expect(catalog.isPrimaryTool('hand'), isTrue);
+      expect(catalog.isPrimaryTool('brush'), isFalse);
+    },
+  );
 
   test('adjustmentValuesOf et AdjustmentClipboard sur exposure', () {
     final session = MockSession();
@@ -21,7 +24,9 @@ void main() {
 
     final spec = catalog.adjustments.firstWhere((a) => a.id == 'exposure');
     final exposure = spec.controls.firstWhere((c) => c.id == 'exposure');
-    final preserve = spec.controls.firstWhere((c) => c.id == 'preserveLuminance');
+    final preserve = spec.controls.firstWhere(
+      (c) => c.id == 'preserveLuminance',
+    );
 
     session.setNumber('draft:exposure', 'exposure', 1.35);
     session.setNumber('draft:exposure', 'contrast', 0.2);
@@ -43,7 +48,13 @@ void main() {
     final applied = AdjustmentClipboard.paste(session, 'adj:cible', spec);
     expect(applied, values.numbers.length);
     expect(session.numberValue('adj:cible', exposure), 1.35);
-    expect(session.numberValue('adj:cible', spec.controls.firstWhere((c) => c.id == 'contrast')), 0.2);
+    expect(
+      session.numberValue(
+        'adj:cible',
+        spec.controls.firstWhere((c) => c.id == 'contrast'),
+      ),
+      0.2,
+    );
 
     AdjustmentClipboard.clear();
     expect(AdjustmentClipboard.hasData, isFalse);

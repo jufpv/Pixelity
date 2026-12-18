@@ -261,28 +261,10 @@ fn nouvel_identifiant_unique_apres_import() {
 fn ouvrir_un_recent_reel_restaure_l_archive_et_non_la_demo() {
     let archive = build_modified_state().to_archive();
     let mut state = SessionState::seeded();
+    assert!(state.snapshot().recents.is_empty());
     state
         .apply(SessionCommand::OpenArchive(archive.clone()))
         .expect("ouverture archive");
-    let demo = state
-        .snapshot()
-        .recents
-        .iter()
-        .find(|recent| recent.name == "Affiche Festival")
-        .cloned()
-        .expect("récent de démonstration");
-    state
-        .apply(SessionCommand::OpenRecent(demo.clone()))
-        .expect("ouverture démo");
-    assert_eq!(
-        state
-            .snapshot()
-            .document
-            .as_ref()
-            .map(|doc| doc.name.as_str()),
-        Some("Affiche Festival")
-    );
-
     let real = state
         .snapshot()
         .recents
@@ -321,16 +303,17 @@ fn ouvrir_un_recent_reel_conserve_les_modifications_et_la_fermeture() {
             background: "Transparent".to_string(),
         }))
         .expect("création");
-    let demo = state
-        .snapshot()
-        .recents
-        .iter()
-        .find(|recent| recent.name == "Affiche Festival")
-        .cloned()
-        .expect("démo");
     state
-        .apply(SessionCommand::OpenRecent(demo.clone()))
-        .expect("démo");
+        .apply(SessionCommand::CreateDocument(NewDocumentSpec {
+            name: "Autre Projet".to_string(),
+            width: 40,
+            height: 40,
+            resolution: 72.0,
+            color_space: "sRGB".to_string(),
+            bit_depth: 8,
+            background: "Transparent".to_string(),
+        }))
+        .expect("second projet");
     let project = state
         .snapshot()
         .recents
@@ -348,12 +331,19 @@ fn ouvrir_un_recent_reel_conserve_les_modifications_et_la_fermeture() {
         })
         .expect("modification");
     let expected = state.to_archive();
+    let other = state
+        .snapshot()
+        .recents
+        .iter()
+        .find(|recent| recent.name == "Autre Projet")
+        .cloned()
+        .expect("second récent");
     state
-        .apply(SessionCommand::OpenRecent(demo))
-        .expect("retour démo");
+        .apply(SessionCommand::OpenRecent(other))
+        .expect("retour autre projet");
 
-    // La fermeture mémorise aussi l'état courant avant de vider la session.
-    assert_eq!(state.snapshot().recents[0].name, "Mon Projet");
+    // Le changement de projet mémorise l'état courant modifié.
+    assert_eq!(state.snapshot().recents[0].name, "Autre Projet");
     let project = state
         .snapshot()
         .recents

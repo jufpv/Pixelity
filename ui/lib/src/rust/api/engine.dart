@@ -301,6 +301,11 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Applique définitivement les effets d'un calque raster dans ses tuiles.
   Future<void> rasterizeEffects({required String layerId});
 
+  /// Rend une vignette PNG carrée d'un projet récent (archive réelle en
+  /// cache, ou état courant si ce projet est ouvert). Retourne un vecteur
+  /// vide pour un récent de démonstration sans archive.
+  Future<Uint8List> recentThumbnail({required String name, required int size});
+
   /// Reprend la dernière archive valide du journal WAL, si elle existe (M6).
   Future<bool> recoverAutosave();
 

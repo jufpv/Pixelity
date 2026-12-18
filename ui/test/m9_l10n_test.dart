@@ -42,6 +42,8 @@ void main() {
     _useSurface(tester, const Size(430, 900));
     final session = MockSession();
     addTearDown(session.dispose);
+    session.selectTool('hand');
+    session.selectLayer('l-bg');
 
     await tester.pumpWidget(ImaginApp(session: session));
     await tester.pumpAndSettle();
@@ -78,7 +80,8 @@ void main() {
     _useSurface(tester, const Size(1200, 900));
     final session = MockSession();
     addTearDown(session.dispose);
-    session.openRecent(session.recents.first);
+    session.selectTool('hand');
+    session.selectLayer('l-bg');
     session.setLanguage('English');
 
     await tester.pumpWidget(
@@ -115,7 +118,8 @@ void main() {
     _useSurface(tester, const Size(1200, 900));
     final session = MockSession();
     addTearDown(session.dispose);
-    session.openRecent(session.recents.first);
+    session.selectTool('hand');
+    session.selectLayer('l-bg');
 
     await tester.pumpWidget(
       MaterialApp(

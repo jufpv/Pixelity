@@ -46,6 +46,13 @@ enum ActorRequest {
     Archive {
         reply: Sender<Result<SessionArchive, SessionError>>,
     },
+    RecentArchive {
+        name: String,
+        reply: Sender<Result<Option<SessionArchive>, SessionError>>,
+    },
+    RecentEntries {
+        reply: Sender<Result<Vec<crate::session::RecentEntry>, SessionError>>,
+    },
     SetJournal {
         journal: Option<Box<dyn DocumentJournal>>,
         reply: Sender<Result<(), SessionError>>,
@@ -472,6 +479,27 @@ impl SessionActor {
         response.recv().map_err(|_| session_closed())?
     }
 
+    /// Archive d'un projet récent (pour générer sa miniature).
+    pub fn recent_archive(&self, name: &str) -> Result<Option<SessionArchive>, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::RecentArchive {
+                name: name.to_string(),
+                reply,
+            })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
+    /// Projets récents avec leurs archives (persistance disque).
+    pub fn recent_entries(&self) -> Result<Vec<crate::session::RecentEntry>, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::RecentEntries { reply })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
     /// Configure (ou retire) le journal d'autosave de l'acteur (M6).
     pub fn set_journal(
         &self,
@@ -744,6 +772,12 @@ fn run<F>(
                 }
                 ActorRequest::Archive { reply } => {
                     let _ = reply.send(Ok(state.to_archive()));
+                }
+                ActorRequest::RecentArchive { name, reply } => {
+                    let _ = reply.send(Ok(state.recent_archive(&name)));
+                }
+                ActorRequest::RecentEntries { reply } => {
+                    let _ = reply.send(Ok(state.recent_entries()));
                 }
                 ActorRequest::SetJournal {
                     journal: next,

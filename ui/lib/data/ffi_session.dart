@@ -538,6 +538,24 @@ class FfiSession extends ImaginSession {
       unawaited(_enqueue(() => _handle.mergeVectorPaths(id: id)));
 
   @override
+  Future<Uint8List?> recentThumbnail(String name, {int size = 128}) async {
+    if (_disposed) return null;
+    try {
+      final bytes = await _enqueueResult<Uint8List?>(
+        () async {
+          final data = await _handle.recentThumbnail(name: name, size: size);
+          return data.isEmpty ? null : data;
+        },
+        fallback: null,
+        actionLabel: 'Vignette récente',
+      );
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
   Future<Uint8List?> layerThumbnail(String layerId, {int size = 128}) async {
     if (_disposed) return null;
     try {
@@ -1128,8 +1146,10 @@ class FfiSession extends ImaginSession {
       );
 
   @override
-  Future<void> configureStorage(String directory) =>
-      _enqueue(() => _handle.setStorageDir(directory: directory));
+  Future<void> configureStorage(String directory) async {
+    await _enqueue(() => _handle.setStorageDir(directory: directory));
+    _syncSnapshot();
+  }
 
   @override
   Future<bool> recoverAutosave() => _enqueueResult<bool>(

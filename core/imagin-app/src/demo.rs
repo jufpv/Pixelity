@@ -143,12 +143,6 @@ impl Scene {
         Self::with_lcg_seed(width, height, DEMO_SEED)
     }
 
-    /// Variante pour un document de démonstration récent : la graine du
-    /// document module nuages et végétation comme `_ArtworkPainter(seed)`.
-    fn for_document_seed(width: f32, height: f32, seed: u64) -> Self {
-        Self::with_lcg_seed(width, height, seed.wrapping_mul(7919).wrapping_add(13))
-    }
-
     fn with_lcg_seed(width: f32, height: f32, lcg_seed: u64) -> Self {
         let width = width.max(1.0);
         let height = height.max(1.0);
@@ -285,66 +279,6 @@ pub fn ensure_region(
     inserted
 }
 
-/// Génère l'illustration complète dans un seul calque pour un document récent
-/// de démonstration (fond et premier plan composés dans la même tuile).
-///
-/// Contrairement à [`ensure_region`] (graine M1 à deux calques et masque), le
-/// contenu est écrit dans `layer_id` avec la graine du document, ce qui permet
-/// à un récent de démonstration de se charger comme son aperçu.
-pub fn ensure_recent_region(
-    content: &mut ContentMap,
-    generated: &mut BTreeSet<TileId>,
-    width: u32,
-    height: u32,
-    region: Rect,
-    layer_id: &str,
-    document_seed: u64,
-) -> usize {
-    if width == 0 || height == 0 {
-        return 0;
-    }
-    let area = region.intersection(&Rect::from_size(width, height));
-    if area.is_empty() {
-        return 0;
-    }
-
-    let scene = Scene::for_document_seed(width as f32, height as f32, document_seed);
-    let mut raster = content
-        .tiles(layer_id)
-        .map(Arc::clone)
-        .unwrap_or_else(|| Arc::new(TileGrid::new(width, height)));
-
-    let first_column = area.x as u32 / TILE_SIZE;
-    let last_column = (area.right() - 1) as u32 / TILE_SIZE;
-    let first_row = area.y as u32 / TILE_SIZE;
-    let last_row = (area.bottom() - 1) as u32 / TILE_SIZE;
-
-    let mut inserted = 0;
-    {
-        let raster = Arc::make_mut(&mut raster);
-        for row in first_row..=last_row {
-            for column in first_column..=last_column {
-                let id = TileId::new(column, row);
-                if generated.contains(&id) {
-                    continue;
-                }
-                if raster.tile(id).is_some() {
-                    generated.insert(id);
-                    continue;
-                }
-                raster.set_tile(id, render_scene(&scene, id, width, height));
-                generated.insert(id);
-                inserted += 1;
-            }
-        }
-    }
-
-    if inserted > 0 {
-        content.set_raster(layer_id, raster);
-    }
-    inserted
-}
-
 // --- rendu par tuile -------------------------------------------------------
 
 /// Rendu du calque de fond : ciel, soleil, nuages, crêtes lointaines.
@@ -458,14 +392,6 @@ fn paint_foreground(grid: &mut TileGrid, scene: &Scene, id: TileId, width: u32, 
         0.85 * canvas_width.min(canvas_height),
         &VIGNETTE_STOPS,
     );
-}
-
-/// Illustration complète (fond + premier plan) dans une seule tuile.
-fn render_scene(scene: &Scene, id: TileId, width: u32, height: u32) -> Arc<Tile> {
-    let mut grid = TileGrid::new(TILE_SIZE, TILE_SIZE);
-    paint_background(&mut grid, scene, id, width, height);
-    paint_foreground(&mut grid, scene, id, width, height);
-    extract_tile(&grid)
 }
 
 /// Masque du calque détouré : révélation douce circulaire centrée sur le sujet.
@@ -689,35 +615,6 @@ mod tests {
         assert_eq!(second, 0);
         assert_eq!(content, snapshot);
         assert_eq!(generated.len(), first);
-    }
-
-    #[test]
-    fn recent_genere_une_illustration_complete_dans_un_calque() {
-        let mut content = ContentMap::new();
-        let mut generated = BTreeSet::new();
-        let region = Rect::from_size(300, 300);
-        let first = ensure_recent_region(&mut content, &mut generated, 300, 300, region, "l-2", 7);
-        assert!(first > 0);
-        let raster = content.tiles("l-2").expect("calque récent");
-        assert!(raster.tile(TileId::new(0, 0)).is_some());
-        let snapshot = content.clone();
-        let second = ensure_recent_region(&mut content, &mut generated, 300, 300, region, "l-2", 7);
-        assert_eq!(second, 0);
-        assert_eq!(content, snapshot);
-
-        // Une autre graine produit une illustration différente.
-        let mut other = ContentMap::new();
-        let mut other_generated = BTreeSet::new();
-        ensure_recent_region(
-            &mut other,
-            &mut other_generated,
-            300,
-            300,
-            region,
-            "l-2",
-            11,
-        );
-        assert_ne!(content.tiles("l-2"), other.tiles("l-2"));
     }
 
     #[test]

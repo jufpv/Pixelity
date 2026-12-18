@@ -4,6 +4,7 @@ import 'package:imagin/core/pill.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/core/widgets.dart';
 import 'package:imagin/data/mock_session.dart';
+import 'package:imagin/domain/models.dart';
 import 'package:imagin/features/editor/bottom_tool_pill.dart';
 import 'package:imagin/features/editor/canvas_view.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
@@ -196,6 +197,9 @@ void main() {
       _configureView(tester);
       final session = MockSession();
       addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(name: 'Painted Hills', width: 1200, height: 900),
+      );
 
       await tester.pumpWidget(ImaginApp(session: session));
       await tester.pumpAndSettle();

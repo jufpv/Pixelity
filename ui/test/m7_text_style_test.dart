@@ -47,11 +47,7 @@ Slider _sliderFor(WidgetTester tester, String key) {
   return tester.widget<Slider>(finder);
 }
 
-Future<void> _setSlider(
-  WidgetTester tester,
-  String key,
-  double value,
-) async {
+Future<void> _setSlider(WidgetTester tester, String key, double value) async {
   final slider = _sliderFor(tester, key);
   slider.onChanged!(value);
   await tester.pump();
@@ -65,28 +61,22 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
-  testWidgets('Plus → Texte : ajoute un calque texte et édite le contenu', (tester) async {
+  testWidgets('la pillule d\'outils texte ouvre Texte et typographie', (
+    tester,
+  ) async {
     final session = MockSession();
     addTearDown(session.dispose);
-    session.selectLayer('l-bg');
+    session.selectLayer('l-title');
 
     await _pumpEditor(tester, session);
-    await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
+    expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsOneWidget);
+    final textPanelButton = find.byKey(const ValueKey('rail-panel-Texte'));
+    expect(textPanelButton, findsOneWidget);
+    expect(find.byTooltip('Texte et typographie'), findsOneWidget);
+    await tester.tap(textPanelButton);
     await tester.pumpAndSettle();
-    await _tapVisible(tester, find.text('Texte et typographie'));
 
     expect(find.byType(TextPanel), findsOneWidget);
-    expect(find.text('Aucun calque texte sélectionné'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('text-add')));
-    await tester.pumpAndSettle();
-
-    final layer = session.selectedLayer!;
-    expect(layer.kind, LayerKind.text);
-    expect(layer.text, isNotNull);
-    expect(layer.text!.x, 40);
-    expect(layer.text!.y, 80);
-
     final field = find.byKey(const ValueKey('text-content-field'));
     expect(field, findsOneWidget);
     await tester.enterText(field, 'Bonjour');
@@ -101,7 +91,9 @@ void main() {
     expect(find.text('Bonjour le monde'), findsOneWidget);
   });
 
-  testWidgets('TextPanel : typographie, couleur, position et texte sur tracé', (tester) async {
+  testWidgets('TextPanel : typographie, couleur, position et texte sur tracé', (
+    tester,
+  ) async {
     final session = MockSession();
     addTearDown(session.dispose);
     session.addTextLayer(const TextData(content: 'Bonjour'));
@@ -168,10 +160,7 @@ void main() {
     await _tapVisible(tester, find.byKey(const ValueKey('text-path-flip')));
     expect(session.selectedLayer!.text!.pathFlip, isTrue);
 
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('text-path-detach')),
-    );
+    await _tapVisible(tester, find.byKey(const ValueKey('text-path-detach')));
     expect(session.selectedLayer!.text!.pathLayerId, isNull);
 
     // Convertir en contour
@@ -185,125 +174,133 @@ void main() {
     expect(find.text('Texte converti en contour vectoriel'), findsOneWidget);
   });
 
-  testWidgets('StylePanel : contour, ombres et remplissages sur calque vectoriel', (tester) async {
-    final session = MockSession();
-    addTearDown(session.dispose);
-    session.addVectorLayer(const VectorData(), name: 'Forme');
-    final id = session.selectedLayer!.id;
+  testWidgets(
+    'StylePanel : contour, ombres et remplissages sur calque vectoriel',
+    (tester) async {
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.addVectorLayer(const VectorData(), name: 'Forme');
+      final id = session.selectedLayer!.id;
 
-    await _pumpPanel(tester, StylePanel(session: session));
-    expect(find.text('Style non destructif'), findsOneWidget);
+      await _pumpPanel(tester, StylePanel(session: session));
+      expect(find.text('Style non destructif'), findsOneWidget);
 
-    // Contour
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('style-stroke-toggle')),
-    );
-    expect(session.layers.firstWhere((l) => l.id == id).styles?.stroke, isNotNull);
-    await _setSlider(tester, 'style-stroke-width', 6);
-    expect(session.selectedLayer!.styles!.stroke!.width, 6);
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('style-stroke-color-${0xFF2DD4BF}')),
-    );
-    expect(session.selectedLayer!.styles!.stroke!.colorArgb, 0xFF2DD4BF);
-    await _tapVisible(tester, find.text('Intérieur'));
-    expect(session.selectedLayer!.styles!.stroke!.position, 'inside');
+      // Contour
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('style-stroke-toggle')),
+      );
+      expect(
+        session.layers.firstWhere((l) => l.id == id).styles?.stroke,
+        isNotNull,
+      );
+      await _setSlider(tester, 'style-stroke-width', 6);
+      expect(session.selectedLayer!.styles!.stroke!.width, 6);
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('style-stroke-color-${0xFF2DD4BF}')),
+      );
+      expect(session.selectedLayer!.styles!.stroke!.colorArgb, 0xFF2DD4BF);
+      await _tapVisible(tester, find.text('Intérieur'));
+      expect(session.selectedLayer!.styles!.stroke!.position, 'inside');
 
-    // Ombres portées
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('style-shadow-add')),
-    );
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('style-shadow-add')),
-    );
-    expect(session.selectedLayer!.styles!.shadows, hasLength(2));
-    expect(session.selectedLayer!.styles!.shadows[1].colorArgb, 0x80000000);
-    expect(session.selectedLayer!.styles!.shadows[1].offsetY, 4);
-    expect(session.selectedLayer!.styles!.shadows[1].blur, 8);
+      // Ombres portées
+      await _tapVisible(tester, find.byKey(const ValueKey('style-shadow-add')));
+      await _tapVisible(tester, find.byKey(const ValueKey('style-shadow-add')));
+      expect(session.selectedLayer!.styles!.shadows, hasLength(2));
+      expect(session.selectedLayer!.styles!.shadows[1].colorArgb, 0x80000000);
+      expect(session.selectedLayer!.styles!.shadows[1].offsetY, 4);
+      expect(session.selectedLayer!.styles!.shadows[1].blur, 8);
 
-    // La dernière ombre ajoutée est sélectionnée.
-    await _setSlider(tester, 'style-shadow-offset-x', 12);
-    expect(session.selectedLayer!.styles!.shadows[1].offsetX, 12);
-    await _setSlider(tester, 'style-shadow-blur', 20);
-    expect(session.selectedLayer!.styles!.shadows[1].blur, 20);
-    await _setSlider(tester, 'style-shadow-spread', 5);
-    expect(session.selectedLayer!.styles!.shadows[1].spread, 5);
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('style-shadow-color-${0xFFE4572E}')),
-    );
-    expect(
-      session.selectedLayer!.styles!.shadows[1].colorArgb,
-      (0xFFE4572E & 0x00FFFFFF) | 0x80000000,
-    );
+      // La dernière ombre ajoutée est sélectionnée.
+      await _setSlider(tester, 'style-shadow-offset-x', 12);
+      expect(session.selectedLayer!.styles!.shadows[1].offsetX, 12);
+      await _setSlider(tester, 'style-shadow-blur', 20);
+      expect(session.selectedLayer!.styles!.shadows[1].blur, 20);
+      await _setSlider(tester, 'style-shadow-spread', 5);
+      expect(session.selectedLayer!.styles!.shadows[1].spread, 5);
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('style-shadow-color-${0xFFE4572E}')),
+      );
+      expect(
+        session.selectedLayer!.styles!.shadows[1].colorArgb,
+        (0xFFE4572E & 0x00FFFFFF) | 0x80000000,
+      );
 
-    // Supprimer la seconde ombre
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('style-shadow-delete-1')),
-    );
-    expect(session.selectedLayer!.styles!.shadows, hasLength(1));
+      // Supprimer la seconde ombre
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('style-shadow-delete-1')),
+      );
+      expect(session.selectedLayer!.styles!.shadows, hasLength(1));
 
-    // Remplissage couleur
-    await _tapVisible(tester, find.text('Couleur'));
-    expect(session.selectedLayer!.styles!.fill!.kind, 'solid');
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('style-fill-color-${0xFFF0C808}')),
-    );
-    expect(session.selectedLayer!.styles!.fill!.colorArgb, 0xFFF0C808);
+      // Remplissage couleur
+      await _tapVisible(tester, find.text('Couleur'));
+      expect(session.selectedLayer!.styles!.fill!.kind, 'solid');
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('style-fill-color-${0xFFF0C808}')),
+      );
+      expect(session.selectedLayer!.styles!.fill!.colorArgb, 0xFFF0C808);
 
-    // Dégradé linéaire
-    await _tapVisible(tester, find.text('Dégradé linéaire'));
-    var fill = session.selectedLayer!.styles!.fill!;
-    expect(fill.kind, 'linear');
-    expect(fill.stops, hasLength(2));
-    expect(fill.stops[0].offset, 0);
-    expect(fill.stops[1].offset, 1);
-    expect(fill.start, isNotNull);
-    expect(fill.end, isNotNull);
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('style-fill-start-${0xFF3F88C5}')),
-    );
-    expect(session.selectedLayer!.styles!.fill!.stops[0].colorArgb, 0xFF3F88C5);
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('style-fill-end-${0xFF7BD88F}')),
-    );
-    expect(session.selectedLayer!.styles!.fill!.stops[1].colorArgb, 0xFF7BD88F);
-    final beforeAngle = session.selectedLayer!.styles!.fill!;
-    await _setSlider(tester, 'style-fill-angle', 90);
-    final afterAngle = session.selectedLayer!.styles!.fill!;
-    expect(afterAngle.kind, 'linear');
-    expect(afterAngle.end!.x, isNot(closeTo(beforeAngle.end!.x, 1e-6)));
+      // Dégradé linéaire
+      await _tapVisible(tester, find.text('Dégradé linéaire'));
+      var fill = session.selectedLayer!.styles!.fill!;
+      expect(fill.kind, 'linear');
+      expect(fill.stops, hasLength(2));
+      expect(fill.stops[0].offset, 0);
+      expect(fill.stops[1].offset, 1);
+      expect(fill.start, isNotNull);
+      expect(fill.end, isNotNull);
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('style-fill-start-${0xFF3F88C5}')),
+      );
+      expect(
+        session.selectedLayer!.styles!.fill!.stops[0].colorArgb,
+        0xFF3F88C5,
+      );
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('style-fill-end-${0xFF7BD88F}')),
+      );
+      expect(
+        session.selectedLayer!.styles!.fill!.stops[1].colorArgb,
+        0xFF7BD88F,
+      );
+      final beforeAngle = session.selectedLayer!.styles!.fill!;
+      await _setSlider(tester, 'style-fill-angle', 90);
+      final afterAngle = session.selectedLayer!.styles!.fill!;
+      expect(afterAngle.kind, 'linear');
+      expect(afterAngle.end!.x, isNot(closeTo(beforeAngle.end!.x, 1e-6)));
 
-    // Dégradé radial
-    await _tapVisible(tester, find.text('Dégradé radial'));
-    fill = session.selectedLayer!.styles!.fill!;
-    expect(fill.kind, 'radial');
-    expect(fill.center, isNotNull);
-    expect(fill.radius, 50);
-    expect(fill.stops[0].offset, 0);
-    expect(fill.stops[1].offset, 1);
-    expect(fill.stops[0].colorArgb, 0xFF3F88C5);
-    expect(fill.stops[1].colorArgb, 0xFF7BD88F);
-    await _setSlider(tester, 'style-fill-center-x', 30);
-    await _setSlider(tester, 'style-fill-radius', 80);
-    fill = session.selectedLayer!.styles!.fill!;
-    expect(fill.center!.x, 30);
-    expect(fill.radius, 80);
+      // Dégradé radial
+      await _tapVisible(tester, find.text('Dégradé radial'));
+      fill = session.selectedLayer!.styles!.fill!;
+      expect(fill.kind, 'radial');
+      expect(fill.center, isNotNull);
+      expect(fill.radius, 50);
+      expect(fill.stops[0].offset, 0);
+      expect(fill.stops[1].offset, 1);
+      expect(fill.stops[0].colorArgb, 0xFF3F88C5);
+      expect(fill.stops[1].colorArgb, 0xFF7BD88F);
+      await _setSlider(tester, 'style-fill-center-x', 30);
+      await _setSlider(tester, 'style-fill-radius', 80);
+      fill = session.selectedLayer!.styles!.fill!;
+      expect(fill.center!.x, 30);
+      expect(fill.radius, 80);
 
-    // Effacer le style
-    await _tapVisible(tester, find.byKey(const ValueKey('style-clear')));
-    expect(session.layers.firstWhere((l) => l.id == id).styles, isNull);
-    expect(find.text('Style effacé'), findsOneWidget);
-  });
+      // Effacer le style
+      await _tapVisible(tester, find.byKey(const ValueKey('style-clear')));
+      expect(session.layers.firstWhere((l) => l.id == id).styles, isNull);
+      expect(find.text('Style effacé'), findsOneWidget);
+    },
+  );
 
-  testWidgets('StylePanel : fonctionne aussi sur un calque raster', (tester) async {
+  testWidgets('StylePanel : fonctionne aussi sur un calque raster', (
+    tester,
+  ) async {
     final session = MockSession();
     addTearDown(session.dispose);
     session.selectLayer('l-bg');

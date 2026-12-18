@@ -61,10 +61,7 @@ const List<String> _retouchTools = [
   'warp',
 ];
 
-Future<void> _pumpCanvasWith(
-  WidgetTester tester,
-  MockSession session,
-) async {
+Future<void> _pumpCanvasWith(WidgetTester tester, MockSession session) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = _canvasSize;
   addTearDown(tester.view.reset);
@@ -109,11 +106,9 @@ void main() {
           _screenOf(tester, const Offset(20, 20)),
         );
         await tester.pump();
-        expect(
-          session.calls,
-          ['begin:20.0,20.0'],
-          reason: '$tool doit démarrer le geste en coordonnées document',
-        );
+        expect(session.calls, [
+          'begin:20.0,20.0',
+        ], reason: '$tool doit démarrer le geste en coordonnées document');
 
         // 68,8 px écran = 20 px document : on arrive sur (40, 40).
         await gesture.moveBy(const Offset(68.8, 68.8));
@@ -212,33 +207,32 @@ void main() {
     },
   );
 
-  testWidgets(
-    'un pointer cancel annule le geste de retouche (9 outils)',
-    (tester) async {
-      final session = await _pumpCanvas(tester);
-      var pointer = 30;
-      for (final tool in _retouchTools) {
-        session.calls.clear();
-        session.selectTool(tool);
-        await tester.pump();
+  testWidgets('un pointer cancel annule le geste de retouche (9 outils)', (
+    tester,
+  ) async {
+    final session = await _pumpCanvas(tester);
+    var pointer = 30;
+    for (final tool in _retouchTools) {
+      session.calls.clear();
+      session.selectTool(tool);
+      await tester.pump();
 
-        final gesture = await tester.startGesture(
-          _screenOf(tester, const Offset(20, 20)),
-          pointer: pointer++,
-        );
-        await gesture.moveBy(const Offset(50, 30));
-        await tester.pump();
-        expect(session.calls.any((call) => call.startsWith('begin:')), isTrue);
-        expect(session.calls.any((call) => call.startsWith('update:')), isTrue);
+      final gesture = await tester.startGesture(
+        _screenOf(tester, const Offset(20, 20)),
+        pointer: pointer++,
+      );
+      await gesture.moveBy(const Offset(50, 30));
+      await tester.pump();
+      expect(session.calls.any((call) => call.startsWith('begin:')), isTrue);
+      expect(session.calls.any((call) => call.startsWith('update:')), isTrue);
 
-        await gesture.cancel();
-        await tester.pump();
-        expect(session.calls.last, 'cancel', reason: tool);
-        expect(session.calls.contains('end'), isFalse, reason: tool);
-      }
-      await tester.pump(const Duration(milliseconds: 400));
-    },
-  );
+      await gesture.cancel();
+      await tester.pump();
+      expect(session.calls.last, 'cancel', reason: tool);
+      expect(session.calls.contains('end'), isFalse, reason: tool);
+    }
+    await tester.pump(const Duration(milliseconds: 400));
+  });
 
   testWidgets(
     'changer d\'outil pendant un geste de retouche annule proprement (9 outils)',

@@ -14,8 +14,8 @@ use imagin_app::ports::{
 };
 use imagin_app::{SessionActor, SessionArchive, SessionCommand, SessionSnapshot, SessionState};
 use imagin_core::{
-    Affine, BooleanOp, ColorProfile, ContentMap, ControlStore, Document, ExportSettings, Fill,
-    Layer, LayerKind, Rect, Rgba8, TileGrid, Vec2, VectorData, VectorPath,
+    Affine, BooleanOp, ColorProfile, ContentMap, ControlStore, DocModel, Document, ExportSettings,
+    Fill, Layer, LayerKind, RecentDocument, Rect, Rgba8, TileGrid, Vec2, VectorData, VectorPath,
 };
 use imagin_io::{DecodedImage, EncodeOptions, ImageFormat, WalJournal};
 
@@ -461,7 +461,9 @@ impl SessionHandle {
             };
             actor.archive().map_err(ImaginError::from)?
         };
-        imagin_io::write_archive(&archive).map_err(ImaginError::from)
+        let bytes = imagin_io::write_archive(&archive).map_err(ImaginError::from)?;
+        let _ = self.persist_recents();
+        Ok(bytes)
     }
 
     /// Ouvre des octets bruts : archive `.imgn` (ZIP), SVG vectoriel ou image
@@ -483,7 +485,59 @@ impl SessionHandle {
             let decoded = imagin_io::decode_image(&bytes).map_err(ImaginError::from)?;
             archive_from_decoded(decoded, &file_name)?
         };
-        self.dispatch(SessionCommand::OpenArchive(archive))
+        self.dispatch(SessionCommand::OpenArchive(archive))?;
+        let _ = self.persist_recents();
+        Ok(())
+    }
+
+    /// Écrit l'index et les archives des projets récents (20 maximum).
+    fn persist_recents(&self) -> Result<(), ImaginError> {
+        let Some(directory) = self
+            .storage_dir
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        else {
+            return Ok(());
+        };
+        let entries = {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Ok(());
+            };
+            actor.recent_entries().map_err(ImaginError::from)?
+        };
+        let projects: Vec<(RecentDocument, SessionArchive)> = entries
+            .into_iter()
+            .filter_map(|(recent, archive)| archive.map(|archive| (recent, archive)))
+            .collect();
+        imagin_io::save_recent_projects(&directory, &projects).map_err(ImaginError::from)
+    }
+
+    /// Restaure les projets récents persistés dans la session.
+    fn restore_persisted_recents(&self) -> Result<(), ImaginError> {
+        let Some(directory) = self
+            .storage_dir
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        else {
+            return Ok(());
+        };
+        let loaded = imagin_io::load_recent_projects(&directory);
+        if loaded.is_empty() {
+            return Ok(());
+        }
+        let mut recents = Vec::with_capacity(loaded.len());
+        let mut archives = BTreeMap::new();
+        for (recent, archive) in loaded {
+            archives.insert(recent.name.clone(), archive);
+            recents.push(recent);
+        }
+        self.dispatch(SessionCommand::RestoreRecents { recents, archives })
     }
 
     /// Configure le répertoire de stockage et branche le journal WAL (M6).
@@ -512,6 +566,7 @@ impl SessionHandle {
             .storage_dir
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(directory);
+        self.restore_persisted_recents()?;
         Ok(())
     }
 
@@ -535,6 +590,7 @@ impl SessionHandle {
         match archive {
             Some(archive) => {
                 self.dispatch(SessionCommand::OpenArchive(archive))?;
+                let _ = self.persist_recents();
                 Ok(true)
             }
             None => Ok(false),
@@ -615,6 +671,78 @@ impl SessionHandle {
         let Some(model) = model else {
             return Ok(Vec::new());
         };
+        let frame = {
+            let mut renderer = self
+                .thumbnail_renderer
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            renderer
+                .render_document(&model)
+                .map_err(ImaginError::from)?
+        };
+        let options = EncodeOptions {
+            format: ImageFormat::Png,
+            quality: 1.0,
+            keep_metadata: false,
+            transparent: true,
+        };
+        imagin_io::encode_image(size, size, &frame.pixels, &options).map_err(ImaginError::from)
+    }
+
+    /// Rend une vignette PNG carrée d'un projet récent (archive réelle en
+    /// cache, ou état courant si ce projet est ouvert). Retourne un vecteur
+    /// vide pour un récent de démonstration sans archive.
+    pub fn recent_thumbnail(&self, name: String, size: u32) -> Result<Vec<u8>, ImaginError> {
+        let size = size.clamp(8, 256);
+        let archive = {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            actor.recent_archive(&name).map_err(ImaginError::from)?
+        };
+        let Some(archive) = archive else {
+            return Ok(Vec::new());
+        };
+        let Some(document) = archive.document.as_ref() else {
+            return Ok(Vec::new());
+        };
+        let source_w = document.width.max(1);
+        let source_h = document.height.max(1);
+        let out = size as f32;
+        let scale = (out / source_w as f32)
+            .min(out / source_h as f32)
+            .max(f32::EPSILON);
+        let draw_w = source_w as f32 * scale;
+        let draw_h = source_h as f32 * scale;
+        let offset_x = (out - draw_w) * 0.5;
+        let offset_y = (out - draw_h) * 0.5;
+        let inv = 1.0 / scale;
+        let view = Affine {
+            a: inv,
+            b: 0.0,
+            c: 0.0,
+            d: inv,
+            e: -offset_x * inv,
+            f: -offset_y * inv,
+        };
+        let profile = ColorProfile::parse_label(&document.color_space).unwrap_or_default();
+        let model = DocModel::from_layers_with_render(
+            size,
+            size,
+            source_w,
+            source_h,
+            view,
+            profile,
+            &archive.layers,
+            &archive.content,
+            &[],
+            0,
+        )
+        .with_effect_controls(archive.controls.clone());
         let frame = {
             let mut renderer = self
                 .thumbnail_renderer
@@ -997,6 +1125,7 @@ impl SessionHandle {
     /// Arrête le thread de session.
     #[flutter_rust_bridge::frb(sync)]
     pub fn shutdown(&self) {
+        let _ = self.persist_recents();
         let mut guard = self
             .actor
             .lock()
@@ -1010,17 +1139,23 @@ impl SessionHandle {
 
     /// Crée un document et réinitialise la session.
     pub fn create_document(&self, spec: NewDocumentSpecDto) -> Result<(), ImaginError> {
-        self.dispatch(SessionCommand::CreateDocument(spec.into()))
+        self.dispatch(SessionCommand::CreateDocument(spec.into()))?;
+        let _ = self.persist_recents();
+        Ok(())
     }
 
     /// Ouvre un document récent.
     pub fn open_recent(&self, recent: RecentDocumentDto) -> Result<(), ImaginError> {
-        self.dispatch(SessionCommand::OpenRecent(recent.into()))
+        self.dispatch(SessionCommand::OpenRecent(recent.into()))?;
+        let _ = self.persist_recents();
+        Ok(())
     }
 
     /// Ferme le document courant.
     pub fn close_document(&self) -> Result<(), ImaginError> {
-        self.dispatch(SessionCommand::CloseDocument)
+        self.dispatch(SessionCommand::CloseDocument)?;
+        let _ = self.persist_recents();
+        Ok(())
     }
 
     // --- outils et vue ----------------------------------------------------
@@ -2728,7 +2863,7 @@ mod tests {
         assert_eq!(snapshot.history_index, 4);
         assert!(snapshot.can_undo);
         assert_eq!(snapshot.applied_adjustments.len(), 1);
-        assert_eq!(snapshot.recents.len(), 4);
+        assert_eq!(snapshot.recents.len(), 0);
         assert_eq!(snapshot.active_tool, "brush");
         assert_eq!(snapshot.workspace, "Édition photo");
         handle.shutdown();
@@ -3441,6 +3576,96 @@ mod tests {
     }
 
     #[test]
+    fn recents_limites_a_20_et_persistes() {
+        let dir = std::env::temp_dir().join(format!("imagin-recents-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dossier temporaire");
+        let handle = create_session().expect("session");
+        handle
+            .set_storage_dir(dir.to_string_lossy().to_string())
+            .expect("stockage");
+        for i in 0..22 {
+            handle
+                .create_document(NewDocumentSpecDto {
+                    name: format!("Projet {i}"),
+                    width: 16,
+                    height: 16,
+                    resolution: 72.0,
+                    color_space: "sRGB".to_string(),
+                    bit_depth: 8,
+                    background: "Transparent".to_string(),
+                })
+                .expect("création");
+        }
+        let snapshot = handle.snapshot();
+        assert_eq!(snapshot.recents.len(), 20);
+        assert_eq!(snapshot.recents[0].name, "Projet 21");
+        assert!(!snapshot
+            .recents
+            .iter()
+            .any(|recent| recent.name == "Projet 0"));
+
+        // Une nouvelle session sur le même stockage retrouve les 20 récents.
+        let restored = create_session().expect("session restaurée");
+        restored
+            .set_storage_dir(dir.to_string_lossy().to_string())
+            .expect("stockage restauré");
+        let restored_snapshot = restored.snapshot();
+        assert_eq!(restored_snapshot.recents.len(), 20);
+        assert_eq!(restored_snapshot.recents[0].name, "Projet 21");
+        let project = restored_snapshot
+            .recents
+            .iter()
+            .find(|recent| recent.name == "Projet 5")
+            .cloned()
+            .expect("projet conservé");
+        restored
+            .open_recent(RecentDocumentDto {
+                name: project.name,
+                size: project.size,
+                age: project.age,
+                seed: project.seed,
+            })
+            .expect("réouverture");
+        assert_eq!(
+            restored.snapshot().document.expect("document").name,
+            "Projet 5"
+        );
+
+        restored.shutdown();
+        handle.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn vignette_projet_recent_png() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Projet Recent", 64, 40);
+        let mut dto = m7_vector_dto();
+        dto.fill = Some(FillDto {
+            kind: "solid".to_string(),
+            color_argb: Some(0xFFFF0000),
+            start: None,
+            end: None,
+            center: None,
+            radius: 0.0,
+            stops: Vec::new(),
+        });
+        handle
+            .add_vector_layer(dto, Some("Forme".to_string()))
+            .expect("calque");
+        let bytes = handle
+            .recent_thumbnail("Projet Recent".to_string(), 64)
+            .expect("vignette");
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        let unknown = handle
+            .recent_thumbnail("Inconnu".to_string(), 64)
+            .expect("vide");
+        assert!(unknown.is_empty());
+        handle.shutdown();
+    }
+
+    #[test]
     fn export_svg_contient_les_traces_et_degrade() {
         let handle = create_session().expect("session");
         small_document(&handle, "Vecteur", 64, 64);
@@ -3876,20 +4101,14 @@ mod tests {
             .into_iter()
             .find(|recent| recent.name == "Mon Projet")
             .expect("récent du projet");
-        let demo = handle
-            .snapshot()
-            .recents
-            .into_iter()
-            .find(|recent| recent.name == "Affiche Festival")
-            .expect("récent de démo");
-        handle.open_recent(demo).expect("démo");
+        small_document(&handle, "Autre Projet", 16, 16);
         assert_eq!(
             handle
                 .snapshot()
                 .document
                 .map(|document| document.name)
                 .as_deref(),
-            Some("Affiche Festival")
+            Some("Autre Projet")
         );
 
         handle.open_recent(real).expect("réouverture projet");

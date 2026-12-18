@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/app.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
+import 'package:imagin/domain/models.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
 
 void main() {
@@ -10,13 +11,16 @@ void main() {
     tester,
   ) async {
     final session = MockSession();
+    session.createDocument(
+      const NewDocumentSpec(name: 'Mon Projet', width: 800, height: 600),
+    );
     await tester.pumpWidget(ImaginApp(session: session));
 
     expect(find.text('ImagIN'), findsOneWidget);
     expect(find.text('Récents'), findsOneWidget);
     expect(find.text('Nouveau document'), findsOneWidget);
 
-    await tester.tap(find.text('Painted Hills').first);
+    await tester.tap(find.text('Mon Projet').first);
     await tester.pumpAndSettle();
 
     expect(find.byType(EditorScreen), findsOneWidget);
@@ -40,7 +44,9 @@ void main() {
     tester,
   ) async {
     final session = MockSession();
-    session.openRecent(session.recents.first);
+    addTearDown(session.dispose);
+    session.selectTool('hand');
+    session.selectLayer('l-bg');
 
     await tester.pumpWidget(
       MaterialApp(

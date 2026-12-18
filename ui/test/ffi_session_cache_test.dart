@@ -12,7 +12,9 @@ import 'package:imagin/src/rust/frb_generated.dart';
 String? _libraryPath() {
   final override = Platform.environment['IMAGIN_FFI_LIB'];
   if (override != null && override.isNotEmpty) return override;
-  final fileName = Platform.isMacOS ? 'libimagin_ffi.dylib' : 'libimagin_ffi.so';
+  final fileName = Platform.isMacOS
+      ? 'libimagin_ffi.dylib'
+      : 'libimagin_ffi.so';
   for (final profile in ['debug', 'release']) {
     final file = File('../core/target/$profile/$fileName');
     if (file.existsSync()) return file.absolute.path;
@@ -68,7 +70,10 @@ void main() {
       expect(identical(session.recents, recents), isTrue);
       expect(identical(session.recents.first, recents.first), isTrue);
       expect(identical(session.appliedAdjustments, applied), isTrue);
-      expect(identical(session.appliedAdjustments.first, applied.first), isTrue);
+      expect(
+        identical(session.appliedAdjustments.first, applied.first),
+        isTrue,
+      );
       expect(identical(session.history, history), isTrue);
       expect(identical(session.history.first, history.first), isTrue);
       expect(identical(session.preview, preview), isTrue);
@@ -95,14 +100,20 @@ void main() {
 
       session.setNumber('adj:adj-1', exposureControl.id, 0.75);
       await session.flush();
-      expect(session.numberValue('adj:adj-1', exposureControl), closeTo(0.75, 1e-9));
+      expect(
+        session.numberValue('adj:adj-1', exposureControl),
+        closeTo(0.75, 1e-9),
+      );
       expect(session.preview.exposure, closeTo(0.75, 1e-9));
       expect(identical(session.preview, previewBefore), isFalse);
       expect(identical(session.preview, session.preview), isTrue);
       expect(identical(session.layers, layersBefore), isFalse);
       expect(identical(session.layers, session.layers), isTrue);
       expect(identical(session.appliedAdjustments, appliedBefore), isFalse);
-      expect(identical(session.appliedAdjustments, session.appliedAdjustments), isTrue);
+      expect(
+        identical(session.appliedAdjustments, session.appliedAdjustments),
+        isTrue,
+      );
 
       final historyBefore = session.history;
       session.toggleRulers();
@@ -130,7 +141,8 @@ void main() {
       expect(identical(session.layers, layersBeforeAdd), isFalse);
       expect(session.layers.first.name, startsWith('Calque cache'));
       expect(identical(session.selectedLayer, selectedBeforeAdd), isFalse);
-      final selectedId = session.snapshot.selectedLayer ?? session.layers.first.id;
+      final selectedId =
+          session.snapshot.selectedLayer ?? session.layers.first.id;
       expect(session.selectedLayer?.id, selectedId);
       expect(
         identical(
@@ -233,7 +245,10 @@ void main() {
           session.numberValue('adj:adj-1', contrastControl),
           closeTo(-0.2, 1e-9),
         );
-        expect(session.numberValue('tool:brush', sizeControl), closeTo(24, 1e-9));
+        expect(
+          session.numberValue('tool:brush', sizeControl),
+          closeTo(24, 1e-9),
+        );
         expect(
           session.numberValue('tool:brush', colorControl),
           closeTo(0xFFFF0000, 1e-9),

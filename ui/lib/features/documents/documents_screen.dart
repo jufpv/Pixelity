@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -90,6 +91,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                 onImport: () => _importDocument(context),
               );
               final recentsPanel = _RecentsPanel(
+                session: session,
                 recents: recents,
                 strings: l10n,
                 standalone: !wide,
@@ -542,6 +544,7 @@ class _HomeActionButton extends StatelessWidget {
 
 class _RecentsPanel extends StatelessWidget {
   const _RecentsPanel({
+    required this.session,
     required this.recents,
     required this.strings,
     required this.onOpen,
@@ -551,6 +554,7 @@ class _RecentsPanel extends StatelessWidget {
     this.standalone = false,
   });
 
+  final ImaginSession session;
   final List<RecentDocument> recents;
   final AppStrings strings;
   final ValueChanged<RecentDocument> onOpen;
@@ -654,8 +658,11 @@ class _RecentsPanel extends StatelessWidget {
             ),
             itemCount: recents.length,
             separatorBuilder: (_, _) => const SizedBox(height: Gaps.s),
-            itemBuilder: (context, i) =>
-                _RecentRow(recent: recents[i], onTap: () => onOpen(recents[i])),
+            itemBuilder: (context, i) => _RecentRow(
+              session: session,
+              recent: recents[i],
+              onTap: () => onOpen(recents[i]),
+            ),
           )
         else
           Expanded(
@@ -669,6 +676,7 @@ class _RecentsPanel extends StatelessWidget {
               itemCount: recents.length,
               separatorBuilder: (_, _) => const SizedBox(height: Gaps.s),
               itemBuilder: (context, i) => _RecentRow(
+                session: session,
                 recent: recents[i],
                 onTap: () => onOpen(recents[i]),
               ),
@@ -685,8 +693,13 @@ class _RecentsPanel extends StatelessWidget {
 }
 
 class _RecentRow extends StatelessWidget {
-  const _RecentRow({required this.recent, required this.onTap});
+  const _RecentRow({
+    required this.session,
+    required this.recent,
+    required this.onTap,
+  });
 
+  final ImaginSession session;
   final RecentDocument recent;
   final VoidCallback onTap;
 
@@ -710,14 +723,7 @@ class _RecentRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 54,
-                  height: 54,
-                  child: CustomPaint(painter: _ThumbPainter(recent.seed)),
-                ),
-              ),
+              _RecentThumbnail(session: session, recent: recent),
               const SizedBox(width: Gaps.m),
               Expanded(
                 child: Column(
@@ -751,6 +757,74 @@ class _RecentRow extends StatelessWidget {
               ),
               const Icon(Icons.chevron_right, size: 18, color: Pal.textFaint),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RecentThumbnail extends StatefulWidget {
+  const _RecentThumbnail({required this.session, required this.recent});
+
+  final ImaginSession session;
+  final RecentDocument recent;
+
+  @override
+  State<_RecentThumbnail> createState() => _RecentThumbnailState();
+}
+
+class _RecentThumbnailState extends State<_RecentThumbnail> {
+  Future<Uint8List?>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _RecentThumbnail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session ||
+        oldWidget.recent.name != widget.recent.name ||
+        oldWidget.recent.size != widget.recent.size ||
+        oldWidget.recent.age != widget.recent.age) {
+      _load();
+    }
+  }
+
+  void _load() {
+    _future = widget.session.recentThumbnail(widget.recent.name, size: 96);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: SizedBox(
+        width: 54,
+        height: 54,
+        child: ColoredBox(
+          color: Pal.surfaceHigh,
+          child: FutureBuilder<Uint8List?>(
+            future: _future,
+            builder: (context, snapshot) {
+              final bytes = snapshot.data;
+              if (bytes != null && bytes.isNotEmpty) {
+                return Image.memory(
+                  bytes,
+                  key: ValueKey(
+                    'documents-recent-thumbnail-${widget.recent.name}',
+                  ),
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, _, _) =>
+                      CustomPaint(painter: _ThumbPainter(widget.recent.seed)),
+                );
+              }
+              return CustomPaint(painter: _ThumbPainter(widget.recent.seed));
+            },
           ),
         ),
       ),

@@ -215,7 +215,10 @@ void main() {
       expect(diagnostics.activeBackend, anyOf('cpu', 'gpu'));
       expect(diagnostics.gpuAvailable, diagnostics.isGpu);
       expect(session.usesGpuRenderer, diagnostics.isGpu);
-      expect(session.snapshot.renderer.activeBackend, diagnostics.activeBackend);
+      expect(
+        session.snapshot.renderer.activeBackend,
+        diagnostics.activeBackend,
+      );
       expect(session.snapshot.renderer.preference, diagnostics.preference);
 
       session.createDocument(
@@ -269,10 +272,7 @@ void main() {
       );
       final frame = session.canvasFrame!;
       final center = (32 * 64 + 32) * 4;
-      expect(
-        frame.pixels.sublist(center, center + 4),
-        [255, 255, 255, 255],
-      );
+      expect(frame.pixels.sublist(center, center + 4), [255, 255, 255, 255]);
 
       session.beginLayerTransform(whiteLayer.id);
       session.updateLayerTransform(whiteLayer.id, 8, 4);
@@ -297,121 +297,127 @@ void main() {
       expect((emptyLayer.width, emptyLayer.height), (0, 0));
     });
 
-    test('M9 : transport frame prémultiplié côté GPU et patches cohérents', () async {
-      session.createDocument(
-        NewDocumentSpec(
-          name: 'Transport M9',
-          width: 64,
-          height: 64,
-          background: 'Transparent',
-        ),
-      );
-      await session.flush();
-      const viewport = CanvasViewportRequest(
-        x: 0,
-        y: 0,
-        width: 64,
-        height: 64,
-        outWidth: 64,
-        outHeight: 64,
-      );
-      await session.requestViewport(viewport);
-      final first = session.canvasFrame!;
-      final gpuActive = session.rendererDiagnostics.isGpu;
-      expect(first.isValid, isTrue);
-      expect(isFramePremultiplied(first), gpuActive);
-
-      // Deuxième frame après un petit trait : la frame reste cohérente et
-      // conserve le même format de pixels, y compris si le cœur renvoie un
-      // patch partiel.
-      session.selectTool('brush');
-      session.setNumber('tool:brush', 'color', 0xFFFF0000);
-      session.setNumber('tool:brush', 'size', 8);
-      session.setNumber('tool:brush', 'opacity', 1);
-      session.setNumber('tool:brush', 'flow', 1);
-      session.setNumber('tool:brush', 'hardness', 1);
-      session.setNumber('tool:brush', 'smoothing', 0);
-      session.beginStroke(x: 20, y: 20);
-      session.updateStroke(x: 28, y: 20);
-      session.endStroke();
-      await session.flush();
-      await session.requestViewport(viewport);
-      final second = session.canvasFrame!;
-      expect(second.isValid, isTrue);
-      expect(isFramePremultiplied(second), session.rendererDiagnostics.isGpu);
-      final region = second.updatedRegion;
-      expect(region, isNotNull);
-      final left = region!.left.round();
-      final top = region.top.round();
-      final width = region.width.round();
-      final offset = ((20 - top) * width + (24 - left)) * 4;
-      expect(second.pixels[offset], 255);
-      expect(second.pixels[offset + 3], 255);
-    });
-
-    test('frame pacing : frames et transformations live séparées du notifier UI', () async {
-      final frameReceived = Completer<void>();
-      final liveReceived = Completer<void>();
-      final uiAfterEnd = Completer<void>();
-      var uiNotifications = 0;
-      void onUi() {
-        uiNotifications++;
-        if (liveReceived.isCompleted && !uiAfterEnd.isCompleted) {
-          uiAfterEnd.complete();
-        }
-      }
-
-      void onFrame() {
-        if (!frameReceived.isCompleted) frameReceived.complete();
-      }
-
-      void onLive() {
-        if (!liveReceived.isCompleted) liveReceived.complete();
-      }
-
-      session.createDocument(
-        const NewDocumentSpec(
-          name: 'Frame pacing',
-          width: 64,
-          height: 64,
-          background: 'Transparent',
-        ),
-      );
-      await session.flush();
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      session.addListener(onUi);
-      session.canvasFrameListenable.addListener(onFrame);
-      session.liveStateListenable.addListener(onLive);
-      addTearDown(() {
-        session.removeListener(onUi);
-        session.canvasFrameListenable.removeListener(onFrame);
-        session.liveStateListenable.removeListener(onLive);
-      });
-      await session.requestViewport(
-        const CanvasViewportRequest(
+    test(
+      'M9 : transport frame prémultiplié côté GPU et patches cohérents',
+      () async {
+        session.createDocument(
+          NewDocumentSpec(
+            name: 'Transport M9',
+            width: 64,
+            height: 64,
+            background: 'Transparent',
+          ),
+        );
+        await session.flush();
+        const viewport = CanvasViewportRequest(
           x: 0,
           y: 0,
           width: 64,
           height: 64,
-          outWidth: 32,
-          outHeight: 32,
-        ),
-      );
-      await frameReceived.future.timeout(const Duration(seconds: 5));
-      expect(uiNotifications, 0);
+          outWidth: 64,
+          outHeight: 64,
+        );
+        await session.requestViewport(viewport);
+        final first = session.canvasFrame!;
+        final gpuActive = session.rendererDiagnostics.isGpu;
+        expect(first.isValid, isTrue);
+        expect(isFramePremultiplied(first), gpuActive);
 
-      final layer = session.selectedLayer!;
-      session.beginLayerTransform(layer.id);
-      session.updateLayerTransform(layer.id, 12, 6);
-      await liveReceived.future.timeout(const Duration(seconds: 5));
-      expect(uiNotifications, 0, reason: 'pas de rebuild UI pendant le drag');
-      session.endLayerTransform();
-      await uiAfterEnd.future.timeout(const Duration(seconds: 5));
-      expect(uiNotifications, greaterThan(0));
-      final moved = session.layers.firstWhere((item) => item.id == layer.id);
-      expect(moved.transform.e, closeTo(12, 1e-3));
-      expect(moved.transform.f, closeTo(6, 1e-3));
-    });
+        // Deuxième frame après un petit trait : la frame reste cohérente et
+        // conserve le même format de pixels, y compris si le cœur renvoie un
+        // patch partiel.
+        session.selectTool('brush');
+        session.setNumber('tool:brush', 'color', 0xFFFF0000);
+        session.setNumber('tool:brush', 'size', 8);
+        session.setNumber('tool:brush', 'opacity', 1);
+        session.setNumber('tool:brush', 'flow', 1);
+        session.setNumber('tool:brush', 'hardness', 1);
+        session.setNumber('tool:brush', 'smoothing', 0);
+        session.beginStroke(x: 20, y: 20);
+        session.updateStroke(x: 28, y: 20);
+        session.endStroke();
+        await session.flush();
+        await session.requestViewport(viewport);
+        final second = session.canvasFrame!;
+        expect(second.isValid, isTrue);
+        expect(isFramePremultiplied(second), session.rendererDiagnostics.isGpu);
+        final region = second.updatedRegion;
+        expect(region, isNotNull);
+        final left = region!.left.round();
+        final top = region.top.round();
+        final width = region.width.round();
+        final offset = ((20 - top) * width + (24 - left)) * 4;
+        expect(second.pixels[offset], 255);
+        expect(second.pixels[offset + 3], 255);
+      },
+    );
+
+    test(
+      'frame pacing : frames et transformations live séparées du notifier UI',
+      () async {
+        final frameReceived = Completer<void>();
+        final liveReceived = Completer<void>();
+        final uiAfterEnd = Completer<void>();
+        var uiNotifications = 0;
+        void onUi() {
+          uiNotifications++;
+          if (liveReceived.isCompleted && !uiAfterEnd.isCompleted) {
+            uiAfterEnd.complete();
+          }
+        }
+
+        void onFrame() {
+          if (!frameReceived.isCompleted) frameReceived.complete();
+        }
+
+        void onLive() {
+          if (!liveReceived.isCompleted) liveReceived.complete();
+        }
+
+        session.createDocument(
+          const NewDocumentSpec(
+            name: 'Frame pacing',
+            width: 64,
+            height: 64,
+            background: 'Transparent',
+          ),
+        );
+        await session.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        session.addListener(onUi);
+        session.canvasFrameListenable.addListener(onFrame);
+        session.liveStateListenable.addListener(onLive);
+        addTearDown(() {
+          session.removeListener(onUi);
+          session.canvasFrameListenable.removeListener(onFrame);
+          session.liveStateListenable.removeListener(onLive);
+        });
+        await session.requestViewport(
+          const CanvasViewportRequest(
+            x: 0,
+            y: 0,
+            width: 64,
+            height: 64,
+            outWidth: 32,
+            outHeight: 32,
+          ),
+        );
+        await frameReceived.future.timeout(const Duration(seconds: 5));
+        expect(uiNotifications, 0);
+
+        final layer = session.selectedLayer!;
+        session.beginLayerTransform(layer.id);
+        session.updateLayerTransform(layer.id, 12, 6);
+        await liveReceived.future.timeout(const Duration(seconds: 5));
+        expect(uiNotifications, 0, reason: 'pas de rebuild UI pendant le drag');
+        session.endLayerTransform();
+        await uiAfterEnd.future.timeout(const Duration(seconds: 5));
+        expect(uiNotifications, greaterThan(0));
+        final moved = session.layers.firstWhere((item) => item.id == layer.id);
+        expect(moved.transform.e, closeTo(12, 1e-3));
+        expect(moved.transform.f, closeTo(6, 1e-3));
+      },
+    );
 
     test('frame pacing : frame inchangée non réémise', () async {
       session.createDocument(
@@ -494,52 +500,57 @@ void main() {
       expect(
         session.viewportRequestsDispatched - dispatchedBefore,
         2,
-        reason: 'la requête en vol + la dernière en attente, la seconde écrasée',
+        reason:
+            'la requête en vol + la dernière en attente, la seconde écrasée',
       );
-      expect(
-        session.viewportRequestsCoalesced - coalescedBefore,
-        2,
-      );
+      expect(session.viewportRequestsCoalesced - coalescedBefore, 2);
       final frame = session.canvasFrame!;
       expect(frame.viewport, latest);
       expect((frame.width, frame.height), (48, 48));
     });
 
-    test('M9 : les mises à jour de déplacement sont coalescées sans perte', () async {
-      session.createDocument(
-        NewDocumentSpec(
-          name: 'Déplacement M9',
-          width: 64,
-          height: 64,
-          background: 'Transparent',
-        ),
-      );
-      await session.flush();
-      final layer = session.selectedLayer!;
-      session.beginLayerTransform(layer.id);
-      for (var i = 1; i <= 40; i++) {
-        session.updateLayerTransform(layer.id, i * 1.0, i * 0.5);
-      }
-      session.endLayerTransform();
-      await session.flush();
-      final moved = session.layers.firstWhere((item) => item.id == layer.id);
-      expect(moved.transform.e, closeTo(40.0, 1e-3));
-      expect(moved.transform.f, closeTo(20.0, 1e-3));
-      expect(session.history.last.label, 'Déplacer — ${moved.name}');
+    test(
+      'M9 : les mises à jour de déplacement sont coalescées sans perte',
+      () async {
+        session.createDocument(
+          NewDocumentSpec(
+            name: 'Déplacement M9',
+            width: 64,
+            height: 64,
+            background: 'Transparent',
+          ),
+        );
+        await session.flush();
+        final layer = session.selectedLayer!;
+        session.beginLayerTransform(layer.id);
+        for (var i = 1; i <= 40; i++) {
+          session.updateLayerTransform(layer.id, i * 1.0, i * 0.5);
+        }
+        session.endLayerTransform();
+        await session.flush();
+        final moved = session.layers.firstWhere((item) => item.id == layer.id);
+        expect(moved.transform.e, closeTo(40.0, 1e-3));
+        expect(moved.transform.f, closeTo(20.0, 1e-3));
+        expect(session.history.last.label, 'Déplacer — ${moved.name}');
 
-      // Annulation d'un geste : la dernière position en attente est ignorée.
-      session.beginLayerTransform(layer.id);
-      session.updateLayerTransform(layer.id, 10, 10);
-      session.updateLayerTransform(layer.id, 30, 15);
-      session.cancelLayerTransform();
-      await session.flush();
-      final cancelled = session.layers.firstWhere((item) => item.id == layer.id);
-      expect(cancelled.transform.e, closeTo(40.0, 1e-3));
-      expect(cancelled.transform.f, closeTo(20.0, 1e-3));
-    });
+        // Annulation d'un geste : la dernière position en attente est ignorée.
+        session.beginLayerTransform(layer.id);
+        session.updateLayerTransform(layer.id, 10, 10);
+        session.updateLayerTransform(layer.id, 30, 15);
+        session.cancelLayerTransform();
+        await session.flush();
+        final cancelled = session.layers.firstWhere(
+          (item) => item.id == layer.id,
+        );
+        expect(cancelled.transform.e, closeTo(40.0, 1e-3));
+        expect(cancelled.transform.f, closeTo(20.0, 1e-3));
+      },
+    );
 
     test('masquer le fond sélectionné laisse un calque peignable', () async {
-      session.openRecent(session.recents[2]);
+      session.openRecent(
+        const RecentDocument('Deux Calques', '3000 × 3000 px', 'hier', 4),
+      );
       await session.flush();
       final background = session.layers[1].id;
       session.selectLayer(background);
@@ -641,21 +652,39 @@ void main() {
       expect(first.pixels[((40 * 128) + 25) * 4 + 3], 255);
     });
 
-    test('openRecent recharge l\'illustration de démonstration', () async {
-      session.openRecent(session.recents[1]);
+    test('openRecent restaure un projet réel et sa frame', () async {
+      session.createDocument(
+        const NewDocumentSpec(
+          name: 'Projet réel',
+          width: 64,
+          height: 48,
+          background: 'Blanc',
+        ),
+      );
       await session.flush();
-      expect(session.document?.name, 'Affiche Festival');
+      final recent = session.recents.first;
+      session.createDocument(
+        const NewDocumentSpec(
+          name: 'Autre projet',
+          width: 32,
+          height: 32,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.openRecent(recent);
+      await session.flush();
+      expect(session.document?.name, 'Projet réel');
       expect(session.activeToolId, 'hand');
-      expect(session.layers.map((layer) => layer.name), ['Calque 1', 'Arrière-plan']);
 
       await session.requestViewport(
         const CanvasViewportRequest(
           x: 0,
           y: 0,
-          width: 2480,
-          height: 3508,
+          width: 64,
+          height: 48,
           outWidth: 32,
-          outHeight: 45,
+          outHeight: 24,
         ),
       );
       await session.flush();
@@ -668,7 +697,11 @@ void main() {
           break;
         }
       }
-      expect(opaque, isTrue, reason: 'la frame du récent ne doit pas être vide');
+      expect(
+        opaque,
+        isTrue,
+        reason: 'la frame du récent ne doit pas être vide',
+      );
     });
 
     test('une commande produit un événement et met à jour le cache', () async {
@@ -695,27 +728,30 @@ void main() {
       expect(session.document?.dirty, isTrue);
     });
 
-    test('addLayer insère toujours au premier plan comme MockSession', () async {
-      final mock = MockSession();
-      addTearDown(mock.dispose);
-      session.selectLayer('l-bg');
-      mock.selectLayer('l-bg');
-      await session.flush();
+    test(
+      'addLayer insère toujours au premier plan comme MockSession',
+      () async {
+        final mock = MockSession();
+        addTearDown(mock.dispose);
+        session.selectLayer('l-bg');
+        mock.selectLayer('l-bg');
+        await session.flush();
 
-      session.addLayer(name: 'Calque');
-      mock.addLayer(name: 'Calque');
-      await session.flush();
+        session.addLayer(name: 'Calque');
+        mock.addLayer(name: 'Calque');
+        await session.flush();
 
-      expect(session.layers.length, mock.layers.length);
-      expect(
-        session.layers.map((layer) => layer.id).toList(),
-        mock.layers.map((layer) => layer.id).toList(),
-      );
-      expect(session.layers.first.name, 'Calque 6');
-      expect(session.selectedLayer?.id, mock.selectedLayer?.id);
-      expect(session.history.last.label, 'Nouveau calque');
-      expect(session.history.last.icon, Icons.add);
-    });
+        expect(session.layers.length, mock.layers.length);
+        expect(
+          session.layers.map((layer) => layer.id).toList(),
+          mock.layers.map((layer) => layer.id).toList(),
+        );
+        expect(session.layers.first.name, 'Calque 6');
+        expect(session.selectedLayer?.id, mock.selectedLayer?.id);
+        expect(session.history.last.label, 'Nouveau calque');
+        expect(session.history.last.icon, Icons.add);
+      },
+    );
 
     test('applyAdjustment ajoute un réglage et un calque', () async {
       final spec = catalog.adjustments.firstWhere((a) => a.id == 'exposure');
@@ -1748,47 +1784,50 @@ void main() {
       expect(session.history.last.icon, Icons.gesture);
     });
 
-    test('M8 : un calque vide a une taille nulle, le pinceau la définit', () async {
-      session.createDocument(
-        NewDocumentSpec(
-          name: 'Bornes',
-          width: 512,
-          height: 512,
-          background: 'Transparent',
-        ),
-      );
-      await session.flush();
-      expect(session.layers.single.width, 0);
-      expect(session.layers.single.height, 0);
+    test(
+      'M8 : un calque vide a une taille nulle, le pinceau la définit',
+      () async {
+        session.createDocument(
+          NewDocumentSpec(
+            name: 'Bornes',
+            width: 512,
+            height: 512,
+            background: 'Transparent',
+          ),
+        );
+        await session.flush();
+        expect(session.layers.single.width, 0);
+        expect(session.layers.single.height, 0);
 
-      session.selectTool('brush');
-      session.setNumber('tool:brush', 'color', 0xFFFF0000);
-      for (final entry in {
-        'size': 12.0,
-        'hardness': 1.0,
-        'opacity': 1.0,
-        'flow': 1.0,
-        'smoothing': 0.0,
-      }.entries) {
-        session.setNumber('tool:brush', entry.key, entry.value);
-      }
-      await session.flush();
-      session.beginStroke(x: 300, y: 300);
-      session.updateStroke(x: 330, y: 310);
-      session.endStroke();
-      await session.flush();
-      final painted = session.layers.single;
-      expect(painted.width, greaterThan(0));
-      expect(painted.height, greaterThan(0));
-      expect(painted.width, lessThan(512));
-      expect(painted.height, lessThan(512));
+        session.selectTool('brush');
+        session.setNumber('tool:brush', 'color', 0xFFFF0000);
+        for (final entry in {
+          'size': 12.0,
+          'hardness': 1.0,
+          'opacity': 1.0,
+          'flow': 1.0,
+          'smoothing': 0.0,
+        }.entries) {
+          session.setNumber('tool:brush', entry.key, entry.value);
+        }
+        await session.flush();
+        session.beginStroke(x: 300, y: 300);
+        session.updateStroke(x: 330, y: 310);
+        session.endStroke();
+        await session.flush();
+        final painted = session.layers.single;
+        expect(painted.width, greaterThan(0));
+        expect(painted.height, greaterThan(0));
+        expect(painted.width, lessThan(512));
+        expect(painted.height, lessThan(512));
 
-      session.addLayer();
-      await session.flush();
-      final blank = session.selectedLayer!;
-      expect(blank.width, 0);
-      expect(blank.height, 0);
-    });
+        session.addLayer();
+        await session.flush();
+        final blank = session.selectedLayer!;
+        expect(blank.width, 0);
+        expect(blank.height, 0);
+      },
+    );
 
     test('M7 : conversion erreurs typées et booléen erreurs typées', () async {
       session.createDocument(
@@ -1824,91 +1863,96 @@ void main() {
       expect(error, isA<ffi.ImaginError>());
       expect((error! as ffi.ImaginError).code, 'not_vector_layer');
     });
-    test('cropLayers rogne le calque sélectionné sans redimensionner le document', () async {
-      session.createDocument(
-        NewDocumentSpec(
-          name: 'CropLayers',
+    test(
+      'cropLayers rogne le calque sélectionné sans redimensionner le document',
+      () async {
+        session.createDocument(
+          NewDocumentSpec(
+            name: 'CropLayers',
+            width: 64,
+            height: 64,
+            background: 'Transparent',
+          ),
+        );
+        await session.flush();
+        session.selectTool('brush');
+        final brush = catalog.toolById('brush')!;
+        for (final entry in {
+          'size': 10.0,
+          'opacity': 1.0,
+          'flow': 1.0,
+          'hardness': 1.0,
+          'smoothing': 0.0,
+          'color': 0xFFFF0000,
+        }.entries) {
+          if (entry.key == 'color') {
+            final color = brush.options.firstWhere((o) => o.id == 'color');
+            session.setNumber('tool:brush', color.id, entry.value);
+          } else {
+            final opt = brush.options.firstWhere((o) => o.id == entry.key);
+            session.setNumber('tool:brush', opt.id, entry.value);
+          }
+        }
+        session.beginStroke(x: 10, y: 30);
+        session.updateStroke(x: 50, y: 30);
+        session.endStroke();
+        await session.flush();
+
+        const viewport = CanvasViewportRequest(
+          x: 0,
+          y: 0,
           width: 64,
           height: 64,
-          background: 'Transparent',
-        ),
-      );
-      await session.flush();
-      session.selectTool('brush');
-      final brush = catalog.toolById('brush')!;
-      for (final entry in {
-        'size': 10.0,
-        'opacity': 1.0,
-        'flow': 1.0,
-        'hardness': 1.0,
-        'smoothing': 0.0,
-        'color': 0xFFFF0000,
-      }.entries) {
-        if (entry.key == 'color') {
-          final color = brush.options.firstWhere((o) => o.id == 'color');
-          session.setNumber('tool:brush', color.id, entry.value);
-        } else {
-          final opt = brush.options.firstWhere((o) => o.id == entry.key);
-          session.setNumber('tool:brush', opt.id, entry.value);
+          outWidth: 64,
+          outHeight: 64,
+        );
+        await session.requestViewport(viewport);
+        final before = session.canvasFrame!;
+        int beforePixel(int x, int y, int c) =>
+            before.pixels[(y * 64 + x) * 4 + c];
+        expect(beforePixel(50, 30, 0), 255);
+        expect(beforePixel(50, 30, 3), 255);
+
+        final revisionBefore = session.contentRevision;
+        final event = Completer<void>();
+        void onChanged() {
+          if (!event.isCompleted) event.complete();
         }
-      }
-      session.beginStroke(x: 10, y: 30);
-      session.updateStroke(x: 50, y: 30);
-      session.endStroke();
-      await session.flush();
 
-      const viewport = CanvasViewportRequest(
-        x: 0,
-        y: 0,
-        width: 64,
-        height: 64,
-        outWidth: 64,
-        outHeight: 64,
-      );
-      await session.requestViewport(viewport);
-      final before = session.canvasFrame!;
-      int beforePixel(int x, int y, int c) =>
-          before.pixels[(y * 64 + x) * 4 + c];
-      expect(beforePixel(50, 30, 0), 255);
-      expect(beforePixel(50, 30, 3), 255);
+        session.addListener(onChanged);
+        session.cropLayers(x: 0, y: 0, width: 32, height: 64);
+        await event.future.timeout(const Duration(seconds: 5));
+        session.removeListener(onChanged);
+        expect(session.contentRevision, greaterThan(revisionBefore));
+        expect(session.document?.width, 64);
+        expect(session.document?.height, 64);
+        final croppedLayer = session.layers.first;
+        expect(croppedLayer.hasMask, isFalse);
+        // Les bornes du calque s'adaptent au contenu réellement conservé.
+        expect(croppedLayer.width, inInclusiveRange(1, 32));
+        expect(croppedLayer.height, inInclusiveRange(1, 64));
+        expect(session.history.last.label, 'Rogner — Calque 1');
 
-      final revisionBefore = session.contentRevision;
-      final event = Completer<void>();
-      void onChanged() {
-        if (!event.isCompleted) event.complete();
-      }
-      session.addListener(onChanged);
-      session.cropLayers(x: 0, y: 0, width: 32, height: 64);
-      await event.future.timeout(const Duration(seconds: 5));
-      session.removeListener(onChanged);
-      expect(session.contentRevision, greaterThan(revisionBefore));
-      expect(session.document?.width, 64);
-      expect(session.document?.height, 64);
-      final croppedLayer = session.layers.first;
-      expect(croppedLayer.hasMask, isFalse);
-      // Les bornes du calque s'adaptent au contenu réellement conservé.
-      expect(croppedLayer.width, inInclusiveRange(1, 32));
-      expect(croppedLayer.height, inInclusiveRange(1, 64));
-      expect(session.history.last.label, 'Rogner — Calque 1');
-
-      // Sans bouger de calque, la frame suivante reflète immédiatement le rognage.
-      await session.requestViewport(viewport);
-      final after = session.canvasFrame!;
-      final region = after.updatedRegion;
-      int afterPixel(int x, int y, int c) {
-        if (region == null) return after.pixels[(y * 64 + x) * 4 + c];
-        final left = region.left.round();
-        final top = region.top.round();
-        final width = region.width.round();
-        final height = region.height.round();
-        if (x < left || y < top || x >= left + width || y >= top + height) {
-          return before.pixels[(y * 64 + x) * 4 + c];
+        // Sans bouger de calque, la frame suivante reflète immédiatement le rognage.
+        await session.requestViewport(viewport);
+        final after = session.canvasFrame!;
+        final region = after.updatedRegion;
+        int afterPixel(int x, int y, int c) {
+          if (region == null) return after.pixels[(y * 64 + x) * 4 + c];
+          final left = region.left.round();
+          final top = region.top.round();
+          final width = region.width.round();
+          final height = region.height.round();
+          if (x < left || y < top || x >= left + width || y >= top + height) {
+            return before.pixels[(y * 64 + x) * 4 + c];
+          }
+          return after.pixels[((y - top) * width + (x - left)) * 4 + c];
         }
-        return after.pixels[((y - top) * width + (x - left)) * 4 + c];
-      }
-      expect(afterPixel(10, 30, 0), 255);
-      expect(afterPixel(10, 30, 3), 255);
-      expect(afterPixel(50, 30, 3), 0);
-    });
+
+        expect(afterPixel(10, 30, 0), 255);
+        expect(afterPixel(10, 30, 3), 255);
+        expect(afterPixel(50, 30, 3), 0);
+      },
+    );
   }, skip: skipReason);
 }

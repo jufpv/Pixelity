@@ -12,7 +12,6 @@ import '../../data/platform_io.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
-import '../settings/settings_screen.dart';
 import 'canvas_view.dart';
 import 'canvas_zoom.dart';
 import 'export_sheet.dart';
@@ -813,16 +812,6 @@ class _EditorScreenState extends State<EditorScreen> {
       case 'Propriétés':
         _closePanel();
         _showProperties(context);
-      case 'Espace de travail':
-        _closePanel();
-        _showWorkspace(context);
-      case 'Préférences':
-        _closePanel();
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => SettingsScreen(session: session),
-          ),
-        );
       case 'Règles':
         session.toggleRulers();
       case 'Grille':
@@ -950,41 +939,6 @@ class _EditorScreenState extends State<EditorScreen> {
             child: Text(l10n.t('close')),
           ),
         ],
-      ),
-    );
-  }
-
-  void _showWorkspace(BuildContext context) {
-    final l10n = AppStrings.of(context);
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Pal.surface,
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: Gaps.l),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SheetGrabber(),
-              PanelHeader(
-                title: l10n.t('workspaceTitle'),
-                subtitle: l10n.t('workspaceSubtitle'),
-              ),
-              for (final w in catalog.workspacePresets)
-                ActionRow(
-                  label: w,
-                  icon: w == session.workspace
-                      ? Icons.check_circle
-                      : Icons.circle_outlined,
-                  onTap: () {
-                    session.setWorkspace(w);
-                    Navigator.pop(sheetContext);
-                  },
-                ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -1217,42 +1171,28 @@ class _MorePanel extends StatelessWidget {
             children: [
               ActionRow(
                 label: strings.t('moreExport'),
-                hint: strings.t('moreExportHint'),
                 icon: Icons.file_download_outlined,
                 onTap: () => onSelect('Exporter'),
               ),
               ActionRow(
                 label: strings.t('moreSave'),
-                hint: strings.t('moreSaveHint'),
                 icon: Icons.save_outlined,
                 onTap: () => onSelect('Enregistrer'),
               ),
               ActionRow(
                 label: strings.t('moreShare'),
-                hint: strings.t('moreShareHint'),
                 icon: Icons.share_outlined,
                 onTap: () => onSelect('Partager'),
               ),
               const Divider(height: 1),
               ActionRow(
                 label: strings.t('moreProperties'),
-                hint:
-                    '${session.document?.sizeLabel} · ${session.document?.colorSpace}',
                 icon: Icons.info_outline,
                 onTap: () => onSelect('Propriétés'),
-              ),
-              ActionRow(
-                label: strings.t('moreWorkspace'),
-                hint: session.workspace,
-                icon: Icons.dashboard_customize_outlined,
-                onTap: () => onSelect('Espace de travail'),
               ),
               const Divider(height: 1),
               ActionRow(
                 label: strings.t('moreRulers'),
-                hint: session.showRulers
-                    ? strings.t('shownF')
-                    : strings.t('hiddenF'),
                 icon: session.showRulers
                     ? Icons.check_box
                     : Icons.check_box_outline_blank,
@@ -1260,9 +1200,6 @@ class _MorePanel extends StatelessWidget {
               ),
               ActionRow(
                 label: strings.t('moreGrid'),
-                hint: session.showGrid
-                    ? strings.t('shownF')
-                    : strings.t('hiddenF'),
                 icon: session.showGrid
                     ? Icons.check_box
                     : Icons.check_box_outline_blank,
@@ -1270,9 +1207,6 @@ class _MorePanel extends StatelessWidget {
               ),
               ActionRow(
                 label: strings.t('moreGuides'),
-                hint: session.showGuides
-                    ? strings.t('shownM')
-                    : strings.t('hiddenM'),
                 icon: session.showGuides
                     ? Icons.check_box
                     : Icons.check_box_outline_blank,
@@ -1280,9 +1214,6 @@ class _MorePanel extends StatelessWidget {
               ),
               ActionRow(
                 label: strings.t('moreSnap'),
-                hint: session.snapEnabled
-                    ? strings.t('enabled')
-                    : strings.t('disabled'),
                 icon: session.snapEnabled
                     ? Icons.check_box
                     : Icons.check_box_outline_blank,
@@ -1290,29 +1221,15 @@ class _MorePanel extends StatelessWidget {
               ),
               const Divider(height: 1),
               ActionRow(
-                label: strings.t('moreText'),
-                hint: strings.t('moreTextHint'),
-                icon: Icons.title,
-                onTap: () => onSelect('Texte'),
-              ),
-              ActionRow(
                 label: strings.t('moreStyles'),
-                hint: strings.t('moreStylesHint'),
                 icon: Icons.auto_awesome,
                 onTap: () => onSelect('Styles'),
               ),
               ActionRow(
                 key: const ValueKey('auto-actions-entry'),
                 label: strings.t('moreAuto'),
-                hint: strings.t('moreAutoHint'),
                 icon: Icons.auto_fix_high,
                 onTap: () => onSelect('Automatique'),
-              ),
-              const Divider(height: 1),
-              ActionRow(
-                label: strings.t('morePreferences'),
-                icon: Icons.settings_outlined,
-                onTap: () => onSelect('Préférences'),
               ),
               const Divider(height: 1),
               ActionRow(

@@ -130,43 +130,45 @@ void main() {
     expect(session.calls.any((call) => call.startsWith('update:')), isTrue);
   });
 
-  testWidgets('la sélection rectangle convertit le glissement en coordonnées document', (
-    tester,
-  ) async {
-    final session = await pump(tester);
-    session.selectTool('select');
-    await tester.pump();
-    await tester.dragFrom(
-      screenOf(tester, const Offset(10, 20)),
-      const Offset(100, 50),
-    );
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(session.calls, isNotEmpty);
-    final rect = session.calls.last;
-    expect(rect, startsWith('rect:'));
-    // 100 px écran ≈ 29 px document : largeur/hauteur positives et cohérentes.
-    final parts = rect.substring(5).split(',').map(int.parse).toList();
-    expect(parts[0], closeTo(10, 2));
-    expect(parts[1], closeTo(20, 2));
-    expect(parts[2], greaterThan(20));
-    expect(parts[3], greaterThan(10));
-  });
+  testWidgets(
+    'la sélection rectangle convertit le glissement en coordonnées document',
+    (tester) async {
+      final session = await pump(tester);
+      session.selectTool('select');
+      await tester.pump();
+      await tester.dragFrom(
+        screenOf(tester, const Offset(10, 20)),
+        const Offset(100, 50),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(session.calls, isNotEmpty);
+      final rect = session.calls.last;
+      expect(rect, startsWith('rect:'));
+      // 100 px écran ≈ 29 px document : largeur/hauteur positives et cohérentes.
+      final parts = rect.substring(5).split(',').map(int.parse).toList();
+      expect(parts[0], closeTo(10, 2));
+      expect(parts[1], closeTo(20, 2));
+      expect(parts[2], greaterThan(20));
+      expect(parts[3], greaterThan(10));
+    },
+  );
 
-  testWidgets('la sélection reste un rectangle quelle que soit la configuration', (
-    tester,
-  ) async {
-    final session = await pump(tester);
-    session.selectTool('select');
-    session.setChoice('tool:select', 'mode', 'Ajouter');
-    await tester.pump();
-    await tester.dragFrom(
-      screenOf(tester, const Offset(10, 20)),
-      const Offset(100, 50),
-    );
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(session.calls, isNotEmpty);
-    expect(session.calls.last, startsWith('rect:'));
-  });
+  testWidgets(
+    'la sélection reste un rectangle quelle que soit la configuration',
+    (tester) async {
+      final session = await pump(tester);
+      session.selectTool('select');
+      session.setChoice('tool:select', 'mode', 'Ajouter');
+      await tester.pump();
+      await tester.dragFrom(
+        screenOf(tester, const Offset(10, 20)),
+        const Offset(100, 50),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(session.calls, isNotEmpty);
+      expect(session.calls.last, startsWith('rect:'));
+    },
+  );
 
   testWidgets('le recadrage n\'applique plus un rectangle tracé en un geste', (
     tester,

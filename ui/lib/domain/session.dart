@@ -222,6 +222,11 @@ abstract class ImaginSession extends ChangeNotifier {
   Future<Uint8List?> layerThumbnail(String layerId, {int size = 128}) async =>
       null;
 
+  /// Vignette PNG carrée d'un projet récent (archive réelle en cache ou état
+  /// courant). Nul pour un récent de démonstration sans archive.
+  Future<Uint8List?> recentThumbnail(String name, {int size = 128}) async =>
+      null;
+
   // --- descripteurs -------------------------------------------------------
   num numberValue(String ownerId, ControlSpec control);
   String choiceValue(String ownerId, ControlSpec control);

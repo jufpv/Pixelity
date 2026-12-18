@@ -3079,13 +3079,6 @@ const List<ExportPreset> exportPresets = [
   ExportPreset('Carré', 1080),
 ];
 
-const List<RecentDocument> recentDocuments = [
-  RecentDocument('Painted Hills', '5472 × 2736 px', 'il y a 12 min', 3),
-  RecentDocument('Affiche Festival', '2480 × 3508 px', 'hier', 7),
-  RecentDocument('Mockup T-shirt', '3000 × 3000 px', 'lundi', 11),
-  RecentDocument('Portrait studio', '4032 × 3024 px', 'la semaine dernière', 5),
-];
-
 const List<String> workspacePresets = [
   'Édition photo',
   'Design graphique',

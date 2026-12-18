@@ -138,7 +138,8 @@ void main() {
     final semantics = tester.ensureSemantics();
     final session = MockSession();
     addTearDown(session.dispose);
-    session.openRecent(session.recents.first);
+    session.selectTool('hand');
+    session.selectLayer('l-bg');
 
     await tester.pumpWidget(
       MaterialApp(
@@ -175,7 +176,6 @@ void main() {
       _useSurface(tester, const Size(430, 900));
       final session = MockSession();
       addTearDown(session.dispose);
-      session.openRecent(session.recents.first);
       session.selectTool('crop');
 
       await tester.pumpWidget(
@@ -227,7 +227,6 @@ void main() {
     _useSurface(tester, const Size(1200, 900));
     final session = MockSession();
     addTearDown(session.dispose);
-    session.openRecent(session.recents.first);
     session.selectTool('brush');
     session.addLayer(name: 'Calque test');
 

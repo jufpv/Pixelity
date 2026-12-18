@@ -126,7 +126,7 @@ fn create_document_suit_la_formule_de_graine_m1() {
     assert_eq!(recent.size, "1024 × 1024 px");
     assert_eq!(recent.age, "à l'instant");
     assert_eq!(recent.seed, 4);
-    assert_eq!(snapshot.recents.len(), 5);
+    assert_eq!(snapshot.recents.len(), 1);
 
     // Deuxième création : la séquence a avancé d'un cran (l-2, graine 3).
     apply(
@@ -231,7 +231,7 @@ fn close_document_vide_la_session_mais_garde_les_recents() {
     assert!(!snapshot.can_undo);
     assert!(!snapshot.can_redo);
     assert!(snapshot.preview.is_neutral());
-    assert_eq!(snapshot.recents.len(), 4);
+    assert_eq!(snapshot.recents.len(), 0);
     assert!(snapshot.effective_selected_layer().is_none());
 
     // L'export est refusé avec le message exact de M1.

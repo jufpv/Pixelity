@@ -21,7 +21,8 @@ void main() {
     _configureView(tester, const Size(430, 900));
     final session = MockSession();
     addTearDown(session.dispose);
-    session.openRecent(session.recents.first);
+    session.selectTool('hand');
+    session.selectLayer('l-bg');
 
     const boundaryKey = ValueKey('m9-render-boundary');
     await tester.pumpWidget(
@@ -44,9 +45,7 @@ void main() {
       final image = await boundary.toImage(pixelRatio: 1);
       expect(image.width, 430);
       expect(image.height, 900);
-      final data = await image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      );
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
       image.dispose();
       return data;
     });
@@ -76,6 +75,8 @@ void main() {
       _configureView(tester, const Size(844, 390));
       final session = MockSession();
       addTearDown(session.dispose);
+      session.selectTool('hand');
+      session.selectLayer('l-bg');
       session.setLanguage(language);
 
       await tester.pumpWidget(ImaginApp(session: session));
@@ -85,7 +86,6 @@ void main() {
       final expected = language == 'English' ? 'Recent' : 'Récents';
       expect(find.text(expected), findsOneWidget);
 
-      session.openRecent(session.recents.first);
       await tester.pumpWidget(
         MaterialApp(
           debugShowCheckedModeBanner: false,

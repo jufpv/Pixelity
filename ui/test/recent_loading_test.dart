@@ -50,7 +50,10 @@ void main() {
 
       final session = _SlowRecentSession();
       addTearDown(session.dispose);
-      final recent = session.recents[1];
+      session.createDocument(
+        const NewDocumentSpec(name: 'Projet test', width: 64, height: 64),
+      );
+      final recent = session.recents.first;
 
       await tester.pumpWidget(
         MaterialApp(

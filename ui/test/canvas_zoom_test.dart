@@ -26,7 +26,8 @@ void main() {
       ratio: ratio,
       delta: delta,
     );
-    final screen = origin(after, center, doc, scale * ratio) + docPoint * (scale * ratio);
+    final screen =
+        origin(after, center, doc, scale * ratio) + docPoint * (scale * ratio);
 
     expect(screen.dx, moreOrLessEquals(focalNew.dx, epsilon: 0.001));
     expect(screen.dy, moreOrLessEquals(focalNew.dy, epsilon: 0.001));

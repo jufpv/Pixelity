@@ -51,12 +51,15 @@ ControlSpec _control(List<ControlSpec> controls, String id, String owner) {
 }
 
 void main() {
-  test('les 31 effets du catalogue UI correspondent aux EFFECT_IDS du cœur', () {
-    final catalogIds = catalog.effects.map((e) => e.id).toList();
-    expect(catalogIds, hasLength(31));
-    expect(catalogIds.toSet(), hasLength(31), reason: 'identifiants uniques');
-    expect(catalogIds, _effectIdsInCore());
-  });
+  test(
+    'les 31 effets du catalogue UI correspondent aux EFFECT_IDS du cœur',
+    () {
+      final catalogIds = catalog.effects.map((e) => e.id).toList();
+      expect(catalogIds, hasLength(31));
+      expect(catalogIds.toSet(), hasLength(31), reason: 'identifiants uniques');
+      expect(catalogIds, _effectIdsInCore());
+    },
+  );
 
   test('descripteurs d\'effets : plages et choix cohérents', () {
     final errors = <String>[];
@@ -103,126 +106,133 @@ void main() {
     expect(errors, isEmpty, reason: errors.join('\n'));
   });
 
-  test('outils de retouche M8 : contrôles, plages, défauts et choix des specs', () {
-    final errors = <String>[];
+  test(
+    'outils de retouche M8 : contrôles, plages, défauts et choix des specs',
+    () {
+      final errors = <String>[];
 
-    void expectSlider(
-      String tool,
-      String id,
-      double min,
-      double max,
-      double defaultValue,
-    ) {
-      final toolSpec = catalog.toolById(tool);
-      if (toolSpec == null) {
-        errors.add('outil $tool absent du catalogue');
-        return;
+      void expectSlider(
+        String tool,
+        String id,
+        double min,
+        double max,
+        double defaultValue,
+      ) {
+        final toolSpec = catalog.toolById(tool);
+        if (toolSpec == null) {
+          errors.add('outil $tool absent du catalogue');
+          return;
+        }
+        final c = _control(toolSpec.options, id, tool);
+        if (c.kind != ControlKind.slider) {
+          errors.add('$tool/$id : curseur attendu');
+        }
+        if (c.min != min || c.max != max || c.defaultValue != defaultValue) {
+          errors.add(
+            '$tool/$id : ${c.min}..${c.max} (${c.defaultValue}) '
+            'au lieu de $min..$max ($defaultValue)',
+          );
+        }
       }
-      final c = _control(toolSpec.options, id, tool);
-      if (c.kind != ControlKind.slider) {
-        errors.add('$tool/$id : curseur attendu');
-      }
-      if (c.min != min || c.max != max || c.defaultValue != defaultValue) {
-        errors.add(
-          '$tool/$id : ${c.min}..${c.max} (${c.defaultValue}) '
-          'au lieu de $min..$max ($defaultValue)',
-        );
-      }
-    }
 
-    void expectChoice(
-      String tool,
-      String id,
-      List<String> options,
-      String defaultChoice,
-    ) {
-      final toolSpec = catalog.toolById(tool);
-      if (toolSpec == null) {
-        errors.add('outil $tool absent du catalogue');
-        return;
+      void expectChoice(
+        String tool,
+        String id,
+        List<String> options,
+        String defaultChoice,
+      ) {
+        final toolSpec = catalog.toolById(tool);
+        if (toolSpec == null) {
+          errors.add('outil $tool absent du catalogue');
+          return;
+        }
+        final c = _control(toolSpec.options, id, tool);
+        if (c.kind != ControlKind.choice) {
+          errors.add('$tool/$id : choix attendu');
+        }
+        if (c.options.join('|') != options.join('|')) {
+          errors.add('$tool/$id : options ${c.options} au lieu de $options');
+        }
+        if (c.defaultChoice != defaultChoice) {
+          errors.add(
+            '$tool/$id : defaultChoice `"${c.defaultChoice}"` '
+            'au lieu de `$defaultChoice` (spec M8)',
+          );
+        }
       }
-      final c = _control(toolSpec.options, id, tool);
-      if (c.kind != ControlKind.choice) {
-        errors.add('$tool/$id : choix attendu');
-      }
-      if (c.options.join('|') != options.join('|')) {
-        errors.add('$tool/$id : options ${c.options} au lieu de $options');
-      }
-      if (c.defaultChoice != defaultChoice) {
-        errors.add(
-          '$tool/$id : defaultChoice `"${c.defaultChoice}"` '
-          'au lieu de `$defaultChoice` (spec M8)',
-        );
-      }
-    }
 
-    void expectToggle(String tool, String id, double defaultValue) {
-      final toolSpec = catalog.toolById(tool);
-      if (toolSpec == null) return;
-      final c = _control(toolSpec.options, id, tool);
-      if (c.kind != ControlKind.toggle) {
-        errors.add('$tool/$id : bascule attendue');
+      void expectToggle(String tool, String id, double defaultValue) {
+        final toolSpec = catalog.toolById(tool);
+        if (toolSpec == null) return;
+        final c = _control(toolSpec.options, id, tool);
+        if (c.kind != ControlKind.toggle) {
+          errors.add('$tool/$id : bascule attendue');
+        }
+        if (c.defaultValue != defaultValue) {
+          errors.add(
+            '$tool/$id : défaut ${c.defaultValue} au lieu de $defaultValue',
+          );
+        }
       }
-      if (c.defaultValue != defaultValue) {
-        errors.add(
-          '$tool/$id : défaut ${c.defaultValue} au lieu de $defaultValue',
-        );
+
+      // RTC-01 / RTC-02
+      expectSlider('repair', 'size', 1, 300, 48);
+      expectChoice('repair', 'mode', [
+        'Objet',
+        'Réparation',
+        'Correcteur',
+      ], 'Réparation');
+      expectToggle('repair', 'sampleAll', 0);
+
+      expectSlider('clone', 'size', 1, 300, 50);
+      expectSlider('clone', 'hardness', 0, 1, 0.5);
+      expectToggle('clone', 'aligned', 1);
+      expectToggle('clone', 'sampleAll', 0);
+
+      // RTC-03 / RTC-04 / RTC-06
+      for (final tool in ['dodge', 'burn']) {
+        expectSlider(tool, 'size', 1, 300, 60);
+        expectSlider(tool, 'exposure', 0, 1, 0.3);
+        expectChoice(tool, 'range', [
+          'Tons moyens',
+          'Ombres',
+          'Hautes lumières',
+        ], 'Tons moyens');
       }
-    }
+      expectSlider('sharpenBrush', 'size', 1, 300, 50);
+      expectSlider('sharpenBrush', 'strength', 0, 1, 0.4);
+      expectSlider('softenBrush', 'size', 1, 300, 50);
+      expectSlider('softenBrush', 'strength', 0, 1, 0.4);
+      expectSlider('saturate', 'size', 1, 300, 60);
+      expectSlider('saturate', 'strength', 0, 1, 0.4);
 
-    // RTC-01 / RTC-02
-    expectSlider('repair', 'size', 1, 300, 48);
-    expectChoice('repair', 'mode', ['Objet', 'Réparation', 'Correcteur'], 'Réparation');
-    expectToggle('repair', 'sampleAll', 0);
+      // RTC-05 / RTC-07
+      expectSlider('smudge', 'size', 1, 300, 50);
+      expectSlider('smudge', 'strength', 0, 1, 0.5);
+      expectToggle('smudge', 'finger', 1);
+      expectSlider('warp', 'size', 10, 500, 150);
+      expectSlider('warp', 'strength', 0, 1, 0.5);
+      expectChoice('warp', 'mode', [
+        'Pousser',
+        'Tirer',
+        'Contracter',
+        'Expanser',
+        'Tourner',
+      ], 'Pousser');
 
-    expectSlider('clone', 'size', 1, 300, 50);
-    expectSlider('clone', 'hardness', 0, 1, 0.5);
-    expectToggle('clone', 'aligned', 1);
-    expectToggle('clone', 'sampleAll', 0);
-
-    // RTC-03 / RTC-04 / RTC-06
-    for (final tool in ['dodge', 'burn']) {
-      expectSlider(tool, 'size', 1, 300, 60);
-      expectSlider(tool, 'exposure', 0, 1, 0.3);
-      expectChoice(
-        tool,
-        'range',
-        ['Tons moyens', 'Ombres', 'Hautes lumières'],
-        'Tons moyens',
-      );
-    }
-    expectSlider('sharpenBrush', 'size', 1, 300, 50);
-    expectSlider('sharpenBrush', 'strength', 0, 1, 0.4);
-    expectSlider('softenBrush', 'size', 1, 300, 50);
-    expectSlider('softenBrush', 'strength', 0, 1, 0.4);
-    expectSlider('saturate', 'size', 1, 300, 60);
-    expectSlider('saturate', 'strength', 0, 1, 0.4);
-
-    // RTC-05 / RTC-07
-    expectSlider('smudge', 'size', 1, 300, 50);
-    expectSlider('smudge', 'strength', 0, 1, 0.5);
-    expectToggle('smudge', 'finger', 1);
-    expectSlider('warp', 'size', 10, 500, 150);
-    expectSlider('warp', 'strength', 0, 1, 0.5);
-    expectChoice(
-      'warp',
-      'mode',
-      ['Pousser', 'Tirer', 'Contracter', 'Expanser', 'Tourner'],
-      'Pousser',
-    );
-
-    for (final tool in _retouchTools) {
-      final spec = catalog.toolById(tool);
-      if (spec == null) {
-        errors.add('outil $tool absent du catalogue');
-        continue;
+      for (final tool in _retouchTools) {
+        final spec = catalog.toolById(tool);
+        if (spec == null) {
+          errors.add('outil $tool absent du catalogue');
+          continue;
+        }
+        final group = tool == 'clone' ? 'Peinture' : 'Retouche';
+        if (spec.group != group) {
+          errors.add('$tool : groupe ${spec.group} au lieu de $group');
+        }
       }
-      final group = tool == 'clone' ? 'Peinture' : 'Retouche';
-      if (spec.group != group) {
-        errors.add('$tool : groupe ${spec.group} au lieu de $group');
-      }
-    }
 
-    expect(errors, isEmpty, reason: errors.join('\n'));
-  });
+      expect(errors, isEmpty, reason: errors.join('\n'));
+    },
+  );
 }

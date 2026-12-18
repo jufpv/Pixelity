@@ -170,48 +170,49 @@ void main() {
       expect(session.startupFailure, isNull);
     });
 
-    testWidgets('ImaginApp affiche l’erreur bloquante puis permet de réessayer', (
-      tester,
-    ) async {
-      final failureSession = StartupFailureSession(
-        const StartupFailure(
-          title: 'Démarrage impossible',
-          message:
-              'ImagIN nécessite un GPU Vulkan et la présentation zéro-copie '
-              'sur cet appareil.',
-          reason: 'repli_cpu_actif (gpu_init_failed)',
-          detail: 'backend=cpu · fallback=true',
-        ),
-      );
-      late MockSession retried;
-      await tester.pumpWidget(
-        ImaginApp(
-          session: failureSession,
-          onRetry: () async {
-            retried = MockSession();
-            return retried;
-          },
-        ),
-      );
-      await tester.pumpAndSettle();
+    testWidgets(
+      'ImaginApp affiche l’erreur bloquante puis permet de réessayer',
+      (tester) async {
+        final failureSession = StartupFailureSession(
+          const StartupFailure(
+            title: 'Démarrage impossible',
+            message:
+                'ImagIN nécessite un GPU Vulkan et la présentation zéro-copie '
+                'sur cet appareil.',
+            reason: 'repli_cpu_actif (gpu_init_failed)',
+            detail: 'backend=cpu · fallback=true',
+          ),
+        );
+        late MockSession retried;
+        await tester.pumpWidget(
+          ImaginApp(
+            session: failureSession,
+            onRetry: () async {
+              retried = MockSession();
+              return retried;
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.byType(StartupErrorScreen), findsOneWidget);
-      expect(find.byType(DocumentsScreen), findsNothing);
-      expect(find.text('Démarrage impossible'), findsOneWidget);
-      expect(
-        find.textContaining('ImagIN nécessite un GPU Vulkan'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('repli_cpu_actif'), findsOneWidget);
-      expect(find.textContaining('backend=cpu'), findsOneWidget);
+        expect(find.byType(StartupErrorScreen), findsOneWidget);
+        expect(find.byType(DocumentsScreen), findsNothing);
+        expect(find.text('Démarrage impossible'), findsOneWidget);
+        expect(
+          find.textContaining('ImagIN nécessite un GPU Vulkan'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('repli_cpu_actif'), findsOneWidget);
+        expect(find.textContaining('backend=cpu'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('startup-error-retry')));
-      await tester.pumpAndSettle();
-      addTearDown(retried.dispose);
+        await tester.tap(find.byKey(const ValueKey('startup-error-retry')));
+        await tester.pumpAndSettle();
+        addTearDown(retried.dispose);
 
-      expect(find.byType(StartupErrorScreen), findsNothing);
-      expect(find.byType(DocumentsScreen), findsOneWidget);
-      expect(find.text('Récents'), findsOneWidget);
-    });
+        expect(find.byType(StartupErrorScreen), findsNothing);
+        expect(find.byType(DocumentsScreen), findsOneWidget);
+        expect(find.text('Récents'), findsOneWidget);
+      },
+    );
   });
 }

@@ -194,13 +194,19 @@ void main() {
       expect(find.byType(DocumentsScreen), findsOneWidget);
       expect(find.text('MonProjet'), findsWidgets);
 
-      // Ouvrir un autre récent puis revenir au vrai projet.
+      // Créer un autre projet réel puis revenir au vrai projet.
+      session.createDocument(
+        const NewDocumentSpec(name: 'Autre Projet', width: 640, height: 480),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(DocumentsScreen), findsOneWidget);
+
       await tester.tap(
-        find.byKey(const ValueKey('documents-recent-Painted Hills')),
+        find.byKey(const ValueKey('documents-recent-Autre Projet')),
       );
       await tester.pumpAndSettle();
       expect(find.byType(EditorScreen), findsOneWidget);
-      expect(session.document?.name, 'Painted Hills');
+      expect(session.document?.name, 'Autre Projet');
       await tester.tap(find.byKey(const ValueKey('editor-back-button')));
       await tester.pumpAndSettle();
 

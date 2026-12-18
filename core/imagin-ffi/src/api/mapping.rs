@@ -972,7 +972,7 @@ mod tests {
         assert_eq!(snapshot.history_index, 4);
         assert_eq!(snapshot.applied_adjustments.len(), 1);
         assert_eq!(snapshot.applied_adjustments[0].info.id, "colorBalance");
-        assert_eq!(snapshot.recents.len(), 4);
+        assert_eq!(snapshot.recents.len(), 0);
         assert_eq!(snapshot.active_tool, "brush");
         assert_eq!(snapshot.workspace, "Édition photo");
         assert_eq!(snapshot.preferences.language, "Français");

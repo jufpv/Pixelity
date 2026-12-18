@@ -322,6 +322,9 @@ struct ActiveTransform {
     icon: String,
 }
 
+/// Entrée récente avec son archive réelle éventuelle.
+pub(crate) type RecentEntry = (RecentDocument, Option<SessionArchive>);
+
 /// État de session pur.
 #[derive(Clone, Debug)]
 pub struct SessionState {
@@ -348,7 +351,6 @@ pub struct SessionState {
     demo_enabled: bool,
     /// Calque unique recevant l'illustration d'un récent de démonstration ;
     /// `None` pour la graine M1 à deux calques (`l-bg` + `l-cutout`).
-    demo_recent_layer: Option<String>,
     history: DocHistory<HistoryState>,
     render_revision: u64,
     dirty: DirtyRegion,
@@ -428,17 +430,7 @@ impl SessionState {
             document: Some(document),
             layers,
             selected_layer: None,
-            recents: vec![
-                RecentDocument::new("Painted Hills", "5472 × 2736 px", "il y a 12 min", 3),
-                RecentDocument::new("Affiche Festival", "2480 × 3508 px", "hier", 7),
-                RecentDocument::new("Mockup T-shirt", "3000 × 3000 px", "lundi", 11),
-                RecentDocument::new(
-                    "Portrait studio",
-                    "4032 × 3024 px",
-                    "la semaine dernière",
-                    5,
-                ),
-            ],
+            recents: Vec::new(),
             recent_archives: BTreeMap::new(),
             active_tool: "brush".to_string(),
             show_rulers: false,
@@ -452,7 +444,6 @@ impl SessionState {
             content_version: 0,
             demo_generated: BTreeSet::new(),
             demo_enabled: true,
-            demo_recent_layer: None,
             history: DocHistory::default(),
             render_revision: 1,
             dirty: DirtyRegion::new(),
@@ -690,30 +681,13 @@ impl SessionState {
             return 0;
         }
         let mut content = self.content.clone();
-        let document_seed = self
-            .document
-            .as_ref()
-            .map(|document| document.seed as u64)
-            .unwrap_or(3);
-        let recent_layer = self.demo_recent_layer.clone();
-        let generated = match recent_layer {
-            Some(layer_id) => crate::demo::ensure_recent_region(
-                &mut content,
-                &mut self.demo_generated,
-                width,
-                height,
-                region,
-                &layer_id,
-                document_seed,
-            ),
-            None => crate::demo::ensure_region(
-                &mut content,
-                &mut self.demo_generated,
-                width,
-                height,
-                region,
-            ),
-        };
+        let generated = crate::demo::ensure_region(
+            &mut content,
+            &mut self.demo_generated,
+            width,
+            height,
+            region,
+        );
         if generated == 0 {
             return 0;
         }
@@ -737,7 +711,6 @@ impl SessionState {
         self.demo_enabled = enabled;
         if !enabled {
             self.demo_generated.clear();
-            self.demo_recent_layer = None;
             self.content = ContentMap::new();
             self.render_revision += 1;
             self.dirty.clear();
@@ -928,6 +901,16 @@ impl SessionState {
             C::CloseDocument => {
                 self.remember_current_recent_archive();
                 self.close_document();
+                Ok(EventKind::Document)
+            }
+            C::RestoreRecents { recents, archives } => {
+                self.recents = recents.into_iter().take(20).collect();
+                let names: std::collections::BTreeSet<String> =
+                    self.recents.iter().map(|item| item.name.clone()).collect();
+                self.recent_archives = archives
+                    .into_iter()
+                    .filter(|(name, _)| names.contains(name))
+                    .collect();
                 Ok(EventKind::Document)
             }
             C::SelectTool(id) => {
@@ -1683,7 +1666,6 @@ impl SessionState {
         self.retouch_clone_deltas.clear();
         self.demo_enabled = false;
         self.demo_generated.clear();
-        self.demo_recent_layer = None;
         self.content_version += 1;
         self.render_revision += 1;
         if let Some(document) = self.document.as_ref() {
@@ -1713,16 +1695,12 @@ impl SessionState {
                 .find(|recent| recent.name == document.name)
                 .map(|recent| recent.seed)
                 .unwrap_or(document.seed);
-            self.recents.retain(|recent| recent.name != document.name);
-            self.recents.insert(
-                0,
-                RecentDocument::new(
-                    document.name.clone(),
-                    document.size_label(),
-                    "à l'instant",
-                    existing_seed,
-                ),
-            );
+            self.record_recent(RecentDocument::new(
+                document.name.clone(),
+                document.size_label(),
+                "à l'instant",
+                existing_seed,
+            ));
         }
     }
 
@@ -4395,7 +4373,6 @@ impl SessionState {
         self.content_version += 1;
         self.demo_generated.clear();
         self.demo_enabled = false;
-        self.demo_recent_layer = None;
         self.selected_layer = Some(first_id);
         self.history.clear();
         self.source_width = spec.width;
@@ -4411,15 +4388,53 @@ impl SessionState {
         self.render_revision += 1;
         self.dirty.add(Rect::from_size(spec.width, spec.height));
         self.push_history_entry(HistoryEntry::new("Nouveau document", "add_box_outlined"));
-        self.recents.insert(
-            0,
-            RecentDocument::new(
-                spec.name,
-                format!("{} × {} px", spec.width, spec.height),
-                "à l'instant",
-                4,
-            ),
-        );
+        self.record_recent(RecentDocument::new(
+            spec.name,
+            format!("{} × {} px", spec.width, spec.height),
+            "à l'instant",
+            4,
+        ));
+    }
+
+    /// Enregistre un projet en tête des récents (dédoublonné, limité à 20).
+    fn record_recent(&mut self, recent: RecentDocument) {
+        self.recents.retain(|item| item.name != recent.name);
+        self.recents.insert(0, recent);
+        self.recents.truncate(20);
+        let names: std::collections::BTreeSet<String> =
+            self.recents.iter().map(|item| item.name.clone()).collect();
+        self.recent_archives.retain(|name, _| names.contains(name));
+    }
+
+    /// Archive d'un projet récent : l'état courant s'il est ouvert, sinon le
+    /// cache des archives réelles.
+    pub(crate) fn recent_archive(&mut self, name: &str) -> Option<SessionArchive> {
+        if self
+            .document
+            .as_ref()
+            .is_some_and(|document| document.name == name)
+        {
+            return Some(self.to_archive());
+        }
+        self.recent_archives.get(name).cloned()
+    }
+
+    /// Liste ordonnée des projets récents avec leur archive (pour la
+    /// persistance disque et les miniatures).
+    pub(crate) fn recent_entries(&mut self) -> Vec<RecentEntry> {
+        let current_name = self.document.as_ref().map(|document| document.name.clone());
+        let recents: Vec<RecentDocument> = self.recents.iter().take(20).cloned().collect();
+        recents
+            .into_iter()
+            .map(|recent| {
+                let archive = if current_name.as_deref() == Some(recent.name.as_str()) {
+                    Some(self.to_archive())
+                } else {
+                    self.recent_archives.get(&recent.name).cloned()
+                };
+                (recent, archive)
+            })
+            .collect()
     }
 
     /// Mémorise l'état courant dans le cache des récents s'il s'agit d'un
@@ -4476,8 +4491,7 @@ impl SessionState {
         self.demo_generated.clear();
         // Un récent de démonstration recharge son illustration : générée à la
         // demande sur le calque d'arrière-plan, avec la graine du document.
-        self.demo_enabled = true;
-        self.demo_recent_layer = Some(second);
+        self.demo_enabled = false;
         self.history.clear();
         self.source_width = width;
         self.source_height = height;
@@ -4506,7 +4520,6 @@ impl SessionState {
         self.content_version += 1;
         self.demo_generated.clear();
         self.demo_enabled = false;
-        self.demo_recent_layer = None;
         self.selected_layer = None;
         self.history.clear();
         self.source_width = 0;
@@ -5062,15 +5075,6 @@ impl SessionState {
                 self.controls.reset_owner(&owner);
             }
             self.content.clear_layer(&removed.id);
-        }
-        if self
-            .demo_recent_layer
-            .as_ref()
-            .is_some_and(|id| removed_ids.contains(id))
-        {
-            self.demo_recent_layer = None;
-            self.demo_generated.clear();
-            self.demo_enabled = false;
         }
         if self
             .selected_layer
@@ -5660,7 +5664,7 @@ mod tests {
         assert_eq!(snapshot.applied_adjustments.len(), 1);
         assert_eq!(snapshot.active_tool, "brush");
         assert_eq!(snapshot.workspace, "Édition photo");
-        assert_eq!(snapshot.recents.len(), 4);
+        assert_eq!(snapshot.recents.len(), 0);
     }
 
     #[test]
@@ -6077,7 +6081,7 @@ mod tests {
         let mut state = state();
         state
             .apply(SessionCommand::OpenRecent(RecentDocument::new(
-                "Affiche Festival",
+                "Projet",
                 "2480 × 3508 px",
                 "hier",
                 7,
@@ -6088,7 +6092,7 @@ mod tests {
         assert_eq!((document.width, document.height), (2480, 3508));
         assert_eq!(snapshot.layers.len(), 2);
         assert_eq!(snapshot.history.len(), 1);
-        assert_eq!(snapshot.history[0].label, "Ouverture — Affiche Festival");
+        assert_eq!(snapshot.history[0].label, "Ouverture — Projet");
     }
 
     #[test]

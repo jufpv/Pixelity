@@ -226,6 +226,15 @@ class ToolRail extends StatelessWidget {
         toolList(
           key: const ValueKey('rail-pill-text-tools'),
           groups: textGroups,
+          leading: [
+            PillButton(
+              key: const ValueKey('rail-panel-Texte'),
+              icon: Icons.text_fields,
+              tooltip: AppStrings.of(context).t('moreText'),
+              active: activePanels.contains('Texte'),
+              onTap: onPanel == null ? null : () => onPanel!('Texte'),
+            ),
+          ],
         ),
       ],
       if (showVectorTools) ...[
