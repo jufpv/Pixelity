@@ -8,14 +8,19 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use imagin_app::ports::GeometryKernel;
 use imagin_app::ports::{
     DocumentJournal, RenderRequest, Renderer, RendererBackend, RendererDiagnostics,
     ViewportPresent, ViewportSurfaceTarget,
 };
-use imagin_app::{SessionActor, SessionArchive, SessionCommand, SessionSnapshot, SessionState};
+use imagin_app::{
+    NodePart as CoreNodePart, SessionActor, SessionArchive, SessionCommand, SessionSnapshot,
+    SessionState,
+};
 use imagin_core::{
     Affine, BooleanOp, ColorProfile, ContentMap, ControlStore, DocModel, Document, ExportSettings,
-    Fill, Layer, LayerKind, RecentDocument, Rect, Rgba8, TileGrid, Vec2, VectorData, VectorPath,
+    Fill, FillRule, Layer, LayerKind, RecentDocument, Rect, Rgba8, TextData, TileGrid, Vec2,
+    VectorData, VectorPath,
 };
 use imagin_io::{DecodedImage, EncodeOptions, ImageFormat, WalJournal};
 
@@ -26,10 +31,10 @@ use crate::renderer::RendererConfig;
 use super::dto::EventKindDto;
 use super::dto::{
     AdjustmentInfoDto, ControlChoiceDto, ControlNumberDto, ExportFileDto, ExportResultDto,
-    ExportSettingsDto, FrameDto, HistogramDto, ImaginError, LayerKindDto, LayerStyleDto,
-    NewDocumentSpecDto, PointDto, RecentDocumentDto, RectDto, RendererDiagnosticsDto,
-    SessionEventDto, SessionSnapshotDto, TextDataDto, TransformDto, VectorDataDto,
-    ViewportPresentDto, ViewportRequestDto,
+    ExportSettingsDto, FillDto, FrameDto, HistogramDto, ImaginError, LayerKindDto, LayerStyleDto,
+    NewDocumentSpecDto, PathStrokeDto, PointDto, RecentDocumentDto, RectDto,
+    RendererDiagnosticsDto, SessionEventDto, SessionSnapshotDto, ShapeGeometryDto, TextDataDto,
+    TransformDto, VectorDataDto, ViewportPresentDto, ViewportRequestDto,
 };
 
 type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
@@ -143,17 +148,6 @@ fn viewport_key(request: &ViewportRequestDto) -> ViewportKey {
 }
 
 impl SessionHandle {
-    fn archive(&self) -> Result<SessionArchive, ImaginError> {
-        let guard = self
-            .actor
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        match guard.as_ref() {
-            Some(actor) => actor.archive().map_err(ImaginError::from),
-            None => Err(session_closed()),
-        }
-    }
-
     fn dispatch(&self, command: SessionCommand) -> Result<(), ImaginError> {
         let replaces_document = matches!(
             &command,
@@ -188,6 +182,48 @@ impl SessionHandle {
     }
 }
 
+/// Adaptateur du port géométrique vers le moteur vectoriel/texte CPU.
+struct RenderCpuGeometryKernel;
+
+impl GeometryKernel for RenderCpuGeometryKernel {
+    fn boolean_paths(
+        &self,
+        base: &VectorPath,
+        base_rule: FillRule,
+        other: &VectorPath,
+        other_rule: FillRule,
+        op: BooleanOp,
+    ) -> imagin_app::ports::PortResult<VectorPath> {
+        Ok(imagin_render_cpu::boolean_operation_with_fill_rules(
+            base, base_rule, other, other_rule, op,
+        ))
+    }
+
+    fn merge_subpaths(
+        &self,
+        path: &VectorPath,
+        fill_rule: FillRule,
+        _op: BooleanOp,
+    ) -> imagin_app::ports::PortResult<VectorPath> {
+        Ok(imagin_render_cpu::merge_subpaths_with_fill_rule(
+            path, fill_rule,
+        ))
+    }
+
+    fn text_to_path(
+        &self,
+        text: &TextData,
+        path_target: Option<&VectorPath>,
+    ) -> imagin_app::ports::PortResult<VectorPath> {
+        imagin_render_cpu::text_to_path(
+            text,
+            path_target,
+            imagin_render_cpu::FontRegistry::bundled(),
+        )
+        .map_err(|error| imagin_app::SessionError::new(error.code, error.message))
+    }
+}
+
 /// Crée une session Rust à l'état de démonstration de M1.
 ///
 /// L'acteur possède un renderer CPU réel, toujours conservé comme vérité
@@ -214,7 +250,8 @@ fn create_session_with_renderer(
     renderer.set_premultiplied_output(true);
     let event_diagnostics = Arc::clone(&renderer_diagnostics);
     let event_config = renderer_config.clone();
-    let actor = SessionActor::spawn_with_renderer(SessionState::seeded(), renderer, move |event| {
+    let state = SessionState::seeded().with_geometry_kernel(Arc::new(RenderCpuGeometryKernel));
+    let actor = SessionActor::spawn_with_renderer(state, renderer, move |event| {
         if let Ok(guard) = actor_sink.lock() {
             if let Some(sink) = guard.as_ref() {
                 let mut dto: SessionEventDto = event.into();
@@ -1202,6 +1239,15 @@ impl SessionHandle {
         self.dispatch(SessionCommand::ToggleLayerVisibility(id))
     }
 
+    /// Masque ou affiche tous les calques ciblés en une seule intention.
+    pub fn set_layers_visibility(
+        &self,
+        ids: Vec<String>,
+        visible: bool,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SetLayersVisibility { ids, visible })
+    }
+
     /// Inverse le verrouillage d'un calque.
     pub fn toggle_layer_lock(&self, id: String) -> Result<(), ImaginError> {
         self.dispatch(SessionCommand::ToggleLayerLock(id))
@@ -1243,9 +1289,19 @@ impl SessionHandle {
         self.dispatch(SessionCommand::DuplicateLayer(id))
     }
 
+    /// Duplique plusieurs calques en une seule intention d'historique.
+    pub fn duplicate_layers(&self, ids: Vec<String>) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::DuplicateLayers(ids))
+    }
+
     /// Supprime un calque.
     pub fn delete_layer(&self, id: String) -> Result<(), ImaginError> {
         self.dispatch(SessionCommand::DeleteLayer(id))
+    }
+
+    /// Supprime plusieurs calques en une seule intention d'historique.
+    pub fn delete_layers(&self, ids: Vec<String>) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::DeleteLayers(ids))
     }
 
     /// Ajoute un groupe en tête de pile.
@@ -1256,6 +1312,11 @@ impl SessionHandle {
     /// Crée un groupe et place le calque ciblé dedans.
     pub fn group_layer(&self, id: String) -> Result<(), ImaginError> {
         self.dispatch(SessionCommand::GroupLayer(id))
+    }
+
+    /// Crée un groupe et y place tous les calques ciblés.
+    pub fn group_layers(&self, ids: Vec<String>) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::GroupLayers(ids))
     }
 
     /// Ajoute un masque à un calque.
@@ -1379,26 +1440,7 @@ impl SessionHandle {
     /// Fusionne les sous-tracés d'un calque vectoriel en une géométrie unifiée
     /// (union booléenne successive des sous-tracés).
     pub fn merge_vector_paths(&self, id: String) -> Result<(), ImaginError> {
-        let archive = self.archive()?;
-        let data = find_vector_data(&archive, &id)?;
-        let source = if data.path.subpaths.is_empty() {
-            data.shape.map(|shape| shape.to_path()).unwrap_or_default()
-        } else {
-            data.path.clone()
-        };
-        if source.subpaths.len() < 2 {
-            return Ok(());
-        }
-        let mut merged = VectorPath {
-            subpaths: vec![source.subpaths[0].clone()],
-        };
-        for subpath in source.subpaths.into_iter().skip(1) {
-            let other = VectorPath {
-                subpaths: vec![subpath],
-            };
-            merged = imagin_render_cpu::boolean_operation(&merged, &other, BooleanOp::Union);
-        }
-        self.dispatch(SessionCommand::MergeVectorPaths { id, path: merged })
+        self.dispatch(SessionCommand::MergeVectorPaths { id })
     }
 
     /// Applique une opération booléenne entre deux calques vectoriels.
@@ -1414,20 +1456,139 @@ impl SessionHandle {
         other_id: String,
         operation: String,
     ) -> Result<(), ImaginError> {
-        let op = BooleanOp::parse(&operation).ok_or_else(|| ImaginError {
-            code: "invalid_operation".to_string(),
-            message: format!("Opération booléenne inconnue : {operation}"),
-            detail: None,
-        })?;
-        let archive = self.archive()?;
-        let base = find_vector_data(&archive, &base_id)?;
-        let other = find_vector_data(&archive, &other_id)?;
-        let result = imagin_render_cpu::boolean_operation(&base.path, &other.path, op);
         self.dispatch(SessionCommand::BooleanVectorLayers {
             base_id,
             other_id,
-            operation: op.as_str().to_string(),
-            result,
+            operation,
+        })
+    }
+
+    /// Démarre une édition de nœuds coalescée sur un calque vectoriel.
+    pub fn begin_node_edit(&self, layer_id: String) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::BeginNodeEdit { layer_id })
+    }
+
+    /// Met à jour le glissement de nœud en cours (coordonnées locales).
+    pub fn update_node_drag(
+        &self,
+        layer_id: String,
+        subpath: u32,
+        node: u32,
+        part: String,
+        x: f32,
+        y: f32,
+    ) -> Result<(), ImaginError> {
+        let part = match part.as_str() {
+            "anchor" => CoreNodePart::Anchor,
+            "inHandle" | "in_handle" => CoreNodePart::InHandle,
+            "outHandle" | "out_handle" => CoreNodePart::OutHandle,
+            _ => {
+                return Err(ImaginError {
+                    code: "invalid_node_part".to_string(),
+                    message: format!("Partie de nœud inconnue : {part}"),
+                    detail: None,
+                })
+            }
+        };
+        self.dispatch(SessionCommand::UpdateNodeDrag {
+            layer_id,
+            subpath,
+            node,
+            part,
+            x,
+            y,
+        })
+    }
+
+    /// Termine l'édition de nœuds en cours.
+    pub fn end_node_edit(&self) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::EndNodeEdit)
+    }
+
+    /// Annule l'édition de nœuds en cours.
+    pub fn cancel_node_edit(&self) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::CancelNodeEdit)
+    }
+
+    /// Supprime un nœud d'un calque vectoriel.
+    pub fn delete_node(
+        &self,
+        layer_id: String,
+        subpath: u32,
+        node: u32,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::DeleteNode {
+            layer_id,
+            subpath,
+            node,
+        })
+    }
+
+    /// Insère un nœud au milieu du segment qui suit `node`.
+    pub fn insert_node(
+        &self,
+        layer_id: String,
+        subpath: u32,
+        node: u32,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::InsertNode {
+            layer_id,
+            subpath,
+            node,
+        })
+    }
+
+    /// Bascule un nœud entre lisse et angulaire.
+    pub fn set_node_smooth(
+        &self,
+        layer_id: String,
+        subpath: u32,
+        node: u32,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SetNodeSmooth {
+            layer_id,
+            subpath,
+            node,
+        })
+    }
+
+    /// Ajoute une forme à un calque vectoriel existant.
+    pub fn append_shape_to_vector_layer(
+        &self,
+        layer_id: String,
+        shape: ShapeGeometryDto,
+        fill: Option<FillDto>,
+        stroke: Option<PathStrokeDto>,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::AppendShapeToVectorLayer {
+            layer_id,
+            shape: shape.into(),
+            fill: fill.map(Into::into),
+            stroke: stroke.map(Into::into),
+        })
+    }
+
+    /// Applique un remplissage (couleur ou dégradé) à un calque vectoriel.
+    pub fn set_vector_fill(
+        &self,
+        layer_id: String,
+        fill: Option<FillDto>,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SetVectorFill {
+            layer_id,
+            fill: fill.map(Into::into),
+        })
+    }
+
+    /// Applique un contour (couleur ou dégradé) à un calque vectoriel.
+    pub fn set_vector_stroke(
+        &self,
+        layer_id: String,
+        stroke: Option<PathStrokeDto>,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::SetVectorStroke {
+            layer_id,
+            stroke: stroke.map(Into::into),
         })
     }
 
@@ -1451,45 +1612,7 @@ impl SessionHandle {
     /// façonnage remontent avec leur code stable (`text_unavailable`,
     /// `font_not_found`…).
     pub fn convert_text_to_vector(&self, id: String) -> Result<(), ImaginError> {
-        let archive = self.archive()?;
-        let layer = archive
-            .layers
-            .iter()
-            .find(|layer| layer.id == id)
-            .ok_or_else(|| ImaginError {
-                code: "layer_not_found".to_string(),
-                message: format!("Calque introuvable : {id}"),
-                detail: None,
-            })?;
-        if layer.kind != LayerKind::Text {
-            return Err(ImaginError {
-                code: "not_text_layer".to_string(),
-                message: format!("Le calque « {} » n'est pas un calque texte.", layer.name),
-                detail: None,
-            });
-        }
-        let text = layer.text.clone().unwrap_or_default();
-        let target_path = text
-            .path_layer_id
-            .as_deref()
-            .and_then(|path_id| {
-                archive.layers.iter().find(|candidate| {
-                    candidate.id == path_id && candidate.kind == LayerKind::Vector
-                })
-            })
-            .and_then(|candidate| candidate.vector.as_ref())
-            .map(|vector| vector.path.clone());
-        let path = imagin_render_cpu::text_to_path(
-            &text,
-            target_path.as_ref(),
-            imagin_render_cpu::FontRegistry::bundled(),
-        )
-        .map_err(|error| ImaginError {
-            code: error.code,
-            message: error.message,
-            detail: None,
-        })?;
-        self.dispatch(SessionCommand::ConvertTextToVector { id, path })
+        self.dispatch(SessionCommand::ConvertTextToVector { id })
     }
 
     /// Définit ou efface le style non destructif d'un calque.
@@ -2075,39 +2198,6 @@ impl SessionHandle {
     }
 }
 
-fn find_vector_data<'a>(
-    archive: &'a SessionArchive,
-    id: &str,
-) -> Result<&'a VectorData, ImaginError> {
-    let layer = archive
-        .layers
-        .iter()
-        .find(|layer| layer.id == id)
-        .ok_or_else(|| ImaginError {
-            code: "layer_not_found".to_string(),
-            message: format!("Calque introuvable : {id}"),
-            detail: None,
-        })?;
-    if layer.kind != LayerKind::Vector {
-        return Err(ImaginError {
-            code: "not_vector_layer".to_string(),
-            message: format!(
-                "Le calque « {} » n'est pas un calque vectoriel.",
-                layer.name
-            ),
-            detail: None,
-        });
-    }
-    layer.vector.as_ref().ok_or_else(|| ImaginError {
-        code: "missing_vector_data".to_string(),
-        message: format!(
-            "Le calque vectoriel « {} » ne contient aucune donnée vectorielle.",
-            layer.name
-        ),
-        detail: None,
-    })
-}
-
 /// Prémultiplie en place des pixels RGBA8 sRGB droits.
 ///
 /// Même formule entière que `premultiplyRgba` côté Dart
@@ -2232,27 +2322,57 @@ fn imported_point(point: Vec2, affine: Affine) -> Vec2 {
     Vec2::new(x, y)
 }
 
+fn transform_imported_fill(fill: &mut Fill, affine: Affine, scale: f32) {
+    match fill {
+        Fill::Solid(_) => {}
+        Fill::LinearGradient { start, end, .. } => {
+            *start = imported_point(*start, affine);
+            *end = imported_point(*end, affine);
+        }
+        Fill::RadialGradient { center, radius, .. } => {
+            *center = imported_point(*center, affine);
+            *radius *= scale;
+        }
+    }
+}
+
 fn transform_imported_vector(data: &mut VectorData, affine: Affine, scale: f32) {
+    let axis_aligned_scale =
+        affine.b.abs() <= 1e-6 && affine.c.abs() <= 1e-6 && affine.a > 0.0 && affine.d > 0.0;
+    if let Some(shape) = data.shape.as_mut() {
+        if axis_aligned_scale {
+            let rect = shape.rect;
+            let left = imported_point(Vec2::new(rect.x as f32, rect.y as f32), affine);
+            let right =
+                imported_point(Vec2::new(rect.right() as f32, rect.bottom() as f32), affine);
+            shape.rect = Rect::new(
+                left.x.round() as i32,
+                left.y.round() as i32,
+                (right.x - left.x).round().max(1.0) as i32,
+                (right.y - left.y).round().max(1.0) as i32,
+            );
+            shape.corner_radius *= scale;
+        } else {
+            if data.path.subpaths.is_empty() {
+                data.path = shape.to_path();
+            }
+            data.shape = None;
+        }
+    }
     data.path = data.path.clone().transformed(affine);
     if let Some(fill) = data.fill.as_mut() {
-        match fill {
-            Fill::Solid(_) => {}
-            Fill::LinearGradient { start, end, .. } => {
-                *start = imported_point(*start, affine);
-                *end = imported_point(*end, affine);
-            }
-            Fill::RadialGradient { center, radius, .. } => {
-                *center = imported_point(*center, affine);
-                *radius *= scale;
-            }
-        }
+        transform_imported_fill(fill, affine, scale);
     }
     if let Some(stroke) = data.stroke.as_mut() {
         stroke.width *= scale;
         for dash in &mut stroke.dash {
             *dash *= scale;
         }
+        if let Some(gradient) = stroke.gradient.as_mut() {
+            transform_imported_fill(gradient, affine, scale);
+        }
     }
+    data.normalize_geometry();
 }
 
 /// Facteur et translation pour centrer un contenu dans le document courant.
@@ -3267,6 +3387,8 @@ mod tests {
         let selection = handle.snapshot().selection.expect("sélection active");
         assert_eq!(selection.bounds.width, 32);
         assert!(selection.coverage > 0.49 && selection.coverage < 0.51);
+        assert_eq!(selection.outline.len(), 1);
+        assert_eq!(selection.outline[0].len(), 4);
 
         handle.select_tool("brush".to_string()).expect("outil");
         handle
@@ -4617,6 +4739,105 @@ mod tests {
         assert_eq!(snapshot.selected_layer.as_deref(), Some(base_id.as_str()));
         assert_eq!(snapshot.history.last().unwrap().label, "Union — Rectangle");
         assert_eq!(snapshot.history.last().unwrap().icon, "join_full");
+        handle.shutdown();
+    }
+
+    #[test]
+    fn m7_booleen_respecte_transformations_et_repere_local() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Booléen transformé", 256, 256);
+        let rect_dto = |x: f32, y: f32, w: f32, h: f32| VectorDataDto {
+            shape: Some(ShapeGeometryDto {
+                kind: "rectangle".to_string(),
+                x,
+                y,
+                width: w,
+                height: h,
+                corner_radius: 0.0,
+                sides: 5,
+                inner_ratio: 0.5,
+            }),
+            path: VectorPathDto {
+                subpaths: Vec::new(),
+            },
+            fill: Some(FillDto {
+                kind: "solid".to_string(),
+                color_argb: Some(0xFF336699),
+                start: None,
+                end: None,
+                center: None,
+                radius: 0.0,
+                stops: Vec::new(),
+            }),
+            stroke: None,
+            fill_rule: "nonzero".to_string(),
+        };
+        handle
+            .add_vector_layer(rect_dto(0.0, 0.0, 40.0, 40.0), Some("Base".to_string()))
+            .expect("base");
+        let base_id = handle.snapshot().selected_layer.unwrap();
+        handle
+            .add_vector_layer(rect_dto(0.0, 0.0, 40.0, 40.0), Some("Autre".to_string()))
+            .expect("autre");
+        let other_id = handle.snapshot().selected_layer.unwrap();
+        // La base est visuellement en (100, 100), l'autre en (90, 100) : la
+        // base − l'autre ne laisse que la bande x=130..140 en document, soit
+        // x=30..40 dans le repère local de la base.
+        handle
+            .set_layer_transform(
+                base_id.clone(),
+                TransformDto {
+                    a: 1.0,
+                    b: 0.0,
+                    c: 0.0,
+                    d: 1.0,
+                    e: 100.0,
+                    f: 100.0,
+                },
+            )
+            .expect("transform base");
+        handle
+            .set_layer_transform(
+                other_id.clone(),
+                TransformDto {
+                    a: 1.0,
+                    b: 0.0,
+                    c: 0.0,
+                    d: 1.0,
+                    e: 90.0,
+                    f: 100.0,
+                },
+            )
+            .expect("transform autre");
+        handle
+            .boolean_vector_layers(base_id.clone(), other_id.clone(), "subtract".to_string())
+            .expect("soustraction");
+        let snapshot = handle.snapshot();
+        let base = snapshot
+            .layers
+            .iter()
+            .find(|layer| layer.id == base_id)
+            .expect("base");
+        assert_eq!(base.transform.e, 100.0);
+        assert_eq!(base.transform.f, 100.0);
+        let vector = base.vector.as_ref().expect("vectoriel");
+        assert!(vector.shape.is_none());
+        assert_eq!(vector.fill_rule, "nonzero");
+        let nodes: Vec<Vec2Dto> = vector
+            .path
+            .subpaths
+            .iter()
+            .flat_map(|subpath| subpath.nodes.iter().map(|node| node.point))
+            .collect();
+        assert!(!nodes.is_empty());
+        let min_x = nodes.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
+        let max_x = nodes.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max);
+        let min_y = nodes.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+        let max_y = nodes.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+        assert!((min_x - 30.0).abs() < 0.5, "min_x={min_x}");
+        assert!((max_x - 40.0).abs() < 0.5, "max_x={max_x}");
+        assert!(min_y.abs() < 0.5, "min_y={min_y}");
+        assert!((max_y - 40.0).abs() < 0.5, "max_y={max_y}");
         handle.shutdown();
     }
 

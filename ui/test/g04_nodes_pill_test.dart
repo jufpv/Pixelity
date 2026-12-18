@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/core/pill.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/domain/models.dart';
 import 'package:imagin/features/editor/bottom_nodes_controls.dart';
 import 'package:imagin/features/editor/bottom_tool_pill.dart';
@@ -17,16 +17,17 @@ class _RecordingSession extends MockSession {
   final List<String> updatedVectorIds = <String>[];
 
   @override
-  void updateVectorLayer(String id, VectorData data) {
-    calls.add('updateVector:$id');
-    updatedVectorIds.add(id);
-    super.updateVectorLayer(id, data);
+  void deleteNode(String layerId, int subpath, int node) {
+    calls.add('deleteNode:$layerId:$subpath:$node');
+    updatedVectorIds.add(layerId);
+    super.deleteNode(layerId, subpath, node);
   }
 
   @override
-  void booleanVectorLayers(String baseId, String otherId, String operation) {
-    calls.add('boolean:$baseId,$otherId,$operation');
-    super.booleanVectorLayers(baseId, otherId, operation);
+  void insertNode(String layerId, int subpath, int node) {
+    calls.add('insertNode:$layerId:$subpath:$node');
+    updatedVectorIds.add(layerId);
+    super.insertNode(layerId, subpath, node);
   }
 }
 
@@ -83,38 +84,104 @@ void main() {
   });
 
   group('BottomNodesControls', () {
-    testWidgets('expose les bascules et met à jour la session', (tester) async {
-      _useSurface(tester, const Size(1600, 400));
-      final session = _RecordingSession();
-      addTearDown(session.dispose);
-      session.selectTool('nodes');
+    testWidgets(
+      'expose Ajouter, Supprimer puis Changer le type de nœud',
+      (tester) async {
+        _useSurface(tester, const Size(1600, 400));
+        final session = _RecordingSession();
+        addTearDown(session.dispose);
+        session.selectTool('nodes');
 
-      final nodes = catalog.toolById('nodes')!;
-      final showHandles = nodes.options.firstWhere(
-        (o) => o.id == 'showHandles',
-      );
-      final rubberBand = nodes.options.firstWhere((o) => o.id == 'rubberBand');
+        await _pumpBottomNodesControls(tester, session);
 
-      await _pumpBottomNodesControls(tester, session);
+        final add = find.byKey(const ValueKey('vector-node-add'));
+        final delete = find.byKey(const ValueKey('vector-node-delete'));
+        final type = find.byKey(const ValueKey('vector-node-type'));
+        expect(add, findsOneWidget);
+        expect(delete, findsOneWidget);
+        expect(type, findsOneWidget);
+        expect(find.byKey(const ValueKey('vector-node-smooth')), findsOneWidget);
+        final buttons = find.descendant(
+          of: find.byType(BottomNodesControls),
+          matching: find.byType(PillButton),
+        );
+        expect(buttons, findsNWidgets(3));
+        expect(tester.getSize(add), const Size(40, 40));
+        expect(tester.getSize(delete), const Size(40, 40));
+        expect(tester.getSize(type), const Size(40, 40));
+        expect(tester.getCenter(add).dx, lessThan(tester.getCenter(delete).dx));
+        expect(tester.getCenter(delete).dx, lessThan(tester.getCenter(type).dx));
+        expect(find.byTooltip('Ajouter un nœud'), findsOneWidget);
+        expect(find.byTooltip('Supprimer le nœud'), findsOneWidget);
+        expect(find.byTooltip('Changer le type de nœud'), findsOneWidget);
+        expect(find.text('Ajouter un nœud'), findsNothing);
+        expect(find.text('Supprimer le nœud'), findsNothing);
+        expect(find.text('Changer le type de nœud'), findsNothing);
 
-      final showHandlesKey = const ValueKey(
-        'control-toggle-tool:nodes-showHandles',
-      );
-      final rubberBandKey = const ValueKey(
-        'control-toggle-tool:nodes-rubberBand',
-      );
-      expect(find.byKey(showHandlesKey), findsOneWidget);
-      expect(find.byKey(rubberBandKey), findsOneWidget);
+        // Toggles et opérations booléennes retirés de la pilule.
+        for (final key in const [
+          'control-toggle-tool:nodes-showHandles',
+          'control-toggle-tool:nodes-rubberBand',
+          'vector-boolean-union',
+          'vector-boolean-subtract',
+          'vector-boolean-intersect',
+          'vector-boolean-exclude',
+        ]) {
+          expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+        }
+      },
+    );
 
-      expect(session.numberValue('tool:nodes', showHandles), 1);
-      expect(session.numberValue('tool:nodes', rubberBand), 0);
+    testWidgets(
+      'bascule le type du nœud sélectionné entre angulaire et lisse',
+      (tester) async {
+        _useSurface(tester, const Size(1600, 400));
+        final session = _RecordingSession();
+        addTearDown(session.dispose);
+        session.selectTool('nodes');
+        session.addVectorLayer(
+          _pathVector(const [
+            VectorPointData(20, 20),
+            VectorPointData(50, 20),
+            VectorPointData(50, 50),
+          ]),
+        );
+        final layerId = session.selectedLayer!.id;
 
-      await _tapControl(tester, showHandlesKey);
-      expect(session.numberValue('tool:nodes', showHandles), 0);
+        await _pumpBottomNodesControls(tester, session);
+        final typeKey = const ValueKey('vector-node-type');
 
-      await _tapControl(tester, rubberBandKey);
-      expect(session.numberValue('tool:nodes', rubberBand), 1);
-    });
+        // Sans nœud sélectionné, le bouton est inactif.
+        expect(tester.widget<PillButton>(find.byKey(typeKey)).onTap, isNull);
+
+        selectedNodeRef.value = const NodeRef(0, 1);
+        await tester.pump();
+        expect(tester.widget<PillButton>(find.byKey(typeKey)).onTap, isNotNull);
+        await _tapControl(tester, typeKey);
+
+        var node = session.layers
+            .firstWhere((l) => l.id == layerId)
+            .vector!
+            .path
+            .subpaths
+            .single
+            .nodes[1];
+        expect(node.smooth, isTrue);
+        expect(node.inHandle, isNotNull);
+        expect(node.outHandle, isNotNull);
+
+        // Second appui : retour à un nœud angulaire.
+        await _tapControl(tester, typeKey);
+        node = session.layers
+            .firstWhere((l) => l.id == layerId)
+            .vector!
+            .path
+            .subpaths
+            .single
+            .nodes[1];
+        expect(node.smooth, isFalse);
+      },
+    );
 
     testWidgets(
       'supprime le nœud sélectionné uniquement si une sélection valide existe',
@@ -186,74 +253,6 @@ void main() {
       expect(nodes[1].point.y, closeTo(20, 0.1));
       expect(session.updatedVectorIds, contains(layerId));
     });
-
-    testWidgets('union booléenne entre calques vectoriels empilés', (
-      tester,
-    ) async {
-      _useSurface(tester, const Size(1600, 400));
-      final session = _RecordingSession();
-      addTearDown(session.dispose);
-      session.selectTool('nodes');
-      session.addVectorLayer(
-        _pathVector(const [
-          VectorPointData(10, 10),
-          VectorPointData(40, 10),
-          VectorPointData(40, 40),
-        ]),
-      );
-      final belowId = session.selectedLayer!.id;
-      final rasterId = session.layers
-          .firstWhere((l) => l.kind == LayerKind.raster)
-          .id;
-      session.selectLayer(rasterId);
-      session.addVectorLayer(
-        _pathVector(const [
-          VectorPointData(30, 30),
-          VectorPointData(70, 30),
-          VectorPointData(70, 70),
-        ]),
-      );
-      final baseId = session.selectedLayer!.id;
-      expect(session.layers.indexWhere((l) => l.id == baseId), 0);
-      expect(session.layers.indexWhere((l) => l.id == belowId), 1);
-
-      await _pumpBottomNodesControls(tester, session);
-      await _tapControl(tester, const ValueKey('vector-boolean-union'));
-
-      expect(session.calls, contains('boolean:$baseId,$belowId,union'));
-      expect(session.layers.any((l) => l.id == belowId), isFalse);
-      final baseLayer = session.layers.firstWhere((l) => l.id == baseId);
-      expect(baseLayer.vector!.path.subpaths.length, 2);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('expose les actions booléennes restantes', (tester) async {
-      _useSurface(tester, const Size(1600, 400));
-      final session = _RecordingSession();
-      addTearDown(session.dispose);
-      session.selectTool('nodes');
-
-      await _pumpBottomNodesControls(tester, session);
-
-      expect(find.byKey(const ValueKey('vector-node-delete')), findsOneWidget);
-      expect(find.byKey(const ValueKey('vector-node-add')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('vector-boolean-union')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('vector-boolean-subtract')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('vector-boolean-intersect')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('vector-boolean-exclude')),
-        findsOneWidget,
-      );
-    });
   });
 
   group('EditorScreen — G-04 Édition de tracés', () {
@@ -272,9 +271,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // L'outil Édition de tracés n'est plus dans les pilules : il s'active
-        // par le double appui Disposition sur un tracé compatible.
-        expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
+        // L'outil Édition de tracé est un outil distinct de la Plume.
         session.selectTool('nodes');
         await tester.pumpAndSettle();
 
@@ -287,23 +284,18 @@ void main() {
         );
         expect(
           find.byKey(const ValueKey('control-toggle-tool:nodes-showHandles')),
-          findsOneWidget,
+          findsNothing,
         );
+        expect(find.byKey(const ValueKey('vector-node-add')), findsOneWidget);
         expect(
           find.byKey(const ValueKey('vector-node-delete')),
           findsOneWidget,
         );
-
-        // Un clic sur une action booléenne sans calque vectoriel affiche un
-        // toast ; on laisse expirer le toast pour terminer proprement.
-        final union = find.byKey(const ValueKey('vector-boolean-union'));
-        expect(union, findsOneWidget);
-        await tester.ensureVisible(union);
-        await tester.pumpAndSettle();
-        await tester.tap(union);
-        await tester.pump();
-        await tester.pump(const Duration(seconds: 4));
-        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('vector-node-type')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('vector-boolean-union')),
+          findsNothing,
+        );
         expect(tester.takeException(), isNull);
       },
     );

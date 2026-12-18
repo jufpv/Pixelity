@@ -753,6 +753,83 @@ void main() {
       },
     );
 
+    test('actions multi-calques via FfiSession', () async {
+      // Masquer/afficher une sélection multiple.
+      session.selectLayers({'l-bg', 'l-cutout'});
+      await session.flush();
+      session.setLayersVisibility({'l-bg', 'l-cutout'}, false);
+      await session.flush();
+      expect(
+        session.layers
+            .where((layer) => const {'l-bg', 'l-cutout'}.contains(layer.id))
+            .every((layer) => !layer.visible),
+        isTrue,
+      );
+      expect(session.selectedLayerIds, {'l-bg', 'l-cutout'});
+      session.setLayersVisibility({'l-bg', 'l-cutout'}, true);
+      await session.flush();
+      expect(
+        session.layers
+            .where((layer) => const {'l-bg', 'l-cutout'}.contains(layer.id))
+            .every((layer) => layer.visible),
+        isTrue,
+      );
+      expect(session.selectedLayerIds, {'l-bg', 'l-cutout'});
+
+      // Dupliquer les deux calques en une seule intention.
+      final beforeDuplicate = session.layers.length;
+      session.duplicateLayers({'l-bg', 'l-cutout'});
+      await session.flush();
+      expect(session.layers.length, beforeDuplicate + 2);
+      expect(
+        session.layers.where((layer) => layer.name == 'Arrière-plan copie'),
+        hasLength(1),
+      );
+      expect(
+        session.layers.where((layer) => layer.name == 'Détourage copie'),
+        hasLength(1),
+      );
+
+      // Grouper les originaux, puis supprimer la sélection multiple.
+      session.groupLayers({'l-bg', 'l-cutout'});
+      await session.flush();
+      final group = session.layers.firstWhere(
+        (layer) => layer.kind == LayerKind.group && layer.name == 'Groupe',
+      );
+      expect(
+        session.layers.where(
+          (layer) =>
+              layer.depth == group.depth + 1 &&
+              const {'l-bg', 'l-cutout'}.contains(layer.id),
+        ),
+        hasLength(2),
+      );
+      session.deleteLayers({'l-bg', 'l-cutout'});
+      await session.flush();
+      expect(session.layers.any((layer) => layer.id == 'l-bg'), isFalse);
+      expect(session.layers.any((layer) => layer.id == 'l-cutout'), isFalse);
+      expect(session.selectedLayerIds, isEmpty);
+      expect(session.selectedLayer, isNull);
+    });
+
+    test('FfiSession réinitialise le mode de Sélection de calque', () async {
+      final mode = catalog
+          .toolById('layerSelect')!
+          .options
+          .firstWhere((option) => option.id == 'mode');
+      session.selectTool('layerSelect');
+      await session.flush();
+      expect(session.choiceValue('tool:layerSelect', mode), 'Nouveau');
+      session.setChoice('tool:layerSelect', 'mode', 'Ajouter');
+      await session.flush();
+      expect(session.choiceValue('tool:layerSelect', mode), 'Ajouter');
+      session.selectTool('hand');
+      await session.flush();
+      session.selectTool('layerSelect');
+      await session.flush();
+      expect(session.choiceValue('tool:layerSelect', mode), 'Nouveau');
+    });
+
     test('applyAdjustment ajoute un réglage et un calque', () async {
       final spec = catalog.adjustments.firstWhere((a) => a.id == 'exposure');
       session.applyAdjustment(spec);
@@ -941,7 +1018,7 @@ void main() {
         ),
       );
       await session.flush();
-      for (final format in ['pdf', 'psd', 'svg', 'heic']) {
+      for (final format in ['pdf', 'psd', 'heic']) {
         final artifact = await session.exportDocumentFile(
           ExportSettings(format: format),
         );
@@ -954,6 +1031,13 @@ void main() {
         );
         expect(message, contains('non pris en charge'));
       }
+      // SVG est exporté comme format vectoriel natif.
+      final svg = await session.exportDocumentFile(
+        ExportSettings(format: 'svg'),
+      );
+      expect(svg, isNotNull);
+      expect(svg!.mimeType, 'image/svg+xml');
+      expect(utf8.decode(svg.bytes), contains('<svg '));
     });
 
     test('M6 : sauvegarde native .imgn puis réouverture', () async {
@@ -1460,7 +1544,7 @@ void main() {
       expect(session.history.last.label, 'Forme — logo');
     });
 
-    test('M7 : addVectorLayer / updateVectorLayer via FfiSession', () async {
+    test('M7 : commandes vectorielles sémantiques via FfiSession', () async {
       session.createDocument(
         NewDocumentSpec(
           name: 'Vecteur',
@@ -1506,31 +1590,254 @@ void main() {
       expect(stroke.dash, [4, 2]);
       expect(vector.fillRule, 'evenodd');
 
-      final updated = VectorData(
-        path: VectorPathData([
-          _rectPath(0, 0, 10, 10).subpaths.first,
-          _rectPath(20, 20, 5, 5).subpaths.first,
-        ]),
-        fill: const FillData.radial(
+      // Remplissage dégradé sémantique : la forme paramétrique reste intacte.
+      session.setVectorFill(
+        created.id,
+        const FillData.radial(
           center: VectorPointData(50, 50),
           radius: 25,
           stops: [GradientStopData(0.5, 0xFFFFFFFF)],
         ),
-        fillRule: 'nonzero',
       );
-      session.updateVectorLayer(created.id, updated);
       await session.flush();
       expect(session.lastError, isNull);
-      final layer = session.layers.firstWhere((l) => l.id == created.id);
-      expect(layer.subtitle, 'Tracé · 2 sous-tracé(s)');
-      expect(layer.vector?.shape, isNull);
-      expect(layer.vector?.path.subpaths.length, 2);
+      var layer = session.layers.firstWhere((l) => l.id == created.id);
+      expect(layer.vector?.shape, isNotNull);
       expect(layer.vector?.fill?.kind, 'radial');
       expect(layer.vector?.fill?.center?.x, 50);
       expect(layer.vector?.fill?.radius, 25);
-      expect(layer.vector?.fillRule, 'nonzero');
       expect(session.history.last.label, 'Modifier le tracé — Logo');
-      expect(session.history.last.icon, Icons.timeline);
+
+      // Ajout d'une forme au calque existant : conversion en tracé libre.
+      session.appendShapeToVectorLayer(
+        created.id,
+        const ShapeGeometryData(
+          kind: 'rectangle',
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+        ),
+        fill: const FillData.solid(0xFF112233),
+        stroke: const PathStrokeData(
+          colorArgb: 0xFF445566,
+          width: 2,
+        ),
+      );
+      await session.flush();
+      expect(session.lastError, isNull);
+      layer = session.layers.firstWhere((l) => l.id == created.id);
+      expect(layer.subtitle, 'Tracé · 2 sous-tracé(s)');
+      expect(layer.vector?.shape, isNull);
+      expect(layer.vector?.path.subpaths.length, 2);
+      expect(layer.vector?.fill?.kind, 'solid');
+      expect(layer.vector?.fill?.colorArgb, 0xFF112233);
+      expect(layer.vector?.stroke?.width, 2);
+      expect(layer.vector?.fillRule, 'evenodd');
+
+      // Contour sémantique.
+      session.setVectorStroke(created.id, null);
+      await session.flush();
+      expect(session.lastError, isNull);
+      layer = session.layers.firstWhere((l) => l.id == created.id);
+      expect(layer.vector?.stroke, isNull);
+      expect(session.history.last.label, 'Modifier le tracé — Logo');
+    });
+
+    test('M7 : édition de nœuds coalescée en un geste et un historique', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Nœuds',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.addVectorLayer(
+        VectorData(
+          path: VectorPathData([
+            SubpathData(
+              nodes: const [
+                PathNodeData(point: VectorPointData(10, 10)),
+                PathNodeData(point: VectorPointData(30, 10)),
+                PathNodeData(point: VectorPointData(30, 30)),
+              ],
+              closed: false,
+            ),
+          ]),
+          fill: const FillData.solid(0xFFFFFFFF),
+        ),
+        name: 'Tracé',
+      );
+      await session.flush();
+      final id = session.selectedLayer!.id;
+      final historyBefore = session.history.length;
+      session.beginNodeEdit(id);
+      session.updateNodeDrag(id, 0, 0, 'anchor', 12, 11);
+      session.updateNodeDrag(id, 0, 0, 'anchor', 14, 12);
+      session.updateNodeDrag(id, 0, 0, 'anchor', 16, 13);
+      session.endNodeEdit();
+      await session.flush();
+      expect(session.lastError, isNull);
+      final layer = session.layers.firstWhere((l) => l.id == id);
+      expect(layer.vector!.path.subpaths.single.nodes.first.point.x, 16);
+      expect(layer.vector!.path.subpaths.single.nodes.first.point.y, 13);
+      expect(session.history.length, historyBefore + 1);
+      expect(session.history.last.label, 'Modifier le tracé — Tracé');
+
+      // Annulation d'un geste restaure le tracé initial sans historique.
+      session.beginNodeEdit(id);
+      session.updateNodeDrag(id, 0, 1, 'anchor', 40, 20);
+      session.cancelNodeEdit();
+      await session.flush();
+      expect(session.lastError, isNull);
+      final cancelled = session.layers.firstWhere((l) => l.id == id);
+      expect(cancelled.vector!.path.subpaths.single.nodes[1].point.x, 30);
+      expect(session.history.length, historyBefore + 1);
+
+      // Suppression, insertion et bascule lisse.
+      session.insertNode(id, 0, 0);
+      await session.flush();
+      expect(session.lastError, isNull);
+      var nodes = session.layers
+          .firstWhere((l) => l.id == id)
+          .vector!
+          .path
+          .subpaths
+          .single
+          .nodes;
+      expect(nodes.length, 4);
+      expect(nodes[1].point.x, closeTo(23, 0.1));
+      session.deleteNode(id, 0, 1);
+      await session.flush();
+      expect(session.lastError, isNull);
+      session.setNodeSmooth(id, 0, 0);
+      await session.flush();
+      expect(session.lastError, isNull);
+      nodes = session.layers
+          .firstWhere((l) => l.id == id)
+          .vector!
+          .path
+          .subpaths
+          .single
+          .nodes;
+      expect(nodes.length, 3);
+      expect(nodes.first.smooth, isTrue);
+      expect(nodes.first.inHandle, isNotNull);
+      expect(nodes.first.outHandle, isNotNull);
+    });
+
+    test('M7 : glissement de nœud live sans rebuild UI et coalescé', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Nœuds live',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.addVectorLayer(
+        VectorData(
+          path: VectorPathData([
+            SubpathData(
+              nodes: const [
+                PathNodeData(point: VectorPointData(10, 10)),
+                PathNodeData(point: VectorPointData(30, 10)),
+                PathNodeData(point: VectorPointData(30, 30)),
+              ],
+              closed: false,
+            ),
+          ]),
+          fill: const FillData.solid(0xFFFFFFFF),
+        ),
+        name: 'Tracé',
+      );
+      await session.flush();
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      final id = session.selectedLayer!.id;
+      final historyBefore = session.history.length;
+      var uiNotifications = 0;
+      var liveNotifications = 0;
+      var uiAfterEnd = false;
+      session.addListener(() {
+        uiNotifications++;
+        if (liveNotifications > 0) uiAfterEnd = true;
+      });
+      void onLive() => liveNotifications++;
+      session.liveStateListenable.addListener(onLive);
+      addTearDown(() => session.liveStateListenable.removeListener(onLive));
+
+      session.beginNodeEdit(id);
+      for (var i = 1; i <= 6; i++) {
+        session.updateNodeDrag(id, 0, 0, 'anchor', 10.0 + i, 11.0 + i);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(liveNotifications, greaterThan(0));
+      expect(uiNotifications, 0, reason: 'aucun rebuild UI pendant le geste');
+
+      session.endNodeEdit();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(uiAfterEnd, isTrue);
+      expect(session.lastError, isNull);
+      expect(session.history.length, historyBefore + 1);
+      expect(session.history.last.label, 'Modifier le tracé — Tracé');
+      final layer = session.layers.firstWhere((l) => l.id == id);
+      final node = layer.vector!.path.subpaths.single.nodes.first;
+      expect(node.point.x, closeTo(16, 0.001));
+      expect(node.point.y, closeTo(17, 0.001));
+
+      // Un geste annulé ne laisse ni trace ni entrée d'historique.
+      session.beginNodeEdit(id);
+      session.updateNodeDrag(id, 0, 1, 'anchor', 45, 22);
+      session.cancelNodeEdit();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(session.history.length, historyBefore + 1);
+      final restored = session.layers
+          .firstWhere((l) => l.id == id)
+          .vector!
+          .path
+          .subpaths
+          .single
+          .nodes[1];
+      expect(restored.point.x, closeTo(30, 0.001));
+    });
+
+    test('M7 : ajout de forme sur un calque vectoriel vide', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Vecteur vide',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+      await session.flush();
+      final id = session.selectedLayer!.id;
+      expect(session.selectedLayer!.vector, isNull);
+      session.appendShapeToVectorLayer(
+        id,
+        const ShapeGeometryData(
+          kind: 'rectangle',
+          x: 5,
+          y: 6,
+          width: 20,
+          height: 12,
+        ),
+        fill: const FillData.solid(0xFF336699),
+      );
+      await session.flush();
+      expect(session.lastError, isNull);
+      final layer = session.layers.firstWhere((l) => l.id == id);
+      expect(layer.kind, LayerKind.vector);
+      expect(layer.vector, isNotNull);
+      expect(layer.vector!.shape, isNull);
+      expect(layer.vector!.path.subpaths, hasLength(1));
+      expect(layer.vector!.fill?.colorArgb, 0xFF336699);
+      expect(layer.subtitle, 'Tracé · 1 sous-tracé(s)');
     });
 
     test('M7 : addTextLayer / updateTextLayer / setLayerStyle', () async {

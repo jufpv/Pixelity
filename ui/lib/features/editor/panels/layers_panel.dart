@@ -367,6 +367,7 @@ class _LayerTile extends StatelessWidget {
             key: ValueKey('layer-tile-${layer.id}'),
             radius: 12,
             blur: 22,
+            grouped: true,
             tint: selected ? Colors.white.withValues(alpha: 0.35) : null,
             child: Builder(
               builder: (tileContext) => InkWell(
@@ -375,82 +376,137 @@ class _LayerTile extends StatelessWidget {
                 child: Padding(
                   key: ValueKey('layer-content-${layer.id}'),
                   padding: Pill.defaultPadding,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                  child: Stack(
                     children: [
-                      Opacity(
-                        opacity: layer.visible ? 1 : 0.4,
-                        child: _Thumbnail(layer: layer, cache: thumbnailCache),
-                      ),
-                      if (layer.hasMask) ...[
-                        const SizedBox(width: 4),
-                        const Icon(Icons.masks, size: 12, color: Pal.textDim),
-                      ],
-                      if (layer.styles != null) ...[
-                        const SizedBox(width: 4),
-                        const Icon(
-                          Icons.auto_awesome,
-                          size: 12,
-                          color: Pal.accent,
-                        ),
-                      ],
-                      if (layer.effects.isNotEmpty) ...[
-                        const SizedBox(width: 4),
-                        Tooltip(
-                          message:
-                              '${layer.effects.length} effet${layer.effects.length > 1 ? 's' : ''}',
-                          child: Row(
-                            key: ValueKey('layer-effects-${layer.id}'),
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.auto_awesome_outlined,
-                                size: 11,
-                                color: Pal.accent,
-                              ),
-                              const SizedBox(width: 1),
-                              Text(
-                                '${layer.effects.length}',
-                                style: const TextStyle(
-                                  fontSize: 9.5,
-                                  color: Pal.accent,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      if (layer.locked) ...[
-                        const SizedBox(width: 4),
-                        const Icon(
-                          Icons.lock_outline,
-                          size: 12,
-                          color: Pal.warn,
-                        ),
-                      ],
-                      if (layer.isGroup)
-                        InkWell(
-                          onTap: () => session.toggleLayerExpanded(layer.id),
-                          borderRadius: BorderRadius.circular(12),
-                          child: SizedBox(
-                            width: 20,
-                            height: 34,
-                            child: Icon(
-                              layer.expanded
-                                  ? Icons.expand_more
-                                  : Icons.chevron_right,
-                              size: 15,
-                              color: Pal.textDim,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Opacity(
+                            opacity: layer.visible ? 1 : 0.4,
+                            child: _Thumbnail(
+                              layer: layer,
+                              cache: thumbnailCache,
                             ),
                           ),
-                        ),
+                          if (layer.hasMask) ...[
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.masks,
+                              size: 12,
+                              color: Pal.textDim,
+                            ),
+                          ],
+                          if (layer.styles != null) ...[
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.auto_awesome,
+                              size: 12,
+                              color: Pal.accent,
+                            ),
+                          ],
+                          if (layer.effects.isNotEmpty) ...[
+                            const SizedBox(width: 4),
+                            Tooltip(
+                              message:
+                                  '${layer.effects.length} effet${layer.effects.length > 1 ? 's' : ''}',
+                              child: Row(
+                                key: ValueKey('layer-effects-${layer.id}'),
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.auto_awesome_outlined,
+                                    size: 11,
+                                    color: Pal.accent,
+                                  ),
+                                  const SizedBox(width: 1),
+                                  Text(
+                                    '${layer.effects.length}',
+                                    style: const TextStyle(
+                                      fontSize: 9.5,
+                                      color: Pal.accent,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          if (layer.locked) ...[
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.lock_outline,
+                              size: 12,
+                              color: Pal.warn,
+                            ),
+                          ],
+                          if (layer.isGroup)
+                            InkWell(
+                              onTap: () =>
+                                  session.toggleLayerExpanded(layer.id),
+                              borderRadius: BorderRadius.circular(12),
+                              child: SizedBox(
+                                width: 20,
+                                height: 34,
+                                child: Icon(
+                                  layer.expanded
+                                      ? Icons.expand_more
+                                      : Icons.chevron_right,
+                                  size: 15,
+                                  color: Pal.textDim,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        child: _LayerTypeBadge(layer: layer),
+                      ),
                     ],
                   ),
                 ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Petit repère de type de calque affiché en haut à gauche de chaque ligne.
+class _LayerTypeBadge extends StatelessWidget {
+  const _LayerTypeBadge({required this.layer});
+
+  final ImaginLayer layer;
+
+  static (IconData, String) _specFor(LayerKind kind) => switch (kind) {
+    LayerKind.raster => (Icons.photo_outlined, 'Pixel'),
+    LayerKind.vector => (Icons.polyline_outlined, 'Vecteur'),
+    LayerKind.text => (Icons.title, 'Texte'),
+    LayerKind.adjustment => (Icons.tune, 'Réglage'),
+    LayerKind.group => (Icons.folder_outlined, 'Groupe'),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, label) = _specFor(layer.kind);
+    return IgnorePointer(
+      child: Semantics(
+        label: label,
+        excludeSemantics: true,
+        child: Container(
+          key: ValueKey('layer-type-icon-${layer.id}'),
+          width: 18,
+          height: 18,
+          decoration: BoxDecoration(
+            color: Pal.bg.withValues(alpha: 0.78),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Pal.glassBorder),
+          ),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 11, color: Colors.white),
         ),
       ),
     );

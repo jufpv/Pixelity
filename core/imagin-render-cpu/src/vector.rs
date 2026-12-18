@@ -15,13 +15,97 @@ use tiny_skia::{
     Pixmap, Point, RadialGradient, SpreadMode, Stroke, StrokeDash, Transform,
 };
 
-/// Opération booléenne entre deux tracés (VEC-05).
+/// Opération booléenne entre deux tracés (VEC-05), en appliquant la règle de
+/// remplissage `NonZero` aux deux opérandes.
 ///
 /// Les Bézier sont aplatis avec une tolérance fixe raisonnable, l'opération
 /// est résolue sur les polygones puis reconvertie en tracé.
 pub fn boolean_operation(base: &VectorPath, other: &VectorPath, op: BooleanOp) -> VectorPath {
-    let subject = flattened_contours(base);
-    let clip = flattened_contours(other);
+    boolean_operation_with_fill_rules(base, FillRule::NonZero, other, FillRule::NonZero, op)
+}
+
+/// Variante de [`boolean_operation`] respectant la règle de remplissage
+/// propre à chaque calque. Une règle `EvenOdd` est d'abord normalisée en
+/// régions NonZero avant l'opération ; la sortie est toujours réorientée pour
+/// une règle NonZero.
+pub fn boolean_operation_with_fill_rules(
+    base: &VectorPath,
+    base_rule: FillRule,
+    other: &VectorPath,
+    other_rule: FillRule,
+    op: BooleanOp,
+) -> VectorPath {
+    let subject = normalized_contours(flattened_contours(base), base_rule);
+    let clip = normalized_contours(flattened_contours(other), other_rule);
+    boolean_from_contours(subject, clip, op)
+}
+
+/// Fusionne tous les sous-tracés d'un tracé en une géométrie unique, dans une
+/// seule passe d'overlay et en respectant la règle de remplissage du calque.
+///
+/// Contrairement à une union itérative sous-règle `NonZero`, cette fonction
+/// applique d'abord la règle `EvenOdd` éventuelle à l'ensemble des contours :
+/// les trous et recouvrements sont donc préservés.
+pub fn merge_subpaths_with_fill_rule(path: &VectorPath, fill_rule: FillRule) -> VectorPath {
+    let contours = normalized_contours(flattened_contours(path), fill_rule);
+    if contours.is_empty() {
+        return VectorPath::new();
+    }
+    let empty: Vec<Vec<[f32; 2]>> = Vec::new();
+    let mut overlay = FloatOverlay::<[f32; 2]>::from_subj_and_clip(&contours, &empty);
+    let shapes = overlay.overlay(OverlayRule::Subject, OverlayFillRule::NonZero);
+    let mut merged: Vec<Vec<[f32; 2]>> = Vec::new();
+    for shape in shapes {
+        for contour in shape {
+            let points: Vec<Vec2> = contour
+                .into_iter()
+                .filter(|point| point[0].is_finite() && point[1].is_finite())
+                .map(|point| Vec2::new(point[0], point[1]))
+                .collect();
+            let simplified = simplify_contour(points);
+            if simplified.len() >= 3 {
+                merged.push(simplified.iter().map(|point| [point.x, point.y]).collect());
+            }
+        }
+    }
+    path_from_contours(&merged)
+}
+
+/// Résout une règle de remplissage `EvenOdd` en contours orientés NonZero.
+fn normalized_contours(contours: Vec<Vec<[f32; 2]>>, rule: FillRule) -> Vec<Vec<[f32; 2]>> {
+    if rule == FillRule::NonZero || contours.is_empty() {
+        return contours;
+    }
+    let empty: Vec<Vec<[f32; 2]>> = Vec::new();
+    let mut overlay = FloatOverlay::<[f32; 2]>::from_subj_and_clip(&contours, &empty);
+    let shapes = overlay.overlay(OverlayRule::Subject, overlay_fill_rule(rule));
+    let mut resolved = Vec::new();
+    for shape in shapes {
+        for contour in shape {
+            let points: Vec<[f32; 2]> = contour
+                .into_iter()
+                .filter(|point| point[0].is_finite() && point[1].is_finite())
+                .collect();
+            if points.len() >= 3 {
+                resolved.push(points);
+            }
+        }
+    }
+    resolved
+}
+
+fn overlay_fill_rule(rule: FillRule) -> OverlayFillRule {
+    match rule {
+        FillRule::NonZero => OverlayFillRule::NonZero,
+        FillRule::EvenOdd => OverlayFillRule::EvenOdd,
+    }
+}
+
+fn boolean_from_contours(
+    subject: Vec<Vec<[f32; 2]>>,
+    clip: Vec<Vec<[f32; 2]>>,
+    op: BooleanOp,
+) -> VectorPath {
     if subject.is_empty() && clip.is_empty() {
         return VectorPath::new();
     }
@@ -386,7 +470,8 @@ pub fn rasterize_vector_tile(
     if data.fill.is_none() && data.stroke.is_none() {
         return None;
     }
-    let path = build_tiny_path(&data.path)?;
+    let resolved = data.effective_path();
+    let path = build_tiny_path(resolved.as_ref())?;
     let mut pixmap = Pixmap::new(TILE_SIZE, TILE_SIZE)?;
     let origin_x = (tile.x * TILE_SIZE) as f32;
     let origin_y = (tile.y * TILE_SIZE) as f32;

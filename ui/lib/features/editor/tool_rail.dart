@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n.dart';
+import '../../core/eraser_icon.dart';
 import '../../core/pill.dart';
+import '../../core/pen_tool_icon.dart';
 import '../../core/pointer_cursor_icon.dart';
 import '../../core/selection_frame_icon.dart';
 import '../../core/theme.dart';
@@ -26,6 +28,20 @@ Widget Function(Color)? _toolIconBuilder(String toolId) {
       color: color,
     );
   }
+  if (toolId == 'pen') {
+    return (Color color) => PenToolIcon(
+      key: const ValueKey('pen-tool-icon'),
+      size: 18,
+      color: color,
+    );
+  }
+  if (toolId == 'erase') {
+    return (Color color) => EraserIcon(
+      key: const ValueKey('eraser-icon'),
+      size: 18,
+      color: color,
+    );
+  }
   return null;
 }
 
@@ -44,17 +60,18 @@ class RailPanelAction {
 
 /// Rail d'outils flottant (bord droit), découpé en **six pilules** en verre :
 /// 1. les outils principaux (Main, Sélection de calque, Sélection) ;
-/// 2. Disposition puis Recadrage ;
+/// 2. Disposition, Recadrage puis Booléens ;
 /// 3. les outils texte (texte et texte sur tracé) ;
 /// 4. les outils plutôt vectoriels (plumes et formes) ;
-/// 5. les outils de dessin : Gomme, Pinceau, Dégradé et Remplissage ;
+/// 5. les outils de dessin : Pinceau, Remplissage puis Gomme ;
 /// 6. les outils plutôt photo : bouton du panneau Effets, sélection
 ///    automatique, clonage et retouche.
 ///
 /// Les couleurs appartiennent aux outils (réglage `tool:<id>/color`) et non
 /// plus à une pastille globale du rail. La pilule des outils principaux
 /// (Main, Sélection de calque, Sélection), [`PrimaryToolsPill`], ouvre la zone
-/// scrollable du rail droit, suivie de la pilule Disposition + Recadrage.
+/// scrollable du rail droit, suivie de la pilule Disposition + Recadrage +
+/// Booléens.
 class ToolRail extends StatelessWidget {
   const ToolRail({
     super.key,
@@ -90,11 +107,13 @@ class ToolRail extends StatelessWidget {
   Widget build(BuildContext context) => _buildRail(context);
 
   Widget _buildRail(BuildContext context) {
-    // La Gomme et le Pinceau sont épinglés en tête de la pilule de dessin,
-    // dans cet ordre : Gomme nº1, Pinceau nº2. Le reste des outils pixels
-    // (photo/retouche) vit dans la pilule juste en dessous.
-    const pinnedDrawingToolIds = ['erase', 'brush'];
-    const drawingToolIds = {'gradient', 'fill'};
+    // Les outils de dessin sont épinglés dans la pilule de dessin dans cet
+    // ordre : Pinceau, Remplissage puis Gomme. Les outils photo/retouche
+    // vivent dans la pilule juste en dessous.
+    const pinnedDrawingToolIds = ['brush', 'fill', 'erase'];
+    const drawingToolIds = <String>{};
+    // Ordre imposé de la pilule vectorielle : Forme, Plume, Édition de tracé.
+    const vectorToolOrder = ['shape', 'pen', 'nodes'];
     final toolsById = {for (final tool in catalog.tools) tool.id: tool};
     final selectedIds = session.selectedLayerIds;
     final selectedKinds = <LayerKind>{
@@ -131,22 +150,36 @@ class ToolRail extends StatelessWidget {
       for (final id in pinnedDrawingToolIds)
         if (toolsById[id] != null) toolsById[id]!,
     ];
+    final orderedVectorTools = [
+      for (final id in vectorToolOrder)
+        if (toolsById[id] != null &&
+            !catalog.topRightToolIds.contains(id) &&
+            !catalog.hiddenRailToolIds.contains(id))
+          toolsById[id]!,
+      for (final tool in catalog.tools)
+        if (_isVectorTool(tool) &&
+            !vectorToolOrder.contains(tool.id) &&
+            !catalog.topRightToolIds.contains(tool.id) &&
+            !catalog.hiddenRailToolIds.contains(tool.id))
+          tool,
+    ];
     final drawingGroups = <String, List<ToolSpec>>{};
     final photoGroups = <String, List<ToolSpec>>{};
-    final vectorGroups = <String, List<ToolSpec>>{};
+    final vectorGroups = <String, List<ToolSpec>>{
+      if (orderedVectorTools.isNotEmpty) 'Vecteur': orderedVectorTools,
+    };
     final textGroups = <String, List<ToolSpec>>{};
     for (final tool in catalog.tools) {
       if (catalog.isPrimaryTool(tool.id)) continue;
       if (catalog.topRightToolIds.contains(tool.id)) continue;
       if (catalog.hiddenRailToolIds.contains(tool.id)) continue;
       if (pinnedDrawingToolIds.contains(tool.id)) continue;
+      if (_isVectorTool(tool)) continue;
       final groups = _isTextTool(tool)
           ? textGroups
-          : (_isVectorTool(tool)
-                ? vectorGroups
-                : (drawingToolIds.contains(tool.id)
-                      ? drawingGroups
-                      : photoGroups));
+          : (drawingToolIds.contains(tool.id)
+                ? drawingGroups
+                : photoGroups);
       groups.putIfAbsent(tool.group, () => []).add(tool);
     }
 
@@ -157,9 +190,7 @@ class ToolRail extends StatelessWidget {
       tooltip: tool.shortcut == null
           ? tool.name
           : '${tool.name}  ·  ${tool.shortcut}',
-      active:
-          session.activeToolId == tool.id ||
-          (tool.id == 'pen' && session.activeToolId == 'nodes'),
+      active: session.activeToolId == tool.id,
       onTap: () {
         final handler = onTool;
         if (handler != null) {

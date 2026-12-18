@@ -455,7 +455,7 @@ void main() {
 
   group('Migration progressive', () {
     testWidgets(
-      'le Pinceau non migré conserve le panneau latéral des réglages',
+      'le Pinceau est migré vers la pilule du bas avec ses réglages',
       (tester) async {
         _useSurface(tester, const Size(1200, 900));
         final session = MockSession();
@@ -471,12 +471,13 @@ void main() {
         await tester.pumpAndSettle();
 
         // Quitte l'outil actif initial (Pinceau) via un outil migré, puis
-        // revient sur le Pinceau : son panneau latéral doit être conservé.
+        // revient sur le Pinceau : ses réglages vivent dans les pilules du bas.
         await _tapKey(tester, const ValueKey('rail-tool-crop'));
         await _tapKey(tester, const ValueKey('rail-tool-brush'));
         expect(session.activeToolId, 'brush');
-        expect(find.byType(BottomToolPill), findsNothing);
-        expect(find.byType(ToolSettingsPanel), findsOneWidget);
+        expect(find.byType(BottomToolPill), findsOneWidget);
+        expect(find.byKey(const ValueKey('bottom-pill-brush')), findsOneWidget);
+        expect(find.byType(ToolSettingsPanel), findsNothing);
       },
     );
   });

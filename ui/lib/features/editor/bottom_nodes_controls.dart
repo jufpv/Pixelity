@@ -1,40 +1,46 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../domain/catalog.dart';
+import '../../core/pill.dart';
+import '../../core/theme.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
-import 'bottom_tool_controls.dart';
 import 'vector_tools.dart';
 
-/// Contrôles horizontaux de l'outil « Édition de tracés » dans la pilule du bas.
+/// Contrôles de l'outil « Édition de tracé » dans la pilule standard du bas.
 ///
-/// Regroupe les options génériques de l'outil, les actions sur le nœud
-/// sélectionné et les opérations booléennes.
+/// La pilule expose trois actions en boutons `PillButton` 40 × 40, icônes
+/// seules avec infobulles : **Ajouter un nœud**, **Supprimer le nœud** puis
+/// **Changer le type de nœud** (lisse/angulaire). Aucun texte n'est affiché
+/// dans la pilule.
 class BottomNodesControls extends StatelessWidget {
   const BottomNodesControls({super.key, required this.session});
 
   final ImaginSession session;
 
-  void _runBoolean(BuildContext context, String operation) {
-    final ok = applyBooleanOperation(session, operation);
-    if (ok) return;
-    final selected = session.selectedLayer;
-    final message =
-        selected == null ||
-            selected.kind != LayerKind.vector ||
-            selected.vector == null
-        ? 'Sélectionnez un calque vectoriel'
-        : 'Aucun calque vectoriel en dessous dans la pile';
-    showVectorToast(context, message);
+  Widget _actionButton({
+    required Key key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onTap,
+  }) {
+    final enabled = onTap != null;
+    return SizedBox(
+      width: PillButton.width,
+      child: PillButton(
+        key: key,
+        icon: icon,
+        tooltip: tooltip,
+        active: false,
+        onTap: onTap,
+        iconBuilder: enabled
+            ? null
+            : (_) => Icon(icon, size: 18, color: Pal.textFaint),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final tool = session.activeTool;
-    final controls = tool.id == 'nodes'
-        ? tool.options
-        : (toolById('nodes')?.options ?? tool.options);
-
     return ListenableBuilder(
       listenable: Listenable.merge([session, selectedNodeRef]),
       builder: (context, _) {
@@ -67,54 +73,34 @@ class BottomNodesControls extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            BottomControlList(
-              session: session,
-              ownerId: 'tool:nodes',
-              controls: controls,
-            ),
-            const BottomControlDivider(),
-            BottomActionControl(
-              key: const ValueKey('vector-node-delete'),
-              label: 'Supprimer le nœud',
-              icon: Icons.remove_circle_outline,
-              enabled: canDelete,
-              onTap: () {
-                if (canDelete) deleteSelectedNode(session);
-              },
-            ),
-            BottomActionControl(
+            _actionButton(
               key: const ValueKey('vector-node-add'),
-              label: 'Ajouter un nœud',
               icon: Icons.add_circle_outline,
-              enabled: canAdd,
-              onTap: () {
-                if (canAdd) addNodeOnSelectedSegment(session);
-              },
+              tooltip: 'Ajouter un nœud',
+              onTap: canAdd ? () => addNodeOnSelectedSegment(session) : null,
             ),
-            const BottomControlDivider(),
-            BottomActionControl(
-              key: const ValueKey('vector-boolean-union'),
-              label: 'Union',
-              icon: Icons.join_full,
-              onTap: () => _runBoolean(context, 'union'),
+            _actionButton(
+              key: const ValueKey('vector-node-delete'),
+              icon: Icons.remove_circle_outline,
+              tooltip: 'Supprimer le nœud',
+              onTap: canDelete
+                  ? () => deleteSelectedNode(session)
+                  : null,
             ),
-            BottomActionControl(
-              key: const ValueKey('vector-boolean-subtract'),
-              label: 'Soustraction',
-              icon: Icons.remove,
-              onTap: () => _runBoolean(context, 'subtract'),
-            ),
-            BottomActionControl(
-              key: const ValueKey('vector-boolean-intersect'),
-              label: 'Intersection',
-              icon: Icons.join_inner,
-              onTap: () => _runBoolean(context, 'intersect'),
-            ),
-            BottomActionControl(
-              key: const ValueKey('vector-boolean-exclude'),
-              label: 'Exclusion',
-              icon: Icons.join_left,
-              onTap: () => _runBoolean(context, 'exclude'),
+            KeyedSubtree(
+              key: const ValueKey('vector-node-smooth'),
+              child: _actionButton(
+                key: const ValueKey('vector-node-type'),
+                icon: Icons.gesture,
+                tooltip: 'Changer le type de nœud',
+                onTap: validRef != null && data != null && layer != null
+                    ? () => session.setNodeSmooth(
+                        layer.id,
+                        validRef!.subpathIndex,
+                        validRef.nodeIndex,
+                      )
+                    : null,
+              ),
             ),
           ],
         );

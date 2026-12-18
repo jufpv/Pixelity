@@ -116,6 +116,11 @@ class FfiSession extends ImaginSession {
   _PendingLayerTransform? _pendingLayerTransform;
   bool _transformDrainScheduled = false;
 
+  /// Dernier glissement de nœud en attente (latest-wins : les événements
+  /// pointeur à haute fréquence ne saturent ni la file FFI ni les frames).
+  _PendingNodeDrag? _pendingNodeDrag;
+  bool _nodeDragDrainScheduled = false;
+
   /// Dernière erreur typée ou technique observée, pour les tests et le journal.
   Object? get lastError => _lastError;
 
@@ -295,6 +300,7 @@ class FfiSession extends ImaginSession {
     _gestureActive = false;
     _viewCache = null;
     _pendingLayerTransform = null;
+    _pendingNodeDrag = null;
     _pendingViewportRequest = null;
     _viewportSurfaceAttached = false;
     final subscription = _subscription;
@@ -483,6 +489,15 @@ class FfiSession extends ImaginSession {
       unawaited(_enqueue(() => _handle.toggleLayerVisibility(id: id)));
 
   @override
+  void setLayersVisibility(Iterable<String> ids, bool visible) {
+    final list = ids.toSet().toList();
+    if (list.isEmpty) return;
+    unawaited(
+      _enqueue(() => _handle.setLayersVisibility(ids: list, visible: visible)),
+    );
+  }
+
+  @override
   void toggleLayerLock(String id) =>
       unawaited(_enqueue(() => _handle.toggleLayerLock(id: id)));
 
@@ -515,8 +530,25 @@ class FfiSession extends ImaginSession {
       unawaited(_enqueue(() => _handle.duplicateLayer(id: id)));
 
   @override
+  void duplicateLayers(Iterable<String> ids) {
+    final list = ids.toSet().toList();
+    if (list.isEmpty) return;
+    clearLayerSelectionGroup();
+    unawaited(_enqueue(() => _handle.duplicateLayers(ids: list)));
+  }
+
+  @override
   void deleteLayer(String id) =>
       unawaited(_enqueue(() => _handle.deleteLayer(id: id)));
+
+  @override
+  void deleteLayers(Iterable<String> ids) {
+    final list = ids.toSet().toList();
+    if (list.isEmpty) return;
+    // La suppression laisse l'état « aucun calque sélectionné ».
+    super.clearLayerSelection();
+    unawaited(_enqueue(() => _handle.deleteLayers(ids: list)));
+  }
 
   @override
   void addGroup(String name) =>
@@ -525,6 +557,14 @@ class FfiSession extends ImaginSession {
   @override
   void groupLayer(String id) =>
       unawaited(_enqueue(() => _handle.groupLayer(id: id)));
+
+  @override
+  void groupLayers(Iterable<String> ids) {
+    final list = ids.toSet().toList();
+    if (list.isEmpty) return;
+    clearLayerSelectionGroup();
+    unawaited(_enqueue(() => _handle.groupLayers(ids: list)));
+  }
 
   @override
   void addMask(String id) => unawaited(_enqueue(() => _handle.addMask(id: id)));
@@ -580,9 +620,142 @@ class FfiSession extends ImaginSession {
   );
 
   @override
-  void updateVectorLayer(String id, VectorData data) => unawaited(
+  void setVectorFill(String layerId, FillData? fill) => unawaited(
     _enqueue(
-      () => _handle.updateVectorLayer(id: id, data: _toVectorDataDto(data)),
+      () => _handle.setVectorFill(
+        layerId: layerId,
+        fill: fill == null ? null : _toFillDto(fill),
+      ),
+    ),
+  );
+
+  @override
+  void setVectorStroke(String layerId, PathStrokeData? stroke) => unawaited(
+    _enqueue(
+      () => _handle.setVectorStroke(
+        layerId: layerId,
+        stroke: stroke == null ? null : _toPathStrokeDto(stroke),
+      ),
+    ),
+  );
+
+  @override
+  void appendShapeToVectorLayer(
+    String layerId,
+    ShapeGeometryData shape, {
+    FillData? fill,
+    PathStrokeData? stroke,
+  }) => unawaited(
+    _enqueue(
+      () => _handle.appendShapeToVectorLayer(
+        layerId: layerId,
+        shape: _toShapeGeometryDto(shape),
+        fill: fill == null ? null : _toFillDto(fill),
+        stroke: stroke == null ? null : _toPathStrokeDto(stroke),
+      ),
+    ),
+  );
+
+  @override
+  void beginNodeEdit(String layerId) {
+    _beginGesture();
+    _pendingNodeDrag = null;
+    unawaited(_enqueue(() => _handle.beginNodeEdit(layerId: layerId)));
+  }
+
+  @override
+  void updateNodeDrag(
+    String layerId,
+    int subpath,
+    int node,
+    String part,
+    double x,
+    double y,
+  ) {
+    _pendingNodeDrag = _PendingNodeDrag(layerId, subpath, node, part, x, y);
+    if (_nodeDragDrainScheduled) return;
+    _nodeDragDrainScheduled = true;
+    unawaited(
+      _enqueue(() async {
+        try {
+          while (_pendingNodeDrag != null && !_disposed) {
+            final pending = _pendingNodeDrag!;
+            _pendingNodeDrag = null;
+            await _handle.updateNodeDrag(
+              layerId: pending.layerId,
+              subpath: pending.subpath,
+              node: pending.node,
+              part_: pending.part,
+              x: pending.x,
+              y: pending.y,
+            );
+            if (!_disposed) _liveSignal.emit();
+          }
+        } finally {
+          _nodeDragDrainScheduled = false;
+        }
+      }),
+    );
+  }
+
+  Future<void> _flushPendingNodeDrag() async {
+    final pending = _pendingNodeDrag;
+    _pendingNodeDrag = null;
+    if (pending == null || _disposed) return;
+    await _handle.updateNodeDrag(
+      layerId: pending.layerId,
+      subpath: pending.subpath,
+      node: pending.node,
+      part_: pending.part,
+      x: pending.x,
+      y: pending.y,
+    );
+  }
+
+  @override
+  void endNodeEdit() {
+    _enqueueGestureEnd(() async {
+      await _flushPendingNodeDrag();
+      await _handle.endNodeEdit();
+    });
+  }
+
+  @override
+  void cancelNodeEdit() {
+    _pendingNodeDrag = null;
+    _enqueueGestureEnd(_handle.cancelNodeEdit);
+  }
+
+  @override
+  void deleteNode(String layerId, int subpath, int node) => unawaited(
+    _enqueue(
+      () => _handle.deleteNode(
+        layerId: layerId,
+        subpath: subpath,
+        node: node,
+      ),
+    ),
+  );
+
+  @override
+  void insertNode(String layerId, int subpath, int node) => unawaited(
+    _enqueue(
+      () => _handle.insertNode(
+        layerId: layerId,
+        subpath: subpath,
+        node: node,
+      ),
+    ),
+  );
+
+  @override
+  void setNodeSmooth(String layerId, int subpath, int node) => unawaited(
+    _enqueue(
+      () => _handle.setNodeSmooth(
+        layerId: layerId,
+        subpath: subpath,
+        node: node,
+      ),
     ),
   );
 
@@ -2173,6 +2346,13 @@ class _SessionViewCache {
           width: bounds.width.toDouble(),
           height: bounds.height.toDouble(),
           coverage: selection.coverage,
+          outlines: [
+            for (final contour in selection.outline)
+              [
+                for (final point in contour)
+                  CanvasPoint(point.x.toDouble(), point.y.toDouble()),
+              ],
+          ],
         );
       }
     }
@@ -2265,6 +2445,24 @@ class _PendingLayerTransform {
   final String id;
   final double dx;
   final double dy;
+}
+
+class _PendingNodeDrag {
+  const _PendingNodeDrag(
+    this.layerId,
+    this.subpath,
+    this.node,
+    this.part,
+    this.x,
+    this.y,
+  );
+
+  final String layerId;
+  final int subpath;
+  final int node;
+  final String part;
+  final double x;
+  final double y;
 }
 
 class _Signal extends ChangeNotifier {

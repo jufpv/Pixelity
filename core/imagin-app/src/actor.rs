@@ -674,6 +674,8 @@ fn command_needs_journal(command: &SessionCommand) -> bool {
             | C::SetBrushCursor(_)
             | C::SetToolRailSide(_)
             | C::SetCompactPanels(_)
+            | C::BeginNodeEdit { .. }
+            | C::UpdateNodeDrag { .. }
     )
 }
 
@@ -710,6 +712,15 @@ fn run<F>(
             match request {
                 ActorRequest::Apply { command, reply } => {
                     let relevant = command_needs_journal(&command);
+                    // Les mises à jour transitoires d'un glissement de nœud
+                    // modifient l'état pour le rendu mais ne publient ni
+                    // instantané, ni événement, ni journal : seule la fin du
+                    // geste (End/Cancel) devient observable.
+                    let transient_node = matches!(
+                        &command,
+                        SessionCommand::BeginNodeEdit { .. }
+                            | SessionCommand::UpdateNodeDrag { .. }
+                    );
                     let affects_autosave = matches!(
                         &command,
                         SessionCommand::SetAutosave(_) | SessionCommand::SetAutosaveSeconds(_)
@@ -720,23 +731,29 @@ fn run<F>(
                     }
                     let kind = result.as_ref().ok().copied();
                     if kind.is_some() {
-                        if relevant {
+                        if relevant && !transient_node {
                             journal_dirty = true;
                         }
-                        let snapshot = state.snapshot();
-                        {
-                            let mut guard = latest
-                                .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner());
-                            *guard = snapshot;
+                        if !transient_node {
+                            let snapshot = state.snapshot();
+                            {
+                                let mut guard = latest
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                                *guard = snapshot;
+                            }
+                            snapshot_fresh = true;
+                        } else {
+                            snapshot_fresh = false;
                         }
-                        snapshot_fresh = true;
                     } else {
                         snapshot_fresh = false;
                     }
                     let _ = reply.send(result.map(|_| ()));
                     if let Some(kind) = kind {
-                        last_kind = Some(kind);
+                        if !transient_node {
+                            last_kind = Some(kind);
+                        }
                     }
                 }
                 ActorRequest::Export { settings, reply } => {

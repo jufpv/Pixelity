@@ -134,6 +134,19 @@ impl From<SelectionInfo> for SelectionInfoDto {
         Self {
             bounds: selection.bounds.into(),
             coverage: selection.coverage,
+            outline: selection
+                .outline
+                .into_iter()
+                .map(|contour| {
+                    contour
+                        .into_iter()
+                        .map(|point| PointDto {
+                            x: point.x,
+                            y: point.y,
+                        })
+                        .collect()
+                })
+                .collect(),
         }
     }
 }

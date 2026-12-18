@@ -249,6 +249,51 @@ fn close_document_vide_la_session_mais_garde_les_recents() {
 // --- outils et vue --------------------------------------------------------
 
 #[test]
+fn select_layer_tool_reinitialise_son_mode_a_l_ouverture() {
+    let mut state = seeded();
+    apply(
+        &mut state,
+        SessionCommand::SelectTool("layerSelect".to_string()),
+    );
+    apply(
+        &mut state,
+        SessionCommand::SetChoice {
+            owner_id: "tool:layerSelect".to_string(),
+            control_id: "mode".to_string(),
+            value: "Ajouter".to_string(),
+        },
+    );
+    assert_eq!(
+        control(&state.snapshot(), "tool:layerSelect", "mode"),
+        Some(ControlValue::Choice("Ajouter".to_string()))
+    );
+    apply(&mut state, SessionCommand::SelectTool("hand".to_string()));
+    apply(
+        &mut state,
+        SessionCommand::SelectTool("layerSelect".to_string()),
+    );
+    assert_eq!(
+        control(&state.snapshot(), "tool:layerSelect", "mode"),
+        None,
+        "le mode revient au défaut Nouveau (=)"
+    );
+    // Réouvrir l'outil déjà actif réinitialise aussi le mode.
+    apply(
+        &mut state,
+        SessionCommand::SetChoice {
+            owner_id: "tool:layerSelect".to_string(),
+            control_id: "mode".to_string(),
+            value: "Soustraire".to_string(),
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::SelectTool("layerSelect".to_string()),
+    );
+    assert_eq!(control(&state.snapshot(), "tool:layerSelect", "mode"), None);
+}
+
+#[test]
 fn select_tool_change_l_outil_actif() {
     let mut state = seeded();
     let kind = apply(&mut state, SessionCommand::SelectTool("wand".to_string()));
@@ -741,6 +786,149 @@ fn group_layer_cree_un_groupe_et_indente_le_calque() {
     apply(&mut state, SessionCommand::GroupLayer("l-404".to_string()));
     assert_eq!(state.snapshot().layers.len(), before.layers.len());
     assert_eq!(state.snapshot().history.len(), before.history.len());
+}
+
+#[test]
+fn commandes_multi_selection_visibilite_groupement_duplication_suppression() {
+    // Masquer/Afficher plusieurs calques en une seule entrée d'historique.
+    let mut state = seeded();
+    apply(&mut state, SessionCommand::SelectLayer("l-bg".to_string()));
+    let history_before = state.snapshot().history.len();
+    apply(
+        &mut state,
+        SessionCommand::SetLayersVisibility {
+            ids: vec!["l-bg".to_string(), "l-cutout".to_string()],
+            visible: false,
+        },
+    );
+    let snapshot = state.snapshot();
+    assert!(!layer(&snapshot, "l-bg").visible);
+    assert!(!layer(&snapshot, "l-cutout").visible);
+    assert_eq!(snapshot.selected_layer.as_deref(), Some("l-bg"));
+    assert_eq!(snapshot.history.len(), history_before + 1);
+    assert_eq!(
+        snapshot.history.last().expect("entrée").label,
+        "Masquer — 2 calques"
+    );
+    assert_eq!(snapshot.history.last().expect("entrée").icon, "visibility");
+    apply(
+        &mut state,
+        SessionCommand::SetLayersVisibility {
+            ids: vec!["l-bg".to_string(), "l-cutout".to_string()],
+            visible: true,
+        },
+    );
+    let snapshot = state.snapshot();
+    assert!(layer(&snapshot, "l-bg").visible);
+    assert!(layer(&snapshot, "l-cutout").visible);
+    assert_eq!(
+        snapshot.history.last().expect("entrée").label,
+        "Afficher — 2 calques"
+    );
+
+    // Grouper deux calques séparés dans un même groupe, puis annuler.
+    let mut state = seeded();
+    let history_before = state.snapshot().history.len();
+    apply(
+        &mut state,
+        SessionCommand::GroupLayers(vec!["l-bg".to_string(), "l-cutout".to_string()]),
+    );
+    let snapshot = state.snapshot();
+    assert_eq!(snapshot.layers.len(), 6);
+    assert_eq!(snapshot.history.len(), history_before + 1);
+    assert_eq!(
+        snapshot.history.last().expect("entrée").label,
+        "Grouper — 2 calques"
+    );
+    assert_eq!(
+        snapshot.layers.iter().map(|l| l.depth).collect::<Vec<_>>(),
+        vec![0, 0, 1, 1, 0, 1]
+    );
+    assert_eq!(snapshot.layers[1].name, "Groupe");
+    assert_eq!(snapshot.layers[1].kind, LayerKind::Group);
+    assert_eq!(snapshot.layers[2].id, "l-bg");
+    assert_eq!(snapshot.layers[3].id, "l-cutout");
+    assert_eq!(snapshot.layers[4].id, "l-group");
+    assert_eq!(snapshot.layers[5].id, "l-adjust");
+    assert_eq!(snapshot.selected_layer.as_deref(), Some("l-bg"));
+    apply(&mut state, SessionCommand::Undo);
+    assert_eq!(
+        ids(&state.snapshot()),
+        ["l-title", "l-bg", "l-group", "l-adjust", "l-cutout"]
+    );
+
+    // Dupliquer les deux calques en une seule intention.
+    let mut state = seeded();
+    let history_before = state.snapshot().history.len();
+    apply(
+        &mut state,
+        SessionCommand::DuplicateLayers(vec!["l-bg".to_string(), "l-cutout".to_string()]),
+    );
+    let snapshot = state.snapshot();
+    assert_eq!(snapshot.layers.len(), 7);
+    assert_eq!(snapshot.history.len(), history_before + 1);
+    assert_eq!(
+        snapshot.history.last().expect("entrée").label,
+        "Dupliquer — 2 calques"
+    );
+    assert_eq!(
+        snapshot
+            .layers
+            .iter()
+            .filter(|layer| layer.name == "Arrière-plan copie")
+            .count(),
+        1
+    );
+    assert_eq!(
+        snapshot
+            .layers
+            .iter()
+            .filter(|layer| layer.name == "Détourage copie")
+            .count(),
+        1
+    );
+    assert!(snapshot.layers[1].name.ends_with("copie"));
+    assert_eq!(snapshot.layers[2].id, "l-bg");
+    assert!(snapshot.layers[5].name.ends_with("copie"));
+    assert_eq!(snapshot.layers[6].id, "l-cutout");
+
+    // Supprimer plusieurs calques, dont un groupe avec sa descendance.
+    let mut state = seeded();
+    apply(
+        &mut state,
+        SessionCommand::DeleteLayers(vec!["l-bg".to_string(), "l-cutout".to_string()]),
+    );
+    let snapshot = state.snapshot();
+    assert_eq!(ids(&snapshot), ["l-title", "l-group", "l-adjust"]);
+    assert_eq!(snapshot.selected_layer.as_deref(), Some(""));
+    assert!(snapshot.effective_selected_layer().is_none());
+    assert_eq!(
+        snapshot.history.last().expect("entrée").label,
+        "Supprimer — 2 calques"
+    );
+    let mut state = seeded();
+    apply(
+        &mut state,
+        SessionCommand::DeleteLayers(vec!["l-group".to_string(), "l-cutout".to_string()]),
+    );
+    let snapshot = state.snapshot();
+    assert_eq!(ids(&snapshot), ["l-title", "l-bg"]);
+    assert!(snapshot.effective_selected_layer().is_none());
+    assert_eq!(
+        snapshot.history.last().expect("entrée").label,
+        "Supprimer — Sujet"
+    );
+
+    // Refus de supprimer tous les calques d'un coup.
+    let mut state = seeded();
+    let all = ids(&state.snapshot());
+    let count = state.snapshot().history.len();
+    apply(&mut state, SessionCommand::DeleteLayers(all));
+    assert_eq!(
+        ids(&state.snapshot()),
+        ["l-title", "l-bg", "l-group", "l-adjust", "l-cutout"]
+    );
+    assert_eq!(state.snapshot().history.len(), count);
 }
 
 #[test]

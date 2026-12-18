@@ -8,9 +8,9 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive_from_svg`, `archive`, `create_session_with_renderer`, `crop_pixels_to_region_in_place`, `dirty_bounds`, `dispatch`, `find_vector_data`, `fit_transform`, `imported_layer_name`, `imported_point`, `latest_generation`, `looks_like_svg`, `no_document`, `premultiply_rgba_in_place`, `prepare_viewport_frame`, `registered_surface_size`, `renderer_dto`, `session_closed`, `transform_imported_vector`, `viewport_key`, `viewport_surface_target`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AttachedSurfaceState`, `ViewportCache`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive_from_svg`, `create_session_with_renderer`, `crop_pixels_to_region_in_place`, `dirty_bounds`, `dispatch`, `fit_transform`, `imported_layer_name`, `imported_point`, `latest_generation`, `looks_like_svg`, `no_document`, `persist_recents`, `premultiply_rgba_in_place`, `prepare_viewport_frame`, `registered_surface_size`, `renderer_dto`, `restore_persisted_recents`, `session_closed`, `transform_imported_fill`, `transform_imported_vector`, `viewport_key`, `viewport_surface_target`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AttachedSurfaceState`, `RenderCpuGeometryKernel`, `ViewportCache`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `boolean_paths`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `merge_subpaths`, `text_to_path`
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///
@@ -44,6 +44,14 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Ajoute un calque vectoriel après le calque sélectionné.
   Future<void> addVectorLayer({required VectorDataDto data, String? name});
+
+  /// Ajoute une forme à un calque vectoriel existant.
+  Future<void> appendShapeToVectorLayer({
+    required String layerId,
+    required ShapeGeometryDto shape,
+    FillDto? fill,
+    PathStrokeDto? stroke,
+  });
 
   /// Applique un réglage.
   Future<void> applyAdjustment({required AdjustmentInfoDto info});
@@ -99,6 +107,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Démarre un geste de déplacement groupé de plusieurs calques.
   Future<void> beginLayersTransform({required List<String> ids});
 
+  /// Démarre une édition de nœuds coalescée sur un calque vectoriel.
+  Future<void> beginNodeEdit({required String layerId});
+
   /// Démarre un trait avec l'outil actif.
   Future<void> beginStroke({
     required double x,
@@ -123,6 +134,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Annule le geste de déplacement interactif et restaure l'état initial.
   Future<void> cancelLayerTransform();
+
+  /// Annule l'édition de nœuds en cours.
+  Future<void> cancelNodeEdit();
 
   /// Annule le trait en cours sans entrée d'historique.
   Future<void> cancelStroke();
@@ -169,14 +183,30 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Supprime un calque.
   Future<void> deleteLayer({required String id});
 
+  /// Supprime plusieurs calques en une seule intention d'historique.
+  Future<void> deleteLayers({required List<String> ids});
+
+  /// Supprime un nœud d'un calque vectoriel.
+  Future<void> deleteNode({
+    required String layerId,
+    required int subpath,
+    required int node,
+  });
+
   /// Détache et libère la surface de présentation directe.
   Future<void> detachViewportSurface();
 
   /// Duplique un calque.
   Future<void> duplicateLayer({required String id});
 
+  /// Duplique plusieurs calques en une seule intention d'historique.
+  Future<void> duplicateLayers({required List<String> ids});
+
   /// Termine le geste de déplacement interactif.
   Future<void> endLayerTransform();
+
+  /// Termine l'édition de nœuds en cours.
+  Future<void> endNodeEdit();
 
   /// Termine le trait en cours.
   Future<void> endStroke();
@@ -207,6 +237,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Crée un groupe et place le calque ciblé dedans.
   Future<void> groupLayer({required String id});
 
+  /// Crée un groupe et y place tous les calques ciblés.
+  Future<void> groupLayers({required List<String> ids});
+
   /// Dilate la sélection active.
   Future<void> growSelection({required int radius});
 
@@ -218,6 +251,13 @@ abstract class SessionHandle implements RustOpaqueInterface {
   Future<void> importLayer({
     required List<int> bytes,
     required String fileName,
+  });
+
+  /// Insère un nœud au milieu du segment qui suit `node`.
+  Future<void> insertNode({
+    required String layerId,
+    required int subpath,
+    required int node,
   });
 
   /// Inverse la sélection active.
@@ -460,6 +500,19 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required TransformDto transform,
   });
 
+  /// Masque ou affiche tous les calques ciblés en une seule intention.
+  Future<void> setLayersVisibility({
+    required List<String> ids,
+    required bool visible,
+  });
+
+  /// Bascule un nœud entre lisse et angulaire.
+  Future<void> setNodeSmooth({
+    required String layerId,
+    required int subpath,
+    required int node,
+  });
+
   /// Enregistre une valeur numérique de contrôle.
   Future<void> setNumber({
     required String ownerId,
@@ -481,6 +534,15 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Change la profondeur d'historique.
   Future<void> setUndoDepth({required int depth});
+
+  /// Applique un remplissage (couleur ou dégradé) à un calque vectoriel.
+  Future<void> setVectorFill({required String layerId, FillDto? fill});
+
+  /// Applique un contour (couleur ou dégradé) à un calque vectoriel.
+  Future<void> setVectorStroke({
+    required String layerId,
+    PathStrokeDto? stroke,
+  });
 
   /// Change d'espace de travail.
   Future<void> setWorkspace({required String name});
@@ -550,6 +612,16 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required String id,
     required double dx,
     required double dy,
+  });
+
+  /// Met à jour le glissement de nœud en cours (coordonnées locales).
+  Future<void> updateNodeDrag({
+    required String layerId,
+    required int subpath,
+    required int node,
+    required String part_,
+    required double x,
+    required double y,
   });
 
   /// Poursuit le trait en cours.

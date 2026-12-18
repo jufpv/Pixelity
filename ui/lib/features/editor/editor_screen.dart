@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/floating_card.dart';
+import '../../core/floating_window.dart';
 import '../../core/l10n.dart';
 import '../../core/pill.dart';
 import '../../core/theme.dart';
@@ -23,6 +25,7 @@ import 'panels/layers_panel.dart';
 import 'panels/style_panel.dart';
 import 'panels/text_panel.dart';
 import 'sidebar_groups.dart';
+import 'bottom_pen_controls.dart';
 import 'tool_bottom_router.dart';
 import 'tool_rail.dart';
 import 'tool_settings_panel.dart';
@@ -69,6 +72,7 @@ class _EditorScreenState extends State<EditorScreen> {
   /// quand un outil est sélectionné ou qu'un autre panneau s'ouvre.
   bool _layersOpen = true;
   final CanvasZoom _zoom = CanvasZoom();
+  final PenDraftController _penDraftController = PenDraftController();
   final ValueNotifier<int> _cropValidation = ValueNotifier<int>(0);
   final ValueNotifier<bool> _canvasReady = ValueNotifier<bool>(false);
   bool _canvasLoading = false;
@@ -144,6 +148,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _canvasReady.removeListener(_onCanvasReadyChanged);
     _canvasReady.dispose();
     _cropValidation.dispose();
+    _penDraftController.dispose();
     _zoom.dispose();
     super.dispose();
   }
@@ -168,7 +173,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final toolId = s.activeToolId;
     final hasBottomPill =
         usesBottomToolPill(toolId, migrated: widget.migratedBottomPillTools) &&
-        (s.activeTool.options.isNotEmpty || toolId == 'layerSelect');
+        (s.activeTool.options.isNotEmpty || toolId == catalog.booleanToolId);
     final layersLayout = s.layers
         .map(
           (l) =>
@@ -391,7 +396,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final hasBottomPill =
         activeUsesBottomPill &&
         (session.activeTool.options.isNotEmpty ||
-            session.activeToolId == 'layerSelect');
+            session.activeToolId == catalog.booleanToolId);
     final Widget? bottomPill = hasBottomPill
         ? ListenableBuilder(
             listenable: session,
@@ -401,6 +406,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 session,
                 migrated: widget.migratedBottomPillTools,
                 onValidateCrop: _requestCropValidation,
+                penDraft: _penDraftController,
                 leftObstruction: _layersOpen ? 8.0 + layersSidebarWidth : 0.0,
                 rightObstruction: 8.0 + _rightRailWidth,
               );
@@ -417,7 +423,9 @@ class _EditorScreenState extends State<EditorScreen> {
       media.size.width - safeLeft - safeRight - _railInset - _railInset - 8.0,
     );
     final panelWidth = math.min(requestedPanelWidth, availablePanelWidth);
-    final panel = activeUsesBottomPill && _panel == _toolPanel ? null : _panel;
+    final panel = _panel == 'Plus'
+        ? null
+        : (activeUsesBottomPill && _panel == _toolPanel ? null : _panel);
     final panelOnLeft = _panelOnLeft;
     final panelBottom =
         8.0 +
@@ -436,6 +444,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 cropValidation: _cropValidation,
                 loading: _canvasLoading,
                 frameReady: _canvasReady,
+                penDraftController: _penDraftController,
               ),
             ),
           ),
@@ -534,51 +543,58 @@ class _EditorScreenState extends State<EditorScreen> {
                                 if (showFileDetails) ...[
                                   const SizedBox(width: 4),
                                   Flexible(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Flexible(
-                                              child: Text(
-                                                doc.name,
-                                                style: const TextStyle(
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                            if (doc.dirty) ...[
-                                              const SizedBox(width: 5),
-                                              Container(
-                                                width: 5,
-                                                height: 5,
-                                                decoration: const BoxDecoration(
-                                                  color: Pal.warn,
-                                                  shape: BoxShape.circle,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(
+                                        right: Gaps.s,
+                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  doc.name,
+                                                  style: const TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                 ),
                                               ),
-                                            ],
-                                          ],
-                                        ),
-                                        Text(
-                                          '${doc.sizeLabel} · ${doc.resolution.round()} dpi · ${doc.colorSpace}',
-                                          style: const TextStyle(
-                                            fontSize: 10,
-                                            color: Pal.textFaint,
-                                            fontFeatures: [
-                                              FontFeature.tabularFigures(),
+                                              if (doc.dirty) ...[
+                                                const SizedBox(width: 5),
+                                                Container(
+                                                  width: 5,
+                                                  height: 5,
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                        color: Pal.warn,
+                                                        shape: BoxShape.circle,
+                                                      ),
+                                                ),
+                                              ],
                                             ],
                                           ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
+                                          Text(
+                                            '${doc.sizeLabel} · ${doc.resolution.round()} dpi · ${doc.colorSpace}',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              color: Pal.textFaint,
+                                              fontFeatures: [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -673,6 +689,34 @@ class _EditorScreenState extends State<EditorScreen> {
               onPanel: _onRightRailPanel,
             ),
           ),
+          if (_panel == 'Plus')
+            Positioned.fill(
+              child: FloatingWindow(
+                windowKey: const ValueKey('plus-window'),
+                surfaceBuilder: (context, child) => child,
+                child: FloatingCard(
+                  title: l10n.t('moreTitle'),
+                  onClose: _closePanel,
+                  width: math.min(
+                    320.0,
+                    math.max(240.0, media.size.width - 24),
+                  ),
+                  maxHeight: math.max(
+                    180.0,
+                    media.size.height - media.padding.vertical - 16,
+                  ),
+                  dragHandleKey: const ValueKey('plus-window-drag-handle'),
+                  closeButtonKey: const ValueKey('plus-window-close'),
+                  closeTooltip: l10n.t('close'),
+                  contentPadding: EdgeInsets.zero,
+                  child: _MorePanel(
+                    session: session,
+                    strings: l10n,
+                    onSelect: (action) => _onMoreAction(screenContext, action),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -681,12 +725,29 @@ class _EditorScreenState extends State<EditorScreen> {
       strings: l10n,
       child: CallbackShortcuts(
         bindings: _keyboardShortcuts(),
-        child: Focus(autofocus: true, child: scaffold),
+        child: Focus(
+          autofocus: true,
+          // Toutes les pilules de l'éditeur partagent un même BackdropGroup :
+          // leur flou d'arrière-plan est capturé et calculé une seule fois.
+          // Les panneaux et les fenêtres flottantes n'optent pas dans ce
+          // groupe et conservent leur propre flou.
+          child: BackdropGroup(child: scaffold),
+        ),
       ),
     );
   }
 
   List<RailPanelAction> _rightPanelActions(AppStrings l10n) => [
+    RailPanelAction(
+      id: 'Styles',
+      icon: Icons.auto_awesome,
+      tooltip: l10n.t('moreStyles'),
+    ),
+    RailPanelAction(
+      id: 'Automatique',
+      icon: Icons.auto_fix_high,
+      tooltip: l10n.t('moreAuto'),
+    ),
     RailPanelAction(
       id: 'Réglages',
       icon: Icons.tune,
@@ -698,31 +759,12 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _onRightRailPanel(String id) => _selectPanel(id, left: false);
 
-  /// Vrai si le calque sélectionné est un tracé vectoriel éditable par les
-  /// nœuds (Plume / Plume libre / tracé vectorisé).
-  bool _selectedLayerHasEditablePath() {
-    final layer = session.selectedLayer;
-    if (layer == null ||
-        layer.kind != LayerKind.vector ||
-        layer.locked ||
-        !layer.visible) {
-      return false;
-    }
-    final vector = layer.vector;
-    if (vector == null) return false;
-    return vector.path.subpaths.any((subpath) => subpath.nodes.isNotEmpty);
-  }
-
   /// Cliquer un outil ouvre systématiquement son volet de détails (en
   /// remplaçant tout autre panneau ouvert). Cliquer à nouveau sur l'outil
   /// actif alors que son volet est déjà ouvert ferme le volet sans changer
   /// d'outil : il reste prêt à l'emploi avec ses réglages conservés.
   void _onToolSelected(String id) {
-    // Ouvrir la Plume sur un tracé vectoriel existant déclenche directement
-    // l'édition des nœuds dans le canevas.
-    final resolvedId = id == 'pen' && _selectedLayerHasEditablePath()
-        ? 'nodes'
-        : id;
+    final resolvedId = id;
     if (usesBottomToolPill(
       resolvedId,
       migrated: widget.migratedBottomPillTools,
@@ -787,12 +829,6 @@ class _EditorScreenState extends State<EditorScreen> {
       'Historique' => HistoryPanel(session: session, onClose: close),
       'Texte' => TextPanel(session: session, onClose: close),
       'Styles' => StylePanel(session: session, onClose: close),
-      'Plus' => _MorePanel(
-        session: session,
-        strings: l10n,
-        onClose: close,
-        onSelect: (action) => _onMoreAction(context, action),
-      ),
       _toolPanel => ToolSettingsPanel(session: session, onClose: close),
       _ => ToolSettingsPanel(session: session, onClose: close),
     };
@@ -820,10 +856,6 @@ class _EditorScreenState extends State<EditorScreen> {
         session.toggleGuides();
       case 'Magnétisme':
         session.toggleSnap();
-      case 'Fermer le document':
-        _closePanel();
-        session.closeDocument();
-        Navigator.of(context).maybePop();
       default:
         // Le panneau Plus est ouvert depuis la pastille du document : ses
         // sous-panneaux s'ouvrent du même côté.
@@ -962,6 +994,7 @@ class _CanvasSessionHost extends StatefulWidget {
     required this.cropValidation,
     required this.loading,
     required this.frameReady,
+    required this.penDraftController,
   });
 
   final ImaginSession session;
@@ -969,6 +1002,7 @@ class _CanvasSessionHost extends StatefulWidget {
   final ValueNotifier<int> cropValidation;
   final bool loading;
   final ValueNotifier<bool> frameReady;
+  final PenDraftController penDraftController;
 
   @override
   State<_CanvasSessionHost> createState() => _CanvasSessionHostState();
@@ -1059,6 +1093,7 @@ class _CanvasSessionHostState extends State<_CanvasSessionHost> {
       cropValidation: widget.cropValidation,
       loading: widget.loading,
       frameReady: widget.frameReady,
+      penDraftController: widget.penDraftController,
     );
   }
 }
@@ -1146,99 +1181,68 @@ class _MorePanel extends StatelessWidget {
   const _MorePanel({
     required this.session,
     required this.strings,
-    required this.onClose,
     required this.onSelect,
   });
 
   final ImaginSession session;
   final AppStrings strings;
-  final VoidCallback onClose;
   final ValueChanged<String> onSelect;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.only(bottom: Gaps.l),
       children: [
-        PanelHeader(
-          title: strings.t('moreTitle'),
-          subtitle: strings.t('moreSubtitle'),
-          onClose: onClose,
+        ActionRow(
+          label: strings.t('moreProperties'),
+          icon: Icons.info_outline,
+          onTap: () => onSelect('Propriétés'),
         ),
         const Divider(height: 1),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: Gaps.l),
-            children: [
-              ActionRow(
-                label: strings.t('moreExport'),
-                icon: Icons.file_download_outlined,
-                onTap: () => onSelect('Exporter'),
-              ),
-              ActionRow(
-                label: strings.t('moreSave'),
-                icon: Icons.save_outlined,
-                onTap: () => onSelect('Enregistrer'),
-              ),
-              ActionRow(
-                label: strings.t('moreShare'),
-                icon: Icons.share_outlined,
-                onTap: () => onSelect('Partager'),
-              ),
-              const Divider(height: 1),
-              ActionRow(
-                label: strings.t('moreProperties'),
-                icon: Icons.info_outline,
-                onTap: () => onSelect('Propriétés'),
-              ),
-              const Divider(height: 1),
-              ActionRow(
-                label: strings.t('moreRulers'),
-                icon: session.showRulers
-                    ? Icons.check_box
-                    : Icons.check_box_outline_blank,
-                onTap: () => onSelect('Règles'),
-              ),
-              ActionRow(
-                label: strings.t('moreGrid'),
-                icon: session.showGrid
-                    ? Icons.check_box
-                    : Icons.check_box_outline_blank,
-                onTap: () => onSelect('Grille'),
-              ),
-              ActionRow(
-                label: strings.t('moreGuides'),
-                icon: session.showGuides
-                    ? Icons.check_box
-                    : Icons.check_box_outline_blank,
-                onTap: () => onSelect('Repères'),
-              ),
-              ActionRow(
-                label: strings.t('moreSnap'),
-                icon: session.snapEnabled
-                    ? Icons.check_box
-                    : Icons.check_box_outline_blank,
-                onTap: () => onSelect('Magnétisme'),
-              ),
-              const Divider(height: 1),
-              ActionRow(
-                label: strings.t('moreStyles'),
-                icon: Icons.auto_awesome,
-                onTap: () => onSelect('Styles'),
-              ),
-              ActionRow(
-                key: const ValueKey('auto-actions-entry'),
-                label: strings.t('moreAuto'),
-                icon: Icons.auto_fix_high,
-                onTap: () => onSelect('Automatique'),
-              ),
-              const Divider(height: 1),
-              ActionRow(
-                label: strings.t('moreCloseDoc'),
-                icon: Icons.close,
-                onTap: () => onSelect('Fermer le document'),
-              ),
-            ],
-          ),
+        ActionRow(
+          label: strings.t('moreRulers'),
+          icon: session.showRulers
+              ? Icons.check_box
+              : Icons.check_box_outline_blank,
+          onTap: () => onSelect('Règles'),
+        ),
+        ActionRow(
+          label: strings.t('moreGrid'),
+          icon: session.showGrid
+              ? Icons.check_box
+              : Icons.check_box_outline_blank,
+          onTap: () => onSelect('Grille'),
+        ),
+        ActionRow(
+          label: strings.t('moreGuides'),
+          icon: session.showGuides
+              ? Icons.check_box
+              : Icons.check_box_outline_blank,
+          onTap: () => onSelect('Repères'),
+        ),
+        ActionRow(
+          label: strings.t('moreSnap'),
+          icon: session.snapEnabled
+              ? Icons.check_box
+              : Icons.check_box_outline_blank,
+          onTap: () => onSelect('Magnétisme'),
+        ),
+        const Divider(height: 1),
+        ActionRow(
+          label: strings.t('moreSave'),
+          icon: Icons.save_outlined,
+          onTap: () => onSelect('Enregistrer'),
+        ),
+        ActionRow(
+          label: strings.t('moreExport'),
+          icon: Icons.file_download_outlined,
+          onTap: () => onSelect('Exporter'),
+        ),
+        ActionRow(
+          label: strings.t('moreShare'),
+          icon: Icons.share_outlined,
+          onTap: () => onSelect('Partager'),
         ),
       ],
     );

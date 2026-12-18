@@ -20,10 +20,12 @@ pub mod effects;
 pub mod error;
 pub mod export;
 pub mod geom;
+pub mod geometry;
 pub mod histogram;
 pub mod layer;
 pub mod metrics;
 pub mod paint;
+pub mod pixel;
 pub mod preview;
 pub mod raster;
 pub mod render;
@@ -48,12 +50,16 @@ pub use document::{Document, NewDocumentSpec, RecentDocument};
 pub use error::CoreError;
 pub use export::{ExportResult, ExportSettings};
 pub use geom::{Affine, Rect};
+pub use geometry::{layer_frame_in, LayerFrame, ResolvedVector};
 pub use histogram::Histogram;
 pub use layer::{
     AdjustmentInfo, AppliedAdjustment, EffectInstance, HistoryEntry, Layer, LayerKind,
 };
 pub use metrics::{compare as compare_images, delta_e00, srgb_to_lab, ImageMetrics};
 pub use paint::{BrushSettings, PaintStroke, PointerSample};
+pub use pixel::{
+    PaintStrokeRequest, PixelResolver, PixelStrokeRequest, PixelStrokeSession, RetouchStrokeRequest,
+};
 pub use preview::Preview;
 pub use render::{
     compose_document, compose_document_prepared, compose_document_with_assets, compose_tile,

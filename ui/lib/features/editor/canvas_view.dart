@@ -15,6 +15,8 @@ import '../../domain/models.dart';
 import '../../data/frame_transport.dart';
 import '../../data/zero_copy_surface.dart';
 import '../../domain/session.dart';
+import 'bottom_pen_controls.dart';
+import 'bottom_tool_pill.dart';
 import 'canvas_zoom.dart';
 import 'frame_pixels.dart';
 import 'vector_tools.dart';
@@ -35,6 +37,7 @@ class CanvasPane extends StatefulWidget {
     this.cropValidation,
     this.loading = false,
     this.frameReady,
+    this.penDraftController,
   });
 
   final ImaginSession session;
@@ -48,6 +51,12 @@ class CanvasPane extends StatefulWidget {
   /// Notifié dès qu'une frame (readback ou surface directe) est réellement
   /// affichable pour le document courant, afin de lever l'écran de chargement.
   final ValueNotifier<bool>? frameReady;
+
+  /// Contrôleur partagé de l'ébauche de Plume. Fourni par l'écran éditeur
+  /// pour que Fermer/Terminer vivent dans la pilule standard du bas ; nul
+  /// lorsque le canevas est utilisé seul (les actions restent alors dans une
+  /// pilule flottante locale).
+  final PenDraftController? penDraftController;
 
   @override
   State<CanvasPane> createState() => _CanvasPaneState();
@@ -268,10 +277,15 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   List<Offset> _freePenDraft = [];
 
-  /// Copie locale du calque vectoriel pendant l'édition de nœuds.
-  VectorData? _nodesDraft;
+  /// Nœud en cours de glissement : simple aperçu local (aucune copie de
+  /// `VectorData` par déplacement ou par paint). Le cœur reste propriétaire
+  /// de la géométrie et de l'historique.
+  _NodeDragOverride? _nodeDragOverride;
   String? _nodesDragLayerId;
   _NodeHit? _nodeDragHit;
+  Offset? _nodeDragDownDoc;
+  bool _nodeDragStarted = false;
+  bool _nodeEditActive = false;
   Duration _lastNodeTapAt = Duration.zero;
   Offset? _lastNodeTapPos;
   NodeRef? _lastNodeTapRef;
@@ -364,6 +378,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   @override
   void initState() {
     super.initState();
+    _syncPenDraftController(widget.session);
     widget.zoom.addListener(_onZoomChanged);
     _attachSessionListeners(widget.session);
     widget.cropValidation?.addListener(_onCropValidationRequested);
@@ -815,7 +830,8 @@ class _CanvasPaneState extends State<CanvasPane> {
                   ),
                 ),
               ),
-            if (session.activeToolId == 'pen' && _penDraft.isNotEmpty)
+            if (session.activeToolId == 'pen' &&
+                widget.penDraftController == null)
               _buildPenOverlayButtons(session),
           ],
         );
@@ -824,30 +840,37 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   Widget _buildPenOverlayButtons(ImaginSession session) {
-    final ruler = session.showRulers ? _ruler : 0.0;
-    return Positioned(
-      top: ruler + Gaps.m,
-      left: ruler + Gaps.m,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _CanvasOverlayButton(
-            key: const ValueKey('pen-close-path'),
-            icon: Icons.check_circle_outline,
-            label: 'Fermer',
-            onTap: _penDraft.length >= 2
-                ? () => _finishPen(session, closed: true)
-                : null,
-          ),
-          const SizedBox(width: 8),
-          _CanvasOverlayButton(
-            key: const ValueKey('pen-finish-path'),
-            icon: Icons.done,
-            label: 'Terminer',
-            onTap: () => _finishPen(session, closed: false),
-          ),
-        ],
+    final canValidate = _penDraft.length >= 2;
+    return Positioned.fill(
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: BottomToolPill(
+          pills: [
+            KeyedSubtree(
+              key: const ValueKey('pen-bottom-pill'),
+              child: BottomPill(
+                key: const ValueKey('pen-validate-pill'),
+                child: PenDraftActions(
+                  onValidate: canValidate
+                      ? () => _finishPen(session, closed: false)
+                      : null,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
+    );
+  }
+
+  void _syncPenDraftController(ImaginSession session) {
+    final controller = widget.penDraftController;
+    if (controller == null) return;
+    final count = _penDraft.length;
+    controller.sync(
+      pointCount: count,
+      onClose: count >= 2 ? () => _finishPen(session, closed: true) : null,
+      onFinish: count > 0 ? () => _finishPen(session, closed: false) : null,
     );
   }
 
@@ -981,10 +1004,10 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (toolId == 'nodes' && selectionChanged) {
       if (selectedLayer?.id != _lastSelectedLayerId) {
         selectedNodeRef.value = null;
-        _nodesDraft = null;
+        _nodeDragOverride = null;
         _nodeDragHit = null;
       } else if (_nodeDragHit == null) {
-        _nodesDraft = null;
+        _nodeDragOverride = null;
       }
     }
     _lastSelectedLayerId = selectedLayer?.id;
@@ -1796,6 +1819,54 @@ class _CanvasPaneState extends State<CanvasPane> {
     return 'Nouveau';
   }
 
+  String _layerSelectionMode(ImaginSession session) {
+    final tool = catalog.toolById(catalog.layerSelectToolId);
+    if (tool != null) {
+      for (final option in tool.options) {
+        if (option.id == 'mode') {
+          final value = session.choiceValue(
+            'tool:${catalog.layerSelectToolId}',
+            option,
+          );
+          return value.isEmpty ? 'Nouveau' : value;
+        }
+      }
+    }
+    return 'Nouveau';
+  }
+
+  /// Applique le mode courant de Sélection de calque (=, +, -) à la sélection
+  /// issue d'un clic ou d'un lasso. [ids] sont les calques touchés.
+  void _applyLayerSelection(
+    ImaginSession session,
+    Set<String> ids, {
+    String? primary,
+  }) {
+    final mode = _layerSelectionMode(session);
+    final current = session.selectedLayerIds;
+    if (mode == 'Ajouter') {
+      if (ids.isEmpty) return;
+      final next = {...current, ...ids};
+      session.selectLayers(next, primary: primary);
+      return;
+    }
+    if (mode == 'Soustraire') {
+      if (ids.isEmpty) return;
+      final next = current.difference(ids);
+      if (next.isEmpty) {
+        session.clearLayerSelection();
+      } else {
+        session.selectLayers(next);
+      }
+      return;
+    }
+    if (ids.isEmpty) {
+      session.clearLayerSelection();
+    } else {
+      session.selectLayers(ids, primary: primary);
+    }
+  }
+
   ControlSpec? _toolOption(ImaginSession session, String id) {
     for (final option in session.activeTool.options) {
       if (option.id == id) return option;
@@ -1910,6 +1981,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _penDownDoc = null;
     _lastPenTapAt = Duration.zero;
     _lastPenTapPos = null;
+    _syncPenDraftController(session);
     if (mounted) setState(() {});
   }
 
@@ -1946,64 +2018,23 @@ class _CanvasPaneState extends State<CanvasPane> {
             ),
           )
         : null;
+    final shapeRect = Rect.fromLTWH(rect.left, rect.top, width, height);
+    final fill = fillGradient != null
+        ? fillGradient.toFillData(shapeRect)
+        : FillData.solid(fillColor);
     final selected = session.selectedLayer;
     if (selected != null && selected.kind == LayerKind.vector) {
       // Sur un calque vectoriel sélectionné, la nouvelle forme est ajoutée
-      // comme sous-tracé du même calque au lieu de créer un nouveau calque.
-      final existing = selected.vector ?? const VectorData();
-      var basePath = existing.path;
-      if (basePath.subpaths.isEmpty && existing.shape != null) {
-        basePath = existing.shape!.toPathData();
-      }
-      var shapePath = geometry.toPathData();
-      final transform = selected.transform;
-      final isIdentity =
-          transform.a == 1 &&
-          transform.b == 0 &&
-          transform.c == 0 &&
-          transform.d == 1 &&
-          transform.e == 0 &&
-          transform.f == 0;
-      if (!isIdentity) {
-        shapePath = _vectorPathToLayerLocal(shapePath, transform);
-      }
-      final combinedPath = VectorPathData([
-        ...basePath.subpaths,
-        ...shapePath.subpaths,
-      ]);
-      final combinedBounds = vectorDataBounds(
-        VectorData(shape: null, path: combinedPath),
-      );
-      final fill = fillGradient != null
-          ? fillGradient.toFillData(combinedBounds)
-          : FillData.solid(fillColor);
-      final combinedStroke = stroke == null
-          ? null
-          : PathStrokeData(
-              colorArgb: stroke.colorArgb,
-              width: stroke.width,
-              cap: stroke.cap,
-              join: stroke.join,
-              dash: stroke.dash,
-              gradient: strokeGradient?.toFillData(combinedBounds),
-            );
-      session.updateVectorLayer(
+      // comme sous-tracé du même calque via une commande sémantique : le cœur
+      // résout le repère du calque et fusionne la forme dans le tracé local.
+      session.appendShapeToVectorLayer(
         selected.id,
-        VectorData(
-          shape: null,
-          path: combinedPath,
-          fill: fill,
-          stroke: combinedStroke,
-          fillRule: existing.fillRule,
-        ),
+        geometry,
+        fill: fill,
+        stroke: stroke,
       );
       return;
     }
-    final fill = fillGradient != null
-        ? fillGradient.toFillData(
-            Rect.fromLTWH(rect.left, rect.top, width, height),
-          )
-        : FillData.solid(fillColor);
     session.addVectorLayer(
       VectorData(
         shape: geometry,
@@ -2012,51 +2043,6 @@ class _CanvasPaneState extends State<CanvasPane> {
         path: const VectorPathData([]),
       ),
     );
-  }
-
-  VectorPathData _vectorPathToLayerLocal(
-    VectorPathData path,
-    LayerTransform transform,
-  ) {
-    Offset applyPoint(Offset p) => transform.inversePoint(p) ?? p;
-    Offset applyVector(Offset v) {
-      final origin = applyPoint(Offset.zero);
-      final point = applyPoint(v);
-      return point - origin;
-    }
-
-    return VectorPathData([
-      for (final subpath in path.subpaths)
-        SubpathData(
-          closed: subpath.closed,
-          nodes: [
-            for (final node in subpath.nodes)
-              PathNodeData(
-                point: () {
-                  final p = applyPoint(Offset(node.point.x, node.point.y));
-                  return VectorPointData(p.dx, p.dy);
-                }(),
-                inHandle: node.inHandle == null
-                    ? null
-                    : () {
-                        final v = applyVector(
-                          Offset(node.inHandle!.x, node.inHandle!.y),
-                        );
-                        return VectorPointData(v.dx, v.dy);
-                      }(),
-                outHandle: node.outHandle == null
-                    ? null
-                    : () {
-                        final v = applyVector(
-                          Offset(node.outHandle!.x, node.outHandle!.y),
-                        );
-                        return VectorPointData(v.dx, v.dy);
-                      }(),
-                smooth: node.smooth,
-              ),
-          ],
-        ),
-    ]);
   }
 
   void _createTextLayer(ImaginSession session, Offset position) {
@@ -2798,9 +2784,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         ? null
         : List<Offset>.of(_freePenDraft);
     final nodeEditing = session.activeToolId == 'nodes';
-    final nodeVector = nodeEditing
-        ? (_nodesDraft ?? _selectedVector(session))
-        : null;
+    final nodeVector = nodeEditing ? _selectedVector(session) : null;
     final legacySelection = !session.usesRustCore;
     final selection = session.selection;
     // N'instancie l'overlay que s'il a réellement quelque chose à peindre : à
@@ -2856,10 +2840,12 @@ class _CanvasPaneState extends State<CanvasPane> {
                   freePenDraft: freePenDraft,
                   nodeEditing: nodeEditing,
                   nodeVector: nodeVector,
-                  nodeTransform:
-                      selectedLayer?.transform ?? LayerTransform.identity,
+                  nodeTransform: selectedLayer == null
+                      ? LayerTransform.identity
+                      : layerWorldTransform(session.layers, selectedLayer.id),
                   showNodeHandles: _optionBool(session, 'showHandles', true),
                   selectedNode: selectedNodeRef.value,
+                  nodeDragOverride: _nodeDragOverride,
                   accent: Pal.accent,
                 ),
               ),
@@ -3030,10 +3016,17 @@ class _CanvasPaneState extends State<CanvasPane> {
     _penPendingClose = false;
     _lastPenTapAt = Duration.zero;
     _lastPenTapPos = null;
+    widget.penDraftController?.clear();
     _freePenDraft = [];
-    _nodesDraft = null;
+    if (_nodeEditActive) {
+      widget.session.cancelNodeEdit();
+      _nodeEditActive = false;
+    }
+    _nodeDragOverride = null;
     _nodesDragLayerId = null;
     _nodeDragHit = null;
+    _nodeDragDownDoc = null;
+    _nodeDragStarted = false;
     _lastNodeTapAt = Duration.zero;
     _lastNodeTapPos = null;
     _lastNodeTapRef = null;
@@ -3056,6 +3049,10 @@ class _CanvasPaneState extends State<CanvasPane> {
         _cropDragHandle != null &&
         _cropDragStartRect != null) {
       _cropFrame = _cropDragStartRect;
+    }
+    if (_pointerTool == 'nodes' && _nodeEditActive) {
+      session.cancelNodeEdit();
+      _nodeEditActive = false;
     }
     _clearToolDrafts();
     if (mounted) setState(() {});
@@ -3284,6 +3281,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         ..._penDraft,
         PathNodeData(point: VectorPointData(clamped.dx, clamped.dy)),
       ];
+      _syncPenDraftController(session);
       if (mounted) setState(() {});
       return;
     }
@@ -3297,14 +3295,15 @@ class _CanvasPaneState extends State<CanvasPane> {
       _pointerTool = 'nodes';
       final hit = _hitTestNode(session, point);
       _nodeDragHit = hit;
+      _nodeDragDownDoc = point;
+      _nodeDragStarted = false;
+      _nodeDragOverride = null;
       if (hit != null) {
         selectedNodeRef.value = hit.ref;
         final layer = session.selectedLayer;
         _nodesDragLayerId = layer?.id;
-        _nodesDraft = layer?.vector;
       } else {
         _nodesDragLayerId = null;
-        _nodesDraft = null;
       }
       if (mounted) setState(() {});
       return;
@@ -3323,9 +3322,9 @@ class _CanvasPaneState extends State<CanvasPane> {
   _NodeHit? _hitTestNode(ImaginSession session, Offset docPoint) {
     final layer = session.selectedLayer;
     if (layer == null || layer.kind != LayerKind.vector) return null;
-    final data = _nodesDraft ?? layer.vector;
+    final data = layer.vector;
     if (data == null) return null;
-    final transform = layer.transform;
+    final transform = layerWorldTransform(session.layers, layer.id);
     final scale = _safeDisplayScale;
     final anchorRadius = 14 / scale;
     final handleRadius = 12 / scale;
@@ -3415,145 +3414,61 @@ class _CanvasPaneState extends State<CanvasPane> {
     final hit = _nodeDragHit;
     final layerId = _nodesDragLayerId;
     if (hit == null || layerId == null) return;
-    final source = _nodesDraft ?? _selectedVector(session);
-    if (source == null) return;
-    final layer = session.selectedLayer;
-    final localPoint = (layer?.transform.inversePoint(point)) ?? point;
-    final subpaths = source.path.subpaths;
-    if (hit.ref.subpathIndex < 0 || hit.ref.subpathIndex >= subpaths.length) {
-      return;
+    // Tant que le pointeur reste dans la tolérance de clic, on sélectionne
+    // sans déplacer le nœud. Le glissement ne démarre qu'au-delà du seuil.
+    if (!_nodeDragStarted) {
+      final down = _nodeDragDownDoc;
+      if (down == null) return;
+      final threshold = 4.0 / _safeDisplayScale;
+      if ((point - down).distance < threshold) return;
+      _nodeDragStarted = true;
     }
-    final subpath = subpaths[hit.ref.subpathIndex];
-    if (hit.ref.nodeIndex < 0 || hit.ref.nodeIndex >= subpath.nodes.length) {
-      return;
-    }
-    final node = subpath.nodes[hit.ref.nodeIndex];
-    PathNodeData updatedNode;
-    if (hit.kind == _NodeHitKind.anchor) {
-      final p = localPoint;
-      updatedNode = PathNodeData(
-        point: VectorPointData(p.dx, p.dy),
-        inHandle: node.inHandle,
-        outHandle: node.outHandle,
-        smooth: node.smooth,
-      );
-    } else {
-      final delta = VectorPointData(
-        localPoint.dx - node.point.x,
-        localPoint.dy - node.point.y,
-      );
-      if (hit.kind == _NodeHitKind.outHandle) {
-        final opposite = node.smooth
-            ? VectorPointData(-delta.x, -delta.y)
-            : node.inHandle;
-        updatedNode = PathNodeData(
-          point: node.point,
-          inHandle: opposite,
-          outHandle: delta,
-          smooth: node.smooth,
-        );
-      } else {
-        final opposite = node.smooth
-            ? VectorPointData(-delta.x, -delta.y)
-            : node.outHandle;
-        updatedNode = PathNodeData(
-          point: node.point,
-          inHandle: delta,
-          outHandle: opposite,
-          smooth: node.smooth,
-        );
+    ImaginLayer? layer;
+    for (final item in session.layers) {
+      if (item.id == layerId) {
+        layer = item;
+        break;
       }
     }
-    final nodes = List<PathNodeData>.of(subpath.nodes);
-    nodes[hit.ref.nodeIndex] = updatedNode;
-    final updatedSubpaths = List<SubpathData>.of(subpaths);
-    updatedSubpaths[hit.ref.subpathIndex] = SubpathData(
-      nodes: nodes,
-      closed: subpath.closed,
+    if (layer == null || layer.kind != LayerKind.vector || layer.vector == null) {
+      return;
+    }
+    if (!_nodeEditActive) {
+      session.beginNodeEdit(layerId);
+      _nodeEditActive = true;
+    }
+    final worldTransform = layerWorldTransform(session.layers, layerId);
+    final localPoint = worldTransform.inversePoint(point) ?? point;
+    final part = switch (hit.kind) {
+      _NodeHitKind.anchor => 'anchor',
+      _NodeHitKind.inHandle => 'inHandle',
+      _NodeHitKind.outHandle => 'outHandle',
+    };
+    _nodeDragOverride = _NodeDragOverride(
+      layerId: layerId,
+      ref: hit.ref,
+      kind: hit.kind,
+      local: localPoint,
     );
-    final updated = source.copyWith(path: VectorPathData(updatedSubpaths));
-    _nodesDraft = updated;
+    // Latest-wins côté FfiSession : aucun snapshot ni copie complète par
+    // pointeur, le rendu local s'appuie sur cet aperçu léger.
+    session.updateNodeDrag(
+      layerId,
+      hit.ref.subpathIndex,
+      hit.ref.nodeIndex,
+      part,
+      localPoint.dx,
+      localPoint.dy,
+    );
     if (mounted) setState(() {});
-    session.updateVectorLayer(layerId, updated);
   }
 
   void _toggleNodeSmooth(ImaginSession session, NodeRef ref) {
     final layer = session.selectedLayer;
     if (layer == null || layer.kind != LayerKind.vector) return;
-    final data = layer.vector;
-    if (data == null) return;
-    final subpaths = data.path.subpaths;
-    if (ref.subpathIndex < 0 || ref.subpathIndex >= subpaths.length) return;
-    final subpath = subpaths[ref.subpathIndex];
-    final nodes = subpath.nodes;
-    if (ref.nodeIndex < 0 || ref.nodeIndex >= nodes.length) return;
-    final node = nodes[ref.nodeIndex];
-    PathNodeData updatedNode;
-    if (node.smooth) {
-      updatedNode = PathNodeData(point: node.point, smooth: false);
-    } else {
-      VectorPointData out;
-      VectorPointData inn;
-      final existingOut = node.outHandle;
-      final existingIn = node.inHandle;
-      if (existingOut != null || existingIn != null) {
-        out = existingOut ?? VectorPointData(-(existingIn!.x), -(existingIn.y));
-        inn = VectorPointData(-out.x, -out.y);
-      } else {
-        VectorPointData? prev;
-        VectorPointData? next;
-        if (ref.nodeIndex > 0) prev = nodes[ref.nodeIndex - 1].point;
-        if (ref.nodeIndex < nodes.length - 1) {
-          next = nodes[ref.nodeIndex + 1].point;
-        }
-        if (subpath.closed) {
-          prev ??= nodes.last.point;
-          next ??= nodes.first.point;
-        }
-        VectorPointData tangent;
-        if (prev != null && next != null) {
-          tangent = VectorPointData(
-            (next.x - prev.x) * 0.2,
-            (next.y - prev.y) * 0.2,
-          );
-        } else if (next != null) {
-          tangent = VectorPointData(
-            (next.x - node.point.x) / 3,
-            (next.y - node.point.y) / 3,
-          );
-        } else if (prev != null) {
-          tangent = VectorPointData(
-            (node.point.x - prev.x) / 3,
-            (node.point.y - prev.y) / 3,
-          );
-        } else {
-          tangent = const VectorPointData(10, 0);
-        }
-        if (tangent.x == 0 && tangent.y == 0) {
-          tangent = const VectorPointData(10, 0);
-        }
-        out = tangent;
-        inn = VectorPointData(-tangent.x, -tangent.y);
-      }
-      updatedNode = PathNodeData(
-        point: node.point,
-        inHandle: inn,
-        outHandle: out,
-        smooth: true,
-      );
-    }
-    final updatedNodes = List<PathNodeData>.of(nodes);
-    updatedNodes[ref.nodeIndex] = updatedNode;
-    final updatedSubpaths = List<SubpathData>.of(subpaths);
-    updatedSubpaths[ref.subpathIndex] = SubpathData(
-      nodes: updatedNodes,
-      closed: subpath.closed,
-    );
-    session.updateVectorLayer(
-      layer.id,
-      data.copyWith(path: VectorPathData(updatedSubpaths)),
-    );
-    _nodesDraft = null;
+    if (layer.vector == null) return;
+    session.setNodeSmooth(layer.id, ref.subpathIndex, ref.nodeIndex);
+    _nodeDragOverride = null;
   }
 
   void _onPointerMove(PointerMoveEvent event) {
@@ -3779,20 +3694,20 @@ class _CanvasPaneState extends State<CanvasPane> {
         final isBand =
             moved && (rect.width >= minDrag || rect.height >= minDrag);
         if (isBand) {
-          final ids = <String>[];
+          final ids = <String>{};
           for (final layer in session.layers) {
             if (layer.isGroup || !layer.visible || layer.locked) continue;
             final bounds = _layerDocumentBounds(session, layer);
             if (bounds != null && rect.overlaps(bounds)) ids.add(layer.id);
           }
-          session.selectLayers(ids);
+          _applyLayerSelection(session, ids);
         } else {
           final target = _hitTestArrangeLayer(session, start);
-          if (target != null) {
-            session.selectLayer(target.id);
-          } else {
-            session.clearLayerSelection();
-          }
+          _applyLayerSelection(
+            session,
+            target == null ? const {} : {target.id},
+            primary: target?.id,
+          );
         }
       }
     } else if (tool == 'crop') {
@@ -3846,7 +3761,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       }
       _freePenDraft = [];
     } else if (tool == 'nodes') {
-      _handleNodesPointerUp(session, point, moved, event.timeStamp);
+      _handleNodesPointerUp(session, point, event.timeStamp);
     } else if (tool == 'text') {
       if (!moved && _insideDoc(point, doc)) {
         _createTextLayer(session, _clampDoc(point, doc));
@@ -3885,6 +3800,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (isDoubleTap) {
         if (_penDraft.isNotEmpty) {
           _penDraft = _penDraft.sublist(0, _penDraft.length - 1);
+          _syncPenDraftController(session);
         }
         _lastPenTapAt = Duration.zero;
         _lastPenTapPos = null;
@@ -3902,14 +3818,19 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _handleNodesPointerUp(
     ImaginSession session,
     Offset point,
-    bool moved,
     Duration timestamp,
   ) {
     final hit = _nodeDragHit;
+    final dragged = _nodeDragStarted;
     _nodeDragHit = null;
     _nodesDragLayerId = null;
-    _nodesDraft = null;
-    if (!moved) {
+    _nodeDragDownDoc = null;
+    _nodeDragStarted = false;
+    if (_nodeEditActive) {
+      session.endNodeEdit();
+      _nodeEditActive = false;
+    }
+    if (!dragged) {
       if (hit != null && hit.kind == _NodeHitKind.anchor) {
         final scale = _safeDisplayScale;
         final isDoubleTap =
@@ -4584,6 +4505,7 @@ class _OverlayPainter extends CustomPainter {
     this.nodeTransform = LayerTransform.identity,
     this.showNodeHandles = true,
     this.selectedNode,
+    this.nodeDragOverride,
   });
 
   final bool showGrid;
@@ -4612,6 +4534,7 @@ class _OverlayPainter extends CustomPainter {
   final LayerTransform nodeTransform;
   final bool showNodeHandles;
   final NodeRef? selectedNode;
+  final _NodeDragOverride? nodeDragOverride;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -4666,11 +4589,29 @@ class _OverlayPainter extends CustomPainter {
 
     final summary = selection;
     if (summary != null) {
-      final rect = mapRect(
-        Rect.fromLTWH(summary.x, summary.y, summary.width, summary.height),
-      );
-      _drawDashed(canvas, rect, Colors.black, 4, offset: 4);
-      _drawDashed(canvas, rect, Colors.white, 4);
+      final outlinePath = Path();
+      var hasContour = false;
+      for (final contour in summary.outlines) {
+        if (contour.length < 3) continue;
+        hasContour = true;
+        final first = mapPoint(Offset(contour.first.x, contour.first.y));
+        outlinePath.moveTo(first.dx, first.dy);
+        for (final point in contour.skip(1)) {
+          final mapped = mapPoint(Offset(point.x, point.y));
+          outlinePath.lineTo(mapped.dx, mapped.dy);
+        }
+        outlinePath.close();
+      }
+      if (hasContour) {
+        _drawDashedPath(canvas, outlinePath, Colors.black, 4, offset: 4);
+        _drawDashedPath(canvas, outlinePath, Colors.white, 4);
+      } else {
+        final rect = mapRect(
+          Rect.fromLTWH(summary.x, summary.y, summary.width, summary.height),
+        );
+        _drawDashed(canvas, rect, Colors.black, 4, offset: 4);
+        _drawDashed(canvas, rect, Colors.white, 4);
+      }
     }
 
     final draft = draftRect;
@@ -4870,35 +4811,73 @@ class _OverlayPainter extends CustomPainter {
     final vector = nodeVector;
     if (nodeEditing && vector != null) {
       final scale = math.max(sx, 1e-6);
-      VectorPointData applyPoint(VectorPointData p) {
-        final tp = nodeTransform.applyPoint(Offset(p.x, p.y));
-        return VectorPointData(tp.dx, tp.dy);
+      final override = nodeDragOverride;
+      PathNodeData resolveNode(PathNodeData node, NodeRef ref) {
+        if (override == null || override.ref != ref) return node;
+        if (override.kind == _NodeHitKind.anchor) {
+          return PathNodeData(
+            point: VectorPointData(override.local.dx, override.local.dy),
+            inHandle: node.inHandle,
+            outHandle: node.outHandle,
+            smooth: node.smooth,
+          );
+        }
+        final dx = override.local.dx - node.point.x;
+        final dy = override.local.dy - node.point.y;
+        if (override.kind == _NodeHitKind.outHandle) {
+          return PathNodeData(
+            point: node.point,
+            inHandle: node.smooth ? VectorPointData(-dx, -dy) : node.inHandle,
+            outHandle: VectorPointData(dx, dy),
+            smooth: node.smooth,
+          );
+        }
+        return PathNodeData(
+          point: node.point,
+          inHandle: VectorPointData(dx, dy),
+          outHandle: node.smooth ? VectorPointData(-dx, -dy) : node.outHandle,
+          smooth: node.smooth,
+        );
       }
 
-      VectorPointData? applyHandle(VectorPointData? h) {
-        if (h == null) return null;
-        final th = nodeTransform.applyVector(Offset(h.x, h.y));
-        return VectorPointData(th.dx, th.dy);
-      }
-
-      final transformedVector = VectorData(
-        path: VectorPathData([
-          for (final subpath in vector.path.subpaths)
-            SubpathData(
-              closed: subpath.closed,
-              nodes: [
-                for (final node in subpath.nodes)
-                  PathNodeData(
-                    point: applyPoint(node.point),
-                    inHandle: applyHandle(node.inHandle),
-                    outHandle: applyHandle(node.outHandle),
-                    smooth: node.smooth,
-                  ),
-              ],
-            ),
-        ]),
+      // Construit le tracé transformé directement en coordonnées document,
+      // sans recopier `VectorData` ni ses sous-tracés à chaque paint.
+      final path = Path();
+      Offset mapLocal(VectorPointData p) => nodeTransform.applyPoint(
+        Offset(p.x, p.y),
       );
-      final path = buildVectorPath(transformedVector);
+      Offset mapHandle(VectorPointData? h) => h == null
+          ? Offset.zero
+          : nodeTransform.applyVector(Offset(h.x, h.y));
+      void appendSegment(PathNodeData from, PathNodeData to) {
+        final p0 = mapLocal(from.point);
+        final p3 = mapLocal(to.point);
+        if (from.outHandle == null && to.inHandle == null) {
+          path.lineTo(p3.dx, p3.dy);
+          return;
+        }
+        final c1 = p0 + mapHandle(from.outHandle);
+        final c2 = p3 + mapHandle(to.inHandle);
+        path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, p3.dx, p3.dy);
+      }
+
+      for (var si = 0; si < vector.path.subpaths.length; si++) {
+        final subpath = vector.path.subpaths[si];
+        if (subpath.nodes.isEmpty) continue;
+        final resolved = [
+          for (var ni = 0; ni < subpath.nodes.length; ni++)
+            resolveNode(subpath.nodes[ni], NodeRef(si, ni)),
+        ];
+        final first = mapLocal(resolved.first.point);
+        path.moveTo(first.dx, first.dy);
+        for (var ni = 1; ni < resolved.length; ni++) {
+          appendSegment(resolved[ni - 1], resolved[ni]);
+        }
+        if (subpath.closed && resolved.length > 1) {
+          appendSegment(resolved.last, resolved.first);
+          path.close();
+        }
+      }
       canvas.save();
       canvas.scale(sx, sy);
       canvas.drawPath(
@@ -4924,10 +4903,12 @@ class _OverlayPainter extends CustomPainter {
       for (var si = 0; si < vector.path.subpaths.length; si++) {
         final subpath = vector.path.subpaths[si];
         for (var ni = 0; ni < subpath.nodes.length; ni++) {
-          final node = subpath.nodes[ni];
-          final selected = selectedNode == NodeRef(si, ni);
-          final localAnchor = Offset(node.point.x, node.point.y);
-          final transformedAnchor = nodeTransform.applyPoint(localAnchor);
+          final ref = NodeRef(si, ni);
+          final node = resolveNode(subpath.nodes[ni], ref);
+          final selected = selectedNode == ref;
+          final transformedAnchor = nodeTransform.applyPoint(
+            Offset(node.point.x, node.point.y),
+          );
           final point = mapPoint(transformedAnchor);
           if (showNodeHandles) {
             void drawHandle(VectorPointData? handle) {
@@ -5099,6 +5080,30 @@ class _OverlayPainter extends CustomPainter {
     line(rect.bottomLeft, rect.topLeft);
   }
 
+  void _drawDashedPath(
+    Canvas canvas,
+    Path path,
+    Color color,
+    double dash, {
+    double offset = 0,
+  }) {
+    final paint = Paint()
+      ..color = color.withValues(alpha: 0.9)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (final metric in path.computeMetrics()) {
+      final total = metric.length;
+      if (total <= 0) continue;
+      for (var d = offset; d < total; d += dash * 2) {
+        final start = d.clamp(0.0, total);
+        final end = math.min(d + dash, total);
+        if (end > start) {
+          canvas.drawPath(metric.extractPath(start, end), paint);
+        }
+      }
+    }
+  }
+
   @override
   bool shouldRepaint(_OverlayPainter old) =>
       old.showGrid != showGrid ||
@@ -5123,7 +5128,8 @@ class _OverlayPainter extends CustomPainter {
       !identical(old.nodeVector, nodeVector) ||
       old.nodeTransform != nodeTransform ||
       old.showNodeHandles != showNodeHandles ||
-      old.selectedNode != selectedNode;
+      old.selectedNode != selectedNode ||
+      old.nodeDragOverride != nodeDragOverride;
 }
 
 class _RulerPainter extends CustomPainter {
@@ -5250,62 +5256,6 @@ class _RulerPainter extends CustomPainter {
 }
 
 /// Bouton tactile superposé au canevas (actions de l'ébauche de plume).
-class _CanvasOverlayButton extends StatelessWidget {
-  const _CanvasOverlayButton({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    final fg = enabled ? Pal.text : Pal.textFaint;
-    return SizedBox(
-      height: 48,
-      child: Material(
-        color: Pal.surfaceHigh.withValues(alpha: 0.94),
-        elevation: 4,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Radii.pill),
-          side: BorderSide(
-            color: enabled
-                ? Pal.accent.withValues(alpha: 0.7)
-                : Pal.border.withValues(alpha: 0.6),
-          ),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 18, color: enabled ? Pal.accent : fg),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: fg,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 _GradientOverlay? _gradientOverlayFor(
   ImaginSession session,
   ImaginLayer? layer,
@@ -5604,6 +5554,31 @@ enum _CropHandle {
   bottom,
   bottomLeft,
   left,
+}
+
+class _NodeDragOverride {
+  const _NodeDragOverride({
+    required this.layerId,
+    required this.ref,
+    required this.kind,
+    required this.local,
+  });
+
+  final String layerId;
+  final NodeRef ref;
+  final _NodeHitKind kind;
+  final Offset local;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _NodeDragOverride &&
+      other.layerId == layerId &&
+      other.ref == ref &&
+      other.kind == kind &&
+      other.local == local;
+
+  @override
+  int get hashCode => Object.hash(layerId, ref, kind, local);
 }
 
 enum _NodeHitKind { anchor, inHandle, outHandle }

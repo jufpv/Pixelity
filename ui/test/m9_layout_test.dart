@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/app.dart';
+import 'package:imagin/core/floating_card.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/features/editor/bottom_tool_pill.dart';
@@ -147,6 +148,15 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: 'menu Plus $size');
+        expect(find.text('Propriétés du document'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Exporter le document'),
+          80,
+          scrollable: find.descendant(
+            of: find.byType(FloatingCard),
+            matching: find.byType(Scrollable),
+          ),
+        );
         expect(find.text('Exporter le document'), findsOneWidget);
       }
     },

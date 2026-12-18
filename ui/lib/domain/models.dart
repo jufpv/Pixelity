@@ -742,6 +742,40 @@ class EffectInstance {
       );
 }
 
+/// Compose deux transformations : [left] est appliquée après [right].
+LayerTransform composeLayerTransforms(
+  LayerTransform left,
+  LayerTransform right,
+) => LayerTransform(
+  a: left.a * right.a + left.c * right.b,
+  b: left.b * right.a + left.d * right.b,
+  c: left.a * right.c + left.c * right.d,
+  d: left.b * right.c + left.d * right.d,
+  e: left.a * right.e + left.c * right.f + left.e,
+  f: left.b * right.e + left.d * right.f + left.f,
+);
+
+/// Transformation cumulée d'un calque dans le document (calque puis groupes
+/// ancêtres), identique à `world_transform_of_layer` côté cœur Rust.
+LayerTransform layerWorldTransform(List<ImaginLayer> layers, String layerId) {
+  final index = layers.indexWhere((layer) => layer.id == layerId);
+  if (index < 0) return LayerTransform.identity;
+  var world = layers[index].transform;
+  var depth = layers[index].depth;
+  var currentIndex = index;
+  while (depth > 0) {
+    var parent = currentIndex - 1;
+    while (parent >= 0 && layers[parent].depth >= depth) {
+      parent--;
+    }
+    if (parent < 0) break;
+    world = composeLayerTransforms(layers[parent].transform, world);
+    depth = layers[parent].depth;
+    currentIndex = parent;
+  }
+  return world;
+}
+
 class ImaginLayer {
   ImaginLayer({
     required this.id,

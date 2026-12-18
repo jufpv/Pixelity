@@ -17,7 +17,11 @@ class VectorShapeSpec {
 /// Bibliothèque des dix formes de l'outil Forme, avec libellés français.
 const List<VectorShapeSpec> vectorShapeLibrary = [
   VectorShapeSpec('rectangle', 'Rectangle', Icons.crop_square),
-  VectorShapeSpec('roundedRectangle', 'Rectangle arrondi', Icons.rounded_corner),
+  VectorShapeSpec(
+    'roundedRectangle',
+    'Rectangle arrondi',
+    Icons.rounded_corner,
+  ),
   VectorShapeSpec('ellipse', 'Ellipse', Icons.circle_outlined),
   VectorShapeSpec('line', 'Ligne', Icons.horizontal_rule),
   VectorShapeSpec('triangle', 'Triangle', Icons.change_history),
@@ -31,7 +35,9 @@ const List<VectorShapeSpec> vectorShapeLibrary = [
 /// Forme sélectionnée dans la bibliothèque de l'outil Forme.
 ///
 /// État partagé entre le panneau de réglages et le canevas.
-final ValueNotifier<String> selectedShapeKind = ValueNotifier<String>('rectangle');
+final ValueNotifier<String> selectedShapeKind = ValueNotifier<String>(
+  'rectangle',
+);
 
 String get currentShapeKind {
   final kind = selectedShapeKind.value;
@@ -140,7 +146,9 @@ ui.Path buildShapePath(ShapeGeometryData shape) {
       final points = <Offset>[];
       for (var i = 0; i < sides; i++) {
         final angle = -math.pi / 2 + i * 2 * math.pi / sides;
-        points.add(Offset(cx + w / 2 * math.cos(angle), cy + h / 2 * math.sin(angle)));
+        points.add(
+          Offset(cx + w / 2 * math.cos(angle), cy + h / 2 * math.sin(angle)),
+        );
       }
       path.addPolygon(points, true);
     case 'star':
@@ -151,7 +159,10 @@ ui.Path buildShapePath(ShapeGeometryData shape) {
         final angle = -math.pi / 2 + i * math.pi / sides;
         final factor = i.isEven ? 1.0 : inner;
         points.add(
-          Offset(cx + w / 2 * factor * math.cos(angle), cy + h / 2 * factor * math.sin(angle)),
+          Offset(
+            cx + w / 2 * factor * math.cos(angle),
+            cy + h / 2 * factor * math.sin(angle),
+          ),
         );
       }
       path.addPolygon(points, true);
@@ -244,7 +255,10 @@ ui.Path buildPolylinePath(List<Offset> points) {
 }
 
 /// Lisse les points capturés par la plume libre en nœuds de Bézier.
-List<PathNodeData> smoothFreehandNodes(List<Offset> rawPoints, double smoothing) {
+List<PathNodeData> smoothFreehandNodes(
+  List<Offset> rawPoints,
+  double smoothing,
+) {
   final points = <Offset>[];
   for (final p in rawPoints) {
     if (points.isEmpty || (points.last - p).distance >= 0.05) {
@@ -252,7 +266,9 @@ List<PathNodeData> smoothFreehandNodes(List<Offset> rawPoints, double smoothing)
     }
   }
   if (points.length < 2) {
-    return [for (final p in points) PathNodeData(point: VectorPointData(p.dx, p.dy))];
+    return [
+      for (final p in points) PathNodeData(point: VectorPointData(p.dx, p.dy)),
+    ];
   }
   final s = smoothing.clamp(0.0, 1.0);
   final smooth = s > 0.01;
@@ -295,11 +311,13 @@ VectorPointData evaluateSegment(PathNodeData from, PathNodeData to, double t) {
   final p3x = to.point.x;
   final p3y = to.point.y;
   final u = 1 - t;
-  final x = u * u * u * p0x +
+  final x =
+      u * u * u * p0x +
       3 * u * u * t * p1x +
       3 * u * t * t * p2x +
       t * t * t * p3x;
-  final y = u * u * u * p0y +
+  final y =
+      u * u * u * p0y +
       3 * u * u * t * p1y +
       3 * u * t * t * p2y +
       t * t * t * p3y;
@@ -318,16 +336,7 @@ bool deleteSelectedNode(ImaginSession session) {
   final subpath = subpaths[ref.subpathIndex];
   if (ref.nodeIndex < 0 || ref.nodeIndex >= subpath.nodes.length) return false;
   if (subpath.nodes.length - 1 < 2) return false;
-  final nodes = List<PathNodeData>.of(subpath.nodes)..removeAt(ref.nodeIndex);
-  final newSubpaths = List<SubpathData>.of(subpaths);
-  newSubpaths[ref.subpathIndex] = SubpathData(
-    nodes: nodes,
-    closed: subpath.closed,
-  );
-  session.updateVectorLayer(
-    layer.id,
-    data.copyWith(path: VectorPathData(newSubpaths)),
-  );
+  session.deleteNode(layer.id, ref.subpathIndex, ref.nodeIndex);
   selectedNodeRef.value = null;
   return true;
 }
@@ -344,27 +353,9 @@ bool addNodeOnSelectedSegment(ImaginSession session) {
   final subpath = subpaths[ref.subpathIndex];
   final nodes = subpath.nodes;
   if (ref.nodeIndex < 0 || ref.nodeIndex >= nodes.length) return false;
-  final from = nodes[ref.nodeIndex];
-  var nextIndex = ref.nodeIndex + 1;
-  if (nextIndex >= nodes.length) {
-    if (!subpath.closed) return false;
-    nextIndex = 0;
-  }
-  final to = nodes[nextIndex];
-  final mid = evaluateSegment(from, to, 0.5);
-  final insertAt = ref.nodeIndex + 1;
-  final updatedNodes = List<PathNodeData>.of(nodes)
-    ..insert(insertAt, PathNodeData(point: mid));
-  final newSubpaths = List<SubpathData>.of(subpaths);
-  newSubpaths[ref.subpathIndex] = SubpathData(
-    nodes: updatedNodes,
-    closed: subpath.closed,
-  );
-  session.updateVectorLayer(
-    layer.id,
-    data.copyWith(path: VectorPathData(newSubpaths)),
-  );
-  selectedNodeRef.value = NodeRef(ref.subpathIndex, insertAt);
+  if (ref.nodeIndex + 1 >= nodes.length && !subpath.closed) return false;
+  session.insertNode(layer.id, ref.subpathIndex, ref.nodeIndex);
+  selectedNodeRef.value = NodeRef(ref.subpathIndex, ref.nodeIndex + 1);
   return true;
 }
 
@@ -385,8 +376,13 @@ void showVectorToast(BuildContext context, String message) {
     );
 }
 
-/// Applique une opération booléenne entre le calque vectoriel sélectionné et
-/// le calque vectoriel immédiatement en dessous dans la pile.
+/// Applique une opération booléenne entre le calque vectoriel sélectionné
+/// (calque du dessus) et le calque vectoriel immédiatement en dessous dans la
+/// pile.
+///
+/// L'ordre de la pile est significatif : le calque du dessous est la base qui
+/// reçoit le résultat, et le calque du dessus sert d'opérande (c'est lui qui
+/// découpe la base pour une soustraction).
 bool applyBooleanOperation(ImaginSession session, String operation) {
   final selected = session.selectedLayer;
   if (selected == null ||
@@ -406,7 +402,9 @@ bool applyBooleanOperation(ImaginSession session, String operation) {
     }
   }
   if (below == null) return false;
-  session.booleanVectorLayers(selected.id, below.id, operation);
+  // Le calque du dessous est la base (A), celui du dessus l'opérande (B) :
+  // Soustraction = A − B, donc le calque au-dessus découpe celui du dessous.
+  session.booleanVectorLayers(below.id, selected.id, operation);
   selectedNodeRef.value = null;
   return true;
 }

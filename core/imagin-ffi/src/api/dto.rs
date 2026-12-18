@@ -93,12 +93,14 @@ pub struct PointDto {
 }
 
 /// Résumé de la sélection active.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SelectionInfoDto {
     /// Boîte englobante de la sélection.
     pub bounds: RectDto,
     /// Couverture moyenne `[0, 1]`.
     pub coverage: f64,
+    /// Contours fermés de la sélection (un polygone par contour).
+    pub outline: Vec<Vec<PointDto>>,
 }
 
 /// Recadrage non destructif actif.

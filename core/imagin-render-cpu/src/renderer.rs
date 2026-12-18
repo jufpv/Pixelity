@@ -911,7 +911,8 @@ fn collect_assets(
                     .as_deref()
                     .and_then(|id| doc.find(id))
                     .and_then(|source| source.vector.clone());
-                let path_ref = path_vector.as_ref().map(|vector| &vector.path);
+                let resolved_path = path_vector.as_ref().map(VectorData::resolved_path);
+                let path_ref = resolved_path.as_ref();
                 let key = AssetKey {
                     kind: AssetKind::Text {
                         text: text.clone(),
@@ -1061,7 +1062,7 @@ fn rasterize_vector_grid(data: &VectorData, width: u32, height: u32) -> TileGrid
     if width == 0 || height == 0 {
         return grid;
     }
-    let bounds = vector_bounds(data).clip(width, height);
+    let bounds = data.ink_bounds().clip(width, height);
     if bounds.is_empty() {
         return grid;
     }
@@ -1078,48 +1079,6 @@ fn rasterize_vector_grid(data: &VectorData, width: u32, height: u32) -> TileGrid
         }
     }
     grid
-}
-
-/// Bornes d'un calque vectoriel (ancres et poignées) élargies du contour et
-/// d'une marge d'anticrénelage.
-fn vector_bounds(data: &VectorData) -> Rect {
-    let mut min_x = f32::INFINITY;
-    let mut min_y = f32::INFINITY;
-    let mut max_x = f32::NEG_INFINITY;
-    let mut max_y = f32::NEG_INFINITY;
-    let mut include = |x: f32, y: f32| {
-        if x.is_finite() && y.is_finite() {
-            min_x = min_x.min(x);
-            min_y = min_y.min(y);
-            max_x = max_x.max(x);
-            max_y = max_y.max(y);
-        }
-    };
-    for subpath in &data.path.subpaths {
-        for node in &subpath.nodes {
-            include(node.point.x, node.point.y);
-            if let Some(handle) = node.in_handle {
-                include(node.point.x + handle.x, node.point.y + handle.y);
-            }
-            if let Some(handle) = node.out_handle {
-                include(node.point.x + handle.x, node.point.y + handle.y);
-            }
-        }
-    }
-    if !min_x.is_finite() {
-        return Rect::empty();
-    }
-    let mut padding = 1.0f32;
-    if let Some(stroke) = &data.stroke {
-        if stroke.is_visible() {
-            padding = padding.max(stroke.width * 0.5 + 1.0);
-        }
-    }
-    let x = (min_x - padding).floor() as i32;
-    let y = (min_y - padding).floor() as i32;
-    let right = (max_x + padding).ceil() as i32;
-    let bottom = (max_y + padding).ceil() as i32;
-    Rect::new(x, y, (right - x).max(0), (bottom - y).max(0))
 }
 
 /// Bilan d'un [`CpuRenderer::missing_tiles`].

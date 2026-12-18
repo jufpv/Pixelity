@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/core/boolean_icons.dart';
 import 'package:imagin/core/pill_slider.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
@@ -192,13 +193,13 @@ void main() {
     },
   );
 
-  testWidgets('Sélection de calque expose la pilule booléens déplacée', (
+  testWidgets('l\'outil Booléens expose la pilule booléens déplacée', (
     tester,
   ) async {
     final session = await _pumpShapeEditor(tester);
-    session.selectTool('layerSelect');
+    session.selectTool('boolean');
     await tester.pumpAndSettle();
-    expect(session.activeToolId, 'layerSelect');
+    expect(session.activeToolId, 'boolean');
     expect(find.byType(BottomPill), findsNWidgets(1));
 
     final booleansPill = find.byKey(const ValueKey('bottom-pill-booleans'));
@@ -221,6 +222,36 @@ void main() {
     for (var i = 1; i < booleanX.length; i++) {
       expect(booleanX[i - 1], lessThan(booleanX[i]));
     }
+    // L'icône Exclusion est un XOR : deux disques pleins, intersection vide.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('vector-boolean-exclude')),
+        matching: find.byType(BooleanExclusionIcon),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('vector-boolean-exclude')),
+        matching: find.byIcon(Icons.join_left),
+      ),
+      findsNothing,
+    );
+    // La Soustraction reprend la même géométrie de deux disques (A − B).
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('vector-boolean-subtract')),
+        matching: find.byType(BooleanSubtractIcon),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('vector-boolean-subtract')),
+        matching: find.byIcon(Icons.remove),
+      ),
+      findsNothing,
+    );
   });
 
   testWidgets(
@@ -246,7 +277,7 @@ void main() {
         expect(shapeX[i - 1], lessThan(shapeX[i]));
       }
 
-      session.selectTool('layerSelect');
+      session.selectTool('boolean');
       await tester.pumpAndSettle();
       final booleanX = [
         for (final action in const [

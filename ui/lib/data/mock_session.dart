@@ -558,9 +558,15 @@ class MockSession extends ImaginSession {
 
   @override
   void selectTool(String id) {
-    _activeToolId = catalog.legacySelectionTools.containsKey(id)
+    final target = catalog.legacySelectionTools.containsKey(id)
         ? catalog.selectToolId
         : id;
+    if (target == catalog.layerSelectToolId) {
+      // À chaque ouverture de l'outil Sélection de calque, le mode revient
+      // au mode par défaut « = » (Nouveau/Remplacer).
+      _values.removeWhere((key, _) => key.startsWith('tool:layerSelect/'));
+    }
+    _activeToolId = target;
     notifyListeners();
   }
 
@@ -695,10 +701,7 @@ class MockSession extends ImaginSession {
     pushHistory('Nouveau calque', Icons.add);
   }
 
-  @override
-  void duplicateLayer(String id) {
-    final l = _layer(id);
-    if (l == null) return;
+  ImaginLayer _makeLayerCopy(ImaginLayer l) {
     final effects = <EffectInstance>[];
     for (final fx in l.effects) {
       final newId = 'fx-${++_seq}';
@@ -715,7 +718,7 @@ class MockSession extends ImaginSession {
         _values.addAll(copied);
       }
     }
-    final copy = ImaginLayer(
+    return ImaginLayer(
       id: 'l-${++_seq}',
       name: '${l.name} copie',
       kind: l.kind,
@@ -725,15 +728,98 @@ class MockSession extends ImaginSession {
       hasMask: l.hasMask,
       depth: l.depth,
       subtitle: l.subtitle,
+      expanded: true,
+      transform: l.transform,
+      vector: l.vector,
+      text: l.text,
+      styles: l.styles,
+      effects: effects,
       boundsX: l.boundsX,
       boundsY: l.boundsY,
       width: l.width,
       height: l.height,
-      effects: effects,
     );
+  }
+
+  @override
+  void duplicateLayer(String id) {
+    final l = _layer(id);
+    if (l == null) return;
+    final copy = _makeLayerCopy(l);
     _layers.insert(_layers.indexOf(l), copy);
     _selectedLayerId = copy.id;
     pushHistory('Dupliquer — ${l.name}', Icons.copy);
+  }
+
+  @override
+  void duplicateLayers(Iterable<String> ids) {
+    final targets = ids.toSet();
+    if (targets.isEmpty) return;
+    final ordered = [
+      for (final layer in _layers)
+        if (targets.contains(layer.id)) layer,
+    ];
+    if (ordered.isEmpty) return;
+    if (ordered.length == 1) {
+      duplicateLayer(ordered.first.id);
+      return;
+    }
+    final copies = <ImaginLayer>[];
+    for (final original in ordered) {
+      final index = _layers.indexOf(original);
+      if (index < 0) continue;
+      final copy = _makeLayerCopy(original);
+      _layers.insert(index, copy);
+      copies.add(copy);
+    }
+    if (copies.isEmpty) return;
+    clearLayerSelectionGroup();
+    _selectedLayerId = copies.last.id;
+    final label = copies.length == 1
+        ? 'Dupliquer — ${ordered.first.name}'
+        : 'Dupliquer — ${copies.length} calques';
+    pushHistory(label, Icons.copy);
+  }
+
+  List<List<int>> _selectedLayerBlocks(Set<String> targets) {
+    final blocks = <List<int>>[];
+    var index = 0;
+    while (index < _layers.length) {
+      if (targets.contains(_layers[index].id)) {
+        final depth = _layers[index].depth;
+        var end = index + 1;
+        while (end < _layers.length && _layers[end].depth > depth) {
+          end++;
+        }
+        blocks.add([index, end]);
+        index = end;
+      } else {
+        index++;
+      }
+    }
+    return blocks;
+  }
+
+  @override
+  void setLayersVisibility(Iterable<String> ids, bool visible) {
+    final targets = {
+      for (final id in ids)
+        if (_layer(id) != null) id,
+    };
+    if (targets.isEmpty) return;
+    final changedNames = <String>[];
+    for (final layer in _layers) {
+      if (targets.contains(layer.id) && layer.visible != visible) {
+        layer.visible = visible;
+        changedNames.add(layer.name);
+      }
+    }
+    if (changedNames.isEmpty) return;
+    final verb = visible ? 'Afficher' : 'Masquer';
+    final label = changedNames.length == 1
+        ? '$verb — ${changedNames.first}'
+        : '$verb — ${changedNames.length} calques';
+    pushHistory(label, Icons.visibility);
   }
 
   @override
@@ -767,6 +853,42 @@ class MockSession extends ImaginSession {
       _selectedLayerId = _layers.first.id;
     }
     pushHistory('Supprimer — ${l.name}', Icons.delete_outline);
+  }
+
+  @override
+  void deleteLayers(Iterable<String> ids) {
+    final targets = ids.toSet();
+    final blocks = _selectedLayerBlocks(targets);
+    if (blocks.isEmpty) return;
+    if (_layers.length <= 1) return;
+    final removedCount = blocks.fold<int>(
+      0,
+      (sum, block) => sum + (block[1] - block[0]),
+    );
+    if (removedCount >= _layers.length) return;
+    final names = [for (final block in blocks) _layers[block[0]].name];
+    final removedLayers = <ImaginLayer>[];
+    for (final block in blocks.reversed) {
+      removedLayers.addAll(_layers.sublist(block[0], block[1]));
+      _layers.removeRange(block[0], block[1]);
+    }
+    for (final layer in removedLayers) {
+      for (final fx in layer.effects) {
+        _values.removeWhere(
+          (k, _) =>
+              k.startsWith('effect:${fx.id}/') ||
+              k.startsWith('effectMeta:${fx.id}/'),
+        );
+      }
+    }
+    // La suppression via l'outil de sélection de calques laisse toujours
+    // l'état « aucun calque sélectionné » (pas de bascule vers le suivant).
+    clearLayerSelection();
+    _selectedLayerId = null;
+    final label = names.length == 1
+        ? 'Supprimer — ${names.first}'
+        : 'Supprimer — ${names.length} calques';
+    pushHistory(label, Icons.delete_outline);
   }
 
   @override
@@ -831,6 +953,68 @@ class MockSession extends ImaginSession {
       _selectedLayerId = group.id;
     }
     pushHistory('Grouper — ${target.name}', Icons.create_new_folder_outlined);
+  }
+
+  @override
+  void groupLayers(Iterable<String> ids) {
+    final targets = ids.toSet();
+    final blocks = _selectedLayerBlocks(targets);
+    if (blocks.isEmpty) return;
+    if (blocks.length == 1) {
+      groupLayer(_layers[blocks.first[0]].id);
+      return;
+    }
+    final topIndex = blocks.first[0];
+    final topDepth = _layers[topIndex].depth;
+    final names = [for (final block in blocks) _layers[block[0]].name];
+    final selectedMask = List<bool>.filled(_layers.length, false);
+    final rootDepth = List<int>.filled(_layers.length, 0);
+    for (final block in blocks) {
+      final depth = _layers[block[0]].depth;
+      for (var i = block[0]; i < block[1]; i++) {
+        selectedMask[i] = true;
+        rootDepth[i] = depth;
+      }
+    }
+    final oldLayers = List<ImaginLayer>.of(_layers);
+    final remaining = <ImaginLayer>[];
+    final moved = <ImaginLayer>[];
+    for (var i = 0; i < oldLayers.length; i++) {
+      final layer = oldLayers[i];
+      if (selectedMask[i]) {
+        moved.add(_layerWithDepth(layer, layer.depth - rootDepth[i]));
+      } else {
+        remaining.add(layer);
+      }
+    }
+    final group = ImaginLayer(
+      id: 'l-${++_seq}',
+      name: 'Groupe',
+      kind: LayerKind.group,
+      depth: topDepth,
+    );
+    final insertAt = topIndex.clamp(0, remaining.length);
+    remaining.insert(insertAt, group);
+    final childBase = topDepth + 1;
+    for (var i = 0; i < moved.length; i++) {
+      remaining.insert(
+        insertAt + 1 + i,
+        _layerWithDepth(moved[i], childBase + moved[i].depth),
+      );
+    }
+    _layers
+      ..clear()
+      ..addAll(remaining);
+    final children = descendantLayerIds(group.id);
+    if (children.isNotEmpty) {
+      selectGroupChildren(group.id);
+    } else {
+      _selectedLayerId = group.id;
+    }
+    final label = names.length == 1
+        ? 'Grouper — ${names.first}'
+        : 'Grouper — ${names.length} calques';
+    pushHistory(label, Icons.create_new_folder_outlined);
   }
 
   @override
@@ -1131,7 +1315,11 @@ class MockSession extends ImaginSession {
         }
     }
     if (changed) {
-      updateVectorLayer(layer.id, updated);
+      _replaceVectorData(
+        layer.id,
+        updated,
+        label: 'Modifier le tracé — ${layer.name}',
+      );
     }
   }
 
@@ -1439,8 +1627,12 @@ class MockSession extends ImaginSession {
     notifyListeners();
   }
 
-  @override
-  void updateVectorLayer(String id, VectorData data) {
+  void _replaceVectorData(
+    String id,
+    VectorData data, {
+    String? label,
+    bool notify = true,
+  }) {
     final l = _layer(id);
     if (l == null || l.kind != LayerKind.vector) return;
     l.vector = data;
@@ -1448,8 +1640,484 @@ class MockSession extends ImaginSession {
     l.subtitle = data.shape != null
         ? 'Forme · ${data.path.subpaths.length} tracé(s)'
         : 'Tracé · ${data.path.subpaths.length} sous-tracé(s)';
-    pushHistory('Modifier le tracé — ${l.name}', Icons.timeline);
+    if (label != null) {
+      pushHistory(label, Icons.timeline);
+    } else if (notify) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void setVectorFill(String layerId, FillData? fill) {
+    final layer = _layer(layerId);
+    final data = layer?.vector;
+    if (layer == null || layer.kind != LayerKind.vector || data == null) {
+      return;
+    }
+    if (data.fill == fill) return;
+    _replaceVectorData(
+      layerId,
+      VectorData(
+        shape: data.shape,
+        path: data.path,
+        fill: fill,
+        stroke: data.stroke,
+        fillRule: data.fillRule,
+      ),
+      label: 'Modifier le tracé — ${layer.name}',
+    );
+  }
+
+  @override
+  void setVectorStroke(String layerId, PathStrokeData? stroke) {
+    final layer = _layer(layerId);
+    final data = layer?.vector;
+    if (layer == null || layer.kind != LayerKind.vector || data == null) {
+      return;
+    }
+    if (data.stroke == stroke) return;
+    _replaceVectorData(
+      layerId,
+      VectorData(
+        shape: data.shape,
+        path: data.path,
+        fill: data.fill,
+        stroke: stroke,
+        fillRule: data.fillRule,
+      ),
+      label: 'Modifier le tracé — ${layer.name}',
+    );
+  }
+
+  static VectorPointData _inversePoint(VectorPointData p, LayerTransform world) {
+    final inv = world.inversePoint(Offset(p.x, p.y));
+    return inv == null
+        ? p
+        : VectorPointData(inv.dx, inv.dy);
+  }
+
+  static VectorPathData _pathInverse(VectorPathData path, LayerTransform world) {
+    if (world.a == 1 &&
+        world.b == 0 &&
+        world.c == 0 &&
+        world.d == 1 &&
+        world.e == 0 &&
+        world.f == 0) {
+      return path;
+    }
+    VectorPointData applyHandle(VectorPointData anchor, VectorPointData? h) {
+      if (h == null) return const VectorPointData(0, 0);
+      final start = _inversePoint(anchor, world);
+      final end = _inversePoint(
+        VectorPointData(anchor.x + h.x, anchor.y + h.y),
+        world,
+      );
+      return VectorPointData(end.x - start.x, end.y - start.y);
+    }
+
+    return VectorPathData([
+      for (final sp in path.subpaths)
+        SubpathData(
+          closed: sp.closed,
+          nodes: [
+            for (final node in sp.nodes)
+              PathNodeData(
+                point: _inversePoint(node.point, world),
+                inHandle: node.inHandle == null
+                    ? null
+                    : applyHandle(node.point, node.inHandle),
+                outHandle: node.outHandle == null
+                    ? null
+                    : applyHandle(node.point, node.outHandle),
+                smooth: node.smooth,
+              ),
+          ],
+        ),
+    ]);
+  }
+
+  static FillData? _fillInverse(FillData? fill, LayerTransform world) {
+    if (fill == null || fill.kind == 'solid') return fill;
+    if (fill.kind == 'linear') {
+      final start = fill.start == null
+          ? null
+          : _inversePoint(fill.start!, world);
+      final end = fill.end == null ? null : _inversePoint(fill.end!, world);
+      return FillData.linear(
+        start: start ?? const VectorPointData(0, 0),
+        end: end ?? const VectorPointData(1, 0),
+        stops: fill.stops,
+      );
+    }
+    final center = fill.center == null
+        ? const VectorPointData(0, 0)
+        : _inversePoint(fill.center!, world);
+    final det = world.a * world.d - world.b * world.c;
+    final scale = det.abs() < 1e-9
+        ? 1.0
+        : 1.0 / math.sqrt(det.abs());
+    return FillData.radial(
+      center: center,
+      radius: fill.radius * scale,
+      stops: fill.stops,
+    );
+  }
+
+  @override
+  void appendShapeToVectorLayer(
+    String layerId,
+    ShapeGeometryData shape, {
+    FillData? fill,
+    PathStrokeData? stroke,
+  }) {
+    final layer = _layer(layerId);
+    if (layer == null || layer.kind != LayerKind.vector) {
+      return;
+    }
+    final existing = layer.vector ?? const VectorData();
+    final world = layerWorldTransform(_layers, layerId);
+    final localShape = _pathInverse(shape.toPathData(), world);
+    var basePath = existing.path;
+    if (basePath.subpaths.isEmpty && existing.shape != null) {
+      basePath = existing.shape!.toPathData();
+    }
+    final combined = VectorPathData([
+      ...basePath.subpaths,
+      ...localShape.subpaths,
+    ]);
+    final nextStroke = stroke == null
+        ? null
+        : PathStrokeData(
+            colorArgb: stroke.colorArgb,
+            width: stroke.width,
+            cap: stroke.cap,
+            join: stroke.join,
+            dash: stroke.dash,
+            gradient: _fillInverse(stroke.gradient, world),
+          );
+    _replaceVectorData(
+      layerId,
+      VectorData(
+        shape: null,
+        path: combined,
+        fill: fill == null
+            ? existing.fill
+            : _fillInverse(fill, world),
+        stroke: nextStroke,
+        fillRule: existing.fillRule,
+      ),
+      label: 'Modifier le tracé — ${layer.name}',
+    );
+  }
+
+  // --- édition de nœuds (geste coalescé, une entrée d'historique) ---------
+  String? _nodeEditLayerId;
+  VectorData? _nodeEditBase;
+  bool _nodeEditChanged = false;
+
+  @override
+  void beginNodeEdit(String layerId) {
+    final layer = _layer(layerId);
+    if (layer == null ||
+        layer.kind != LayerKind.vector ||
+        layer.vector == null) {
+      return;
+    }
+    _nodeEditLayerId = layerId;
+    _nodeEditBase = layer.vector;
+    _nodeEditChanged = false;
+  }
+
+  VectorData _materialized(VectorData data) {
+    if (data.shape != null) {
+      final path = data.path.subpaths.isEmpty
+          ? data.shape!.toPathData()
+          : data.path;
+      return VectorData(
+        shape: null,
+        path: path,
+        fill: data.fill,
+        stroke: data.stroke,
+        fillRule: data.fillRule,
+      );
+    }
+    return data;
+  }
+
+  @override
+  void updateNodeDrag(
+    String layerId,
+    int subpath,
+    int node,
+    String part,
+    double x,
+    double y,
+  ) {
+    if (!x.isFinite || !y.isFinite) return;
+    if (_nodeEditLayerId != layerId) {
+      beginNodeEdit(layerId);
+    }
+    final layer = _layer(layerId);
+    if (layer == null || layer.vector == null) return;
+    final data = _materialized(layer.vector!);
+    final subpaths = data.path.subpaths;
+    if (subpath < 0 || subpath >= subpaths.length) return;
+    final nodes = subpaths[subpath].nodes;
+    if (node < 0 || node >= nodes.length) return;
+    final current = nodes[node];
+    final PathNodeData updatedNode;
+    if (part == 'anchor') {
+      updatedNode = PathNodeData(
+        point: VectorPointData(x, y),
+        inHandle: current.inHandle,
+        outHandle: current.outHandle,
+        smooth: current.smooth,
+      );
+    } else {
+      final delta = VectorPointData(x - current.point.x, y - current.point.y);
+      if (part == 'outHandle') {
+        final opposite = current.smooth
+            ? VectorPointData(-delta.x, -delta.y)
+            : current.inHandle;
+        updatedNode = PathNodeData(
+          point: current.point,
+          inHandle: opposite,
+          outHandle: delta,
+          smooth: current.smooth,
+        );
+      } else {
+        final opposite = current.smooth
+            ? VectorPointData(-delta.x, -delta.y)
+            : current.outHandle;
+        updatedNode = PathNodeData(
+          point: current.point,
+          inHandle: delta,
+          outHandle: opposite,
+          smooth: current.smooth,
+        );
+      }
+    }
+    final updatedNodes = List<PathNodeData>.of(nodes);
+    updatedNodes[node] = updatedNode;
+    final updatedSubpaths = List<SubpathData>.of(subpaths);
+    updatedSubpaths[subpath] = SubpathData(
+      nodes: updatedNodes,
+      closed: subpaths[subpath].closed,
+    );
+    _replaceVectorData(
+      layerId,
+      VectorData(
+        shape: null,
+        path: VectorPathData(updatedSubpaths),
+        fill: data.fill,
+        stroke: data.stroke,
+        fillRule: data.fillRule,
+      ),
+      notify: false,
+    );
+    _nodeEditChanged = true;
+  }
+
+  @override
+  void endNodeEdit() {
+    final layerId = _nodeEditLayerId;
+    final changed = _nodeEditChanged;
+    _nodeEditLayerId = null;
+    _nodeEditBase = null;
+    _nodeEditChanged = false;
+    if (layerId == null) return;
+    if (!changed) return;
+    final layer = _layer(layerId);
+    if (layer == null) return;
+    pushHistory('Modifier le tracé — ${layer.name}', Icons.timeline);
+  }
+
+  @override
+  void cancelNodeEdit() {
+    final layerId = _nodeEditLayerId;
+    final base = _nodeEditBase;
+    _nodeEditLayerId = null;
+    _nodeEditBase = null;
+    _nodeEditChanged = false;
+    if (layerId == null || base == null) return;
+    final layer = _layer(layerId);
+    if (layer == null) return;
+    layer.vector = base;
+    _applyVectorBounds(layer);
     notifyListeners();
+  }
+
+  @override
+  void deleteNode(String layerId, int subpath, int node) {
+    final layer = _layer(layerId);
+    final raw = layer?.vector;
+    if (layer == null || layer.kind != LayerKind.vector || raw == null) {
+      return;
+    }
+    final data = _materialized(raw);
+    final subpaths = data.path.subpaths;
+    if (subpath < 0 ||
+        subpath >= subpaths.length ||
+        node < 0 ||
+        node >= subpaths[subpath].nodes.length ||
+        subpaths[subpath].nodes.length <= 2) {
+      return;
+    }
+    final updatedSubpaths = List<SubpathData>.of(subpaths);
+    final nodes = List<PathNodeData>.of(subpaths[subpath].nodes)..removeAt(node);
+    updatedSubpaths[subpath] = SubpathData(
+      nodes: nodes,
+      closed: subpaths[subpath].closed,
+    );
+    _replaceVectorData(
+      layerId,
+      VectorData(
+        shape: null,
+        path: VectorPathData(updatedSubpaths),
+        fill: data.fill,
+        stroke: data.stroke,
+        fillRule: data.fillRule,
+      ),
+      label: 'Modifier le tracé — ${layer.name}',
+    );
+  }
+
+  static VectorPointData _segmentMidpoint(PathNodeData from, PathNodeData to) {
+    final p0 = from.point;
+    final p3 = to.point;
+    final c1 = VectorPointData(
+      p0.x + (from.outHandle?.x ?? 0),
+      p0.y + (from.outHandle?.y ?? 0),
+    );
+    final c2 = VectorPointData(
+      p3.x + (to.inHandle?.x ?? 0),
+      p3.y + (to.inHandle?.y ?? 0),
+    );
+    return VectorPointData(
+      (p0.x + 3 * c1.x + 3 * c2.x + p3.x) / 8,
+      (p0.y + 3 * c1.y + 3 * c2.y + p3.y) / 8,
+    );
+  }
+
+  @override
+  void insertNode(String layerId, int subpath, int node) {
+    final layer = _layer(layerId);
+    final raw = layer?.vector;
+    if (layer == null || layer.kind != LayerKind.vector || raw == null) {
+      return;
+    }
+    final data = _materialized(raw);
+    final subpaths = data.path.subpaths;
+    if (subpath < 0 ||
+        subpath >= subpaths.length ||
+        node < 0 ||
+        node >= subpaths[subpath].nodes.length) {
+      return;
+    }
+    final sp = subpaths[subpath];
+    final next = node + 1 < sp.nodes.length
+        ? node + 1
+        : (sp.closed ? 0 : -1);
+    if (next < 0) return;
+    final mid = _segmentMidpoint(sp.nodes[node], sp.nodes[next]);
+    final nodes = List<PathNodeData>.of(sp.nodes)
+      ..insert(node + 1, PathNodeData(point: mid));
+    final updatedSubpaths = List<SubpathData>.of(subpaths);
+    updatedSubpaths[subpath] = SubpathData(nodes: nodes, closed: sp.closed);
+    _replaceVectorData(
+      layerId,
+      VectorData(
+        shape: null,
+        path: VectorPathData(updatedSubpaths),
+        fill: data.fill,
+        stroke: data.stroke,
+        fillRule: data.fillRule,
+      ),
+      label: 'Modifier le tracé — ${layer.name}',
+    );
+  }
+
+  @override
+  void setNodeSmooth(String layerId, int subpath, int node) {
+    final layer = _layer(layerId);
+    final raw = layer?.vector;
+    if (layer == null || layer.kind != LayerKind.vector || raw == null) {
+      return;
+    }
+    final data = _materialized(raw);
+    final subpaths = data.path.subpaths;
+    if (subpath < 0 || subpath >= subpaths.length) return;
+    final sp = subpaths[subpath];
+    if (node < 0 || node >= sp.nodes.length) return;
+    final current = sp.nodes[node];
+    final PathNodeData updatedNode;
+    if (current.smooth) {
+      updatedNode = PathNodeData(point: current.point, smooth: false);
+    } else {
+      VectorPointData out;
+      VectorPointData inn;
+      final existingOut = current.outHandle;
+      final existingIn = current.inHandle;
+      if (existingOut != null || existingIn != null) {
+        out = existingOut ??
+            VectorPointData(-(existingIn!.x), -(existingIn.y));
+        inn = VectorPointData(-out.x, -out.y);
+      } else {
+        VectorPointData? prev;
+        VectorPointData? next;
+        if (node > 0) prev = sp.nodes[node - 1].point;
+        if (node < sp.nodes.length - 1) next = sp.nodes[node + 1].point;
+        if (sp.closed) {
+          prev ??= sp.nodes.last.point;
+          next ??= sp.nodes.first.point;
+        }
+        VectorPointData tangent;
+        if (prev != null && next != null) {
+          tangent = VectorPointData(
+            (next.x - prev.x) * 0.2,
+            (next.y - prev.y) * 0.2,
+          );
+        } else if (next != null) {
+          tangent = VectorPointData(
+            (next.x - current.point.x) / 3,
+            (next.y - current.point.y) / 3,
+          );
+        } else if (prev != null) {
+          tangent = VectorPointData(
+            (current.point.x - prev.x) / 3,
+            (current.point.y - prev.y) / 3,
+          );
+        } else {
+          tangent = const VectorPointData(10, 0);
+        }
+        if (tangent.x == 0 && tangent.y == 0) {
+          tangent = const VectorPointData(10, 0);
+        }
+        out = tangent;
+        inn = VectorPointData(-tangent.x, -tangent.y);
+      }
+      updatedNode = PathNodeData(
+        point: current.point,
+        inHandle: inn,
+        outHandle: out,
+        smooth: true,
+      );
+    }
+    final nodes = List<PathNodeData>.of(sp.nodes);
+    nodes[node] = updatedNode;
+    final updatedSubpaths = List<SubpathData>.of(subpaths);
+    updatedSubpaths[subpath] = SubpathData(nodes: nodes, closed: sp.closed);
+    _replaceVectorData(
+      layerId,
+      VectorData(
+        shape: null,
+        path: VectorPathData(updatedSubpaths),
+        fill: data.fill,
+        stroke: data.stroke,
+        fillRule: data.fillRule,
+      ),
+      label: 'Modifier le tracé — ${layer.name}',
+    );
   }
 
   @override
@@ -1477,9 +2145,11 @@ class MockSession extends ImaginSession {
     base.vector = baseData.copyWith(
       clearShape: true,
       path: VectorPathData(subpaths),
+      fillRule: 'nonzero',
     );
     _applyVectorBounds(base);
     _layers.remove(other);
+    _selectedLayerId = baseId;
     final label = switch (operation) {
       'subtract' => 'Soustraction',
       'intersect' => 'Intersection',

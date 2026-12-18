@@ -12,7 +12,10 @@ import 'theme.dart';
 /// Reprend le principe des panneaux flottants de l'application de référence :
 /// le canevas reste visible et réactif derrière les panneaux.
 /// Coût : un `BackdropFilter` par panneau ouvert; il est retiré quand le
-/// panneau est fermé (voir docs/adr/0009-panneaux-flottants.md).
+/// panneau est fermé (voir docs/adr/0009-panneaux-flottants.md). Les surfaces
+/// regroupées (`grouped: true`, utilisé par les pilules) partagent la capture
+/// de leur [BackdropGroup] parent ; sans groupe, elles retombent sur un flou
+/// autonome.
 /// Masque de fondu vertical appliqué au contenu d'un panneau de verre, à
 /// l'intérieur du `BackdropFilter` pour ne pas casser le flou d'arrière-plan.
 class GlassFadeMask {
@@ -32,6 +35,7 @@ class GlassPanel extends StatelessWidget {
     this.borderColor,
     this.fadeMask,
     this.blurFactor = 1.0,
+    this.grouped = false,
   });
 
   final Widget child;
@@ -49,6 +53,11 @@ class GlassPanel extends StatelessWidget {
 
   /// Atténuation du flou d'arrière-plan (0 = aucun flou, 1 = nominal).
   final double blurFactor;
+
+  /// Utilise `BackdropFilter.grouped` pour mutualiser la capture du flou avec
+  /// les autres surfaces du [BackdropGroup] ancêtre. Sans groupe ancêtre, le
+  /// filtre reste un flou autonome.
+  final bool grouped;
 
   @override
   Widget build(BuildContext context) {
@@ -75,6 +84,7 @@ class GlassPanel extends StatelessWidget {
           tint: tint,
           borderColor: borderColor,
           fadeMask: fadeMask,
+          grouped: grouped,
           child: child,
         ),
       ),
@@ -90,6 +100,7 @@ class _GlassLayer extends StatelessWidget {
     this.tint,
     this.borderColor,
     this.fadeMask,
+    this.grouped = false,
   });
 
   final double sigma;
@@ -98,6 +109,7 @@ class _GlassLayer extends StatelessWidget {
   final Color? tint;
   final Color? borderColor;
   final GlassFadeMask? fadeMask;
+  final bool grouped;
 
   @override
   Widget build(BuildContext context) {
@@ -141,14 +153,15 @@ class _GlassLayer extends StatelessWidget {
     }
     if (sigma <= 0) return masked;
 
-    return BackdropFilter(
-      filter: ImageFilter.blur(
-        sigmaX: sigma,
-        sigmaY: sigma,
-        tileMode: TileMode.clamp,
-      ),
-      child: masked,
+    final filter = ImageFilter.blur(
+      sigmaX: sigma,
+      sigmaY: sigma,
+      tileMode: TileMode.clamp,
     );
+    if (grouped) {
+      return BackdropFilter.grouped(filter: filter, child: masked);
+    }
+    return BackdropFilter(filter: filter, child: masked);
   }
 }
 

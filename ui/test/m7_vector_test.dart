@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/core/pill.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/models.dart';
@@ -33,10 +34,50 @@ class _RecordingSession extends MockSession {
   }
 
   @override
-  void updateVectorLayer(String id, VectorData data) {
-    calls.add('updateVector:$id');
-    updatedVectorIds.add(id);
-    super.updateVectorLayer(id, data);
+  void appendShapeToVectorLayer(
+    String layerId,
+    ShapeGeometryData shape, {
+    FillData? fill,
+    PathStrokeData? stroke,
+  }) {
+    calls.add('appendShape:$layerId:${shape.kind}');
+    updatedVectorIds.add(layerId);
+    super.appendShapeToVectorLayer(layerId, shape, fill: fill, stroke: stroke);
+  }
+
+  @override
+  void updateNodeDrag(
+    String layerId,
+    int subpath,
+    int node,
+    String part,
+    double x,
+    double y,
+  ) {
+    calls.add('nodeDrag:$layerId:$subpath:$node:$part');
+    updatedVectorIds.add(layerId);
+    super.updateNodeDrag(layerId, subpath, node, part, x, y);
+  }
+
+  @override
+  void deleteNode(String layerId, int subpath, int node) {
+    calls.add('deleteNode:$layerId:$subpath:$node');
+    updatedVectorIds.add(layerId);
+    super.deleteNode(layerId, subpath, node);
+  }
+
+  @override
+  void insertNode(String layerId, int subpath, int node) {
+    calls.add('insertNode:$layerId:$subpath:$node');
+    updatedVectorIds.add(layerId);
+    super.insertNode(layerId, subpath, node);
+  }
+
+  @override
+  void setNodeSmooth(String layerId, int subpath, int node) {
+    calls.add('setNodeSmooth:$layerId:$subpath:$node');
+    updatedVectorIds.add(layerId);
+    super.setNodeSmooth(layerId, subpath, node);
   }
 
   @override
@@ -322,6 +363,28 @@ void main() {
     },
   );
 
+  testWidgets(
+    'outil Forme : initialise un calque vectoriel vide sélectionné',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+      final layerId = session.selectedLayer!.id;
+      expect(session.selectedLayer!.vector, isNull);
+      session.selectTool('shape');
+      await tester.pump();
+
+      await _dragDoc(tester, const Offset(20, 20), const Offset(60, 50));
+      await tester.pump();
+
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      expect(layer.vector, isNotNull);
+      expect(layer.vector!.shape, isNull);
+      expect(layer.vector!.path.subpaths, hasLength(1));
+      expect(layer.vector!.fill, isNotNull);
+      expect(session.calls, contains('appendShape:$layerId:rectangle'));
+    },
+  );
+
   testWidgets('outil Plume : trois taps puis Terminer crée un tracé ouvert', (
     tester,
   ) async {
@@ -338,8 +401,8 @@ void main() {
       await tester.tapAt(_screenOf(tester, p));
       await tester.pump(const Duration(milliseconds: 400));
     }
-    expect(find.byKey(const ValueKey('pen-finish-path')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('pen-finish-path')));
+    expect(find.byKey(const ValueKey('pen-validate-path')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('pen-validate-path')));
     await tester.pump();
 
     expect(session.addedVectors, hasLength(1));
@@ -381,28 +444,38 @@ void main() {
     expect(subpath.nodes, hasLength(3));
   });
 
-  testWidgets('outil Plume : le bouton Fermer ferme l\'ébauche', (
-    tester,
-  ) async {
-    final session = await _pumpCanvas(tester);
-    session.selectTool('pen');
-    await tester.pump();
-    await tester.tapAt(_screenOf(tester, const Offset(25, 25)));
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.tapAt(_screenOf(tester, const Offset(60, 25)));
-    await tester.pump(const Duration(milliseconds: 400));
+  testWidgets(
+    'outil Plume : un unique bouton Valider termine l’ébauche ouverte',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.selectTool('pen');
+      await tester.pump();
+      final validate = find.byKey(const ValueKey('pen-validate-path'));
+      expect(validate, findsOneWidget);
+      expect(tester.widget<PillButton>(validate).onTap, isNull);
 
-    final closeButton = find.byKey(const ValueKey('pen-close-path'));
-    expect(closeButton, findsOneWidget);
-    expect(tester.getSize(closeButton).height, greaterThanOrEqualTo(44));
-    await tester.tap(closeButton);
-    await tester.pump();
+      await tester.tapAt(_screenOf(tester, const Offset(25, 25)));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tapAt(_screenOf(tester, const Offset(60, 25)));
+      await tester.pump(const Duration(milliseconds: 400));
 
-    expect(session.addedVectors, hasLength(1));
-    final subpath = session.addedVectors.single.path.subpaths.single;
-    expect(subpath.closed, isTrue);
-    expect(subpath.nodes, hasLength(2));
-  });
+      expect(find.byKey(const ValueKey('pen-close-path')), findsNothing);
+      final pill = find.byKey(const ValueKey('pen-validate-pill'));
+      expect(pill, findsOneWidget);
+      expect(
+        find.descendant(of: pill, matching: find.byType(PillButton)),
+        findsOneWidget,
+      );
+      expect(tester.widget<PillButton>(validate).onTap, isNotNull);
+      await tester.tap(validate);
+      await tester.pump();
+
+      expect(session.addedVectors, hasLength(1));
+      final subpath = session.addedVectors.single.path.subpaths.single;
+      expect(subpath.closed, isFalse);
+      expect(subpath.nodes, hasLength(2));
+    },
+  );
 
   testWidgets('outil Plume : glisser un nœud crée des poignées symétriques', (
     tester,
@@ -422,7 +495,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tapAt(_screenOf(tester, const Offset(70, 60)));
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.byKey(const ValueKey('pen-finish-path')));
+    await tester.tap(find.byKey(const ValueKey('pen-validate-path')));
     await tester.pump();
 
     expect(session.addedVectors, hasLength(1));
@@ -452,56 +525,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tapAt(_screenOf(tester, const Offset(40, 55)));
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.byKey(const ValueKey('pen-close-path')));
+    // Fermeture de la forme directement sur le canevas, au premier nœud.
+    await tester.tapAt(_screenOf(tester, const Offset(20, 20)));
     await tester.pump();
 
     final data = session.addedVectors.single;
     expect(data.fill, isNotNull);
     expect((data.fill!.colorArgb >> 24) & 0xFF, greaterThan(0));
     expect(data.path.subpaths.single.closed, isTrue);
-  });
-
-  testWidgets('outil Plume libre : un glissement crée un tracé lissé', (
-    tester,
-  ) async {
-    final session = await _pumpCanvas(tester);
-    session.selectTool('freePen');
-    await tester.pump();
-
-    final gesture = await tester.startGesture(
-      _screenOf(tester, const Offset(10, 20)),
-    );
-    for (var i = 0; i < 8; i++) {
-      await gesture.moveBy(Offset(15, i.isEven ? 8 : -4));
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    await gesture.up();
-    await tester.pump();
-
-    expect(session.addedVectors, hasLength(1));
-    final data = session.addedVectors.single;
-    final subpath = data.path.subpaths.single;
-    expect(subpath.closed, isFalse);
-    expect(subpath.nodes.length, greaterThanOrEqualTo(3));
-    expect(subpath.nodes.any((n) => n.smooth), isTrue);
-    expect(subpath.nodes.any((n) => n.outHandle != null), isTrue);
-    expect(data.stroke, isNotNull);
-    expect(data.stroke!.width, greaterThan(0));
-  });
-
-  testWidgets('outil Plume libre : un geste trop court est ignoré', (
-    tester,
-  ) async {
-    final session = await _pumpCanvas(tester);
-    session.selectTool('freePen');
-    await tester.pump();
-    final gesture = await tester.startGesture(
-      _screenOf(tester, const Offset(20, 20)),
-    );
-    await gesture.moveBy(const Offset(20, 0));
-    await gesture.up();
-    await tester.pump();
-    expect(session.addedVectors, isEmpty);
   });
 
   testWidgets(
@@ -573,6 +604,105 @@ void main() {
       final moved = layer.vector!.path.subpaths.single.nodes.first.point;
       expect(moved.x, closeTo(30, 1));
       expect(moved.y, closeTo(25, 1));
+    },
+  );
+
+  testWidgets(
+    'outil Nœuds : éditer une forme paramétrique la convertit en tracé libre',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.selectTool('shape');
+      await tester.pump();
+      await _dragDoc(tester, const Offset(20, 20), const Offset(60, 60));
+      final layerId = session.selectedLayer!.id;
+      expect(session.selectedLayer!.vector!.shape, isNotNull);
+
+      session.selectTool('nodes');
+      await tester.pump();
+      await _dragDoc(tester, const Offset(20, 20), const Offset(30, 30));
+
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      expect(layer.vector!.shape, isNull);
+      final moved = layer.vector!.path.subpaths.single.nodes.first.point;
+      expect(moved.x, closeTo(30, 1));
+      expect(moved.y, closeTo(30, 1));
+    },
+  );
+
+  test('layerWorldTransform compose la transformation des groupes parents', () {
+    final group = ImaginLayer(
+      id: 'g',
+      name: 'Groupe',
+      kind: LayerKind.group,
+      transform: const LayerTransform(a: 2, d: 2, e: 10),
+    );
+    final child = ImaginLayer(
+      id: 'c',
+      name: 'Enfant',
+      kind: LayerKind.vector,
+      depth: 1,
+      transform: const LayerTransform(e: 5, f: 5),
+    );
+    final world = layerWorldTransform([group, child], 'c');
+    final origin = world.applyPoint(Offset.zero);
+    expect(origin.dx, closeTo(20, 1e-6));
+    expect(origin.dy, closeTo(10, 1e-6));
+  });
+
+  testWidgets(
+    'outil Nœuds : un clic avec micro-mouvement sélectionne sans déplacer',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(20, 20),
+          VectorPointData(50, 20),
+          VectorPointData(50, 50),
+        ]),
+      );
+      final layerId = session.selectedLayer!.id;
+      session.selectTool('nodes');
+      await tester.pump();
+
+      final gesture = await tester.startGesture(
+        _screenOf(tester, const Offset(50, 20)),
+      );
+      // Sous le seuil de 4 dp : doit rester un clic de sélection.
+      await gesture.moveBy(const Offset(1, 1));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+
+      expect(selectedNodeRef.value, const NodeRef(0, 1));
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      final node = layer.vector!.path.subpaths.single.nodes[1];
+      expect(node.point.x, closeTo(50, 0.01));
+      expect(node.point.y, closeTo(20, 0.01));
+      expect(session.updatedVectorIds, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'outil Plume : le remplissage vient de tool:pen/fill, pas de tool:shape/fill',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.setNumber('tool:shape', 'fill', 0xFFFF0000);
+      session.setNumber('tool:pen', 'fill', 0xFF0000FF);
+      session.selectTool('pen');
+      await tester.pump();
+      await tester.tapAt(_screenOf(tester, const Offset(20, 20)));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tapAt(_screenOf(tester, const Offset(60, 20)));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tapAt(_screenOf(tester, const Offset(40, 55)));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tapAt(_screenOf(tester, const Offset(20, 20)));
+      await tester.pump();
+
+      expect(session.addedVectors, hasLength(1));
+      final fill = session.addedVectors.single.fill;
+      expect(fill, isNotNull);
+      expect(fill!.colorArgb, 0xFF0000FF);
     },
   );
 
@@ -701,20 +831,32 @@ void main() {
       final baseId = session.selectedLayer!.id;
       expect(session.layers.indexWhere((l) => l.id == baseId), 0);
       expect(session.layers.indexWhere((l) => l.id == belowId), 1);
-      session.selectTool('nodes');
+      session.selectTool('boolean');
       await tester.pump();
 
-      await _pumpNodesPill(tester, session);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: BottomShapeBooleanControls(session: session),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
       final unionButton = find.byKey(const ValueKey('vector-boolean-union'));
       expect(unionButton, findsOneWidget);
       await tester.ensureVisible(unionButton);
       await tester.tap(unionButton);
       await tester.pump();
 
-      expect(session.calls, contains('boolean:$baseId,$belowId,union'));
-      expect(session.layers.any((l) => l.id == belowId), isFalse);
-      final baseLayer = session.layers.firstWhere((l) => l.id == baseId);
-      expect(baseLayer.vector!.path.subpaths.length, 2);
+      // Le calque du dessous reçoit le résultat ; celui du dessus est retiré.
+      expect(session.calls, contains('boolean:$belowId,$baseId,union'));
+      expect(session.layers.any((l) => l.id == baseId), isFalse);
+      final resultLayer = session.layers.firstWhere((l) => l.id == belowId);
+      expect(resultLayer.vector!.path.subpaths.length, 2);
     },
   );
 

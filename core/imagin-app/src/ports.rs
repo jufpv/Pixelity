@@ -6,7 +6,7 @@
 
 use std::any::Any;
 
-use imagin_core::{DocModel, Document, Rect, Viewport};
+use imagin_core::{BooleanOp, DocModel, Document, FillRule, Rect, TextData, VectorPath, Viewport};
 
 use crate::archive::SessionArchive;
 use crate::session::SessionError;
@@ -215,6 +215,86 @@ impl ViewportPresent {
             Self::Fallback { reason } => Some(reason),
             Self::Presented { .. } => None,
         }
+    }
+}
+
+/// Moteur géométrique injecté dans la session (adaptateur CPU pur).
+///
+/// `imagin-app` ne dépend que d'`imagin-core` : les opérations qui exigent
+/// `i_overlay` ou le moteur de texte sont fournies par ce port, injecté par
+/// l'adaptateur FFI. Toutes les mutations géométriques de la session passent
+/// par ce point unique, ce qui garantit la cohérence entre les commandes.
+pub trait GeometryKernel: Send + Sync {
+    /// Booléen entre deux tracés avec leurs règles de remplissage respectives.
+    fn boolean_paths(
+        &self,
+        base: &VectorPath,
+        base_rule: FillRule,
+        other: &VectorPath,
+        other_rule: FillRule,
+        op: BooleanOp,
+    ) -> PortResult<VectorPath>;
+
+    /// Fusion des sous-tracés d'un même calque en un tracé unifié.
+    fn merge_subpaths(
+        &self,
+        path: &VectorPath,
+        fill_rule: FillRule,
+        op: BooleanOp,
+    ) -> PortResult<VectorPath>;
+
+    /// Conversion d'un texte en contour vectoriel.
+    fn text_to_path(
+        &self,
+        text: &TextData,
+        path_target: Option<&VectorPath>,
+    ) -> PortResult<VectorPath>;
+}
+
+/// Implémentation par défaut : aucune opération géométrique avancée.
+///
+/// Les sessions pures (tests de domaine) restent utilisables ; toute commande
+/// nécessitant un booléen, une fusion ou une conversion texte renvoie une
+/// erreur typée `geometry_unavailable` tant qu'aucun adaptateur n'est injecté.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnsupportedGeometryKernel;
+
+impl GeometryKernel for UnsupportedGeometryKernel {
+    fn boolean_paths(
+        &self,
+        _base: &VectorPath,
+        _base_rule: FillRule,
+        _other: &VectorPath,
+        _other_rule: FillRule,
+        _op: BooleanOp,
+    ) -> PortResult<VectorPath> {
+        Err(SessionError::new(
+            "geometry_unavailable",
+            "Opération booléenne indisponible sans adaptateur géométrique.",
+        ))
+    }
+
+    fn merge_subpaths(
+        &self,
+        _path: &VectorPath,
+        _fill_rule: FillRule,
+        _op: BooleanOp,
+    ) -> PortResult<VectorPath> {
+        Err(SessionError::new(
+            "geometry_unavailable",
+            "Fusion de tracés indisponible sans adaptateur géométrique.",
+        ))
+    }
+
+    fn text_to_path(
+        &self,
+        _text: &TextData,
+        _path_target: Option<&VectorPath>,
+    ) -> PortResult<VectorPath> {
+        Err(SessionError::new(
+            "text_unavailable",
+            "Conversion du texte en contour indisponible sans adaptateur géométrique.",
+        ))
     }
 }
 

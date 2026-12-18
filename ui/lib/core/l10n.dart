@@ -40,6 +40,8 @@ class AppStrings {
 
   static const Map<String, String> _fr = {
     'close': 'Fermer',
+    'penFinish': 'Terminer le tracé',
+    'penValidate': 'Valider',
     'back': 'Retour',
     'apply': 'Appliquer',
     'reset': 'Réinitialiser',
@@ -74,7 +76,6 @@ class AppStrings {
     'propHistory': 'États d\'historique',
     'propNativeFormat': 'Format natif',
     'moreTitle': 'Plus',
-    'moreSubtitle': 'Document, affichage et préférences',
     'moreExport': 'Exporter le document',
     'moreSave': 'Enregistrer (.imgn)',
     'moreShare': 'Partager (PNG)',
@@ -92,7 +93,6 @@ class AppStrings {
     'moreText': 'Texte et typographie',
     'moreStyles': 'Styles de calque',
     'moreAuto': 'Actions automatiques',
-    'moreCloseDoc': 'Fermer le document',
     'saveImpossible': 'Impossible d\'enregistrer le document',
     'saveCancelled': 'Enregistrement annulé',
     'savedOk': 'Document enregistré',
@@ -233,6 +233,8 @@ class AppStrings {
 
   static const Map<String, String> _en = {
     'close': 'Close',
+    'penFinish': 'Finish path',
+    'penValidate': 'Validate',
     'back': 'Back',
     'apply': 'Apply',
     'reset': 'Reset',
@@ -267,7 +269,6 @@ class AppStrings {
     'propHistory': 'History states',
     'propNativeFormat': 'Native format',
     'moreTitle': 'More',
-    'moreSubtitle': 'Document, view and preferences',
     'moreExport': 'Export document',
     'moreSave': 'Save (.imgn)',
     'moreShare': 'Share (PNG)',
@@ -285,7 +286,6 @@ class AppStrings {
     'moreText': 'Text and typography',
     'moreStyles': 'Layer styles',
     'moreAuto': 'Automatic actions',
-    'moreCloseDoc': 'Close document',
     'saveImpossible': 'Unable to save the document',
     'saveCancelled': 'Save cancelled',
     'savedOk': 'Document saved',

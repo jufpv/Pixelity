@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/floating_card.dart';
+import '../../../core/floating_window.dart';
 import '../../../core/format.dart';
 import '../../../core/screen_sampler.dart';
 import '../../../core/theme.dart';
@@ -72,39 +74,104 @@ Future<void> showColorPicker(
   ValueChanged<int>? onSelectedGradientStopChanged,
   Future<ColorPickerScreenSnapshot?> Function()? screenCapture,
 }) {
-  return showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: 'Couleurs',
-    barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 160),
-    pageBuilder: (dialogContext, _, _) => _FloatingColorPickerWindow(
-      title: title,
-      initialColor: initialColor,
-      onChanged: onChanged,
-      allowGradient: allowGradient,
-      initialGradient: initialGradient,
-      onGradientChanged: onGradientChanged,
-      onEyedropperSamplingChanged: onEyedropperSamplingChanged,
-      onSelectedGradientStopChanged: onSelectedGradientStopChanged,
-      screenCapture: screenCapture,
-      onClose: () => Navigator.of(dialogContext).pop(),
-    ),
-    transitionBuilder: (context, animation, _, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      );
-      return FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.96, end: 1.0).animate(curved),
-          child: child,
+  final overlay = Overlay.of(context, rootOverlay: true);
+  final completer = Completer<void>();
+  late final OverlayEntry entry;
+  var removed = false;
+
+  void removeEntry() {
+    if (removed) return;
+    removed = true;
+    entry.remove();
+    if (!completer.isCompleted) completer.complete();
+  }
+
+  entry = OverlayEntry(
+    builder: (_) => _ColorPickerOverlay(
+      onDismissed: removeEntry,
+      child: Builder(
+        builder: (overlayContext) => _FloatingColorPickerWindow(
+          title: title,
+          initialColor: initialColor,
+          onChanged: onChanged,
+          allowGradient: allowGradient,
+          initialGradient: initialGradient,
+          onGradientChanged: onGradientChanged,
+          onEyedropperSamplingChanged: onEyedropperSamplingChanged,
+          onSelectedGradientStopChanged: onSelectedGradientStopChanged,
+          screenCapture: screenCapture,
+          onClose: () => _ColorPickerOverlay.maybeClose(overlayContext),
         ),
-      );
-    },
+      ),
+    ),
   );
+  overlay.insert(entry);
+  return completer.future;
+}
+
+/// Enveloppe animée non modale du sélecteur : contrairement à une boîte de
+/// dialogue, elle n'insère aucun voile bloquant. Hors de la carte, les
+/// événements pointeur traversent vers le canevas et les contrôles de
+/// l'éditeur restent interactifs.
+class _ColorPickerOverlay extends StatefulWidget {
+  const _ColorPickerOverlay({required this.child, required this.onDismissed});
+
+  final Widget child;
+  final VoidCallback onDismissed;
+
+  static _ColorPickerOverlayState? _of(BuildContext context) =>
+      context.findAncestorStateOfType<_ColorPickerOverlayState>();
+
+  static void maybeClose(BuildContext context) => _of(context)?.close();
+
+  @override
+  State<_ColorPickerOverlay> createState() => _ColorPickerOverlayState();
+}
+
+class _ColorPickerOverlayState extends State<_ColorPickerOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _curve;
+  bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 160),
+    )..forward();
+    _curve = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+  }
+
+  void close() {
+    if (_closing) return;
+    _closing = true;
+    _controller.reverse().whenComplete(() {
+      widget.onDismissed();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _curve,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 0.96, end: 1.0).animate(_curve),
+        child: widget.child,
+      ),
+    );
+  }
 }
 
 /// Enveloppe déplaçable de la fenêtre de couleur : la fenêtre reste centrée à
@@ -141,11 +208,7 @@ class _FloatingColorPickerWindow extends StatefulWidget {
 
 class _FloatingColorPickerWindowState
     extends State<_FloatingColorPickerWindow> {
-  final GlobalKey _panelKey = GlobalKey();
   final ValueNotifier<int?> _eyedropperColor = ValueNotifier<int?>(null);
-  Offset _drag = Offset.zero;
-  Offset _baseTopLeft = Offset.zero;
-  bool _dragging = false;
 
   bool _sampling = false;
   int _samplingSession = 0;
@@ -238,45 +301,6 @@ class _FloatingColorPickerWindowState
     }
   }
 
-  void _handleDragStart() {
-    final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return;
-    // Position centrée de référence, indépendante du déplacement en cours :
-    // plusieurs événements de glissement peuvent arriver avant la frame
-    // suivante, donc on ne relit pas la transformée peinte à chaque delta.
-    _baseTopLeft = box.localToGlobal(Offset.zero) - _drag;
-    _dragging = true;
-  }
-
-  void _handleDrag(Offset delta) {
-    if (!_dragging) _handleDragStart();
-    if (!_dragging) return;
-    final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return;
-    final screen = MediaQuery.sizeOf(context);
-    final insets = MediaQuery.paddingOf(context);
-    final target = _baseTopLeft + _drag + delta;
-    const margin = 8.0;
-    final minX = margin;
-    final maxX = math.max(minX, screen.width - box.size.width - margin);
-    final minY = insets.top + margin;
-    final maxY = math.max(
-      minY,
-      screen.height - insets.bottom - box.size.height - margin,
-    );
-    final clamped = Offset(
-      target.dx.clamp(minX, maxX),
-      target.dy.clamp(minY, maxY),
-    );
-    final next = clamped - _baseTopLeft;
-    if (next == _drag) return;
-    setState(() => _drag = next);
-  }
-
-  void _handleDragEnd() {
-    _dragging = false;
-  }
-
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
@@ -296,49 +320,13 @@ class _FloatingColorPickerWindowState
         center.dy.clamp(half + 8, maxY).toDouble(),
       );
     }
-    return SizedBox.expand(
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Center(
-              child: Transform.translate(
-                offset: _drag,
-                child: Offstage(
-                  offstage: _sampling,
-                  child: Material(
-                    key: const ValueKey('color-picker-sheet'),
-                    color: Colors.transparent,
-                    child: KeyedSubtree(
-                      key: _panelKey,
-                      child: ColorPicker(
-                        title: widget.title,
-                        initialColor: widget.initialColor,
-                        onChanged: widget.onChanged,
-                        allowGradient: widget.allowGradient,
-                        initialGradient: widget.initialGradient,
-                        onGradientChanged: widget.onGradientChanged,
-                        onClose: widget.onClose,
-                        onSelectedGradientStopChanged:
-                            widget.onSelectedGradientStopChanged,
-                        onHeaderPanUpdate: _handleDrag,
-                        onHeaderPanStart: _handleDragStart,
-                        onHeaderPanEnd: _handleDragEnd,
-                        eyedropperColor: _eyedropperColor,
-                        onEyedropperStart: _handleEyedropperStart,
-                        onEyedropperMove: _handleEyedropperMove,
-                        onEyedropperEnd: (global) =>
-                            _finishEyedropper(global, commit: true),
-                        onEyedropperCancel: () =>
-                            _finishEyedropper(null, commit: false),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          if (loupeCenter != null)
-            Positioned(
+    return FloatingWindow(
+      windowKey: const ValueKey('color-picker-sheet'),
+      visible: !_sampling,
+      surfaceBuilder: (context, child) => child,
+      overlay: loupeCenter == null
+          ? null
+          : Positioned(
               left: loupeCenter.dx - 58,
               top: loupeCenter.dy - 58,
               child: IgnorePointer(
@@ -350,7 +338,20 @@ class _FloatingColorPickerWindowState
                 ),
               ),
             ),
-        ],
+      child: ColorPicker(
+        title: widget.title,
+        initialColor: widget.initialColor,
+        onChanged: widget.onChanged,
+        allowGradient: widget.allowGradient,
+        initialGradient: widget.initialGradient,
+        onGradientChanged: widget.onGradientChanged,
+        onClose: widget.onClose,
+        onSelectedGradientStopChanged: widget.onSelectedGradientStopChanged,
+        eyedropperColor: _eyedropperColor,
+        onEyedropperStart: _handleEyedropperStart,
+        onEyedropperMove: _handleEyedropperMove,
+        onEyedropperEnd: (global) => _finishEyedropper(global, commit: true),
+        onEyedropperCancel: () => _finishEyedropper(null, commit: false),
       ),
     );
   }
@@ -374,9 +375,6 @@ class ColorPicker extends StatefulWidget {
     this.onEyedropperMove,
     this.onEyedropperEnd,
     this.onEyedropperCancel,
-    this.onHeaderPanUpdate,
-    this.onHeaderPanStart,
-    this.onHeaderPanEnd,
   });
 
   final int initialColor;
@@ -399,11 +397,6 @@ class ColorPicker extends StatefulWidget {
   final ValueChanged<Offset>? onEyedropperMove;
   final ValueChanged<Offset>? onEyedropperEnd;
   final VoidCallback? onEyedropperCancel;
-
-  /// Glissement de l'en-tête pour déplacer la fenêtre flottante.
-  final ValueChanged<Offset>? onHeaderPanUpdate;
-  final VoidCallback? onHeaderPanStart;
-  final VoidCallback? onHeaderPanEnd;
 
   @override
   State<ColorPicker> createState() => _ColorPickerState();
@@ -910,287 +903,242 @@ class _ColorPickerState extends State<ColorPicker> {
     final panelWidth = math.min(324.0, math.max(296.0, screen.width - 16));
     final maxHeight = math.max(200.0, screen.height - 16);
     final c = _color;
-    return SizedBox(
+    return FloatingCard(
+      title: widget.title,
+      onClose: widget.onClose,
       width: panelWidth,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxHeight),
-        child: _PickerSurface(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.s, Gaps.m, Gaps.m),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                GestureDetector(
-                  key: widget.onHeaderPanUpdate == null
-                      ? null
-                      : const ValueKey('color-picker-drag-handle'),
-                  behavior: HitTestBehavior.opaque,
-                  onPanStart: widget.onHeaderPanUpdate == null
-                      ? null
-                      : (_) => widget.onHeaderPanStart?.call(),
-                  onPanUpdate: widget.onHeaderPanUpdate == null
-                      ? null
-                      : (details) => widget.onHeaderPanUpdate!(details.delta),
-                  onPanEnd: widget.onHeaderPanUpdate == null
-                      ? null
-                      : (_) => widget.onHeaderPanEnd?.call(),
-                  onPanCancel: widget.onHeaderPanUpdate == null
-                      ? null
-                      : () => widget.onHeaderPanEnd?.call(),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          widget.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: UiFont.family,
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                            color: Pal.text,
-                            letterSpacing: -0.2,
-                          ),
+      maxHeight: maxHeight,
+      dragHandleKey: const ValueKey('color-picker-drag-handle'),
+      closeButtonKey: const ValueKey('color-picker-close'),
+      closeTooltip: 'Fermer',
+      contentPadding: const EdgeInsets.fromLTRB(Gaps.m, 0, Gaps.m, Gaps.m),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: Gaps.m),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.allowGradient) ...[
+              _buildModeRow(),
+              const SizedBox(height: 6),
+            ],
+            if (_mode != ColorPickerMode.solid && widget.allowGradient)
+              Row(
+                children: [
+                  _GradientStopActionButton(
+                    key: const ValueKey('color-picker-gradient-remove-stop'),
+                    icon: Icons.remove,
+                    tooltip: 'Supprimer l\'arrêt sélectionné',
+                    enabled: _gradientStops.length > 2,
+                    onTap: _removeStop,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: _GradientBar(
+                      mode: _mode,
+                      stops: _gradientStops,
+                      selectedIndex: _selectedStop,
+                      showHandles: true,
+                      onSelect: _selectStop,
+                      onOffsetDelta: _updateStopOffset,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  _GradientStopActionButton(
+                    key: const ValueKey('color-picker-gradient-add-stop'),
+                    icon: Icons.add,
+                    tooltip: 'Ajouter un arrêt',
+                    enabled: true,
+                    onTap: _addStop,
+                  ),
+                ],
+              )
+            else
+              _GradientBar(
+                mode: _mode,
+                stops: _mode == ColorPickerMode.solid
+                    ? [
+                        ColorPickerGradientStop(
+                          offset: 0,
+                          colorArgb: c.toARGB32(),
                         ),
-                      ),
-                      if (widget.onClose != null)
-                        _PanelIconButton(
-                          key: const ValueKey('color-picker-close'),
-                          icon: Icons.close,
-                          tooltip: 'Fermer',
-                          onTap: widget.onClose!,
+                        ColorPickerGradientStop(
+                          offset: 1,
+                          colorArgb: c.toARGB32(),
+                        ),
+                      ]
+                    : _gradientStops,
+                selectedIndex: _mode == ColorPickerMode.solid
+                    ? -1
+                    : _selectedStop,
+                showHandles: _mode != ColorPickerMode.solid,
+                onSelect: _selectStop,
+                onOffsetDelta: _updateStopOffset,
+              ),
+            if (widget.allowGradient && _mode != ColorPickerMode.solid) ...[
+              const SizedBox(height: 2),
+              _GradientAngleSlider(
+                value: _gradientAngle,
+                onChanged: _setGradientAngle,
+              ),
+            ],
+            const SizedBox(height: 6),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _ColorWheelWithArcs(
+                  key: const ValueKey('color-picker-wheel'),
+                  hsv: _hsv,
+                  alpha: _alpha,
+                  onHsv: (v) => _updateColor(() => _hsv = v),
+                  onAlpha: (v) => _updateColor(() => _alpha = v),
+                ),
+                const SizedBox(width: 4),
+                // Nuancier suggéré : 3 colonnes × 4 rangées compactes à
+                // droite de la roue (96×128), dans l'espace libre avant
+                // les boutons.
+                SizedBox(
+                  width: 96,
+                  child: Wrap(
+                    spacing: 0,
+                    runSpacing: 0,
+                    children: [
+                      for (final swatch in Pal.swatches)
+                        _ColorSwatchButton(
+                          key: ValueKey(
+                            'color-picker-swatch-${swatch.toARGB32()}',
+                          ),
+                          color: swatch,
+                          selected: swatch.toARGB32() == c.toARGB32(),
+                          size: 32,
+                          swatchSize: 26,
+                          onTap: () => _updateColor(
+                            () => _hsv = HSVColor.fromColor(swatch),
+                          ),
                         ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 6),
-                if (widget.allowGradient) ...[
-                  _buildModeRow(),
-                  const SizedBox(height: 6),
-                ],
-                if (_mode != ColorPickerMode.solid && widget.allowGradient)
-                  Row(
-                    children: [
-                      _GradientStopActionButton(
-                        key: const ValueKey(
-                          'color-picker-gradient-remove-stop',
-                        ),
-                        icon: Icons.remove,
-                        tooltip: 'Supprimer l\'arrêt sélectionné',
-                        enabled: _gradientStops.length > 2,
-                        onTap: _removeStop,
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: _GradientBar(
-                          mode: _mode,
-                          stops: _gradientStops,
-                          selectedIndex: _selectedStop,
-                          showHandles: true,
-                          onSelect: _selectStop,
-                          onOffsetDelta: _updateStopOffset,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      _GradientStopActionButton(
-                        key: const ValueKey('color-picker-gradient-add-stop'),
-                        icon: Icons.add,
-                        tooltip: 'Ajouter un arrêt',
-                        enabled: true,
-                        onTap: _addStop,
-                      ),
-                    ],
-                  )
-                else
-                  _GradientBar(
-                    mode: _mode,
-                    stops: _mode == ColorPickerMode.solid
-                        ? [
-                            ColorPickerGradientStop(
-                              offset: 0,
-                              colorArgb: c.toARGB32(),
-                            ),
-                            ColorPickerGradientStop(
-                              offset: 1,
-                              colorArgb: c.toARGB32(),
-                            ),
-                          ]
-                        : _gradientStops,
-                    selectedIndex: _mode == ColorPickerMode.solid
-                        ? -1
-                        : _selectedStop,
-                    showHandles: _mode != ColorPickerMode.solid,
-                    onSelect: _selectStop,
-                    onOffsetDelta: _updateStopOffset,
-                  ),
-                if (widget.allowGradient && _mode != ColorPickerMode.solid) ...[
-                  const SizedBox(height: 2),
-                  _GradientAngleSlider(
-                    value: _gradientAngle,
-                    onChanged: _setGradientAngle,
-                  ),
-                ],
-                const SizedBox(height: 6),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
+                const Spacer(),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    _ColorWheelWithArcs(
-                      key: const ValueKey('color-picker-wheel'),
-                      hsv: _hsv,
-                      alpha: _alpha,
-                      onHsv: (v) => _updateColor(() => _hsv = v),
-                      onAlpha: (v) => _updateColor(() => _alpha = v),
+                    _PanelIconButton(
+                      key: const ValueKey('color-picker-reset'),
+                      icon: Icons.refresh,
+                      tooltip: 'Réinitialiser',
+                      onTap: _reset,
                     ),
-                    const SizedBox(width: 4),
-                    // Nuancier suggéré : 3 colonnes × 4 rangées compactes à
-                    // droite de la roue (96×128), dans l'espace libre avant
-                    // les boutons.
-                    SizedBox(
-                      width: 96,
-                      child: Wrap(
-                        spacing: 0,
-                        runSpacing: 0,
-                        children: [
-                          for (final swatch in Pal.swatches)
-                            _ColorSwatchButton(
-                              key: ValueKey(
-                                'color-picker-swatch-${swatch.toARGB32()}',
-                              ),
-                              color: swatch,
-                              selected: swatch.toARGB32() == c.toARGB32(),
-                              size: 32,
-                              swatchSize: 26,
-                              onTap: () => _updateColor(
-                                () => _hsv = HSVColor.fromColor(swatch),
-                              ),
+                    const SizedBox(height: 10),
+                    GestureDetector(
+                      key: const ValueKey('color-picker-eyedropper-button'),
+                      behavior: HitTestBehavior.opaque,
+                      onLongPressStart: widget.onEyedropperStart == null
+                          ? null
+                          : (details) => widget.onEyedropperStart!(
+                              details.globalPosition,
                             ),
-                        ],
+                      onLongPressMoveUpdate: widget.onEyedropperMove == null
+                          ? null
+                          : (details) => widget.onEyedropperMove!(
+                              details.globalPosition,
+                            ),
+                      onLongPressEnd: widget.onEyedropperEnd == null
+                          ? null
+                          : (details) =>
+                                widget.onEyedropperEnd!(details.globalPosition),
+                      onLongPressCancel: widget.onEyedropperCancel,
+                      child: _PanelIconButton(
+                        key: const ValueKey('color-picker-eyedropper'),
+                        icon: Icons.colorize,
+                        tooltip: 'Pipette',
+                        tooltipTriggerMode: TooltipTriggerMode.manual,
+                        onTap: () => showToast(
+                          context,
+                          'Maintenez appuyé puis glissez pour prélever une couleur',
+                        ),
                       ),
-                    ),
-                    const Spacer(),
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _PanelIconButton(
-                          key: const ValueKey('color-picker-reset'),
-                          icon: Icons.refresh,
-                          tooltip: 'Réinitialiser',
-                          onTap: _reset,
-                        ),
-                        const SizedBox(height: 10),
-                        GestureDetector(
-                          key: const ValueKey('color-picker-eyedropper-button'),
-                          behavior: HitTestBehavior.opaque,
-                          onLongPressStart: widget.onEyedropperStart == null
-                              ? null
-                              : (details) => widget.onEyedropperStart!(
-                                  details.globalPosition,
-                                ),
-                          onLongPressMoveUpdate: widget.onEyedropperMove == null
-                              ? null
-                              : (details) => widget.onEyedropperMove!(
-                                  details.globalPosition,
-                                ),
-                          onLongPressEnd: widget.onEyedropperEnd == null
-                              ? null
-                              : (details) => widget.onEyedropperEnd!(
-                                  details.globalPosition,
-                                ),
-                          onLongPressCancel: widget.onEyedropperCancel,
-                          child: _PanelIconButton(
-                            key: const ValueKey('color-picker-eyedropper'),
-                            icon: Icons.colorize,
-                            tooltip: 'Pipette',
-                            tooltipTriggerMode: TooltipTriggerMode.manual,
-                            onTap: () => showToast(
-                              context,
-                              'Maintenez appuyé puis glissez pour prélever une couleur',
-                            ),
-                          ),
-                        ),
-                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                Container(
-                  key: const ValueKey('color-picker-value-box'),
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Pal.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Tooltip(
-                        message: _hexFormat ? 'Passer en RGB' : 'Passer en HEX',
-                        child: Semantics(
-                          button: true,
-                          label: _hexFormat ? 'HEX' : 'RGB',
-                          excludeSemantics: true,
-                          child: Material(
-                            color: Colors.transparent,
-                            borderRadius: BorderRadius.circular(9),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              key: const ValueKey('color-picker-format-toggle'),
-                              onTap: _toggleFormat,
-                              child: Container(
-                                width: 54,
-                                height: 34,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  border: Border(
-                                    right: BorderSide(color: Pal.border),
-                                  ),
-                                ),
-                                child: Text(
-                                  _hexFormat ? 'HEX' : 'RGB',
-                                  style: const TextStyle(
-                                    fontFamily: UiFont.family,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: Pal.textDim,
-                                    letterSpacing: 0.4,
-                                  ),
-                                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Container(
+              key: const ValueKey('color-picker-value-box'),
+              height: 34,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Pal.border),
+              ),
+              child: Row(
+                children: [
+                  Tooltip(
+                    message: _hexFormat ? 'Passer en RGB' : 'Passer en HEX',
+                    child: Semantics(
+                      button: true,
+                      label: _hexFormat ? 'HEX' : 'RGB',
+                      excludeSemantics: true,
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(9),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const ValueKey('color-picker-format-toggle'),
+                          onTap: _toggleFormat,
+                          child: Container(
+                            width: 54,
+                            height: 34,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              border: Border(
+                                right: BorderSide(color: Pal.border),
+                              ),
+                            ),
+                            child: Text(
+                              _hexFormat ? 'HEX' : 'RGB',
+                              style: const TextStyle(
+                                fontFamily: UiFont.family,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Pal.textDim,
+                                letterSpacing: 0.4,
                               ),
                             ),
                           ),
                         ),
                       ),
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('color-picker-rgba-field'),
-                          controller: _rgbaController,
-                          onSubmitted: _applyInput,
-                          textInputAction: TextInputAction.done,
-                          style: const TextStyle(
-                            fontFamily: UiFont.family,
-                            fontSize: 11,
-                            color: Pal.text,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                          decoration: const InputDecoration(
-                            isDense: true,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 8,
-                            ),
-                          ),
+                    ),
+                  ),
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('color-picker-rgba-field'),
+                      controller: _rgbaController,
+                      onSubmitted: _applyInput,
+                      textInputAction: TextInputAction.done,
+                      style: const TextStyle(
+                        fontFamily: UiFont.family,
+                        fontSize: 11,
+                        color: Pal.text,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -1701,39 +1649,6 @@ class _GradientBar extends StatelessWidget {
             ],
           );
         },
-      ),
-    );
-  }
-}
-
-/// Fond gris opaque du sélecteur : pas de flou d'arrière-plan pour préserver
-/// les performances, tout en gardant la bordure et l'ombre des fenêtres
-/// flottantes.
-class _PickerSurface extends StatelessWidget {
-  const _PickerSurface({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final shape = BorderRadius.circular(23);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Pal.surfaceAlt,
-        borderRadius: shape,
-        border: Border.all(color: Pal.glassBorder),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.42),
-            blurRadius: 24,
-            spreadRadius: -4,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: shape,
-        child: Material(type: MaterialType.transparency, child: child),
       ),
     );
   }

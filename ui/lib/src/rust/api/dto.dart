@@ -1373,10 +1373,17 @@ class SelectionInfoDto {
   /// Couverture moyenne `[0, 1]`.
   final double coverage;
 
-  const SelectionInfoDto({required this.bounds, required this.coverage});
+  /// Contours fermés de la sélection (un polygone par contour).
+  final List<List<PointDto>> outline;
+
+  const SelectionInfoDto({
+    required this.bounds,
+    required this.coverage,
+    required this.outline,
+  });
 
   @override
-  int get hashCode => bounds.hashCode ^ coverage.hashCode;
+  int get hashCode => bounds.hashCode ^ coverage.hashCode ^ outline.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1384,7 +1391,8 @@ class SelectionInfoDto {
       other is SelectionInfoDto &&
           runtimeType == other.runtimeType &&
           bounds == other.bounds &&
-          coverage == other.coverage;
+          coverage == other.coverage &&
+          outline == other.outline;
 }
 
 /// Événement diffusé après application d'un lot de commandes.

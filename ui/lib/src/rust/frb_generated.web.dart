@@ -235,6 +235,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LayerDto> dco_decode_list_layer_dto(dynamic raw);
 
   @protected
+  List<List<PointDto>> dco_decode_list_list_point_dto(dynamic raw);
+
+  @protected
   List<PathNodeDto> dco_decode_list_path_node_dto(dynamic raw);
 
   @protected
@@ -647,6 +650,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LayerDto> sse_decode_list_layer_dto(SseDeserializer deserializer);
+
+  @protected
+  List<List<PointDto>> sse_decode_list_list_point_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<PathNodeDto> sse_decode_list_path_node_dto(SseDeserializer deserializer);
@@ -1149,6 +1157,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_layer_dto(List<LayerDto> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_list_point_dto(
+    List<List<PointDto>> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_path_node_dto(

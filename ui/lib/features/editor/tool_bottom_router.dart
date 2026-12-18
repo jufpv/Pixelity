@@ -1,9 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../domain/catalog.dart' as catalog;
 import '../../domain/session.dart';
 import 'bottom_arrange_controls.dart';
+import 'bottom_brush_controls.dart';
 import 'bottom_crop_controls.dart';
 import 'bottom_nodes_controls.dart';
+import 'bottom_paint_controls.dart';
+import 'bottom_pen_controls.dart';
 import 'bottom_select_controls.dart';
 import 'bottom_shape_controls.dart';
 import 'bottom_tool_controls.dart';
@@ -11,17 +15,22 @@ import 'bottom_tool_pill.dart';
 
 /// Outils basculés vers la nouvelle pastille d'outils en bas de l'écran.
 ///
-/// La migration est progressive : les outils du rail gauche (`hand`,
-/// `arrange`, `select`, `nodes`) et le Recadrage (`crop`) sont désormais
+/// La migration est progressive : les outils du rail (`hand`, `arrange`,
+/// `select`, `nodes`, `booléens`) et le Recadrage (`crop`) sont désormais
 /// validés sur la pastille. Les outils non migrés conservent leur panneau
 /// latéral `ToolSettingsPanel`.
 const Set<String> kMigratedBottomPillTools = <String>{
   'hand',
   'crop',
   'arrange',
+  'boolean',
   'nodes',
   'select',
   'shape',
+  'pen',
+  'brush',
+  'fill',
+  'erase',
   'layerSelect',
 };
 
@@ -44,6 +53,7 @@ Widget? buildBottomToolPill(
   ImaginSession session, {
   Set<String> migrated = kMigratedBottomPillTools,
   VoidCallback? onValidateCrop,
+  PenDraftController? penDraft,
   double leftObstruction = 0,
   double rightObstruction = 0,
 }) {
@@ -56,11 +66,33 @@ Widget? buildBottomToolPill(
     rightObstruction: rightObstruction,
   );
 
-  if (tool.id == 'layerSelect') {
+  if (tool.id == catalog.booleanToolId) {
     return zone([
       BottomPill(
         key: const ValueKey('bottom-pill-booleans'),
         child: BottomShapeBooleanControls(session: session),
+      ),
+    ]);
+  }
+  if (tool.id == catalog.layerSelectToolId) {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-layer-select'),
+        child: BottomLayerSelectControls(session: session),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-layer-select-actions'),
+        child: KeyedSubtree(
+          key: const ValueKey('bottom-pill-layer-actions'),
+          child: BottomLayerSelectActions(session: session),
+        ),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-layer-select-edit'),
+        child: KeyedSubtree(
+          key: const ValueKey('bottom-pill-layer-edit'),
+          child: BottomLayerSelectEditControls(session: session),
+        ),
       ),
     ]);
   }
@@ -114,6 +146,73 @@ Widget? buildBottomToolPill(
       const BottomPill(
         key: ValueKey('bottom-pill-shapes'),
         child: BottomShapeShapesControls(),
+      ),
+    ]);
+  }
+  if (tool.id == 'fill') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-fill'),
+        child: BottomFillControls(session: session),
+      ),
+    ]);
+  }
+  if (tool.id == 'erase') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-erase'),
+        child: BottomEraseControls(session: session),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-erase-advanced'),
+        child: BottomEraseAdvancedControls(session: session),
+      ),
+    ]);
+  }
+  if (tool.id == 'brush') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-brush'),
+        child: KeyedSubtree(
+          key: const ValueKey('bottom-pill-brush-type'),
+          child: BottomBrushControls(session: session),
+        ),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-brush-dynamics'),
+        child: BottomBrushSlidersControls(
+          session: session,
+          controlIds: const ['size', 'hardness', 'opacity', 'flow'],
+        ),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-brush-stroke'),
+        child: BottomBrushSlidersControls(
+          session: session,
+          controlIds: const ['pressure', 'smoothing', 'spacing', 'tilt'],
+        ),
+      ),
+    ]);
+  }
+  if (tool.id == 'pen') {
+    final draft = penDraft;
+    return zone([
+      BottomPill(
+        key: const ValueKey('pen-bottom-pill'),
+        child: BottomPenControls(session: session, toolId: tool.id),
+      ),
+      BottomPill(
+        key: const ValueKey('pen-validate-pill'),
+        child: KeyedSubtree(
+          key: const ValueKey('bottom-pill-pen-validate'),
+          child: draft == null
+              ? const PenDraftActions(onValidate: null)
+              : ListenableBuilder(
+                  listenable: draft,
+                  builder: (context, _) =>
+                      PenDraftActions(onValidate: draft.onValidate),
+                ),
+        ),
       ),
     ]);
   }

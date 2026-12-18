@@ -710,4 +710,61 @@ void main() {
     expect(session.layers[5].depth, 1);
     expect(session.selectedLayer?.id, 'l-bg');
   });
+
+  testWidgets(
+    'chaque ligne de calque affiche une petite icône de type en haut à gauche',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 900);
+      addTearDown(tester.view.reset);
+      final session = MockSession();
+      addTearDown(session.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 320,
+              child: ListenableBuilder(
+                listenable: session,
+                builder: (_, _) => LayersPanel(session: session),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final expected = {
+        'l-title': Icons.title,
+        'l-bg': Icons.photo_outlined,
+        'l-group': Icons.folder_outlined,
+        'l-adjust': Icons.tune,
+        'l-cutout': Icons.photo_outlined,
+      };
+      for (final entry in expected.entries) {
+        final badge = find.byKey(ValueKey('layer-type-icon-${entry.key}'));
+        expect(badge, findsOneWidget, reason: entry.key);
+        expect(
+          find.descendant(of: badge, matching: find.byIcon(entry.value)),
+          findsOneWidget,
+          reason: entry.key,
+        );
+      }
+      // Ajouter un calque vectoriel affiche son icône de type.
+      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+      final vectorId = session.selectedLayer!.id;
+      await tester.pumpAndSettle();
+      final vectorBadge = find.byKey(ValueKey('layer-type-icon-$vectorId'));
+      expect(vectorBadge, findsOneWidget);
+      expect(
+        find.descendant(
+          of: vectorBadge,
+          matching: find.byIcon(Icons.polyline_outlined),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }

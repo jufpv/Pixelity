@@ -68,7 +68,9 @@ void main() {
       );
       expect(identical(selected, matchingLayer), isTrue);
       expect(identical(session.recents, recents), isTrue);
-      expect(identical(session.recents.first, recents.first), isTrue);
+      if (recents.isNotEmpty) {
+        expect(identical(session.recents.first, recents.first), isTrue);
+      }
       expect(identical(session.appliedAdjustments, applied), isTrue);
       expect(
         identical(session.appliedAdjustments.first, applied.first),

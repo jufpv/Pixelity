@@ -16,8 +16,8 @@ pub mod session;
 
 pub use actor::SessionActor;
 pub use archive::SessionArchive;
-pub use command::{ControlChoice, ControlNumber, EventKind, PointF, SessionCommand};
+pub use command::{ControlChoice, ControlNumber, EventKind, NodePart, PointF, SessionCommand};
 pub use session::{
-    ControlEntry, CropInfo, Preferences, SelectionInfo, SessionError, SessionEvent,
-    SessionSnapshot, SessionState,
+    world_transform_of_layer, ControlEntry, CropInfo, Preferences, SelectionInfo, SessionError,
+    SessionEvent, SessionSnapshot, SessionState,
 };

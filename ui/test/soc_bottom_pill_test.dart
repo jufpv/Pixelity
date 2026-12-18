@@ -3,7 +3,6 @@ import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/domain/controls.dart';
-import 'package:imagin/domain/models.dart';
 import 'package:imagin/features/editor/bottom_tool_controls.dart';
 import 'package:imagin/features/editor/bottom_crop_controls.dart';
 import 'package:imagin/features/editor/bottom_tool_pill.dart';
@@ -313,8 +312,11 @@ void main() {
         expect(usesBottomToolPill('crop'), isTrue);
         expect(usesBottomToolPill('crop', migrated: const {}), isFalse);
         expect(usesBottomToolPill('crop', migrated: {'crop'}), isTrue);
-        expect(usesBottomToolPill('brush'), isFalse);
+        expect(usesBottomToolPill('brush'), isTrue);
         expect(usesBottomToolPill('brush', migrated: {'crop'}), isFalse);
+        expect(usesBottomToolPill('fill'), isTrue);
+        expect(usesBottomToolPill('erase'), isTrue);
+        expect(usesBottomToolPill('clone'), isFalse);
 
         Widget? built;
         Future<void> buildFor(Set<String> migrated) async {
@@ -369,7 +371,19 @@ void main() {
       final session = MockSession();
       addTearDown(session.dispose);
 
-      for (final id in const ['crop', 'arrange', 'select', 'nodes', 'shape']) {
+      for (final id in const [
+        'crop',
+        'arrange',
+        'select',
+        'nodes',
+        'shape',
+        'boolean',
+        'pen',
+        'brush',
+        'fill',
+        'erase',
+        'layerSelect',
+      ]) {
         session.selectTool(id);
         await tester.pumpWidget(
           MaterialApp(
@@ -418,7 +432,8 @@ void main() {
       _useSurface(tester, const Size(1200, 1200));
       final session = MockSession();
       addTearDown(session.dispose);
-      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+      session.selectLayer('l-bg');
+      session.selectTool('clone');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -428,9 +443,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
-      await tester.pumpAndSettle();
-      expect(session.activeToolId, 'pen');
+      expect(session.activeToolId, 'clone');
       expect(find.byType(ToolSettingsPanel), findsOneWidget);
       expect(find.byType(BottomToolPill), findsNothing);
     });

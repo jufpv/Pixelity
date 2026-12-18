@@ -70,6 +70,82 @@ void main() {
   });
 
   testWidgets(
+    'fenêtre couleur ouverte : les interactions derrière ne sont pas bloquées',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(430, 900);
+      addTearDown(tester.view.reset);
+
+      var backgroundTaps = 0;
+      var backgroundMoves = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned.fill(
+                  child: Listener(
+                    key: const ValueKey('canvas-behind-picker'),
+                    behavior: HitTestBehavior.opaque,
+                    onPointerDown: (_) => backgroundTaps++,
+                    onPointerMove: (_) => backgroundMoves++,
+                    child: const ColoredBox(color: Color(0xFF15202B)),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.topLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: ElevatedButton(
+                      key: const ValueKey('open-color'),
+                      onPressed: () => showColorPicker(
+                        tester.element(
+                          find.byKey(const ValueKey('open-color')),
+                        ),
+                        title: 'Couleurs',
+                        initialColor: 0xFFF2E6D8,
+                        onChanged: (_) {},
+                      ),
+                      child: const Text('Choisir'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('open-color')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('color-picker-sheet')), findsOneWidget);
+      final sheet = tester.getRect(
+        find.byKey(const ValueKey('color-picker-sheet')),
+      );
+
+      // Un toucher hors de la carte atteint bien l'élément situé derrière.
+      final outside = const Offset(20, 860);
+      expect(sheet.contains(outside), isFalse);
+      await tester.tapAt(outside);
+      await tester.pump();
+      expect(backgroundTaps, 1);
+      expect(find.byKey(const ValueKey('color-picker-sheet')), findsOneWidget);
+
+      // Un glissement hors de la carte atteint aussi l'arrière-plan.
+      final gesture = await tester.startGesture(const Offset(20, 840));
+      await gesture.moveBy(const Offset(0, -30));
+      await gesture.up();
+      await tester.pump();
+      expect(backgroundMoves, greaterThan(0));
+
+      await tester.tap(find.byTooltip('Fermer'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('color-picker-sheet')), findsNothing);
+    },
+  );
+
+  testWidgets(
     'ColorField ouvre le sélecteur et conserve les pastilles rapides',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -946,15 +1022,8 @@ void main() {
     final session = MockSession();
     addTearDown(session.dispose);
 
-    for (final id in [
-      'brush',
-      'fill',
-      'gradient',
-      'pen',
-      'freePen',
-      'shape',
-      'text',
-    ]) {
+    expect(catalog.toolById('gradient'), isNull);
+    for (final id in ['brush', 'fill', 'pen', 'shape', 'text']) {
       expect(
         catalog.toolById(id)!.options.where((o) => o.kind.name == 'color'),
         isNotEmpty,

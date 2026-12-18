@@ -6,8 +6,8 @@ use std::fmt::Write as _;
 
 use imagin_app::SessionArchive;
 use imagin_core::{
-    Affine, Fill, FillRule, GradientStop, Layer, LayerKind, LineCap, LineJoin, PathStroke, Rgba8,
-    TextAlign, VectorData,
+    layer_frame_in, Affine, Fill, FillRule, GradientStop, Layer, LayerKind, LineCap, LineJoin,
+    PathStroke, Rgba8, TextAlign, VectorData,
 };
 
 use crate::{encode_image, EncodeOptions, ImageFormat, IoError, IoResult};
@@ -238,7 +238,8 @@ fn vector_element(
     style_fill: Option<&Fill>,
     opacity: f32,
 ) -> String {
-    let d = vector_path_data(&data.path);
+    let resolved = data.effective_path();
+    let d = vector_path_data(resolved.as_ref());
     if d.is_empty() {
         return String::new();
     }
@@ -463,7 +464,12 @@ pub fn export_svg(archive: &SessionArchive, scale: f64) -> IoResult<Vec<u8>> {
         if content.is_empty() {
             continue;
         }
-        let transform = transform_attr(layer.transform);
+        // Repère document complet : transformation propre du calque et
+        // transformations des groupes ancêtres, comme le résolveur de rendu.
+        let world = layer_frame_in(&archive.layers, &layer.id)
+            .map(|frame| frame.to_document())
+            .unwrap_or(layer.transform);
+        let transform = transform_attr(world);
         if transform.is_empty() {
             body.push_str(&content);
         } else {

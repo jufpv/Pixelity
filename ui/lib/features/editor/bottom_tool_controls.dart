@@ -310,6 +310,7 @@ class BottomActionControl extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.icon = Icons.play_circle_outline,
+    this.iconBuilder,
     this.enabled = true,
     this.iconOnly = false,
   });
@@ -317,6 +318,7 @@ class BottomActionControl extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final IconData icon;
+  final Widget Function(Color color)? iconBuilder;
   final bool enabled;
   final bool iconOnly;
 
@@ -325,6 +327,7 @@ class BottomActionControl extends StatelessWidget {
     return _BottomChip(
       label: label,
       icon: icon,
+      iconBuilder: iconBuilder,
       iconOnly: iconOnly,
       active: false,
       onTap: enabled ? onTap : null,
@@ -416,6 +419,7 @@ class _BottomChip extends StatelessWidget {
     required this.active,
     required this.onTap,
     this.icon,
+    this.iconBuilder,
     this.iconOnly = false,
   });
 
@@ -423,6 +427,7 @@ class _BottomChip extends StatelessWidget {
   final bool active;
   final VoidCallback? onTap;
   final IconData? icon;
+  final Widget Function(Color color)? iconBuilder;
   final bool iconOnly;
 
   @override
@@ -430,6 +435,9 @@ class _BottomChip extends StatelessWidget {
     final foreground = active
         ? Colors.black
         : (onTap == null ? Pal.textFaint : Colors.white);
+    final iconWidget = iconBuilder != null
+        ? iconBuilder!(foreground)
+        : (icon != null ? Icon(icon, size: 15, color: foreground) : null);
     final chip = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
       child: Material(
@@ -451,13 +459,13 @@ class _BottomChip extends StatelessWidget {
               child: Center(
                 widthFactor: 1,
                 heightFactor: 1,
-                child: iconOnly && icon != null
-                    ? Icon(icon, size: 15, color: foreground)
+                child: iconOnly && iconWidget != null
+                    ? iconWidget
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (icon != null) ...[
-                            Icon(icon, size: 15, color: foreground),
+                          if (iconWidget != null) ...[
+                            iconWidget,
                             const SizedBox(width: 4),
                           ],
                           Text(
@@ -493,10 +501,7 @@ class _BottomChip extends StatelessWidget {
       selected: active,
       label: label,
       excludeSemantics: true,
-      child: Tooltip(
-        message: label,
-        child: chip,
-      ),
+      child: Tooltip(message: label, child: chip),
     );
   }
 }

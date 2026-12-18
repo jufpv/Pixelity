@@ -107,17 +107,20 @@ const Map<String, String> legacySelectionTools = {
 /// Outil de sélection de calques par clic ou lasso rectangulaire.
 const String layerSelectToolId = 'layerSelect';
 
+/// Outil d'opérations booléennes entre calques vectoriels (union,
+/// soustraction, intersection, exclusion).
+const String booleanToolId = 'boolean';
+
 /// Outils épinglés dans la pilule principale, dans cet ordre : Main,
 /// Sélection de calque, Sélection.
 const List<String> primaryToolIds = ['hand', layerSelectToolId, selectToolId];
 
-/// Outils épinglés dans la deuxième pilule du rail droit : Disposition puis
-/// Recadrage.
-const List<String> topRightToolIds = ['arrange', 'crop'];
+/// Outils épinglés dans la deuxième pilule du rail droit : Disposition,
+/// Recadrage puis Booléens.
+const List<String> topRightToolIds = ['arrange', 'crop', booleanToolId];
 
-/// Outils retirés des rails : Édition de tracés via un double appui avec
-/// Disposition.
-const Set<String> hiddenRailToolIds = {'nodes'};
+/// Outils retirés des rails (aucun : Édition de tracé est un outil distinct).
+const Set<String> hiddenRailToolIds = <String>{};
 
 const List<ToolSpec> tools = [
   ToolSpec(
@@ -134,6 +137,7 @@ const List<ToolSpec> tools = [
     group: 'Sélection',
     icon: Icons.ads_click,
     opensPanel: false,
+    options: [_selectMode],
   ),
   ToolSpec(
     id: 'arrange',
@@ -784,53 +788,11 @@ const List<ToolSpec> tools = [
     ],
   ),
   ToolSpec(
-    id: 'gradient',
-    name: 'Dégradé',
-    group: 'Peinture',
-    icon: Icons.gradient,
-    shortcut: 'G',
-    options: [
-      ControlSpec(
-        id: 'colorA',
-        label: 'Couleur de début',
-        kind: ControlKind.color,
-        defaultValue: 0xFF7C5CFF,
-      ),
-      ControlSpec(
-        id: 'colorB',
-        label: 'Couleur de fin',
-        kind: ControlKind.color,
-        defaultValue: 0xFF2DD4BF,
-      ),
-      ControlSpec(
-        id: 'type',
-        label: 'Type',
-        kind: ControlKind.choice,
-        options: ['Linéaire', 'Radial', 'Angulaire', 'Réfléchi'],
-      ),
-      ControlSpec(
-        id: 'reverse',
-        label: 'Inverser',
-        kind: ControlKind.toggle,
-        defaultValue: 0,
-      ),
-      ControlSpec(
-        id: 'dither',
-        label: 'Tramage',
-        kind: ControlKind.toggle,
-        defaultValue: 1,
-      ),
-      ControlSpec(
-        id: 'opacity',
-        label: 'Opacité',
-        kind: ControlKind.slider,
-        min: 0,
-        max: 1,
-        defaultValue: 1,
-        step: 0.01,
-        unit: '%',
-      ),
-    ],
+    id: booleanToolId,
+    name: 'Booléens',
+    group: 'Sélection',
+    icon: Icons.join_full,
+    opensPanel: false,
   ),
   ToolSpec(
     id: 'fill',
@@ -883,7 +845,7 @@ const List<ToolSpec> tools = [
     id: 'pen',
     name: 'Plume',
     group: 'Vecteur',
-    icon: Icons.timeline,
+    icon: Icons.draw,
     shortcut: 'P',
     options: [
       ControlSpec(
@@ -917,45 +879,8 @@ const List<ToolSpec> tools = [
     ],
   ),
   ToolSpec(
-    id: 'freePen',
-    name: 'Plume libre',
-    group: 'Vecteur',
-    icon: Icons.draw,
-    shortcut: 'P',
-    options: [
-      ControlSpec(
-        id: 'fill',
-        label: 'Remplissage',
-        kind: ControlKind.color,
-        defaultValue: 0x00000000,
-      ),
-      ControlSpec(
-        id: 'stroke',
-        label: 'Contour',
-        kind: ControlKind.color,
-        defaultValue: defaultToolColorValue,
-      ),
-      ControlSpec(
-        id: 'smoothing',
-        label: 'Lissage',
-        kind: ControlKind.slider,
-        min: 0,
-        max: 1,
-        defaultValue: 0.5,
-        step: 0.01,
-        unit: '%',
-      ),
-      ControlSpec(
-        id: 'mode',
-        label: 'Mode',
-        kind: ControlKind.choice,
-        options: ['Forme', 'Tracé', 'Pixels'],
-      ),
-    ],
-  ),
-  ToolSpec(
     id: 'nodes',
-    name: 'Édition de tracés',
+    name: 'Édition de tracé',
     group: 'Vecteur',
     icon: Icons.timeline,
     shortcut: 'A',
@@ -3021,8 +2946,6 @@ const List<BrushSpec> brushes = [
   ),
   BrushSpec(name: 'Éclaboussure', family: 'Effets', spacing: 0.3, size: 160),
   BrushSpec(name: 'Feuillage', family: 'Formes', spacing: 0.2, size: 120),
-  BrushSpec(name: 'Gomme douce', family: 'Gomme', hardness: 0.05, size: 100),
-  BrushSpec(name: 'Gomme nette', family: 'Gomme', hardness: 1, size: 30),
 ];
 
 const List<String> brushFamilies = [

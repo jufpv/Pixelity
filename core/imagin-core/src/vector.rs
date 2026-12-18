@@ -5,6 +5,8 @@
 //! session, le pont FFI et l'adaptateur `imagin-render-cpu` qui rastérise via
 //! `tiny-skia`/`lyon`.
 
+use std::borrow::Cow;
+
 use crate::color::Rgba8;
 use crate::geom::{Affine, Rect};
 
@@ -200,6 +202,16 @@ pub struct ShapeGeometry {
 }
 
 impl ShapeGeometry {
+    /// Vrai si tous les paramètres flottants de la forme sont finis et non
+    /// négatifs pour les grandeurs qui l'exigent.
+    pub fn is_valid(&self) -> bool {
+        self.corner_radius.is_finite()
+            && self.corner_radius >= 0.0
+            && self.inner_ratio.is_finite()
+            && self.rect.width >= 0
+            && self.rect.height >= 0
+    }
+
     /// Forme rectangulaire simple.
     pub fn new(kind: ShapeKind, rect: Rect) -> Self {
         Self {
@@ -413,6 +425,18 @@ pub struct PathStroke {
 }
 
 impl PathStroke {
+    /// Vrai si l'épaisseur, les tirets et le dégradé éventuel sont finis et
+    /// cohérents.
+    pub fn is_valid(&self) -> bool {
+        self.width.is_finite()
+            && self.width >= 0.0
+            && self
+                .dash
+                .iter()
+                .all(|value| value.is_finite() && *value >= 0.0)
+            && self.gradient.as_ref().is_none_or(Fill::is_valid)
+    }
+
     /// Vrai si le contour a une épaisseur valide et une couleur visible
     /// (couleur unie ou dégradé comportant au moins un arrêt visible).
     pub fn is_visible(&self) -> bool {
@@ -473,10 +497,114 @@ pub struct VectorData {
     pub fill_rule: FillRule,
 }
 
+impl VectorData {
+    /// Tracé effectif emprunté si possible : `path` s'il est renseigné, sinon
+    /// conversion de `shape`. Point de passage unique pour toute lecture
+    /// géométrique.
+    pub fn effective_path(&self) -> Cow<'_, VectorPath> {
+        if !self.path.subpaths.is_empty() {
+            Cow::Borrowed(&self.path)
+        } else if let Some(shape) = self.shape {
+            Cow::Owned(shape.to_path())
+        } else {
+            Cow::Owned(VectorPath::new())
+        }
+    }
+
+    /// Version possédée de [`VectorData::effective_path`].
+    pub fn resolved_path(&self) -> VectorPath {
+        self.effective_path().into_owned()
+    }
+
+    /// Matérialise `path` depuis `shape` s'il est vide, sans toucher au reste.
+    pub fn normalize_geometry(&mut self) {
+        if self.path.subpaths.is_empty() {
+            if let Some(shape) = self.shape {
+                self.path = shape.to_path();
+            }
+        }
+    }
+
+    /// Bornes d'encre locales : ancres et poignées du tracé effectif,
+    /// élargies du demi-contour visible et d'une marge d'anticrénelage.
+    ///
+    /// Complément de `effective_path().bounds()` (bornes géométriques strictes
+    /// des ancres) pour les caches de rastérisation et la dirty-rect.
+    pub fn ink_bounds(&self) -> Rect {
+        let resolved = self.effective_path();
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        let mut include = |x: f32, y: f32| {
+            if x.is_finite() && y.is_finite() {
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        };
+        for subpath in &resolved.subpaths {
+            for node in &subpath.nodes {
+                include(node.point.x, node.point.y);
+                if let Some(handle) = node.in_handle {
+                    include(node.point.x + handle.x, node.point.y + handle.y);
+                }
+                if let Some(handle) = node.out_handle {
+                    include(node.point.x + handle.x, node.point.y + handle.y);
+                }
+            }
+        }
+        if !min_x.is_finite() {
+            return Rect::empty();
+        }
+        let mut padding = 1.0f32;
+        if let Some(stroke) = &self.stroke {
+            if stroke.is_visible() {
+                padding = padding.max(stroke.width * 0.5 + 1.0);
+            }
+        }
+        let x = (min_x - padding).floor() as i32;
+        let y = (min_y - padding).floor() as i32;
+        let right = (max_x + padding).ceil() as i32;
+        let bottom = (max_y + padding).ceil() as i32;
+        Rect::new(x, y, (right - x).max(0), (bottom - y).max(0))
+    }
+
+    /// Vrai si la géométrie, le remplissage et le contour respectent les
+    /// invariants finis du domaine. Les commandes de session refusent toute
+    /// donnée qui échoue à ce contrôle.
+    pub fn is_valid(&self) -> bool {
+        self.shape.as_ref().is_none_or(ShapeGeometry::is_valid)
+            && self.path.is_finite()
+            && self.fill.as_ref().is_none_or(Fill::is_valid)
+            && self.stroke.as_ref().is_none_or(PathStroke::is_valid)
+    }
+
+    /// Vue résolue dans le repère monde fourni.
+    pub fn resolve_in(
+        &self,
+        frame: crate::geometry::LayerFrame,
+    ) -> crate::geometry::ResolvedVector<'_> {
+        crate::geometry::ResolvedVector::new(self, frame)
+    }
+}
+
 impl VectorPath {
     /// Tracé vide.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Vrai si tous les points et poignées du tracé sont finis.
+    pub fn is_finite(&self) -> bool {
+        self.subpaths.iter().all(|subpath| {
+            subpath.nodes.iter().all(|node| {
+                node.point.is_finite()
+                    && node.in_handle.is_none_or(Vec2::is_finite)
+                    && node.out_handle.is_none_or(Vec2::is_finite)
+            })
+        })
     }
 
     /// Convertit une forme de la bibliothèque en tracé.

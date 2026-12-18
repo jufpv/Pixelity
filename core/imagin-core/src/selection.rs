@@ -10,11 +10,12 @@
 //! aléatoire) et ne paniquent jamais sur des coordonnées hors bornes ou des
 //! dimensions nulles.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use crate::color::Rgba8;
 use crate::geom::Rect;
 use crate::tile::TileGrid;
+use crate::vector::Vec2;
 
 /// Nombre d'échantillons par axe pour l'anticrénelage des formes.
 const SUPERSAMPLE: u32 = 4;
@@ -580,6 +581,128 @@ pub fn combine(base: Option<&TileGrid>, shape: &TileGrid, mode: SelectionMode) -
         };
         coverage_pixel(value.clamp(0.0, 255.0) as u8)
     })
+}
+
+/// Contours fermés de la sélection, en coordonnées document.
+///
+/// Trace les frontières entre les pixels couverts (seuil `>= 128`) et les
+/// pixels non couverts, en suivant les arêtes de la grille de pixels. Chaque
+/// contour est simplifié des points colinéaires intermédiaires : un rectangle
+/// produit exactement quatre sommets, une union de rectangles suit la forme
+/// réelle de l'union (et non sa boîte englobante), les trous sont des contours
+/// distincts. Les contours sont ordonnés de façon déterministe et ne
+/// contiennent pas de point de fermeture dupliqué.
+pub fn outline(mask: &TileGrid) -> Vec<Vec<Vec2>> {
+    let summary = summary(mask);
+    if summary.bounds.is_empty() {
+        return Vec::new();
+    }
+    outline_in_bounds(mask, summary.bounds)
+}
+
+/// Variante de [`outline`] limitée à une boîte déjà connue (par exemple celle
+/// du résumé), pour éviter un second balayage complet du canevas.
+pub fn outline_in_bounds(mask: &TileGrid, bounds: Rect) -> Vec<Vec<Vec2>> {
+    let clipped = bounds.clip(mask.width(), mask.height());
+    if clipped.is_empty() {
+        return Vec::new();
+    }
+    let x0 = clipped.x;
+    let y0 = clipped.y;
+    let w = clipped.width as usize;
+    let h = clipped.height as usize;
+    let mut inside = vec![false; w * h];
+    for j in 0..h {
+        for i in 0..w {
+            inside[j * w + i] = mask.get(x0 + i as i32, y0 + j as i32).r >= 128;
+        }
+    }
+    let at = |i: isize, j: isize| -> bool {
+        if i < 0 || j < 0 || i >= w as isize || j >= h as isize {
+            return false;
+        }
+        inside[j as usize * w + i as usize]
+    };
+    let mut edges: BTreeMap<(i32, i32), Vec<(i32, i32)>> = BTreeMap::new();
+    let mut add_edge = |from: (i32, i32), to: (i32, i32)| {
+        edges.entry(from).or_default().push(to);
+    };
+    for j in 0..h {
+        for i in 0..w {
+            if !inside[j * w + i] {
+                continue;
+            }
+            let x = x0 + i as i32;
+            let y = y0 + j as i32;
+            let ii = i as isize;
+            let jj = j as isize;
+            if !at(ii, jj - 1) {
+                add_edge((x, y), (x + 1, y));
+            }
+            if !at(ii + 1, jj) {
+                add_edge((x + 1, y), (x + 1, y + 1));
+            }
+            if !at(ii, jj + 1) {
+                add_edge((x + 1, y + 1), (x, y + 1));
+            }
+            if !at(ii - 1, jj) {
+                add_edge((x, y + 1), (x, y));
+            }
+        }
+    }
+
+    let mut contours = Vec::new();
+    while !edges.is_empty() {
+        let start = *edges.keys().next().expect("carte non vide");
+        let mut current = edges
+            .get_mut(&start)
+            .and_then(|ends| ends.pop())
+            .expect("arête sortante");
+        if edges.get(&start).is_some_and(Vec::is_empty) {
+            edges.remove(&start);
+        }
+        let mut loop_points = vec![start];
+        let limit = w.saturating_mul(h).saturating_mul(4).saturating_add(16);
+        let mut guard = 0usize;
+        while current != start && guard < limit {
+            guard += 1;
+            loop_points.push(current);
+            let Some(ends) = edges.get_mut(&current) else {
+                break;
+            };
+            let next = ends.pop().expect("arête sortante");
+            if ends.is_empty() {
+                edges.remove(&current);
+            }
+            current = next;
+        }
+        if loop_points.len() < 3 {
+            continue;
+        }
+        // Supprime les sommets intermédiaires alignés (arêtes de pixels
+        // successives dans la même direction).
+        let n = loop_points.len();
+        let mut simplified = Vec::with_capacity(n);
+        for i in 0..n {
+            let prev = loop_points[(i + n - 1) % n];
+            let point = loop_points[i];
+            let next = loop_points[(i + 1) % n];
+            let cross = i64::from(point.0 - prev.0) * i64::from(next.1 - point.1)
+                - i64::from(point.1 - prev.1) * i64::from(next.0 - point.0);
+            if cross != 0 {
+                simplified.push(point);
+            }
+        }
+        if simplified.len() >= 3 {
+            contours.push(
+                simplified
+                    .into_iter()
+                    .map(|(x, y)| Vec2::new(x as f32, y as f32))
+                    .collect(),
+            );
+        }
+    }
+    contours
 }
 
 /// Inverse une sélection sur tout le canevas de `mask`.
@@ -1531,5 +1654,49 @@ mod tests {
         assert_eq!(coverage(&large, 150, 150), 255);
         assert_eq!(coverage(&large, 0, 0), 0);
         assert!((summary(&large).covered - std::f64::consts::PI / 4.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn contour_rectangle_exact() {
+        let mask = rect_mask(10, 10, Rect::new(2, 3, 4, 5));
+        let contours = outline(&mask);
+        assert_eq!(contours.len(), 1);
+        let contour = &contours[0];
+        assert_eq!(
+            contour,
+            &vec![
+                Vec2::new(2.0, 3.0),
+                Vec2::new(6.0, 3.0),
+                Vec2::new(6.0, 8.0),
+                Vec2::new(2.0, 8.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn contour_union_rectangles_suit_la_forme() {
+        // Deux rectangles qui se chevauchent : l'union est en L, pas un simple
+        // rectangle englobant.
+        let left = rect_mask(12, 12, Rect::new(1, 2, 5, 6));
+        let right = rect_mask(12, 12, Rect::new(4, 5, 6, 5));
+        let mask = combine(Some(&left), &right, SelectionMode::Add);
+        let contours = outline(&mask);
+        assert_eq!(contours.len(), 1);
+        // Le contour comporte plus de 4 sommets et passe par le coin rentrant.
+        assert!(contours[0].len() > 4);
+        assert!(contours[0]
+            .iter()
+            .any(|p| (p.x - 6.0).abs() < 1e-6 && (p.y - 5.0).abs() < 1e-6));
+    }
+
+    #[test]
+    fn contour_trou_et_vide() {
+        let outer = rect_mask(10, 10, Rect::new(1, 1, 8, 8));
+        let hole = rect_mask(10, 10, Rect::new(3, 3, 3, 3));
+        let mask = combine(Some(&outer), &hole, SelectionMode::Subtract);
+        let contours = outline(&mask);
+        assert_eq!(contours.len(), 2);
+        let empty = TileGrid::new(10, 10);
+        assert!(outline(&empty).is_empty());
     }
 }

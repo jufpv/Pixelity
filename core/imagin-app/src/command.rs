@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use imagin_core::{
     AdjustmentInfo, Affine, LayerKind, LayerStyle, NewDocumentSpec, RecentDocument, TextData,
-    TileGrid, VectorData, VectorPath,
+    TileGrid, VectorData,
 };
 
 use crate::archive::SessionArchive;
@@ -73,6 +73,17 @@ pub enum EventKind {
     Selection,
 }
 
+/// Partie d'un nœud vectoriel ciblée par un glissement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodePart {
+    /// Ancre du nœud.
+    Anchor,
+    /// Poignée entrante (relative à l'ancre).
+    InHandle,
+    /// Poignée sortante (relative à l'ancre).
+    OutHandle,
+}
+
 /// Commande appliquée à l'état de session.
 ///
 /// Les champs nommés reprennent les paramètres de la méthode correspondante de
@@ -114,6 +125,8 @@ pub enum SessionCommand {
     SelectLayer(String),
     /// Inverse la visibilité d'un calque.
     ToggleLayerVisibility(String),
+    /// Définit la visibilité d'un ensemble de calques (Masquer/Afficher).
+    SetLayersVisibility { ids: Vec<String>, visible: bool },
     /// Inverse le verrouillage d'un calque.
     ToggleLayerLock(String),
     /// Inverse l'état déplié d'un groupe.
@@ -137,12 +150,18 @@ pub enum SessionCommand {
     },
     /// Duplique un calque.
     DuplicateLayer(String),
+    /// Duplique plusieurs calques en une seule intention d'historique.
+    DuplicateLayers(Vec<String>),
     /// Supprime un calque.
     DeleteLayer(String),
+    /// Supprime plusieurs calques en une seule intention d'historique.
+    DeleteLayers(Vec<String>),
     /// Ajoute un groupe en tête.
     AddGroup(String),
     /// Crée un groupe et place le calque ciblé dedans.
     GroupLayer(String),
+    /// Crée un groupe et y place tous les calques ciblés.
+    GroupLayers(Vec<String>),
     /// Ajoute un masque à un calque.
     AddMask(String),
     /// Déplace un calque dans la pile.
@@ -367,19 +386,14 @@ pub enum SessionCommand {
         data: VectorData,
     },
     /// Fusionne géométriquement les sous-tracés d'un calque vectoriel.
-    ///
-    /// Le tracé résultant est calculé par l'appelant FFI via
-    /// `imagin-render-cpu` (union booléenne des sous-tracés).
     MergeVectorPaths {
         /// Calque vectoriel dont les tracés sont fusionnés.
         id: String,
-        /// Tracé fusionné résultant.
-        path: VectorPath,
     },
     /// Applique une opération booléenne entre deux calques vectoriels.
     ///
-    /// Le résultat est calculé par l'appelant FFI via `imagin-render-cpu` ;
-    /// la session met à jour le calque de base et retire le second.
+    /// La session calcule le résultat via son noyau géométrique injecté, met
+    /// à jour le calque de base et retire le second.
     BooleanVectorLayers {
         /// Calque de base qui reçoit le résultat.
         base_id: String,
@@ -387,8 +401,82 @@ pub enum SessionCommand {
         other_id: String,
         /// Nom stable de l'opération (`union`, `subtract`, `intersect`, `exclude`).
         operation: String,
-        /// Tracé résultant de l'opération.
-        result: VectorPath,
+    },
+    /// Démarre une édition de nœuds coalescée (une seule entrée d'historique).
+    BeginNodeEdit {
+        /// Calque vectoriel édité.
+        layer_id: String,
+    },
+    /// Met à jour le glissement de nœud/poignée en cours (coordonnées locales).
+    UpdateNodeDrag {
+        /// Calque vectoriel édité.
+        layer_id: String,
+        /// Index du sous-tracé.
+        subpath: u32,
+        /// Index du nœud.
+        node: u32,
+        /// Partie ciblée.
+        part: NodePart,
+        /// Position locale de l'ancre ou de la poignée (absolue).
+        x: f32,
+        /// Ordonnée locale.
+        y: f32,
+    },
+    /// Termine l'édition de nœuds en cours.
+    EndNodeEdit,
+    /// Annule l'édition de nœuds en cours sans historique.
+    CancelNodeEdit,
+    /// Supprime un nœud d'un sous-tracé.
+    DeleteNode {
+        /// Calque vectoriel.
+        layer_id: String,
+        /// Index du sous-tracé.
+        subpath: u32,
+        /// Index du nœud.
+        node: u32,
+    },
+    /// Insère un nœud au milieu du segment qui suit `node`.
+    InsertNode {
+        /// Calque vectoriel.
+        layer_id: String,
+        /// Index du sous-tracé.
+        subpath: u32,
+        /// Index du nœud de départ du segment.
+        node: u32,
+    },
+    /// Bascule un nœud entre lisse et angulaire.
+    SetNodeSmooth {
+        /// Calque vectoriel.
+        layer_id: String,
+        /// Index du sous-tracé.
+        subpath: u32,
+        /// Index du nœud.
+        node: u32,
+    },
+    /// Ajoute une forme comme sous-tracé d'un calque vectoriel existant.
+    AppendShapeToVectorLayer {
+        /// Calque vectoriel cible.
+        layer_id: String,
+        /// Forme en coordonnées document (convertie en local par la session).
+        shape: imagin_core::ShapeGeometry,
+        /// Remplissage (couleur unie ou dégradé déjà calculé en local).
+        fill: Option<imagin_core::Fill>,
+        /// Contour (couleur unie ou dégradé déjà calculé en local).
+        stroke: Option<imagin_core::PathStroke>,
+    },
+    /// Applique un remplissage (couleur ou dégradé) au calque vectoriel.
+    SetVectorFill {
+        /// Calque vectoriel cible.
+        layer_id: String,
+        /// Nouveau remplissage ; `None` l'efface.
+        fill: Option<imagin_core::Fill>,
+    },
+    /// Applique un contour (couleur ou dégradé) au calque vectoriel.
+    SetVectorStroke {
+        /// Calque vectoriel cible.
+        layer_id: String,
+        /// Nouveau contour ; `None` l'efface.
+        stroke: Option<imagin_core::PathStroke>,
     },
     /// Ajoute un calque texte au-dessus du calque sélectionné.
     AddTextLayer(TextData),
@@ -403,8 +491,6 @@ pub enum SessionCommand {
     ConvertTextToVector {
         /// Identifiant du calque texte.
         id: String,
-        /// Tracé calculé par le moteur texte.
-        path: VectorPath,
     },
     /// Définit ou efface le style non destructif d'un calque.
     SetLayerStyle {

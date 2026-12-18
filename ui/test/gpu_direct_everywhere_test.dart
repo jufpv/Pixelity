@@ -902,9 +902,9 @@ void main() {
         await tester.tapAt(screenOf(point));
         await tester.pump(const Duration(milliseconds: 400));
       }
-      expect(find.byKey(const ValueKey('pen-finish-path')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pen-validate-path')), findsOneWidget);
       before = session.presented.length;
-      await tester.tap(find.byKey(const ValueKey('pen-finish-path')));
+      await tester.tap(find.byKey(const ValueKey('pen-validate-path')));
       await _expectDirectProgress(tester, session, before, 'plume');
 
       session.selectTool('select');
@@ -964,12 +964,18 @@ void main() {
 
       final canvasBefore = tester.widget<CanvasPane>(find.byType(CanvasPane));
       final beforeSlider = session.presented.length;
-      final sizeRow = find.byKey(
+      final sizeButton = find.byKey(
         const ValueKey('control-slider-tool:erase-size'),
       );
-      expect(sizeRow, findsOneWidget);
+      expect(sizeButton, findsOneWidget);
+      await tester.tap(sizeButton);
+      await _pumpDirect(tester);
+      final sliderPill = find.byKey(
+        const ValueKey('erase-value-slider-pill'),
+      );
+      expect(sliderPill, findsOneWidget);
       final slider = find.descendant(
-        of: sizeRow,
+        of: sliderPill,
         matching: find.byType(Slider),
       );
       expect(slider, findsOneWidget);
@@ -995,6 +1001,9 @@ void main() {
         ),
         closeTo(140, 1e-9),
       );
+      await tester.tap(sizeButton);
+      await _pumpDirect(tester);
+      expect(find.byKey(const ValueKey('erase-value-slider-pill')), findsNothing);
 
       expect(find.byType(LayersPanel), findsOneWidget);
       final beforeVisibility = session.presented.length;

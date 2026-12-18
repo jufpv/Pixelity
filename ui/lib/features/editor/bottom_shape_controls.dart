@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/boolean_icons.dart';
 import '../../core/pill.dart';
 import '../../core/pill_slider.dart';
 import '../../core/theme.dart';
@@ -356,8 +357,9 @@ class _BottomShapeValuesControlsState extends State<BottomShapeValuesControls> {
   }
 }
 
-/// Pilule « Opérations booléennes » : union, soustraction, intersection et
-/// exclusion entre le calque vectoriel actif et le calque situé en dessous.
+/// Pilule « Opérations booléennes » de l'outil Booléens : union, soustraction,
+/// intersection et exclusion entre le calque vectoriel actif et le calque
+/// situé en dessous.
 class BottomShapeBooleanControls extends StatelessWidget {
   const BottomShapeBooleanControls({super.key, required this.session});
 
@@ -365,9 +367,9 @@ class BottomShapeBooleanControls extends StatelessWidget {
 
   static const List<(String, IconData, String)> _actions = [
     ('union', Icons.join_full, 'Union'),
-    ('subtract', Icons.remove, 'Soustraction'),
+    ('subtract', Icons.circle_outlined, 'Soustraction'),
     ('intersect', Icons.join_inner, 'Intersection'),
-    ('exclude', Icons.join_left, 'Exclusion'),
+    ('exclude', Icons.circle_outlined, 'Exclusion'),
   ];
 
   void _run(BuildContext context, String operation) {
@@ -398,6 +400,17 @@ class BottomShapeBooleanControls extends StatelessWidget {
                 child: PillButton(
                   key: ValueKey('vector-boolean-$id'),
                   icon: icon,
+                  iconBuilder: switch (id) {
+                    'subtract' => (color) => BooleanSubtractIcon(
+                      size: 18,
+                      color: color,
+                    ),
+                    'exclude' => (color) => BooleanExclusionIcon(
+                      size: 18,
+                      color: color,
+                    ),
+                    _ => null,
+                  },
                   tooltip: label,
                   active: false,
                   onTap: () => _run(context, id),

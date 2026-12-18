@@ -80,31 +80,38 @@ fn parse_catalog_effects() -> Vec<CatalogEffect> {
     let block = &block_start[..end];
 
     let mut effects: Vec<CatalogEffect> = Vec::new();
-    for line in block.lines() {
-        if let Some(pos) = line.find("EffectSpec(id: '") {
-            let after = &line[pos + "EffectSpec(id: '".len()..];
-            let id = after.split('\'').next().expect("id d'effet").to_string();
-            effects.push(CatalogEffect {
-                id,
-                controls: Vec::new(),
-            });
-        }
-        if let Some(pos) = line.find("ControlSpec(") {
-            let body = &line[pos..];
-            let id = quoted_after(body, "id: '");
-            let kind_start = body
+    let mut cursor = 0usize;
+    while let Some(relative) = block[cursor..].find("EffectSpec(") {
+        let start = cursor + relative + "EffectSpec(".len();
+        let next = block[start..]
+            .find("EffectSpec(")
+            .map(|index| start + index)
+            .unwrap_or(block.len());
+        let body = &block[start..next];
+        let id = quoted_after(body, "id: '");
+        let mut controls = Vec::new();
+        let mut control_cursor = 0usize;
+        while let Some(control_relative) = body[control_cursor..].find("ControlSpec(") {
+            let control_start = control_cursor + control_relative + "ControlSpec(".len();
+            let control_next = body[control_start..]
+                .find("ControlSpec(")
+                .map(|index| control_start + index)
+                .unwrap_or(body.len());
+            let control_body = &body[control_start..control_next];
+            let control_id = quoted_after(control_body, "id: '");
+            let kind_start = control_body
                 .find("kind: ControlKind.")
-                .unwrap_or_else(|| panic!("kind absent pour {id}"))
+                .unwrap_or_else(|| panic!("kind absent pour {control_id}"))
                 + "kind: ControlKind.".len();
-            let kind: String = body[kind_start..]
+            let kind: String = control_body[kind_start..]
                 .chars()
                 .take_while(|c| c.is_ascii_alphabetic())
                 .collect();
-            let min = number_after(body, "min: ").unwrap_or(0.0);
-            let max = number_after(body, "max: ").unwrap_or(1.0);
-            let default = number_after(body, "defaultValue: ").unwrap_or(0.0);
-            let options = if let Some(idx) = body.find("options: [") {
-                let rest = &body[idx + "options: [".len()..];
+            let min = number_after(control_body, "min: ").unwrap_or(0.0);
+            let max = number_after(control_body, "max: ").unwrap_or(1.0);
+            let default = number_after(control_body, "defaultValue: ").unwrap_or(0.0);
+            let options = if let Some(index) = control_body.find("options: [") {
+                let rest = &control_body[index + "options: [".len()..];
                 let end = rest.find(']').expect("options Dart");
                 rest[..end]
                     .split(',')
@@ -116,19 +123,18 @@ fn parse_catalog_effects() -> Vec<CatalogEffect> {
             } else {
                 Vec::new()
             };
-            effects
-                .last_mut()
-                .expect("ControlSpec après EffectSpec")
-                .controls
-                .push(CatalogControl {
-                    id,
-                    kind,
-                    min,
-                    max,
-                    default,
-                    options,
-                });
+            controls.push(CatalogControl {
+                id: control_id,
+                kind,
+                min,
+                max,
+                default,
+                options,
+            });
+            control_cursor = control_next;
         }
+        effects.push(CatalogEffect { id, controls });
+        cursor = next;
     }
     effects
 }

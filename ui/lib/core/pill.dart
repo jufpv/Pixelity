@@ -47,6 +47,7 @@ class Pill extends StatelessWidget {
       blur: 22,
       fadeMask: fadeMask,
       blurFactor: blurFactor,
+      grouped: true,
       child: Padding(padding: resolvedPadding, child: content),
     );
   }

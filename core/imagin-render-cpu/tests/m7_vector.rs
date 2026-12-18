@@ -11,7 +11,10 @@ use imagin_core::{
     DocModel, Fill, FillRule, GradientStop, Layer, LayerKind, LineCap, LineJoin, PathNode,
     PathStroke, Rgba8, Subpath, TileGrid, TileId, Vec2, VectorData, VectorPath,
 };
-use imagin_render_cpu::{boolean_operation, rasterize_vector_tile, CpuRenderer};
+use imagin_render_cpu::{
+    boolean_operation, boolean_operation_with_fill_rules, merge_subpaths_with_fill_rule,
+    rasterize_vector_tile, CpuRenderer,
+};
 
 fn rect_path(x: f32, y: f32, width: f32, height: f32) -> VectorPath {
     VectorPath {
@@ -562,6 +565,54 @@ fn operations_booleennes_basiques() {
             assert!(subpath.nodes.iter().all(|node| !node.smooth));
         }
     }
+}
+
+#[test]
+fn operations_booleennes_respectent_la_regle_de_remplissage() {
+    let mut nested = rect_path(0.0, 0.0, 100.0, 100.0);
+    nested
+        .subpaths
+        .extend(rect_path(25.0, 25.0, 50.0, 50.0).subpaths);
+    let empty = VectorPath::new();
+    let normalized = boolean_operation_with_fill_rules(
+        &nested,
+        FillRule::EvenOdd,
+        &empty,
+        FillRule::NonZero,
+        BooleanOp::Union,
+    );
+    assert!((polygon_net_area(&normalized) - 7500.0).abs() < 0.5);
+}
+
+#[test]
+fn fusion_des_sous_traces_respecte_la_regle_de_remplissage() {
+    let mut overlapping = rect_path(0.0, 0.0, 10.0, 10.0);
+    overlapping
+        .subpaths
+        .extend(rect_path(5.0, 0.0, 10.0, 10.0).subpaths);
+    let merged = merge_subpaths_with_fill_rule(&overlapping, FillRule::NonZero);
+    assert!(
+        (polygon_net_area(&merged) - 150.0).abs() < 0.5,
+        "aire fusionnée = {}",
+        polygon_net_area(&merged)
+    );
+
+    let mut nested = rect_path(0.0, 0.0, 100.0, 100.0);
+    nested
+        .subpaths
+        .extend(rect_path(25.0, 25.0, 50.0, 50.0).subpaths);
+    let merged = merge_subpaths_with_fill_rule(&nested, FillRule::EvenOdd);
+    assert!(
+        (polygon_net_area(&merged) - 7500.0).abs() < 0.5,
+        "le trou EvenOdd doit être conservé : {}",
+        polygon_net_area(&merged)
+    );
+    let merged = merge_subpaths_with_fill_rule(&nested, FillRule::NonZero);
+    assert!(
+        (polygon_net_area(&merged) - 10000.0).abs() < 0.5,
+        "NonZero remplit l'ensemble : {}",
+        polygon_net_area(&merged)
+    );
 }
 
 #[test]

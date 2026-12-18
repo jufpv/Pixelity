@@ -12,8 +12,7 @@ const double _sidebarShadowOverflow = 96;
 /// dessin puis photo/retouche), centré verticalement sous l'en-tête, qui
 /// défile en bloc s'il dépasse la hauteur disponible : les pilules restent
 /// entièrement déroulées et défilent ensemble, sans listes internes
-/// scrollables. (Rognage, texte, vectoriel,
-/// dessin puis photo/retouche), centré verticalement sous l'en-tête.
+/// scrollables.
 class RightSidebar extends StatelessWidget {
   const RightSidebar({
     super.key,

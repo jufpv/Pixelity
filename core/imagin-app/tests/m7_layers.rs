@@ -2,14 +2,76 @@
 //! historique, arbre de rendu et archive de session.
 
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use imagin_app::ports::{GeometryKernel, PortResult};
 use imagin_app::{EventKind, SessionCommand, SessionState};
 use imagin_core::{
-    Affine, DropShadow, Fill, FillRule, LayerKind, LayerStyle, LineCap, LineJoin, NewDocumentSpec,
-    PathNode, PathStroke, Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke,
-    Subpath, TextAlign, TextData, TileGrid, Vec2, VectorData, VectorPath,
+    Affine, BooleanOp, DropShadow, Fill, FillRule, LayerKind, LayerStyle, LineCap, LineJoin,
+    NewDocumentSpec, PathNode, PathStroke, Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition,
+    StyleStroke, Subpath, TextAlign, TextData, TileGrid, Vec2, VectorData, VectorPath,
 };
+
+/// Noyau de test : renvoie des résultats prédéfinis pour vérifier le contrat de
+/// session sans embarquer le vrai moteur géométrique (interdit dans
+/// `imagin-app` par la règle d'architecture).
+struct StubGeometryKernel {
+    boolean_result: Mutex<VectorPath>,
+    merge_result: Mutex<VectorPath>,
+    text_result: Mutex<VectorPath>,
+}
+
+impl StubGeometryKernel {
+    fn new(boolean_result: VectorPath, merge_result: VectorPath, text_result: VectorPath) -> Self {
+        Self {
+            boolean_result: Mutex::new(boolean_result),
+            merge_result: Mutex::new(merge_result),
+            text_result: Mutex::new(text_result),
+        }
+    }
+}
+
+impl GeometryKernel for StubGeometryKernel {
+    fn boolean_paths(
+        &self,
+        _base: &VectorPath,
+        _base_rule: FillRule,
+        _other: &VectorPath,
+        _other_rule: FillRule,
+        _op: BooleanOp,
+    ) -> PortResult<VectorPath> {
+        Ok(self.boolean_result.lock().unwrap().clone())
+    }
+
+    fn merge_subpaths(
+        &self,
+        _path: &VectorPath,
+        _fill_rule: FillRule,
+        _op: BooleanOp,
+    ) -> PortResult<VectorPath> {
+        Ok(self.merge_result.lock().unwrap().clone())
+    }
+
+    fn text_to_path(
+        &self,
+        _text: &TextData,
+        _path_target: Option<&VectorPath>,
+    ) -> PortResult<VectorPath> {
+        Ok(self.text_result.lock().unwrap().clone())
+    }
+}
+
+fn state_with_kernel(
+    boolean_result: VectorPath,
+    merge_result: VectorPath,
+    text_result: VectorPath,
+) -> SessionState {
+    SessionState::seeded().with_geometry_kernel(Arc::new(StubGeometryKernel::new(
+        boolean_result,
+        merge_result,
+        text_result,
+    )))
+}
 
 fn path_with(points: &[(f32, f32)], closed: bool) -> VectorPath {
     VectorPath {
@@ -454,9 +516,9 @@ fn operations_booleennes_base_autre_historique_et_undo() {
         ("subtract", "Soustraction"),
         ("intersect", "Intersection"),
         ("exclude", "Exclusion"),
-        ("inconnue", "Union"),
     ] {
-        let mut state = SessionState::seeded();
+        let result = path_with(&[(0.0, 0.0), (30.0, 30.0)], true);
+        let mut state = state_with_kernel(result.clone(), VectorPath::new(), VectorPath::new());
         let base_data = VectorData {
             shape: Some(rect_geometry(0, 0, 40, 40)),
             path: path_with(&[(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0)], true),
@@ -504,7 +566,6 @@ fn operations_booleennes_base_autre_historique_et_undo() {
             .unwrap()
             .id
             .clone();
-        let result = path_with(&[(0.0, 0.0), (30.0, 30.0)], true);
         let revision = state.render_revision();
         let history_len = state.snapshot().history.len();
         let kind = apply(
@@ -513,7 +574,6 @@ fn operations_booleennes_base_autre_historique_et_undo() {
                 base_id: base_id.clone(),
                 other_id: other_id.clone(),
                 operation: operation.to_string(),
-                result: result.clone(),
             },
         );
         assert_eq!(kind, EventKind::Layers);
@@ -562,8 +622,12 @@ fn operations_booleennes_base_autre_historique_et_undo() {
         );
     }
 
-    // Même calque ou calque absent : aucun effet, aucune entrée d'historique.
-    let mut state = SessionState::seeded();
+    // Même calque : aucun effet, aucune entrée d'historique.
+    let mut state = state_with_kernel(
+        path_with(&[(0.0, 0.0), (30.0, 30.0)], true),
+        VectorPath::new(),
+        VectorPath::new(),
+    );
     apply(
         &mut state,
         SessionCommand::AddVectorLayer {
@@ -573,28 +637,30 @@ fn operations_booleennes_base_autre_historique_et_undo() {
     );
     let revision = state.render_revision();
     let history_len = state.snapshot().history.len();
-    for command in [
+    apply(
+        &mut state,
         SessionCommand::BooleanVectorLayers {
             base_id: "l-1".to_string(),
             other_id: "l-1".to_string(),
             operation: "union".to_string(),
-            result: VectorPath::new(),
         },
-        SessionCommand::BooleanVectorLayers {
+    );
+    let missing = state
+        .apply(SessionCommand::BooleanVectorLayers {
             base_id: "l-1".to_string(),
             other_id: "l-404".to_string(),
             operation: "union".to_string(),
-            result: VectorPath::new(),
-        },
-        SessionCommand::BooleanVectorLayers {
+        })
+        .expect_err("calque absent");
+    assert_eq!(missing.code, "layer_not_found");
+    let not_vector = state
+        .apply(SessionCommand::BooleanVectorLayers {
             base_id: "l-bg".to_string(),
             other_id: "l-1".to_string(),
             operation: "union".to_string(),
-            result: VectorPath::new(),
-        },
-    ] {
-        apply(&mut state, command);
-    }
+        })
+        .expect_err("calque non vectoriel");
+    assert_eq!(not_vector.code, "not_vector_layer");
     assert_eq!(state.render_revision(), revision);
     assert_eq!(state.snapshot().history.len(), history_len);
     assert_eq!(state.snapshot().layers.len(), 6);
@@ -735,7 +801,8 @@ fn mise_a_jour_texte_et_champs_ignores() {
 
 #[test]
 fn conversion_texte_en_contour_conserve_proprietes_et_style() {
-    let mut state = SessionState::seeded();
+    let path = path_with(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], true);
+    let mut state = state_with_kernel(VectorPath::new(), VectorPath::new(), path.clone());
     apply(
         &mut state,
         SessionCommand::AddTextLayer(text_sample("Logo")),
@@ -786,14 +853,10 @@ fn conversion_texte_en_contour_conserve_proprietes_et_style() {
         .unwrap();
     let text = before.text.clone().unwrap();
 
-    let path = path_with(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], true);
     let revision = state.render_revision();
     let kind = apply(
         &mut state,
-        SessionCommand::ConvertTextToVector {
-            id: id.clone(),
-            path: path.clone(),
-        },
+        SessionCommand::ConvertTextToVector { id: id.clone() },
     );
     assert_eq!(kind, EventKind::Layers);
     assert!(state.render_revision() > revision);
@@ -835,23 +898,18 @@ fn conversion_texte_en_contour_conserve_proprietes_et_style() {
     assert_eq!(node.vector, converted.vector);
     assert!(node.text.is_none());
 
-    // Un calque non texte est ignoré.
+    // Un calque non texte ou absent est refusé.
     let history_len = state.snapshot().history.len();
-    apply(
-        &mut state,
-        SessionCommand::ConvertTextToVector {
-            id: id.clone(),
-            path: VectorPath::new(),
-        },
-    );
-    assert_eq!(state.snapshot().history.len(), history_len);
-    apply(
-        &mut state,
-        SessionCommand::ConvertTextToVector {
+    let error = state
+        .apply(SessionCommand::ConvertTextToVector { id: id.clone() })
+        .expect_err("déjà converti");
+    assert_eq!(error.code, "not_text_layer");
+    let error = state
+        .apply(SessionCommand::ConvertTextToVector {
             id: "l-bg".to_string(),
-            path: VectorPath::new(),
-        },
-    );
+        })
+        .expect_err("calque image");
+    assert_eq!(error.code, "not_text_layer");
     assert_eq!(state.snapshot().history.len(), history_len);
 
     // Pas de double préfixe si le nom commence déjà par « Contour — ».
@@ -879,7 +937,6 @@ fn conversion_texte_en_contour_conserve_proprietes_et_style() {
         &mut state,
         SessionCommand::ConvertTextToVector {
             id: second_id.clone(),
-            path: VectorPath::new(),
         },
     );
     let converted_again = state
@@ -1240,7 +1297,8 @@ fn archive_session_conserve_vector_text_et_styles() {
 
 #[test]
 fn fusion_des_traces_d_un_calque_vectoriel_met_a_jour_le_trace_et_l_historique() {
-    let mut state = SessionState::seeded();
+    let merged = path_with(&[(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)], true);
+    let mut state = state_with_kernel(VectorPath::new(), merged.clone(), VectorPath::new());
     apply(
         &mut state,
         SessionCommand::AddVectorLayer {
@@ -1249,14 +1307,10 @@ fn fusion_des_traces_d_un_calque_vectoriel_met_a_jour_le_trace_et_l_historique()
         },
     );
     let id = state.snapshot().layers[0].id.clone();
-    let merged = path_with(&[(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)], true);
     let revision = state.render_revision();
     let kind = apply(
         &mut state,
-        SessionCommand::MergeVectorPaths {
-            id: id.clone(),
-            path: merged.clone(),
-        },
+        SessionCommand::MergeVectorPaths { id: id.clone() },
     );
     assert_eq!(kind, EventKind::Layers);
     assert!(state.render_revision() > revision);

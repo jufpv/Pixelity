@@ -206,9 +206,24 @@ abstract class ImaginSession extends ChangeNotifier {
   void renameLayer(String id, String name);
   void addLayer({LayerKind kind, String name});
   void duplicateLayer(String id);
+
+  /// Duplique plusieurs calques (sélection simple ou multiple) en une seule
+  /// intention d'historique.
+  void duplicateLayers(Iterable<String> ids);
   void deleteLayer(String id);
+
+  /// Supprime plusieurs calques (sélection simple ou multiple) en une seule
+  /// intention d'historique.
+  void deleteLayers(Iterable<String> ids);
   void addGroup(String name);
   void groupLayer(String id);
+
+  /// Regroupe plusieurs calques (sélection simple ou multiple) dans un même
+  /// groupe.
+  void groupLayers(Iterable<String> ids);
+
+  /// Définit la visibilité (Masquer/Afficher) de plusieurs calques.
+  void setLayersVisibility(Iterable<String> ids, bool visible);
   void addMask(String id);
   void moveLayer(String id, int delta);
 
@@ -531,8 +546,50 @@ abstract class ImaginSession extends ChangeNotifier {
   /// sélectionné et le sélectionne.
   void addVectorLayer(VectorData data, {String? name}) {}
 
-  /// Remplace les données vectorielles d'un calque (édition de nœuds, style).
-  void updateVectorLayer(String id, VectorData data) {}
+  /// Applique un remplissage (couleur unie ou dégradé local) au calque.
+  void setVectorFill(String layerId, FillData? fill) {}
+
+  /// Applique un contour (couleur unie ou dégradé local) au calque.
+  void setVectorStroke(String layerId, PathStrokeData? stroke) {}
+
+  /// Ajoute une forme (coordonnées document) comme sous-tracé d'un calque.
+  ///
+  /// Les dégradés éventuels de [fill]/[stroke] sont exprimés dans le repère
+  /// document et convertis dans le repère local du calque par le cœur.
+  void appendShapeToVectorLayer(
+    String layerId,
+    ShapeGeometryData shape, {
+    FillData? fill,
+    PathStrokeData? stroke,
+  }) {}
+
+  /// Démarre une édition de nœuds coalescée (une seule entrée d'historique).
+  void beginNodeEdit(String layerId) {}
+
+  /// Met à jour le glissement de nœud/poignée en cours (coordonnées locales).
+  void updateNodeDrag(
+    String layerId,
+    int subpath,
+    int node,
+    String part,
+    double x,
+    double y,
+  ) {}
+
+  /// Termine l'édition de nœuds en cours.
+  void endNodeEdit() {}
+
+  /// Annule l'édition de nœuds en cours sans historique.
+  void cancelNodeEdit() {}
+
+  /// Supprime un nœud d'un calque vectoriel.
+  void deleteNode(String layerId, int subpath, int node) {}
+
+  /// Insère un nœud au milieu du segment qui suit [node].
+  void insertNode(String layerId, int subpath, int node) {}
+
+  /// Bascule un nœud entre lisse et angulaire.
+  void setNodeSmooth(String layerId, int subpath, int node) {}
 
   ShapeFillGradientData? _shapeFillGradient;
   ShapeFillGradientData? _shapeStrokeGradient;
@@ -609,16 +666,7 @@ abstract class ImaginSession extends ChangeNotifier {
       dash: existing?.dash ?? const [],
       gradient: gradient.toFillData(bounds),
     );
-    updateVectorLayer(
-      layer.id,
-      VectorData(
-        shape: data.shape,
-        path: data.path,
-        fill: data.fill,
-        stroke: stroke,
-        fillRule: data.fillRule,
-      ),
-    );
+    setVectorStroke(layer.id, stroke);
   }
 
   /// Réapplique le dégradé de contour actif après un changement d'épaisseur.
@@ -647,16 +695,7 @@ abstract class ImaginSession extends ChangeNotifier {
           layer.kind == LayerKind.vector &&
           layer.vector != null) {
         final data = layer.vector!;
-        updateVectorLayer(
-          layer.id,
-          VectorData(
-            shape: data.shape,
-            path: data.path,
-            fill: gradient.toFillData(vectorDataBounds(data)),
-            stroke: data.stroke,
-            fillRule: data.fillRule,
-          ),
-        );
+        setVectorFill(layer.id, gradient.toFillData(vectorDataBounds(data)));
       }
     }
     notifyListeners();
@@ -857,6 +896,7 @@ class SelectionSummary {
     required this.width,
     required this.height,
     required this.coverage,
+    this.outlines = const [],
   });
 
   final double x;
@@ -864,6 +904,11 @@ class SelectionSummary {
   final double width;
   final double height;
   final double coverage;
+
+  /// Contours fermés de la sélection (un polygone par contour), fidèles à la
+  /// forme réelle (union, soustraction, trous). Vide pour les résumés sans
+  /// contours : le tracé retombe alors sur la boîte englobante.
+  final List<List<CanvasPoint>> outlines;
 }
 
 /// Recadrage non destructif actif (coordonnées source).

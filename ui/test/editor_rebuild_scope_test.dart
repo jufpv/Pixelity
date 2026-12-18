@@ -25,7 +25,7 @@ void main() {
       _configureView(tester);
       final session = MockSession();
       addTearDown(session.dispose);
-      session.selectTool('erase');
+      session.selectTool('clone');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -38,7 +38,7 @@ void main() {
       // Premier réglage : le document passe à « modifié », ce qui met à jour
       // légitimement l'en-tête. On part ensuite d'un état déjà modifié pour
       // isoler les ticks suivants d'un curseur.
-      session.setNumber('tool:erase', 'size', 55);
+      session.setNumber('tool:clone', 'size', 55);
       await tester.pumpAndSettle();
 
       final canvasBefore = tester.widget<CanvasPane>(find.byType(CanvasPane));
@@ -58,11 +58,11 @@ void main() {
         find.byType(ToolSettingsPanel),
       );
       final slider = find.byKey(
-        const ValueKey('control-slider-tool:erase-size'),
+        const ValueKey('control-slider-tool:clone-size'),
       );
       expect(tester.widget<SliderRow>(slider).value, 55);
 
-      session.setNumber('tool:erase', 'size', 140);
+      session.setNumber('tool:clone', 'size', 140);
       await tester.pumpAndSettle();
 
       // Le panneau et son curseur suivent la valeur de session.
@@ -206,10 +206,10 @@ void main() {
       await tester.tap(find.text('Painted Hills').first);
       await tester.pumpAndSettle();
       expect(find.byType(EditorScreen), findsOneWidget);
-      session.selectTool('erase');
+      session.selectTool('clone');
       await tester.pumpAndSettle();
 
-      session.setNumber('tool:erase', 'size', 55);
+      session.setNumber('tool:clone', 'size', 55);
       await tester.pumpAndSettle();
 
       final appBefore = tester.widget<MaterialApp>(find.byType(MaterialApp));
@@ -218,10 +218,10 @@ void main() {
         find.byKey(const ValueKey('editor-document-pill')),
       );
       final slider = find.byKey(
-        const ValueKey('control-slider-tool:erase-size'),
+        const ValueKey('control-slider-tool:clone-size'),
       );
 
-      session.setNumber('tool:erase', 'size', 140);
+      session.setNumber('tool:clone', 'size', 140);
       await tester.pumpAndSettle();
 
       expect(tester.widget<SliderRow>(slider).value, 140);

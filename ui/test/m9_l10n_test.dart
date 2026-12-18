@@ -103,7 +103,7 @@ void main() {
     expect(find.text('More'), findsWidgets);
     expect(find.text('Export document'), findsOneWidget);
     expect(find.text('Rulers'), findsOneWidget);
-    expect(find.text('Close document'), findsOneWidget);
+    expect(find.text('Close document'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();

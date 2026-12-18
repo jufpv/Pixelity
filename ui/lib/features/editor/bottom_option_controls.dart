@@ -1,0 +1,272 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/pill.dart';
+import '../../core/pill_slider.dart';
+import '../../core/theme.dart';
+import '../../domain/catalog.dart';
+import '../../domain/controls.dart';
+import '../../domain/session.dart';
+import 'panels/color_picker.dart';
+
+ControlSpec? _toolControl(String ownerId, String id) {
+  if (!ownerId.startsWith('tool:')) return null;
+  final tool = toolById(ownerId.substring(5));
+  if (tool == null) return null;
+  for (final control in tool.options) {
+    if (control.id == id) return control;
+  }
+  return null;
+}
+
+/// Bouton de couleur 40 × 40 d'une option d'outil dans une pilule du bas.
+class BottomOptionColorButton extends StatelessWidget {
+  const BottomOptionColorButton({
+    super.key,
+    required this.session,
+    required this.ownerId,
+    required this.control,
+    this.icon = Icons.format_color_fill,
+  });
+
+  final ImaginSession session;
+  final String ownerId;
+  final ControlSpec control;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final argb = session.numberValue(ownerId, control).toInt();
+        return SizedBox(
+          width: PillButton.width,
+          child: PillButton(
+            key: ValueKey('control-color-$ownerId-${control.id}'),
+            icon: icon,
+            tooltip: control.label,
+            active: false,
+            iconBuilder: (_) => Container(
+              width: 19,
+              height: 19,
+              decoration: BoxDecoration(
+                color: Color(argb),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white70, width: 1.5),
+              ),
+            ),
+            onTap: () => showColorPicker(
+              context,
+              title: control.label,
+              initialColor: argb,
+              onChanged: (value) =>
+                  session.setNumber(ownerId, control.id, value),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Rangée de boutons d'options numériques d'un outil dans une pilule du bas.
+///
+/// Chaque bouton 40 × 40 ouvre la pilule réutilisable [PillSlider] au-dessus
+/// de lui ; aucune piste de curseur n'est affichée en permanence.
+class BottomOptionSliderButtons extends StatefulWidget {
+  const BottomOptionSliderButtons({
+    super.key,
+    required this.session,
+    required this.ownerId,
+    required this.controlIds,
+    required this.icons,
+    required this.keyPrefix,
+  });
+
+  final ImaginSession session;
+  final String ownerId;
+  final List<String> controlIds;
+  final Map<String, IconData> icons;
+
+  /// Préfixe des clés de la pilule flottante (`fill`, `erase`…).
+  final String keyPrefix;
+
+  @override
+  State<BottomOptionSliderButtons> createState() =>
+      _BottomOptionSliderButtonsState();
+}
+
+class _BottomOptionSliderButtonsState
+    extends State<BottomOptionSliderButtons> {
+  final OverlayPortalController _portal = OverlayPortalController();
+  final Map<String, LayerLink> _links = {};
+  final Object _tapGroup = Object();
+  String? _openId;
+
+  ImaginSession get _session => widget.session;
+
+  @override
+  void initState() {
+    super.initState();
+    for (final id in widget.controlIds) {
+      _links[id] = LayerLink();
+    }
+  }
+
+  void _toggle(String id) {
+    if (_openId == id && _portal.isShowing) {
+      _close();
+      return;
+    }
+    setState(() => _openId = id);
+    _portal.show();
+  }
+
+  void _close() {
+    if (_openId == null && !_portal.isShowing) return;
+    _portal.hide();
+    if (mounted) setState(() => _openId = null);
+  }
+
+  Widget _trigger(String id, ControlSpec control) {
+    final icon = widget.icons[id] ?? Icons.tune;
+    final link = _links.putIfAbsent(id, LayerLink.new);
+    return CompositedTransformTarget(
+      link: link,
+      child: TapRegion(
+        groupId: _tapGroup,
+        child: SizedBox(
+          width: PillButton.width,
+          child: PillButton(
+            key: ValueKey('control-slider-${widget.ownerId}-$id'),
+            icon: icon,
+            tooltip: control.label,
+            active: _openId == id,
+            onTap: () => _toggle(id),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _popup(BuildContext overlayContext) {
+    final activeId = _openId;
+    if (activeId == null) return const SizedBox.shrink();
+    final control = _toolControl(widget.ownerId, activeId);
+    final link = _links[activeId];
+    if (control == null || link == null) return const SizedBox.shrink();
+    final icon = widget.icons[activeId] ?? Icons.tune;
+    return Align(
+      alignment: Alignment.topLeft,
+      child: CompositedTransformFollower(
+        link: link,
+        showWhenUnlinked: false,
+        targetAnchor: Alignment.topCenter,
+        followerAnchor: Alignment.bottomCenter,
+        offset: const Offset(0, -Gaps.s),
+        child: TapRegion(
+          groupId: _tapGroup,
+          onTapOutside: (_) => _close(),
+          child: ListenableBuilder(
+            listenable: _session,
+            builder: (context, _) {
+              final value = _session
+                  .numberValue(widget.ownerId, control)
+                  .toDouble();
+              final prefix = widget.keyPrefix;
+              return KeyedSubtree(
+                key: ValueKey('$prefix-slider-pill'),
+                child: Pill(
+                  key: ValueKey('$prefix-value-slider-pill'),
+                  child: PillSlider(
+                    key: ValueKey('$prefix-value-slider-$activeId'),
+                    icon: icon,
+                    label: control.label,
+                    value: value,
+                    min: control.min,
+                    max: control.max,
+                    step: control.step,
+                    defaultValue: control.defaultValue,
+                    valueFormatter: control.format,
+                    onChanged: (v) =>
+                        _session.setNumber(widget.ownerId, control.id, v),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return OverlayPortal(
+      controller: _portal,
+      overlayChildBuilder: _popup,
+      child: ListenableBuilder(
+        listenable: _session,
+        builder: (context, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            for (final id in widget.controlIds)
+              if (_toolControl(widget.ownerId, id) case final control?)
+                _trigger(id, control),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Rangée de boutons bascules 40 × 40 d'options d'un outil dans une pilule.
+class BottomOptionToggleButtons extends StatelessWidget {
+  const BottomOptionToggleButtons({
+    super.key,
+    required this.session,
+    required this.ownerId,
+    required this.controlIds,
+    required this.icons,
+  });
+
+  final ImaginSession session;
+  final String ownerId;
+  final List<String> controlIds;
+  final Map<String, IconData> icons;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          for (final id in controlIds)
+            if (_toolControl(ownerId, id) case final control?)
+              SizedBox(
+                width: PillButton.width,
+                child: Builder(
+                  builder: (context) {
+                    final enabled = session.numberValue(ownerId, control) > 0;
+                    return PillButton(
+                      key: ValueKey('control-toggle-$ownerId-$id'),
+                      icon: icons[id] ?? Icons.tune,
+                      tooltip: control.label,
+                      active: enabled,
+                      onTap: () => session.setNumber(
+                        ownerId,
+                        id,
+                        enabled ? 0 : 1,
+                      ),
+                    );
+                  },
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}

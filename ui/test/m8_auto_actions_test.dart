@@ -38,9 +38,7 @@ Future<void> _pumpEditor(WidgetTester tester, MockSession session) async {
 }
 
 Future<void> _openAutoPanel(WidgetTester tester) async {
-  await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
-  await tester.pumpAndSettle();
-  final entry = find.byKey(const ValueKey('auto-actions-entry'));
+  final entry = find.byKey(const ValueKey('rail-panel-Automatique'));
   expect(entry, findsOneWidget);
   await tester.tap(entry);
   await tester.pumpAndSettle();
