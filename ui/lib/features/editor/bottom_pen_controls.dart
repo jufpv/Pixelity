@@ -4,6 +4,7 @@ import '../../core/l10n.dart';
 import '../../core/pill.dart';
 import '../../core/pill_slider.dart';
 import '../../core/theme.dart';
+import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
@@ -78,7 +79,8 @@ class BottomPenControls extends StatefulWidget {
   State<BottomPenControls> createState() => _BottomPenControlsState();
 }
 
-class _BottomPenControlsState extends State<BottomPenControls> {
+class _BottomPenControlsState extends State<BottomPenControls>
+    with SharedBackdropGroupState<BottomPenControls> {
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _thicknessLink = LayerLink();
   final Object _tapGroup = Object();
@@ -158,7 +160,7 @@ class _BottomPenControlsState extends State<BottomPenControls> {
               final value = _session
                   .numberValue(_ownerId, control)
                   .toDouble();
-              return Pill(
+              final pill = Pill(
                 key: const ValueKey('pen-value-slider-pill'),
                 child: PillSlider(
                   key: const ValueKey('pen-value-slider-strokeWidth'),
@@ -170,11 +172,23 @@ class _BottomPenControlsState extends State<BottomPenControls> {
                   step: control.step,
                   defaultValue: control.defaultValue,
                   valueFormatter: control.format,
-                  showStrokePreview: control.id == 'strokeWidth',
-                  strokePreviewColor: previewColor,
-                  strokePreviewKey: const ValueKey('pen-stroke-width-preview'),
                   onChanged: (v) =>
                       _session.setNumber(_ownerId, control.id, v),
+                ),
+              );
+              if (control.id != 'strokeWidth') {
+                return inSharedBackdropGroup(pill);
+              }
+              return inSharedBackdropGroup(
+                PillSliderWithPreview(
+                  preview: StrokeSizePreview(
+                    key: const ValueKey('pen-stroke-width-preview'),
+                    value: value,
+                    min: control.min,
+                    max: control.max,
+                    color: previewColor,
+                  ),
+                  child: pill,
                 ),
               );
             },

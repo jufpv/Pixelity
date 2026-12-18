@@ -94,6 +94,10 @@ class _EditorScreenState extends State<EditorScreen> {
   /// la session.
   late String _shellSignature;
 
+  /// Clé partagée par toutes les surfaces en verre de l'éditeur (y compris
+  /// les popups des pilules du bas rendues via `OverlayPortal`).
+  final BackdropKey _backdropKey = BackdropKey();
+
   @override
   void initState() {
     super.initState();
@@ -731,7 +735,7 @@ class _EditorScreenState extends State<EditorScreen> {
           // leur flou d'arrière-plan est capturé et calculé une seule fois.
           // Les panneaux et les fenêtres flottantes n'optent pas dans ce
           // groupe et conservent leur propre flou.
-          child: BackdropGroup(child: scaffold),
+          child: BackdropGroup(backdropKey: _backdropKey, child: scaffold),
         ),
       ),
     );

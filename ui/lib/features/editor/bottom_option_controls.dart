@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/pill.dart';
 import '../../core/pill_slider.dart';
 import '../../core/theme.dart';
+import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
@@ -97,7 +98,8 @@ class BottomOptionSliderButtons extends StatefulWidget {
 }
 
 class _BottomOptionSliderButtonsState
-    extends State<BottomOptionSliderButtons> {
+    extends State<BottomOptionSliderButtons>
+    with SharedBackdropGroupState<BottomOptionSliderButtons> {
   final OverlayPortalController _portal = OverlayPortalController();
   final Map<String, LayerLink> _links = {};
   final Object _tapGroup = Object();
@@ -174,23 +176,40 @@ class _BottomOptionSliderButtonsState
                   .numberValue(widget.ownerId, control)
                   .toDouble();
               final prefix = widget.keyPrefix;
-              return KeyedSubtree(
-                key: ValueKey('$prefix-slider-pill'),
-                child: Pill(
-                  key: ValueKey('$prefix-value-slider-pill'),
-                  child: PillSlider(
-                    key: ValueKey('$prefix-value-slider-$activeId'),
-                    icon: icon,
-                    label: control.label,
-                    value: value,
-                    min: control.min,
-                    max: control.max,
-                    step: control.step,
-                    defaultValue: control.defaultValue,
-                    valueFormatter: control.format,
-                    onChanged: (v) =>
-                        _session.setNumber(widget.ownerId, control.id, v),
-                  ),
+              final pill = Pill(
+                key: ValueKey('$prefix-value-slider-pill'),
+                child: PillSlider(
+                  key: ValueKey('$prefix-value-slider-$activeId'),
+                  icon: icon,
+                  label: control.label,
+                  value: value,
+                  min: control.min,
+                  max: control.max,
+                  step: control.step,
+                  defaultValue: control.defaultValue,
+                  valueFormatter: control.format,
+                  onChanged: (v) =>
+                      _session.setNumber(widget.ownerId, control.id, v),
+                ),
+              );
+              final withSizePreview =
+                  widget.ownerId == 'tool:erase' && activeId == 'size';
+              final content = withSizePreview
+                  ? PillSliderWithPreview(
+                      preview: StrokeSizePreview(
+                        key: const ValueKey('erase-size-preview'),
+                        value: value,
+                        min: control.min,
+                        max: control.max,
+                        color: Colors.white,
+                      ),
+                      child: pill,
+                    )
+                  : pill;
+              return inSharedBackdropGroup(
+                KeyedSubtree(
+                  key: ValueKey('$prefix-slider-pill'),
+                  child: content,
                 ),
               );
             },

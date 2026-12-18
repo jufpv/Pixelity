@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
 import '../../core/theme.dart';
+import '../../core/widgets.dart';
 import '../../domain/brush_presets.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
@@ -23,7 +24,8 @@ class BrushTypeSelector extends StatefulWidget {
   State<BrushTypeSelector> createState() => _BrushTypeSelectorState();
 }
 
-class _BrushTypeSelectorState extends State<BrushTypeSelector> {
+class _BrushTypeSelectorState extends State<BrushTypeSelector>
+    with SharedBackdropGroupState<BrushTypeSelector> {
   static const String _ownerId = 'tool:brush';
 
   final OverlayPortalController _portal = OverlayPortalController();
@@ -70,29 +72,31 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector> {
           child: ListenableBuilder(
             listenable: widget.session,
             builder: (context, _) {
-              return Pill(
-                key: const ValueKey('brush-type-pill'),
-                child: SizedBox(
-                  width: width,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: maxHeight),
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final brush in catalog.brushes)
-                            _BrushTypeOption(
-                              key: ValueKey('brush-preset-${brush.name}'),
-                              brush: brush,
-                              selected: brushPresetMatches(
-                                widget.session,
-                                _ownerId,
-                                brush,
+              return inSharedBackdropGroup(
+                Pill(
+                  key: const ValueKey('brush-type-pill'),
+                  child: SizedBox(
+                    width: width,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: maxHeight),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final brush in catalog.brushes)
+                              _BrushTypeOption(
+                                key: ValueKey('brush-preset-${brush.name}'),
+                                brush: brush,
+                                selected: brushPresetMatches(
+                                  widget.session,
+                                  _ownerId,
+                                  brush,
+                                ),
+                                onTap: () => _select(brush),
                               ),
-                              onTap: () => _select(brush),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),

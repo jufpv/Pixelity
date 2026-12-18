@@ -4,6 +4,7 @@ import '../../core/boolean_icons.dart';
 import '../../core/pill.dart';
 import '../../core/pill_slider.dart';
 import '../../core/theme.dart';
+import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/models.dart';
@@ -219,7 +220,9 @@ class BottomShapeValuesControls extends StatefulWidget {
       _BottomShapeValuesControlsState();
 }
 
-class _BottomShapeValuesControlsState extends State<BottomShapeValuesControls> {
+class _BottomShapeValuesControlsState
+    extends State<BottomShapeValuesControls>
+    with SharedBackdropGroupState<BottomShapeValuesControls> {
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _strokeWidthLink = LayerLink();
   final LayerLink _cornerRadiusLink = LayerLink();
@@ -305,7 +308,7 @@ class _BottomShapeValuesControlsState extends State<BottomShapeValuesControls> {
               final value = _session
                   .numberValue(_shapeOwnerId, control)
                   .toDouble();
-              return Pill(
+              final pill = Pill(
                 key: const ValueKey('shape-value-slider-pill'),
                 child: PillSlider(
                   key: ValueKey('shape-value-slider-${control.id}'),
@@ -317,11 +320,23 @@ class _BottomShapeValuesControlsState extends State<BottomShapeValuesControls> {
                   step: control.step,
                   defaultValue: control.defaultValue,
                   valueFormatter: control.format,
-                  showStrokePreview: control.id == 'strokeWidth',
-                  strokePreviewColor: previewColor,
-                  strokePreviewKey: const ValueKey('shape-stroke-width-preview'),
                   onChanged: (v) =>
                       _session.setNumber(_shapeOwnerId, control.id, v),
+                ),
+              );
+              if (activeId != 'strokeWidth') {
+                return inSharedBackdropGroup(pill);
+              }
+              return inSharedBackdropGroup(
+                PillSliderWithPreview(
+                  preview: StrokeSizePreview(
+                    key: const ValueKey('shape-stroke-width-preview'),
+                    value: value,
+                    min: control.min,
+                    max: control.max,
+                    color: previewColor,
+                  ),
+                  child: pill,
                 ),
               );
             },

@@ -4,6 +4,7 @@ import 'package:imagin/core/floating_window.dart';
 import 'package:imagin/core/pill.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
+import 'package:imagin/domain/models.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -74,6 +75,115 @@ void main() {
         tester.renderObject<RenderBackdropFilter>(panelFilter).backdropKey,
         isNull,
       );
+    },
+  );
+
+
+  testWidgets(
+    'toutes les pilules et popups du bas partagent le groupe de flou de l\'éditeur',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final rootKey = _backdropOf(
+        tester,
+        find.byKey(const ValueKey('editor-back-pill')),
+      ).backdropKey;
+      expect(rootKey, isNotNull);
+
+      void expectSameBackdrop(Finder scope) {
+        final render = _backdropOf(tester, scope);
+        expect(render.backdropKey, isNotNull, reason: '$scope');
+        expect(identical(render.backdropKey, rootKey), isTrue, reason: '$scope');
+      }
+
+      // Pilule du bas elle-même.
+      expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-brush')));
+
+      // Popup Type de pinceau.
+      await tester.tap(find.byKey(const ValueKey('brush-type-selector')));
+      await tester.pumpAndSettle();
+      expectSameBackdrop(find.byKey(const ValueKey('brush-type-pill')));
+      await tester.tap(find.byKey(const ValueKey('brush-type-selector')));
+      await tester.pumpAndSettle();
+
+      // Popup curseur de taille du pinceau.
+      await tester.tap(
+        find.byKey(const ValueKey('control-slider-tool:brush-size')),
+      );
+      await tester.pumpAndSettle();
+      expectSameBackdrop(
+        find.byKey(const ValueKey('brush-value-slider-pill')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('control-slider-tool:brush-size')),
+      );
+      await tester.pumpAndSettle();
+
+      // Popup Mode de fusion du pinceau.
+      await tester.tap(
+        find.byKey(const ValueKey('control-choice-tool:brush-blend')),
+      );
+      await tester.pumpAndSettle();
+      expectSameBackdrop(find.byKey(const ValueKey('brush-blend-pill')));
+      await tester.tap(
+        find.byKey(const ValueKey('control-choice-tool:brush-blend')),
+      );
+      await tester.pumpAndSettle();
+
+      // Popup curseur de taille de la Gomme.
+      session.selectTool('erase');
+      await tester.pumpAndSettle();
+      expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-erase')));
+      await tester.tap(
+        find.byKey(const ValueKey('control-slider-tool:erase-size')),
+      );
+      await tester.pumpAndSettle();
+      expectSameBackdrop(
+        find.byKey(const ValueKey('erase-value-slider-pill')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('control-slider-tool:erase-size')),
+      );
+      await tester.pumpAndSettle();
+
+      // Popup curseur d'épaisseur de Forme et de Plume.
+      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+      session.selectTool('shape');
+      await tester.pumpAndSettle();
+      expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-values')));
+      await tester.tap(
+        find.byKey(const ValueKey('control-slider-tool:shape-strokeWidth')),
+      );
+      await tester.pumpAndSettle();
+      expectSameBackdrop(
+        find.byKey(const ValueKey('shape-value-slider-pill')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('control-slider-tool:shape-strokeWidth')),
+      );
+      await tester.pumpAndSettle();
+
+      session.selectTool('pen');
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('control-slider-tool:pen-strokeWidth')),
+      );
+      await tester.pumpAndSettle();
+      expectSameBackdrop(find.byKey(const ValueKey('pen-value-slider-pill')));
     },
   );
 

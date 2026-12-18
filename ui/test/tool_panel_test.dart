@@ -2018,30 +2018,34 @@ void main() {
       );
       expect(preview, findsOneWidget);
       expect(
-        tester.getRect(preview).bottom,
-        lessThanOrEqualTo(tester.getRect(slider).top),
+        find.descendant(of: sliderPill, matching: preview),
+        findsNothing,
       );
-      expect(tester.widget<StrokeWidthPreview>(preview).value, 0);
-      StrokeWidthPreviewPainter previewPainter() =>
+      expect(
+        tester.getRect(preview).bottom,
+        lessThanOrEqualTo(tester.getRect(sliderPill).top),
+      );
+      expect(tester.widget<StrokeSizePreview>(preview).value, 0);
+      StrokeSizePreviewPainter previewPainter() =>
           tester
                   .widget<CustomPaint>(
-                    find.byKey(const ValueKey('stroke-width-preview-line')),
+                    find.byKey(const ValueKey('stroke-size-preview-circle')),
                   )
                   .painter!
-              as StrokeWidthPreviewPainter;
+              as StrokeSizePreviewPainter;
       final centerBefore = previewPainter().centerFor(
         const Size(192, 64),
       );
-      final thicknessBefore = previewPainter().strokeThickness;
+      final thicknessBefore = previewPainter().diameter;
       tester.widget<Slider>(slider).onChanged!(8);
       await tester.pumpAndSettle();
       expect(session.numberValue('tool:pen', strokeWidthSpec), 8);
-      expect(tester.widget<StrokeWidthPreview>(preview).value, 8);
+      expect(tester.widget<StrokeSizePreview>(preview).value, 8);
       expect(
         previewPainter().centerFor(const Size(192, 64)).dx,
         greaterThan(centerBefore.dx),
       );
-      expect(previewPainter().strokeThickness, greaterThan(thicknessBefore));
+      expect(previewPainter().diameter, greaterThan(thicknessBefore));
 
       // Second appui sur le bouton : la pilule de curseur se referme.
       await tester.tap(trigger);

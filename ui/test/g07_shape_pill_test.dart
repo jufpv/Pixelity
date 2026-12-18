@@ -165,31 +165,35 @@ void main() {
       );
       expect(preview, findsOneWidget);
       expect(
-        tester.getRect(preview).bottom,
-        lessThanOrEqualTo(tester.getRect(slider).top),
+        find.descendant(of: sliderPill, matching: preview),
+        findsNothing,
       );
-      StrokeWidthPreviewPainter previewPainter() =>
+      expect(
+        tester.getRect(preview).bottom,
+        lessThanOrEqualTo(tester.getRect(sliderPill).top),
+      );
+      StrokeSizePreviewPainter previewPainter() =>
           tester
                   .widget<CustomPaint>(
-                    find.byKey(const ValueKey('stroke-width-preview-line')),
+                    find.byKey(const ValueKey('stroke-size-preview-circle')),
                   )
                   .painter!
-              as StrokeWidthPreviewPainter;
+              as StrokeSizePreviewPainter;
       final painterBefore = previewPainter();
       final centerBefore = painterBefore.centerFor(const Size(192, 64));
-      final thicknessBefore = painterBefore.strokeThickness;
-      expect(tester.widget<StrokeWidthPreview>(preview).value, 0);
+      final thicknessBefore = painterBefore.diameter;
+      expect(tester.widget<StrokeSizePreview>(preview).value, 0);
 
       tester.widget<Slider>(slider).onChanged!(4);
       await tester.pumpAndSettle();
       expect(session.numberValue('tool:shape', strokeWidthSpec), 4);
       final painterAfter = previewPainter();
-      expect(tester.widget<StrokeWidthPreview>(preview).value, 4);
+      expect(tester.widget<StrokeSizePreview>(preview).value, 4);
       expect(
         painterAfter.centerFor(const Size(192, 64)).dx,
         greaterThan(centerBefore.dx),
       );
-      expect(painterAfter.strokeThickness, greaterThan(thicknessBefore));
+      expect(painterAfter.diameter, greaterThan(thicknessBefore));
 
       // Appui sur l'arrondi : le curseur change de cible dans la même pilule.
       await tester.tap(cornerRadius);

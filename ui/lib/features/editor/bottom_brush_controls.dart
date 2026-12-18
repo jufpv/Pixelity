@@ -6,6 +6,7 @@ import '../../core/choice_pill.dart';
 import '../../core/pill.dart';
 import '../../core/pill_slider.dart';
 import '../../core/theme.dart';
+import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
@@ -112,7 +113,8 @@ class _BrushBlendSelector extends StatefulWidget {
   State<_BrushBlendSelector> createState() => _BrushBlendSelectorState();
 }
 
-class _BrushBlendSelectorState extends State<_BrushBlendSelector> {
+class _BrushBlendSelectorState extends State<_BrushBlendSelector>
+    with SharedBackdropGroupState<_BrushBlendSelector> {
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _link = LayerLink();
   final Object _tapGroup = Object();
@@ -159,35 +161,37 @@ class _BrushBlendSelectorState extends State<_BrushBlendSelector> {
             listenable: widget.session,
             builder: (context, _) {
               final selected = _currentValue();
-              return KeyedSubtree(
-                key: const ValueKey('brush-blend-pill'),
-                child: Pill(
-                  key: const ValueKey('brush-blend-options-pill'),
-                  child: SizedBox(
-                    width: width,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 190),
-                      child: SingleChildScrollView(
-                        child: Wrap(
-                          spacing: Gaps.xs,
-                          runSpacing: Gaps.xs,
-                          children: [
-                            for (final mode in widget.control.options)
-                              ChoicePill(
-                                key: ValueKey('brush-blend-$mode'),
-                                label: mode,
-                                selected: mode == selected,
-                                fontSize: 10.5,
-                                onSelected: () {
-                                  widget.session.setChoice(
-                                    _brushOwnerId,
-                                    widget.control.id,
-                                    mode,
-                                  );
-                                  _close();
-                                },
-                              ),
-                          ],
+              return inSharedBackdropGroup(
+                KeyedSubtree(
+                  key: const ValueKey('brush-blend-pill'),
+                  child: Pill(
+                    key: const ValueKey('brush-blend-options-pill'),
+                    child: SizedBox(
+                      width: width,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 190),
+                        child: SingleChildScrollView(
+                          child: Wrap(
+                            spacing: Gaps.xs,
+                            runSpacing: Gaps.xs,
+                            children: [
+                              for (final mode in widget.control.options)
+                                ChoicePill(
+                                  key: ValueKey('brush-blend-$mode'),
+                                  label: mode,
+                                  selected: mode == selected,
+                                  fontSize: 10.5,
+                                  onSelected: () {
+                                    widget.session.setChoice(
+                                      _brushOwnerId,
+                                      widget.control.id,
+                                      mode,
+                                    );
+                                    _close();
+                                  },
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -244,7 +248,8 @@ class BottomBrushSlidersControls extends StatefulWidget {
 }
 
 class _BottomBrushSlidersControlsState
-    extends State<BottomBrushSlidersControls> {
+    extends State<BottomBrushSlidersControls>
+    with SharedBackdropGroupState<BottomBrushSlidersControls> {
   final OverlayPortalController _portal = OverlayPortalController();
   final Map<String, LayerLink> _links = {};
   final Object _tapGroup = Object();
@@ -303,6 +308,13 @@ class _BottomBrushSlidersControlsState
     final link = _links[activeId];
     if (control == null || link == null) return const SizedBox.shrink();
     final icon = _brushControlIcons[activeId] ?? Icons.tune;
+    final colorControl = _brushControl('color');
+    final brushArgb = colorControl == null
+        ? 0xFFF2E6D8
+        : _session.numberValue(_brushOwnerId, colorControl).toInt();
+    final previewColor = Color(brushArgb).a == 0
+        ? Colors.white
+        : Color(brushArgb);
     return Align(
       alignment: Alignment.topLeft,
       child: CompositedTransformFollower(
@@ -320,23 +332,38 @@ class _BottomBrushSlidersControlsState
               final value = _session
                   .numberValue(_brushOwnerId, control)
                   .toDouble();
-              return KeyedSubtree(
-                key: const ValueKey('brush-slider-pill'),
-                child: Pill(
-                  key: const ValueKey('brush-value-slider-pill'),
-                  child: PillSlider(
-                    key: ValueKey('brush-value-slider-$activeId'),
-                    icon: icon,
-                    label: control.label,
-                    value: value,
-                    min: control.min,
-                    max: control.max,
-                    step: control.step,
-                    defaultValue: control.defaultValue,
-                    valueFormatter: control.format,
-                    onChanged: (v) =>
-                        _session.setNumber(_brushOwnerId, control.id, v),
-                  ),
+              final pill = Pill(
+                key: const ValueKey('brush-value-slider-pill'),
+                child: PillSlider(
+                  key: ValueKey('brush-value-slider-$activeId'),
+                  icon: icon,
+                  label: control.label,
+                  value: value,
+                  min: control.min,
+                  max: control.max,
+                  step: control.step,
+                  defaultValue: control.defaultValue,
+                  valueFormatter: control.format,
+                  onChanged: (v) =>
+                      _session.setNumber(_brushOwnerId, control.id, v),
+                ),
+              );
+              final content = activeId == 'size'
+                  ? PillSliderWithPreview(
+                      preview: StrokeSizePreview(
+                        key: const ValueKey('brush-size-preview'),
+                        value: value,
+                        min: control.min,
+                        max: control.max,
+                        color: previewColor,
+                      ),
+                      child: pill,
+                    )
+                  : pill;
+              return inSharedBackdropGroup(
+                KeyedSubtree(
+                  key: const ValueKey('brush-slider-pill'),
+                  child: content,
                 ),
               );
             },

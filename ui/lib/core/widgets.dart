@@ -25,6 +25,30 @@ class GlassFadeMask {
   final List<double> stops;
 }
 
+/// Mixin des écrans/contrôles dont les popups `OverlayPortal` doivent rester
+/// dans le même [BackdropGroup] que la pilule qui les ouvre.
+///
+/// Un `OverlayPortal` insère son contenu dans l'`Overlay` racine, hors de la
+/// sous-arborescence du `BackdropGroup` de l'éditeur. Sans ce relais, un
+/// `Pill`/`GlassPanel` `grouped: true` y retombe sur un flou autonome avec une
+/// teinte différente des autres pilules. On réutilise donc le [BackdropKey]
+/// du groupe ancêtre pour partager la capture du flou.
+mixin SharedBackdropGroupState<T extends StatefulWidget> on State<T> {
+  BackdropKey? _sharedBackdropKey;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sharedBackdropKey = BackdropGroup.of(context)?.backdropKey;
+  }
+
+  /// Enveloppe [child] dans le même groupe de flou que l'éditeur ancêtre.
+  Widget inSharedBackdropGroup(Widget child) {
+    final key = _sharedBackdropKey;
+    return key == null ? child : BackdropGroup(backdropKey: key, child: child);
+  }
+}
+
 class GlassPanel extends StatelessWidget {
   const GlassPanel({
     super.key,
