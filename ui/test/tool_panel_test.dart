@@ -2013,15 +2013,42 @@ void main() {
         matching: find.byType(Slider),
       );
       expect(slider, findsOneWidget);
+      final preview = find.byKey(
+        const ValueKey('pen-stroke-width-preview'),
+      );
+      expect(preview, findsOneWidget);
+      expect(
+        tester.getRect(preview).bottom,
+        lessThanOrEqualTo(tester.getRect(slider).top),
+      );
+      expect(tester.widget<StrokeWidthPreview>(preview).value, 0);
+      StrokeWidthPreviewPainter previewPainter() =>
+          tester
+                  .widget<CustomPaint>(
+                    find.byKey(const ValueKey('stroke-width-preview-line')),
+                  )
+                  .painter!
+              as StrokeWidthPreviewPainter;
+      final centerBefore = previewPainter().centerFor(
+        const Size(192, 64),
+      );
+      final thicknessBefore = previewPainter().strokeThickness;
       tester.widget<Slider>(slider).onChanged!(8);
       await tester.pumpAndSettle();
       expect(session.numberValue('tool:pen', strokeWidthSpec), 8);
+      expect(tester.widget<StrokeWidthPreview>(preview).value, 8);
+      expect(
+        previewPainter().centerFor(const Size(192, 64)).dx,
+        greaterThan(centerBefore.dx),
+      );
+      expect(previewPainter().strokeThickness, greaterThan(thicknessBefore));
 
       // Second appui sur le bouton : la pilule de curseur se referme.
       await tester.tap(trigger);
       await tester.pumpAndSettle();
       expect(sliderPill, findsNothing);
       expect(find.byType(PillSlider), findsNothing);
+      expect(preview, findsNothing);
 
       // Un appui en dehors referme aussi la pilule de curseur.
       await tester.tap(trigger);

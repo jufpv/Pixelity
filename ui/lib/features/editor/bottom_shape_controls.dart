@@ -278,6 +278,13 @@ class _BottomShapeValuesControlsState extends State<BottomShapeValuesControls> {
     final icon = activeId == 'strokeWidth'
         ? Icons.line_weight
         : Icons.rounded_corner;
+    final strokeColorControl = _shapeControl('stroke');
+    final strokeArgb = strokeColorControl == null
+        ? 0xFFF2E6D8
+        : _session.numberValue(_shapeOwnerId, strokeColorControl).toInt();
+    final previewColor = Color(strokeArgb).a == 0
+        ? Colors.white
+        : Color(strokeArgb);
     // L'overlay impose des contraintes plein écran : l'alignement laisse le
     // follower prendre la taille naturelle de la pilule pour limiter sa zone
     // de clic et son ancrage à la seule pilule.
@@ -310,6 +317,9 @@ class _BottomShapeValuesControlsState extends State<BottomShapeValuesControls> {
                   step: control.step,
                   defaultValue: control.defaultValue,
                   valueFormatter: control.format,
+                  showStrokePreview: control.id == 'strokeWidth',
+                  strokePreviewColor: previewColor,
+                  strokePreviewKey: const ValueKey('shape-stroke-width-preview'),
                   onChanged: (v) =>
                       _session.setNumber(_shapeOwnerId, control.id, v),
                 ),

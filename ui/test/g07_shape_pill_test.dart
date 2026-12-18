@@ -158,9 +158,38 @@ void main() {
         matching: find.byType(Slider),
       );
       expect(slider, findsOneWidget);
+
+      // L'indicateur de tracé est placé au-dessus du curseur et suit la valeur.
+      final preview = find.byKey(
+        const ValueKey('shape-stroke-width-preview'),
+      );
+      expect(preview, findsOneWidget);
+      expect(
+        tester.getRect(preview).bottom,
+        lessThanOrEqualTo(tester.getRect(slider).top),
+      );
+      StrokeWidthPreviewPainter previewPainter() =>
+          tester
+                  .widget<CustomPaint>(
+                    find.byKey(const ValueKey('stroke-width-preview-line')),
+                  )
+                  .painter!
+              as StrokeWidthPreviewPainter;
+      final painterBefore = previewPainter();
+      final centerBefore = painterBefore.centerFor(const Size(192, 64));
+      final thicknessBefore = painterBefore.strokeThickness;
+      expect(tester.widget<StrokeWidthPreview>(preview).value, 0);
+
       tester.widget<Slider>(slider).onChanged!(4);
       await tester.pumpAndSettle();
       expect(session.numberValue('tool:shape', strokeWidthSpec), 4);
+      final painterAfter = previewPainter();
+      expect(tester.widget<StrokeWidthPreview>(preview).value, 4);
+      expect(
+        painterAfter.centerFor(const Size(192, 64)).dx,
+        greaterThan(centerBefore.dx),
+      );
+      expect(painterAfter.strokeThickness, greaterThan(thicknessBefore));
 
       // Appui sur l'arrondi : le curseur change de cible dans la même pilule.
       await tester.tap(cornerRadius);
@@ -170,6 +199,7 @@ void main() {
         find.byKey(const ValueKey('shape-value-slider-cornerRadius')),
         findsOneWidget,
       );
+      expect(preview, findsNothing);
       expect(
         find.descendant(
           of: sliderPill,

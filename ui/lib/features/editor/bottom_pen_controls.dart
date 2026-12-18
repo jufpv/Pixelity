@@ -134,6 +134,13 @@ class _BottomPenControlsState extends State<BottomPenControls> {
     final tool = toolById(widget.toolId) ?? _session.activeTool;
     final control = _findControl(tool.options, 'strokeWidth');
     if (control == null) return const SizedBox.shrink();
+    final strokeColorControl = _findControl(tool.options, 'stroke');
+    final strokeArgb = strokeColorControl == null
+        ? 0xFFF2E6D8
+        : _session.numberValue(_ownerId, strokeColorControl).toInt();
+    final previewColor = Color(strokeArgb).a == 0
+        ? Colors.white
+        : Color(strokeArgb);
     return Align(
       alignment: Alignment.topLeft,
       child: CompositedTransformFollower(
@@ -163,6 +170,9 @@ class _BottomPenControlsState extends State<BottomPenControls> {
                   step: control.step,
                   defaultValue: control.defaultValue,
                   valueFormatter: control.format,
+                  showStrokePreview: control.id == 'strokeWidth',
+                  strokePreviewColor: previewColor,
+                  strokePreviewKey: const ValueKey('pen-stroke-width-preview'),
                   onChanged: (v) =>
                       _session.setNumber(_ownerId, control.id, v),
                 ),
