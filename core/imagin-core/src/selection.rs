@@ -425,7 +425,7 @@ fn add_span_coverage(coverage: &mut [f32], start: f32, end: f32, width: u32) {
 /// sont pris canal par canal entre deux [`Rgba8`]. Une couleur identique vaut
 /// `0`, le noir opaque et le blanc opaque sont distants de
 /// `100 × sqrt(3) / 2 ≈ 86,6`.
-fn color_distance_percent(a: Rgba8, b: Rgba8) -> f32 {
+pub fn color_distance_percent(a: Rgba8, b: Rgba8) -> f32 {
     let dr = a.r as f32 - b.r as f32;
     let dg = a.g as f32 - b.g as f32;
     let db = a.b as f32 - b.b as f32;

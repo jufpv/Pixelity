@@ -256,6 +256,15 @@ pub enum SessionCommand {
     EndStroke,
     /// Annule le trait en cours sans créer ni modifier d'entrée d'historique.
     CancelStroke,
+    /// Remplissage par diffusion au point cliqué (couleur et opacité lues
+    /// dans les contrôles `tool:fill`).
+    FloodFill {
+        x: f32,
+        y: f32,
+        tolerance: f32,
+        contiguous: bool,
+        sample_all: bool,
+    },
 
     // --- recadrage et transformation (M4) ---------------------------------
     /// Applique un recadrage non destructif avec redressement (coordonnées

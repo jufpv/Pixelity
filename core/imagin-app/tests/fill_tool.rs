@@ -1,0 +1,187 @@
+//! Outil Remplissage : pixels, contrôles, sélection, opacité, échantillonnage
+//! multi-calques et historique.
+
+use imagin_app::{SessionCommand, SessionState};
+use imagin_core::raster::blend_pixel;
+use imagin_core::{compose_document, Frame, LayerKind, NewDocumentSpec, Rgba8};
+
+fn new_state(width: u32, height: u32, background: &str) -> SessionState {
+    let mut state = SessionState::seeded();
+    state
+        .apply(SessionCommand::CreateDocument(NewDocumentSpec {
+            name: "Fill".to_string(),
+            width,
+            height,
+            resolution: 72.0,
+            color_space: "sRGB".to_string(),
+            bit_depth: 8,
+            background: background.to_string(),
+        }))
+        .expect("document");
+    state
+}
+
+fn apply(state: &mut SessionState, command: SessionCommand) {
+    state.apply(command).expect("commande acceptée");
+}
+
+fn set_number(state: &mut SessionState, owner: &str, id: &str, value: f64) {
+    apply(
+        state,
+        SessionCommand::SetNumber {
+            owner_id: owner.to_string(),
+            control_id: id.to_string(),
+            value,
+        },
+    );
+}
+
+fn pixel(frame: &Frame, x: u32, y: u32) -> Rgba8 {
+    let offset = ((y * frame.width + x) as usize) * 4;
+    Rgba8::new(
+        frame.pixels[offset],
+        frame.pixels[offset + 1],
+        frame.pixels[offset + 2],
+        frame.pixels[offset + 3],
+    )
+}
+
+fn fill(state: &mut SessionState, x: f32, y: f32, tolerance: f32, sample_all: bool) {
+    apply(
+        state,
+        SessionCommand::FloodFill {
+            x,
+            y,
+            tolerance,
+            contiguous: true,
+            sample_all,
+        },
+    );
+}
+
+#[test]
+fn remplissage_une_entree_historique_et_annulation() {
+    let mut state = new_state(8, 8, "Blanc");
+    set_number(&mut state, "tool:fill", "color", f64::from(0xFFFF_0000u32));
+    set_number(&mut state, "tool:fill", "tolerance", 37.0);
+    let before_history = state.snapshot().history.len();
+
+    fill(&mut state, 2.0, 2.0, 100.0, false);
+
+    let frame = compose_document(&state.document_model());
+    for y in 0..8 {
+        for x in 0..8 {
+            assert_eq!(pixel(&frame, x, y), Rgba8::rgb(255, 0, 0));
+        }
+    }
+    let snapshot = state.snapshot();
+    assert_eq!(snapshot.history.len(), before_history + 1);
+    assert_eq!(snapshot.history.last().unwrap().label, "Remplissage — Fond");
+    assert_eq!(snapshot.history.last().unwrap().icon, "format_color_fill");
+
+    apply(&mut state, SessionCommand::Undo);
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 3, 3), Rgba8::WHITE);
+    apply(&mut state, SessionCommand::Redo);
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 3, 3), Rgba8::rgb(255, 0, 0));
+}
+
+#[test]
+fn remplissage_respecte_selection_et_opacite() {
+    let mut state = new_state(8, 8, "Blanc");
+    set_number(&mut state, "tool:fill", "color", f64::from(0xFFFF_0000u32));
+    set_number(&mut state, "tool:fill", "opacity", 0.5);
+    apply(
+        &mut state,
+        SessionCommand::SelectRectangle {
+            x: 2,
+            y: 2,
+            width: 4,
+            height: 4,
+            feather: 0.0,
+            mode: "Nouveau".to_string(),
+            antialias: false,
+        },
+    );
+    let before_history = state.snapshot().history.len();
+
+    fill(&mut state, 3.0, 3.0, 100.0, false);
+
+    let frame = compose_document(&state.document_model());
+    let expected = blend_pixel(Rgba8::WHITE, Rgba8::new(255, 0, 0, 128));
+    assert_eq!(pixel(&frame, 2, 2), expected);
+    assert_eq!(pixel(&frame, 5, 5), expected);
+    assert_eq!(pixel(&frame, 1, 1), Rgba8::WHITE);
+    assert_eq!(pixel(&frame, 6, 6), Rgba8::WHITE);
+    assert_eq!(state.snapshot().history.len(), before_history + 1);
+    assert_eq!(
+        state.snapshot().history.last().unwrap().label,
+        "Remplissage — Fond"
+    );
+}
+
+#[test]
+fn sample_all_borne_au_composite_et_ecrit_dans_le_calque_cible() {
+    let mut state = new_state(16, 16, "Transparent");
+    apply(&mut state, SessionCommand::SelectTool("brush".to_string()));
+    set_number(&mut state, "tool:brush", "color", f64::from(0xFFFF_0000u32));
+    for (id, value) in [
+        ("size", 4.0),
+        ("hardness", 1.0),
+        ("opacity", 1.0),
+        ("flow", 1.0),
+        ("smoothing", 0.0),
+    ] {
+        set_number(&mut state, "tool:brush", id, value);
+    }
+    apply(
+        &mut state,
+        SessionCommand::BeginStroke {
+            x: 8.0,
+            y: 2.0,
+            pressure: 1.0,
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::UpdateStroke {
+            x: 8.0,
+            y: 14.0,
+            pressure: 1.0,
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+        },
+    );
+    apply(&mut state, SessionCommand::EndStroke);
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 8, 8), Rgba8::rgb(255, 0, 0));
+
+    apply(
+        &mut state,
+        SessionCommand::AddLayer {
+            kind: LayerKind::Raster,
+            name: "Remplissage".to_string(),
+        },
+    );
+    set_number(&mut state, "tool:fill", "color", f64::from(0xFF00_00FFu32));
+
+    // Échantillonnage tous calques : la barrière rouge du calque inférieur
+    // sépare la zone transparente gauche de la zone droite.
+    fill(&mut state, 3.0, 8.0, 0.0, true);
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 3, 8), Rgba8::rgb(0, 0, 255));
+    assert_eq!(pixel(&frame, 8, 8), Rgba8::rgb(255, 0, 0));
+    assert_eq!(pixel(&frame, 12, 8), Rgba8::TRANSPARENT);
+
+    apply(&mut state, SessionCommand::Undo);
+    // Échantillonnage du seul calque cible (vide) : toute la zone transparente
+    // est connexe et le remplissage recouvre aussi la barrière.
+    fill(&mut state, 3.0, 8.0, 0.0, false);
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 3, 8), Rgba8::rgb(0, 0, 255));
+    assert_eq!(pixel(&frame, 8, 8), Rgba8::rgb(0, 0, 255));
+    assert_eq!(pixel(&frame, 12, 8), Rgba8::rgb(0, 0, 255));
+}

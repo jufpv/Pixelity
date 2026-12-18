@@ -23,9 +23,9 @@ use imagin_core::selection::{self, SelectionMode};
 use imagin_core::{
     layer_frame_in, AdjustmentInfo, AdjustmentOp, Affine, AppliedAdjustment, BooleanOp,
     ColorProfile, ContentMap, ControlStore, ControlValue, CoreError, DirtyRegion, DocHistory,
-    DocModel, Document, EffectInstance, ExportResult, ExportSettings, Fill, FillRule, HistoryEntry,
-    Layer, LayerFrame, LayerKind, LayerStyle, LineCap, LineJoin, NewDocumentSpec,
-    PaintStrokeRequest, PathNode, PathStroke, PixelResolver, PixelStrokeRequest,
+    DocModel, Document, EffectInstance, ExportResult, ExportSettings, Fill, FillRule,
+    FloodFillRequest, HistoryEntry, Layer, LayerFrame, LayerKind, LayerStyle, LineCap, LineJoin,
+    NewDocumentSpec, PaintStrokeRequest, PathNode, PathStroke, PixelResolver, PixelStrokeRequest,
     PixelStrokeSession, Preview, RecentDocument, Rect, RetouchStrokeRequest, Rgba8, ShapeGeometry,
     ShapeKind, Subpath, TextData, TileGrid, TileId, Vec2, VectorData, VectorPath,
 };
@@ -1357,6 +1357,16 @@ impl SessionState {
                 self.cancel_stroke();
                 Ok(EventKind::Content)
             }
+            C::FloodFill {
+                x,
+                y,
+                tolerance,
+                contiguous,
+                sample_all,
+            } => {
+                self.flood_fill(x, y, tolerance, contiguous, sample_all);
+                Ok(EventKind::Content)
+            }
             C::ApplyCrop {
                 x,
                 y,
@@ -1892,6 +1902,32 @@ impl SessionState {
             (raw & 0xFF) as u8,
             ((raw >> 24) & 0xFF) as u8,
         )
+    }
+
+    /// Couleur de l'outil Remplissage (`tool:fill/color`).
+    fn fill_color(&self) -> Rgba8 {
+        const DEFAULT_FILL_COLOR: u32 = 0xFFF2_E6D8;
+        let raw = self
+            .controls
+            .number("tool:fill", "color")
+            .filter(|value| value.is_finite())
+            .map(|value| value.round().clamp(0.0, u32::MAX as f64) as u32)
+            .unwrap_or(DEFAULT_FILL_COLOR);
+        Rgba8::new(
+            ((raw >> 16) & 0xFF) as u8,
+            ((raw >> 8) & 0xFF) as u8,
+            (raw & 0xFF) as u8,
+            ((raw >> 24) & 0xFF) as u8,
+        )
+    }
+
+    /// Opacité de l'outil Remplissage (`tool:fill/opacity`, bornée `[0, 1]`).
+    fn fill_opacity(&self) -> f32 {
+        self.controls
+            .number("tool:fill", "opacity")
+            .filter(|value| value.is_finite())
+            .map(|value| value.clamp(0.0, 1.0) as f32)
+            .unwrap_or(1.0)
     }
 
     fn selection_info(&self) -> Option<SelectionInfo> {
@@ -3100,6 +3136,70 @@ impl SessionState {
                 self.touch_region(region);
             }
         }
+    }
+
+    /// Remplissage par diffusion du calque raster actif.
+    ///
+    /// La couleur, l'opacité, la tolérance, la contiguïté, l'échantillonnage
+    /// de tous les calques et la sélection active sont respectés. Une seule
+    /// entrée d'historique est créée si au moins un pixel change.
+    fn flood_fill(&mut self, x: f32, y: f32, tolerance: f32, contiguous: bool, sample_all: bool) {
+        if self.document.is_none() {
+            return;
+        }
+        let Some(layer_id) = self.paint_target_layer_id() else {
+            return;
+        };
+        let layer_name = self
+            .layers
+            .iter()
+            .find(|layer| layer.id == layer_id)
+            .map(|layer| layer.name.clone())
+            .unwrap_or_default();
+        let transform = self.layer_world_transform(&layer_id);
+        let (lx, ly) = self.output_to_layer_point(&layer_id, x, y);
+        let seed = (lx.floor() as i32, ly.floor() as i32);
+        if self.demo_enabled
+            && self
+                .content
+                .tiles(&layer_id)
+                .is_none_or(|grid| grid.is_empty())
+        {
+            self.ensure_demo_region(Rect::from_size(self.source_width, self.source_height));
+        }
+        let sample_source = if sample_all {
+            self.sample_source_grid(true).map(Arc::new)
+        } else {
+            None
+        };
+        let base = self.content.tiles(&layer_id).cloned();
+        let selection_mask = self.selection_for_layer(&layer_id);
+        let request = FloodFillRequest {
+            seed,
+            color: self.fill_color(),
+            opacity: self.fill_opacity(),
+            tolerance,
+            contiguous,
+            sample_source,
+            selection: selection_mask,
+            source_width: self.source_width,
+            source_height: self.source_height,
+            transform,
+        };
+        let Some((filled, dirty)) = PixelResolver::flood_fill(base.as_deref(), &request) else {
+            return;
+        };
+        let source_dirty = if transform.is_identity() {
+            dirty
+        } else {
+            transform.transform_rect(dirty)
+        };
+        self.content.set_raster(layer_id, Arc::new(filled));
+        self.push_history_region(
+            format!("Remplissage — {layer_name}"),
+            "format_color_fill",
+            source_dirty,
+        );
     }
 
     fn commit_stroke_dirty(&mut self, dirty: Rect) {

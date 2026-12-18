@@ -58,7 +58,8 @@ pub use layer::{
 pub use metrics::{compare as compare_images, delta_e00, srgb_to_lab, ImageMetrics};
 pub use paint::{BrushSettings, PaintStroke, PointerSample};
 pub use pixel::{
-    PaintStrokeRequest, PixelResolver, PixelStrokeRequest, PixelStrokeSession, RetouchStrokeRequest,
+    FloodFillRequest, PaintStrokeRequest, PixelResolver, PixelStrokeRequest, PixelStrokeSession,
+    RetouchStrokeRequest,
 };
 pub use preview::Preview;
 pub use render::{

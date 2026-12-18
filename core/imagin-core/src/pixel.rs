@@ -27,6 +27,7 @@ use crate::effects::apply_effect_stack;
 use crate::geom::{Affine, Rect};
 use crate::layer::EffectInstance;
 use crate::paint::{BrushSettings, PaintStroke, PointerSample};
+use crate::raster::blend_pixel;
 use crate::render::{compose_document, Frame};
 use crate::retouch::{CloneSource, RetouchSettings, RetouchStroke};
 use crate::selection;
@@ -145,8 +146,298 @@ impl PixelStrokeSession {
     }
 }
 
+/// Requête de remplissage par diffusion (*flood fill*) d'un calque raster.
+#[derive(Clone, Debug)]
+pub struct FloodFillRequest {
+    /// Graine en coordonnées locales du calque (pixel entier).
+    pub seed: (i32, i32),
+    /// Couleur de remplissage (alpha avant modulation par l'opacité).
+    pub color: Rgba8,
+    /// Opacité `[0, 1]` appliquée à la couleur de remplissage.
+    pub opacity: f32,
+    /// Tolérance colorimétrique `[0, 100]` (`100` accepte tous les pixels).
+    pub tolerance: f32,
+    /// Vrai pour une diffusion 4-connexe, faux pour remplacer tous les pixels
+    /// compatibles du canevas.
+    pub contiguous: bool,
+    /// Composite visible servant d'échantillon à la place du calque cible.
+    pub sample_source: Option<Arc<TileGrid>>,
+    /// Sélection active dans le repère local du calque.
+    pub selection: Option<Arc<TileGrid>>,
+    /// Largeur du canevas source (document).
+    pub source_width: u32,
+    /// Hauteur du canevas source (document).
+    pub source_height: u32,
+    /// Transformation du calque local vers le repère source du document.
+    pub transform: Affine,
+}
+
 /// Résolveur unique des actions pixel (dispatch statique, sans état).
 pub struct PixelResolver;
+
+impl PixelResolver {
+    /// Applique un remplissage par diffusion dans le calque cible.
+    ///
+    /// Le calque est décompressé en copie-sur-écriture : seules les tuiles
+    /// réellement modifiées sont clonées. La zone parcourue est bornée au
+    /// canevas source et, si elle existe, à la sélection active. La couleur de
+    /// remplissage est composée en source-over sur les pixels retenus.
+    /// Retourne `None` si aucun pixel n'a réellement changé.
+    pub fn flood_fill(
+        base: Option<&TileGrid>,
+        request: &FloodFillRequest,
+    ) -> Option<(TileGrid, Rect)> {
+        let width = request.source_width;
+        let height = request.source_height;
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let opacity = if request.opacity.is_finite() {
+            request.opacity.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if request.color.a == 0 || opacity <= 0.0 {
+            return None;
+        }
+        let tolerance = if request.tolerance.is_finite() {
+            request.tolerance.clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+        let tolerance_all = tolerance >= 100.0;
+        let empty = TileGrid::new_unbounded();
+        let base_ref = base.unwrap_or(&empty);
+        let mut grid = base_ref.clone();
+
+        let transform = request.transform;
+        let identity = transform.is_identity();
+        let canvas = Rect::from_size(width, height);
+        let inverse = if identity {
+            Affine::IDENTITY
+        } else {
+            transform.inverse().unwrap_or(Affine::IDENTITY)
+        };
+        let local_box = if identity {
+            canvas
+        } else {
+            inverse.transform_rect(canvas)
+        };
+        let mut bounds = local_box;
+        if !base_ref.is_unbounded() {
+            bounds = bounds.intersection(&Rect::from_size(base_ref.width(), base_ref.height()));
+        }
+        if let Some(selection) = request.selection.as_deref() {
+            let selection_bounds = selection.content_rect();
+            if selection_bounds.is_empty() {
+                return None;
+            }
+            bounds = bounds.intersection(&selection_bounds);
+        }
+        if bounds.is_empty() {
+            return None;
+        }
+        let w = bounds.width as usize;
+        let h = bounds.height as usize;
+        let total = match w.checked_mul(h) {
+            Some(total) if total > 0 => total,
+            _ => return None,
+        };
+
+        let in_canvas = |x: i32, y: i32| -> bool {
+            if identity {
+                x >= 0 && y >= 0 && x < width as i32 && y < height as i32
+            } else {
+                let (sx, sy) = transform.apply(x as f32 + 0.5, y as f32 + 0.5);
+                sx.is_finite()
+                    && sy.is_finite()
+                    && sx >= 0.0
+                    && sy >= 0.0
+                    && sx < width as f32
+                    && sy < height as f32
+            }
+        };
+        let selection_coverage = |x: i32, y: i32| -> u8 {
+            request
+                .selection
+                .as_deref()
+                .map_or(255, |mask| mask.get(x, y).r)
+        };
+        let sample_at = |x: i32, y: i32| -> Rgba8 {
+            match request.sample_source.as_deref() {
+                Some(source) => {
+                    if identity {
+                        source.get(x, y)
+                    } else {
+                        let (sx, sy) = transform.apply(x as f32 + 0.5, y as f32 + 0.5);
+                        source.get(sx.floor() as i32, sy.floor() as i32)
+                    }
+                }
+                None => base_ref.get(x, y),
+            }
+        };
+
+        let seed = request.seed;
+        if !bounds.contains(seed.0, seed.1)
+            || !in_canvas(seed.0, seed.1)
+            || (request.selection.is_some() && selection_coverage(seed.0, seed.1) == 0)
+        {
+            return None;
+        }
+        let seed_color = sample_at(seed.0, seed.1);
+        let matches = |x: i32, y: i32| -> bool {
+            if tolerance_all {
+                true
+            } else {
+                crate::selection::color_distance_percent(sample_at(x, y), seed_color)
+                    <= tolerance + 1e-6
+            }
+        };
+        let eligible = |x: i32, y: i32| -> bool {
+            if !in_canvas(x, y) {
+                return false;
+            }
+            if request.selection.is_some() && selection_coverage(x, y) == 0 {
+                return false;
+            }
+            matches(x, y)
+        };
+        if !eligible(seed.0, seed.1) {
+            return None;
+        }
+
+        // Collecte des plages horizontales retenues : le parcours reste
+        // déterministe et la phase d'écriture travaille tuile par tuile.
+        let mut spans: Vec<(i32, i32, i32)> = Vec::new();
+        if request.contiguous {
+            let mut visited = vec![0u8; total];
+            let index_of =
+                |x: i32, y: i32| -> usize { (y - bounds.y) as usize * w + (x - bounds.x) as usize };
+            let mut stack: Vec<(i32, i32)> = vec![seed];
+            while let Some((sx, sy)) = stack.pop() {
+                let start_index = index_of(sx, sy);
+                if visited[start_index] != 0 || !eligible(sx, sy) {
+                    continue;
+                }
+                let mut left = sx;
+                while left > bounds.x {
+                    let idx = index_of(left - 1, sy);
+                    if visited[idx] != 0 || !eligible(left - 1, sy) {
+                        break;
+                    }
+                    left -= 1;
+                }
+                let mut right = sx;
+                while right < bounds.right() - 1 {
+                    let idx = index_of(right + 1, sy);
+                    if visited[idx] != 0 || !eligible(right + 1, sy) {
+                        break;
+                    }
+                    right += 1;
+                }
+                for x in left..=right {
+                    visited[index_of(x, sy)] = 1;
+                }
+                spans.push((sy, left, right + 1));
+                for ny in [sy - 1, sy + 1] {
+                    if ny < bounds.y || ny >= bounds.bottom() {
+                        continue;
+                    }
+                    let mut x = left;
+                    while x <= right {
+                        let idx = index_of(x, ny);
+                        if visited[idx] == 0 && eligible(x, ny) {
+                            stack.push((x, ny));
+                            while x <= right {
+                                let idx = index_of(x, ny);
+                                if visited[idx] != 0 || !eligible(x, ny) {
+                                    break;
+                                }
+                                x += 1;
+                            }
+                        } else {
+                            x += 1;
+                        }
+                    }
+                }
+            }
+        } else {
+            for y in bounds.y..bounds.bottom() {
+                let mut run_start: Option<i32> = None;
+                for x in bounds.x..bounds.right() {
+                    if eligible(x, y) {
+                        run_start.get_or_insert(x);
+                    } else if let Some(start) = run_start.take() {
+                        spans.push((y, start, x));
+                    }
+                }
+                if let Some(start) = run_start {
+                    spans.push((y, start, bounds.right()));
+                }
+            }
+        }
+        if spans.is_empty() {
+            return None;
+        }
+
+        let base_alpha = request.color.a as f32 * opacity;
+        let mut dirty: Option<Rect> = None;
+        let mut changed = false;
+        for (y, x0, x1) in spans {
+            let mut x = x0;
+            while x < x1 {
+                let tile_id = TileId::of_pixel_signed(x, y);
+                let tile_end =
+                    (((tile_id.signed_x() as i64 + 1) * TILE_SIZE as i64).min(x1 as i64)) as i32;
+                let end = tile_end.max(x + 1).min(x1);
+                let Some(tile) = grid.tile_mut(tile_id) else {
+                    x = end;
+                    continue;
+                };
+                for px in x..end {
+                    let (local_x, ly) = TileId::local_pixel(px, y);
+                    let dst = tile.get(local_x, ly);
+                    let coverage = if request.selection.is_some() {
+                        selection_coverage(px, y)
+                    } else {
+                        255
+                    };
+                    if coverage == 0 {
+                        continue;
+                    }
+                    let alpha = (base_alpha * coverage as f32 / 255.0)
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                    if alpha == 0 {
+                        continue;
+                    }
+                    let source =
+                        Rgba8::new(request.color.r, request.color.g, request.color.b, alpha);
+                    let blended = blend_pixel(dst, source);
+                    if blended == dst {
+                        continue;
+                    }
+                    tile.set(local_x, ly, blended);
+                    changed = true;
+                    let rect = Rect::new(px, y, 1, 1);
+                    dirty = Some(match dirty {
+                        Some(existing) => existing.union(&rect),
+                        None => rect,
+                    });
+                }
+                x = end;
+            }
+        }
+        if !changed {
+            return None;
+        }
+        let dirty = dirty?;
+        if grid.is_unbounded() {
+            grid.include_content_bounds(dirty);
+        }
+        Some((grid, dirty))
+    }
+}
 
 impl PixelResolver {
     /// Prépare et démarre un geste pixel.

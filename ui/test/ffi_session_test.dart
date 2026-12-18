@@ -1385,6 +1385,56 @@ void main() {
       expect(frame.pixels[(32 * 64 + 8) * 4 + 3], 255);
     });
 
+    test('remplissage par diffusion : tolérance 100 puis annulation', () async {
+      session.createDocument(
+        const NewDocumentSpec(
+          name: 'Remplissage',
+          width: 16,
+          height: 16,
+          background: 'Blanc',
+        ),
+      );
+      await session.flush();
+      session.setNumber('tool:fill', 'color', 0xFFFF0000);
+      session.selectTool('fill');
+      session.floodFill(
+        x: 3,
+        y: 3,
+        tolerance: 100,
+        contiguous: true,
+        sampleAll: false,
+      );
+      await session.flush();
+      expect(session.history.last.label, 'Remplissage — Fond');
+      const viewport = CanvasViewportRequest(
+        x: 0,
+        y: 0,
+        width: 16,
+        height: 16,
+        outWidth: 16,
+        outHeight: 16,
+      );
+      await session.requestViewport(viewport);
+      final filled = session.canvasFrame!;
+      for (final offset in [0, (15 * 16 + 15) * 4]) {
+        expect(filled.pixels[offset], 255);
+        expect(filled.pixels[offset + 1], 0);
+        expect(filled.pixels[offset + 2], 0);
+        expect(filled.pixels[offset + 3], 255);
+      }
+
+      session.undo();
+      await session.flush();
+      await session.requestViewport(viewport);
+      final undone = session.canvasFrame!;
+      for (final offset in [0, (15 * 16 + 15) * 4]) {
+        expect(undone.pixels[offset], 255);
+        expect(undone.pixels[offset + 1], 255);
+        expect(undone.pixels[offset + 2], 255);
+        expect(undone.pixels[offset + 3], 255);
+      }
+    });
+
     test('outils M4 : un trait annulé ne laisse aucune trace', () async {
       session.createDocument(
         NewDocumentSpec(

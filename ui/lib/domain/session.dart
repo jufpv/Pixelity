@@ -492,6 +492,18 @@ abstract class ImaginSession extends ChangeNotifier {
   void endStroke() {}
   void cancelStroke() {}
 
+  /// Remplit au point document `x`, `y` avec la couleur, l'opacité, la
+  /// contiguïté et l'échantillonnage `tool:fill` courants. La tolérance est
+  /// fournie explicitement (0..100) : un clic utilise 100 %, un glissement
+  /// utilise la valeur ajustée pendant le geste.
+  void floodFill({
+    required double x,
+    required double y,
+    double tolerance = 12,
+    bool contiguous = true,
+    bool sampleAll = false,
+  }) {}
+
   void applyCrop({
     required double x,
     required double y,

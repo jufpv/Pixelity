@@ -21,6 +21,10 @@ import 'canvas_zoom.dart';
 import 'frame_pixels.dart';
 import 'vector_tools.dart';
 
+/// Nombre de pixels écran parcourus horizontalement pour faire varier la
+/// tolérance de 1 % lors du glissement de l'outil Remplissage.
+const double fillToleranceDragPixelsPerPercent = 2.0;
+
 /// Surface de canevas.
 ///
 /// Le contenu est soit l'illustration procédurale de M1 (double local, tests,
@@ -243,6 +247,15 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   String _pointerTool = '';
   bool _strokeActive = false;
+
+  // Outil Remplissage : le clic applique une tolérance de 100 % ; l'appui
+  // suivi d'un glissement ajuste la tolérance (0..100) et n'applique le
+  // remplissage qu'au relevé, à partir du point d'appui initial.
+  Offset? _fillSeedDoc;
+  Offset? _fillDragStartLocal;
+  double _fillDragStartTolerance = 12;
+  double _fillDragTolerance = 12;
+  bool _fillDragStarted = false;
 
   // Aperçus locaux des gestes en cours (coordonnées document).
   Offset? _draftStart;
@@ -825,6 +838,38 @@ class _CanvasPaneState extends State<CanvasPane> {
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_pointerTool == 'fill' && _fillDragStarted)
+              Positioned(
+                top: rulerOffset + Gaps.m,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: Center(
+                    child: Container(
+                      key: const ValueKey('fill-tolerance-hud'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Pal.surfaceHigh.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(Radii.pill),
+                        border: Border.all(
+                          color: Pal.accent.withValues(alpha: 0.7),
+                        ),
+                      ),
+                      child: Text(
+                        'Tolérance ${_fillDragTolerance.round()} %',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Pal.text,
+                        ),
                       ),
                     ),
                   ),
@@ -2984,7 +3029,13 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_isRetouchTool(session)) return;
     if (_isM7Tool(tool)) return;
     if (_isSelectionTool(session)) return;
-    if (const {'wand', 'colorSelect', 'crop', 'arrange'}.contains(tool)) {
+    if (const {
+      'wand',
+      'colorSelect',
+      'crop',
+      'arrange',
+      'fill',
+    }.contains(tool)) {
       return;
     }
     if (tool == catalog.layerSelectToolId) return;
@@ -3000,6 +3051,12 @@ class _CanvasPaneState extends State<CanvasPane> {
     _arrangeStartBounds = null;
     _arrangeStartTransform = LayerTransform.identity;
     _arrangePreviewTransform = null;
+  }
+
+  void _clearFillGesture() {
+    _fillSeedDoc = null;
+    _fillDragStartLocal = null;
+    _fillDragStarted = false;
   }
 
   void _clearToolDrafts() {
@@ -3031,6 +3088,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastNodeTapPos = null;
     _lastNodeTapRef = null;
     selectedNodeRef.value = null;
+    _clearFillGesture();
     _pointerTool = '';
   }
 
@@ -3039,6 +3097,11 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_strokeActive) {
       session.cancelStroke();
       _strokeActive = false;
+    }
+    if (_pointerTool == 'fill' &&
+        _fillDragStarted &&
+        _fillDragTolerance != _fillDragStartTolerance) {
+      session.setNumber('tool:fill', 'tolerance', _fillDragStartTolerance);
     }
     if (_pointerTool == 'arrange' &&
         _arrangeLayerId != null &&
@@ -3126,6 +3189,20 @@ class _CanvasPaneState extends State<CanvasPane> {
         tiltY: tiltY,
       );
       if (mounted) setState(() {});
+      return;
+    }
+    if (tool == 'fill') {
+      _pointerTool = 'fill';
+      _fillSeedDoc = point;
+      _fillDragStartLocal = event.localPosition;
+      final tolerance = _optionNumber(
+        session,
+        'tolerance',
+        12,
+      ).clamp(0.0, 100.0).toDouble();
+      _fillDragStartTolerance = tolerance;
+      _fillDragTolerance = tolerance;
+      _fillDragStarted = false;
       return;
     }
     if (tool == 'crop') {
@@ -3606,6 +3683,26 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_pointerTool == 'nodes') {
       _moveNodeDrag(session, doc, point);
     }
+    if (_pointerTool == 'fill') {
+      final start = _fillDragStartLocal;
+      if (start == null) return;
+      final delta = event.localPosition - start;
+      if (!_fillDragStarted) {
+        if (delta.distance < 4) return;
+        _fillDragStarted = true;
+      }
+      final tolerance =
+          (_fillDragStartTolerance +
+                  delta.dx / fillToleranceDragPixelsPerPercent)
+              .round()
+              .clamp(0, 100)
+              .toDouble();
+      if (tolerance != _fillDragTolerance) {
+        _fillDragTolerance = tolerance;
+        session.setNumber('tool:fill', 'tolerance', tolerance);
+      }
+      if (mounted) setState(() {});
+    }
   }
 
   void _onPointerUp(PointerEvent event, {required bool cancelled}) {
@@ -3641,6 +3738,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastPointerPos = null;
     _panning = false;
     if (doc == null) {
+      _clearFillGesture();
       _pointerTool = '';
       return;
     }
@@ -3733,6 +3831,19 @@ class _CanvasPaneState extends State<CanvasPane> {
         }
       }
       _clearArrangeGesture();
+    } else if (tool == 'fill') {
+      final seed = _fillSeedDoc;
+      final tolerance = _fillDragStarted ? _fillDragTolerance : 100.0;
+      _clearFillGesture();
+      if (seed != null && _insideDoc(seed, doc)) {
+        session.floodFill(
+          x: seed.dx,
+          y: seed.dy,
+          tolerance: tolerance,
+          contiguous: _optionBool(session, 'contiguous', true),
+          sampleAll: _optionBool(session, 'sampleAll', false),
+        );
+      }
     } else if (tool == 'click') {
       _handleCanvasClick(session, doc, point, moved);
     } else if (tool == 'shape') {

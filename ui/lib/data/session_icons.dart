@@ -35,6 +35,7 @@ const Map<String, IconData> _iconsByName = {
   'restart_alt': Icons.restart_alt,
   'masks': Icons.masks,
   'merge_type': Icons.merge_type,
+  'format_color_fill': Icons.format_color_fill,
 };
 
 final Map<IconData, String> _namesByIcon = {

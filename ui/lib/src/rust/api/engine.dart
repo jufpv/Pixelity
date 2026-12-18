@@ -231,6 +231,19 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Retourne un calque horizontalement ou verticalement.
   Future<void> flipLayer({required String id, required bool horizontal});
 
+  /// Applique un remplissage par diffusion au point cliqué.
+  ///
+  /// La couleur et l'opacité proviennent des contrôles `tool:fill` de la
+  /// session ; la tolérance est passée explicitement pour permettre au clic
+  /// d'utiliser 100 % et au glissement de faire varier la valeur.
+  Future<void> floodFill({
+    required double x,
+    required double y,
+    required double tolerance,
+    required bool contiguous,
+    required bool sampleAll,
+  });
+
   /// Force l'écriture immédiate de l'instantané d'autosave en attente.
   Future<void> flushAutosave();
 

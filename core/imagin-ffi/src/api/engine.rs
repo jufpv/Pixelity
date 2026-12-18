@@ -1831,6 +1831,28 @@ impl SessionHandle {
         self.dispatch(SessionCommand::CancelStroke)
     }
 
+    /// Applique un remplissage par diffusion au point cliqué.
+    ///
+    /// La couleur et l'opacité proviennent des contrôles `tool:fill` de la
+    /// session ; la tolérance est passée explicitement pour permettre au clic
+    /// d'utiliser 100 % et au glissement de faire varier la valeur.
+    pub fn flood_fill(
+        &self,
+        x: f32,
+        y: f32,
+        tolerance: f32,
+        contiguous: bool,
+        sample_all: bool,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::FloodFill {
+            x,
+            y,
+            tolerance,
+            contiguous,
+            sample_all,
+        })
+    }
+
     // --- recadrage et transformation (M4) ---------------------------------
 
     /// Applique un recadrage non destructif avec redressement.

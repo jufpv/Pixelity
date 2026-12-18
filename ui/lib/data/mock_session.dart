@@ -287,6 +287,25 @@ class MockSession extends ImaginSession {
   }
 
   @override
+  void floodFill({
+    required double x,
+    required double y,
+    double tolerance = 12,
+    bool contiguous = true,
+    bool sampleAll = false,
+  }) {
+    if (_document == null) return;
+    final layer = selectedLayer;
+    if (layer == null ||
+        layer.kind != LayerKind.raster ||
+        !layer.visible ||
+        layer.locked) {
+      return;
+    }
+    pushHistory('Remplissage — ${layer.name}', Icons.format_color_fill);
+  }
+
+  @override
   List<HistoryEntry> get history => List.unmodifiable(_history);
   @override
   int get historyIndex => _historyIndex;

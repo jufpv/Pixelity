@@ -1929,6 +1929,25 @@ class FfiSession extends ImaginSession {
   void cancelStroke() => _enqueueGestureEnd(_handle.cancelStroke);
 
   @override
+  void floodFill({
+    required double x,
+    required double y,
+    double tolerance = 12,
+    bool contiguous = true,
+    bool sampleAll = false,
+  }) => unawaited(
+    _enqueue(
+      () => _handle.floodFill(
+        x: x,
+        y: y,
+        tolerance: tolerance,
+        contiguous: contiguous,
+        sampleAll: sampleAll,
+      ),
+    ),
+  );
+
+  @override
   void applyCrop({
     required double x,
     required double y,
