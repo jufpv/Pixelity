@@ -282,6 +282,16 @@ pub enum Fill {
 }
 
 impl Fill {
+    /// Vrai si la couleur ou au moins un arrêt est visible.
+    pub fn has_visible_color(&self) -> bool {
+        match self {
+            Fill::Solid(color) => color.a > 0,
+            Fill::LinearGradient { stops, .. } | Fill::RadialGradient { stops, .. } => {
+                stops.iter().any(|stop| stop.color.a > 0)
+            }
+        }
+    }
+
     /// Vrai pour un remplissage en couleur unie.
     pub fn is_solid(&self) -> bool {
         matches!(self, Fill::Solid(_))
@@ -398,6 +408,18 @@ pub struct PathStroke {
     pub join: LineJoin,
     /// Motif de tirets (longueurs en pixels), vide = continu.
     pub dash: Vec<f32>,
+    /// Remplissage dégradé optionnel du contour (sinon `color` est utilisé).
+    pub gradient: Option<Fill>,
+}
+
+impl PathStroke {
+    /// Vrai si le contour a une épaisseur valide et une couleur visible
+    /// (couleur unie ou dégradé comportant au moins un arrêt visible).
+    pub fn is_visible(&self) -> bool {
+        self.width.is_finite()
+            && self.width > 0.0
+            && (self.color.a > 0 || self.gradient.as_ref().is_some_and(Fill::has_visible_color))
+    }
 }
 
 /// Opération booléenne entre deux tracés (VEC-05).

@@ -33,11 +33,21 @@ class CanvasPane extends StatefulWidget {
     required this.session,
     required this.zoom,
     this.cropValidation,
+    this.loading = false,
+    this.frameReady,
   });
 
   final ImaginSession session;
   final CanvasZoom zoom;
   final ValueNotifier<int>? cropValidation;
+
+  /// Vrai pendant le chargement d'un projet : le canevas est masqué et une
+  /// roue de chargement est affichée à la place de l'illustration par défaut.
+  final bool loading;
+
+  /// Notifié dès qu'une frame (readback ou surface directe) est réellement
+  /// affichable pour le document courant, afin de lever l'écran de chargement.
+  final ValueNotifier<bool>? frameReady;
 
   @override
   State<CanvasPane> createState() => _CanvasPaneState();
@@ -269,6 +279,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   String? _lastSelectedLayerId;
   String _lastSelectedLayerIdsKey = '';
   VectorData? _lastSelectedVector;
+  bool _lastShapeGradientOverlayVisible = false;
+  int _lastShapeGradientSelectedStop = 0;
 
   void _attachSessionListeners(ImaginSession session) {
     session.addListener(_onSessionChanged);
@@ -317,6 +329,19 @@ class _CanvasPaneState extends State<CanvasPane> {
     setState(() {});
   }
 
+  void _setFrameReady(bool ready) {
+    final notifier = widget.frameReady;
+    if (notifier == null || notifier.value == ready) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && notifier.value != ready) notifier.value = ready;
+      });
+      return;
+    }
+    notifier.value = ready;
+  }
+
   /// Réinitialise les caches d'état dérivés de [session].
   void _adoptSessionState(ImaginSession session) {
     _docId = _docIdOf(session.document);
@@ -327,6 +352,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastSelectedLayerId = session.selectedLayer?.id;
     _lastSelectedLayerIdsKey = _selectionIdsKey(session);
     _lastSelectedVector = session.selectedLayer?.vector;
+    _lastShapeGradientOverlayVisible = session.shapeGradientOverlayVisible;
+    _lastShapeGradientSelectedStop = session.shapeGradientSelectedStop;
     _lastCropRatio = session.activeToolId == 'crop'
         ? _optionChoice(session, 'ratio', 'Libre')
         : null;
@@ -404,6 +431,7 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   /// Masque la frame directe présentée en reconstruisant si nécessaire.
   void _hideDirectFrame() {
+    _setFrameReady(false);
     if (!mounted || !_directFramePresented) return;
     setState(() {
       _directFramePresented = false;
@@ -642,6 +670,10 @@ class _CanvasPaneState extends State<CanvasPane> {
             reason: _directFailureReason,
             onRetry: _retryDirectViewport,
           );
+        }
+
+        if (widget.loading) {
+          return const _CanvasLoadingView();
         }
 
         // La frame couvre uniquement la portion visible du document (pas les
@@ -935,6 +967,10 @@ class _CanvasPaneState extends State<CanvasPane> {
     final selectedLayer = session.selectedLayer;
     final selectedVector = selectedLayer?.vector;
     final selectedLayerChanged = selectedLayer?.id != _lastSelectedLayerId;
+    final gradientOverlayChanged =
+        _lastShapeGradientOverlayVisible !=
+            session.shapeGradientOverlayVisible ||
+        _lastShapeGradientSelectedStop != session.shapeGradientSelectedStop;
     final selectionIdsKey = _selectionIdsKey(session);
     final multiSelectionChanged = selectionIdsKey != _lastSelectedLayerIdsKey;
     final selectionChanged =
@@ -954,12 +990,16 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastSelectedLayerId = selectedLayer?.id;
     _lastSelectedLayerIdsKey = selectionIdsKey;
     _lastSelectedVector = selectedVector;
+    _lastShapeGradientOverlayVisible = session.shapeGradientOverlayVisible;
+    _lastShapeGradientSelectedStop = session.shapeGradientSelectedStop;
     if (mounted &&
         ((toolChanged &&
                 (_isM7Tool(toolId) ||
                     toolId == 'crop' ||
                     toolId == catalog.layerSelectToolId)) ||
             (toolId == 'nodes' && selectionChanged) ||
+            (toolId == 'shape' &&
+                (selectionChanged || gradientOverlayChanged)) ||
             (toolId == 'arrange' && selectionChanged) ||
             (toolId == catalog.layerSelectToolId &&
                 (selectionChanged || multiSelectionChanged)) ||
@@ -969,9 +1009,11 @@ class _CanvasPaneState extends State<CanvasPane> {
     final docId = _docIdOf(session.document);
 
     if (docId != _docId) {
-      // Nouveau document : la frame précédente n'a plus de sens.
+      // Nouveau document : la frame précédente n'a plus de sens, y compris
+      // la texture native déjà présentée par le chemin zéro-copie.
       _adoptSessionState(session);
       _discardFrame();
+      _clearDirectFrameState();
       _consumeFrame();
       if (mounted) setState(() {});
       return;
@@ -1186,6 +1228,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       _framePatchPixelRect = null;
       _adoptFrame(frame);
     });
+    _setFrameReady(true);
     _syncRequestedKey(frame, requested);
     if (previous != null) {
       // Laisse passer la frame en cours d'affichage avant de libérer l'image.
@@ -1211,6 +1254,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       _framePatchPixelRect = pixelRect;
       _adoptFrame(frame);
     });
+    _setFrameReady(true);
     _syncRequestedKey(frame, requested);
     if (previousPatch != null) {
       WidgetsBinding.instance.addPostFrameCallback(
@@ -1220,6 +1264,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   void _discardFrame() {
+    _setFrameReady(false);
     _viewportTimer?.cancel();
     _viewportTimer = null;
     _pendingKey = null;
@@ -1555,6 +1600,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (needsRebuild) {
       setState(() => _directFramePresented = true);
     }
+    _setFrameReady(true);
     final binding = SchedulerBinding.instance;
     if (binding.hasScheduledFrame) {
       await binding.endOfFrame;
@@ -1886,6 +1932,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       cornerRadius: _optionNumber(session, 'cornerRadius', 0).toDouble(),
     );
     final fillColor = _colorOption(session, 'fill');
+    final fillGradient = session.shapeFillGradient;
+    final strokeGradient = session.shapeStrokeGradient;
     final strokeWidth = _optionNumber(session, 'strokeWidth', 0).toDouble();
     final stroke = strokeWidth > 0
         ? PathStrokeData(
@@ -1893,6 +1941,9 @@ class _CanvasPaneState extends State<CanvasPane> {
             width: strokeWidth,
             cap: 'round',
             join: 'round',
+            gradient: strokeGradient?.toFillData(
+              Rect.fromLTWH(rect.left, rect.top, width, height),
+            ),
           )
         : null;
     final selected = session.selectedLayer;
@@ -1916,22 +1967,47 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (!isIdentity) {
         shapePath = _vectorPathToLayerLocal(shapePath, transform);
       }
+      final combinedPath = VectorPathData([
+        ...basePath.subpaths,
+        ...shapePath.subpaths,
+      ]);
+      final combinedBounds = vectorDataBounds(
+        VectorData(shape: null, path: combinedPath),
+      );
+      final fill = fillGradient != null
+          ? fillGradient.toFillData(combinedBounds)
+          : FillData.solid(fillColor);
+      final combinedStroke = stroke == null
+          ? null
+          : PathStrokeData(
+              colorArgb: stroke.colorArgb,
+              width: stroke.width,
+              cap: stroke.cap,
+              join: stroke.join,
+              dash: stroke.dash,
+              gradient: strokeGradient?.toFillData(combinedBounds),
+            );
       session.updateVectorLayer(
         selected.id,
         VectorData(
           shape: null,
-          path: VectorPathData([...basePath.subpaths, ...shapePath.subpaths]),
-          fill: FillData.solid(fillColor),
-          stroke: stroke,
+          path: combinedPath,
+          fill: fill,
+          stroke: combinedStroke,
           fillRule: existing.fillRule,
         ),
       );
       return;
     }
+    final fill = fillGradient != null
+        ? fillGradient.toFillData(
+            Rect.fromLTWH(rect.left, rect.top, width, height),
+          )
+        : FillData.solid(fillColor);
     session.addVectorLayer(
       VectorData(
         shape: geometry,
-        fill: FillData.solid(fillColor),
+        fill: fill,
         stroke: stroke,
         path: const VectorPathData([]),
       ),
@@ -2698,6 +2774,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         if (bounds != null) selectedLayerOutlines.add(bounds);
       }
     }
+    final gradientOverlay = _gradientOverlayFor(session, selectedLayer);
     final cropFrame = session.activeToolId == 'crop'
         ? (_cropFrame ?? _initialCropFrame(session))
         : null;
@@ -2822,6 +2899,25 @@ class _CanvasPaneState extends State<CanvasPane> {
               width: canvasSize.width,
               height: canvasSize.height,
               child: overlay,
+            ),
+          if (gradientOverlay != null)
+            Positioned(
+              left: origin.dx,
+              top: origin.dy,
+              width: canvasSize.width,
+              height: canvasSize.height,
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    key: const ValueKey('canvas-gradient-overlay'),
+                    painter: _GradientOverlayPainter(
+                      overlay: gradientOverlay,
+                      docWidth: doc.width.toDouble(),
+                      docHeight: doc.height.toDouble(),
+                    ),
+                  ),
+                ),
+              ),
             ),
         ],
       ),
@@ -3919,6 +4015,31 @@ class _ViewportGeometry {
     outWidth: outWidth,
     outHeight: outHeight,
   );
+}
+
+class _CanvasLoadingView extends StatelessWidget {
+  const _CanvasLoadingView();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(child: _CanvasBackdrop()),
+        Center(
+          child: SizedBox(
+            width: 36,
+            height: 36,
+            child: CircularProgressIndicator(
+              key: ValueKey('canvas-loading-indicator'),
+              strokeWidth: 3,
+              color: Pal.accent,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _CanvasBackdrop extends StatelessWidget {
@@ -5183,6 +5304,281 @@ class _CanvasOverlayButton extends StatelessWidget {
       ),
     );
   }
+}
+
+_GradientOverlay? _gradientOverlayFor(
+  ImaginSession session,
+  ImaginLayer? layer,
+) {
+  if (!session.shapeGradientOverlayVisible) return null;
+  if (session.activeToolId != 'shape') return null;
+  if (layer == null || layer.kind != LayerKind.vector) return null;
+  final strokeTarget = session.shapeGradientOverlayTarget == 'stroke';
+  final fill = strokeTarget
+      ? layer.vector?.stroke?.gradient
+      : layer.vector?.fill;
+  if (fill == null || fill.kind == 'solid' || fill.stops.isEmpty) return null;
+  var angle =
+      (strokeTarget ? session.shapeStrokeGradient : session.shapeFillGradient)
+          ?.angleDegrees ??
+      0;
+  if (fill.kind == 'linear' && fill.start != null && fill.end != null) {
+    final dx = fill.end!.x - fill.start!.x;
+    final dy = fill.end!.y - fill.start!.y;
+    if (dx.isFinite && dy.isFinite && (dx != 0 || dy != 0)) {
+      angle = math.atan2(dy, dx) * 180 / math.pi;
+      if (angle < 0) angle += 360;
+    }
+  }
+  return _GradientOverlay(
+    fill: fill,
+    transform: layer.transform,
+    angleDegrees: angle,
+    selectedStopIndex: session.shapeGradientSelectedStop,
+  );
+}
+
+class _GradientOverlay {
+  const _GradientOverlay({
+    required this.fill,
+    required this.transform,
+    required this.angleDegrees,
+    required this.selectedStopIndex,
+  });
+
+  final FillData fill;
+  final LayerTransform transform;
+  final double angleDegrees;
+  final int selectedStopIndex;
+}
+
+/// Visualise sur le canvas l'angle d'un dégradé de remplissage de forme et
+/// ses arrêts colorés (poignées), sans intercepter les gestes.
+class _GradientOverlayPainter extends CustomPainter {
+  _GradientOverlayPainter({
+    required this.overlay,
+    required this.docWidth,
+    required this.docHeight,
+  });
+
+  final _GradientOverlay overlay;
+  final double docWidth;
+  final double docHeight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = docWidth > 0 ? size.width / docWidth : 1.0;
+    final sy = docHeight > 0 ? size.height / docHeight : 1.0;
+    Offset mapDoc(Offset p) => Offset(p.dx * sx, p.dy * sy);
+    Offset mapLocal(VectorPointData p) {
+      final d = overlay.transform.applyPoint(Offset(p.x, p.y));
+      return mapDoc(d);
+    }
+
+    final fill = overlay.fill;
+    final stops = [...fill.stops]..sort((a, b) => a.offset.compareTo(b.offset));
+    if (stops.isEmpty) return;
+
+    if (fill.kind == 'linear' && fill.start != null && fill.end != null) {
+      final a = mapLocal(fill.start!);
+      final b = mapLocal(fill.end!);
+      _drawSegment(canvas, a, b);
+      _drawArrowHead(canvas, a, b);
+      for (var i = 0; i < stops.length; i++) {
+        final stop = stops[i];
+        final t = stop.offset.clamp(0.0, 1.0).toDouble();
+        final pos = Offset.lerp(a, b, t) ?? a;
+        _drawHandle(
+          canvas,
+          pos,
+          Color(stop.colorArgb),
+          selected: i == overlay.selectedStopIndex,
+        );
+      }
+      final mid = Offset.lerp(a, b, 0.5) ?? a;
+      final v = b - a;
+      final len = v.distance;
+      final normal = len > 0
+          ? Offset(-v.dy / len, v.dx / len)
+          : const Offset(0, -1);
+      _drawAngleBadge(canvas, mid + normal * 22, size);
+      return;
+    }
+
+    if (fill.kind == 'radial') {
+      final cLocal = fill.center ?? const VectorPointData(0, 0);
+      final centerLocal = Offset(cLocal.x, cLocal.y);
+      final rad = fill.radius.isFinite && fill.radius > 0 ? fill.radius : 1.0;
+      final centerDoc = overlay.transform.applyPoint(centerLocal);
+      final edgeDoc = overlay.transform.applyPoint(
+        centerLocal + Offset(rad, 0),
+      );
+      final c = mapDoc(centerDoc);
+      final e = mapDoc(edgeDoc);
+      final radius = (e - c).distance;
+      canvas.drawCircle(
+        c,
+        radius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4
+          ..color = Colors.black.withValues(alpha: 0.35),
+      );
+      canvas.drawCircle(
+        c,
+        radius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..color = Colors.white.withValues(alpha: 0.9),
+      );
+      _drawSegment(canvas, c, e);
+      for (var i = 0; i < stops.length; i++) {
+        final stop = stops[i];
+        final t = stop.offset.clamp(0.0, 1.0).toDouble();
+        final pos = Offset.lerp(c, e, t) ?? c;
+        _drawHandle(
+          canvas,
+          pos,
+          Color(stop.colorArgb),
+          selected: i == overlay.selectedStopIndex,
+        );
+      }
+      _drawAngleBadge(canvas, c + Offset(0, -(radius + 16)), size);
+    }
+  }
+
+  void _drawSegment(Canvas canvas, Offset a, Offset b) {
+    if ((b - a).distance < 0.5) return;
+    canvas.drawLine(
+      a,
+      b,
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.45)
+        ..strokeWidth = 5
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawLine(
+      a,
+      b,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.95)
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  void _drawArrowHead(Canvas canvas, Offset a, Offset b) {
+    final v = b - a;
+    final len = v.distance;
+    if (len < 2) return;
+    final dir = v / len;
+    final normal = Offset(-dir.dy, dir.dx);
+    final tip = b + dir * 14;
+    final base = b + dir * 4;
+    final p1 = base + normal * 5;
+    final p2 = base - normal * 5;
+    final shadow = Paint()
+      ..color = Colors.black.withValues(alpha: 0.45)
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    final stroke = Paint()
+      ..color = Colors.white.withValues(alpha: 0.95)
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(tip, p1, shadow);
+    canvas.drawLine(tip, p2, shadow);
+    canvas.drawLine(tip, p1, stroke);
+    canvas.drawLine(tip, p2, stroke);
+  }
+
+  void _drawHandle(
+    Canvas canvas,
+    Offset pos,
+    Color color, {
+    required bool selected,
+  }) {
+    if (selected) {
+      canvas.drawCircle(
+        pos,
+        16,
+        Paint()..color = Pal.accent.withValues(alpha: 0.35),
+      );
+      canvas.drawCircle(
+        pos,
+        13.5,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4
+          ..color = Pal.accent,
+      );
+    }
+    final radius = selected ? 9.6 : 8.5;
+    canvas.drawCircle(
+      pos,
+      radius + 2,
+      Paint()..color = Colors.black.withValues(alpha: selected ? 0.45 : 0.35),
+    );
+    canvas.drawCircle(pos, radius, Paint()..color = color);
+    canvas.drawCircle(
+      pos,
+      radius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = selected ? 3.0 : 2.2
+        ..color = Colors.white,
+    );
+  }
+
+  void _drawAngleBadge(Canvas canvas, Offset anchor, Size size) {
+    final text = '${overlay.angleDegrees.round()}°';
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final width = tp.width + 12;
+    final height = tp.height + 6;
+    final cx = anchor.dx
+        .clamp(width / 2, math.max(width / 2, size.width - width / 2))
+        .toDouble();
+    final cy = anchor.dy
+        .clamp(height / 2, math.max(height / 2, size.height - height / 2))
+        .toDouble();
+    final rect = Rect.fromCenter(
+      center: Offset(cx, cy),
+      width: width,
+      height: height,
+    );
+    final rr = RRect.fromRectAndRadius(rect, const Radius.circular(10));
+    canvas.drawRRect(rr, Paint()..color = Colors.black.withValues(alpha: 0.62));
+    canvas.drawRRect(
+      rr,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = Colors.white.withValues(alpha: 0.28),
+    );
+    tp.paint(
+      canvas,
+      Offset(rect.center.dx - tp.width / 2, rect.center.dy - tp.height / 2),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GradientOverlayPainter old) =>
+      old.overlay.fill != overlay.fill ||
+      old.overlay.transform != overlay.transform ||
+      old.overlay.angleDegrees != overlay.angleDegrees ||
+      old.overlay.selectedStopIndex != overlay.selectedStopIndex ||
+      old.docWidth != docWidth ||
+      old.docHeight != docHeight;
 }
 
 enum _ArrangeHandle {

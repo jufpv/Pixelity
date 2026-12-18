@@ -24,6 +24,7 @@ const Map<String, IconData> _iconsByName = {
   'add_box_outlined': Icons.add_box_outlined,
   'circle': Icons.circle,
   'file_download_outlined': Icons.file_download_outlined,
+  'file_upload_outlined': Icons.file_upload_outlined,
   'category_outlined': Icons.category_outlined,
   'auto_awesome': Icons.auto_awesome,
   'crop_square': Icons.crop_square,

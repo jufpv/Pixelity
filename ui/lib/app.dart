@@ -3,6 +3,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 
 import 'core/l10n.dart';
+import 'core/screen_sampler.dart';
 import 'core/startup.dart';
 import 'core/theme.dart';
 import 'domain/session.dart';
@@ -113,9 +114,12 @@ class _ImaginAppState extends State<ImaginApp> {
       darkTheme: buildTheme(),
       themeMode: themeMode,
       scrollBehavior: const _AppScrollBehavior(),
-      builder: (context, child) => AppStringsScope(
-        strings: strings,
-        child: child ?? const SizedBox.shrink(),
+      builder: (context, child) => RepaintBoundary(
+        key: colorPickerScreenBoundaryKey,
+        child: AppStringsScope(
+          strings: strings,
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
       home: failure != null
           ? StartupErrorScreen(

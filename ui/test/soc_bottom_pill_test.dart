@@ -103,6 +103,77 @@ void main() {
       expect(rect.bottom, lessThanOrEqualTo(900 - 34 + 0.5));
     });
 
+    testWidgets(
+      'zone de pilules : pas d\'overscroll, ombres non clipées et taille flexible',
+      (tester) async {
+        _useSurface(tester, const Size(800, 600));
+        var backgroundTaps = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildTheme(),
+            home: Scaffold(
+              body: Stack(
+                children: [
+                  Positioned.fill(
+                    child: GestureDetector(
+                      key: const ValueKey('zone-background'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => backgroundTaps++,
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: BottomToolPill(
+                      pills: const [
+                        BottomPill(
+                          child: SizedBox(
+                            key: ValueKey('small-pill'),
+                            width: 80,
+                            height: 40,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final scroll = find.byKey(const ValueKey('bottom-tool-pill-scroll'));
+        expect(scroll, findsOneWidget);
+        final scrollView = tester.widget<SingleChildScrollView>(scroll);
+        expect(scrollView.clipBehavior, Clip.none);
+        expect(scrollView.physics, isA<ClampingScrollPhysics>());
+        expect(find.byType(StretchingOverscrollIndicator), findsNothing);
+        expect(find.byType(GlowingOverscrollIndicator), findsNothing);
+
+        // La zone se limite à la largeur de son contenu quand il est petit.
+        final scrollRect = tester.getRect(scroll);
+        expect(scrollRect.width, lessThan(120));
+        expect(scrollRect.width, greaterThanOrEqualTo(80));
+
+        // Tentative d'overscroll : aucun étirement ni indicateur.
+        await tester.drag(scroll, const Offset(-80, 0));
+        await tester.pump();
+        expect(find.byType(StretchingOverscrollIndicator), findsNothing);
+
+        // Un appui à côté de la pilule traverse la zone jusqu'au fond.
+        await tester.tapAt(const Offset(100, 600 - 24));
+        await tester.pump();
+        expect(backgroundTaps, 1);
+
+        // Un appui dans la pilule ne traverse pas.
+        await tester.tapAt(
+          tester.getCenter(find.byKey(const ValueKey('small-pill'))),
+        );
+        await tester.pump();
+        expect(backgroundTaps, 1);
+      },
+    );
+
     testWidgets('ne rend rien quand la liste des enfants est vide', (
       tester,
     ) async {
@@ -290,6 +361,55 @@ void main() {
       },
     );
   });
+
+  testWidgets(
+    'tous les outils à pilule utilisent la zone de scroll sans scroll interne',
+    (tester) async {
+      _useSurface(tester, const Size(1200, 900));
+      final session = MockSession();
+      addTearDown(session.dispose);
+
+      for (final id in const ['crop', 'arrange', 'select', 'nodes', 'shape']) {
+        session.selectTool(id);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildTheme(),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) =>
+                    buildBottomToolPill(context, session) ??
+                    const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(BottomToolPill), findsOneWidget, reason: id);
+        expect(
+          find.byKey(const ValueKey('bottom-tool-pill-scroll')),
+          findsOneWidget,
+          reason: id,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(BottomToolPill),
+            matching: find.byType(Scrollable),
+          ),
+          findsOneWidget,
+          reason: '$id : un seul scroll horizontal dans la zone',
+        );
+        expect(
+          find.descendant(
+            of: find.byType(BottomPill),
+            matching: find.byType(Scrollable),
+          ),
+          findsNothing,
+          reason: '$id : aucune pilule ne défile en interne',
+        );
+        expect(tester.takeException(), isNull, reason: id);
+      }
+    },
+  );
 
   group('EditorScreen en mode migration progressive', () {
     testWidgets('garde le panneau latéral pour un outil non migré par défaut', (

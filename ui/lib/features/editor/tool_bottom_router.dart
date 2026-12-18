@@ -5,6 +5,7 @@ import 'bottom_arrange_controls.dart';
 import 'bottom_crop_controls.dart';
 import 'bottom_nodes_controls.dart';
 import 'bottom_select_controls.dart';
+import 'bottom_shape_controls.dart';
 import 'bottom_tool_controls.dart';
 import 'bottom_tool_pill.dart';
 
@@ -20,6 +21,8 @@ const Set<String> kMigratedBottomPillTools = <String>{
   'arrange',
   'nodes',
   'select',
+  'shape',
+  'layerSelect',
 };
 
 /// Indique si l'outil [toolId] utilise déjà la pastille d'outils en bas.
@@ -31,7 +34,7 @@ bool usesBottomToolPill(
   Set<String> migrated = kMigratedBottomPillTools,
 }) => migrated.contains(toolId);
 
-/// Construit la pastille d'outils du bas pour l'outil actif, ou `null`.
+/// Construit la zone d'actions du bas pour l'outil actif, ou `null`.
 ///
 /// Retourne `null` lorsque l'outil actif n'est pas encore migré ou n'expose
 /// aucune option (par exemple l'outil principal). Dans ce cas, l'appelant
@@ -41,42 +44,87 @@ Widget? buildBottomToolPill(
   ImaginSession session, {
   Set<String> migrated = kMigratedBottomPillTools,
   VoidCallback? onValidateCrop,
+  double leftObstruction = 0,
+  double rightObstruction = 0,
 }) {
   final tool = session.activeTool;
   if (!usesBottomToolPill(tool.id, migrated: migrated)) return null;
+
+  BottomToolPill zone(List<Widget> pills) => BottomToolPill(
+    pills: pills,
+    leftObstruction: leftObstruction,
+    rightObstruction: rightObstruction,
+  );
+
+  if (tool.id == 'layerSelect') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-booleans'),
+        child: BottomShapeBooleanControls(session: session),
+      ),
+    ]);
+  }
   if (tool.options.isEmpty) return null;
+
   if (tool.id == 'crop') {
-    return BottomToolPill(
-      children: <Widget>[
-        BottomCropControls(
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-crop'),
+        child: BottomCropControls(
           session: session,
           onValidate: onValidateCrop ?? () {},
         ),
-      ],
-    );
+      ),
+    ]);
   }
   if (tool.id == 'arrange') {
-    return BottomToolPill(
-      children: <Widget>[BottomArrangeControls(session: session)],
-    );
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-arrange'),
+        child: BottomArrangeControls(session: session),
+      ),
+    ]);
   }
   if (tool.id == 'nodes') {
-    return BottomToolPill(
-      children: <Widget>[BottomNodesControls(session: session)],
-    );
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-nodes'),
+        child: BottomNodesControls(session: session),
+      ),
+    ]);
   }
   if (tool.id == 'select') {
-    return BottomToolPill(
-      children: <Widget>[BottomSelectControls(session: session)],
-    );
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-select'),
+        child: BottomSelectControls(session: session),
+      ),
+    ]);
   }
-  return BottomToolPill(
-    children: <Widget>[
-      BottomControlList(
+  if (tool.id == 'shape') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-colors'),
+        child: BottomShapeColorsControls(session: session),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-values'),
+        child: BottomShapeValuesControls(session: session),
+      ),
+      const BottomPill(
+        key: ValueKey('bottom-pill-shapes'),
+        child: BottomShapeShapesControls(),
+      ),
+    ]);
+  }
+  return zone([
+    BottomPill(
+      key: const ValueKey('bottom-pill-controls'),
+      child: BottomControlList(
         session: session,
         ownerId: 'tool:${session.activeToolId}',
         controls: tool.options,
       ),
-    ],
-  );
+    ),
+  ]);
 }

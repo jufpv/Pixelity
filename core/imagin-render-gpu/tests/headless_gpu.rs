@@ -744,6 +744,8 @@ fn parite_texte_vecteur_styles_et_effets() {
             cap: imagin_core::LineCap::Round,
             join: imagin_core::LineJoin::Round,
             dash: Vec::new(),
+
+            gradient: None,
         }),
         fill_rule: FillRule::NonZero,
     };

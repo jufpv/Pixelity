@@ -374,36 +374,49 @@ class FfiSession extends ImaginSession {
   @override
   List<RecentDocument> get recents => _view.recents;
 
+  static ffi.NewDocumentSpecDto _newDocumentSpecDto(NewDocumentSpec spec) =>
+      ffi.NewDocumentSpecDto(
+        name: spec.name,
+        width: spec.width,
+        height: spec.height,
+        resolution: spec.resolution,
+        colorSpace: spec.colorSpace,
+        bitDepth: spec.bitDepth,
+        background: spec.background,
+      );
+
   @override
   void createDocument(NewDocumentSpec spec) => unawaited(
-    _enqueue(
-      () => _handle.createDocument(
-        spec: ffi.NewDocumentSpecDto(
-          name: spec.name,
-          width: spec.width,
-          height: spec.height,
-          resolution: spec.resolution,
-          colorSpace: spec.colorSpace,
-          bitDepth: spec.bitDepth,
-          background: spec.background,
-        ),
-      ),
-    ),
+    _enqueue(() => _handle.createDocument(spec: _newDocumentSpecDto(spec))),
   );
 
   @override
-  void openRecent(RecentDocument recent) => unawaited(
-    _enqueue(
-      () => _handle.openRecent(
-        recent: ffi.RecentDocumentDto(
-          name: recent.name,
-          size: recent.size,
-          age: recent.age,
-          seed: recent.seed,
-        ),
-      ),
-    ),
-  );
+  Future<void> createDocumentAsync(NewDocumentSpec spec) async {
+    if (_disposed) return;
+    await _enqueue(
+      () => _handle.createDocument(spec: _newDocumentSpecDto(spec)),
+    );
+    if (!_disposed) _syncSnapshot();
+  }
+
+  static ffi.RecentDocumentDto _recentDto(RecentDocument recent) =>
+      ffi.RecentDocumentDto(
+        name: recent.name,
+        size: recent.size,
+        age: recent.age,
+        seed: recent.seed,
+      );
+
+  @override
+  void openRecent(RecentDocument recent) =>
+      unawaited(_enqueue(() => _handle.openRecent(recent: _recentDto(recent))));
+
+  @override
+  Future<void> openRecentAsync(RecentDocument recent) async {
+    if (_disposed) return;
+    await _enqueue(() => _handle.openRecent(recent: _recentDto(recent)));
+    if (!_disposed) _syncSnapshot();
+  }
 
   @override
   void closeDocument() => unawaited(_enqueue(_handle.closeDocument));
@@ -719,6 +732,7 @@ class FfiSession extends ImaginSession {
         cap: stroke.cap,
         join: stroke.join,
         dash: Float32List.fromList(stroke.dash),
+        gradient: stroke.gradient == null ? null : _toFillDto(stroke.gradient!),
       );
 
   static PathStrokeData _fromPathStrokeDto(ffi.PathStrokeDto stroke) =>
@@ -728,6 +742,9 @@ class FfiSession extends ImaginSession {
         cap: stroke.cap,
         join: stroke.join,
         dash: stroke.dash.toList(growable: false),
+        gradient: stroke.gradient == null
+            ? null
+            : _fromFillDto(stroke.gradient!),
       );
 
   static ffi.VectorDataDto _toVectorDataDto(VectorData data) =>
@@ -849,15 +866,33 @@ class FfiSession extends ImaginSession {
   }
 
   @override
-  void setNumber(String ownerId, String controlId, num value) => unawaited(
-    _enqueue(
-      () => _handle.setNumber(
-        ownerId: ownerId,
-        controlId: controlId,
-        value: value.toDouble(),
+  void setNumber(String ownerId, String controlId, num value) {
+    if (ownerId == 'tool:shape' && controlId == 'fill') {
+      final hadGradient = shapeFillGradient != null;
+      clearShapeFillGradient();
+      if (hadGradient) notifyListeners();
+    }
+    if (ownerId == 'tool:shape' && controlId == 'stroke') {
+      final hadGradient = shapeStrokeGradient != null;
+      clearShapeStrokeGradient();
+      if (hadGradient) notifyListeners();
+    }
+    unawaited(
+      _enqueue(
+        () => _handle.setNumber(
+          ownerId: ownerId,
+          controlId: controlId,
+          value: value.toDouble(),
+        ),
       ),
-    ),
-  );
+    );
+    if (ownerId == 'tool:shape' && controlId == 'strokeWidth') {
+      final width = value.toDouble();
+      if (width > 0 && shapeStrokeGradient != null) {
+        applyShapeStrokeGradientWithWidth(width);
+      }
+    }
+  }
 
   @override
   void setChoice(String ownerId, String controlId, String value) => unawaited(
@@ -1078,6 +1113,18 @@ class FfiSession extends ImaginSession {
         },
         fallback: false,
         actionLabel: 'Ouverture',
+      );
+
+  @override
+  Future<bool> importLayerBytes(Uint8List bytes, {required String name}) =>
+      _enqueueResult<bool>(
+        () async {
+          await _handle.importLayer(bytes: bytes, fileName: name);
+          _syncSnapshot();
+          return true;
+        },
+        fallback: false,
+        actionLabel: 'Import',
       );
 
   @override

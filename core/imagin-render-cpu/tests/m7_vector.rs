@@ -186,12 +186,50 @@ fn rectangle_solide_pixels_exacts() {
             cap: LineCap::Butt,
             join: LineJoin::Miter,
             dash: Vec::new(),
+
+            gradient: None,
         }),
         fill_rule: FillRule::NonZero,
     };
     assert!(rasterize_vector_tile(&zero_stroke, TileId::new(0, 0), 256, 256).is_none());
     zero_stroke.stroke.as_mut().unwrap().width = 2.0;
     assert!(rasterize_vector_tile(&zero_stroke, TileId::new(0, 0), 256, 256).is_some());
+}
+
+#[test]
+fn contour_degrade_lin_aire_rend_deux_couleurs() {
+    let data = VectorData {
+        shape: None,
+        path: rect_path(20.0, 20.0, 100.0, 60.0),
+        fill: None,
+        stroke: Some(PathStroke {
+            color: Rgba8::new(0, 0, 0, 0),
+            width: 12.0,
+            cap: LineCap::Butt,
+            join: LineJoin::Miter,
+            dash: Vec::new(),
+            gradient: Some(Fill::LinearGradient {
+                start: Vec2::new(20.0, 20.0),
+                end: Vec2::new(120.0, 20.0),
+                stops: vec![
+                    GradientStop {
+                        offset: 0.0,
+                        color: Rgba8::rgb(255, 0, 0),
+                    },
+                    GradientStop {
+                        offset: 1.0,
+                        color: Rgba8::rgb(0, 0, 255),
+                    },
+                ],
+            }),
+        }),
+        fill_rule: FillRule::NonZero,
+    };
+    let tile = rasterize_vector_tile(&data, TileId::new(0, 0), 256, 256).expect("contour");
+    let left = tile.get(30, 20);
+    let right = tile.get(110, 20);
+    assert!(left.r > 200 && left.b < 80, "gauche rouge : {left:?}");
+    assert!(right.b > 200 && right.r < 80, "droite bleue : {right:?}");
 }
 
 #[test]
@@ -330,6 +368,8 @@ fn contour_tirets_caps_et_jonctions() {
             cap: LineCap::Butt,
             join: LineJoin::Miter,
             dash: vec![20.0, 20.0],
+
+            gradient: None,
         }),
         fill_rule: FillRule::NonZero,
     };
@@ -358,6 +398,8 @@ fn contour_tirets_caps_et_jonctions() {
             cap: LineCap::Butt,
             join: LineJoin::Miter,
             dash: Vec::new(),
+
+            gradient: None,
         }),
         fill_rule: FillRule::NonZero,
     };
@@ -391,6 +433,8 @@ fn contour_tirets_caps_et_jonctions() {
             cap: LineCap::Butt,
             join: LineJoin::Miter,
             dash: Vec::new(),
+
+            gradient: None,
         }),
         fill_rule: FillRule::NonZero,
     };

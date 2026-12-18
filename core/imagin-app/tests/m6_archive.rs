@@ -258,6 +258,135 @@ fn nouvel_identifiant_unique_apres_import() {
 }
 
 #[test]
+fn ouvrir_un_recent_reel_restaure_l_archive_et_non_la_demo() {
+    let archive = build_modified_state().to_archive();
+    let mut state = SessionState::seeded();
+    state
+        .apply(SessionCommand::OpenArchive(archive.clone()))
+        .expect("ouverture archive");
+    let demo = state
+        .snapshot()
+        .recents
+        .iter()
+        .find(|recent| recent.name == "Affiche Festival")
+        .cloned()
+        .expect("récent de démonstration");
+    state
+        .apply(SessionCommand::OpenRecent(demo.clone()))
+        .expect("ouverture démo");
+    assert_eq!(
+        state
+            .snapshot()
+            .document
+            .as_ref()
+            .map(|doc| doc.name.as_str()),
+        Some("Affiche Festival")
+    );
+
+    let real = state
+        .snapshot()
+        .recents
+        .iter()
+        .find(|recent| recent.name == "Archive")
+        .cloned()
+        .expect("récent du projet ouvert");
+    state
+        .apply(SessionCommand::OpenRecent(real))
+        .expect("réouverture projet");
+    assert_eq!(state.to_archive(), archive);
+    let snapshot = state.snapshot();
+    assert_eq!(
+        snapshot.document.as_ref().map(|doc| doc.name.as_str()),
+        Some("Archive")
+    );
+    assert_eq!(snapshot.history[0].label, "Ouverture — Archive");
+    assert_eq!(
+        state.ensure_demo_region(Rect::from_size(32, 24)),
+        0,
+        "un projet réel ne doit pas être remplacé par l'illustration de démo"
+    );
+}
+
+#[test]
+fn ouvrir_un_recent_reel_conserve_les_modifications_et_la_fermeture() {
+    let mut state = SessionState::seeded();
+    state
+        .apply(SessionCommand::CreateDocument(NewDocumentSpec {
+            name: "Mon Projet".to_string(),
+            width: 80,
+            height: 60,
+            resolution: 72.0,
+            color_space: "sRGB".to_string(),
+            bit_depth: 8,
+            background: "Transparent".to_string(),
+        }))
+        .expect("création");
+    let demo = state
+        .snapshot()
+        .recents
+        .iter()
+        .find(|recent| recent.name == "Affiche Festival")
+        .cloned()
+        .expect("démo");
+    state
+        .apply(SessionCommand::OpenRecent(demo.clone()))
+        .expect("démo");
+    let project = state
+        .snapshot()
+        .recents
+        .iter()
+        .find(|recent| recent.name == "Mon Projet")
+        .cloned()
+        .expect("récent créé");
+    state
+        .apply(SessionCommand::OpenRecent(project))
+        .expect("réouverture projet");
+    state
+        .apply(SessionCommand::AddLayer {
+            kind: LayerKind::Raster,
+            name: "Retouche".to_string(),
+        })
+        .expect("modification");
+    let expected = state.to_archive();
+    state
+        .apply(SessionCommand::OpenRecent(demo))
+        .expect("retour démo");
+
+    // La fermeture mémorise aussi l'état courant avant de vider la session.
+    assert_eq!(state.snapshot().recents[0].name, "Mon Projet");
+    let project = state
+        .snapshot()
+        .recents
+        .iter()
+        .find(|recent| recent.name == "Mon Projet")
+        .cloned()
+        .expect("récent modifié");
+    state
+        .apply(SessionCommand::OpenRecent(project))
+        .expect("réouverture modifiée");
+    assert_eq!(state.to_archive(), expected);
+    assert!(state
+        .snapshot()
+        .layers
+        .iter()
+        .any(|layer| layer.name.starts_with("Retouche")));
+    state
+        .apply(SessionCommand::CloseDocument)
+        .expect("fermeture");
+    let project = state
+        .snapshot()
+        .recents
+        .iter()
+        .find(|recent| recent.name == "Mon Projet")
+        .cloned()
+        .expect("récent après fermeture");
+    state
+        .apply(SessionCommand::OpenRecent(project))
+        .expect("réouverture après fermeture");
+    assert_eq!(state.to_archive(), expected);
+}
+
+#[test]
 fn commande_open_archive_restaure_et_incremente() {
     let archive = build_modified_state().to_archive();
     let mut target = SessionState::seeded();

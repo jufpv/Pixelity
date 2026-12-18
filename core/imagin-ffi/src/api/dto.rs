@@ -276,6 +276,8 @@ pub struct PathStrokeDto {
     pub join: String,
     /// Motif de tirets en pixels (vide = continu).
     pub dash: Vec<f32>,
+    /// Dégradé optionnel du contour (sinon `color_argb` est utilisé).
+    pub gradient: Option<FillDto>,
 }
 
 /// Données d'un calque vectoriel (M7).

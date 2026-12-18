@@ -1,7 +1,48 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/export_rules.dart';
+import 'package:imagin/domain/models.dart';
+import 'package:imagin/domain/session.dart';
 
 void main() {
+  test('MockSession produit un export SVG vectoriel', () async {
+    final session = MockSession();
+    addTearDown(session.dispose);
+    session.createDocument(
+      const NewDocumentSpec(name: 'Affiche', width: 200, height: 100),
+    );
+    session.addVectorLayer(
+      const VectorData(
+        path: VectorPathData([
+          SubpathData(
+            nodes: [
+              PathNodeData(point: VectorPointData(10, 10)),
+              PathNodeData(point: VectorPointData(60, 10)),
+              PathNodeData(point: VectorPointData(60, 60)),
+            ],
+            closed: true,
+          ),
+        ]),
+        fill: FillData.solid(0xFFFF0000),
+      ),
+    );
+    final artifact = await session.exportDocumentFile(
+      ExportSettings(format: 'svg', scale: 2),
+    );
+    expect(artifact, isNotNull);
+    expect(artifact!.fileName, 'Affiche.svg');
+    expect(artifact.mimeType, 'image/svg+xml');
+    expect(artifact.width, 400);
+    expect(artifact.height, 200);
+    final svg = utf8.decode(artifact.bytes);
+    expect(svg, contains('<svg '));
+    expect(svg, contains('viewBox="0 0 200 100"'));
+    expect(svg, contains('<path '));
+    expect(svg, contains('#ff0000'));
+  });
+
   group('exportFormatIsLossy', () {
     test('reconnaît les formats avec perte', () {
       expect(exportFormatIsLossy('jpeg'), isTrue);
@@ -31,6 +72,7 @@ void main() {
       expect(exportFormatSupportsAlpha('png'), isTrue);
       expect(exportFormatSupportsAlpha('webp'), isTrue);
       expect(exportFormatSupportsAlpha('tiff'), isTrue);
+      expect(exportFormatSupportsAlpha('svg'), isTrue);
     });
 
     test('rejette les formats sans transparence et inconnus', () {
@@ -73,6 +115,10 @@ void main() {
         (pixels * 0.7).round(),
       );
       expect(
+        estimateExportBytes(format: 'svg', pixels: pixels, quality: 0.9),
+        (pixels * 0.35).round(),
+      );
+      expect(
         estimateExportBytes(format: 'pdf', pixels: pixels, quality: 0.9),
         (pixels * 0.5).round(),
       );
@@ -80,16 +126,28 @@ void main() {
 
     test('la qualité influence jpeg et webp uniquement', () {
       const pixels = 500000;
-      final jpegLow =
-          estimateExportBytes(format: 'jpeg', pixels: pixels, quality: 0.1);
-      final jpegHigh =
-          estimateExportBytes(format: 'jpeg', pixels: pixels, quality: 1);
+      final jpegLow = estimateExportBytes(
+        format: 'jpeg',
+        pixels: pixels,
+        quality: 0.1,
+      );
+      final jpegHigh = estimateExportBytes(
+        format: 'jpeg',
+        pixels: pixels,
+        quality: 1,
+      );
       expect(jpegHigh, greaterThan(jpegLow));
 
-      final webpLow =
-          estimateExportBytes(format: 'webp', pixels: pixels, quality: 0.1);
-      final webpHigh =
-          estimateExportBytes(format: 'webp', pixels: pixels, quality: 1);
+      final webpLow = estimateExportBytes(
+        format: 'webp',
+        pixels: pixels,
+        quality: 0.1,
+      );
+      final webpHigh = estimateExportBytes(
+        format: 'webp',
+        pixels: pixels,
+        quality: 1,
+      );
       expect(webpHigh, greaterThan(webpLow));
 
       expect(
@@ -98,16 +156,16 @@ void main() {
       );
     });
 
-    test('zéro pixel donne zéro octet et format inconnu vaut 0.5 par pixel', () {
-      expect(
-        estimateExportBytes(format: 'png', pixels: 0, quality: 0.9),
-        0,
-      );
-      expect(
-        estimateExportBytes(format: 'inconnu', pixels: 1000, quality: 0.9),
-        500,
-      );
-    });
+    test(
+      'zéro pixel donne zéro octet et format inconnu vaut 0.5 par pixel',
+      () {
+        expect(estimateExportBytes(format: 'png', pixels: 0, quality: 0.9), 0);
+        expect(
+          estimateExportBytes(format: 'inconnu', pixels: 1000, quality: 0.9),
+          500,
+        );
+      },
+    );
   });
 
   group('exportScaleForWidthPreset', () {

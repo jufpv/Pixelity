@@ -47,7 +47,8 @@ class _ExportSheetState extends State<ExportSheet> {
   bool _busy = false;
   String? _error;
 
-  ExportFormat get _current => catalog.exportFormats.firstWhere((f) => f.id == _format);
+  ExportFormat get _current =>
+      catalog.exportFormats.firstWhere((f) => f.id == _format);
   bool get _lossy => exportFormatIsLossy(_format);
   bool get _supportsAlpha => exportFormatSupportsAlpha(_format);
   AppStrings get _strings => AppStrings.forLanguage(widget.session.language);
@@ -64,18 +65,20 @@ class _ExportSheetState extends State<ExportSheet> {
       pixels: _pixels,
       quality: _quality,
     );
-    if (bytes > 1024 * 1024) return '≈ ${(bytes / (1024 * 1024)).toStringAsFixed(1)} Mo';
+    if (bytes > 1024 * 1024) {
+      return '≈ ${(bytes / (1024 * 1024)).toStringAsFixed(1)} Mo';
+    }
     return '≈ ${(bytes / 1024).round()} Ko';
   }
 
   ExportSettings get _settings => ExportSettings(
-        format: _format,
-        quality: _quality,
-        scale: _scale,
-        profile: _profile,
-        keepMetadata: _metadata,
-        transparent: _transparent,
-      );
+    format: _format,
+    quality: _quality,
+    scale: _scale,
+    profile: _profile,
+    keepMetadata: _metadata,
+    transparent: _transparent,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -87,7 +90,9 @@ class _ExportSheetState extends State<ExportSheet> {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
         child: Column(
           children: [
             const SheetGrabber(),
@@ -135,7 +140,12 @@ class _ExportSheetState extends State<ExportSheet> {
                   ),
                   if (_current.experimental)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.s, Gaps.m, 0),
+                      padding: const EdgeInsets.fromLTRB(
+                        Gaps.m,
+                        Gaps.s,
+                        Gaps.m,
+                        0,
+                      ),
                       child: Text(
                         strings.format('exportExperimentalWarning', {
                           'name': _current.name,
@@ -151,7 +161,8 @@ class _ExportSheetState extends State<ExportSheet> {
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
                       itemCount: catalog.exportPresets.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: Gaps.xs),
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(width: Gaps.xs),
                       itemBuilder: (context, i) {
                         final p = catalog.exportPresets[i];
                         final active = i == _preset;
@@ -229,30 +240,42 @@ class _ExportSheetState extends State<ExportSheet> {
                     label: strings.t('exportCopy'),
                     icon: Icons.copy_all_outlined,
                     hint: strings.t('exportCopyHint'),
-                    onTap: () => showToast(
-                      context,
-                      strings.t('exportCopyUnavailable'),
-                    ),
+                    onTap: () =>
+                        showToast(context, strings.t('exportCopyUnavailable')),
                   ),
                   if (_error != null)
                     Container(
                       key: const ValueKey('export-error'),
-                      margin: const EdgeInsets.fromLTRB(Gaps.m, Gaps.s, Gaps.m, 0),
+                      margin: const EdgeInsets.fromLTRB(
+                        Gaps.m,
+                        Gaps.s,
+                        Gaps.m,
+                        0,
+                      ),
                       padding: const EdgeInsets.all(Gaps.m),
                       decoration: BoxDecoration(
                         color: Pal.danger.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(Radii.m),
-                        border: Border.all(color: Pal.danger.withValues(alpha: 0.35)),
+                        border: Border.all(
+                          color: Pal.danger.withValues(alpha: 0.35),
+                        ),
                       ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.error_outline, size: 17, color: Pal.danger),
+                          const Icon(
+                            Icons.error_outline,
+                            size: 17,
+                            color: Pal.danger,
+                          ),
                           const SizedBox(width: Gaps.s),
                           Expanded(
                             child: Text(
                               _error!,
-                              style: const TextStyle(fontSize: 12, color: Pal.danger),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Pal.danger,
+                              ),
                             ),
                           ),
                         ],
@@ -263,7 +286,12 @@ class _ExportSheetState extends State<ExportSheet> {
             ),
             const Divider(height: 1),
             Padding(
-              padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.m, Gaps.m, Gaps.l),
+              padding: const EdgeInsets.fromLTRB(
+                Gaps.m,
+                Gaps.m,
+                Gaps.m,
+                Gaps.l,
+              ),
               child: PrimaryButton(
                 key: const ValueKey('export-submit'),
                 label: _busy
@@ -319,14 +347,9 @@ class _ExportSheetState extends State<ExportSheet> {
     return failure == null ? artifact : null;
   }
 
-  Future<void> _export() async {
-    final artifact = await _produce();
-    if (artifact == null || !mounted) return;
-    final message = artifact.width > 0 && artifact.height > 0
-        ? '${artifact.message} · ${artifact.width} × ${artifact.height} px'
-        : artifact.message;
-    Navigator.pop(context, message);
-  }
+  /// Le bouton principal « Exporter » produit le fichier puis ouvre le
+  /// sélecteur de destination système (`ACTION_CREATE_DOCUMENT`).
+  Future<void> _export() => _saveToDevice();
 
   Future<void> _saveToDevice() async {
     final artifact = await _produce();

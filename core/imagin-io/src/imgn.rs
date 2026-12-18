@@ -328,6 +328,8 @@ struct PathStrokeManifest {
     join: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     dash: Vec<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gradient: Option<FillManifest>,
 }
 
 fn default_fill_rule() -> String {
@@ -813,6 +815,7 @@ impl From<PathStroke> for PathStrokeManifest {
             cap: stroke.cap.as_str().to_string(),
             join: stroke.join.as_str().to_string(),
             dash: stroke.dash,
+            gradient: stroke.gradient.map(Into::into),
         }
     }
 }
@@ -831,6 +834,7 @@ impl TryFrom<PathStrokeManifest> for PathStroke {
             cap,
             join,
             dash: stroke.dash,
+            gradient: stroke.gradient.map(Into::into),
         })
     }
 }

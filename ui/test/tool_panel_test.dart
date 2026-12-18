@@ -842,7 +842,7 @@ void main() {
     );
 
     // La bibliothèque de formes n'est plus un panneau séparé : elle vit dans
-    // l'outil Forme de la barre d'outils de droite.
+    // la pilule du bas de l'outil Forme.
     await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
     expect(find.text('Bibliothèque de formes'), findsNothing);
@@ -854,16 +854,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-tool-shape')));
     await tester.pumpAndSettle();
-    expect(find.byType(ToolSettingsPanel), findsOneWidget);
-    expect(find.byKey(const ValueKey('shape-presets')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('shape-preset-Rectangle')),
-      findsOneWidget,
-    );
+    expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(find.byType(BottomToolPill), findsOneWidget);
     expect(
       find.byKey(const ValueKey('control-slider-tool:shape-strokeWidth')),
       findsOneWidget,
     );
+    expect(find.byKey(const ValueKey('shape-chip-rectangle')), findsOneWidget);
+    expect(find.byKey(const ValueKey('vector-boolean-union')), findsNothing);
+
+    // La pilule booléens vit désormais dans Sélection de calque.
+    await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('vector-boolean-union')), findsOneWidget);
+    expect(find.byKey(const ValueKey('shape-chip-rectangle')), findsNothing);
   });
 
   testWidgets('le panneau Effets s\'ouvre à droite depuis la pilule photo', (

@@ -153,6 +153,7 @@ class MainActivity : FlutterActivity() {
                                     Intent.EXTRA_MIME_TYPES,
                                     arrayOf(
                                         "image/*",
+                                        "image/svg+xml",
                                         "application/octet-stream",
                                         "application/zip",
                                         "application/x-imgn",

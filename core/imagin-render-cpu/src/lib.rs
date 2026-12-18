@@ -446,7 +446,7 @@ fn prepared_vector_bounds(data: &VectorData) -> Rect {
     }
     let mut padding = 1.0f32;
     if let Some(stroke) = &data.stroke {
-        if stroke.width.is_finite() && stroke.width > 0.0 && stroke.color.a > 0 {
+        if stroke.is_visible() {
             padding = padding.max(stroke.width * 0.5 + 1.0);
         }
     }

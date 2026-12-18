@@ -393,6 +393,126 @@ class FillData {
   final List<GradientStopData> stops;
 }
 
+/// Spécification de remplissage dégradé de l'outil Forme, indépendante de la
+/// géométrie du calque cible : les arrêts sont projetés sur la boîte
+/// englobante locale de la forme ou du tracé.
+class ShapeFillGradientData {
+  const ShapeFillGradientData({
+    required this.kind,
+    required this.stops,
+    this.angleDegrees = 0,
+  });
+
+  /// `linear` ou `radial`.
+  final String kind;
+  final List<GradientStopData> stops;
+
+  /// Angle du dégradé linéaire en degrés (0° = gauche vers droite).
+  final double angleDegrees;
+
+  /// Extrait un dégradé d'un remplissage de calque (linéaire ou radial).
+  static ShapeFillGradientData? fromFill(FillData? fill) {
+    if (fill == null || fill.kind == 'solid' || fill.stops.length < 2) {
+      return null;
+    }
+    var angle = 0.0;
+    if (fill.kind == 'linear' && fill.start != null && fill.end != null) {
+      final dx = fill.end!.x - fill.start!.x;
+      final dy = fill.end!.y - fill.start!.y;
+      if (dx.isFinite && dy.isFinite && (dx != 0 || dy != 0)) {
+        angle = math.atan2(dy, dx) * 180 / math.pi;
+        if (angle < 0) angle += 360;
+      }
+    }
+    return ShapeFillGradientData(
+      kind: fill.kind == 'radial' ? 'radial' : 'linear',
+      stops: List.of(fill.stops),
+      angleDegrees: angle,
+    );
+  }
+
+  /// Construit le remplissage concret pour une boîte englobante locale.
+  FillData toFillData(Rect bounds) {
+    final sorted = [...stops]..sort((a, b) => a.offset.compareTo(b.offset));
+    final normalized = [
+      for (final stop in sorted)
+        GradientStopData(stop.offset.clamp(0.0, 1.0), stop.colorArgb),
+    ];
+    final left = bounds.left.isFinite ? bounds.left : 0.0;
+    final top = bounds.top.isFinite ? bounds.top : 0.0;
+    final width = bounds.width.isFinite && bounds.width > 0
+        ? bounds.width
+        : 1.0;
+    final height = bounds.height.isFinite && bounds.height > 0
+        ? bounds.height
+        : 1.0;
+    if (kind == 'radial') {
+      final cx = left + width / 2;
+      final cy = top + height / 2;
+      final radius = math.max(0.5, math.max(width, height) / 2);
+      if (normalized.isEmpty) {
+        return const FillData.solid(0xFF000000);
+      }
+      return FillData.radial(
+        center: VectorPointData(cx, cy),
+        radius: radius,
+        stops: normalized,
+      );
+    }
+    if (normalized.isEmpty) return const FillData.solid(0xFF000000);
+    final radians = angleDegrees * math.pi / 180;
+    final cosA = math.cos(radians);
+    final sinA = math.sin(radians);
+    final cx = left + width / 2;
+    final cy = top + height / 2;
+    final halfLength = (width * cosA.abs() + height * sinA.abs()) / 2;
+    final dx = cosA * halfLength;
+    final dy = sinA * halfLength;
+    return FillData.linear(
+      start: VectorPointData(cx - dx, cy - dy),
+      end: VectorPointData(cx + dx, cy + dy),
+      stops: normalized,
+    );
+  }
+}
+
+/// Boîte englobante locale d'un contenu vectoriel (coordonnées des tracés).
+Rect vectorDataBounds(VectorData data) {
+  final shape = data.shape;
+  if (shape != null) {
+    final w = shape.width.isFinite && shape.width > 0 ? shape.width : 1.0;
+    final h = shape.height.isFinite && shape.height > 0 ? shape.height : 1.0;
+    final x = shape.x.isFinite ? shape.x : 0.0;
+    final y = shape.y.isFinite ? shape.y : 0.0;
+    return Rect.fromLTWH(x, y, w, h);
+  }
+  double? minX;
+  double? minY;
+  double? maxX;
+  double? maxY;
+  void include(VectorPointData? p) {
+    if (p == null || !p.x.isFinite || !p.y.isFinite) return;
+    minX = minX == null ? p.x : math.min(minX!, p.x);
+    minY = minY == null ? p.y : math.min(minY!, p.y);
+    maxX = maxX == null ? p.x : math.max(maxX!, p.x);
+    maxY = maxY == null ? p.y : math.max(maxY!, p.y);
+  }
+
+  for (final subpath in data.path.subpaths) {
+    for (final node in subpath.nodes) {
+      include(node.point);
+      include(node.inHandle);
+      include(node.outHandle);
+    }
+  }
+  if (minX == null || minY == null || maxX == null || maxY == null) {
+    return const Rect.fromLTWH(0, 0, 1, 1);
+  }
+  final width = math.max(1.0, maxX! - minX!);
+  final height = math.max(1.0, maxY! - minY!);
+  return Rect.fromLTWH(minX!, minY!, width, height);
+}
+
 /// Contour d'un tracé vectoriel.
 class PathStrokeData {
   const PathStrokeData({
@@ -401,12 +521,16 @@ class PathStrokeData {
     this.cap = 'butt',
     this.join = 'miter',
     this.dash = const [],
+    this.gradient,
   });
   final int colorArgb;
   final double width;
   final String cap;
   final String join;
   final List<double> dash;
+
+  /// Dégradé optionnel du contour (sinon [colorArgb] est utilisé).
+  final FillData? gradient;
 }
 
 /// Données d'un calque vectoriel.

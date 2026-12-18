@@ -4,6 +4,7 @@
 //! l'acteur ait appliqué la commande : Dart les enchaîne donc dans l'ordre via
 //! une file de `Future`s. Les instantanés arrivent ensuite par le flux.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -13,8 +14,8 @@ use imagin_app::ports::{
 };
 use imagin_app::{SessionActor, SessionArchive, SessionCommand, SessionSnapshot, SessionState};
 use imagin_core::{
-    BooleanOp, ColorProfile, ContentMap, ControlStore, Document, ExportSettings, Layer, LayerKind,
-    Rect, Rgba8, TileGrid, VectorData, VectorPath,
+    Affine, BooleanOp, ColorProfile, ContentMap, ControlStore, Document, ExportSettings, Fill,
+    Layer, LayerKind, Rect, Rgba8, TileGrid, Vec2, VectorData, VectorPath,
 };
 use imagin_io::{DecodedImage, EncodeOptions, ImageFormat, WalJournal};
 
@@ -318,6 +319,51 @@ impl SessionHandle {
         settings: ExportSettingsDto,
     ) -> Result<ExportFileDto, ImaginError> {
         let core_settings: ExportSettings = settings.clone().into();
+        if settings.format.trim().eq_ignore_ascii_case("svg") {
+            let _target_profile =
+                ColorProfile::parse_label(&settings.profile).ok_or_else(|| ImaginError {
+                    code: "invalid_profile".to_string(),
+                    message: format!("Profil colorimétrique inconnu : {}", settings.profile),
+                    detail: None,
+                })?;
+            let scale = if settings.scale.is_finite() {
+                settings.scale.clamp(0.01, 4.0)
+            } else {
+                1.0
+            };
+            let archive = {
+                let guard = self
+                    .actor
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let Some(actor) = guard.as_ref() else {
+                    return Err(session_closed());
+                };
+                actor.archive().map_err(ImaginError::from)?
+            };
+            let Some(document) = archive.document.as_ref() else {
+                return Err(no_document());
+            };
+            let document_name = document.name.clone();
+            let doc_width = document.width;
+            let doc_height = document.height;
+            let bytes = imagin_io::export_svg(&archive, scale).map_err(ImaginError::from)?;
+            let width = ((doc_width as f64 * scale).round().max(1.0)) as u32;
+            let height = ((doc_height as f64 * scale).round().max(1.0)) as u32;
+            let file_name = format!("{document_name}.svg");
+            let message = format!(
+                "Export — {file_name} ({width} px de large, {})",
+                core_settings.summary()
+            );
+            return Ok(ExportFileDto {
+                bytes,
+                file_name,
+                mime_type: "image/svg+xml".to_string(),
+                message,
+                width,
+                height,
+            });
+        }
         let format = ImageFormat::parse(&settings.format)
             .filter(|format| !matches!(format, ImageFormat::Heic))
             .ok_or_else(|| ImaginError {
@@ -418,7 +464,9 @@ impl SessionHandle {
         imagin_io::write_archive(&archive).map_err(ImaginError::from)
     }
 
-    /// Ouvre des octets bruts : archive `.imgn` (ZIP) ou image décodable (M6).
+    /// Ouvre des octets bruts : archive `.imgn` (ZIP), SVG vectoriel ou image
+    /// décodable. Les formats non `.imgn` passent par le même moteur d'import
+    /// que l'import de calque (SVG avec dégradés/styles multiples, images).
     pub fn open_document_bytes(
         &self,
         bytes: Vec<u8>,
@@ -429,6 +477,8 @@ impl SessionHandle {
             bytes.starts_with(&[0x50, 0x4B, 0x03, 0x04]) || lower_name.ends_with(".imgn");
         let archive = if is_archive {
             imagin_io::read_archive(&bytes).map_err(ImaginError::from)?
+        } else if lower_name.ends_with(".svg") || looks_like_svg(&bytes) {
+            archive_from_svg(&bytes, &file_name)?
         } else {
             let decoded = imagin_io::decode_image(&bytes).map_err(ImaginError::from)?;
             archive_from_decoded(decoded, &file_name)?
@@ -1103,6 +1153,92 @@ impl SessionHandle {
             id,
             data: data.into(),
         })
+    }
+
+    /// Importe un fichier dans le document courant : image (JPEG, PNG, WebP,
+    /// TIFF, HEIC) en calque pixel, SVG en calque vectoriel.
+    ///
+    /// Le contenu est centré dans le canevas et réduit si nécessaire pour y
+    /// tenir sans déformation.
+    pub fn import_layer(&self, bytes: Vec<u8>, file_name: String) -> Result<(), ImaginError> {
+        if bytes.is_empty() {
+            return Err(ImaginError {
+                code: "empty_import".to_string(),
+                message: "Le fichier sélectionné est vide.".to_string(),
+                detail: None,
+            });
+        }
+        let snapshot = self.snapshot();
+        let Some(document) = snapshot.document else {
+            return Err(no_document());
+        };
+        let doc_width = document.width.max(1) as f32;
+        let doc_height = document.height.max(1) as f32;
+        let lower = file_name.to_ascii_lowercase();
+        let is_svg = lower.ends_with(".svg") || looks_like_svg(&bytes);
+        if is_svg {
+            let imported = imagin_io::parse_svg(&bytes).map_err(ImaginError::from)?;
+            let (scale, tx, ty) =
+                fit_transform(doc_width, doc_height, imported.width, imported.height);
+            let affine = Affine::translation(tx, ty) * Affine::scale(scale);
+            let name = imported_layer_name(&file_name, "SVG");
+            let mut layers: Vec<(String, VectorData)> = imported
+                .layers
+                .into_iter()
+                .map(|layer| {
+                    let mut data = layer.data;
+                    transform_imported_vector(&mut data, affine, scale);
+                    (layer.name, data)
+                })
+                .collect();
+            if layers.len() == 1 {
+                let (_, data) = layers.remove(0);
+                self.dispatch(SessionCommand::AddVectorLayer {
+                    data,
+                    name: Some(name),
+                })
+            } else {
+                self.dispatch(SessionCommand::AddVectorGroup { name, layers })
+            }
+        } else {
+            let decoded = imagin_io::decode_image(&bytes).map_err(ImaginError::from)?;
+            let expected = (decoded.width as usize)
+                .checked_mul(decoded.height as usize)
+                .and_then(|pixels| pixels.checked_mul(4))
+                .ok_or_else(|| ImaginError {
+                    code: "invalid_image".to_string(),
+                    message: "Dimensions d'image décodée invalides.".to_string(),
+                    detail: None,
+                })?;
+            if decoded.width == 0 || decoded.height == 0 || decoded.pixels.len() != expected {
+                return Err(ImaginError {
+                    code: "invalid_image".to_string(),
+                    message: "Dimensions ou pixels décodés incohérents.".to_string(),
+                    detail: None,
+                });
+            }
+            let width = decoded.width;
+            let height = decoded.height;
+            let pixels = decoded.pixels;
+            let grid = TileGrid::from_fn(width, height, |x, y| {
+                let offset = ((y as usize) * width as usize + x as usize) * 4;
+                Rgba8::new(
+                    pixels[offset],
+                    pixels[offset + 1],
+                    pixels[offset + 2],
+                    pixels[offset + 3],
+                )
+            })
+            .into_unbounded();
+            let (scale, tx, ty) = fit_transform(doc_width, doc_height, width as f32, height as f32);
+            let transform = Affine::translation(tx, ty) * Affine::scale(scale);
+            let name = imported_layer_name(&file_name, "Image");
+            self.dispatch(SessionCommand::AddRasterLayer {
+                name,
+                tiles: Arc::new(grid),
+                transform,
+            })
+        }
     }
 
     /// Fusionne les sous-tracés d'un calque vectoriel en une géométrie unifiée
@@ -1933,6 +2069,156 @@ fn no_document() -> ImaginError {
         message: "Aucun document ouvert.".to_string(),
         detail: None,
     }
+}
+
+/// Vrai si les octets ressemblent à un document SVG (même sans extension).
+fn looks_like_svg(bytes: &[u8]) -> bool {
+    let head = &bytes[..bytes.len().min(4096)];
+    let text = String::from_utf8_lossy(head);
+    let text = text.trim_start_matches('\u{feff}').trim_start();
+    let lower = text.to_ascii_lowercase();
+    (lower.starts_with("<svg") || lower.starts_with("<?xml") || lower.starts_with("<!doctype"))
+        && lower.contains("<svg")
+}
+
+/// Nom de calque dérivé du nom de fichier, sans extension.
+fn imported_layer_name(file_name: &str, fallback: &str) -> String {
+    Path::new(file_name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .map(str::trim)
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or(fallback)
+        .to_string()
+}
+
+fn imported_point(point: Vec2, affine: Affine) -> Vec2 {
+    let (x, y) = affine.apply(point.x, point.y);
+    Vec2::new(x, y)
+}
+
+fn transform_imported_vector(data: &mut VectorData, affine: Affine, scale: f32) {
+    data.path = data.path.clone().transformed(affine);
+    if let Some(fill) = data.fill.as_mut() {
+        match fill {
+            Fill::Solid(_) => {}
+            Fill::LinearGradient { start, end, .. } => {
+                *start = imported_point(*start, affine);
+                *end = imported_point(*end, affine);
+            }
+            Fill::RadialGradient { center, radius, .. } => {
+                *center = imported_point(*center, affine);
+                *radius *= scale;
+            }
+        }
+    }
+    if let Some(stroke) = data.stroke.as_mut() {
+        stroke.width *= scale;
+        for dash in &mut stroke.dash {
+            *dash *= scale;
+        }
+    }
+}
+
+/// Facteur et translation pour centrer un contenu dans le document courant.
+fn fit_transform(doc_width: f32, doc_height: f32, width: f32, height: f32) -> (f32, f32, f32) {
+    if !doc_width.is_finite()
+        || !doc_height.is_finite()
+        || !width.is_finite()
+        || !height.is_finite()
+        || doc_width <= 0.0
+        || doc_height <= 0.0
+        || width <= 0.0
+        || height <= 0.0
+    {
+        return (1.0, 0.0, 0.0);
+    }
+    let scale = (doc_width / width)
+        .min(doc_height / height)
+        .clamp(f32::EPSILON, 1.0);
+    let tx = (doc_width - width * scale) * 0.5;
+    let ty = (doc_height - height * scale) * 0.5;
+    (scale, tx, ty)
+}
+
+/// Construit un nouveau document vectoriel depuis un SVG, avec les mêmes
+/// règles d'import que l'ajout de calque (regroupement des styles multiples,
+/// dégradés résolus, ordre d'empilement du fond vers le premier plan).
+fn archive_from_svg(bytes: &[u8], file_name: &str) -> Result<SessionArchive, ImaginError> {
+    let imported = imagin_io::parse_svg(bytes).map_err(ImaginError::from)?;
+    let width = imported.width.ceil().clamp(1.0, 32768.0) as u32;
+    let height = imported.height.ceil().clamp(1.0, 32768.0) as u32;
+    let stem = Path::new(file_name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .map(str::trim)
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or("document")
+        .to_string();
+    let layer_base = imported_layer_name(file_name, "SVG");
+    let document = Document {
+        name: stem,
+        width,
+        height,
+        resolution: 72.0,
+        color_space: "sRGB".to_string(),
+        bit_depth: 8,
+        dirty: false,
+        seed: 1,
+    };
+    let mut layers = Vec::new();
+    let layer_count = imported.layers.len();
+    let selected_layer = if layer_count == 1 {
+        let layer = imported.layers.into_iter().next().expect("un calque SVG");
+        let id = "l-1".to_string();
+        layers.push(
+            Layer::new(id.clone(), layer_base, LayerKind::Vector)
+                .with_subtitle("Vecteur")
+                .with_vector(layer.data),
+        );
+        Some(id)
+    } else {
+        let group_id = "l-1".to_string();
+        layers.push(Layer::new(group_id.clone(), layer_base, LayerKind::Group));
+        let mut name_counts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut top_child = None;
+        for (next_id, layer) in (2u32..).zip(imported.layers.into_iter().rev()) {
+            let base = layer.name.trim();
+            let base = if base.is_empty() { "Tracé" } else { base };
+            let count = name_counts.entry(base.to_string()).or_insert(0);
+            *count += 1;
+            let child_name = if *count == 1 {
+                base.to_string()
+            } else {
+                format!("{base} {count}")
+            };
+            let id = format!("l-{next_id}");
+            if top_child.is_none() {
+                top_child = Some(id.clone());
+            }
+            layers.push(
+                Layer::new(id, child_name, LayerKind::Vector)
+                    .with_subtitle("Vecteur")
+                    .with_vector(layer.data)
+                    .with_depth(1),
+            );
+        }
+        top_child.or(Some(group_id))
+    };
+    Ok(SessionArchive {
+        schema_version: 1,
+        document: Some(document),
+        layers,
+        selected_layer,
+        content: ContentMap::new(),
+        applied_adjustments: Vec::new(),
+        controls: ControlStore::new(),
+        source_width: width,
+        source_height: height,
+        crop: None,
+        selection: None,
+        preview_bypass: false,
+    })
 }
 
 /// Construit une archive de document depuis une image décodée (import M6).
@@ -3155,6 +3441,44 @@ mod tests {
     }
 
     #[test]
+    fn export_svg_contient_les_traces_et_degrade() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Vecteur", 64, 64);
+        let mut dto = m7_vector_dto();
+        dto.fill = Some(FillDto {
+            kind: "linear".to_string(),
+            color_argb: None,
+            start: Some(Vec2Dto { x: 0.0, y: 0.0 }),
+            end: Some(Vec2Dto { x: 64.0, y: 0.0 }),
+            center: None,
+            radius: 0.0,
+            stops: vec![
+                GradientStopDto {
+                    offset: 0.0,
+                    color_argb: 0xFFFF0000,
+                },
+                GradientStopDto {
+                    offset: 1.0,
+                    color_argb: 0xFF0000FF,
+                },
+            ],
+        });
+        handle
+            .add_vector_layer(dto, Some("Forme".to_string()))
+            .expect("calque vectoriel");
+        let file = handle
+            .export_document_bytes(export_settings("svg", 1.0, "sRGB"))
+            .expect("export SVG");
+        let svg = String::from_utf8(file.bytes).expect("UTF-8");
+        assert!(svg.contains("<svg "));
+        assert!(svg.contains("<linearGradient"));
+        assert!(svg.contains("<path "));
+        assert_eq!(file.file_name, "Vecteur.svg");
+        assert_eq!(file.mime_type, "image/svg+xml");
+        handle.shutdown();
+    }
+
+    #[test]
     fn export_jpeg_webp_tiff_signatures() {
         let handle = create_session().expect("session");
         small_document(&handle, "Formats", 16, 16);
@@ -3191,7 +3515,7 @@ mod tests {
     fn export_formats_experimentaux_rejetes() {
         let handle = create_session().expect("session");
         small_document(&handle, "Petit", 8, 8);
-        for format in ["pdf", "psd", "svg", "heic", "inconnu"] {
+        for format in ["pdf", "psd", "heic", "inconnu"] {
             let error = handle
                 .export_document_bytes(export_settings(format, 1.0, "sRGB"))
                 .expect_err("format refusé");
@@ -3308,6 +3632,298 @@ mod tests {
             snapshot.history.last().expect("historique").label,
             "Ouverture — photo"
         );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn import_png_ajoute_un_calque_pixel_centre_dans_le_document() {
+        let handle = create_cpu_session().expect("session CPU");
+        small_document(&handle, "Import", 100, 100);
+        let pixels = vec![255u8; 40 * 20 * 4];
+        let png = imagin_io::encode_image(
+            40,
+            20,
+            &pixels,
+            &EncodeOptions {
+                format: ImageFormat::Png,
+                ..EncodeOptions::default()
+            },
+        )
+        .expect("PNG encodé");
+        let before = handle.snapshot().layers.len();
+        handle
+            .import_layer(png, "logo.png".to_string())
+            .expect("import PNG");
+        let snapshot = handle.snapshot();
+        assert_eq!(snapshot.layers.len(), before + 1);
+        let layer = &snapshot.layers[0];
+        assert_eq!(layer.name, "logo");
+        assert_eq!(layer.kind, LayerKindDto::Raster);
+        assert_eq!(layer.subtitle.as_deref(), Some("40 × 20 px"));
+        assert_eq!(layer.width, 40);
+        assert_eq!(layer.height, 20);
+        assert_eq!(layer.transform.e, 30.0);
+        assert_eq!(layer.transform.f, 40.0);
+        assert_eq!(snapshot.selected_layer.as_deref(), Some(layer.id.as_str()));
+        assert_eq!(
+            snapshot.history.last().expect("historique").label,
+            "Importer — logo"
+        );
+        assert_eq!(
+            snapshot.history.last().expect("historique").icon,
+            "file_upload_outlined"
+        );
+        let thumbnail = handle
+            .layer_thumbnail(layer.id.clone(), 64)
+            .expect("vignette");
+        assert!(!thumbnail.is_empty());
+        handle.shutdown();
+    }
+
+    #[test]
+    fn import_svg_ajoute_un_calque_vectoriel_centre() {
+        let handle = create_cpu_session().expect("session CPU");
+        small_document(&handle, "Import", 100, 100);
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 40 20">
+            <rect width="40" height="20" fill="#ff0000"/>
+        </svg>"##;
+        handle
+            .import_layer(svg.to_vec(), "logo.svg".to_string())
+            .expect("import SVG");
+        let snapshot = handle.snapshot();
+        let layer = &snapshot.layers[0];
+        assert_eq!(layer.name, "logo");
+        assert_eq!(layer.kind, LayerKindDto::Vector);
+        let vector = layer.vector.as_ref().expect("données vectorielles");
+        assert_eq!(
+            vector.fill.as_ref().and_then(|fill| fill.color_argb),
+            Some(0xFFFF0000)
+        );
+        assert_eq!(vector.path.subpaths.len(), 1);
+        let nodes = &vector.path.subpaths[0].nodes;
+        assert_eq!(nodes[0].point.x, 30.0);
+        assert_eq!(nodes[0].point.y, 40.0);
+        assert_eq!(nodes[2].point.x, 70.0);
+        assert_eq!(nodes[2].point.y, 60.0);
+        assert_eq!(snapshot.selected_layer.as_deref(), Some(layer.id.as_str()));
+        handle.shutdown();
+    }
+
+    #[test]
+    fn import_svg_degrades_cree_un_groupe_vectoriel_multicolore() {
+        let handle = create_cpu_session().expect("session CPU");
+        small_document(&handle, "Import", 100, 100);
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 362 362">
+            <defs>
+                <linearGradient id="fond" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="362">
+                    <stop offset="0" stop-color="#009100"/>
+                    <stop offset="0.06" stop-color="#009700"/>
+                    <stop offset="1" stop-color="#92F200"/>
+                </linearGradient>
+                <linearGradient id="plume" gradientUnits="userSpaceOnUse" x1="0" y1="85" x2="0" y2="306">
+                    <stop offset="0" stop-color="#F2F9F2"/>
+                    <stop offset="1" stop-color="#D5F5D4"/>
+                </linearGradient>
+            </defs>
+            <rect width="362" height="362" fill="url(#fond)"/>
+            <path fill="url(#plume)" d="M298 54 L66 312 L298 312 Z"/>
+        </svg>"##;
+        handle
+            .import_layer(svg.to_vec(), "icone-plume.svg".to_string())
+            .expect("import SVG dégradés");
+        let snapshot = handle.snapshot();
+        assert_eq!(snapshot.layers[0].name, "icone-plume");
+        assert_eq!(snapshot.layers[0].kind, LayerKindDto::Group);
+        assert_eq!(snapshot.layers[0].depth, 0);
+        // Le premier plan (plume) est au-dessus du fond (rectangle).
+        let plume = &snapshot.layers[1];
+        let background = &snapshot.layers[2];
+        assert_eq!(plume.name, "Tracé");
+        assert_eq!(plume.kind, LayerKindDto::Vector);
+        assert_eq!(plume.depth, 1);
+        assert_eq!(background.name, "Rectangle");
+        assert_eq!(background.kind, LayerKindDto::Vector);
+        assert_eq!(background.depth, 1);
+        assert_eq!(snapshot.selected_layer.as_deref(), Some(plume.id.as_str()));
+        assert_eq!(
+            snapshot.history.last().expect("historique").label,
+            "Importer — icone-plume"
+        );
+
+        let plume_fill = plume
+            .vector
+            .as_ref()
+            .and_then(|vector| vector.fill.as_ref())
+            .expect("dégradé plume");
+        assert_eq!(plume_fill.kind, "linear");
+        let plume_stops = &plume_fill.stops;
+        assert_eq!(plume_stops.len(), 2);
+        assert_eq!(plume_stops[0].color_argb, 0xFFF2F9F2);
+        assert_eq!(plume_stops[1].color_argb, 0xFFD5F5D4);
+        assert!((plume_fill.start.as_ref().unwrap().y - 8500.0 / 362.0).abs() < 0.05);
+        assert!((plume_fill.end.as_ref().unwrap().y - 30600.0 / 362.0).abs() < 0.05);
+
+        let background_fill = background
+            .vector
+            .as_ref()
+            .and_then(|vector| vector.fill.as_ref())
+            .expect("dégradé fond");
+        assert_eq!(background_fill.kind, "linear");
+        let background_stops = &background_fill.stops;
+        assert_eq!(background_stops.len(), 3);
+        assert_eq!(background_stops[0].color_argb, 0xFF009100);
+        assert_eq!(background_stops[1].color_argb, 0xFF009700);
+        assert_eq!(background_stops[2].color_argb, 0xFF92F200);
+        assert!((background_fill.start.as_ref().unwrap().y).abs() < 0.05);
+        assert!((background_fill.end.as_ref().unwrap().y - 100.0).abs() < 0.05);
+
+        // Vérifie que la couleur est bien rastérisée (fond vert, pas noir).
+        let frame = handle
+            .request_viewport(ViewportRequestDto {
+                x: 0.0,
+                y: 0.0,
+                width: 100.0,
+                height: 100.0,
+                out_width: 100,
+                out_height: 100,
+            })
+            .expect("frame");
+        let offset = (5 * 100 + 5) * 4;
+        assert!(
+            frame.pixels[offset + 1] > 100 && frame.pixels[offset + 2] < 40,
+            "pixel de fond inattendu : {:?}",
+            &frame.pixels[offset..offset + 4]
+        );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn ouvrir_un_svg_depuis_l_accueil_cree_le_document_vectoriel_multicolore() {
+        let handle = create_cpu_session().expect("session CPU");
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 362 362">
+            <defs>
+                <linearGradient id="fond" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="362">
+                    <stop offset="0" stop-color="#009100"/>
+                    <stop offset="1" stop-color="#92F200"/>
+                </linearGradient>
+                <linearGradient id="plume" gradientUnits="userSpaceOnUse" x1="0" y1="85" x2="0" y2="306">
+                    <stop offset="0" stop-color="#F2F9F2"/>
+                    <stop offset="1" stop-color="#D5F5D4"/>
+                </linearGradient>
+            </defs>
+            <rect width="362" height="362" fill="url(#fond)"/>
+            <path fill="url(#plume)" d="M298 54 L66 312 L298 312 Z"/>
+        </svg>"##;
+        handle
+            .open_document_bytes(svg.to_vec(), "icone-plume.svg".to_string())
+            .expect("ouverture SVG");
+        let snapshot = handle.snapshot();
+        let document = snapshot.document.expect("document");
+        assert_eq!(document.name, "icone-plume");
+        assert_eq!((document.width, document.height), (512, 512));
+        assert_eq!(snapshot.layers.len(), 3);
+        assert_eq!(snapshot.layers[0].name, "icone-plume");
+        assert_eq!(snapshot.layers[0].kind, LayerKindDto::Group);
+        assert_eq!(snapshot.layers[1].name, "Tracé");
+        assert_eq!(snapshot.layers[2].name, "Rectangle");
+        assert_eq!(snapshot.layers[1].kind, LayerKindDto::Vector);
+        assert_eq!(snapshot.layers[2].kind, LayerKindDto::Vector);
+        assert_eq!(
+            snapshot.layers[1]
+                .vector
+                .as_ref()
+                .and_then(|vector| vector.fill.as_ref())
+                .map(|fill| fill.kind.as_str()),
+            Some("linear")
+        );
+        assert_eq!(
+            snapshot.layers[2]
+                .vector
+                .as_ref()
+                .and_then(|vector| vector.fill.as_ref())
+                .map(|fill| fill.kind.as_str()),
+            Some("linear")
+        );
+        assert_eq!(
+            snapshot.selected_layer.as_deref(),
+            Some(snapshot.layers[1].id.as_str())
+        );
+        assert_eq!(
+            snapshot.history.last().expect("historique").label,
+            "Ouverture — icone-plume"
+        );
+        assert_eq!(snapshot.recents[0].name, "icone-plume");
+        handle.shutdown();
+    }
+
+    #[test]
+    fn rouvrir_un_recent_restaure_l_archive_reelle() {
+        let handle = create_cpu_session().expect("session CPU");
+        small_document(&handle, "Mon Projet", 48, 32);
+        handle
+            .add_layer(LayerKindDto::Vector, "Vecteur".to_string())
+            .expect("calque");
+        let bytes = handle.save_native_document().expect("archive");
+        handle.shutdown();
+
+        let handle = create_cpu_session().expect("session CPU");
+        handle
+            .open_document_bytes(bytes, "Mon Projet.imgn".to_string())
+            .expect("ouverture projet");
+        let real = handle
+            .snapshot()
+            .recents
+            .into_iter()
+            .find(|recent| recent.name == "Mon Projet")
+            .expect("récent du projet");
+        let demo = handle
+            .snapshot()
+            .recents
+            .into_iter()
+            .find(|recent| recent.name == "Affiche Festival")
+            .expect("récent de démo");
+        handle.open_recent(demo).expect("démo");
+        assert_eq!(
+            handle
+                .snapshot()
+                .document
+                .map(|document| document.name)
+                .as_deref(),
+            Some("Affiche Festival")
+        );
+
+        handle.open_recent(real).expect("réouverture projet");
+        let snapshot = handle.snapshot();
+        assert_eq!(
+            snapshot
+                .document
+                .as_ref()
+                .map(|document| document.name.as_str()),
+            Some("Mon Projet")
+        );
+        assert!(snapshot
+            .layers
+            .iter()
+            .any(|layer| layer.name.starts_with("Vecteur") && layer.kind == LayerKindDto::Vector));
+        assert_eq!(
+            snapshot.history.last().expect("historique").label,
+            "Ouverture — Mon Projet"
+        );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn import_layer_refuse_sans_document_et_fichier_vide() {
+        let handle = create_cpu_session().expect("session CPU");
+        let error = handle
+            .import_layer(Vec::new(), "vide.png".to_string())
+            .expect_err("fichier vide");
+        assert_eq!(error.code, "empty_import");
+        handle.close_document().expect("fermeture");
+        let error = handle
+            .import_layer(vec![1, 2, 3], "photo.png".to_string())
+            .expect_err("sans document");
+        assert_eq!(error.code, "no_document");
         handle.shutdown();
     }
 
@@ -3448,6 +4064,7 @@ mod tests {
                 cap: "round".to_string(),
                 join: "bevel".to_string(),
                 dash: vec![4.0, 2.0],
+                gradient: None,
             }),
             fill_rule: "evenodd".to_string(),
         }

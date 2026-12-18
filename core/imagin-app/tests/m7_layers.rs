@@ -2,12 +2,13 @@
 //! historique, arbre de rendu et archive de session.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use imagin_app::{EventKind, SessionCommand, SessionState};
 use imagin_core::{
     Affine, DropShadow, Fill, FillRule, LayerKind, LayerStyle, LineCap, LineJoin, NewDocumentSpec,
     PathNode, PathStroke, Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke,
-    Subpath, TextAlign, TextData, Vec2, VectorData, VectorPath,
+    Subpath, TextAlign, TextData, TileGrid, Vec2, VectorData, VectorPath,
 };
 
 fn path_with(points: &[(f32, f32)], closed: bool) -> VectorPath {
@@ -97,6 +98,134 @@ fn layer_id(state: &SessionState, id: &str) -> String {
 }
 
 #[test]
+fn style_forme_modifie_tous_les_traces_du_calque_vecteur_actif() {
+    let mut state = SessionState::seeded();
+    let path = VectorPath {
+        subpaths: vec![
+            Subpath {
+                nodes: vec![
+                    PathNode::corner(Vec2::new(10.0, 10.0)),
+                    PathNode::corner(Vec2::new(40.0, 10.0)),
+                    PathNode::corner(Vec2::new(40.0, 40.0)),
+                ],
+                closed: true,
+            },
+            Subpath {
+                nodes: vec![
+                    PathNode::corner(Vec2::new(60.0, 20.0)),
+                    PathNode::corner(Vec2::new(90.0, 20.0)),
+                    PathNode::corner(Vec2::new(90.0, 60.0)),
+                ],
+                closed: true,
+            },
+        ],
+    };
+    apply(
+        &mut state,
+        SessionCommand::AddVectorLayer {
+            data: VectorData {
+                shape: None,
+                path: path.clone(),
+                fill: Some(Fill::Solid(Rgba8::rgb(255, 0, 0))),
+                stroke: None,
+                fill_rule: FillRule::NonZero,
+            },
+            name: Some("Vecteur".to_string()),
+        },
+    );
+    let vector_id = state.snapshot().selected_layer.expect("calque vecteur");
+    let set = |state: &mut SessionState, control: &str, value: f64| {
+        apply(
+            state,
+            SessionCommand::SetNumber {
+                owner_id: "tool:shape".to_string(),
+                control_id: control.to_string(),
+                value,
+            },
+        );
+    };
+
+    set(&mut state, "fill", 0xFF00FF00u32 as f64);
+    let layer = |state: &SessionState, id: &str| {
+        state
+            .snapshot()
+            .layers
+            .into_iter()
+            .find(|layer| layer.id == id)
+            .expect("calque")
+    };
+    let vector = layer(&state, &vector_id).vector.expect("vecteur");
+    assert_eq!(vector.fill, Some(Fill::Solid(Rgba8::rgb(0, 255, 0))));
+    assert_eq!(vector.path, path);
+    assert!(vector.stroke.is_none());
+
+    // Une couleur de contour sans épaisseur ne crée pas de trait visible.
+    set(&mut state, "stroke", 0xFF0000FFu32 as f64);
+    assert!(layer(&state, &vector_id).vector.unwrap().stroke.is_none());
+
+    // L'épaisseur crée le contour avec la couleur choisie.
+    set(&mut state, "strokeWidth", 4.0);
+    let vector = layer(&state, &vector_id).vector.unwrap();
+    let stroke = vector.stroke.expect("contour");
+    assert_eq!(stroke.color, Rgba8::rgb(0, 0, 255));
+    assert_eq!(stroke.width, 4.0);
+    assert_eq!(stroke.cap, LineCap::Round);
+    assert_eq!(stroke.join, LineJoin::Round);
+
+    // Changer la couleur du contour met à jour le trait existant.
+    set(&mut state, "stroke", 0xFF112233u32 as f64);
+    let vector = layer(&state, &vector_id).vector.unwrap();
+    assert_eq!(vector.stroke.unwrap().color, Rgba8::rgb(0x11, 0x22, 0x33));
+    assert_eq!(vector.path, path);
+
+    // Épaisseur nulle retire le contour.
+    set(&mut state, "strokeWidth", 0.0);
+    assert!(layer(&state, &vector_id).vector.unwrap().stroke.is_none());
+
+    // Sur un calque raster, les réglages restent des valeurs d'outil.
+    apply(&mut state, SessionCommand::SelectLayer("l-bg".to_string()));
+    set(&mut state, "fill", 0xFFABCDEFu32 as f64);
+    let vector = layer(&state, &vector_id).vector.unwrap();
+    assert_eq!(vector.fill, Some(Fill::Solid(Rgba8::rgb(0, 255, 0))));
+}
+
+#[test]
+fn ajout_raster_importe_applique_transformation_et_historique() {
+    let mut state = SessionState::seeded();
+    let grid = TileGrid::from_fn(4, 2, |_, _| Rgba8::rgb(255, 0, 0));
+    let transform = Affine::translation(10.0, 20.0) * Affine::scale(2.0);
+    let kind = apply(
+        &mut state,
+        SessionCommand::AddRasterLayer {
+            name: "Logo".to_string(),
+            tiles: Arc::new(grid),
+            transform,
+        },
+    );
+    assert_eq!(kind, EventKind::Layers);
+    let snapshot = state.snapshot();
+    let layer = &snapshot.layers[0];
+    assert_eq!(layer.name, "Logo");
+    assert_eq!(layer.kind, LayerKind::Raster);
+    assert_eq!(layer.subtitle.as_deref(), Some("4 × 2 px"));
+    assert_eq!(layer.transform, transform);
+    assert_eq!(layer.bounds, Rect::new(0, 0, 4, 2));
+    assert_eq!(snapshot.selected_layer.as_deref(), Some(layer.id.as_str()));
+    assert_eq!(snapshot.history.last().unwrap().label, "Importer — Logo");
+    assert_eq!(
+        snapshot.history.last().unwrap().icon,
+        "file_upload_outlined"
+    );
+    let model = state.document_model();
+    let node = model.find(&layer.id).expect("nœud raster importé");
+    assert!(node.content.tiles().is_some());
+    // L'annulation retire le calque importé et son contenu.
+    apply(&mut state, SessionCommand::Undo);
+    let snapshot = state.snapshot();
+    assert!(snapshot.layers.iter().all(|layer| layer.name != "Logo"));
+}
+
+#[test]
 fn ajout_vectoriel_nom_sous_titre_selection_et_arbre() {
     let mut state = SessionState::seeded();
     let revision = state.render_revision();
@@ -160,6 +289,8 @@ fn ajout_vectoriel_nom_sous_titre_selection_et_arbre() {
                     cap: LineCap::Round,
                     join: LineJoin::Bevel,
                     dash: vec![4.0, 2.0],
+
+                    gradient: None,
                 }),
                 fill_rule: FillRule::EvenOdd,
             },
@@ -1002,6 +1133,8 @@ fn archive_session_conserve_vector_text_et_styles() {
                     cap: LineCap::Round,
                     join: LineJoin::Round,
                     dash: vec![6.0, 3.0],
+
+                    gradient: None,
                 }),
                 fill_rule: FillRule::EvenOdd,
             },

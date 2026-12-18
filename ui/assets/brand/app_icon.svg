@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 332 332">
+  <defs>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e84a56"/>
+      <stop offset="1" stop-color="#b22035"/>
+    </linearGradient>
+    <linearGradient id="mount" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#cf3445"/>
+      <stop offset="0.55" stop-color="#a51f34"/>
+      <stop offset="1" stop-color="#891325"/>
+    </linearGradient>
+  </defs>
+  <rect width="332" height="332" fill="#1b1b1d"/>
+  <g transform="translate(166 164.5) scale(0.84) translate(-166 -164.5)">
+  <circle cx="97" cy="72" r="47" fill="url(#sun)" stroke="#f05a6c" stroke-width="3.6"/>
+  <path d="M 76 304
+           C 42 304 21 287 22 259
+           C 23 238 37 219 49 194
+           C 61 169 67 156 86 156
+           C 106 156 113 182 133 188
+           C 155 194 166 171 180 148
+           C 195 123 207 102 230 103
+           C 255 104 267 134 279 167
+           C 292 202 306 230 310 258
+           C 314 282 301 304 270 304 Z"
+        fill="url(#mount)" stroke="#f05a6c" stroke-width="3.6" stroke-linejoin="round"/>
+  </g>
+</svg>

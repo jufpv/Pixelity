@@ -5,9 +5,9 @@ import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/models.dart';
 import 'package:imagin/features/editor/bottom_nodes_controls.dart';
+import 'package:imagin/features/editor/bottom_shape_controls.dart';
 import 'package:imagin/features/editor/canvas_view.dart';
 import 'package:imagin/features/editor/canvas_zoom.dart';
-import 'package:imagin/features/editor/tool_settings_panel.dart';
 import 'package:imagin/features/editor/vector_tools.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -121,16 +121,16 @@ Future<void> _dragDoc(
   await tester.pump();
 }
 
-Future<void> _pumpPanel(WidgetTester tester, _RecordingSession session) async {
+Future<void> _pumpShapesPill(WidgetTester tester) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(420, 1000);
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(
-    MaterialApp(
+    const MaterialApp(
       home: Scaffold(
-        body: SizedBox(
-          width: 320,
-          height: 1000,
-          child: ToolSettingsPanel(session: session),
+        body: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: BottomShapeShapesControls(),
         ),
       ),
     ),
@@ -206,19 +206,63 @@ void main() {
     expect(layer.vector!.shape!.kind, 'rectangle');
   });
 
+  testWidgets(
+    'outil Forme : une nouvelle forme utilise le remplissage dégradé actif',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.selectTool('shape');
+      session.setNumber('tool:shape', 'strokeWidth', 6);
+      session.setShapeFillGradient(
+        const ShapeFillGradientData(
+          kind: 'linear',
+          stops: [
+            GradientStopData(0, 0xFFFF0000),
+            GradientStopData(1, 0xFF0000FF),
+          ],
+        ),
+      );
+      session.setShapeStrokeGradient(
+        const ShapeFillGradientData(
+          kind: 'linear',
+          stops: [
+            GradientStopData(0, 0xFF00FF00),
+            GradientStopData(1, 0xFF000000),
+          ],
+        ),
+      );
+      await tester.pump();
+      await _dragDoc(tester, const Offset(20, 30), const Offset(80, 70));
+
+      expect(session.addedVectors, hasLength(1));
+      final data = session.addedVectors.single;
+      expect(data.fill, isNotNull);
+      expect(data.fill!.kind, 'linear');
+      expect(data.fill!.stops.map((s) => s.colorArgb), [
+        0xFFFF0000,
+        0xFF0000FF,
+      ]);
+      expect(data.fill!.start!.x, closeTo(20, 1));
+      expect(data.fill!.end!.x, closeTo(80, 1));
+      expect(data.fill!.start!.y, closeTo(50, 1));
+      expect(data.stroke, isNotNull);
+      expect(data.stroke!.width, 6);
+      expect(data.stroke!.gradient, isNotNull);
+      expect(data.stroke!.gradient!.kind, 'linear');
+      expect(data.stroke!.gradient!.stops.first.colorArgb, 0xFF00FF00);
+    },
+  );
+
   testWidgets('bibliothèque de formes : sélection d\'une étoile puis tracé', (
     tester,
   ) async {
     final session = await _pumpCanvas(tester);
     session.selectTool('shape');
     await tester.pump();
-    await _pumpPanel(tester, session);
+    await _pumpShapesPill(tester);
 
     final chip = find.byKey(const ValueKey('shape-chip-star'));
     expect(chip, findsOneWidget);
-    final chipSize = tester.getSize(chip);
-    expect(chipSize.width, greaterThanOrEqualTo(48));
-    expect(chipSize.height, greaterThanOrEqualTo(48));
+    expect(tester.getSize(chip), const Size(40, 40));
     await tester.tap(chip);
     await tester.pump();
     expect(selectedShapeKind.value, 'star');

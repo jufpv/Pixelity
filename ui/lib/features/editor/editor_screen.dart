@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
@@ -27,15 +28,27 @@ import 'tool_bottom_router.dart';
 import 'tool_rail.dart';
 import 'tool_settings_panel.dart';
 
+enum _AddLayerAction { pixel, vector, text, importFile }
+
 class EditorScreen extends StatefulWidget {
   const EditorScreen({
     super.key,
     required this.session,
     this.migratedBottomPillTools = kMigratedBottomPillTools,
+    this.initialRecent,
+    this.waitForCanvasFrame = false,
   });
 
   final ImaginSession session;
   final Set<String> migratedBottomPillTools;
+
+  /// Récent à ouvrir au montage de l'éditeur ; le canevas reste masqué avec
+  /// une roue de chargement jusqu'à la première frame du projet.
+  final RecentDocument? initialRecent;
+
+  /// Attendre la première frame du document déjà chargé (ex. import Ouvrir)
+  /// avant d'afficher le canevas.
+  final bool waitForCanvasFrame;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -58,6 +71,9 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _layersOpen = true;
   final CanvasZoom _zoom = CanvasZoom();
   final ValueNotifier<int> _cropValidation = ValueNotifier<int>(0);
+  final ValueNotifier<bool> _canvasReady = ValueNotifier<bool>(false);
+  bool _canvasLoading = false;
+  bool _documentReady = false;
 
   static const double _headerRowHeight = 48;
   static const double _railWidth = 40;
@@ -80,6 +96,37 @@ class _EditorScreenState extends State<EditorScreen> {
     super.initState();
     _shellSignature = _computeShellSignature();
     widget.session.addListener(_onSessionChanged);
+    _canvasReady.addListener(_onCanvasReadyChanged);
+    final loadCanvas =
+        (widget.initialRecent != null || widget.waitForCanvasFrame) &&
+        session.usesRustCore;
+    if (loadCanvas) {
+      _canvasLoading = true;
+      _documentReady = widget.initialRecent == null;
+    } else {
+      _documentReady = true;
+    }
+    final recent = widget.initialRecent;
+    if (recent != null) {
+      unawaited(_loadInitialRecent(recent));
+    }
+  }
+
+  Future<void> _loadInitialRecent(RecentDocument recent) async {
+    await session.openRecentAsync(recent);
+    if (!mounted) return;
+    _documentReady = true;
+    _maybeFinishCanvasLoading();
+  }
+
+  void _onCanvasReadyChanged() {
+    _maybeFinishCanvasLoading();
+  }
+
+  void _maybeFinishCanvasLoading() {
+    if (!mounted || !_canvasLoading || !_documentReady) return;
+    if (session.usesRustCore && !_canvasReady.value) return;
+    setState(() => _canvasLoading = false);
   }
 
   @override
@@ -95,6 +142,8 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   void dispose() {
     widget.session.removeListener(_onSessionChanged);
+    _canvasReady.removeListener(_onCanvasReadyChanged);
+    _canvasReady.dispose();
     _cropValidation.dispose();
     _zoom.dispose();
     super.dispose();
@@ -120,7 +169,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final toolId = s.activeToolId;
     final hasBottomPill =
         usesBottomToolPill(toolId, migrated: widget.migratedBottomPillTools) &&
-        s.activeTool.options.isNotEmpty;
+        (s.activeTool.options.isNotEmpty || toolId == 'layerSelect');
     final layersLayout = s.layers
         .map(
           (l) =>
@@ -155,7 +204,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _addLayerWithTypeChoice() async {
     final strings = AppStrings.forLanguage(session.language);
-    final kind = await showDialog<LayerKind>(
+    final action = await showDialog<_AddLayerAction>(
       context: context,
       builder: (dialogContext) => SimpleDialog(
         key: const ValueKey('add-layer-type-dialog'),
@@ -163,7 +212,8 @@ class _EditorScreenState extends State<EditorScreen> {
         children: [
           SimpleDialogOption(
             key: const ValueKey('add-layer-type-pixel'),
-            onPressed: () => Navigator.pop(dialogContext, LayerKind.raster),
+            onPressed: () =>
+                Navigator.pop(dialogContext, _AddLayerAction.pixel),
             child: Row(
               children: [
                 const Icon(Icons.photo_size_select_actual_outlined, size: 20),
@@ -174,7 +224,8 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
           SimpleDialogOption(
             key: const ValueKey('add-layer-type-vector'),
-            onPressed: () => Navigator.pop(dialogContext, LayerKind.vector),
+            onPressed: () =>
+                Navigator.pop(dialogContext, _AddLayerAction.vector),
             child: Row(
               children: [
                 const Icon(Icons.polyline_outlined, size: 20),
@@ -185,7 +236,7 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
           SimpleDialogOption(
             key: const ValueKey('add-layer-type-text'),
-            onPressed: () => Navigator.pop(dialogContext, LayerKind.text),
+            onPressed: () => Navigator.pop(dialogContext, _AddLayerAction.text),
             child: Row(
               children: [
                 const Icon(Icons.title, size: 20),
@@ -194,16 +245,55 @@ class _EditorScreenState extends State<EditorScreen> {
               ],
             ),
           ),
+          const Divider(key: ValueKey('add-layer-type-divider'), height: 1),
+          SimpleDialogOption(
+            key: const ValueKey('add-layer-type-import'),
+            onPressed: () =>
+                Navigator.pop(dialogContext, _AddLayerAction.importFile),
+            child: Row(
+              children: [
+                const Icon(Icons.file_upload_outlined, size: 20),
+                const SizedBox(width: 12),
+                Text(strings.t('import')),
+              ],
+            ),
+          ),
         ],
       ),
     );
-    if (kind == null || !mounted) return;
+    if (action == null || !mounted) return;
+    if (action == _AddLayerAction.importFile) {
+      await _importLayerFile();
+      return;
+    }
+    final kind = switch (action) {
+      _AddLayerAction.vector => LayerKind.vector,
+      _AddLayerAction.text => LayerKind.text,
+      _ => LayerKind.raster,
+    };
     final name = switch (kind) {
       LayerKind.vector => 'Vecteur',
       LayerKind.text => 'Texte',
       _ => 'Calque',
     };
     session.addLayer(kind: kind, name: name);
+  }
+
+  Future<void> _importLayerFile() async {
+    final strings = AppStrings.forLanguage(session.language);
+    final picked = await PlatformIo.instance.pickDocument();
+    if (picked == null || !mounted) return;
+    final imported = await session.importLayerBytes(
+      picked.bytes,
+      name: picked.name,
+    );
+    if (!mounted) return;
+    showToast(
+      context,
+      imported
+          ? strings.format('importedLayer', {'name': picked.name})
+          : strings.format('importLayerFailed', {'name': picked.name}),
+    );
   }
 
   bool get _isEditingText {
@@ -283,31 +373,6 @@ class _EditorScreenState extends State<EditorScreen> {
       session.activeToolId,
       migrated: widget.migratedBottomPillTools,
     );
-    final hasBottomPill =
-        activeUsesBottomPill && session.activeTool.options.isNotEmpty;
-    final Widget? bottomPill = hasBottomPill
-        ? ListenableBuilder(
-            listenable: session,
-            builder: (context, _) {
-              final pill = buildBottomToolPill(
-                context,
-                session,
-                migrated: widget.migratedBottomPillTools,
-                onValidateCrop: _requestCropValidation,
-              );
-              return pill ?? const SizedBox.shrink();
-            },
-          )
-        : null;
-    // Un seul type de panneau : même largeur, même position, même mécanique.
-    // Sur téléphone, le panneau occupe l'espace utile entre les deux rails ;
-    // sur tablette il reste borné à 340 px pour préserver le canevas.
-    final requestedPanelWidth = (media.size.width * 0.70).clamp(240.0, 340.0);
-    final availablePanelWidth = math.max(
-      160.0,
-      media.size.width - safeLeft - safeRight - _railInset - _railInset - 8.0,
-    );
-    final panelWidth = math.min(requestedPanelWidth, availablePanelWidth);
     // Zone de calques à gauche : sa largeur s'adapte aux lignes de calques,
     // sans dépasser l'espace disponible avant le rail droit.
     final availableLayersWidth = math.max(
@@ -324,6 +389,35 @@ class _EditorScreenState extends State<EditorScreen> {
       layersPanelWidth(session.layers),
       availableLayersWidth,
     );
+    final hasBottomPill =
+        activeUsesBottomPill &&
+        (session.activeTool.options.isNotEmpty ||
+            session.activeToolId == 'layerSelect');
+    final Widget? bottomPill = hasBottomPill
+        ? ListenableBuilder(
+            listenable: session,
+            builder: (context, _) {
+              final pill = buildBottomToolPill(
+                context,
+                session,
+                migrated: widget.migratedBottomPillTools,
+                onValidateCrop: _requestCropValidation,
+                leftObstruction: _layersOpen ? 8.0 + layersSidebarWidth : 0.0,
+                rightObstruction: 8.0 + _rightRailWidth,
+              );
+              return pill ?? const SizedBox.shrink();
+            },
+          )
+        : null;
+    // Un seul type de panneau : même largeur, même position, même mécanique.
+    // Sur téléphone, le panneau occupe l'espace utile entre les deux rails ;
+    // sur tablette il reste borné à 340 px pour préserver le canevas.
+    final requestedPanelWidth = (media.size.width * 0.70).clamp(240.0, 340.0);
+    final availablePanelWidth = math.max(
+      160.0,
+      media.size.width - safeLeft - safeRight - _railInset - _railInset - 8.0,
+    );
+    final panelWidth = math.min(requestedPanelWidth, availablePanelWidth);
     final panel = activeUsesBottomPill && _panel == _toolPanel ? null : _panel;
     final panelOnLeft = _panelOnLeft;
     final panelBottom =
@@ -341,11 +435,18 @@ class _EditorScreenState extends State<EditorScreen> {
                 session: session,
                 zoom: _zoom,
                 cropValidation: _cropValidation,
+                loading: _canvasLoading,
+                frameReady: _canvasReady,
               ),
             ),
           ),
           if (bottomPill != null)
-            Positioned(left: 0, right: 0, bottom: 0, child: bottomPill),
+            Positioned.fill(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: bottomPill,
+              ),
+            ),
           Positioned(
             top: 0,
             left: 0,
@@ -905,11 +1006,15 @@ class _CanvasSessionHost extends StatefulWidget {
     required this.session,
     required this.zoom,
     required this.cropValidation,
+    required this.loading,
+    required this.frameReady,
   });
 
   final ImaginSession session;
   final CanvasZoom zoom;
   final ValueNotifier<int> cropValidation;
+  final bool loading;
+  final ValueNotifier<bool> frameReady;
 
   @override
   State<_CanvasSessionHost> createState() => _CanvasSessionHostState();
@@ -998,6 +1103,8 @@ class _CanvasSessionHostState extends State<_CanvasSessionHost> {
       session: widget.session,
       zoom: widget.zoom,
       cropValidation: widget.cropValidation,
+      loading: widget.loading,
+      frameReady: widget.frameReady,
     );
   }
 }

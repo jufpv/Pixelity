@@ -12,6 +12,8 @@ use std::fmt;
 
 pub mod codec;
 pub mod imgn;
+pub mod svg;
+pub mod svg_export;
 pub mod wal;
 
 pub use codec::{
@@ -21,6 +23,8 @@ pub use codec::{
 pub use imgn::{
     read_archive, read_archive_file, write_archive, write_archive_file, IMGN_SCHEMA_VERSION,
 };
+pub use svg::{parse_svg, SvgImport, SvgLayer};
+pub use svg_export::export_svg;
 pub use wal::WalJournal;
 
 /// Rôle de l'adaptateur, utile aux tests d'architecture et aux diagnostics.

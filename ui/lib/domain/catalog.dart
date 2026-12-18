@@ -3068,7 +3068,7 @@ const List<ExportFormat> exportFormats = [
   ExportFormat('heic', 'HEIC', 'heic', experimental: true),
   ExportFormat('psd', 'PSD', 'psd', experimental: true),
   ExportFormat('pdf', 'PDF', 'pdf', experimental: true),
-  ExportFormat('svg', 'SVG', 'svg', experimental: true),
+  ExportFormat('svg', 'SVG', 'svg'),
 ];
 
 const List<ExportPreset> exportPresets = [

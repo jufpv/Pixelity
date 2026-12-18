@@ -441,6 +441,7 @@ impl From<PathStroke> for PathStrokeDto {
             cap: stroke.cap.as_str().to_string(),
             join: stroke.join.as_str().to_string(),
             dash: stroke.dash,
+            gradient: stroke.gradient.map(Into::into),
         }
     }
 }
@@ -459,6 +460,7 @@ impl From<PathStrokeDto> for PathStroke {
                 .into_iter()
                 .map(|value| finite_or(value, 0.0).max(0.0))
                 .collect(),
+            gradient: stroke.gradient.map(Into::into),
         }
     }
 }
@@ -1213,6 +1215,8 @@ mod tests {
                 cap: LineCap::Square,
                 join: LineJoin::Round,
                 dash: vec![4.0, 2.0],
+
+                gradient: None,
             }),
             fill_rule: FillRule::EvenOdd,
         }
@@ -1408,6 +1412,7 @@ mod tests {
             cap: "inconnu".to_string(),
             join: "inconnu".to_string(),
             dash: vec![2.0, -1.0],
+            gradient: None,
         }
         .into();
         assert_eq!(stroke.cap, LineCap::Butt);

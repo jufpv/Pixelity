@@ -64,7 +64,7 @@ const ADAPTERS: [&str; 5] = [
 /// Bibliothèques tierces autorisées dans les adaptateurs (licences permissives
 /// validées par `cargo deny`, aucune dépendance au pont Flutter ni au domaine
 /// d'un adaptateur voisin).
-const ADAPTER_LIBRARIES: [&str; 22] = [
+const ADAPTER_LIBRARIES: [&str; 23] = [
     "bytemuck",
     "cosmic-text",
     "crc32fast",
@@ -78,6 +78,7 @@ const ADAPTER_LIBRARIES: [&str; 22] = [
     "png",
     "pollster",
     "rayon",
+    "roxmltree",
     "serde",
     "serde_json",
     "sha2",

@@ -13,15 +13,6 @@ import '../editor/editor_screen.dart';
 import '../settings/settings_screen.dart';
 import 'new_document_sheet.dart';
 
-/// Modèles présentés sur l'accueil (livrés avec l'application).
-const List<String> _templateNames = [
-  'Réseaux sociaux',
-  'Affiche',
-  'Print',
-  'Mockup',
-  'Présentation',
-];
-
 class DocumentsScreen extends StatefulWidget {
   const DocumentsScreen({
     super.key,
@@ -80,180 +71,95 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       strings: l10n,
       child: Scaffold(
         backgroundColor: Pal.bg,
-        body: SafeArea(
+        body: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF101A2B), Color(0xFF0B0E14), Color(0xFF090B10)],
+              stops: [0, 0.55, 1],
+            ),
+          ),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final maxWidth = math.min(constraints.maxWidth, 980.0);
-              return Center(
-                child: SizedBox(
-                  width: maxWidth,
-                  child: CustomScrollView(
-                    slivers: [
-                      SliverToBoxAdapter(
-                        child: _Header(
-                          session: session,
-                          strings: l10n,
-                          onSearch: () => _openSearch(context),
-                          onPreferences: () => _openSettings(context),
-                        ),
-                      ),
-                      if (recovered)
-                        SliverPadding(
+              final wide = constraints.maxWidth >= 760;
+              final hero = _HeroContent(
+                session: session,
+                strings: l10n,
+                onCreate: () => _createDocument(context),
+                onImport: () => _importDocument(context),
+              );
+              final recentsPanel = _RecentsPanel(
+                recents: recents,
+                strings: l10n,
+                standalone: !wide,
+                recovered: recovered,
+                onSearch: () => _openSearch(context),
+                onPreferences: () => _openSettings(context),
+                onOpen: (recent) => _openRecent(context, recent),
+              );
+              if (!wide) {
+                return SafeArea(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.only(bottom: Gaps.xl),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
                           padding: const EdgeInsets.fromLTRB(
                             Gaps.l,
-                            0,
-                            Gaps.l,
                             Gaps.m,
+                            Gaps.l,
+                            Gaps.l,
                           ),
-                          sliver: SliverToBoxAdapter(
-                            child: _RecoveredBanner(strings: l10n),
-                          ),
+                          child: hero,
                         ),
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(
-                          Gaps.l,
-                          0,
-                          Gaps.l,
-                          Gaps.l,
-                        ),
-                        sliver: SliverToBoxAdapter(
-                          child: _NewDocumentCard(
-                            strings: l10n,
-                            onTap: () => _createDocument(context),
-                          ),
-                        ),
-                      ),
-                      SliverPadding(
-                        padding: const EdgeInsets.symmetric(horizontal: Gaps.l),
-                        sliver: SliverToBoxAdapter(
-                          child: Row(
-                            children: [
-                              Text(
-                                l10n.t('recent'),
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const Spacer(),
-                              TextButton.icon(
-                                onPressed: () => _importDocument(context),
-                                icon: const Icon(Icons.add, size: 15),
-                                label: Text(l10n.t('import')),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: Pal.accent,
-                                  textStyle: const TextStyle(
-                                    fontFamily: UiFont.family,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(
-                          Gaps.l,
-                          Gaps.s,
-                          Gaps.l,
-                          Gaps.xl,
-                        ),
-                        sliver: SliverGrid(
-                          gridDelegate:
-                              SliverGridDelegateWithMaxCrossAxisExtent(
-                                maxCrossAxisExtent: constraints.maxWidth < 600
-                                    ? 240
-                                    : 300,
-                                mainAxisSpacing: Gaps.m,
-                                crossAxisSpacing: Gaps.m,
-                                childAspectRatio: constraints.maxHeight < 420
-                                    ? 1.7
-                                    : 1.18,
-                              ),
-                          delegate: SliverChildBuilderDelegate(
-                            (context, i) => _RecentCard(
-                              recent: recents[i],
-                              onTap: () {
-                                session.openRecent(recents[i]);
-                                _openEditor(context);
-                              },
-                            ),
-                            childCount: recents.length,
-                          ),
-                        ),
-                      ),
-                      SliverPadding(
-                        padding: const EdgeInsets.symmetric(horizontal: Gaps.l),
-                        sliver: SliverToBoxAdapter(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                l10n.t('templates'),
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: Gaps.s),
-                              SizedBox(
-                                height: 74,
-                                child: ListView(
-                                  scrollDirection: Axis.horizontal,
-                                  children: [
-                                    for (final t in _templateNames)
-                                      Container(
-                                        width: 150,
-                                        margin: const EdgeInsets.only(
-                                          right: Gaps.s,
-                                        ),
-                                        padding: const EdgeInsets.all(Gaps.m),
-                                        decoration: BoxDecoration(
-                                          color: Pal.surface,
-                                          borderRadius: BorderRadius.circular(
-                                            Radii.m,
-                                          ),
-                                          border: Border.all(color: Pal.border),
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            Text(
-                                              t,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              l10n.t('templatesHint'),
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                color: Pal.textFaint,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      SliverToBoxAdapter(
-                        child: _Footer(
-                          usesRustCore: session.usesRustCore,
-                          strings: l10n,
-                        ),
-                      ),
-                    ],
+                        recentsPanel,
+                      ],
+                    ),
                   ),
-                ),
+                );
+              }
+              final panelWidth = (constraints.maxWidth * 0.38).clamp(
+                300.0,
+                430.0,
+              );
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: SafeArea(
+                      right: false,
+                      child: LayoutBuilder(
+                        builder: (context, heroConstraints) {
+                          return SingleChildScrollView(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Gaps.xl,
+                              vertical: Gaps.l,
+                            ),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: math.max(
+                                  0,
+                                  heroConstraints.maxHeight - Gaps.l * 2,
+                                ),
+                              ),
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 440,
+                                  ),
+                                  child: hero,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: panelWidth, child: recentsPanel),
+                ],
               );
             },
           ),
@@ -262,9 +168,26 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     );
   }
 
-  Future<void> _openEditor(BuildContext context) async {
+  Future<void> _openEditor(
+    BuildContext context, {
+    bool waitForCanvasFrame = false,
+  }) async {
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => EditorScreen(session: session)),
+      MaterialPageRoute<void>(
+        builder: (_) => EditorScreen(
+          session: session,
+          waitForCanvasFrame: waitForCanvasFrame,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openRecent(BuildContext context, RecentDocument recent) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EditorScreen(session: session, initialRecent: recent),
+      ),
     );
     if (mounted) setState(() {});
   }
@@ -283,16 +206,17 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       builder: (_) => _SearchDialog(recents: session.recents, strings: l10n),
     );
     if (selected == null || !context.mounted) return;
-    session.openRecent(selected);
-    _openEditor(context);
+    await _openRecent(context, selected);
   }
 
   Future<void> _createDocument(BuildContext context) async {
     final l10n = AppStrings.forLanguage(session.language);
     final spec = await showNewDocumentSheet(context, strings: l10n);
     if (spec == null) return;
-    session.createDocument(spec);
-    if (context.mounted) _openEditor(context);
+    await session.createDocumentAsync(spec);
+    if (context.mounted) {
+      await _openEditor(context, waitForCanvasFrame: true);
+    }
   }
 
   Future<void> _importDocument(BuildContext context) async {
@@ -309,7 +233,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       return;
     }
     showToast(context, l10n.format('imported', {'name': picked.name}));
-    _openEditor(context);
+    _openEditor(context, waitForCanvasFrame: true);
   }
 }
 
@@ -444,134 +368,170 @@ class _RecoveredBanner extends StatelessWidget {
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({
+class _HeroContent extends StatelessWidget {
+  const _HeroContent({
     required this.session,
     required this.strings,
-    required this.onSearch,
-    required this.onPreferences,
+    required this.onCreate,
+    required this.onImport,
   });
+
   final ImaginSession session;
   final AppStrings strings;
-  final VoidCallback onSearch;
-  final VoidCallback onPreferences;
+  final VoidCallback onCreate;
+  final VoidCallback onImport;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Gaps.l, Gaps.l, Gaps.l, Gaps.l),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Pal.accent, Color(0xFF2DD4BF)],
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final compact = screenHeight < 560;
+    final tight = screenHeight < 480;
+    final iconSize = tight ? 48.0 : (compact ? 84.0 : 112.0);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          key: const ValueKey('home-app-logo'),
+          width: iconSize,
+          height: iconSize,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(
+              tight ? 14 : (compact ? 22 : 28),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFFB22035).withValues(alpha: 0.38),
+                blurRadius: 36,
+                spreadRadius: -4,
+                offset: const Offset(0, 14),
               ),
-              borderRadius: BorderRadius.circular(Radii.m),
-            ),
-            child: const Icon(
-              Icons.layers_outlined,
-              color: Colors.white,
-              size: 21,
-            ),
+            ],
           ),
-          const SizedBox(width: Gaps.m),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(appName, style: Theme.of(context).textTheme.titleLarge),
-                Text(
-                  '$appTagline · ${session.layers.isEmpty ? strings.t('noDocumentWorkspace') : 'workspace ${session.workspace}'}',
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(fontSize: 11),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+          child: Image.asset('assets/brand/app_icon.png', fit: BoxFit.cover),
+        ),
+        SizedBox(height: tight ? 8 : (compact ? 18 : 28)),
+        Text(
+          appName,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontFamily: UiFont.family,
+            fontSize: tight ? 26 : (compact ? 34 : 44),
+            fontWeight: FontWeight.w800,
+            letterSpacing: -1.2,
+            color: Pal.text,
+          ),
+        ),
+        if (!tight) ...[
+          const SizedBox(height: 6),
+          Text(
+            appTagline,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontFamily: UiFont.family,
+              fontSize: 14,
+              color: Pal.textDim,
             ),
-          ),
-          IconAction(
-            key: const ValueKey('documents-search-button'),
-            icon: Icons.search,
-            tooltip: strings.t('search'),
-            onPressed: onSearch,
-          ),
-          IconAction(
-            icon: Icons.tune,
-            tooltip: strings.t('preferences'),
-            onPressed: onPreferences,
           ),
         ],
-      ),
+        const SizedBox(height: 4),
+        Text(
+          'Version $appVersion',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontFamily: UiFont.family,
+            fontSize: tight ? 10.5 : 12,
+            color: Pal.textFaint,
+          ),
+        ),
+        SizedBox(height: tight ? 10 : (compact ? 20 : 34)),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _HomeActionButton(
+                key: const ValueKey('documents-new-button'),
+                icon: Icons.add,
+                label: strings.t('newDocument'),
+                onTap: onCreate,
+              ),
+              SizedBox(height: tight ? 6 : 10),
+              _HomeActionButton(
+                key: const ValueKey('documents-open-button'),
+                icon: Icons.folder_open_outlined,
+                label: strings.t('openProject'),
+                onTap: onImport,
+              ),
+            ],
+          ),
+        ),
+        if (!tight) ...[
+          const SizedBox(height: 26),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Text(
+              '$cleanRoomNotice ${strings.t(session.usesRustCore ? 'footerRustCore' : 'footerLocalSession')}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontFamily: UiFont.family,
+                fontSize: 10.5,
+                color: Pal.textFaint,
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
 
-class _NewDocumentCard extends StatelessWidget {
-  const _NewDocumentCard({required this.onTap, required this.strings});
+class _HomeActionButton extends StatelessWidget {
+  const _HomeActionButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
   final VoidCallback onTap;
-  final AppStrings strings;
 
   @override
   Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(15);
     return Material(
-      color: Colors.transparent,
+      color: Colors.white.withValues(alpha: 0.06),
+      borderRadius: radius,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(Radii.l),
+        borderRadius: radius,
+        hoverColor: Colors.white.withValues(alpha: 0.07),
         child: Container(
-          padding: const EdgeInsets.all(Gaps.l),
+          height: MediaQuery.sizeOf(context).height < 480 ? 44 : 54,
+          padding: const EdgeInsets.symmetric(horizontal: Gaps.l),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(Radii.l),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Pal.accent.withValues(alpha: 0.32), Pal.surface],
-            ),
-            border: Border.all(color: Pal.accent.withValues(alpha: 0.35)),
+            borderRadius: radius,
+            border: Border.all(color: Colors.white.withValues(alpha: 0.09)),
           ),
           child: Row(
             children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: Pal.accent,
-                  borderRadius: BorderRadius.circular(Radii.m),
-                ),
-                child: const Icon(Icons.add, color: Colors.white, size: 24),
-              ),
+              Icon(icon, size: 20, color: Pal.text),
               const SizedBox(width: Gaps.m),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      strings.t('newDocument'),
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      strings.t('newDocumentSubtitle'),
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: Pal.textDim,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontFamily: UiFont.family,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: Pal.text,
+                  ),
                 ),
               ),
-              const Icon(Icons.chevron_right, color: Pal.textDim),
+              const Icon(Icons.chevron_right, size: 18, color: Pal.textFaint),
             ],
           ),
         ),
@@ -580,32 +540,186 @@ class _NewDocumentCard extends StatelessWidget {
   }
 }
 
-class _RecentCard extends StatelessWidget {
-  const _RecentCard({required this.recent, required this.onTap});
+class _RecentsPanel extends StatelessWidget {
+  const _RecentsPanel({
+    required this.recents,
+    required this.strings,
+    required this.onOpen,
+    required this.recovered,
+    required this.onSearch,
+    required this.onPreferences,
+    this.standalone = false,
+  });
+
+  final List<RecentDocument> recents;
+  final AppStrings strings;
+  final ValueChanged<RecentDocument> onOpen;
+  final bool recovered;
+  final VoidCallback onSearch;
+  final VoidCallback onPreferences;
+  final bool standalone;
+
+  @override
+  Widget build(BuildContext context) {
+    final safe = standalone ? EdgeInsets.zero : MediaQuery.paddingOf(context);
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            Gaps.l,
+            safe.top + Gaps.s,
+            Gaps.s + safe.right,
+            Gaps.s,
+          ),
+          child: Row(
+            children: [
+              Text(
+                strings.t('recent'),
+                style: const TextStyle(
+                  fontFamily: UiFont.family,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: Pal.text,
+                ),
+              ),
+              const SizedBox(width: Gaps.s),
+              if (recents.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.07),
+                    borderRadius: BorderRadius.circular(Radii.pill),
+                  ),
+                  child: Text(
+                    '${recents.length}',
+                    style: const TextStyle(
+                      fontFamily: UiFont.family,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: Pal.textDim,
+                    ),
+                  ),
+                ),
+              const Spacer(),
+              IconAction(
+                key: const ValueKey('documents-search-button'),
+                icon: Icons.search,
+                tooltip: strings.t('search'),
+                onPressed: onSearch,
+              ),
+              IconAction(
+                icon: Icons.tune,
+                tooltip: strings.t('preferences'),
+                onPressed: onPreferences,
+              ),
+            ],
+          ),
+        ),
+        if (recovered)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              Gaps.m,
+              0,
+              Gaps.m + safe.right,
+              Gaps.s,
+            ),
+            child: _RecoveredBanner(strings: strings),
+          ),
+        if (recents.isEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              Gaps.l,
+              Gaps.l,
+              Gaps.l + safe.right,
+              Gaps.l,
+            ),
+            child: Text(
+              strings.t('searchNoResults'),
+              style: const TextStyle(fontSize: 12, color: Pal.textFaint),
+            ),
+          )
+        else if (standalone)
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(
+              Gaps.m,
+              0,
+              Gaps.m + safe.right,
+              Gaps.l + safe.bottom,
+            ),
+            itemCount: recents.length,
+            separatorBuilder: (_, _) => const SizedBox(height: Gaps.s),
+            itemBuilder: (context, i) =>
+                _RecentRow(recent: recents[i], onTap: () => onOpen(recents[i])),
+          )
+        else
+          Expanded(
+            child: ListView.separated(
+              padding: EdgeInsets.fromLTRB(
+                Gaps.m,
+                0,
+                Gaps.m + safe.right,
+                Gaps.l + safe.bottom,
+              ),
+              itemCount: recents.length,
+              separatorBuilder: (_, _) => const SizedBox(height: Gaps.s),
+              itemBuilder: (context, i) => _RecentRow(
+                recent: recents[i],
+                onTap: () => onOpen(recents[i]),
+              ),
+            ),
+          ),
+      ],
+    );
+    return Container(
+      key: const ValueKey('documents-recents-panel'),
+      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.035)),
+      child: content,
+    );
+  }
+}
+
+class _RecentRow extends StatelessWidget {
+  const _RecentRow({required this.recent, required this.onTap});
 
   final RecentDocument recent;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(14);
     return Material(
-      color: Pal.surface,
-      borderRadius: BorderRadius.circular(Radii.m),
+      color: Colors.transparent,
+      borderRadius: radius,
       child: InkWell(
+        key: ValueKey('documents-recent-${recent.name}'),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(Radii.m),
+        borderRadius: radius,
+        hoverColor: Colors.white.withValues(alpha: 0.06),
         child: Container(
-          clipBehavior: Clip.antiAlias,
+          padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(Radii.m),
-            border: Border.all(color: Pal.border),
+            color: Colors.white.withValues(alpha: 0.045),
+            borderRadius: radius,
+            border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          child: Row(
             children: [
-              Expanded(child: CustomPaint(painter: _ThumbPainter(recent.seed))),
-              Padding(
-                padding: const EdgeInsets.all(9),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 54,
+                  height: 54,
+                  child: CustomPaint(painter: _ThumbPainter(recent.seed)),
+                ),
+              ),
+              const SizedBox(width: Gaps.m),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -613,18 +727,21 @@ class _RecentCard extends StatelessWidget {
                     Text(
                       recent.name,
                       style: const TextStyle(
-                        fontSize: 12,
+                        fontFamily: UiFont.family,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
+                        color: Pal.text,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 1),
+                    const SizedBox(height: 3),
                     Text(
                       '${recent.size} · ${recent.age}',
                       style: const TextStyle(
-                        fontSize: 10,
-                        color: Pal.textFaint,
+                        fontFamily: UiFont.family,
+                        fontSize: 11.5,
+                        color: Pal.textDim,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -632,6 +749,7 @@ class _RecentCard extends StatelessWidget {
                   ],
                 ),
               ),
+              const Icon(Icons.chevron_right, size: 18, color: Pal.textFaint),
             ],
           ),
         ),
@@ -704,41 +822,4 @@ class _ThumbPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ThumbPainter old) => old.seed != seed;
-}
-
-class _Footer extends StatelessWidget {
-  const _Footer({required this.usesRustCore, required this.strings});
-
-  final bool usesRustCore;
-  final AppStrings strings;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Gaps.l, Gaps.xl, Gaps.l, Gaps.xl),
-      child: Column(
-        children: [
-          const Divider(),
-          const SizedBox(height: Gaps.m),
-          Row(
-            children: [
-              const BadgeTag('CLEAN ROOM', color: Pal.good),
-              const SizedBox(width: Gaps.s),
-              Expanded(
-                child: Text(
-                  '$cleanRoomNotice ${strings.t(usesRustCore ? 'footerRustCore' : 'footerLocalSession')}',
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(fontSize: 10.5),
-                ),
-              ),
-              const Text(
-                'v$appVersion',
-                style: TextStyle(fontSize: 10.5, color: Pal.textFaint),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }

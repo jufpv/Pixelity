@@ -5,6 +5,7 @@ import 'package:imagin/app.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/data/platform_io.dart';
+import 'package:imagin/domain/models.dart';
 import 'package:imagin/domain/session.dart';
 import 'package:imagin/features/documents/documents_screen.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
@@ -159,7 +160,7 @@ void main() {
       await tester.pumpWidget(ImaginApp(session: session));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Importer'));
+      await tester.tap(find.text('Ouvrir'));
       await tester.pumpAndSettle();
 
       expect(fake.pickCalls, 1);
@@ -170,13 +171,59 @@ void main() {
       expect(find.textContaining('photo.png importé'), findsOneWidget);
     });
 
+    testWidgets('un projet ouvert se rouvre depuis Récents avec son contenu', (
+      tester,
+    ) async {
+      final session = _TrackingSession();
+      fake.picked = PickedDocument(
+        name: 'MonProjet.imgn',
+        bytes: Uint8List.fromList([0x50, 0x4B, 0x03, 0x04]),
+      );
+      await tester.pumpWidget(ImaginApp(session: session));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Ouvrir'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditorScreen), findsOneWidget);
+      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+      await tester.pumpAndSettle();
+
+      // Retour à l'accueil : le projet apparaît dans Récents.
+      await tester.tap(find.byKey(const ValueKey('editor-back-button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DocumentsScreen), findsOneWidget);
+      expect(find.text('MonProjet'), findsWidgets);
+
+      // Ouvrir un autre récent puis revenir au vrai projet.
+      await tester.tap(
+        find.byKey(const ValueKey('documents-recent-Painted Hills')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(EditorScreen), findsOneWidget);
+      expect(session.document?.name, 'Painted Hills');
+      await tester.tap(find.byKey(const ValueKey('editor-back-button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('documents-recent-MonProjet')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(EditorScreen), findsOneWidget);
+      expect(session.document?.name, 'MonProjet');
+      expect(
+        session.layers.any((layer) => layer.kind == LayerKind.vector),
+        isTrue,
+        reason: 'le calque ajouté au vrai projet doit être restauré',
+      );
+    });
+
     testWidgets('annuler l\'import ne modifie rien', (tester) async {
       final session = _TrackingSession();
       fake.picked = null;
       await tester.pumpWidget(ImaginApp(session: session));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Importer'));
+      await tester.tap(find.text('Ouvrir'));
       await tester.pumpAndSettle();
 
       expect(fake.pickCalls, 1);
@@ -195,7 +242,7 @@ void main() {
       await tester.pumpWidget(ImaginApp(session: session));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Importer'));
+      await tester.tap(find.text('Ouvrir'));
       await tester.pumpAndSettle();
 
       expect(session.openCalls, 1);
@@ -326,7 +373,7 @@ void main() {
     });
 
     testWidgets(
-      'le bouton principal exporte réellement et renvoie le message',
+      'le bouton principal Exporter ouvre le sélecteur d\'emplacement système',
       (tester) async {
         final session = _ExportSession();
         await _pumpEditor(tester, session);
@@ -336,11 +383,13 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(session.exports, hasLength(1));
+        expect(fake.saves, hasLength(1));
+        final call = fake.saves.single;
+        expect(call.name, 'Painted Hills.png');
+        expect(call.mimeType, 'image/png');
+        expect(call.bytes, isNotEmpty);
         expect(find.byType(ExportSheet), findsNothing);
-        expect(
-          find.textContaining('Export — Painted Hills.png'),
-          findsOneWidget,
-        );
+        expect(find.text('Document enregistré'), findsOneWidget);
       },
     );
 
@@ -394,6 +443,107 @@ void main() {
     });
   });
 
+  group('Éditeur — import de fichier dans le document', () {
+    Future<void> openAddLayerMenu(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('editor-add-layer-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('add-layer-type-dialog')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('add-layer-type-divider')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('add-layer-type-import')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'importe une image en calque pixel et un SVG en calque vecteur',
+      (tester) async {
+        final session = MockSession();
+        addTearDown(session.dispose);
+        await _pumpEditor(tester, session);
+        final initialCount = session.layers.length;
+
+        fake.picked = PickedDocument(
+          name: 'photo.png',
+          bytes: Uint8List.fromList([
+            0x89,
+            0x50,
+            0x4E,
+            0x47,
+            0x0D,
+            0x0A,
+            0x1A,
+            0x0A,
+          ]),
+        );
+        await openAddLayerMenu(tester);
+        expect(fake.pickCalls, 1);
+        expect(session.layers.length, initialCount + 1);
+        expect(session.layers.first.kind, LayerKind.raster);
+        expect(session.layers.first.name, 'photo');
+        expect(find.textContaining('photo.png importé'), findsOneWidget);
+
+        fake.picked = PickedDocument(
+          name: 'logo.svg',
+          bytes: Uint8List.fromList(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">'
+                    '<rect width="32" height="32" fill="#ff0000"/></svg>'
+                .codeUnits,
+          ),
+        );
+        await openAddLayerMenu(tester);
+        expect(fake.pickCalls, 2);
+        expect(session.layers.length, initialCount + 2);
+        expect(session.layers.first.kind, LayerKind.vector);
+        expect(session.layers.first.name, 'logo');
+        expect(session.layers.first.vector, isNotNull);
+        expect(find.textContaining('logo.svg importé'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'un format non pris en charge affiche un message sans ajouter de calque',
+      (tester) async {
+        final session = MockSession();
+        addTearDown(session.dispose);
+        await _pumpEditor(tester, session);
+        final initialCount = session.layers.length;
+        fake.picked = PickedDocument(
+          name: 'notes.txt',
+          bytes: Uint8List.fromList('bonjour'.codeUnits),
+        );
+
+        await openAddLayerMenu(tester);
+
+        expect(fake.pickCalls, 1);
+        expect(session.layers.length, initialCount);
+        expect(
+          find.textContaining('Impossible d\'importer notes.txt'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('annuler le sélecteur ne modifie pas les calques', (
+      tester,
+    ) async {
+      final session = MockSession();
+      addTearDown(session.dispose);
+      await _pumpEditor(tester, session);
+      final initialCount = session.layers.length;
+      fake.picked = null;
+
+      await openAddLayerMenu(tester);
+
+      expect(fake.pickCalls, 1);
+      expect(session.layers.length, initialCount);
+    });
+  });
+
   group('Démarrage et autosave', () {
     testWidgets('configure le stockage et affiche la bannière de reprise', (
       tester,
@@ -408,7 +558,15 @@ void main() {
       expect(session.configured, ['/data/autosave']);
       expect(session.recoverCalls, 1);
       expect(find.text('Session récupérée'), findsOneWidget);
-      expect(find.byKey(const ValueKey('recovered-banner')), findsOneWidget);
+      final banner = find.byKey(const ValueKey('recovered-banner'));
+      expect(banner, findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('documents-recents-panel')),
+          matching: banner,
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets(

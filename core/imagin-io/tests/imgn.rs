@@ -511,6 +511,8 @@ fn m7_archive() -> SessionArchive {
                 cap: LineCap::Round,
                 join: LineJoin::Bevel,
                 dash: vec![6.0, 2.5, 1.0],
+
+                gradient: None,
             }),
             fill_rule: FillRule::EvenOdd,
         });

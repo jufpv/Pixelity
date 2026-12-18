@@ -335,7 +335,7 @@ fn tiny_line_join(join: VectorLineJoin) -> LineJoin {
 }
 
 fn build_stroke(stroke: &PathStroke) -> Option<Stroke> {
-    if !stroke.width.is_finite() || stroke.width <= 0.0 || stroke.color.a == 0 {
+    if !stroke.is_visible() {
         return None;
     }
     let dash = if stroke.dash.is_empty() {
@@ -403,11 +403,19 @@ pub fn rasterize_vector_tile(
     }
     if let Some(stroke_data) = &data.stroke {
         if let Some(stroke) = build_stroke(stroke_data) {
-            let mut paint = Paint {
-                anti_alias: true,
-                ..Paint::default()
-            };
-            paint.set_color(tiny_color(stroke_data.color));
+            let mut paint = stroke_data
+                .gradient
+                .as_ref()
+                .and_then(build_paint)
+                .unwrap_or_else(|| {
+                    let mut solid = Paint {
+                        anti_alias: true,
+                        ..Paint::default()
+                    };
+                    solid.set_color(tiny_color(stroke_data.color));
+                    solid
+                });
+            paint.anti_alias = true;
             pixmap.stroke_path(&path, &paint, &stroke, transform, None);
         }
     }

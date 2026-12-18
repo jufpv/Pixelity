@@ -159,7 +159,23 @@ abstract class ImaginSession extends ChangeNotifier {
   List<RecentDocument> get recents;
 
   void createDocument(NewDocumentSpec spec);
+
+  /// Crée un document et attend que l'état de session soit publié.
+  Future<void> createDocumentAsync(NewDocumentSpec spec) async {
+    createDocument(spec);
+  }
+
   void openRecent(RecentDocument recent);
+
+  /// Ouvre un document récent et attend que l'état de session soit publié.
+  ///
+  /// Le double local reste synchrone ; la session Rust sérialise la commande
+  /// et aligne son cache avant de compléter, ce qui permet à l'éditeur de
+  /// masquer le canevas pendant le chargement.
+  Future<void> openRecentAsync(RecentDocument recent) async {
+    openRecent(recent);
+  }
+
   void closeDocument();
 
   // --- outils -------------------------------------------------------------
@@ -265,6 +281,14 @@ abstract class ImaginSession extends ChangeNotifier {
   Future<bool> openDocumentBytes(
     Uint8List bytes, {
     String name = 'document',
+  }) async => false;
+
+  /// Importe un fichier dans le document courant : image (JPEG, PNG…) en
+  /// calque pixel, SVG en calque vectoriel. Retourne `false` si le format
+  /// n'est pas pris en charge ou sans document ouvert.
+  Future<bool> importLayerBytes(
+    Uint8List bytes, {
+    required String name,
   }) async => false;
 
   /// Configure le répertoire de stockage et d'autosave (M6).
@@ -504,6 +528,134 @@ abstract class ImaginSession extends ChangeNotifier {
 
   /// Remplace les données vectorielles d'un calque (édition de nœuds, style).
   void updateVectorLayer(String id, VectorData data) {}
+
+  ShapeFillGradientData? _shapeFillGradient;
+  ShapeFillGradientData? _shapeStrokeGradient;
+  bool _shapeGradientOverlayVisible = false;
+  int _shapeGradientSelectedStop = 0;
+
+  /// Vrai quand la prévisualisation canvas du dégradé de remplissage doit
+  /// être visible (popup couleur affiché en mode dégradé).
+  bool get shapeGradientOverlayVisible => _shapeGradientOverlayVisible;
+
+  void setShapeGradientOverlayVisible(bool visible) {
+    if (_shapeGradientOverlayVisible == visible) return;
+    _shapeGradientOverlayVisible = visible;
+    notifyListeners();
+  }
+
+  /// Index de la puce de dégradé sélectionnée dans le sélecteur de couleur.
+  int get shapeGradientSelectedStop => _shapeGradientSelectedStop;
+
+  void setShapeGradientSelectedStop(int index) {
+    final next = index < 0 ? 0 : index;
+    if (_shapeGradientSelectedStop == next) return;
+    _shapeGradientSelectedStop = next;
+    notifyListeners();
+  }
+
+  ShapeFillGradientData? get shapeStrokeGradient => _shapeStrokeGradient;
+
+  void clearShapeStrokeGradient() {
+    _shapeStrokeGradient = null;
+  }
+
+  String _shapeGradientOverlayTarget = 'fill';
+
+  /// Cible du dégradé visualisé sur le canvas (`fill` ou `stroke`).
+  String get shapeGradientOverlayTarget => _shapeGradientOverlayTarget;
+
+  void setShapeGradientOverlayTarget(String target) {
+    if (_shapeGradientOverlayTarget == target) return;
+    _shapeGradientOverlayTarget = target;
+    notifyListeners();
+  }
+
+  /// Active ou met à jour le dégradé de contour de l'outil Forme et l'applique
+  /// au trait du calque vecteur actif s'il existe.
+  void setShapeStrokeGradient(ShapeFillGradientData? gradient) {
+    _shapeStrokeGradient = gradient;
+    if (gradient != null) _applyShapeStrokeGradient(gradient);
+    notifyListeners();
+  }
+
+  void _applyShapeStrokeGradient(
+    ShapeFillGradientData gradient, {
+    double? width,
+    int? colorArgb,
+  }) {
+    final layer = selectedLayer;
+    if (layer == null ||
+        layer.kind != LayerKind.vector ||
+        layer.vector == null) {
+      return;
+    }
+    final data = layer.vector!;
+    final existing = data.stroke;
+    if (existing == null && (width == null || width <= 0)) return;
+    final strokeWidth = width ?? existing!.width;
+    if (strokeWidth <= 0) return;
+    final bounds = vectorDataBounds(data);
+    final stroke = PathStrokeData(
+      colorArgb: colorArgb ?? existing?.colorArgb ?? 0xFFF2E6D8,
+      width: strokeWidth,
+      cap: existing?.cap ?? 'round',
+      join: existing?.join ?? 'round',
+      dash: existing?.dash ?? const [],
+      gradient: gradient.toFillData(bounds),
+    );
+    updateVectorLayer(
+      layer.id,
+      VectorData(
+        shape: data.shape,
+        path: data.path,
+        fill: data.fill,
+        stroke: stroke,
+        fillRule: data.fillRule,
+      ),
+    );
+  }
+
+  /// Réapplique le dégradé de contour actif après un changement d'épaisseur.
+  void applyShapeStrokeGradientWithWidth(double width, {int? colorArgb}) {
+    final gradient = _shapeStrokeGradient;
+    if (gradient == null || width <= 0) return;
+    _applyShapeStrokeGradient(gradient, width: width, colorArgb: colorArgb);
+  }
+
+  /// Dégradé actif de l'outil Forme (remplissage des nouvelles formes et du
+  /// calque vecteur sélectionné), ou `null` pour une couleur unie.
+  ShapeFillGradientData? get shapeFillGradient => _shapeFillGradient;
+
+  /// Efface le dégradé de l'outil Forme (retour à une couleur unie).
+  void clearShapeFillGradient() {
+    _shapeFillGradient = null;
+  }
+
+  /// Active ou met à jour le remplissage dégradé de l'outil Forme et l'applique
+  /// au calque vecteur actif s'il y en a un.
+  void setShapeFillGradient(ShapeFillGradientData? gradient) {
+    _shapeFillGradient = gradient;
+    if (gradient != null) {
+      final layer = selectedLayer;
+      if (layer != null &&
+          layer.kind == LayerKind.vector &&
+          layer.vector != null) {
+        final data = layer.vector!;
+        updateVectorLayer(
+          layer.id,
+          VectorData(
+            shape: data.shape,
+            path: data.path,
+            fill: gradient.toFillData(vectorDataBounds(data)),
+            stroke: data.stroke,
+            fillRule: data.fillRule,
+          ),
+        );
+      }
+    }
+    notifyListeners();
+  }
 
   /// Applique une opération booléenne entre deux calques vectoriels : le
   /// calque `baseId` reçoit le résultat, `otherId` est retiré.

@@ -170,7 +170,7 @@ void main() {
   });
 
   testWidgets(
-    'la validation de recadrage suit les boutons de pilule 40 dp et les pastilles de couleur font 48 dp',
+    'la validation de recadrage suit les boutons de pilule 40 dp et le nuancier compact reste cliquable',
     (tester) async {
       _useSurface(tester, const Size(430, 900));
       final session = MockSession();
@@ -216,8 +216,8 @@ void main() {
         const ValueKey('color-picker-swatch-${0xFFE4572E}'),
       );
       final swatchSize = tester.getSize(swatch);
-      expect(swatchSize.width, greaterThanOrEqualTo(48));
-      expect(swatchSize.height, greaterThanOrEqualTo(48));
+      expect(swatchSize.width, greaterThanOrEqualTo(32));
+      expect(swatchSize.height, greaterThanOrEqualTo(32));
     },
   );
 

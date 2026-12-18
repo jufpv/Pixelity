@@ -4,9 +4,11 @@
 //! `ImaginSession` côté Flutter. Elle est appliquée par l'acteur puis diffusée
 //! sous forme d'événement contenant un instantané complet.
 
+use std::sync::Arc;
+
 use imagin_core::{
     AdjustmentInfo, Affine, LayerKind, LayerStyle, NewDocumentSpec, RecentDocument, TextData,
-    VectorData, VectorPath,
+    TileGrid, VectorData, VectorPath,
 };
 
 use crate::archive::SessionArchive;
@@ -116,6 +118,15 @@ pub enum SessionCommand {
     RenameLayer { id: String, name: String },
     /// Ajoute un calque après le calque sélectionné.
     AddLayer { kind: LayerKind, name: String },
+    /// Ajoute un calque pixel à partir de pixels importés (image ou tuiles).
+    AddRasterLayer {
+        /// Nom affiché du calque.
+        name: String,
+        /// Contenu raster importé (coordonnées locales du calque).
+        tiles: Arc<TileGrid>,
+        /// Placement du contenu dans le repère du document.
+        transform: Affine,
+    },
     /// Duplique un calque.
     DuplicateLayer(String),
     /// Supprime un calque.
@@ -331,6 +342,14 @@ pub enum SessionCommand {
         data: VectorData,
         /// Nom affiché optionnel (nom par défaut dérivé de la forme sinon).
         name: Option<String>,
+    },
+    /// Ajoute un groupe de calques vectoriels issu d'un SVG (styles multiples).
+    AddVectorGroup {
+        /// Nom du groupe.
+        name: String,
+        /// Calques enfants dans l'ordre de peinture (du fond vers le premier
+        /// plan) avec leur nom suggéré et leurs données vectorielles.
+        layers: Vec<(String, VectorData)>,
     },
     /// Remplace les données vectorielles d'un calque vectoriel.
     UpdateVectorLayer {

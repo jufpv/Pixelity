@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -23,6 +24,10 @@ class MockSession extends ImaginSession {
   ImaginDocument? _document;
   final List<ImaginLayer> _layers = [];
   final List<RecentDocument> _recents = [...catalog.recentDocuments];
+
+  /// Snapshots des projets récents réels (ouverts ou créés) pour restaurer
+  /// leur contenu exact, comme le cache d'archives du cœur Rust.
+  final Map<String, _MockRecentSnapshot> _recentSnapshots = {};
   final List<HistoryEntry> _history = [];
   int _historyIndex = -1;
   final List<_EffectState> _effectStates = [];
@@ -343,6 +348,7 @@ class MockSession extends ImaginSession {
   // --- document -----------------------------------------------------------
   @override
   void createDocument(NewDocumentSpec spec) {
+    _rememberCurrentRecent();
     _document = ImaginDocument(
       name: spec.name,
       width: spec.width,
@@ -384,11 +390,102 @@ class MockSession extends ImaginSession {
         4,
       ),
     );
+    _recentSnapshots[spec.name] = _captureRecentSnapshot();
     notifyListeners();
+  }
+
+  void _rememberCurrentRecent() {
+    final doc = _document;
+    if (doc == null) return;
+    if (!_recentSnapshots.containsKey(doc.name) && doc.dirty != true) return;
+    _recentSnapshots[doc.name] = _captureRecentSnapshot();
+  }
+
+  _MockRecentSnapshot _captureRecentSnapshot() => _MockRecentSnapshot(
+    document: _cloneDocument(_document!),
+    layers: [for (final layer in _layers) _cloneLayer(layer)],
+    selectedLayerId: _selectedLayerId,
+    applied: [for (final applied in _applied) _cloneApplied(applied)],
+    values: Map<String, Object>.of(_values),
+    previewBypass: _previewBypass,
+  );
+
+  static ImaginDocument _cloneDocument(ImaginDocument doc) => ImaginDocument(
+    name: doc.name,
+    width: doc.width,
+    height: doc.height,
+    resolution: doc.resolution,
+    colorSpace: doc.colorSpace,
+    bitDepth: doc.bitDepth,
+    dirty: doc.dirty,
+    seed: doc.seed,
+  );
+
+  static ImaginLayer _cloneLayer(ImaginLayer layer) => ImaginLayer(
+    id: layer.id,
+    name: layer.name,
+    kind: layer.kind,
+    opacity: layer.opacity,
+    blend: layer.blend,
+    visible: layer.visible,
+    locked: layer.locked,
+    hasMask: layer.hasMask,
+    depth: layer.depth,
+    subtitle: layer.subtitle,
+    expanded: layer.expanded,
+    transform: layer.transform,
+    vector: layer.vector,
+    text: layer.text,
+    styles: layer.styles,
+    effects: [for (final effect in layer.effects) effect.copyWith()],
+    boundsX: layer.boundsX,
+    boundsY: layer.boundsY,
+    width: layer.width,
+    height: layer.height,
+  );
+
+  static AppliedAdjustment _cloneApplied(AppliedAdjustment applied) =>
+      AppliedAdjustment(
+        applied.instanceId,
+        applied.spec,
+        enabled: applied.enabled,
+      );
+
+  void _restoreRecentSnapshot(_MockRecentSnapshot snapshot) {
+    clearLayerSelectionGroup();
+    _document = _cloneDocument(snapshot.document);
+    _layers
+      ..clear()
+      ..addAll(snapshot.layers.map(_cloneLayer));
+    _selectedLayerId = snapshot.selectedLayerId;
+    _applied
+      ..clear()
+      ..addAll(snapshot.applied.map(_cloneApplied));
+    _values
+      ..clear()
+      ..addAll(snapshot.values);
+    _previewBypass = snapshot.previewBypass;
   }
 
   @override
   void openRecent(RecentDocument recent) {
+    _rememberCurrentRecent();
+    final snapshot = _recentSnapshots[recent.name];
+    if (snapshot != null) {
+      _restoreRecentSnapshot(snapshot);
+      _activeToolId = 'hand';
+      _history
+        ..clear()
+        ..add(
+          HistoryEntry('Ouverture — ${recent.name}', icon: Icons.folder_open),
+        );
+      _historyIndex = 0;
+      _effectStates
+        ..clear()
+        ..add(_captureEffects());
+      notifyListeners();
+      return;
+    }
     final parts = recent.size.replaceAll(' px', '').split('×');
     final w = int.tryParse(parts.first.trim()) ?? 3000;
     final h = int.tryParse(parts.last.trim()) ?? 2000;
@@ -432,6 +529,7 @@ class MockSession extends ImaginSession {
 
   @override
   void closeDocument() {
+    _rememberCurrentRecent();
     _document = null;
     _layers.clear();
     _applied.clear();
@@ -848,8 +946,163 @@ class MockSession extends ImaginSession {
   void setNumber(String ownerId, String controlId, num value) {
     _values[_key(ownerId, controlId)] = value;
     _syncEffectValue(ownerId, controlId, value);
+    if (ownerId == 'tool:shape') {
+      if (controlId == 'fill') clearShapeFillGradient();
+      if (controlId == 'stroke') clearShapeStrokeGradient();
+      _applyShapeToolStyleToSelectedVector(controlId, value);
+      if (controlId == 'strokeWidth' && shapeStrokeGradient != null) {
+        applyShapeStrokeGradientWithWidth(
+          value.toDouble(),
+          colorArgb: _argbColor(
+            (_values['tool:shape/stroke'] as num?) ?? _shapeDefaultColor,
+          ),
+        );
+      }
+    }
     _document?.dirty = true;
     notifyListeners();
+  }
+
+  static const int _shapeDefaultColor = 0xFFF2E6D8;
+
+  static int _argbColor(num value) {
+    final number = value.toDouble();
+    if (!number.isFinite || number < 0) return 0xFF000000;
+    return number.round() & 0xFFFFFFFF;
+  }
+
+  /// Applique les réglages de style de l'outil Forme au calque vecteur actif.
+  void _applyShapeToolStyleToSelectedVector(String controlId, num value) {
+    final layer = selectedLayer;
+    if (layer == null || layer.kind != LayerKind.vector) return;
+    final data = layer.vector;
+    if (data == null) return;
+    var updated = data;
+    var changed = false;
+    switch (controlId) {
+      case 'fill':
+        final color = _argbColor(value);
+        if (data.fill?.kind != 'solid' || data.fill?.colorArgb != color) {
+          updated = VectorData(
+            shape: data.shape,
+            path: data.path,
+            fill: FillData.solid(color),
+            stroke: data.stroke,
+            fillRule: data.fillRule,
+          );
+          changed = true;
+        }
+      case 'stroke':
+        final color = _argbColor(value);
+        final stroke = data.stroke;
+        if (stroke != null) {
+          if (stroke.colorArgb != color || stroke.gradient != null) {
+            updated = VectorData(
+              shape: data.shape,
+              path: data.path,
+              fill: data.fill,
+              stroke: PathStrokeData(
+                colorArgb: color,
+                width: stroke.width,
+                cap: stroke.cap,
+                join: stroke.join,
+                dash: stroke.dash,
+              ),
+              fillRule: data.fillRule,
+            );
+            changed = true;
+          }
+        } else {
+          final width =
+              (_values['tool:shape/strokeWidth'] as num?)?.toDouble() ?? 0;
+          if (width > 0) {
+            updated = VectorData(
+              shape: data.shape,
+              path: data.path,
+              fill: data.fill,
+              stroke: PathStrokeData(
+                colorArgb: color,
+                width: width,
+                cap: 'round',
+                join: 'round',
+              ),
+              fillRule: data.fillRule,
+            );
+            changed = true;
+          }
+        }
+      case 'strokeWidth':
+        final width = value.toDouble() > 0 ? value.toDouble() : 0.0;
+        if (width <= 0) {
+          if (data.stroke != null) {
+            updated = VectorData(
+              shape: data.shape,
+              path: data.path,
+              fill: data.fill,
+              stroke: null,
+              fillRule: data.fillRule,
+            );
+            changed = true;
+          }
+        } else if (data.stroke != null) {
+          if ((data.stroke!.width - width).abs() > 1e-9) {
+            updated = VectorData(
+              shape: data.shape,
+              path: data.path,
+              fill: data.fill,
+              stroke: PathStrokeData(
+                colorArgb: data.stroke!.colorArgb,
+                width: width,
+                cap: data.stroke!.cap,
+                join: data.stroke!.join,
+                dash: data.stroke!.dash,
+                gradient: data.stroke!.gradient,
+              ),
+              fillRule: data.fillRule,
+            );
+            changed = true;
+          }
+        } else {
+          final color =
+              (_values['tool:shape/stroke'] as num?)?.toInt() ??
+              _shapeDefaultColor;
+          updated = VectorData(
+            shape: data.shape,
+            path: data.path,
+            fill: data.fill,
+            stroke: PathStrokeData(
+              colorArgb: color,
+              width: width,
+              cap: 'round',
+              join: 'round',
+              gradient: shapeStrokeGradient?.toFillData(vectorDataBounds(data)),
+            ),
+            fillRule: data.fillRule,
+          );
+          changed = true;
+        }
+      case 'cornerRadius':
+        final shape = data.shape;
+        if (shape != null) {
+          final radius = value.toDouble() > 0 ? value.toDouble() : 0.0;
+          if ((shape.cornerRadius - radius).abs() > 1e-9) {
+            final nextShape = shape.copyWith(cornerRadius: radius);
+            updated = VectorData(
+              shape: nextShape,
+              path: data.path.subpaths.length <= 1
+                  ? nextShape.toPathData()
+                  : data.path,
+              fill: data.fill,
+              stroke: data.stroke,
+              fillRule: data.fillRule,
+            );
+            changed = true;
+          }
+        }
+    }
+    if (changed) {
+      updateVectorLayer(layer.id, updated);
+    }
   }
 
   @override
@@ -1911,11 +2164,117 @@ class MockSession extends ImaginSession {
     return 'Format non pris en charge : ${settings.format}';
   }
 
+  static String _mockSvgColor(int argb) {
+    final rgb = argb & 0x00FFFFFF;
+    return '#${rgb.toRadixString(16).padLeft(6, '0')}';
+  }
+
+  String _mockSvgPath(VectorPathData path) {
+    final buffer = StringBuffer();
+    for (final subpath in path.subpaths) {
+      if (subpath.nodes.isEmpty) continue;
+      final first = subpath.nodes.first.point;
+      buffer.write(
+        'M ${first.x.toStringAsFixed(2)} ${first.y.toStringAsFixed(2)}',
+      );
+      final segments = subpath.closed
+          ? subpath.nodes.length
+          : subpath.nodes.length - 1;
+      for (var i = 0; i < segments; i++) {
+        final a = subpath.nodes[i];
+        final b = subpath.nodes[(i + 1) % subpath.nodes.length];
+        if (a.outHandle != null || b.inHandle != null) {
+          final c1 = a.outHandle == null
+              ? a.point
+              : VectorPointData(
+                  a.point.x + a.outHandle!.x,
+                  a.point.y + a.outHandle!.y,
+                );
+          final c2 = b.inHandle == null
+              ? b.point
+              : VectorPointData(
+                  b.point.x + b.inHandle!.x,
+                  b.point.y + b.inHandle!.y,
+                );
+          buffer.write(
+            ' C ${c1.x.toStringAsFixed(2)} ${c1.y.toStringAsFixed(2)} '
+            '${c2.x.toStringAsFixed(2)} ${c2.y.toStringAsFixed(2)} '
+            '${b.point.x.toStringAsFixed(2)} ${b.point.y.toStringAsFixed(2)}',
+          );
+        } else {
+          buffer.write(
+            ' L ${b.point.x.toStringAsFixed(2)} ${b.point.y.toStringAsFixed(2)}',
+          );
+        }
+      }
+      if (subpath.closed) buffer.write(' Z');
+    }
+    return buffer.toString();
+  }
+
+  String _mockSvg(ImaginDocument doc, double scale) {
+    final width = math.max(1, (doc.width * scale).round());
+    final height = math.max(1, (doc.height * scale).round());
+    final out = StringBuffer(
+      '<?xml version="1.0" encoding="UTF-8"?>\n'
+      '<svg xmlns="http://www.w3.org/2000/svg" width="$width" height="$height" '
+      'viewBox="0 0 ${doc.width} ${doc.height}">',
+    );
+    for (final layer in _layers.reversed) {
+      if (!layer.visible) continue;
+      final vector = layer.vector;
+      if (layer.kind == LayerKind.vector && vector != null) {
+        final d = _mockSvgPath(vector.path);
+        if (d.isEmpty) continue;
+        final fill = vector.fill;
+        final fillAttr = fill == null
+            ? 'fill="none"'
+            : fill.kind == 'solid'
+            ? 'fill="${_mockSvgColor(fill.colorArgb)}"'
+            : 'fill="${_mockSvgColor(fill.stops.isEmpty ? 0xFF000000 : fill.stops.first.colorArgb)}"';
+        final stroke = vector.stroke;
+        final strokeAttr = stroke == null || stroke.width <= 0
+            ? ''
+            : ' stroke="${_mockSvgColor(stroke.colorArgb)}" stroke-width="${stroke.width.toStringAsFixed(2)}"';
+        out.write('<path d="$d" $fillAttr$strokeAttr/>');
+      } else if (layer.kind == LayerKind.text && layer.text != null) {
+        final text = layer.text!;
+        final content = text.content
+            .replaceAll('&', '&amp;')
+            .replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;');
+        out.write(
+          '<text x="${text.x.toStringAsFixed(2)}" y="${text.y.toStringAsFixed(2)}" '
+          'font-family="${text.fontFamily}" font-size="${text.fontSize.toStringAsFixed(2)}" '
+          'fill="${_mockSvgColor(text.colorArgb)}">$content</text>',
+        );
+      }
+    }
+    out.write('</svg>\n');
+    return out.toString();
+  }
+
   @override
   Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) async {
     final doc = _document;
     if (doc == null) return null;
     final format = settings.format.trim().toLowerCase();
+    if (format == 'svg') {
+      final width = math.max(1, (doc.width * settings.scale).round());
+      final height = math.max(1, (doc.height * settings.scale).round());
+      final bytes = Uint8List.fromList(
+        utf8.encode(_mockSvg(doc, settings.scale)),
+      );
+      return ExportArtifact(
+        bytes: bytes,
+        fileName: '${doc.name}.svg',
+        mimeType: 'image/svg+xml',
+        message:
+            'Export — ${doc.name}.svg ($width px de large, ${settings.summary})',
+        width: width,
+        height: height,
+      );
+    }
     final ext = switch (format) {
       'png' => 'png',
       'jpeg' || 'jpg' => 'jpg',
@@ -1962,6 +2321,7 @@ class MockSession extends ImaginSession {
     String name = 'document',
   }) async {
     if (bytes.isEmpty) return false;
+    _rememberCurrentRecent();
     final base = name.replaceAll(RegExp(r'\.[^.]+$'), '');
     _document = ImaginDocument(
       name: base.isEmpty ? 'Document' : base,
@@ -1992,6 +2352,71 @@ class MockSession extends ImaginSession {
     _effectStates
       ..clear()
       ..add(_captureEffects());
+    _recents.removeWhere((recent) => recent.name == _document!.name);
+    _recents.insert(
+      0,
+      RecentDocument(_document!.name, '512 × 512 px', 'à l\'instant', 4),
+    );
+    _recentSnapshots[_document!.name] = _captureRecentSnapshot();
+    notifyListeners();
+    return true;
+  }
+
+  String _importedBaseName(String name, String fallback) {
+    final leaf = name.split(RegExp(r'[/\\]')).last;
+    final dot = leaf.lastIndexOf('.');
+    final base = (dot > 0 ? leaf.substring(0, dot) : leaf).trim();
+    return base.isEmpty ? fallback : base;
+  }
+
+  @override
+  Future<bool> importLayerBytes(Uint8List bytes, {required String name}) async {
+    final doc = _document;
+    if (bytes.isEmpty || doc == null) return false;
+    final lower = name.toLowerCase();
+    final head = String.fromCharCodes(bytes.take(2048)).toLowerCase();
+    final isSvg = lower.endsWith('.svg') || head.contains('<svg');
+    if (isSvg) {
+      final base = _importedBaseName(name, 'SVG');
+      final side = math.min(doc.width, doc.height) * 0.5;
+      final x = (doc.width - side) / 2;
+      final y = (doc.height - side) / 2;
+      addVectorLayer(
+        VectorData(
+          shape: ShapeGeometryData(
+            kind: 'rectangle',
+            x: x,
+            y: y,
+            width: side,
+            height: side,
+          ),
+          fill: const FillData.solid(0xFF3B82F6),
+        ),
+        name: base,
+      );
+      return true;
+    }
+    final isImage =
+        lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.webp') ||
+        head.startsWith('\u0089png') ||
+        bytes.take(3).join(',') == '255,216,255';
+    if (!isImage) return false;
+    final base = _importedBaseName(name, 'Image');
+    final layer = ImaginLayer(
+      id: 'l-${++_seq}',
+      name: base,
+      kind: LayerKind.raster,
+      subtitle: '${doc.width} × ${doc.height} px',
+      width: doc.width,
+      height: doc.height,
+    );
+    _layers.insert(0, layer);
+    _selectedLayerId = layer.id;
+    clearLayerSelectionGroup();
+    pushHistory('Importer — $base', Icons.file_upload_outlined);
     notifyListeners();
     return true;
   }
@@ -2206,4 +2631,22 @@ List<List<Offset>> _clipPolylineRect(List<Offset> points, Rect rect) {
   }
   flush();
   return result;
+}
+
+class _MockRecentSnapshot {
+  const _MockRecentSnapshot({
+    required this.document,
+    required this.layers,
+    required this.selectedLayerId,
+    required this.applied,
+    required this.values,
+    required this.previewBypass,
+  });
+
+  final ImaginDocument document;
+  final List<ImaginLayer> layers;
+  final String? selectedLayerId;
+  final List<AppliedAdjustment> applied;
+  final Map<String, Object> values;
+  final bool previewBypass;
 }

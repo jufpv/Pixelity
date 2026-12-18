@@ -24,8 +24,9 @@ use imagin_core::{
     compose_document, AdjustmentInfo, AdjustmentOp, Affine, AppliedAdjustment, ColorProfile,
     ContentMap, ControlStore, ControlValue, CoreError, DirtyRegion, DocHistory, DocModel, Document,
     EffectInstance, ExportResult, ExportSettings, Fill, FillRule, Frame, HistoryEntry, Layer,
-    LayerKind, LayerStyle, NewDocumentSpec, PathNode, Preview, RecentDocument, Rect, Rgba8,
-    ShapeKind, Subpath, TextData, Tile, TileGrid, TileId, Vec2, VectorData, VectorPath,
+    LayerKind, LayerStyle, LineCap, LineJoin, NewDocumentSpec, PathNode, PathStroke, Preview,
+    RecentDocument, Rect, Rgba8, ShapeKind, Subpath, TextData, Tile, TileGrid, TileId, Vec2,
+    VectorData, VectorPath,
 };
 
 use crate::archive::{PersistedPreferences, SessionArchive};
@@ -328,6 +329,11 @@ pub struct SessionState {
     layers: Vec<Layer>,
     selected_layer: Option<String>,
     recents: Vec<RecentDocument>,
+    /// Archives des projets récents réels (ouverts, créés ou importés), pour
+    /// rouvrir leur contenu exact au lieu de régénérer l'illustration de
+    /// démonstration. Les récents de démonstration de la graine n'y figurent
+    /// pas et gardent leur comportement procédural.
+    recent_archives: BTreeMap<String, SessionArchive>,
     active_tool: String,
     show_rulers: bool,
     show_grid: bool,
@@ -433,6 +439,7 @@ impl SessionState {
                     5,
                 ),
             ],
+            recent_archives: BTreeMap::new(),
             active_tool: "brush".to_string(),
             show_rulers: false,
             show_grid: false,
@@ -896,7 +903,10 @@ impl SessionState {
         }
         match command {
             C::CreateDocument(spec) => {
+                self.remember_current_recent_archive();
+                let name = spec.name.clone();
                 self.create_document(spec);
+                self.track_current_recent_archive(&name);
                 Ok(EventKind::Document)
             }
             C::OpenRecent(recent) => {
@@ -904,10 +914,19 @@ impl SessionState {
                 Ok(EventKind::Document)
             }
             C::OpenArchive(archive) => {
-                self.apply_archive(archive);
+                self.remember_current_recent_archive();
+                let recent_name = archive
+                    .document
+                    .as_ref()
+                    .map(|document| document.name.clone());
+                self.apply_archive(archive.clone());
+                if let Some(name) = recent_name {
+                    self.recent_archives.insert(name, archive);
+                }
                 Ok(EventKind::Document)
             }
             C::CloseDocument => {
+                self.remember_current_recent_archive();
                 self.close_document();
                 Ok(EventKind::Document)
             }
@@ -1036,6 +1055,14 @@ impl SessionState {
                 self.add_layer(kind, &name);
                 Ok(EventKind::Layers)
             }
+            C::AddRasterLayer {
+                name,
+                tiles,
+                transform,
+            } => {
+                self.add_raster_layer(name, tiles, transform);
+                Ok(EventKind::Layers)
+            }
             C::DuplicateLayer(id) => {
                 self.duplicate_layer(&id);
                 Ok(EventKind::Layers)
@@ -1081,6 +1108,10 @@ impl SessionState {
             }
             C::AddVectorLayer { data, name } => {
                 self.add_vector_layer(data, name);
+                Ok(EventKind::Layers)
+            }
+            C::AddVectorGroup { name, layers } => {
+                self.add_vector_group(name, layers);
                 Ok(EventKind::Layers)
             }
             C::UpdateVectorLayer { id, data } => {
@@ -1349,6 +1380,9 @@ impl SessionState {
                     let region = self.adjustment_owner_region(&owner_id);
                     self.touch_region(region);
                 } else {
+                    if owner_id == "tool:shape" {
+                        self.apply_shape_tool_style_to_selected_vector(&control_id, value);
+                    }
                     self.mark_document_dirty();
                 }
                 Ok(EventKind::Controls)
@@ -4388,7 +4422,34 @@ impl SessionState {
         );
     }
 
+    /// Mémorise l'état courant dans le cache des récents s'il s'agit d'un
+    /// projet réel (déjà suivi) ou d'un document modifié.
+    fn remember_current_recent_archive(&mut self) {
+        let Some(document) = self.document.as_ref() else {
+            return;
+        };
+        let name = document.name.clone();
+        if !self.recent_archives.contains_key(&name) && !document.dirty {
+            return;
+        }
+        let archive = self.to_archive();
+        self.recent_archives.insert(name, archive);
+    }
+
+    /// Associe l'archive de l'état courant à un récent réel.
+    fn track_current_recent_archive(&mut self, name: &str) {
+        if self.document.is_some() {
+            let archive = self.to_archive();
+            self.recent_archives.insert(name.to_string(), archive);
+        }
+    }
+
     fn open_recent(&mut self, recent: RecentDocument) {
+        self.remember_current_recent_archive();
+        if let Some(archive) = self.recent_archives.get(&recent.name).cloned() {
+            self.apply_archive(archive);
+            return;
+        }
         let (width, height) = recent.dimensions();
         self.document = Some(Document {
             name: recent.name.clone(),
@@ -4490,6 +4551,171 @@ impl SessionState {
         self.selected_layer = Some(id.clone());
         let region = self.layer_region_or_full(&id);
         self.push_history_region(format!("Forme — {layer_name}"), "category_outlined", region);
+    }
+
+    fn add_vector_group(&mut self, name: String, layers: Vec<(String, VectorData)>) {
+        if layers.is_empty() {
+            return;
+        }
+        let group_id = self.next_layer_id();
+        let mut inserted = Vec::with_capacity(layers.len() + 1);
+        inserted.push(Layer::new(group_id.clone(), name.clone(), LayerKind::Group));
+        let mut name_counts: BTreeMap<String, usize> = BTreeMap::new();
+        for (suggested_name, mut data) in layers.into_iter().rev() {
+            if data.shape.is_some() && data.path.subpaths.is_empty() {
+                if let Some(shape) = data.shape {
+                    data.path = shape.to_path();
+                }
+            }
+            let base = suggested_name.trim();
+            let base = if base.is_empty() { "Tracé" } else { base };
+            let count = name_counts.entry(base.to_string()).or_insert(0);
+            *count += 1;
+            let child_name = if *count == 1 {
+                base.to_string()
+            } else {
+                format!("{base} {count}")
+            };
+            let child_id = self.next_layer_id();
+            inserted.push(
+                Layer::new(child_id, child_name, LayerKind::Vector)
+                    .with_subtitle("Vecteur")
+                    .with_vector(data)
+                    .with_depth(1),
+            );
+        }
+        let selected = inserted.get(1).map(|layer| layer.id.clone());
+        self.layers.splice(0..0, inserted);
+        self.selected_layer = selected.or(Some(group_id.clone()));
+        let region = self.layer_region_or_full(&group_id);
+        self.push_history_region(format!("Importer — {name}"), "file_upload_outlined", region);
+    }
+
+    /// Applique une modification de style de l'outil Forme au calque vecteur
+    /// actif : couleur de remplissage, couleur/épaisseur de contour et arrondi
+    /// s'appliquent à tous ses tracés.
+    fn apply_shape_tool_style_to_selected_vector(&mut self, control_id: &str, value: f64) -> bool {
+        let Some(id) = self
+            .effective_selected_layer()
+            .filter(|layer| layer.kind == LayerKind::Vector && layer.vector.is_some())
+            .map(|layer| layer.id.clone())
+        else {
+            return false;
+        };
+        let Some(mut data) = self
+            .layers
+            .iter()
+            .find(|layer| layer.id == id)
+            .and_then(|layer| layer.vector.clone())
+        else {
+            return false;
+        };
+        let shape_default_color = 0xFFF2_E6D8u32 as f64;
+        let changed = match control_id {
+            "fill" => {
+                let fill = Some(Fill::Solid(argb_to_rgba(value)));
+                if data.fill == fill {
+                    false
+                } else {
+                    data.fill = fill;
+                    true
+                }
+            }
+            "stroke" => {
+                let color = argb_to_rgba(value);
+                if let Some(stroke) = data.stroke.as_mut() {
+                    if stroke.color == color && stroke.gradient.is_none() {
+                        false
+                    } else {
+                        stroke.color = color;
+                        stroke.gradient = None;
+                        true
+                    }
+                } else {
+                    let width = self
+                        .controls
+                        .number("tool:shape", "strokeWidth")
+                        .unwrap_or(0.0);
+                    if width.is_finite() && width > 0.0 {
+                        data.stroke = Some(PathStroke {
+                            color,
+                            width: width as f32,
+                            cap: LineCap::Round,
+                            join: LineJoin::Round,
+                            dash: Vec::new(),
+
+                            gradient: None,
+                        });
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+            "strokeWidth" => {
+                let width = if value.is_finite() {
+                    value.max(0.0) as f32
+                } else {
+                    0.0
+                };
+                if width <= 0.0 {
+                    if data.stroke.is_some() {
+                        data.stroke = None;
+                        true
+                    } else {
+                        false
+                    }
+                } else if let Some(stroke) = data.stroke.as_mut() {
+                    if (stroke.width - width).abs() <= f32::EPSILON {
+                        false
+                    } else {
+                        stroke.width = width;
+                        true
+                    }
+                } else {
+                    let color = argb_to_rgba(
+                        self.controls
+                            .number("tool:shape", "stroke")
+                            .unwrap_or(shape_default_color),
+                    );
+                    data.stroke = Some(PathStroke {
+                        color,
+                        width,
+                        cap: LineCap::Round,
+                        join: LineJoin::Round,
+                        dash: Vec::new(),
+
+                        gradient: None,
+                    });
+                    true
+                }
+            }
+            "cornerRadius" => {
+                let Some(mut shape) = data.shape else {
+                    return false;
+                };
+                let radius = if value.is_finite() {
+                    value.max(0.0) as f32
+                } else {
+                    0.0
+                };
+                if (shape.corner_radius - radius).abs() <= f32::EPSILON {
+                    false
+                } else {
+                    shape.corner_radius = radius;
+                    if data.path.subpaths.len() <= 1 {
+                        data.path = shape.to_path();
+                    }
+                    data.shape = Some(shape);
+                    true
+                }
+            }
+            _ => false,
+        };
+        if changed {
+            self.update_vector_layer(&id, data);
+        }
+        changed
     }
 
     fn update_vector_layer(&mut self, id: &str, data: VectorData) {
@@ -4727,6 +4953,22 @@ impl SessionState {
         self.selected_layer = Some(id.clone());
         let region = self.layer_region_or_full(&id);
         self.push_history_region("Nouveau calque", "add", region);
+    }
+
+    fn add_raster_layer(&mut self, name: String, tiles: Arc<TileGrid>, transform: Affine) {
+        let id = self.next_layer_id();
+        let bounds = tiles.content_rect();
+        let subtitle = format!("{} × {} px", bounds.width.max(0), bounds.height.max(0));
+        let layer = Layer::new(id.clone(), name.clone(), LayerKind::Raster)
+            .with_subtitle(subtitle)
+            .with_transform(transform)
+            .with_bounds(bounds);
+        self.content.set_raster(id.clone(), tiles);
+        self.content_version += 1;
+        self.layers.insert(0, layer);
+        self.selected_layer = Some(id.clone());
+        let region = self.layer_region_or_full(&id);
+        self.push_history_region(format!("Importer — {name}"), "file_upload_outlined", region);
     }
 
     fn duplicate_layer(&mut self, id: &str) {
@@ -5138,6 +5380,21 @@ fn text_approx_bounds(text: &TextData) -> Rect {
         y,
         estimated_width.ceil().max(0.0) as i32,
         estimated_height.ceil().max(0.0) as i32,
+    )
+}
+
+/// Convertit une couleur ARGB numérique (`0xAARRGGBB`) en pixel domaine.
+fn argb_to_rgba(value: f64) -> Rgba8 {
+    let argb = if value.is_finite() && value >= 0.0 {
+        (value.round() as u64 & 0xFFFF_FFFF) as u32
+    } else {
+        0xFF00_0000
+    };
+    Rgba8::new(
+        ((argb >> 16) & 0xFF) as u8,
+        ((argb >> 8) & 0xFF) as u8,
+        (argb & 0xFF) as u8,
+        ((argb >> 24) & 0xFF) as u8,
     )
 }
 

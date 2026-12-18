@@ -6,7 +6,9 @@ import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
 
 void main() {
-  testWidgets('l\'accueil présente les récents et ouvre l\'éditeur', (tester) async {
+  testWidgets('l\'accueil présente les récents et ouvre l\'éditeur', (
+    tester,
+  ) async {
     final session = MockSession();
     await tester.pumpWidget(ImaginApp(session: session));
 
@@ -21,7 +23,9 @@ void main() {
     expect(find.byKey(const ValueKey('rail-panel-Calques')), findsOneWidget);
   });
 
-  testWidgets('le dialogue de nouveau document expose les presets', (tester) async {
+  testWidgets('le dialogue de nouveau document expose les presets', (
+    tester,
+  ) async {
     final session = MockSession();
     await tester.pumpWidget(ImaginApp(session: session));
 
@@ -32,7 +36,9 @@ void main() {
     expect(find.text('Photo 24 Mpx'), findsOneWidget);
   });
 
-  testWidgets('l\'éditeur expose outils et panneaux dans le rail', (tester) async {
+  testWidgets('l\'éditeur expose outils et panneaux dans le rail', (
+    tester,
+  ) async {
     final session = MockSession();
     session.openRecent(session.recents.first);
 
@@ -76,4 +82,89 @@ void main() {
     expect(find.text('Appliquer'), findsNothing);
     expect(find.textContaining('disponibles'), findsWidgets);
   });
+
+  testWidgets(
+    'l\'accueil place les récents à droite en large et dessous en étroit',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.padding = const FakeViewPadding(top: 40);
+      tester.view.viewPadding = const FakeViewPadding(top: 40);
+      final wideSession = MockSession();
+      addTearDown(wideSession.dispose);
+      await tester.pumpWidget(ImaginApp(session: wideSession));
+      await tester.pumpAndSettle();
+      final widePanel = tester.getRect(
+        find.byKey(const ValueKey('documents-recents-panel')),
+      );
+      final wideNew = tester.getRect(
+        find.byKey(const ValueKey('documents-new-button')),
+      );
+      expect(widePanel.left, greaterThan(wideNew.right));
+      expect(widePanel.center.dx, greaterThan(600));
+      expect(widePanel.top, lessThan(wideNew.top));
+      // La colonne droite monte derrière la barre de statut Android et n'a
+      // plus de bordure gauche.
+      expect(widePanel.top, 0);
+      expect(widePanel.bottom, 800);
+      final widePanelDecoration =
+          tester
+                  .widget<Container>(
+                    find.byKey(const ValueKey('documents-recents-panel')),
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(widePanelDecoration.border, isNull);
+      expect(
+        find.byKey(const ValueKey('documents-hero-search-button')),
+        findsNothing,
+      );
+      final wideSearch = tester.getRect(
+        find.byKey(const ValueKey('documents-search-button')),
+      );
+      expect(wideSearch.top, greaterThanOrEqualTo(40));
+      final recentsHeader = find.byKey(
+        const ValueKey('documents-recents-panel'),
+      );
+      expect(
+        find.descendant(
+          of: recentsHeader,
+          matching: find.byKey(const ValueKey('documents-search-button')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: recentsHeader,
+          matching: find.byTooltip('Préférences'),
+        ),
+        findsOneWidget,
+      );
+
+      tester.view.physicalSize = const Size(430, 900);
+      final narrowSession = MockSession();
+      addTearDown(narrowSession.dispose);
+      await tester.pumpWidget(ImaginApp(session: narrowSession));
+      await tester.pumpAndSettle();
+      final narrowPanel = tester.getRect(
+        find.byKey(const ValueKey('documents-recents-panel')),
+      );
+      final narrowNew = tester.getRect(
+        find.byKey(const ValueKey('documents-new-button')),
+      );
+      expect(narrowPanel.top, greaterThanOrEqualTo(narrowNew.bottom));
+      expect(narrowPanel.width, closeTo(430, 1));
+      final narrowDecoration =
+          tester
+                  .widget<Container>(
+                    find.byKey(const ValueKey('documents-recents-panel')),
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(narrowDecoration.border, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

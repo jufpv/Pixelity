@@ -1396,6 +1396,34 @@ void main() {
       expect(frame.revision, greaterThanOrEqualTo(0));
       expect(frame.isValid, isTrue);
     });
+    test('import de fichier : SVG en calque vectoriel', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Import',
+          width: 100,
+          height: 100,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      final svg = Uint8List.fromList(
+        utf8.encode(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" '
+          'viewBox="0 0 40 20"><rect width="40" height="20" fill="#ff0000"/></svg>',
+        ),
+      );
+      final imported = await session.importLayerBytes(svg, name: 'logo.svg');
+      expect(imported, isTrue);
+      expect(session.lastError, isNull);
+      final layer = session.layers.first;
+      expect(layer.kind, LayerKind.vector);
+      expect(layer.name, 'logo');
+      expect(layer.vector?.path.subpaths, isNotEmpty);
+      expect(layer.vector?.fill?.colorArgb, 0xFFFF0000);
+      expect(session.selectedLayer?.id, layer.id);
+      expect(session.history.last.label, 'Forme — logo');
+    });
+
     test('M7 : addVectorLayer / updateVectorLayer via FfiSession', () async {
       session.createDocument(
         NewDocumentSpec(

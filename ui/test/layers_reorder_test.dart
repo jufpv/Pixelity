@@ -302,9 +302,12 @@ void main() {
       'add-layer-type-pixel',
       'add-layer-type-vector',
       'add-layer-type-text',
+      'add-layer-type-divider',
+      'add-layer-type-import',
     ]) {
       expect(find.byKey(ValueKey(key)), findsOneWidget);
     }
+    expect(find.text('Importer'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('add-layer-type-pixel')));
     await tester.pumpAndSettle();
     expect(session.layers.length, layerCount + 1);

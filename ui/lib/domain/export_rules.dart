@@ -14,7 +14,7 @@ bool exportFormatIsLossy(String formatId) {
 /// Vrai si le format d'export prend en charge le canal alpha.
 bool exportFormatSupportsAlpha(String formatId) {
   final id = _normalizeFormat(formatId);
-  return id == 'png' || id == 'webp' || id == 'tiff';
+  return id == 'png' || id == 'webp' || id == 'tiff' || id == 'svg';
 }
 
 /// Estimation du poids en octets pour [pixels] pixels exportés dans [format]
@@ -31,6 +31,7 @@ int estimateExportBytes({
     'webp' => p * 0.16 * (0.4 + quality),
     'tiff' => p * 3.0,
     'psd' => p * 0.7,
+    'svg' => p * 0.35,
     _ => p * 0.5,
   };
   return bytes.round();

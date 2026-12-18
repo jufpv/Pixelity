@@ -8,7 +8,7 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive`, `create_session_with_renderer`, `crop_pixels_to_region_in_place`, `dirty_bounds`, `dispatch`, `find_vector_data`, `latest_generation`, `no_document`, `premultiply_rgba_in_place`, `prepare_viewport_frame`, `registered_surface_size`, `renderer_dto`, `session_closed`, `viewport_key`, `viewport_surface_target`
+// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive_from_svg`, `archive`, `create_session_with_renderer`, `crop_pixels_to_region_in_place`, `dirty_bounds`, `dispatch`, `find_vector_data`, `fit_transform`, `imported_layer_name`, `imported_point`, `latest_generation`, `looks_like_svg`, `no_document`, `premultiply_rgba_in_place`, `prepare_viewport_frame`, `registered_surface_size`, `renderer_dto`, `session_closed`, `transform_imported_vector`, `viewport_key`, `viewport_surface_target`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AttachedSurfaceState`, `ViewportCache`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
 
@@ -210,6 +210,16 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Dilate la sélection active.
   Future<void> growSelection({required int radius});
 
+  /// Importe un fichier dans le document courant : image (JPEG, PNG, WebP,
+  /// TIFF, HEIC) en calque pixel, SVG en calque vectoriel.
+  ///
+  /// Le contenu est centré dans le canevas et réduit si nécessaire pour y
+  /// tenir sans déformation.
+  Future<void> importLayer({
+    required List<int> bytes,
+    required String fileName,
+  });
+
   /// Inverse la sélection active.
   Future<void> invertSelection();
 
@@ -260,7 +270,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Déplace un calque dans la pile.
   Future<void> moveLayer({required String id, required int delta});
 
-  /// Ouvre des octets bruts : archive `.imgn` (ZIP) ou image décodable (M6).
+  /// Ouvre des octets bruts : archive `.imgn` (ZIP), SVG vectoriel ou image
+  /// décodable. Les formats non `.imgn` passent par le même moteur d'import
+  /// que l'import de calque (SVG avec dégradés/styles multiples, images).
   Future<void> openDocumentBytes({
     required List<int> bytes,
     required String fileName,

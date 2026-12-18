@@ -1027,12 +1027,16 @@ class PathStrokeDto {
   /// Motif de tirets en pixels (vide = continu).
   final Float32List dash;
 
+  /// Dégradé optionnel du contour (sinon `color_argb` est utilisé).
+  final FillDto? gradient;
+
   const PathStrokeDto({
     required this.colorArgb,
     required this.width,
     required this.cap,
     required this.join,
     required this.dash,
+    this.gradient,
   });
 
   @override
@@ -1041,7 +1045,8 @@ class PathStrokeDto {
       width.hashCode ^
       cap.hashCode ^
       join.hashCode ^
-      dash.hashCode;
+      dash.hashCode ^
+      gradient.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1052,7 +1057,8 @@ class PathStrokeDto {
           width == other.width &&
           cap == other.cap &&
           join == other.join &&
-          dash == other.dash;
+          dash == other.dash &&
+          gradient == other.gradient;
 }
 
 /// Point flottant en coordonnées document.

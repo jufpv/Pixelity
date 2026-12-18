@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/controls.dart';
 import '../../../domain/session.dart';
+import '../shape_fill_picker.dart';
 import 'color_picker.dart';
 
 /// Rend une liste de descripteurs. Ajouter un réglage côté cœur revient à
@@ -23,9 +24,7 @@ class ControlList extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final c in controls) _buildControl(context, c),
-      ],
+      children: [for (final c in controls) _buildControl(context, c)],
     );
   }
 
@@ -67,18 +66,36 @@ class ControlList extends StatelessWidget {
 
       case ControlKind.color:
         final argb = session.numberValue(ownerId, control).toInt();
+        final isShapeFill = ownerId == 'tool:shape' && control.id == 'fill';
+        final isShapeStroke = ownerId == 'tool:shape' && control.id == 'stroke';
         return ColorRow(
           key: ValueKey('control-color-$ownerId-${control.id}'),
           label: control.label,
           color: Color(argb),
           subtitle: 'Toucher pour choisir',
-          onTap: () => showColorPicker(
-            context,
-            title: control.label,
-            initialColor: argb,
-            onChanged: (picked) =>
-                session.setNumber(ownerId, control.id, picked),
-          ),
+          onTap: () {
+            if (isShapeFill) {
+              showShapeFillPicker(
+                context,
+                session: session,
+                title: control.label,
+              );
+            } else if (isShapeStroke) {
+              showShapeStrokePicker(
+                context,
+                session: session,
+                title: control.label,
+              );
+            } else {
+              showColorPicker(
+                context,
+                title: control.label,
+                initialColor: argb,
+                onChanged: (picked) =>
+                    session.setNumber(ownerId, control.id, picked),
+              );
+            }
+          },
         );
 
       case ControlKind.action:
@@ -92,7 +109,6 @@ class ControlList extends StatelessWidget {
             showToast(context, control.label);
           },
         );
-
     }
   }
 }
