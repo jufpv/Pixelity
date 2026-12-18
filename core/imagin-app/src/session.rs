@@ -287,6 +287,29 @@ struct ActiveStroke {
     clone_aligned: Option<bool>,
 }
 
+/// Remplissage interactif en cours : la base reste immuable et chaque
+/// changement de tolérance recalcule la prévisualisation depuis cette base.
+#[derive(Clone, Debug)]
+struct ActiveFill {
+    layer_id: String,
+    layer_name: String,
+    base_content: ContentMap,
+    base: Option<Arc<TileGrid>>,
+    transform: Affine,
+    seed: (i32, i32),
+    color: Rgba8,
+    opacity: f32,
+    contiguous: bool,
+    sample_source: Option<Arc<TileGrid>>,
+    selection: Option<Arc<TileGrid>>,
+    source_width: u32,
+    source_height: u32,
+    tolerance: f32,
+    initialized: bool,
+    preview_exists: bool,
+    preview_dirty: Rect,
+}
+
 /// Port géométrique stocké par la session (clonable, débogage neutre).
 #[derive(Clone)]
 struct GeometryPort(Arc<dyn GeometryKernel>);
@@ -379,6 +402,7 @@ pub struct SessionState {
     mask_clips: BTreeMap<String, Rect>,
     geometry: GeometryPort,
     active_stroke: Option<ActiveStroke>,
+    active_fill: Option<ActiveFill>,
     active_transform: Option<ActiveTransform>,
     active_node_edit: Option<ActiveNodeEdit>,
     /// Décalages destination → source du tampon de clonage persistés par
@@ -474,6 +498,7 @@ impl SessionState {
             mask_clips: BTreeMap::new(),
             geometry: GeometryPort(Arc::new(UnsupportedGeometryKernel)),
             active_stroke: None,
+            active_fill: None,
             active_transform: None,
             active_node_edit: None,
             retouch_clone_deltas: BTreeMap::new(),
@@ -863,6 +888,22 @@ impl SessionState {
 
     fn apply_inner(&mut self, command: SessionCommand) -> Result<EventKind, SessionError> {
         use SessionCommand as C;
+        // Une prévisualisation de remplissage n'est valide que pour son geste :
+        // toute autre commande documentaire l'annule avant application. Les
+        // réglages de contrôles (tolérance mise à jour en direct) restent
+        // autorisés pendant le geste.
+        let keeps_active_fill = matches!(
+            &command,
+            C::BeginFloodFill { .. }
+                | C::UpdateFloodFill { .. }
+                | C::EndFloodFill { .. }
+                | C::CancelFloodFill
+                | C::SetNumber { .. }
+                | C::SetChoice { .. }
+        );
+        if self.active_fill.is_some() && !keeps_active_fill {
+            self.cancel_flood_fill();
+        }
         // Les états de geste différés doivent être reportés avant toute
         // commande qui pourrait lire ou modifier l'historique. Les commandes
         // de peinture/déplacement eux-mêmes gèrent leur report à la fin du
@@ -1367,6 +1408,28 @@ impl SessionState {
                 self.flood_fill(x, y, tolerance, contiguous, sample_all);
                 Ok(EventKind::Content)
             }
+            C::BeginFloodFill {
+                x,
+                y,
+                tolerance,
+                contiguous,
+                sample_all,
+            } => {
+                self.begin_flood_fill(x, y, tolerance, contiguous, sample_all);
+                Ok(EventKind::Content)
+            }
+            C::UpdateFloodFill { tolerance } => {
+                self.update_flood_fill(tolerance);
+                Ok(EventKind::Content)
+            }
+            C::EndFloodFill { tolerance } => {
+                self.end_flood_fill(tolerance);
+                Ok(EventKind::Content)
+            }
+            C::CancelFloodFill => {
+                self.cancel_flood_fill();
+                Ok(EventKind::Content)
+            }
             C::ApplyCrop {
                 x,
                 y,
@@ -1613,6 +1676,7 @@ impl SessionState {
             }
             C::Undo => {
                 self.active_stroke = None;
+                self.active_fill = None;
                 self.active_transform = None;
                 self.active_node_edit = None;
                 let state = self.history.undo().cloned();
@@ -1623,6 +1687,7 @@ impl SessionState {
             }
             C::Redo => {
                 self.active_stroke = None;
+                self.active_fill = None;
                 self.active_transform = None;
                 self.active_node_edit = None;
                 let state = self.history.redo().cloned();
@@ -1633,6 +1698,7 @@ impl SessionState {
             }
             C::JumpHistory(index) => {
                 self.active_stroke = None;
+                self.active_fill = None;
                 self.active_transform = None;
                 self.active_node_edit = None;
                 let state = self.history.jump(index)?.clone();
@@ -1790,6 +1856,7 @@ impl SessionState {
         self.mask_clips.clear();
         self.preview_bypass = archive.preview_bypass;
         self.active_stroke = None;
+        self.active_fill = None;
         self.active_transform = None;
         self.active_node_edit = None;
         self.retouch_clone_deltas.clear();
@@ -2276,6 +2343,7 @@ impl SessionState {
         self.source_width = state.source_width;
         self.source_height = state.source_height;
         self.active_stroke = None;
+        self.active_fill = None;
         self.active_transform = None;
         self.active_node_edit = None;
         self.retouch_clone_deltas.clear();
@@ -3202,6 +3270,156 @@ impl SessionState {
         );
     }
 
+    /// Démarre un remplissage interactif en prévisualisant la tolérance.
+    fn begin_flood_fill(
+        &mut self,
+        x: f32,
+        y: f32,
+        tolerance: f32,
+        contiguous: bool,
+        sample_all: bool,
+    ) {
+        self.cancel_flood_fill();
+        if self.document.is_none() {
+            return;
+        }
+        let Some(layer_id) = self.paint_target_layer_id() else {
+            return;
+        };
+        let layer_name = self
+            .layers
+            .iter()
+            .find(|layer| layer.id == layer_id)
+            .map(|layer| layer.name.clone())
+            .unwrap_or_default();
+        let transform = self.layer_world_transform(&layer_id);
+        let (lx, ly) = self.output_to_layer_point(&layer_id, x, y);
+        let seed = (lx.floor() as i32, ly.floor() as i32);
+        if self.demo_enabled
+            && self
+                .content
+                .tiles(&layer_id)
+                .is_none_or(|grid| grid.is_empty())
+        {
+            self.ensure_demo_region(Rect::from_size(self.source_width, self.source_height));
+        }
+        let sample_source = if sample_all {
+            self.sample_source_grid(true).map(Arc::new)
+        } else {
+            None
+        };
+        let base_content = self.content.clone();
+        let base = base_content.tiles(&layer_id).cloned();
+        let selection_mask = self.selection_for_layer(&layer_id);
+        let mut active = ActiveFill {
+            layer_id,
+            layer_name,
+            base_content,
+            base,
+            transform,
+            seed,
+            color: self.fill_color(),
+            opacity: self.fill_opacity(),
+            contiguous,
+            sample_source,
+            selection: selection_mask,
+            source_width: self.source_width,
+            source_height: self.source_height,
+            tolerance: f32::NAN,
+            initialized: false,
+            preview_exists: false,
+            preview_dirty: Rect::empty(),
+        };
+        self.apply_flood_fill_preview(&mut active, tolerance);
+        self.active_fill = Some(active);
+    }
+
+    /// Recalcule la prévisualisation du remplissage interactif depuis sa base.
+    fn apply_flood_fill_preview(&mut self, active: &mut ActiveFill, tolerance: f32) {
+        let tolerance = if tolerance.is_finite() {
+            tolerance.clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+        if active.initialized && (active.tolerance - tolerance).abs() < f32::EPSILON {
+            return;
+        }
+        let request = FloodFillRequest {
+            seed: active.seed,
+            color: active.color,
+            opacity: active.opacity,
+            tolerance,
+            contiguous: active.contiguous,
+            sample_source: active.sample_source.clone(),
+            selection: active.selection.clone(),
+            source_width: active.source_width,
+            source_height: active.source_height,
+            transform: active.transform,
+        };
+        let result = PixelResolver::flood_fill(active.base.as_deref(), &request);
+        let (exists, dirty) = match result {
+            Some((filled, local_dirty)) => {
+                let source_dirty = if active.transform.is_identity() {
+                    local_dirty
+                } else {
+                    active.transform.transform_rect(local_dirty)
+                };
+                self.content
+                    .set_raster(active.layer_id.clone(), Arc::new(filled));
+                (true, source_dirty)
+            }
+            None => {
+                self.content = active.base_content.clone();
+                (false, Rect::empty())
+            }
+        };
+        let combined = active.preview_dirty.union(&dirty);
+        if !combined.is_empty() {
+            self.touch_region(combined);
+        }
+        active.tolerance = tolerance;
+        active.initialized = true;
+        active.preview_exists = exists;
+        active.preview_dirty = dirty;
+    }
+
+    /// Met à jour la prévisualisation du remplissage interactif.
+    fn update_flood_fill(&mut self, tolerance: f32) {
+        let Some(mut active) = self.active_fill.take() else {
+            return;
+        };
+        self.apply_flood_fill_preview(&mut active, tolerance);
+        self.active_fill = Some(active);
+    }
+
+    /// Valide le remplissage interactif : une seule entrée d'historique si un
+    /// pixel a changé, sinon le calque reste intact.
+    fn end_flood_fill(&mut self, tolerance: f32) {
+        let Some(mut active) = self.active_fill.take() else {
+            return;
+        };
+        self.apply_flood_fill_preview(&mut active, tolerance);
+        if active.preview_exists {
+            self.push_history_region(
+                format!("Remplissage — {}", active.layer_name),
+                "format_color_fill",
+                active.preview_dirty,
+            );
+        }
+    }
+
+    /// Annule le remplissage interactif et restaure exactement le contenu
+    /// d'origine (sans entrée d'historique).
+    fn cancel_flood_fill(&mut self) {
+        let Some(active) = self.active_fill.take() else {
+            return;
+        };
+        if active.preview_exists {
+            self.content = active.base_content;
+            self.touch_region(active.preview_dirty);
+        }
+    }
+
     fn commit_stroke_dirty(&mut self, dirty: Rect) {
         if dirty.is_empty() {
             return;
@@ -3713,6 +3931,7 @@ impl SessionState {
         self.source_width = new_width;
         self.source_height = new_height;
         self.active_stroke = None;
+        self.active_fill = None;
         self.active_transform = None;
         self.active_node_edit = None;
         self.sync_document_size();
@@ -4474,6 +4693,7 @@ impl SessionState {
         self.active_tool = "hand".to_string();
         self.mask_clips.clear();
         self.active_stroke = None;
+        self.active_fill = None;
         self.active_transform = None;
         self.active_node_edit = None;
         self.retouch_clone_deltas.clear();
@@ -4593,6 +4813,7 @@ impl SessionState {
         self.active_tool = "hand".to_string();
         self.mask_clips.clear();
         self.active_stroke = None;
+        self.active_fill = None;
         self.active_transform = None;
         self.active_node_edit = None;
         self.retouch_clone_deltas.clear();
@@ -4622,6 +4843,7 @@ impl SessionState {
         self.crop = None;
         self.mask_clips.clear();
         self.active_stroke = None;
+        self.active_fill = None;
         self.active_transform = None;
         self.active_node_edit = None;
         self.retouch_clone_deltas.clear();

@@ -21,9 +21,13 @@ import 'canvas_zoom.dart';
 import 'frame_pixels.dart';
 import 'vector_tools.dart';
 
-/// Nombre de pixels écran parcourus horizontalement pour faire varier la
-/// tolérance de 1 % lors du glissement de l'outil Remplissage.
+/// Nombre de pixels écran parcourus depuis le centroïde (point d'appui) pour
+/// faire varier la tolérance de 1 % lors du glissement de l'outil Remplissage.
 const double fillToleranceDragPixelsPerPercent = 2.0;
+
+/// Rayon écran correspondant à la tolérance maximale (100 %).
+const double fillToleranceMaxDragRadius =
+    fillToleranceDragPixelsPerPercent * 100.0;
 
 /// Surface de canevas.
 ///
@@ -249,13 +253,15 @@ class _CanvasPaneState extends State<CanvasPane> {
   bool _strokeActive = false;
 
   // Outil Remplissage : le clic applique une tolérance de 100 % ; l'appui
-  // suivi d'un glissement ajuste la tolérance (0..100) et n'applique le
-  // remplissage qu'au relevé, à partir du point d'appui initial.
+  // suivi d'un glissement règle la tolérance selon la distance radiale au
+  // centroïde (point d'appui) et met à jour un aperçu en direct.
   Offset? _fillSeedDoc;
   Offset? _fillDragStartLocal;
+  Offset? _fillDragCurrentLocal;
   double _fillDragStartTolerance = 12;
-  double _fillDragTolerance = 12;
+  double _fillDragTolerance = 0;
   bool _fillDragStarted = false;
+  bool _fillPreviewActive = false;
 
   // Aperçus locaux des gestes en cours (coordonnées document).
   Offset? _draftStart;
@@ -440,6 +446,10 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_strokeActive) {
       _strokeActive = false;
       widget.session.cancelStroke();
+    }
+    if (_fillPreviewActive) {
+      _fillPreviewActive = false;
+      widget.session.cancelFloodFill();
     }
     _pointers.clear();
     _frameImage?.dispose();
@@ -844,6 +854,25 @@ class _CanvasPaneState extends State<CanvasPane> {
                 ),
               ),
             if (_pointerTool == 'fill' && _fillDragStarted)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      key: const ValueKey('fill-tolerance-indicator'),
+                      painter: _FillToleranceIndicatorPainter(
+                        centroid: _fillDragStartLocal ?? Offset.zero,
+                        pointer:
+                            _fillDragCurrentLocal ??
+                            _fillDragStartLocal ??
+                            Offset.zero,
+                        tolerance: _fillDragTolerance,
+                        accent: Pal.accent,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_pointerTool == 'fill' && _fillDragStarted)
               Positioned(
                 top: rulerOffset + Gaps.m,
                 left: 0,
@@ -1012,6 +1041,9 @@ class _CanvasPaneState extends State<CanvasPane> {
         session.cancelStroke();
         _strokeActive = false;
       }
+      if (_pointerTool == 'fill' || _fillPreviewActive) {
+        _cancelFillGesture(session);
+      }
     }
     if (toolId == 'crop') {
       final ratioLabel = _optionChoice(session, 'ratio', 'Libre');
@@ -1116,7 +1148,10 @@ class _CanvasPaneState extends State<CanvasPane> {
         final directActive = _directPresentationActive;
         final rustQuick = session.usesRustCore && !_panning && !_pinching;
         final strokeDelay =
-            rustQuick && (_isBrushTool(session) || _isRetouchTool(session));
+            rustQuick &&
+            (_isBrushTool(session) ||
+                _isRetouchTool(session) ||
+                session.activeToolId == 'fill');
         // En présentation directe zéro-copie, la frame Rust est déjà sur le
         // GPU et `presentViewport` coalesce latest-wins : inutile d'attendre
         // un anti-rebond de 16 ms. Le chemin readback garde ses délais.
@@ -3056,7 +3091,20 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _clearFillGesture() {
     _fillSeedDoc = null;
     _fillDragStartLocal = null;
+    _fillDragCurrentLocal = null;
     _fillDragStarted = false;
+    _fillPreviewActive = false;
+  }
+
+  void _cancelFillGesture(ImaginSession session) {
+    if (_fillPreviewActive) {
+      session.cancelFloodFill();
+      _fillPreviewActive = false;
+    }
+    if (_fillDragStarted && _fillDragTolerance != _fillDragStartTolerance) {
+      session.setNumber('tool:fill', 'tolerance', _fillDragStartTolerance);
+    }
+    _clearFillGesture();
   }
 
   void _clearToolDrafts() {
@@ -3098,10 +3146,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       session.cancelStroke();
       _strokeActive = false;
     }
-    if (_pointerTool == 'fill' &&
-        _fillDragStarted &&
-        _fillDragTolerance != _fillDragStartTolerance) {
-      session.setNumber('tool:fill', 'tolerance', _fillDragStartTolerance);
+    if (_pointerTool == 'fill' || _fillPreviewActive) {
+      _cancelFillGesture(session);
     }
     if (_pointerTool == 'arrange' &&
         _arrangeLayerId != null &&
@@ -3195,14 +3241,16 @@ class _CanvasPaneState extends State<CanvasPane> {
       _pointerTool = 'fill';
       _fillSeedDoc = point;
       _fillDragStartLocal = event.localPosition;
+      _fillDragCurrentLocal = event.localPosition;
       final tolerance = _optionNumber(
         session,
         'tolerance',
         12,
       ).clamp(0.0, 100.0).toDouble();
       _fillDragStartTolerance = tolerance;
-      _fillDragTolerance = tolerance;
+      _fillDragTolerance = 0;
       _fillDragStarted = false;
+      _fillPreviewActive = false;
       return;
     }
     if (tool == 'crop') {
@@ -3686,20 +3734,40 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_pointerTool == 'fill') {
       final start = _fillDragStartLocal;
       if (start == null) return;
-      final delta = event.localPosition - start;
+      _fillDragCurrentLocal = event.localPosition;
+      final distance = (event.localPosition - start).distance;
       if (!_fillDragStarted) {
-        if (delta.distance < 4) return;
+        if (distance < 4) return;
         _fillDragStarted = true;
+        _fillDragTolerance = (distance / fillToleranceDragPixelsPerPercent)
+            .round()
+            .clamp(0, 100)
+            .toDouble();
+        final seed = _fillSeedDoc;
+        session.setNumber('tool:fill', 'tolerance', _fillDragTolerance);
+        if (seed != null && _insideDoc(seed, doc)) {
+          session.beginFloodFill(
+            x: seed.dx,
+            y: seed.dy,
+            tolerance: _fillDragTolerance,
+            contiguous: _optionBool(session, 'contiguous', true),
+            sampleAll: _optionBool(session, 'sampleAll', false),
+          );
+          _fillPreviewActive = true;
+        }
+        if (mounted) setState(() {});
+        return;
       }
-      final tolerance =
-          (_fillDragStartTolerance +
-                  delta.dx / fillToleranceDragPixelsPerPercent)
-              .round()
-              .clamp(0, 100)
-              .toDouble();
+      final tolerance = (distance / fillToleranceDragPixelsPerPercent)
+          .round()
+          .clamp(0, 100)
+          .toDouble();
       if (tolerance != _fillDragTolerance) {
         _fillDragTolerance = tolerance;
         session.setNumber('tool:fill', 'tolerance', tolerance);
+        if (_fillPreviewActive) {
+          session.updateFloodFill(tolerance);
+        }
       }
       if (mounted) setState(() {});
     }
@@ -3833,13 +3901,17 @@ class _CanvasPaneState extends State<CanvasPane> {
       _clearArrangeGesture();
     } else if (tool == 'fill') {
       final seed = _fillSeedDoc;
-      final tolerance = _fillDragStarted ? _fillDragTolerance : 100.0;
+      final dragged = _fillDragStarted;
+      final tolerance = _fillDragTolerance;
+      final preview = _fillPreviewActive;
       _clearFillGesture();
-      if (seed != null && _insideDoc(seed, doc)) {
+      if (dragged) {
+        if (preview) session.endFloodFill(tolerance);
+      } else if (seed != null && _insideDoc(seed, doc)) {
         session.floodFill(
           x: seed.dx,
           y: seed.dy,
-          tolerance: tolerance,
+          tolerance: 100.0,
           contiguous: _optionBool(session, 'contiguous', true),
           sampleAll: _optionBool(session, 'sampleAll', false),
         );
@@ -4009,6 +4081,79 @@ class _CanvasPaneState extends State<CanvasPane> {
       );
     }
   }
+}
+
+/// Indicateur visuel du réglage radial de tolérance du remplissage.
+///
+/// Le centre marque le centroïde (point d'appui) et l'anneau grandit avec la
+/// distance parcourue, donc avec la tolérance appliquée en direct.
+class _FillToleranceIndicatorPainter extends CustomPainter {
+  const _FillToleranceIndicatorPainter({
+    required this.centroid,
+    required this.pointer,
+    required this.tolerance,
+    required this.accent,
+  });
+
+  final Offset centroid;
+  final Offset pointer;
+  final double tolerance;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final radius =
+        tolerance.clamp(0.0, 100.0) * fillToleranceDragPixelsPerPercent;
+    final maxRing = Paint()
+      ..color = accent.withValues(alpha: 0.16)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    canvas.drawCircle(centroid, fillToleranceMaxDragRadius, maxRing);
+    if (radius > 0.5) {
+      canvas.drawLine(
+        centroid,
+        pointer,
+        Paint()
+          ..color = accent.withValues(alpha: 0.55)
+          ..strokeWidth = 1.5,
+      );
+      canvas.drawCircle(
+        centroid,
+        radius,
+        Paint()..color = accent.withValues(alpha: 0.12),
+      );
+      canvas.drawCircle(
+        centroid,
+        radius,
+        Paint()
+          ..color = Colors.black.withValues(alpha: 0.45)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4,
+      );
+      canvas.drawCircle(
+        centroid,
+        radius,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+    }
+    canvas.drawCircle(
+      centroid,
+      5,
+      Paint()..color = Colors.black.withValues(alpha: 0.5),
+    );
+    canvas.drawCircle(centroid, 4, Paint()..color = accent);
+    canvas.drawCircle(pointer, 3, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_FillToleranceIndicatorPainter old) =>
+      old.centroid != centroid ||
+      old.pointer != pointer ||
+      old.tolerance != tolerance ||
+      old.accent != accent;
 }
 
 /// Fenêtre visible du document demandée au cœur (M3).

@@ -222,6 +222,7 @@ class MockSession extends ImaginSession {
 
   // --- traits de retouche (M8) --------------------------------------------
   String? _strokeTool;
+  String? _floodFillLayerName;
 
   /// Libellé et icône d'historique des outils de retouche, alignés sur le
   /// cœur Rust (`SessionState`). Nul pour les autres outils.
@@ -303,6 +304,42 @@ class MockSession extends ImaginSession {
       return;
     }
     pushHistory('Remplissage — ${layer.name}', Icons.format_color_fill);
+  }
+
+  @override
+  void beginFloodFill({
+    required double x,
+    required double y,
+    double tolerance = 0,
+    bool contiguous = true,
+    bool sampleAll = false,
+  }) {
+    _floodFillLayerName = null;
+    if (_document == null) return;
+    final layer = selectedLayer;
+    if (layer == null ||
+        layer.kind != LayerKind.raster ||
+        !layer.visible ||
+        layer.locked) {
+      return;
+    }
+    _floodFillLayerName = layer.name;
+  }
+
+  @override
+  void updateFloodFill(double tolerance) {}
+
+  @override
+  void endFloodFill(double tolerance) {
+    final name = _floodFillLayerName;
+    _floodFillLayerName = null;
+    if (name == null) return;
+    pushHistory('Remplissage — $name', Icons.format_color_fill);
+  }
+
+  @override
+  void cancelFloodFill() {
+    _floodFillLayerName = null;
   }
 
   @override

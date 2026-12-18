@@ -101,6 +101,15 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required bool preserveTone,
   });
 
+  /// Démarre un remplissage interactif avec une première prévisualisation.
+  Future<void> beginFloodFill({
+    required double x,
+    required double y,
+    required double tolerance,
+    required bool contiguous,
+    required bool sampleAll,
+  });
+
   /// Démarre un geste de déplacement interactif coalescé.
   Future<void> beginLayerTransform({required String id});
 
@@ -131,6 +140,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required String otherId,
     required String operation,
   });
+
+  /// Annule le remplissage interactif en cours.
+  Future<void> cancelFloodFill();
 
   /// Annule le geste de déplacement interactif et restaure l'état initial.
   Future<void> cancelLayerTransform();
@@ -201,6 +213,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Duplique plusieurs calques en une seule intention d'historique.
   Future<void> duplicateLayers({required List<String> ids});
+
+  /// Valide le remplissage interactif en cours.
+  Future<void> endFloodFill({required double tolerance});
 
   /// Termine le geste de déplacement interactif.
   Future<void> endLayerTransform();
@@ -619,6 +634,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Annule la dernière commande.
   Future<void> undo();
+
+  /// Met à jour la prévisualisation du remplissage interactif.
+  Future<void> updateFloodFill({required double tolerance});
 
   /// Met à jour le déplacement cumulé du geste en cours.
   Future<void> updateLayerTransform({

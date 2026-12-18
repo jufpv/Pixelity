@@ -1385,6 +1385,79 @@ void main() {
       expect(frame.pixels[(32 * 64 + 8) * 4 + 3], 255);
     });
 
+    test(
+      'remplissage live : aperçu en direct, validation unique et annulation',
+      () async {
+        session.createDocument(
+          const NewDocumentSpec(
+            name: 'Remplissage live',
+            width: 16,
+            height: 16,
+            background: 'Blanc',
+          ),
+        );
+        await session.flush();
+        session.setNumber('tool:fill', 'color', 0xFFFF0000);
+        session.selectTool('fill');
+        await session.flush();
+        const viewport = CanvasViewportRequest(
+          x: 0,
+          y: 0,
+          width: 16,
+          height: 16,
+          outWidth: 16,
+          outHeight: 16,
+        );
+        final historyBefore = session.history.length;
+
+        session.beginFloodFill(
+          x: 3,
+          y: 3,
+          tolerance: 0,
+          contiguous: true,
+          sampleAll: false,
+        );
+        await session.flush();
+        expect(session.history.length, historyBefore);
+        await session.requestViewport(viewport);
+        final preview = session.canvasFrame!;
+        expect(preview.pixels[0], 255);
+        expect(preview.pixels[1], 0);
+        expect(preview.pixels[2], 0);
+
+        session.updateFloodFill(100);
+        await session.flush();
+        expect(session.history.length, historyBefore);
+
+        session.cancelFloodFill();
+        await session.flush();
+        expect(session.history.length, historyBefore);
+        await session.requestViewport(viewport);
+        final cancelled = session.canvasFrame!;
+        expect(cancelled.pixels[0], 255);
+        expect(cancelled.pixels[1], 255);
+        expect(cancelled.pixels[2], 255);
+
+        session.beginFloodFill(
+          x: 3,
+          y: 3,
+          tolerance: 0,
+          contiguous: true,
+          sampleAll: false,
+        );
+        session.updateFloodFill(50);
+        session.endFloodFill(100);
+        await session.flush();
+        expect(session.history.length, historyBefore + 1);
+        expect(session.history.last.label, 'Remplissage — Fond');
+        await session.requestViewport(viewport);
+        final committed = session.canvasFrame!;
+        expect(committed.pixels[0], 255);
+        expect(committed.pixels[1], 0);
+        expect(committed.pixels[2], 0);
+      },
+    );
+
     test('remplissage par diffusion : tolérance 100 puis annulation', () async {
       session.createDocument(
         const NewDocumentSpec(

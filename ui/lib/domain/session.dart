@@ -504,6 +504,26 @@ abstract class ImaginSession extends ChangeNotifier {
     bool sampleAll = false,
   }) {}
 
+  /// Démarre un remplissage interactif : la prévisualisation est appliquée
+  /// immédiatement, puis recalculée à chaque mise à jour de tolérance depuis
+  /// le calque d'origine. Une seule entrée d'historique est créée à la fin.
+  void beginFloodFill({
+    required double x,
+    required double y,
+    double tolerance = 0,
+    bool contiguous = true,
+    bool sampleAll = false,
+  }) {}
+
+  /// Met à jour la tolérance et la prévisualisation du remplissage en cours.
+  void updateFloodFill(double tolerance) {}
+
+  /// Valide le remplissage interactif en cours.
+  void endFloodFill(double tolerance) {}
+
+  /// Annule le remplissage interactif et restaure le calque d'origine.
+  void cancelFloodFill() {}
+
   void applyCrop({
     required double x,
     required double y,

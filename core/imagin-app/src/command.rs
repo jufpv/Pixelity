@@ -265,6 +265,21 @@ pub enum SessionCommand {
         contiguous: bool,
         sample_all: bool,
     },
+    /// Démarre un remplissage interactif : capture la base du calque cible,
+    /// les paramètres figés et applique une première prévisualisation.
+    BeginFloodFill {
+        x: f32,
+        y: f32,
+        tolerance: f32,
+        contiguous: bool,
+        sample_all: bool,
+    },
+    /// Met à jour la prévisualisation du remplissage interactif en cours.
+    UpdateFloodFill { tolerance: f32 },
+    /// Valide le remplissage interactif en cours (une seule entrée d'historique).
+    EndFloodFill { tolerance: f32 },
+    /// Annule le remplissage interactif en cours et restaure le calque d'origine.
+    CancelFloodFill,
 
     // --- recadrage et transformation (M4) ---------------------------------
     /// Applique un recadrage non destructif avec redressement (coordonnées

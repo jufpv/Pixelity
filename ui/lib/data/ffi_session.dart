@@ -121,6 +121,12 @@ class FfiSession extends ImaginSession {
   _PendingNodeDrag? _pendingNodeDrag;
   bool _nodeDragDrainScheduled = false;
 
+  /// Dernière tolérance de remplissage en attente (latest-wins) : les
+  /// événements pointeur haute fréquence ne saturent ni la file FFI ni les
+  /// recalculs de flood fill.
+  double? _pendingFloodFillTolerance;
+  bool _floodFillDrainScheduled = false;
+
   /// Dernière erreur typée ou technique observée, pour les tests et le journal.
   Object? get lastError => _lastError;
 
@@ -301,6 +307,7 @@ class FfiSession extends ImaginSession {
     _viewCache = null;
     _pendingLayerTransform = null;
     _pendingNodeDrag = null;
+    _pendingFloodFillTolerance = null;
     _pendingViewportRequest = null;
     _viewportSurfaceAttached = false;
     final subscription = _subscription;
@@ -1946,6 +1953,62 @@ class FfiSession extends ImaginSession {
       ),
     ),
   );
+
+  @override
+  void beginFloodFill({
+    required double x,
+    required double y,
+    double tolerance = 0,
+    bool contiguous = true,
+    bool sampleAll = false,
+  }) {
+    _beginGesture();
+    _pendingFloodFillTolerance = null;
+    unawaited(
+      _enqueue(
+        () => _handle.beginFloodFill(
+          x: x,
+          y: y,
+          tolerance: tolerance,
+          contiguous: contiguous,
+          sampleAll: sampleAll,
+        ),
+      ),
+    );
+  }
+
+  @override
+  void updateFloodFill(double tolerance) {
+    _pendingFloodFillTolerance = tolerance;
+    if (_floodFillDrainScheduled) return;
+    _floodFillDrainScheduled = true;
+    unawaited(
+      _enqueue(() async {
+        try {
+          while (_pendingFloodFillTolerance != null && !_disposed) {
+            final value = _pendingFloodFillTolerance!;
+            _pendingFloodFillTolerance = null;
+            await _handle.updateFloodFill(tolerance: value);
+            if (!_disposed) _liveSignal.emit();
+          }
+        } finally {
+          _floodFillDrainScheduled = false;
+        }
+      }),
+    );
+  }
+
+  @override
+  void endFloodFill(double tolerance) {
+    _pendingFloodFillTolerance = null;
+    _enqueueGestureEnd(() => _handle.endFloodFill(tolerance: tolerance));
+  }
+
+  @override
+  void cancelFloodFill() {
+    _pendingFloodFillTolerance = null;
+    _enqueueGestureEnd(_handle.cancelFloodFill);
+  }
 
   @override
   void applyCrop({

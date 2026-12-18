@@ -6,24 +6,8 @@ import 'package:imagin/features/editor/canvas_view.dart';
 import 'package:imagin/features/editor/canvas_zoom.dart';
 import 'package:material_ui/material_ui.dart';
 
-class _FillCall {
-  const _FillCall({
-    required this.x,
-    required this.y,
-    required this.tolerance,
-    required this.contiguous,
-    required this.sampleAll,
-  });
-
-  final double x;
-  final double y;
-  final double tolerance;
-  final bool contiguous;
-  final bool sampleAll;
-}
-
 class _FillRecordingSession extends MockSession {
-  final List<_FillCall> fills = [];
+  final List<String> calls = [];
 
   @override
   bool get usesRustCore => true;
@@ -36,14 +20,9 @@ class _FillRecordingSession extends MockSession {
     bool contiguous = true,
     bool sampleAll = false,
   }) {
-    fills.add(
-      _FillCall(
-        x: x,
-        y: y,
-        tolerance: tolerance,
-        contiguous: contiguous,
-        sampleAll: sampleAll,
-      ),
+    calls.add(
+      'flood:${x.toStringAsFixed(1)},${y.toStringAsFixed(1)}:'
+      '${tolerance.round()}:${contiguous ? 1 : 0}:${sampleAll ? 1 : 0}',
     );
     super.floodFill(
       x: x,
@@ -52,6 +31,45 @@ class _FillRecordingSession extends MockSession {
       contiguous: contiguous,
       sampleAll: sampleAll,
     );
+  }
+
+  @override
+  void beginFloodFill({
+    required double x,
+    required double y,
+    double tolerance = 0,
+    bool contiguous = true,
+    bool sampleAll = false,
+  }) {
+    calls.add(
+      'begin:${x.toStringAsFixed(1)},${y.toStringAsFixed(1)}:'
+      '${tolerance.round()}:${contiguous ? 1 : 0}:${sampleAll ? 1 : 0}',
+    );
+    super.beginFloodFill(
+      x: x,
+      y: y,
+      tolerance: tolerance,
+      contiguous: contiguous,
+      sampleAll: sampleAll,
+    );
+  }
+
+  @override
+  void updateFloodFill(double tolerance) {
+    calls.add('update:${tolerance.round()}');
+    super.updateFloodFill(tolerance);
+  }
+
+  @override
+  void endFloodFill(double tolerance) {
+    calls.add('end:${tolerance.round()}');
+    super.endFloodFill(tolerance);
+  }
+
+  @override
+  void cancelFloodFill() {
+    calls.add('cancel');
+    super.cancelFloodFill();
   }
 }
 
@@ -99,19 +117,16 @@ void main() {
     await tester.tapAt(screenOf(tester, const Offset(30, 30)));
     await tester.pump();
 
-    expect(session.fills, hasLength(1));
-    final call = session.fills.single;
-    expect(call.x, closeTo(30, 1));
-    expect(call.y, closeTo(30, 1));
-    expect(call.tolerance, 100);
+    expect(session.calls, ['flood:30.0,30.0:100:1:0']);
     // Le clic ponctuel n'altère pas la tolérance enregistrée dans la pilule.
     expect(session.numberValue('tool:fill', toleranceOption), 12);
+    expect(find.byKey(const ValueKey('fill-tolerance-indicator')), findsNothing);
     expect(session.history.last.label, 'Remplissage — Calque 1');
     await tester.pump(const Duration(milliseconds: 400));
   });
 
   testWidgets(
-    'un glissement fait varier la tolérance en direct et remplit au relevé',
+    'la tolérance dépend de la distance radiale au centroïde et le remplissage est live',
     (tester) async {
       final session = await pumpFill(tester);
       final toleranceOption = catalog
@@ -126,42 +141,62 @@ void main() {
         screenOf(tester, const Offset(20, 20)),
       );
       await tester.pump();
-      // 100 px écran = +50 % de tolérance (12 → 62).
+      expect(session.calls, isEmpty);
+      expect(find.byKey(const ValueKey('fill-tolerance-indicator')), findsNothing);
+
+      // 100 px du centroïde = 50 % de tolérance.
       await gesture.moveBy(const Offset(100, 0));
       await tester.pump();
+      expect(session.calls, ['begin:20.0,20.0:50:0:1']);
+      expect(session.numberValue('tool:fill', toleranceOption), 50);
+      expect(
+        find.byKey(const ValueKey('fill-tolerance-indicator')),
+        findsOneWidget,
+      );
+      expect(find.text('Tolérance 50 %'), findsOneWidget);
+      expect(session.history.last.label, 'Nouveau document');
 
-      expect(session.fills, isEmpty);
-      expect(session.numberValue('tool:fill', toleranceOption), 62);
-      expect(find.byKey(const ValueKey('fill-tolerance-hud')), findsOneWidget);
-      expect(find.text('Tolérance 62 %'), findsOneWidget);
-
-      await gesture.moveBy(const Offset(-300, 0));
+      // Distance √(100² + 50²) ≈ 111,8 px → 56 %.
+      await gesture.moveBy(const Offset(0, 50));
       await tester.pump();
+      expect(session.calls.last, 'update:56');
+      expect(session.numberValue('tool:fill', toleranceOption), 56);
+      expect(find.text('Tolérance 56 %'), findsOneWidget);
+      expect(session.history.last.label, 'Nouveau document');
+
+      // Retour à x = 0 mais à 50 px du centroïde : la distance radiale donne 25 %.
+      await gesture.moveBy(const Offset(-100, 0));
+      await tester.pump();
+      expect(session.calls.last, 'update:25');
+      expect(session.numberValue('tool:fill', toleranceOption), 25);
+      expect(find.text('Tolérance 25 %'), findsOneWidget);
+
+      // Retour au centroïde : tolérance nulle.
+      await gesture.moveBy(const Offset(0, -50));
+      await tester.pump();
+      expect(session.calls.last, 'update:0');
       expect(session.numberValue('tool:fill', toleranceOption), 0);
       expect(find.text('Tolérance 0 %'), findsOneWidget);
 
-      await gesture.moveBy(const Offset(300, 0));
+      // 150 px du centroïde = 75 %.
+      await gesture.moveBy(const Offset(150, 0));
       await tester.pump();
-      expect(session.numberValue('tool:fill', toleranceOption), 62);
+      expect(session.calls.last, 'update:75');
+      expect(session.numberValue('tool:fill', toleranceOption), 75);
 
       await gesture.up();
       await tester.pump();
 
-      expect(session.fills, hasLength(1));
-      final call = session.fills.single;
-      // Le remplissage part du point d'appui, pas du point de relevé.
-      expect(call.x, closeTo(20, 1));
-      expect(call.y, closeTo(20, 1));
-      expect(call.tolerance, 62);
-      expect(call.contiguous, isFalse);
-      expect(call.sampleAll, isTrue);
-      expect(find.byKey(const ValueKey('fill-tolerance-hud')), findsNothing);
+      expect(session.calls.last, 'end:75');
+      expect(session.calls.any((call) => call.startsWith('flood:')), isFalse);
+      expect(session.history.last.label, 'Remplissage — Calque 1');
+      expect(find.byKey(const ValueKey('fill-tolerance-indicator')), findsNothing);
       await tester.pump(const Duration(milliseconds: 400));
     },
   );
 
   testWidgets(
-    'un second doigt annule le glissement sans remplir et restaure la tolérance',
+    'un second doigt annule le remplissage live et restaure la tolérance',
     (tester) async {
       final session = await pumpFill(tester);
       final toleranceOption = catalog
@@ -176,28 +211,32 @@ void main() {
       await tester.pump();
       await first.moveBy(const Offset(100, 0));
       await tester.pump();
-      expect(session.numberValue('tool:fill', toleranceOption), 62);
+      expect(session.calls, ['begin:20.0,20.0:50:1:0']);
+      expect(session.numberValue('tool:fill', toleranceOption), 50);
 
       final second = await tester.startGesture(
         screenOf(tester, const Offset(70, 70)),
         pointer: 2,
       );
       await tester.pump();
-      expect(session.fills, isEmpty);
+      expect(session.calls.last, 'cancel');
+      expect(session.calls.contains('end:50'), isFalse);
       expect(session.numberValue('tool:fill', toleranceOption), 12);
-      expect(find.byKey(const ValueKey('fill-tolerance-hud')), findsNothing);
+      expect(find.byKey(const ValueKey('fill-tolerance-indicator')), findsNothing);
+      expect(session.history.last.label, 'Nouveau document');
 
+      final countAfterCancel = session.calls.length;
       await first.up();
       await second.up();
       await tester.pump();
-      expect(session.fills, isEmpty);
+      expect(session.calls.length, countAfterCancel);
       expect(session.numberValue('tool:fill', toleranceOption), 12);
       await tester.pump(const Duration(milliseconds: 400));
     },
   );
 
   testWidgets(
-    'un pointer cancel abandonne le glissement et restaure la tolérance',
+    'un pointer cancel abandonne le glissement live et restaure la tolérance',
     (tester) async {
       final session = await pumpFill(tester);
       final toleranceOption = catalog
@@ -211,13 +250,15 @@ void main() {
       await tester.pump();
       await gesture.moveBy(const Offset(100, 0));
       await tester.pump();
-      expect(session.numberValue('tool:fill', toleranceOption), 62);
+      expect(session.numberValue('tool:fill', toleranceOption), 50);
 
       await gesture.cancel();
       await tester.pump();
-      expect(session.fills, isEmpty);
+      expect(session.calls.last, 'cancel');
+      expect(session.calls.contains('end:50'), isFalse);
       expect(session.numberValue('tool:fill', toleranceOption), 12);
-      expect(find.byKey(const ValueKey('fill-tolerance-hud')), findsNothing);
+      expect(find.byKey(const ValueKey('fill-tolerance-indicator')), findsNothing);
+      expect(session.history.last.label, 'Nouveau document');
       await tester.pump(const Duration(milliseconds: 400));
     },
   );

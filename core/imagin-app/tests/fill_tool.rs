@@ -1,9 +1,11 @@
 //! Outil Remplissage : pixels, contrôles, sélection, opacité, échantillonnage
 //! multi-calques et historique.
 
+use std::sync::Arc;
+
 use imagin_app::{SessionCommand, SessionState};
 use imagin_core::raster::blend_pixel;
-use imagin_core::{compose_document, Frame, LayerKind, NewDocumentSpec, Rgba8};
+use imagin_core::{compose_document, Affine, Frame, LayerKind, NewDocumentSpec, Rgba8, TileGrid};
 
 fn new_state(width: u32, height: u32, background: &str) -> SessionState {
     let mut state = SessionState::seeded();
@@ -184,4 +186,112 @@ fn sample_all_borne_au_composite_et_ecrit_dans_le_calque_cible() {
     assert_eq!(pixel(&frame, 3, 8), Rgba8::rgb(0, 0, 255));
     assert_eq!(pixel(&frame, 8, 8), Rgba8::rgb(0, 0, 255));
     assert_eq!(pixel(&frame, 12, 8), Rgba8::rgb(0, 0, 255));
+}
+
+#[test]
+fn remplissage_live_met_a_jour_l_apercu_et_valide_une_seule_fois() {
+    let mut state = new_state(8, 8, "Transparent");
+    let color_a = Rgba8::rgb(100, 100, 100);
+    let color_b = Rgba8::rgb(120, 100, 100);
+    let tiles = TileGrid::from_fn(8, 8, |x, _| if x < 4 { color_a } else { color_b });
+    apply(
+        &mut state,
+        SessionCommand::AddRasterLayer {
+            name: "Live".to_string(),
+            tiles: Arc::new(tiles),
+            transform: Affine::IDENTITY,
+        },
+    );
+    set_number(&mut state, "tool:fill", "color", f64::from(0xFFFF_0000u32));
+    let before_history = state.snapshot().history.len();
+
+    apply(
+        &mut state,
+        SessionCommand::BeginFloodFill {
+            x: 1.5,
+            y: 1.5,
+            tolerance: 0.0,
+            contiguous: true,
+            sample_all: false,
+        },
+    );
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 1, 1), Rgba8::rgb(255, 0, 0));
+    assert_eq!(pixel(&frame, 6, 1), color_b);
+    assert_eq!(state.snapshot().history.len(), before_history);
+
+    // Tolérance 10 % : la moitié droite (distance ≈ 3,9 %) devient compatible.
+    apply(
+        &mut state,
+        SessionCommand::UpdateFloodFill { tolerance: 10.0 },
+    );
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 1, 1), Rgba8::rgb(255, 0, 0));
+    assert_eq!(pixel(&frame, 6, 1), Rgba8::rgb(255, 0, 0));
+    assert_eq!(state.snapshot().history.len(), before_history);
+
+    // Retour à 0 : l'aperçu est recalculé depuis la base, pas depuis l'aperçu.
+    apply(
+        &mut state,
+        SessionCommand::UpdateFloodFill { tolerance: 0.0 },
+    );
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 1, 1), Rgba8::rgb(255, 0, 0));
+    assert_eq!(pixel(&frame, 6, 1), color_b);
+
+    // La mise à jour du contrôle de tolérance pendant le geste n'annule pas
+    // la prévisualisation en cours.
+    set_number(&mut state, "tool:fill", "tolerance", 10.0);
+    apply(&mut state, SessionCommand::EndFloodFill { tolerance: 10.0 });
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 6, 1), Rgba8::rgb(255, 0, 0));
+    let snapshot = state.snapshot();
+    assert_eq!(snapshot.history.len(), before_history + 1);
+    assert_eq!(snapshot.history.last().unwrap().label, "Remplissage — Live");
+
+    apply(&mut state, SessionCommand::Undo);
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 1, 1), color_a);
+    assert_eq!(pixel(&frame, 6, 1), color_b);
+}
+
+#[test]
+fn remplissage_live_annule_restaure_la_base_sans_historique() {
+    let mut state = new_state(8, 8, "Transparent");
+    let color_a = Rgba8::rgb(100, 100, 100);
+    let color_b = Rgba8::rgb(120, 100, 100);
+    let tiles = TileGrid::from_fn(8, 8, |x, _| if x < 4 { color_a } else { color_b });
+    apply(
+        &mut state,
+        SessionCommand::AddRasterLayer {
+            name: "Live".to_string(),
+            tiles: Arc::new(tiles),
+            transform: Affine::IDENTITY,
+        },
+    );
+    set_number(&mut state, "tool:fill", "color", f64::from(0xFF00_00FFu32));
+    let before_history = state.snapshot().history.len();
+
+    apply(
+        &mut state,
+        SessionCommand::BeginFloodFill {
+            x: 1.5,
+            y: 1.5,
+            tolerance: 0.0,
+            contiguous: true,
+            sample_all: false,
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::UpdateFloodFill { tolerance: 10.0 },
+    );
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 6, 1), Rgba8::rgb(0, 0, 255));
+
+    apply(&mut state, SessionCommand::CancelFloodFill);
+    let frame = compose_document(&state.document_model());
+    assert_eq!(pixel(&frame, 1, 1), color_a);
+    assert_eq!(pixel(&frame, 6, 1), color_b);
+    assert_eq!(state.snapshot().history.len(), before_history);
 }

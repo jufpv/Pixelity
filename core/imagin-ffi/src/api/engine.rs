@@ -1853,6 +1853,39 @@ impl SessionHandle {
         })
     }
 
+    /// Démarre un remplissage interactif avec une première prévisualisation.
+    pub fn begin_flood_fill(
+        &self,
+        x: f32,
+        y: f32,
+        tolerance: f32,
+        contiguous: bool,
+        sample_all: bool,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::BeginFloodFill {
+            x,
+            y,
+            tolerance,
+            contiguous,
+            sample_all,
+        })
+    }
+
+    /// Met à jour la prévisualisation du remplissage interactif.
+    pub fn update_flood_fill(&self, tolerance: f32) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::UpdateFloodFill { tolerance })
+    }
+
+    /// Valide le remplissage interactif en cours.
+    pub fn end_flood_fill(&self, tolerance: f32) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::EndFloodFill { tolerance })
+    }
+
+    /// Annule le remplissage interactif en cours.
+    pub fn cancel_flood_fill(&self) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::CancelFloodFill)
+    }
+
     // --- recadrage et transformation (M4) ---------------------------------
 
     /// Applique un recadrage non destructif avec redressement.
