@@ -1867,6 +1867,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     'softenBrush',
     'saturate',
     'warp',
+    'patch',
+    'lightBrush',
+    'detailBrush',
   };
 
   bool _isRetouchTool(ImaginSession session) =>

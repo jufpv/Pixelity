@@ -226,6 +226,13 @@ class MockSession extends ImaginSession {
 
   /// Libellé et icône d'historique des outils de retouche, alignés sur le
   /// cœur Rust (`SessionState`). Nul pour les autres outils.
+  String _toolChoice(String tool, String id, String fallback) {
+    final control = _toolOption('tool:$tool', id);
+    if (control == null) return fallback;
+    final value = choiceValue('tool:$tool', control);
+    return value.isEmpty ? fallback : value;
+  }
+
   (String, IconData)? _retouchStrokeStyle(String tool) => switch (tool) {
     'clone' => ('Tampon de clonage', Icons.content_copy),
     'repair' => ('Réparation', Icons.healing),
@@ -236,6 +243,19 @@ class MockSession extends ImaginSession {
     'softenBrush' => ('Adoucir', Icons.blur_circular),
     'saturate' => ('Saturer', Icons.palette),
     'warp' => ('Déformation', Icons.waves),
+    'patch' =>
+      _toolChoice(tool, 'mode', 'Réparation') == 'Clonage'
+          ? ('Clonage', Icons.content_copy)
+          : ('Réparation', Icons.healing),
+    'lightBrush' =>
+      _toolChoice(tool, 'mode', 'Éclaircir') == 'Assombrir'
+          ? ('Assombrir', Icons.brightness_low)
+          : ('Éclaircir', Icons.brightness_high),
+    'detailBrush' => switch (_toolChoice(tool, 'mode', 'Netteté')) {
+      'Adoucir' => ('Adoucir', Icons.blur_circular),
+      'Saturer' => ('Saturer', Icons.palette),
+      _ => ('Netteté', Icons.details),
+    },
     _ => null,
   };
 

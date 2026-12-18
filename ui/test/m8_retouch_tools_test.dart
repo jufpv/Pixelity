@@ -10,14 +10,10 @@ import 'package:imagin/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 const List<String> _retouchTools = [
-  'clone',
-  'repair',
+  'patch',
   'smudge',
-  'dodge',
-  'burn',
-  'sharpenBrush',
-  'softenBrush',
-  'saturate',
+  'lightBrush',
+  'detailBrush',
   'warp',
 ];
 
@@ -46,7 +42,7 @@ Future<MockSession> _pumpEditor(
 
 void main() {
   testWidgets(
-    'les 9 outils de retouche sont accessibles depuis le rail et ouvrent leurs réglages',
+    'les outils photo fusionnés sont accessibles depuis le rail et ouvrent leurs réglages',
     (tester) async {
       final session = await _pumpEditor(tester);
       final scrollable = find.descendant(
@@ -105,19 +101,19 @@ void main() {
       await tester.pump();
       expect(session.numberValue('tool:warp', sizeSpec), closeTo(222, 1e-9));
 
-      session.selectTool('repair');
+      session.selectTool('patch');
       await tester.pumpAndSettle();
       final toggle = find.byKey(
-        const ValueKey('control-toggle-tool:repair-sampleAll'),
+        const ValueKey('control-toggle-tool:patch-sampleAll'),
       );
       await tester.ensureVisible(toggle);
       await tester.tap(toggle);
       await tester.pump();
       final sampleAll = catalog
-          .toolById('repair')!
+          .toolById('patch')!
           .options
           .firstWhere((option) => option.id == 'sampleAll');
-      expect(session.numberValue('tool:repair', sampleAll), 1);
+      expect(session.numberValue('tool:patch', sampleAll), 1);
     },
   );
 
@@ -150,20 +146,20 @@ void main() {
       }
 
       // Les contrôles de la pastille écrivent dans la session de l'outil.
-      session.selectTool('clone');
+      session.selectTool('patch');
       await tester.pumpAndSettle();
       final sizeSpec = catalog
-          .toolById('clone')!
+          .toolById('patch')!
           .options
           .firstWhere((option) => option.id == 'size');
       final slider = find.descendant(
-        of: find.byKey(const ValueKey('control-slider-tool:clone-size')),
+        of: find.byKey(const ValueKey('control-slider-tool:patch-size')),
         matching: find.byType(Slider),
       );
       expect(slider, findsOneWidget);
       tester.widget<Slider>(slider).onChanged!(120);
       await tester.pump();
-      expect(session.numberValue('tool:clone', sizeSpec), closeTo(120, 1e-9));
+      expect(session.numberValue('tool:patch', sizeSpec), closeTo(120, 1e-9));
     },
   );
 }

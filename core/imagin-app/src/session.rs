@@ -1557,6 +1557,9 @@ impl SessionState {
                 control_id,
                 value,
             } => {
+                if owner_id == "tool:patch" && control_id == "mode" {
+                    self.retouch_clone_deltas.clear();
+                }
                 self.controls.set_choice(&owner_id, &control_id, value);
                 if owner_id.starts_with("effect:") {
                     let region = self.effect_owner_region(&owner_id);
@@ -1571,7 +1574,7 @@ impl SessionState {
                 Ok(EventKind::Controls)
             }
             C::ResetOwner(owner_id) => {
-                if owner_id == "tool:clone" {
+                if matches!(owner_id.as_str(), "tool:clone" | "tool:patch") {
                     self.retouch_clone_deltas.clear();
                 }
                 let had_entries = self
@@ -2647,15 +2650,33 @@ impl SessionState {
         }
         let (sx, sy) = self.output_to_source_point(x as f32, y as f32);
         let seed = (sx.floor() as i32, sy.floor() as i32);
+        let smoothness = self
+            .controls
+            .number("tool:wand", "smoothness")
+            .unwrap_or(20.0) as f32;
         let shape = match self.sample_source_grid(sample_all) {
-            Some(source) => selection::from_magic_wand(
-                &source,
-                self.source_width,
-                self.source_height,
-                seed,
-                tolerance,
-                contiguous,
-            ),
+            Some(source) => {
+                if contiguous {
+                    selection::from_magic_wand(
+                        &source,
+                        self.source_width,
+                        self.source_height,
+                        seed,
+                        tolerance,
+                        true,
+                    )
+                } else {
+                    let target = source.get(seed.0, seed.1);
+                    selection::from_color_range(
+                        self.source_width,
+                        self.source_height,
+                        &source,
+                        target,
+                        tolerance,
+                        smoothness,
+                    )
+                }
+            }
             None => TileGrid::new(self.source_width, self.source_height),
         };
         self.apply_selection_mask(
@@ -2866,9 +2887,9 @@ impl SessionState {
     }
 
     /// Vrai si le contrôle désigne la source utilisateur du tampon de
-    /// clonage (`tool:clone` + `sourceX`/`sourceY`).
+    /// clonage (`tool:clone` ou outil fusionné `tool:patch`).
     fn is_clone_source_control(owner_id: &str, control_id: &str) -> bool {
-        owner_id == "tool:clone"
+        matches!(owner_id, "tool:clone" | "tool:patch")
             && matches!(
                 control_id,
                 "sourceX" | "sourceY" | "cloneSourceX" | "cloneSourceY" | "source_x" | "source_y"
@@ -2877,16 +2898,30 @@ impl SessionState {
 
     /// Point source utilisateur du clone en repère local du calque cible.
     fn clone_source_point(&self, layer_id: &str) -> Option<(f32, f32)> {
-        let x = self
-            .controls
-            .number("tool:clone", "sourceX")
-            .or_else(|| self.controls.number("tool:clone", "cloneSourceX"))
-            .or_else(|| self.controls.number("tool:clone", "source_x"))?;
-        let y = self
-            .controls
-            .number("tool:clone", "sourceY")
-            .or_else(|| self.controls.number("tool:clone", "cloneSourceY"))
-            .or_else(|| self.controls.number("tool:clone", "source_y"))?;
+        let owners: [&str; 2] = if self.active_tool == "patch" {
+            ["tool:patch", "tool:clone"]
+        } else {
+            ["tool:clone", "tool:patch"]
+        };
+        let mut x = None;
+        let mut y = None;
+        for owner in owners {
+            if x.is_none() {
+                x = self
+                    .controls
+                    .number(owner, "sourceX")
+                    .or_else(|| self.controls.number(owner, "cloneSourceX"))
+                    .or_else(|| self.controls.number(owner, "source_x"));
+            }
+            if y.is_none() {
+                y = self
+                    .controls
+                    .number(owner, "sourceY")
+                    .or_else(|| self.controls.number(owner, "cloneSourceY"))
+                    .or_else(|| self.controls.number(owner, "source_y"));
+            }
+        }
+        let (x, y) = (x?, y?);
         if !x.is_finite() || !y.is_finite() {
             return None;
         }
@@ -2918,6 +2953,29 @@ impl SessionState {
             "softenBrush" => Some((RetouchKind::Soften, "Adoucir", "blur_circular", 50.0)),
             "saturate" => Some((RetouchKind::Saturate, "Saturer", "palette", 60.0)),
             "warp" => Some((RetouchKind::Warp, "Déformation", "waves", 150.0)),
+            _ => None,
+        }
+    }
+
+    /// Décrit l'outil de retouche fusionné à modes (`patch`, `lightBrush`,
+    /// `detailBrush`) : la variante active est lue dans le choix `mode`.
+    fn merged_retouch_tool(&self) -> Option<(RetouchKind, &'static str, &'static str, f64)> {
+        let owner = format!("tool:{}", self.active_tool);
+        let mode = self.controls.choice(&owner, "mode");
+        match self.active_tool.as_str() {
+            "patch" => match mode.unwrap_or("Réparation") {
+                "Clonage" => Some((RetouchKind::Clone, "Clonage", "content_copy", 50.0)),
+                _ => Some((RetouchKind::Repair, "Réparation", "healing", 50.0)),
+            },
+            "lightBrush" => match mode.unwrap_or("Éclaircir") {
+                "Assombrir" => Some((RetouchKind::Burn, "Assombrir", "brightness_low", 60.0)),
+                _ => Some((RetouchKind::Dodge, "Éclaircir", "brightness_high", 60.0)),
+            },
+            "detailBrush" => match mode.unwrap_or("Netteté") {
+                "Adoucir" => Some((RetouchKind::Soften, "Adoucir", "blur_circular", 50.0)),
+                "Saturer" => Some((RetouchKind::Saturate, "Saturer", "palette", 60.0)),
+                _ => Some((RetouchKind::Sharpen, "Netteté", "details", 50.0)),
+            },
             _ => None,
         }
     }
@@ -3026,8 +3084,9 @@ impl SessionState {
             Retouch(RetouchSettings),
         }
         let (prepared, label, icon, stroke_size): (PreparedStroke, String, String, f32) =
-            if let Some((kind, _catalog_label, icon, default_size)) =
-                Self::retouch_tool(&self.active_tool)
+            if let Some((kind, _catalog_label, icon, default_size)) = self
+                .merged_retouch_tool()
+                .or_else(|| Self::retouch_tool(&self.active_tool))
             {
                 let settings = self.build_retouch_settings(&self.active_tool, kind, default_size);
                 let size = settings.size;

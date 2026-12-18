@@ -10,7 +10,7 @@ void main() {
     'les pilules du rail droit s\'estompent aux bords de la zone scrollable',
     (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.physicalSize = const Size(1200, 500);
       addTearDown(tester.view.reset);
 
       final session = MockSession();
@@ -33,6 +33,7 @@ void main() {
           matching: find.byType(Scrollable),
         ),
       );
+      expect(railScroll.position.maxScrollExtent, greaterThan(150));
       railScroll.position.jumpTo(150);
       await tester.pumpAndSettle();
 

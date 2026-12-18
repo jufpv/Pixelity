@@ -119,8 +119,19 @@ const List<String> primaryToolIds = ['hand', layerSelectToolId, selectToolId];
 /// Recadrage puis Booléens.
 const List<String> topRightToolIds = ['arrange', 'crop', booleanToolId];
 
-/// Outils retirés des rails (aucun : Édition de tracé est un outil distinct).
-const Set<String> hiddenRailToolIds = <String>{};
+/// Outils historiques conservés pour compatibilité mais retirés des rails :
+/// leurs variantes sont fusionnées dans des outils à modes (`wand`, `patch`,
+/// `lightBrush`, `detailBrush`).
+const Set<String> hiddenRailToolIds = <String>{
+  'colorSelect',
+  'clone',
+  'repair',
+  'dodge',
+  'burn',
+  'sharpenBrush',
+  'softenBrush',
+  'saturate',
+};
 
 const List<ToolSpec> tools = [
   ToolSpec(
@@ -212,14 +223,14 @@ const List<ToolSpec> tools = [
   ),
   ToolSpec(
     id: 'wand',
-    name: 'Baguette magique',
+    name: 'Sélection par couleur',
     group: 'Sélection',
-    icon: Icons.auto_fix_high,
+    icon: Icons.invert_colors,
     shortcut: 'W',
     options: [
       ControlSpec(
         id: 'tolerance',
-        label: 'Tolérance',
+        label: 'Tolérance / plage',
         kind: ControlKind.slider,
         min: 0,
         max: 100,
@@ -232,6 +243,16 @@ const List<ToolSpec> tools = [
         label: 'Contigu',
         kind: ControlKind.toggle,
         defaultValue: 1,
+      ),
+      ControlSpec(
+        id: 'smoothness',
+        label: 'Adoucissement',
+        kind: ControlKind.slider,
+        min: 0,
+        max: 100,
+        defaultValue: 20,
+        step: 1,
+        unit: '%',
       ),
       ControlSpec(
         id: 'sampleAll',
@@ -464,6 +485,54 @@ const List<ToolSpec> tools = [
     ],
   ),
   ToolSpec(
+    id: 'patch',
+    name: 'Tampon & réparation',
+    group: 'Retouche',
+    icon: Icons.healing,
+    shortcut: 'S',
+    options: [
+      ControlSpec(
+        id: 'mode',
+        label: 'Type',
+        kind: ControlKind.choice,
+        options: ['Clonage', 'Objet', 'Réparation', 'Correcteur'],
+        defaultChoice: 'Réparation',
+      ),
+      ControlSpec(
+        id: 'size',
+        label: 'Taille',
+        kind: ControlKind.slider,
+        min: 1,
+        max: 300,
+        defaultValue: 50,
+        step: 1,
+        unit: 'px',
+      ),
+      ControlSpec(
+        id: 'hardness',
+        label: 'Dureté',
+        kind: ControlKind.slider,
+        min: 0,
+        max: 1,
+        defaultValue: 0.5,
+        step: 0.01,
+        unit: '%',
+      ),
+      ControlSpec(
+        id: 'aligned',
+        label: 'Aligné',
+        kind: ControlKind.toggle,
+        defaultValue: 1,
+      ),
+      ControlSpec(
+        id: 'sampleAll',
+        label: 'Échantillonner tous les calques',
+        kind: ControlKind.toggle,
+        defaultValue: 0,
+      ),
+    ],
+  ),
+  ToolSpec(
     id: 'clone',
     name: 'Tampon de clonage',
     group: 'Peinture',
@@ -568,6 +637,85 @@ const List<ToolSpec> tools = [
         label: 'Peindre avec les doigts',
         kind: ControlKind.toggle,
         defaultValue: 1,
+      ),
+    ],
+  ),
+  ToolSpec(
+    id: 'lightBrush',
+    name: 'Éclaircir / Assombrir',
+    group: 'Retouche',
+    icon: Icons.brightness_6,
+    shortcut: 'O',
+    options: [
+      ControlSpec(
+        id: 'mode',
+        label: 'Type',
+        kind: ControlKind.choice,
+        options: ['Éclaircir', 'Assombrir'],
+        defaultChoice: 'Éclaircir',
+      ),
+      ControlSpec(
+        id: 'size',
+        label: 'Taille',
+        kind: ControlKind.slider,
+        min: 1,
+        max: 300,
+        defaultValue: 60,
+        step: 1,
+        unit: 'px',
+      ),
+      ControlSpec(
+        id: 'exposure',
+        label: 'Exposition',
+        kind: ControlKind.slider,
+        min: 0,
+        max: 1,
+        defaultValue: 0.3,
+        step: 0.01,
+        unit: '%',
+      ),
+      ControlSpec(
+        id: 'range',
+        label: 'Plage',
+        kind: ControlKind.choice,
+        options: ['Tons moyens', 'Ombres', 'Hautes lumières'],
+        defaultChoice: 'Tons moyens',
+      ),
+    ],
+  ),
+  ToolSpec(
+    id: 'detailBrush',
+    name: 'Détails',
+    group: 'Retouche',
+    icon: Icons.details,
+    shortcut: 'D',
+    options: [
+      ControlSpec(
+        id: 'mode',
+        label: 'Effet',
+        kind: ControlKind.choice,
+        options: ['Netteté', 'Adoucir', 'Saturer'],
+        defaultChoice: 'Netteté',
+      ),
+      ControlSpec(
+        id: 'size',
+        label: 'Taille',
+        kind: ControlKind.slider,
+        min: 1,
+        max: 300,
+        defaultValue: 50,
+        step: 1,
+        unit: 'px',
+      ),
+      ControlSpec(
+        id: 'strength',
+        label: 'Force',
+        kind: ControlKind.slider,
+        min: 0,
+        max: 1,
+        defaultValue: 0.4,
+        step: 0.01,
+        unit: '%',
       ),
     ],
   ),
@@ -735,7 +883,7 @@ const List<ToolSpec> tools = [
     name: 'Déformation',
     group: 'Retouche',
     icon: Icons.waves,
-    shortcut: 'R',
+    shortcut: 'F',
     options: [
       ControlSpec(
         id: 'size',

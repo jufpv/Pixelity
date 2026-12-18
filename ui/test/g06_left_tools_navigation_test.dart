@@ -150,11 +150,11 @@ void main() {
       await _tapKey(tester, 'rail-tool-select');
       _expectLeftToolState(tester, session, 'select');
 
-      final cloneButton = find.byKey(const ValueKey('rail-tool-clone'));
-      await tester.ensureVisible(cloneButton);
+      final patchButton = find.byKey(const ValueKey('rail-tool-patch'));
+      await tester.ensureVisible(patchButton);
       await tester.pumpAndSettle();
-      await _tapKey(tester, 'rail-tool-clone');
-      expect(session.activeToolId, 'clone');
+      await _tapKey(tester, 'rail-tool-patch');
+      expect(session.activeToolId, 'patch');
       expect(find.byType(BottomToolPill), findsNothing);
       expect(find.byType(ToolSettingsPanel), findsOneWidget);
       expect(find.byType(AdjustmentsPanel), findsNothing);

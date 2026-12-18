@@ -1458,6 +1458,44 @@ void main() {
       },
     );
 
+    test(
+      'outils photo fusionnés : la variante active pilote le cœur et l historique',
+      () async {
+        session.createDocument(
+          const NewDocumentSpec(
+            name: 'Fusion M8',
+            width: 32,
+            height: 32,
+            background: '#808080',
+          ),
+        );
+        await session.flush();
+        session.selectTool('lightBrush');
+        session.setChoice('tool:lightBrush', 'mode', 'Assombrir');
+        session.setNumber('tool:lightBrush', 'size', 20);
+        session.setNumber('tool:lightBrush', 'exposure', 1);
+        session.beginStroke(x: 16, y: 16);
+        session.updateStroke(x: 16, y: 16);
+        session.endStroke();
+        await session.flush();
+        expect(session.history.last.label, 'Assombrir — Fond');
+        await session.requestViewport(
+          const CanvasViewportRequest(
+            x: 0,
+            y: 0,
+            width: 32,
+            height: 32,
+            outWidth: 32,
+            outHeight: 32,
+          ),
+        );
+        final frame = session.canvasFrame!;
+        final offset = (16 * 32 + 16) * 4;
+        expect(frame.pixels[offset], lessThan(128));
+        expect(frame.pixels[offset + 3], 255);
+      },
+    );
+
     test('remplissage par diffusion : tolérance 100 puis annulation', () async {
       session.createDocument(
         const NewDocumentSpec(

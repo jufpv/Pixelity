@@ -1,0 +1,146 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/core/theme.dart';
+import 'package:imagin/data/mock_session.dart';
+import 'package:imagin/domain/catalog.dart' as catalog;
+import 'package:imagin/domain/models.dart';
+import 'package:imagin/features/editor/editor_screen.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  test('les doublons photo sont fusionnés dans les descripteurs canoniques', () {
+    final patch = catalog.toolById('patch')!;
+    final mode = patch.options.firstWhere((option) => option.id == 'mode');
+    expect(mode.options, ['Clonage', 'Objet', 'Réparation', 'Correcteur']);
+
+    final light = catalog.toolById('lightBrush')!;
+    final lightMode = light.options.firstWhere((option) => option.id == 'mode');
+    expect(lightMode.options, ['Éclaircir', 'Assombrir']);
+
+    final detail = catalog.toolById('detailBrush')!;
+    final detailMode = detail.options.firstWhere(
+      (option) => option.id == 'mode',
+    );
+    expect(detailMode.options, ['Netteté', 'Adoucir', 'Saturer']);
+
+    final wand = catalog.toolById('wand')!;
+    expect(
+      wand.options.any((option) => option.id == 'smoothness'),
+      isTrue,
+      reason: 'la sélection couleur unifiée expose l’adoucissement',
+    );
+
+    for (final legacy in const [
+      'colorSelect',
+      'clone',
+      'repair',
+      'dodge',
+      'burn',
+      'sharpenBrush',
+      'softenBrush',
+      'saturate',
+    ]) {
+      expect(
+        catalog.hiddenRailToolIds.contains(legacy),
+        isTrue,
+        reason: '$legacy doit rester hors rail',
+      );
+    }
+  });
+
+  testWidgets('la pilule photo expose les outils fusionnés sans doublon', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 900);
+    addTearDown(tester.view.reset);
+    final session = MockSession();
+    addTearDown(session.dispose);
+    session.selectLayer('l-bg');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final photoPill = find.byKey(const ValueKey('rail-pill-photo-tools'));
+    expect(photoPill, findsOneWidget);
+    final toolButtons =
+        find
+            .descendant(
+              of: photoPill,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget.key is ValueKey<String> &&
+                    (widget.key! as ValueKey<String>).value.startsWith(
+                      'rail-tool-',
+                    ),
+              ),
+            )
+            .evaluate()
+            .toList()
+          ..sort(
+            (a, b) => tester
+                .getTopLeft(find.byKey(a.widget.key!))
+                .dy
+                .compareTo(tester.getTopLeft(find.byKey(b.widget.key!)).dy),
+          );
+    expect(
+      toolButtons.map((element) => (element.widget.key! as ValueKey<String>).value),
+      [
+        'rail-tool-wand',
+        'rail-tool-patch',
+        'rail-tool-smudge',
+        'rail-tool-lightBrush',
+        'rail-tool-detailBrush',
+        'rail-tool-warp',
+      ],
+    );
+    for (final hidden in const [
+      'colorSelect',
+      'clone',
+      'repair',
+      'dodge',
+      'burn',
+      'sharpenBrush',
+      'softenBrush',
+      'saturate',
+    ]) {
+      expect(
+        find.byKey(ValueKey('rail-tool-$hidden')),
+        findsNothing,
+        reason: '$hidden ne doit plus apparaître dans le rail',
+      );
+    }
+  });
+
+  test('MockSession journalise le libellé de la variante active', () {
+    final session = MockSession();
+    addTearDown(session.dispose);
+    session.createDocument(
+      const NewDocumentSpec(name: 'Fusion', width: 64, height: 64),
+    );
+
+    void strokeWith(String tool, String? mode, String expectedLabel) {
+      session.selectTool(tool);
+      if (mode != null) {
+        session.setChoice('tool:$tool', 'mode', mode);
+      }
+      session.beginStroke(x: 20, y: 20);
+      session.updateStroke(x: 28, y: 28);
+      session.endStroke();
+      expect(session.history.last.label, expectedLabel, reason: '$tool/$mode');
+    }
+
+    strokeWith('patch', 'Clonage', 'Clonage');
+    strokeWith('patch', 'Objet', 'Réparation');
+    strokeWith('patch', 'Correcteur', 'Réparation');
+    strokeWith('lightBrush', 'Éclaircir', 'Éclaircir');
+    strokeWith('lightBrush', 'Assombrir', 'Assombrir');
+    strokeWith('detailBrush', 'Netteté', 'Netteté');
+    strokeWith('detailBrush', 'Adoucir', 'Adoucir');
+    strokeWith('detailBrush', 'Saturer', 'Saturer');
+  });
+}

@@ -478,7 +478,7 @@ void main() {
       greaterThan(600),
     );
 
-    await tester.tap(find.byKey(const ValueKey('rail-tool-clone')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-patch')));
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsNothing);
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
@@ -487,18 +487,18 @@ void main() {
       tester.getCenter(find.byType(ToolSettingsPanel)).dx,
       greaterThan(600),
     );
-    expect(find.text('Tampon de clonage'), findsOneWidget);
-    expect(session.activeToolId, 'clone');
+    expect(find.text('Tampon & réparation'), findsOneWidget);
+    expect(session.activeToolId, 'patch');
 
     // Deuxième clic sur l'outil : le volet se ferme, l'outil reste actif.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-clone')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-patch')));
     await tester.pumpAndSettle();
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(session.activeToolId, 'clone');
+    expect(session.activeToolId, 'patch');
 
     // Rouvrir un panneau de droite (outil non migré) puis cliquer un outil
     // de la pilule gauche : le panneau de droite se ferme.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-clone')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-patch')));
     await tester.pumpAndSettle();
     expect(
       tester.getCenter(find.byType(ToolSettingsPanel)).dx,
