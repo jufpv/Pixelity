@@ -69,9 +69,7 @@ void main() {
       expect(layerRender.backdropKey, isNotNull);
       expect(identical(layerRender.backdropKey, keys.first), isTrue);
 
-      final unselectedTile = find.byKey(
-        const ValueKey('layer-tile-l-title'),
-      );
+      final unselectedTile = find.byKey(const ValueKey('layer-tile-l-title'));
       expect(unselectedTile, findsOneWidget);
       final unselectedTileGlass = tester.widget<GlassPanel>(unselectedTile);
       expect(unselectedTileGlass.grouped, isTrue);
@@ -86,7 +84,7 @@ void main() {
       // l'éditeur avec la même teinte et le même flou.
       await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
       await tester.pumpAndSettle();
-      final panel = find.byKey(const ValueKey('editor-panel-left'));
+      final panel = find.byKey(const ValueKey('editor-panel-right'));
       expect(panel, findsOneWidget);
       final panelFilters = find.descendant(
         of: panel,
@@ -113,17 +111,13 @@ void main() {
         expect(glass.blur, Pal.pillBlur);
         expect(glass.grouped, isTrue);
         final render = tester.renderObject<RenderBackdropFilter>(
-          find.descendant(
-            of: scope,
-            matching: find.byType(BackdropFilter),
-          ),
+          find.descendant(of: scope, matching: find.byType(BackdropFilter)),
         );
         expect(render.backdropKey, isNotNull);
         expect(identical(render.backdropKey, keys.first), isTrue);
       }
     },
   );
-
 
   testWidgets(
     'toutes les pilules et popups du bas partagent le groupe de flou de l\'éditeur',
@@ -184,15 +178,19 @@ void main() {
       final typePill = find.byKey(const ValueKey('brush-type-pill'));
       expectSameBackdrop(typePill);
       expect(
-        tester.widget<GlassPanel>(
-          find.descendant(of: typePill, matching: find.byType(GlassPanel)),
-        ).blur,
+        tester
+            .widget<GlassPanel>(
+              find.descendant(of: typePill, matching: find.byType(GlassPanel)),
+            )
+            .blur,
         Pal.pillBlur,
       );
       expect(
-        tester.widget<GlassPanel>(
-          find.descendant(of: typePill, matching: find.byType(GlassPanel)),
-        ).tint,
+        tester
+            .widget<GlassPanel>(
+              find.descendant(of: typePill, matching: find.byType(GlassPanel)),
+            )
+            .tint,
         Pal.pillTint,
       );
       await tester.tap(find.byKey(const ValueKey('brush-type-selector')));
@@ -203,9 +201,7 @@ void main() {
         find.byKey(const ValueKey('control-slider-tool:brush-size')),
       );
       await tester.pumpAndSettle();
-      expectSameBackdrop(
-        find.byKey(const ValueKey('brush-value-slider-pill')),
-      );
+      expectSameBackdrop(find.byKey(const ValueKey('brush-value-slider-pill')));
       await tester.tap(
         find.byKey(const ValueKey('control-slider-tool:brush-size')),
       );
@@ -230,9 +226,7 @@ void main() {
         find.byKey(const ValueKey('control-slider-tool:erase-size')),
       );
       await tester.pumpAndSettle();
-      expectSameBackdrop(
-        find.byKey(const ValueKey('erase-value-slider-pill')),
-      );
+      expectSameBackdrop(find.byKey(const ValueKey('erase-value-slider-pill')));
       await tester.tap(
         find.byKey(const ValueKey('control-slider-tool:erase-size')),
       );
@@ -247,9 +241,7 @@ void main() {
         find.byKey(const ValueKey('control-slider-tool:shape-strokeWidth')),
       );
       await tester.pumpAndSettle();
-      expectSameBackdrop(
-        find.byKey(const ValueKey('shape-value-slider-pill')),
-      );
+      expectSameBackdrop(find.byKey(const ValueKey('shape-value-slider-pill')));
       await tester.tap(
         find.byKey(const ValueKey('control-slider-tool:shape-strokeWidth')),
       );

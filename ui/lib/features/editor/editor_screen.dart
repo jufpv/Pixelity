@@ -62,9 +62,9 @@ class _EditorScreenState extends State<EditorScreen> {
   /// dédié dans le rail : il s'ouvre en cliquant sur l'outil lui-même).
   static const String _toolPanel = 'Outil';
 
-  /// Panneau actif et son côté : tous les panneaux s'ouvrent à gauche, à côté
-  /// du rail d'outils ; les calques occupent la droite et ne s'affichent que
-  /// lorsque l'outil Sélection de calque est actif.
+  /// Panneau actif et son côté : les panneaux s'ouvrent à gauche, sauf
+  /// lorsque les calques sont affichés à gauche (outil Sélection de calque
+  /// actif) : le panneau bascule alors à droite pour ne pas les recouvrir.
   String? _panel = _toolPanel;
   bool _panelOnLeft = true;
 
@@ -378,8 +378,8 @@ class _EditorScreenState extends State<EditorScreen> {
       session.activeToolId,
       migrated: widget.migratedBottomPillTools,
     );
-    // Zone de calques à droite : sa largeur s'adapte aux lignes de calques,
-    // sans dépasser l'espace disponible après le rail d'outils à gauche.
+    // Zone de calques à gauche : sa largeur s'adapte aux lignes de calques,
+    // sans dépasser l'espace utile de l'écran.
     final availableLayersWidth = math.max(
       72.0,
       media.size.width -
@@ -426,15 +426,16 @@ class _EditorScreenState extends State<EditorScreen> {
     final panel = _panel == 'Plus'
         ? null
         : (activeUsesBottomPill && _panel == _toolPanel ? null : _panel);
-    final panelOnLeft = _panelOnLeft;
+    final showLayersPanel = session.activeToolId == catalog.layerSelectToolId;
+    // Les calques occupent la gauche : un panneau ouvert passe à droite pour
+    // rester visible sans les recouvrir.
+    final panelOnLeft = _panelOnLeft && !showLayersPanel;
     // La barre d'outils horizontale occupe le pied de l'écran, la rangée
     // d'options de l'outil actif se place juste au-dessus ; panneaux et
     // calques s'arrêtent au-dessus de cette rangée avec une marge.
     final bottomToolBarBottom = 8.0 + navBottom;
-    final optionsRowBottom =
-        bottomToolBarBottom + _bottomToolBarHeight + 8.0;
-    final panelBottom =
-        optionsRowBottom + _bottomOptionRowHeight + 8.0;
+    final optionsRowBottom = bottomToolBarBottom + _bottomToolBarHeight + 8.0;
+    final panelBottom = optionsRowBottom + _bottomOptionRowHeight + 8.0;
 
     final scaffold = Scaffold(
       backgroundColor: Pal.bg,
@@ -619,10 +620,10 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
             ),
           ),
-          if (session.activeToolId == catalog.layerSelectToolId)
+          if (showLayersPanel)
             Positioned(
               key: const ValueKey('editor-layers-panel'),
-              right: 8 + safeRight,
+              left: 8.0 + safeLeft,
               top: panelTop,
               bottom: panelBottom,
               width: layersSidebarWidth,
@@ -637,7 +638,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 panelOnLeft ? 'editor-panel-left' : 'editor-panel-right',
               ),
               left: panelOnLeft ? 8.0 + safeLeft : null,
-              right: panelOnLeft ? null : _railInset + safeRight,
+              right: panelOnLeft ? null : 8.0 + safeRight,
               top: panelTop,
               bottom: panelBottom,
               width: panelWidth,
@@ -765,8 +766,8 @@ class _EditorScreenState extends State<EditorScreen> {
       setState(() => _panel = null);
       return;
     }
-    // Tous les panneaux d'outils s'ouvrent à gauche, à côté du rail d'outils,
-    // tandis que les calques restent visibles à droite. Un seul panneau à la
+    // Les panneaux d'outils s'ouvrent à gauche, sauf quand les calques sont
+    // affichés à gauche : ils passent alors à droite. Un seul panneau à la
     // fois : un autre panneau ouvert est remplacé.
     const panelOnLeft = true;
     final sameTool = session.activeToolId == resolvedId;

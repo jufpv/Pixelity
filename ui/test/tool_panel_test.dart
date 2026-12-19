@@ -7,6 +7,7 @@ import 'package:imagin/core/pen_tool_icon.dart';
 import 'package:imagin/core/smudge_icon.dart';
 import 'package:imagin/core/pill.dart';
 import 'package:imagin/core/pill_slider.dart';
+import 'package:imagin/core/pill_switch.dart';
 import 'package:imagin/features/editor/bottom_pen_controls.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:imagin/features/editor/bottom_tool_pill.dart';
@@ -22,7 +23,7 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets(
-    'les outils sont en bas à l\'horizontal et les calques à droite',
+    'les outils sont en bas à l\'horizontal et les calques à gauche',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -49,21 +50,21 @@ void main() {
       expect(rail.right, closeTo(1200 - 8, 0.5));
       expect(rail.height, closeTo(46, 0.5));
       expect(rail.bottom, closeTo(900 - 8, 0.5));
-      expect(layers.right, closeTo(1200 - 8, 0.5));
+      expect(layers.left, closeTo(8, 0.5));
       expect(layers.bottom, lessThanOrEqualTo(rail.top - 7.5));
       // La pilule d'en-tête Calques et son ajout ont été retirés.
       expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
       expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
 
-      // Un panneau d'outil s'ouvre à gauche, sans recouvrir les calques ni la
-      // barre d'outils horizontale.
+      // Avec les calques à gauche, un panneau d'outil s'ouvre à droite, sans
+      // recouvrir les calques ni la barre d'outils horizontale.
       await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
       await tester.pumpAndSettle();
       final panel = tester.getRect(
-        find.byKey(const ValueKey('editor-panel-left')),
+        find.byKey(const ValueKey('editor-panel-right')),
       );
-      expect(panel.left, closeTo(8, 0.5));
-      expect(panel.right, lessThanOrEqualTo(layers.left));
+      expect(panel.right, closeTo(1200 - 8, 0.5));
+      expect(panel.left, greaterThanOrEqualTo(layers.right));
       expect(panel.bottom, lessThanOrEqualTo(rail.top - 7.5));
     },
   );
@@ -217,6 +218,19 @@ void main() {
     // La pilule secondaire gauche a disparu ; Réglages vit dans la pilule photo.
     final photoPill = find.byKey(const ValueKey('rail-pill-photo-tools'));
     final primaryPill = find.byKey(const ValueKey('rail-pill-primary-tools'));
+    // Main et Sélection de calque partagent un interrupteur segmenté unique
+    // plutôt que deux boutons standard.
+    expect(
+      find.descendant(
+        of: primaryPill,
+        matching: find.byType(PillSwitch<String>),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: primaryPill, matching: find.byType(PillButton)),
+      findsNothing,
+    );
     expect(
       find.descendant(
         of: photoPill,
@@ -1525,7 +1539,7 @@ void main() {
       expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
       expect(find.byType(LayersPanel), findsNothing);
 
-      // La Sélection de calque affiche la liste à droite et ses contrôles.
+      // La Sélection de calque affiche la liste à gauche et ses contrôles.
       await tester.ensureVisible(
         find.byKey(const ValueKey('rail-tool-layerSelect')),
       );

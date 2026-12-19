@@ -55,10 +55,8 @@ class ToolRailSidebar extends StatelessWidget {
             return true;
           },
           child: ScrollConfiguration(
-            behavior: ScrollConfiguration.of(context).copyWith(
-              overscroll: false,
-              scrollbars: false,
-            ),
+            behavior: ScrollConfiguration.of(context)
+                .copyWith(overscroll: false, scrollbars: false),
             child: SingleChildScrollView(
               key: const ValueKey('bottom-tool-rail-scroll'),
               scrollDirection: Axis.horizontal,
@@ -89,10 +87,9 @@ class ToolRailSidebar extends StatelessWidget {
 @Deprecated('La barre d\'outils est en bas : utiliser ToolRailSidebar.')
 typedef RightSidebar = ToolRailSidebar;
 
-/// Zone scrollable de droite dédiée aux calques : même défilement en bloc,
+/// Zone scrollable de gauche dédiée aux calques : même défilement en bloc,
 /// même masque progressif haut/bas et même marge de défilement que la zone
-/// des outils à gauche, mais avec une largeur suffisante pour afficher les
-/// calques.
+/// des outils, avec une largeur suffisante pour afficher les calques.
 class LayersSidebar extends StatelessWidget {
   const LayersSidebar({super.key, required this.session, this.onAddLayer});
 
@@ -120,12 +117,11 @@ class LayersSidebar extends StatelessWidget {
             padding: EdgeInsets.zero,
             child: ListenableBuilder(
               listenable: session,
-              builder: (context, _) =>
-                  LayersPanel(
-                    session: session,
-                    shrinkWrap: true,
-                    onAddLayer: onAddLayer,
-                  ),
+              builder: (context, _) => LayersPanel(
+                session: session,
+                shrinkWrap: true,
+                onAddLayer: onAddLayer,
+              ),
             ),
           ),
         );
@@ -153,5 +149,3 @@ class LayersSidebar extends StatelessWidget {
     );
   }
 }
-
-

@@ -154,7 +154,7 @@ void main() {
     },
   );
 
-  testWidgets('les calques vivent dans une zone scrollable large à droite', (
+  testWidgets('les calques vivent dans une zone scrollable large à gauche', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -177,7 +177,7 @@ void main() {
 
     final layersZone = find.byKey(const ValueKey('editor-layers-panel'));
     final rect = tester.getRect(layersZone);
-    expect(rect.right, closeTo(1200 - 8, 0.5));
+    expect(rect.left, closeTo(8, 0.5));
     // La zone s'adapte à la largeur des lignes compactes.
     expect(rect.width, greaterThan(46));
     expect(rect.width, lessThan(160));

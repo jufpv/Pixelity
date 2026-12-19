@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/l10n.dart';
 import '../../core/eraser_icon.dart';
 import '../../core/pill.dart';
+import '../../core/pill_switch.dart';
 import '../../core/pen_tool_icon.dart';
 import '../../core/smudge_icon.dart';
 import '../../core/pointer_cursor_icon.dart';
@@ -271,6 +272,7 @@ class ToolRail extends StatelessWidget {
       required Key key,
       required Key pillKey,
       required List<String> toolIds,
+      bool asSwitch = false,
     }) => KeyedSubtree(
       key: key,
       child: FadingPill(
@@ -282,6 +284,7 @@ class ToolRail extends StatelessWidget {
           blurFactor: blurFactor,
           toolIds: toolIds,
           pillKey: pillKey,
+          asSwitch: asSwitch,
         ),
       ),
     );
@@ -301,6 +304,7 @@ class ToolRail extends StatelessWidget {
         key: const ValueKey('editor-primary-tools-pill'),
         pillKey: const ValueKey('rail-pill-primary-tools'),
         toolIds: catalog.primaryLayerToolIds,
+        asSwitch: true,
       ),
     );
     if (topTools.isNotEmpty) {
@@ -418,6 +422,7 @@ class PrimaryToolsPill extends StatelessWidget {
     this.blurFactor = 1.0,
     this.toolIds = catalog.primaryToolIds,
     this.pillKey = const ValueKey('rail-pill-primary-tools'),
+    this.asSwitch = false,
   });
 
   final ImaginSession session;
@@ -430,6 +435,10 @@ class PrimaryToolsPill extends StatelessWidget {
   final List<String> toolIds;
   final Key pillKey;
 
+  /// Regroupe les options dans un [PillSwitch] unique (interrupteur segmenté)
+  /// au lieu de boutons indépendants.
+  final bool asSwitch;
+
   @override
   Widget build(BuildContext context) {
     final toolsById = {for (final tool in catalog.tools) tool.id: tool};
@@ -437,6 +446,43 @@ class PrimaryToolsPill extends StatelessWidget {
       for (final id in toolIds)
         if (toolsById[id] != null) toolsById[id]!,
     ];
+
+    void selectTool(String id) {
+      final onToolHandler = onTool;
+      if (onToolHandler != null) {
+        onToolHandler(id);
+      } else {
+        session.selectTool(id);
+      }
+    }
+
+    String tooltipFor(ToolSpec tool) =>
+        tool.shortcut == null ? tool.name : '${tool.name}  ·  ${tool.shortcut}';
+
+    if (asSwitch) {
+      return Pill(
+        key: pillKey,
+        fadeMask: fadeMask,
+        blurFactor: blurFactor,
+        child: PillSwitch<String>(
+          key: const ValueKey('rail-primary-tools-switch'),
+          value: session.activeToolId,
+          axis: axis,
+          options: [
+            for (final tool in primaryTools)
+              PillSwitchOption<String>(
+                value: tool.id,
+                icon: tool.icon,
+                tooltip: tooltipFor(tool),
+                key: ValueKey('rail-tool-${tool.id}'),
+                iconBuilder: _toolIconBuilder(tool.id),
+              ),
+          ],
+          onChanged: selectTool,
+        ),
+      );
+    }
+
     return Pill(
       key: pillKey,
       axis: axis,
@@ -451,18 +497,9 @@ class PrimaryToolsPill extends StatelessWidget {
               key: ValueKey('rail-tool-${tool.id}'),
               icon: tool.icon,
               iconBuilder: _toolIconBuilder(tool.id),
-              tooltip: tool.shortcut == null
-                  ? tool.name
-                  : '${tool.name}  ·  ${tool.shortcut}',
+              tooltip: tooltipFor(tool),
               active: session.activeToolId == tool.id,
-              onTap: () {
-                final onToolHandler = onTool;
-                if (onToolHandler != null) {
-                  onToolHandler(tool.id);
-                } else {
-                  session.selectTool(tool.id);
-                }
-              },
+              onTap: () => selectTool(tool.id),
             ),
           ),
       ],

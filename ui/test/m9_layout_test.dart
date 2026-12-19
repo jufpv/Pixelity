@@ -53,9 +53,7 @@ void main() {
       final primaryPill = tester.getRect(
         find.byKey(const ValueKey('rail-pill-primary-tools')),
       );
-      final rail = tester.getRect(
-        find.byKey(const ValueKey('editor-rail')),
-      );
+      final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
       final layersPanel = tester.getRect(
         find.byKey(const ValueKey('editor-layers-panel')),
       );
@@ -71,8 +69,8 @@ void main() {
       expect(primaryPill.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
       expect(primaryPill.top, greaterThanOrEqualTo(24 + 48));
       expect(primaryPill.bottom, lessThanOrEqualTo(rail.bottom + 0.5));
-      expect(layersPanel.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
-      expect(layersPanel.right, greaterThan(844 - 44 - 8 - 160));
+      expect(layersPanel.left, greaterThanOrEqualTo(44 + 8 - 0.5));
+      expect(layersPanel.left, lessThan(44 + 8 + 160));
 
       await tester.ensureVisible(
         find.byKey(const ValueKey('rail-panel-Réglages')),
@@ -83,9 +81,9 @@ void main() {
       expect(tester.takeException(), isNull);
 
       final panel = tester.getRect(
-        find.byKey(const ValueKey('editor-panel-left')),
+        find.byKey(const ValueKey('editor-panel-right')),
       );
-      expect(panel.left, greaterThanOrEqualTo(44 + 8 - 0.5));
+      expect(panel.left, greaterThan(layersPanel.right));
       expect(panel.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
       expect(panel.top, greaterThanOrEqualTo(24 + 48 + 8));
       expect(panel.bottom, lessThanOrEqualTo(rail.top - 7.5));
