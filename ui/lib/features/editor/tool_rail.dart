@@ -51,10 +51,10 @@ Widget Function(Color)? _toolIconBuilder(String toolId) {
   return null;
 }
 
-/// Indique si la barre d'outils du bas doit afficher au moins une pilule
-/// complémentaire (hors pilule principale Main / Sélection de calque, qui vit
-/// dans l'en-tête). Masquée en mode Main ainsi que sur un calque sans outils
-/// (réglage seul ou aucune sélection).
+/// Indique si la barre d'outils sous le header doit afficher au moins une
+/// pilule complémentaire (hors pilule principale Main / Sélection de calque,
+/// qui vit dans l'en-tête). Masquée en mode Main ainsi que sur un calque sans
+/// outils (réglage seul ou aucune sélection).
 bool hasToolRailPills(ImaginSession session) {
   if (session.activeToolId == 'hand') return false;
   final selectedIds = session.selectedLayerIds;

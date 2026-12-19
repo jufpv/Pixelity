@@ -39,10 +39,10 @@ class BottomPill extends StatelessWidget {
 /// Rangée horizontale flottante des options de l'outil actif.
 ///
 /// En mode [pills], les pilules sont alignées horizontalement dans une unique
-/// zone de défilement horizontal, placée par `EditorScreen` juste au-dessus
-/// de la barre d'outils du bas. Aucune pilule ne défile pour elle-même. Le
-/// mode historique [children] reste disponible pour les aperçus isolés (une
-/// seule pilule horizontale).
+/// zone de défilement horizontal, placée par `EditorScreen` en bas de
+/// l'écran. Aucune pilule ne défile pour elle-même. Le mode historique
+/// [children] reste disponible pour les aperçus isolés (une seule pilule
+/// horizontale).
 class BottomToolPill extends StatelessWidget {
   const BottomToolPill({
     super.key,

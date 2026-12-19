@@ -64,7 +64,9 @@ void main() {
       expect(rail.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(rail.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
       expect(rail.height, closeTo(46, 0.5));
-      expect(rail.bottom, lessThanOrEqualTo(390 - 20 - 8 + 0.5));
+      // Les outils sont en haut, juste sous le header.
+      expect(rail.top, closeTo(24 + 8 + 48 + 6, 0.5));
+      expect(rail.bottom, closeTo(24 + 8 + 48 + 6 + 46, 0.5));
       // La pilule Main / Sélection de calque est tout à droite du header.
       expect(primaryPill.right, closeTo(844 - 44 - 8, 0.5));
       expect(primaryPill.left, greaterThan(undoPill.right));
@@ -72,6 +74,7 @@ void main() {
       expect(primaryPill.top, greaterThanOrEqualTo(24));
       expect(layersPanel.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(layersPanel.left, lessThan(44 + 8 + 160));
+      expect(layersPanel.top, greaterThanOrEqualTo(rail.bottom));
 
       await tester.ensureVisible(
         find.byKey(const ValueKey('rail-panel-Réglages')),
@@ -86,13 +89,12 @@ void main() {
       );
       expect(panel.left, greaterThan(layersPanel.right));
       expect(panel.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
-      expect(panel.top, greaterThanOrEqualTo(24 + 48 + 8));
-      expect(panel.bottom, lessThanOrEqualTo(rail.top - 7.5));
+      expect(panel.top, greaterThanOrEqualTo(rail.bottom));
+      expect(panel.bottom, lessThanOrEqualTo(390 - 20 - 8 - 46 - 8 + 0.5));
 
-      // La rangée d'options (Recadrage) est placée en bas, juste au-dessus de
-      // la barre d'outils horizontale, dans les zones sûres. Les calques,
-      // réservés à l'outil Sélection de calque, disparaissent avec le
-      // Recadrage.
+      // La rangée d'options (Recadrage) est ancrée en bas de l'écran, dans
+      // les zones sûres. Les calques, réservés à l'outil Sélection de calque,
+      // disparaissent avec le Recadrage.
       await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
@@ -111,7 +113,7 @@ void main() {
       expect(row.left, closeTo(44 + 8, 1));
       expect(row.right, closeTo(844 - 44 - 8, 1));
       expect(row.height, closeTo(46, 0.5));
-      expect(row.bottom, closeTo(rail.top - 8, 1));
+      expect(row.bottom, closeTo(390 - 20 - 8, 1));
       expect(pill.height, 46);
       expect(pill.width, 8 * 40 + 6);
       expect(pill.left, greaterThanOrEqualTo(row.left - 0.5));

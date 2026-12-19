@@ -162,14 +162,9 @@ void main() {
       expect(slider, findsOneWidget);
 
       // L'indicateur de tracé est placé au-dessus du curseur et suit la valeur.
-      final preview = find.byKey(
-        const ValueKey('shape-stroke-width-preview'),
-      );
+      final preview = find.byKey(const ValueKey('shape-stroke-width-preview'));
       expect(preview, findsOneWidget);
-      expect(
-        find.descendant(of: sliderPill, matching: preview),
-        findsNothing,
-      );
+      expect(find.descendant(of: sliderPill, matching: preview), findsNothing);
       expect(
         tester.getRect(preview).bottom,
         lessThanOrEqualTo(tester.getRect(sliderPill).top),
@@ -394,9 +389,7 @@ void main() {
       expect(find.byType(PillSlider), findsNothing);
       await tester.tap(valueButton);
       await tester.pumpAndSettle();
-      final sliderPill = find.byKey(
-        const ValueKey('shape-value-slider-pill'),
-      );
+      final sliderPill = find.byKey(const ValueKey('shape-value-slider-pill'));
       expect(sliderPill, findsOneWidget);
       final slider = find.descendant(
         of: sliderPill,
@@ -426,49 +419,50 @@ void main() {
     },
   );
 
-  testWidgets(
-    'la rangée d\'actions est au-dessus de la barre d\'outils horizontale',
-    (tester) async {
-      await _pumpShapeEditor(tester, size: const Size(1200, 900));
-      expect(find.byKey(const ValueKey('editor-layers-panel')), findsNothing);
+  testWidgets('la rangée d\'actions reste ancrée en bas de l\'écran', (
+    tester,
+  ) async {
+    await _pumpShapeEditor(tester, size: const Size(1200, 900));
+    expect(find.byKey(const ValueKey('editor-layers-panel')), findsNothing);
 
-      final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
-      final zone = tester.getRect(
-        find.byKey(const ValueKey('bottom-tool-pill-scroll')),
-      );
-      final first = tester.getRect(
-        find.byKey(const ValueKey('bottom-pill-colors')),
-      );
-      final second = tester.getRect(
-        find.byKey(const ValueKey('bottom-pill-values')),
-      );
-      final third = tester.getRect(
-        find.byKey(const ValueKey('bottom-pill-shapes')),
-      );
-      expect(zone.left, closeTo(8, 1));
-      expect(zone.right, closeTo(1200 - 8, 1));
-      // Rangée d'options au-dessus de la barre d'outils horizontale.
-      expect(zone.height, closeTo(46, 1));
-      expect(zone.bottom, closeTo(rail.top - 8, 1));
-      expect(rail.height, closeTo(46, 0.5));
-      expect(first.left, lessThan(second.left));
-      expect(second.left, lessThan(third.left));
-      expect(first.center.dy, closeTo(second.center.dy, 0.5));
-      expect(second.center.dy, closeTo(third.center.dy, 0.5));
-      expect(first.height, 46);
-      expect(second.height, 46);
-      expect(third.height, 46);
-      expect(first.width, 2 * 40 + 6);
-      expect(second.width, 2 * 40 + 6);
-      expect(third.width, 10 * 40 + 6);
-      expect(
-        find.descendant(
-          of: find.byType(BottomToolPill),
-          matching: find.byType(Slider),
-        ),
-        findsNothing,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
+    final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
+    final zone = tester.getRect(
+      find.byKey(const ValueKey('bottom-tool-pill-scroll')),
+    );
+    final first = tester.getRect(
+      find.byKey(const ValueKey('bottom-pill-colors')),
+    );
+    final second = tester.getRect(
+      find.byKey(const ValueKey('bottom-pill-values')),
+    );
+    final third = tester.getRect(
+      find.byKey(const ValueKey('bottom-pill-shapes')),
+    );
+    expect(zone.left, closeTo(8, 1));
+    expect(zone.right, closeTo(1200 - 8, 1));
+    // Rangée d'options ancrée en bas ; les outils sont en haut.
+    expect(zone.height, closeTo(46, 1));
+    expect(zone.bottom, closeTo(900 - 8, 1));
+    expect(zone.bottom, greaterThan(rail.bottom));
+    expect(rail.top, closeTo(62, 0.5));
+    expect(rail.height, closeTo(46, 0.5));
+    expect(first.left, lessThan(second.left));
+    expect(second.left, lessThan(third.left));
+    expect(first.center.dy, closeTo(second.center.dy, 0.5));
+    expect(second.center.dy, closeTo(third.center.dy, 0.5));
+    expect(first.height, 46);
+    expect(second.height, 46);
+    expect(third.height, 46);
+    expect(first.width, 2 * 40 + 6);
+    expect(second.width, 2 * 40 + 6);
+    expect(third.width, 10 * 40 + 6);
+    expect(
+      find.descendant(
+        of: find.byType(BottomToolPill),
+        matching: find.byType(Slider),
+      ),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

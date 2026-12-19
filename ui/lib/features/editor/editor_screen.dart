@@ -364,7 +364,13 @@ class _EditorScreenState extends State<EditorScreen> {
     // La première rangée de pastilles vit dans la zone d'en-tête, collée
     // sous la barre d'état ; les rails et panneaux commencent en dessous.
     final controlsTop = statusTop + Gaps.s;
-    final panelTop = controlsTop + _headerRowHeight + 6;
+    // La barre d'outils horizontale vit juste sous le header ; panneaux et
+    // calques commencent sous cette barre lorsqu'elle est affichée.
+    final toolBarTop = controlsTop + _headerRowHeight + 6;
+    final showToolRail = hasToolRailPills(session);
+    final panelTop = showToolRail
+        ? toolBarTop + _bottomToolBarHeight + 6
+        : toolBarTop;
     // Quitter occupe la gauche, suivi de la pilule Fichier ; à droite,
     // Annuler/Zoom précède la pilule Main / Sélection de calque tout à droite.
     // Le nom et le sous-titre du document ne s'affichent que si la place
@@ -434,11 +440,9 @@ class _EditorScreenState extends State<EditorScreen> {
     // Les calques occupent la gauche : un panneau ouvert passe à droite pour
     // rester visible sans les recouvrir.
     final panelOnLeft = _panelOnLeft && !showLayersPanel;
-    // La barre d'outils horizontale occupe le pied de l'écran, la rangée
-    // d'options de l'outil actif se place juste au-dessus ; panneaux et
-    // calques s'arrêtent au-dessus de cette rangée avec une marge.
-    final bottomToolBarBottom = 8.0 + navBottom;
-    final optionsRowBottom = bottomToolBarBottom + _bottomToolBarHeight + 8.0;
+    // La rangée d'options de l'outil actif reste en bas de l'écran ; panneaux
+    // et calques s'arrêtent au-dessus de cette rangée avec une marge.
+    final optionsRowBottom = 8.0 + navBottom;
     final panelBottom = optionsRowBottom + _bottomOptionRowHeight + 8.0;
 
     final scaffold = Scaffold(
@@ -671,12 +675,12 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
               ),
             ),
-          if (hasToolRailPills(session))
+          if (showToolRail)
             Positioned(
               key: const ValueKey('editor-rail'),
               left: safeLeft + 8.0,
               right: safeRight + 8.0,
-              bottom: bottomToolBarBottom,
+              top: toolBarTop,
               height: _bottomToolBarHeight,
               child: ToolRailSidebar(
                 session: session,

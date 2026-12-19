@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 /// Orientation des contrôles contenus dans une pilule d'options.
 ///
-/// La barre d'options étant placée horizontalement au-dessus de la barre
-/// d'outils, les contrôles s'alignent en ligne ; l'héritage conserve un
-/// empilement vertical par défaut pour les aperçus isolés.
+/// La barre d'options étant placée horizontalement en bas de l'écran, les
+/// contrôles s'alignent en ligne ; l'héritage conserve un empilement vertical
+/// par défaut pour les aperçus isolés.
 class BottomPillAxisScope extends InheritedWidget {
   const BottomPillAxisScope({
     super.key,
@@ -15,9 +15,7 @@ class BottomPillAxisScope extends InheritedWidget {
   final Axis axis;
 
   static Axis of(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<BottomPillAxisScope>()
-          ?.axis ??
+      context.dependOnInheritedWidgetOfExactType<BottomPillAxisScope>()?.axis ??
       Axis.horizontal;
 
   @override

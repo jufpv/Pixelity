@@ -7,8 +7,8 @@ import 'tool_rail.dart';
 
 const double _sidebarShadowOverflow = pillColumnShadowOverflow;
 
-/// Barre horizontale des pilules d'outils complémentaires en bas de
-/// l'éditeur (Disposition, sélection, texte, vectoriel, dessin puis
+/// Barre horizontale des pilules d'outils complémentaires juste sous le
+/// header (Disposition, sélection, texte, vectoriel, dessin, Déformation puis
 /// photo/retouche). La pilule principale Main / Sélection de calque vit dans
 /// l'en-tête. Les pilules sont centrées horizontalement quand elles tiennent
 /// dans la largeur disponible, puis défilent en bloc de gauche à droite sans

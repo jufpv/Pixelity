@@ -23,7 +23,7 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets(
-    'les outils sont en bas à l\'horizontal et les calques à gauche',
+    'les outils sont en haut à l\'horizontal et les calques à gauche',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -49,9 +49,11 @@ void main() {
       expect(rail.left, closeTo(8, 0.5));
       expect(rail.right, closeTo(1200 - 8, 0.5));
       expect(rail.height, closeTo(46, 0.5));
-      expect(rail.bottom, closeTo(900 - 8, 0.5));
+      expect(rail.top, closeTo(8 + 48 + 6, 0.5));
+      expect(rail.bottom, closeTo(8 + 48 + 6 + 46, 0.5));
       expect(layers.left, closeTo(8, 0.5));
-      expect(layers.bottom, lessThanOrEqualTo(rail.top - 7.5));
+      expect(layers.top, greaterThan(rail.bottom));
+      expect(layers.bottom, lessThanOrEqualTo(900 - 8 - 46 - 8 + 0.5));
       // La pilule d'en-tête Calques et son ajout ont été retirés.
       expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
       expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
@@ -65,7 +67,8 @@ void main() {
       );
       expect(panel.right, closeTo(1200 - 8, 0.5));
       expect(panel.left, greaterThanOrEqualTo(layers.right));
-      expect(panel.bottom, lessThanOrEqualTo(rail.top - 7.5));
+      expect(panel.top, greaterThanOrEqualTo(rail.bottom));
+      expect(panel.bottom, lessThanOrEqualTo(900 - 8 - 46 - 8 + 0.5));
     },
   );
 
@@ -204,7 +207,8 @@ void main() {
     expect(railRect.left, closeTo(8, 0.5));
     expect(railRect.right, closeTo(1200 - 8, 0.5));
     expect(railRect.height, closeTo(46, 0.5));
-    expect(railRect.bottom, closeTo(900 - 8, 0.5));
+    expect(railRect.top, closeTo(62, 0.5));
+    expect(railRect.bottom, closeTo(108, 0.5));
     expect(primaryRect.right, closeTo(1200 - 8, 0.5));
     expect(primaryRect.left, greaterThan(undoRect.right));
     expect(primaryRect.center.dy, closeTo(undoRect.center.dy, 1));
@@ -1583,7 +1587,8 @@ void main() {
         closeTo(railRect.right - photoRight, 1.5),
       );
       expect(cropRect.center.dy, closeTo(railRect.center.dy, 1));
-      expect(railRect.bottom, closeTo(1400 - 8, 0.5));
+      expect(railRect.top, closeTo(62, 0.5));
+      expect(railRect.bottom, closeTo(108, 0.5));
     },
   );
   testWidgets(
