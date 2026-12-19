@@ -86,6 +86,8 @@ class _EditorScreenState extends State<EditorScreen> {
   static const double _railInset = Gaps.s + _railColumnWidth + Gaps.s;
   static const double _rightHeaderPillWidth =
       _railWidth * 2 + 1 + _horizontalPillChrome;
+  static const double _primaryHeaderPillWidth =
+      _railWidth * 2 + _horizontalPillChrome;
   static const double _filePillMinExpandedWidth = 130;
 
   /// Dernière empreinte de l'état qui pilote la coque (en-tête, rails et
@@ -363,12 +365,14 @@ class _EditorScreenState extends State<EditorScreen> {
     // sous la barre d'état ; les rails et panneaux commencent en dessous.
     final controlsTop = statusTop + Gaps.s;
     final panelTop = controlsTop + _headerRowHeight + 6;
-    // Quitter occupe la gauche, suivi de la pilule Fichier ; Annuler/Zoom
-    // sont à droite. Le nom et le sous-titre du document ne s'affichent que
-    // si la place reste disponible entre les deux.
+    // Quitter occupe la gauche, suivi de la pilule Fichier ; à droite,
+    // Annuler/Zoom précède la pilule Main / Sélection de calque tout à droite.
+    // Le nom et le sous-titre du document ne s'affichent que si la place
+    // reste disponible entre les deux.
     final filePillLeft = safeLeft + 8.0 + _pillWidth + 6.0;
+    final undoPillRight = 8.0 + safeRight + _primaryHeaderPillWidth + 6.0;
     final undoPillLeft =
-        media.size.width - safeRight - 8.0 - _rightHeaderPillWidth;
+        media.size.width - undoPillRight - _rightHeaderPillWidth;
     final filePillAvailableWidth = math.max(
       _pillWidth,
       undoPillLeft - 6.0 - filePillLeft,
@@ -582,6 +586,20 @@ class _EditorScreenState extends State<EditorScreen> {
                       Positioned(
                         right: 8 + safeRight,
                         top: 0,
+                        child: KeyedSubtree(
+                          key: const ValueKey('editor-primary-tools-pill'),
+                          child: PrimaryToolsPill(
+                            session: session,
+                            onTool: _onToolSelected,
+                            axis: Axis.horizontal,
+                            toolIds: catalog.primaryLayerToolIds,
+                            asSwitch: true,
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: undoPillRight,
+                        top: 0,
                         child: Pill(
                           key: const ValueKey('editor-undo-pill'),
                           axis: Axis.horizontal,
@@ -652,22 +670,23 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
               ),
             ),
-          Positioned(
-            key: const ValueKey('editor-rail'),
-            left: safeLeft + 8.0,
-            right: safeRight + 8.0,
-            bottom: bottomToolBarBottom,
-            height: _bottomToolBarHeight,
-            child: ToolRailSidebar(
-              session: session,
-              onTool: _onToolSelected,
-              onEffects: () => _selectPanel('Effets', left: true),
-              effectsActive: _panel == 'Effets' && _panelOnLeft,
-              panelActions: _railPanelActions(l10n),
-              activePanels: _activePanels(),
-              onPanel: _onRailPanel,
+          if (hasToolRailPills(session))
+            Positioned(
+              key: const ValueKey('editor-rail'),
+              left: safeLeft + 8.0,
+              right: safeRight + 8.0,
+              bottom: bottomToolBarBottom,
+              height: _bottomToolBarHeight,
+              child: ToolRailSidebar(
+                session: session,
+                onTool: _onToolSelected,
+                onEffects: () => _selectPanel('Effets', left: true),
+                effectsActive: _panel == 'Effets' && _panelOnLeft,
+                panelActions: _railPanelActions(l10n),
+                activePanels: _activePanels(),
+                onPanel: _onRailPanel,
+              ),
             ),
-          ),
           if (_panel == 'Plus')
             Positioned.fill(
               child: FloatingWindow(

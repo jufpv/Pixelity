@@ -156,8 +156,8 @@ void main() {
     expect(drawingSize.width, 7 * 40 + 6);
     expect(photoSize.width, 4 * 40 + 7 + 40 + 6);
     expect(cropSize.width, 2 * 40 + 6);
-    // Ordre horizontal en bas : pilule principale, Disposition + Recadrage,
-    // pilule de sélection pixel juste avant le dessin, dessin puis photo.
+    // Ordre horizontal en bas : Disposition + Recadrage, pilule de sélection
+    // pixel juste avant le dessin, dessin puis photo.
     final photoLeft = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-photo-tools')))
         .dx;
@@ -167,20 +167,19 @@ void main() {
     final cropLeft = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-crop-tools')))
         .dx;
-    final primaryLeft = tester
-        .getTopLeft(find.byKey(const ValueKey('rail-pill-primary-tools')))
-        .dx;
     final selectionLeft = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-selection-tools')))
         .dx;
-    expect(primaryLeft, lessThan(cropLeft));
     expect(cropLeft, lessThan(selectionLeft));
     expect(selectionLeft, lessThan(drawingLeft));
     expect(drawingLeft, lessThan(photoLeft));
-    // La barre d'outils est en bas. Dans l'en-tête, la pilule Fichier suit
-    // Quitter, tandis qu'Annuler/Zoom restent à droite.
+    // La barre d'outils est en bas ; dans l'en-tête, la pilule principale
+    // occupe l'extrémité droite, après Annuler/Zoom.
     final backRect = tester.getRect(
       find.byKey(const ValueKey('editor-back-pill')),
+    );
+    final undoRect = tester.getRect(
+      find.byKey(const ValueKey('editor-undo-pill')),
     );
     final primaryRect = tester.getRect(
       find.byKey(const ValueKey('rail-pill-primary-tools')),
@@ -197,11 +196,10 @@ void main() {
     expect(railRect.right, closeTo(1200 - 8, 0.5));
     expect(railRect.height, closeTo(46, 0.5));
     expect(railRect.bottom, closeTo(900 - 8, 0.5));
-    final photoPillRect = tester.getRect(
-      find.byKey(const ValueKey('rail-pill-photo-tools')),
-    );
-    expect(primaryRect.center.dy, closeTo(photoPillRect.center.dy, 1));
-    expect(primaryRect.center.dy, closeTo(railRect.center.dy, 1));
+    expect(primaryRect.right, closeTo(1200 - 8, 0.5));
+    expect(primaryRect.left, greaterThan(undoRect.right));
+    expect(primaryRect.center.dy, closeTo(undoRect.center.dy, 1));
+    expect(primaryRect.bottom, lessThan(railRect.top));
     expect(selectionRect.center.dy, closeTo(railRect.center.dy, 1));
     final cropRect = tester.getRect(
       find.byKey(const ValueKey('rail-pill-crop-tools')),
@@ -209,8 +207,6 @@ void main() {
     final drawingRect = tester.getRect(
       find.byKey(const ValueKey('rail-pill-drawing-tools')),
     );
-    expect(primaryRect.top, closeTo(railRect.top, 1));
-    expect(cropRect.left, greaterThan(primaryRect.right));
     expect(selectionRect.left, greaterThan(cropRect.right));
     expect(drawingRect.left, greaterThan(selectionRect.right));
     expect(drawingRect.left - selectionRect.right, closeTo(6, 0.5));
@@ -461,15 +457,22 @@ void main() {
         findsNothing,
       );
     }
-    for (var i = 1; i < primaryIds.length; i++) {
-      final prev = tester
-          .getTopLeft(find.byKey(ValueKey('rail-tool-${primaryIds[i - 1]}')))
-          .dx;
-      final curr = tester
-          .getTopLeft(find.byKey(ValueKey('rail-tool-${primaryIds[i]}')))
-          .dx;
-      expect(prev, lessThan(curr));
-    }
+    // Chaque pilule respecte son ordre interne : Main puis Sélection de
+    // calque dans l'en-tête, Sélection puis Sélection par couleur en bas.
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('rail-tool-hand'))).dx,
+      lessThan(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('rail-tool-layerSelect')))
+            .dx,
+      ),
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('rail-tool-select'))).dx,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-wand'))).dx,
+      ),
+    );
     expect(
       find.descendant(
         of: primaryPill,
@@ -1455,7 +1458,7 @@ void main() {
   );
 
   testWidgets(
-    'la pilule principale ouvre la barre et la sélection précède le dessin',
+    'la pilule principale est dans l\'en-tête et la sélection précède le dessin',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 1400);
@@ -1487,45 +1490,48 @@ void main() {
       final drawingRect = tester.getRect(
         find.byKey(const ValueKey('rail-pill-drawing-tools')),
       );
-      // La pilule principale ouvre la barre, suivie de Disposition + Rognage ;
-      // la pilule de sélection pixel précède immédiatement le dessin, dans la
-      // même zone scrollable horizontale.
+      // La pilule principale est dans l'en-tête tout à droite ; dans la
+      // barre du bas, Disposition + Rognage précède la sélection pixel qui
+      // précède immédiatement le dessin.
       expect(primaryRect.width, 2 * 40 + 6);
       expect(primaryRect.height, 46);
+      expect(primaryRect.right, closeTo(1200 - 8, 0.5));
+      expect(primaryRect.top, lessThan(60));
       expect(selectionRect.width, 2 * 40 + 6);
       expect(selectionRect.height, 46);
       expect(cropRect.width, 2 * 40 + 6);
       expect(cropRect.height, 46);
-      expect(primaryRect.left, lessThan(cropRect.left));
+      expect(primaryRect.bottom, lessThan(cropRect.top));
       expect(cropRect.left, lessThan(selectionRect.left));
       expect(selectionRect.left, lessThan(drawingRect.left));
       expect(drawingRect.left - selectionRect.right, closeTo(6, 0.5));
       expect(docRect.center.dx, lessThan(600));
-      for (final key in const [
-        'rail-pill-primary-tools',
-        'rail-pill-selection-tools',
-      ]) {
-        expect(
-          find.ancestor(
-            of: find.byKey(ValueKey(key)),
-            matching: find.byType(Scrollable),
-          ),
-          findsOneWidget,
-          reason: key,
-        );
-      }
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('rail-pill-primary-tools')),
+          matching: find.byType(Scrollable),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('rail-pill-selection-tools')),
+          matching: find.byType(Scrollable),
+        ),
+        findsOneWidget,
+      );
       final railRect = tester.getRect(
         find.byKey(const ValueKey('editor-rail')),
       );
-      // Les pilules sont centrées horizontalement quand elles tiennent.
+      // Les pilules du bas sont centrées horizontalement quand elles tiennent.
       final photoRight = tester
           .getRect(find.byKey(const ValueKey('rail-pill-photo-tools')))
           .right;
       expect(
-        primaryRect.left - railRect.left,
+        cropRect.left - railRect.left,
         closeTo(railRect.right - photoRight, 1.5),
       );
-      expect(primaryRect.center.dy, closeTo(railRect.center.dy, 1));
+      expect(cropRect.center.dy, closeTo(railRect.center.dy, 1));
       expect(railRect.bottom, closeTo(1400 - 8, 0.5));
     },
   );
@@ -1640,7 +1646,7 @@ void main() {
     'la pilule Fichier se réduit au bouton icône quand le header est étroit',
     (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(280, 700);
+      tester.view.physicalSize = const Size(320, 700);
       addTearDown(tester.view.reset);
 
       final session = MockSession();

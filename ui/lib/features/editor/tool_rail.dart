@@ -51,6 +51,26 @@ Widget Function(Color)? _toolIconBuilder(String toolId) {
   return null;
 }
 
+/// Indique si la barre d'outils du bas doit afficher au moins une pilule
+/// complémentaire (hors pilule principale Main / Sélection de calque, qui vit
+/// dans l'en-tête). Masquée en mode Main ainsi que sur un calque sans outils
+/// (réglage seul ou aucune sélection).
+bool hasToolRailPills(ImaginSession session) {
+  if (session.activeToolId == 'hand') return false;
+  final selectedIds = session.selectedLayerIds;
+  final selectedKinds = <LayerKind>{
+    for (final layer in session.layers)
+      if (selectedIds.contains(layer.id)) layer.kind,
+  };
+  if (selectedKinds.isEmpty) return false;
+  return selectedKinds.every(
+    (kind) =>
+        kind == LayerKind.raster ||
+        kind == LayerKind.vector ||
+        kind == LayerKind.text,
+  );
+}
+
 /// Panneau déclenché depuis le rail (remplace le dock).
 class RailPanelAction {
   const RailPanelAction({
@@ -299,18 +319,8 @@ class ToolRail extends StatelessWidget {
       pills.add(pill);
     }
 
-    addPill(
-      primaryPill(
-        key: const ValueKey('editor-primary-tools-pill'),
-        pillKey: const ValueKey('rail-pill-primary-tools'),
-        toolIds: catalog.primaryLayerToolIds,
-        asSwitch: true,
-      ),
-    );
-    // En mode Main, seule la pilule Main / Sélection de calque reste visible :
-    // toutes les autres pilules d'outils sont masquées.
-    final handOnly = session.activeToolId == 'hand';
-    if (!handOnly && topTools.isNotEmpty) {
+    final showPills = hasToolRailPills(session);
+    if (showPills && topTools.isNotEmpty) {
       addPill(
         toolList(
           key: const ValueKey('rail-pill-crop-tools'),
@@ -319,7 +329,7 @@ class ToolRail extends StatelessWidget {
         ),
       );
     }
-    if (!handOnly && showTextTools) {
+    if (showPills && showTextTools) {
       addPill(
         toolList(
           key: const ValueKey('rail-pill-text-tools'),
@@ -336,7 +346,7 @@ class ToolRail extends StatelessWidget {
         ),
       );
     }
-    if (!handOnly && showVectorTools) {
+    if (showPills && showVectorTools) {
       addPill(
         toolList(
           key: const ValueKey('rail-pill-vector-tools'),
@@ -354,7 +364,7 @@ class ToolRail extends StatelessWidget {
         );
       }
     }
-    if (!handOnly && showRasterTools) {
+    if (showPills && showRasterTools) {
       // Sélection de pixels et Sélection par couleur : réservées au calque
       // pixel actif, juste avant les outils de dessin.
       addPill(

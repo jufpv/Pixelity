@@ -65,10 +65,11 @@ void main() {
       expect(rail.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
       expect(rail.height, closeTo(46, 0.5));
       expect(rail.bottom, lessThanOrEqualTo(390 - 20 - 8 + 0.5));
-      expect(primaryPill.left, greaterThanOrEqualTo(44 + 8 - 0.5));
-      expect(primaryPill.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
-      expect(primaryPill.top, greaterThanOrEqualTo(24 + 48));
-      expect(primaryPill.bottom, lessThanOrEqualTo(rail.bottom + 0.5));
+      // La pilule Main / Sélection de calque est tout à droite du header.
+      expect(primaryPill.right, closeTo(844 - 44 - 8, 0.5));
+      expect(primaryPill.left, greaterThan(undoPill.right));
+      expect(primaryPill.top, closeTo(undoPill.top, 0.2));
+      expect(primaryPill.top, greaterThanOrEqualTo(24));
       expect(layersPanel.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(layersPanel.left, lessThan(44 + 8 + 160));
 
