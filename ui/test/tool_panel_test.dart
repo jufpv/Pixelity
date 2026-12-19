@@ -85,9 +85,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Sur un calque raster : les deux pilules principales, Disposition +
-    // Recadrage + Booléens, dessin puis photo ; les pilules texte et
-    // vectoriel ne sont pas proposées.
+    // Sur un calque raster : pilule principale, Disposition + Recadrage,
+    // sélection pixel, dessin puis photo ; les pilules texte, vectorielle et
+    // booléenne ne sont pas proposées.
     expect(
       find.byKey(const ValueKey('rail-pill-drawing-tools')),
       findsOneWidget,
@@ -154,10 +154,9 @@ void main() {
     expect(selectionSize.width, 2 * 40 + 6);
     expect(drawingSize.width, 7 * 40 + 6);
     expect(photoSize.width, 4 * 40 + 7 + 40 + 6);
-    expect(cropSize.width, 3 * 40 + 6);
-    // Ordre horizontal en bas : pilule principale, Disposition + Recadrage +
-    // Booléens, pilule de sélection pixel juste avant le dessin, dessin puis
-    // photo.
+    expect(cropSize.width, 2 * 40 + 6);
+    // Ordre horizontal en bas : pilule principale, Disposition + Recadrage,
+    // pilule de sélection pixel juste avant le dessin, dessin puis photo.
     final photoLeft = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-photo-tools')))
         .dx;
@@ -240,7 +239,7 @@ void main() {
       findsOneWidget,
     );
     final cropPill = find.byKey(const ValueKey('rail-pill-crop-tools'));
-    for (final id in const ['arrange', 'crop', 'boolean']) {
+    for (final id in const ['arrange', 'crop']) {
       expect(
         find.descendant(
           of: cropPill,
@@ -259,8 +258,8 @@ void main() {
               (widget.key! as ValueKey<String>).value.startsWith('rail-tool-'),
         ),
       ),
-      findsNWidgets(3),
-      reason: 'la pillule du haut contient Disposition, Recadrage et Booléens',
+      findsNWidgets(2),
+      reason: 'la pillule du haut contient Disposition et Recadrage',
     );
     expect(
       tester.getTopLeft(find.byKey(const ValueKey('rail-tool-arrange'))).dx,
@@ -269,13 +268,9 @@ void main() {
       ),
       reason: 'Disposition précède le Recadrage dans la pilule',
     );
-    expect(
-      tester.getTopLeft(find.byKey(const ValueKey('rail-tool-crop'))).dx,
-      lessThan(
-        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-boolean'))).dx,
-      ),
-      reason: 'Recadrage précède Booléens dans la pilule',
-    );
+    // L'outil Booléens a sa propre pilule, masquée hors calque vectoriel.
+    expect(find.byKey(const ValueKey('rail-pill-boolean-tools')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
     // Les outils pixels sont répartis en deux pilules : dessin puis photo.
     final drawingPill = find.byKey(const ValueKey('rail-pill-drawing-tools'));
     expect(
@@ -1243,8 +1238,19 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('vector-boolean-union')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('rail-pill-boolean-tools')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('rail-pill-boolean-tools')),
+          matching: find.byKey(const ValueKey('rail-tool-boolean')),
+        ),
+        findsOneWidget,
+      );
 
-      // La pilule booléens vit dans l'outil Booléens de la deuxième pilule.
+      // La pilule Booléens est seule et ouvre la pilule du bas dédiée.
       await tester.tap(find.byKey(const ValueKey('rail-tool-boolean')));
       await tester.pumpAndSettle();
       expect(session.activeToolId, 'boolean');
@@ -1453,14 +1459,14 @@ void main() {
       final drawingRect = tester.getRect(
         find.byKey(const ValueKey('rail-pill-drawing-tools')),
       );
-      // La pilule principale ouvre la barre, suivie de Disposition + Rognage
-      // + Booléens ; la pilule de sélection pixel précède immédiatement le
-      // dessin, dans la même zone scrollable horizontale.
+      // La pilule principale ouvre la barre, suivie de Disposition + Rognage ;
+      // la pilule de sélection pixel précède immédiatement le dessin, dans la
+      // même zone scrollable horizontale.
       expect(primaryRect.width, 2 * 40 + 6);
       expect(primaryRect.height, 46);
       expect(selectionRect.width, 2 * 40 + 6);
       expect(selectionRect.height, 46);
-      expect(cropRect.width, 3 * 40 + 6);
+      expect(cropRect.width, 2 * 40 + 6);
       expect(cropRect.height, 46);
       expect(primaryRect.left, lessThan(cropRect.left));
       expect(cropRect.left, lessThan(selectionRect.left));
@@ -1682,13 +1688,15 @@ void main() {
         'rail-pill-crop-tools',
         'rail-pill-text-tools',
         'rail-pill-vector-tools',
+        'rail-pill-boolean-tools',
         'rail-pill-drawing-tools',
         'rail-pill-photo-tools',
       ]) {
         expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
       }
 
-      // Calque raster : dessin + photo + Disposition/Rognage uniquement.
+      // Calque raster : dessin + photo + Disposition/Rognage + sélection
+      // pixel, sans pilule booléenne.
       session.selectLayer('l-bg');
       await tester.pumpAndSettle();
       expect(
@@ -1707,20 +1715,43 @@ void main() {
         find.byKey(const ValueKey('rail-pill-selection-tools')),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const ValueKey('rail-pill-boolean-tools')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
       expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
       expect(
         find.byKey(const ValueKey('rail-pill-vector-tools')),
         findsNothing,
       );
 
-      // Calque vectoriel : la pilule vectorielle remplace dessin et
-      // sélection pixel.
+      // Calque vectoriel : pilule vectorielle + pilule Booléens dédiée ;
+      // dessin et sélection pixel disparaissent.
       session.addLayer(kind: LayerKind.vector, name: 'Forme');
       final vectorId = session.selectedLayer!.id;
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('rail-pill-vector-tools')),
         findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('rail-pill-boolean-tools')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('rail-pill-boolean-tools')),
+          matching: find.byKey(const ValueKey('rail-tool-boolean')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('rail-pill-vector-tools')),
+          matching: find.byKey(const ValueKey('rail-tool-boolean')),
+        ),
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('rail-pill-drawing-tools')),
@@ -1753,6 +1784,11 @@ void main() {
         find.byKey(const ValueKey('rail-pill-selection-tools')),
         findsNothing,
       );
+      expect(
+        find.byKey(const ValueKey('rail-pill-boolean-tools')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
       expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
       expect(find.byKey(const ValueKey('rail-tool-crop')), findsOneWidget);
 
@@ -1774,9 +1810,14 @@ void main() {
         find.byKey(const ValueKey('rail-pill-selection-tools')),
         findsNothing,
       );
+      expect(
+        find.byKey(const ValueKey('rail-pill-boolean-tools')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
 
       // Sélection mixte raster + vectoriel : seuls les outils partagés par
-      // les deux types restent (principale + Disposition/Rognage/Booléens).
+      // les deux types restent (principale + Disposition/Rognage).
       session.selectLayers({'l-bg', vectorId}, primary: 'l-bg');
       await tester.pumpAndSettle();
       expect(
@@ -1796,6 +1837,11 @@ void main() {
         find.byKey(const ValueKey('rail-pill-selection-tools')),
         findsNothing,
       );
+      expect(
+        find.byKey(const ValueKey('rail-pill-boolean-tools')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
       expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
     },
   );

@@ -124,9 +124,10 @@ const List<String> primaryToolIds = [
   ...primarySelectionToolIds,
 ];
 
-/// Outils épinglés dans la deuxième pilule du rail d'outils : Disposition,
-/// Recadrage puis Booléens.
-const List<String> topRightToolIds = ['arrange', 'crop', booleanToolId];
+/// Outils épinglés dans la deuxième pilule du rail d'outils : Disposition
+/// puis Recadrage. L'outil Booléens vit dans sa propre pilule, réservée aux
+/// calques vectoriels.
+const List<String> topRightToolIds = ['arrange', 'crop'];
 
 /// Outils historiques conservés pour compatibilité mais retirés des rails :
 /// leurs variantes sont fusionnées dans des outils à modes (`wand`, `patch`,

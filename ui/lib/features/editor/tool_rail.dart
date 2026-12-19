@@ -65,11 +65,12 @@ class RailPanelAction {
 
 /// Rail d'outils flottant, découpé en pilules en verre :
 /// 1. les outils principaux (Main puis Sélection de calque) ;
-/// 2. Disposition, Recadrage puis Booléens ;
+/// 2. Disposition puis Recadrage ;
 /// 3. sur calque pixel uniquement, juste avant le dessin : Sélection puis
 ///    Sélection par couleur ;
 /// 4. les outils texte (texte et texte sur tracé) ;
-/// 5. les outils plutôt vectoriels (plumes et formes) ;
+/// 5. sur calque vectoriel uniquement : les outils vectoriels (plumes et
+///    formes) puis une pilule dédiée à l'outil Booléens ;
 /// 6. les outils de dessin : Pinceau, Estompe, Éclaircir / Assombrir,
 ///    Détails, Tampon & réparation, Remplissage puis Gomme ;
 /// 7. les outils plutôt photo : bouton du panneau Effets, sélection
@@ -202,6 +203,7 @@ class ToolRail extends StatelessWidget {
     for (final tool in catalog.tools) {
       if (catalog.isPrimaryTool(tool.id)) continue;
       if (catalog.topRightToolIds.contains(tool.id)) continue;
+      if (tool.id == catalog.booleanToolId) continue;
       if (catalog.hiddenRailToolIds.contains(tool.id)) continue;
       if (pinnedDrawingToolIds.contains(tool.id)) continue;
       if (_isVectorTool(tool)) continue;
@@ -334,6 +336,16 @@ class ToolRail extends StatelessWidget {
           groups: vectorGroups,
         ),
       );
+      final booleanTool = toolsById[catalog.booleanToolId];
+      if (booleanTool != null) {
+        addPill(
+          toolList(
+            key: const ValueKey('rail-pill-boolean-tools'),
+            groups: const {},
+            leading: [toolButton(booleanTool)],
+          ),
+        );
+      }
     }
     if (showRasterTools) {
       // Sélection de pixels et Sélection par couleur : réservées au calque
