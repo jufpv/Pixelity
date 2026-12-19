@@ -112,8 +112,13 @@ const String layerSelectToolId = 'layerSelect';
 const String booleanToolId = 'boolean';
 
 /// Outils épinglés dans la pilule principale, dans cet ordre : Main,
-/// Sélection de calque, Sélection.
-const List<String> primaryToolIds = ['hand', layerSelectToolId, selectToolId];
+/// Sélection de calque, Sélection puis Sélection par couleur.
+const List<String> primaryToolIds = [
+  'hand',
+  layerSelectToolId,
+  selectToolId,
+  'wand',
+];
 
 /// Outils épinglés dans la deuxième pilule du rail d'outils : Disposition,
 /// Recadrage puis Booléens.

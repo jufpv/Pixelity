@@ -90,7 +90,6 @@ void main() {
     expect(
       toolButtons.map((element) => (element.widget.key! as ValueKey<String>).value),
       [
-        'rail-tool-wand',
         'rail-tool-patch',
         'rail-tool-lightBrush',
         'rail-tool-detailBrush',
@@ -124,6 +123,26 @@ void main() {
         matching: find.byKey(const ValueKey('rail-tool-smudge')),
       ),
       findsOneWidget,
+    );
+
+    // La Sélection par couleur est sous l'outil Sélection dans la pilule
+    // principale, et n'apparaît plus dans la pilule photo.
+    final primaryPill = find.byKey(
+      const ValueKey('rail-pill-primary-tools'),
+    );
+    final wandButton = find.byKey(const ValueKey('rail-tool-wand'));
+    final selectButton = find.byKey(const ValueKey('rail-tool-select'));
+    expect(
+      find.descendant(of: primaryPill, matching: wandButton),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: photoPill, matching: wandButton),
+      findsNothing,
+    );
+    expect(
+      tester.getCenter(wandButton).dy,
+      greaterThan(tester.getCenter(selectButton).dy),
     );
   });
 

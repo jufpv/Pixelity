@@ -12,6 +12,7 @@ import 'bottom_select_controls.dart';
 import 'bottom_shape_controls.dart';
 import 'bottom_tool_controls.dart';
 import 'bottom_tool_pill.dart';
+import 'bottom_wand_controls.dart';
 
 /// Outils basculés vers la nouvelle pastille d'outils en bas de l'écran.
 ///
@@ -26,6 +27,7 @@ const Set<String> kMigratedBottomPillTools = <String>{
   'boolean',
   'nodes',
   'select',
+  'wand',
   'shape',
   'pen',
   'brush',
@@ -131,6 +133,22 @@ Widget? buildBottomToolPill(
       BottomPill(
         key: const ValueKey('bottom-pill-select'),
         child: BottomSelectControls(session: session),
+      ),
+    ]);
+  }
+  if (tool.id == 'wand') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-wand'),
+        child: BottomWandControls(session: session),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-wand-mode'),
+        child: BottomWandModeControls(session: session),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-wand-actions'),
+        child: BottomWandActionControls(session: session),
       ),
     ]);
   }

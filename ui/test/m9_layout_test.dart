@@ -156,7 +156,10 @@ void main() {
           expect(panelRect.right, lessThanOrEqualTo(size.width));
         }
 
-        await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
+        final cropButton = find.byKey(const ValueKey('rail-tool-crop'));
+        await tester.ensureVisible(cropButton);
+        await tester.pumpAndSettle();
+        await tester.tap(cropButton);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: 'recadrage $size');
         expect(

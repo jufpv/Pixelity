@@ -67,7 +67,8 @@ class RailPanelAction {
 }
 
 /// Rail d'outils flottant (bord gauche), découpé en **six pilules** en verre :
-/// 1. les outils principaux (Main, Sélection de calque, Sélection) ;
+/// 1. les outils principaux (Main, Sélection de calque, Sélection puis
+///    Sélection par couleur) ;
 /// 2. Disposition, Recadrage puis Booléens ;
 /// 3. les outils texte (texte et texte sur tracé) ;
 /// 4. les outils plutôt vectoriels (plumes et formes) ;
@@ -77,9 +78,9 @@ class RailPanelAction {
 ///
 /// Les couleurs appartiennent aux outils (réglage `tool:<id>/color`) et non
 /// plus à une pastille globale du rail. La pilule des outils principaux
-/// (Main, Sélection de calque, Sélection), [`PrimaryToolsPill`], ouvre la zone
-/// scrollable du rail gauche, suivie de la pilule Disposition + Recadrage +
-/// Booléens.
+/// (Main, Sélection de calque, Sélection, Sélection par couleur),
+/// [`PrimaryToolsPill`], ouvre la zone scrollable du rail gauche, suivie de
+/// la pilule Disposition + Recadrage + Booléens.
 class ToolRail extends StatelessWidget {
   const ToolRail({
     super.key,
@@ -326,7 +327,8 @@ class ToolRail extends StatelessWidget {
 }
 
 /// Pilule verticale accrochée en haut du rail gauche, sous l'en-tête :
-/// outils principaux (Main, Sélection de calque, Sélection).
+/// outils principaux (Main, Sélection de calque, Sélection, Sélection par
+/// couleur).
 class PrimaryToolsPill extends StatelessWidget {
   const PrimaryToolsPill({
     super.key,

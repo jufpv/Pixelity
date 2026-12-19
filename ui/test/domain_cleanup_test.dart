@@ -14,6 +14,7 @@ void main() {
       expect(catalog.toolById('inconnu'), isNull);
       expect(catalog.toolOwnerId('brush'), 'tool:brush');
       expect(catalog.isPrimaryTool('hand'), isTrue);
+      expect(catalog.isPrimaryTool('wand'), isTrue);
       expect(catalog.isPrimaryTool('brush'), isFalse);
     },
   );

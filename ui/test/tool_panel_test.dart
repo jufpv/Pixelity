@@ -147,7 +147,7 @@ void main() {
     expect(cropSize.width, drawingSize.width);
     // La pilule principale est verticale, en tête de la zone scrollable.
     expect(primarySize.width, drawingSize.width);
-    expect(primarySize.height, 126);
+    expect(primarySize.height, 166);
     // La pilule d'en-tête Calques + ajout de calque contient deux boutons.
     expect(panelsSize.width, 40 * 2 + 6);
     // Ordre vertical à gauche : principale, Disposition + Recadrage +
@@ -217,6 +217,7 @@ void main() {
     expect(docRect.center.dx, lessThan(600));
     // La pilule secondaire gauche a disparu ; Réglages vit dans la pilule photo.
     final photoPill = find.byKey(const ValueKey('rail-pill-photo-tools'));
+    final primaryPill = find.byKey(const ValueKey('rail-pill-primary-tools'));
     expect(
       find.descendant(
         of: photoPill,
@@ -301,11 +302,19 @@ void main() {
     for (final id in const ['wand']) {
       expect(
         find.descendant(
-          of: photoPill,
+          of: primaryPill,
           matching: find.byKey(ValueKey('rail-tool-$id')),
         ),
         findsOneWidget,
-        reason: '$id doit être dans la pilule photo',
+        reason: '$id doit être dans la pilule principale, sous Sélection',
+      );
+      expect(
+        find.descendant(
+          of: photoPill,
+          matching: find.byKey(ValueKey('rail-tool-$id')),
+        ),
+        findsNothing,
+        reason: '$id ne doit plus être dans la pilule photo',
       );
       expect(
         find.descendant(
@@ -419,10 +428,9 @@ void main() {
       final size = tester.getSize(find.byKey(ValueKey(key)));
       expect(size, handSize, reason: 'taille de bouton différente pour $key');
     }
-    // La pilule principale contient Main, Sélection de calque et Sélection,
-    // dans cet ordre, sans doublon ailleurs.
-    final primaryPill = find.byKey(const ValueKey('rail-pill-primary-tools'));
-    final primaryIds = ['hand', 'layerSelect', 'select'];
+    // La pilule principale contient Main, Sélection de calque, Sélection puis
+    // Sélection par couleur, dans cet ordre, sans doublon ailleurs.
+    final primaryIds = ['hand', 'layerSelect', 'select', 'wand'];
     expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
     for (final id in primaryIds) {
       expect(
@@ -1456,7 +1464,7 @@ void main() {
       // La pilule principale ouvre le rail, le groupe Disposition + Rognage
       // + Booléens suit en deuxième position, dans la même zone scrollable.
       expect(primaryRect.center.dx, closeTo(8 + 23, 1));
-      expect(primaryRect.height, 126);
+      expect(primaryRect.height, 166);
       expect(cropRect.height, 126);
       expect(primaryRect.top, lessThan(cropRect.top));
       expect(docRect.left, closeTo(60, 1));

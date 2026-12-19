@@ -34,7 +34,7 @@ void main() {
         ),
       );
       expect(railScroll.position.maxScrollExtent, greaterThan(150));
-      railScroll.position.jumpTo(150);
+      railScroll.position.jumpTo(205);
       await tester.pumpAndSettle();
 
       final pill = tester.widget<Pill>(cropPill);
