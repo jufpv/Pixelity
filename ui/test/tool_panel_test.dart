@@ -341,7 +341,7 @@ void main() {
       findsNothing,
     );
     // La pilule dessin contient Pinceau, Estompe, Éclaircir / Assombrir,
-    // Remplissage puis Gomme, dans cet ordre.
+    // Détails, Remplissage puis Gomme, dans cet ordre.
     final drawingToolButtons =
         find
             .descendant(
@@ -366,6 +366,7 @@ void main() {
       const ValueKey('rail-tool-brush'),
       const ValueKey('rail-tool-smudge'),
       const ValueKey('rail-tool-lightBrush'),
+      const ValueKey('rail-tool-detailBrush'),
       const ValueKey('rail-tool-fill'),
       const ValueKey('rail-tool-erase'),
     ]);

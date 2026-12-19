@@ -91,7 +91,6 @@ void main() {
       toolButtons.map((element) => (element.widget.key! as ValueKey<String>).value),
       [
         'rail-tool-patch',
-        'rail-tool-detailBrush',
         'rail-tool-warp',
       ],
     );
@@ -162,6 +161,30 @@ void main() {
     );
     expect(
       tester.getTopLeft(lightButton).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
+      ),
+    );
+
+    // Détails est aussi un pinceau : bouton dans la pilule de dessin, juste
+    // sous Éclaircir / Assombrir, et retiré de la pilule photo.
+    final detailButton = find.byKey(
+      const ValueKey('rail-tool-detailBrush'),
+    );
+    expect(
+      find.descendant(of: drawingPill, matching: detailButton),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: photoPill, matching: detailButton),
+      findsNothing,
+    );
+    expect(
+      tester.getCenter(detailButton).dy,
+      greaterThan(tester.getCenter(lightButton).dy),
+    );
+    expect(
+      tester.getTopLeft(detailButton).dy,
       lessThan(
         tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
       ),
