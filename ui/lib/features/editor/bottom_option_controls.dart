@@ -7,6 +7,7 @@ import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
+import 'bottom_pill_layout.dart';
 import 'panels/color_picker.dart';
 
 ControlSpec? _toolControl(String ownerId, String id) {
@@ -233,9 +234,7 @@ class _BottomOptionSliderButtonsState
       overlayChildBuilder: _popup,
       child: ListenableBuilder(
         listenable: _session,
-        builder: (context, _) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        builder: (context, _) => BottomPillLayout(
           children: [
             for (final id in widget.controlIds)
               if (_toolControl(widget.ownerId, id) case final control?)
@@ -266,9 +265,7 @@ class BottomOptionToggleButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: session,
-      builder: (context, _) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
+      builder: (context, _) => BottomPillLayout(
         children: [
           for (final id in controlIds)
             if (_toolControl(ownerId, id) case final control?)

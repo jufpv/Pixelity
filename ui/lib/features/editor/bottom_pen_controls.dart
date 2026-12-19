@@ -9,6 +9,7 @@ import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
+import 'bottom_pill_layout.dart';
 import 'panels/color_picker.dart';
 
 /// État partagé de l'ébauche de Plume entre le canevas et la pilule du bas.
@@ -212,8 +213,7 @@ class _BottomPenControlsState extends State<BottomPenControls>
       overlayChildBuilder: _popup,
       child: ListenableBuilder(
         listenable: _session,
-        builder: (context, _) => Column(
-          mainAxisSize: MainAxisSize.min,
+        builder: (context, _) => BottomPillLayout(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             if (fill != null)

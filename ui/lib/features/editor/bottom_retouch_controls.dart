@@ -4,6 +4,7 @@ import '../../core/pill.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
+import 'bottom_pill_layout.dart';
 import 'bottom_option_controls.dart';
 
 const String _lightOwnerId = 'tool:lightBrush';
@@ -27,7 +28,7 @@ Widget _choiceButtons({
     listenable: session,
     builder: (context, _) {
       final value = session.choiceValue(ownerId, control);
-      return Column(
+      return BottomPillLayout(
         key: ValueKey('control-choice-$ownerId-${control.id}'),
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -107,9 +108,7 @@ class BottomLightBrushControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final controls = toolById('lightBrush')?.options ?? session.activeTool.options;
     final mode = _optionById(controls, 'mode');
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return BottomPillLayout(
       children: [
         if (mode != null)
           _choiceButtons(
@@ -160,9 +159,7 @@ class BottomDetailBrushControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final controls = toolById('detailBrush')?.options ?? session.activeTool.options;
     final mode = _optionById(controls, 'mode');
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return BottomPillLayout(
       children: [
         if (mode != null)
           _choiceButtons(
@@ -193,9 +190,7 @@ class BottomPatchControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final controls = toolById('patch')?.options ?? session.activeTool.options;
     final mode = _optionById(controls, 'mode');
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return BottomPillLayout(
       children: [
         if (mode != null)
           _choiceButtons(

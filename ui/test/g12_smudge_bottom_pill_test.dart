@@ -95,6 +95,11 @@ void main() {
         session.numberValue('tool:smudge', strengthSpec),
         closeTo(0.8, 1e-9),
       );
+      await tester.tap(
+        find.byKey(const ValueKey('control-slider-tool:smudge-strength')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PillSlider), findsNothing);
 
       // Bascule « doigt ».
       final finger = find.byKey(

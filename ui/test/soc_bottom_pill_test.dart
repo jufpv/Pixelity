@@ -103,7 +103,7 @@ void main() {
     });
 
     testWidgets(
-      'zone de pilules : pas d\'overscroll, ombres non clipées et colonne fixe',
+      'zone de pilules : pas d\'overscroll, ombres non clipées et rangée horizontale',
       (tester) async {
         _useSurface(tester, const Size(800, 600));
         var backgroundTaps = 0;
@@ -149,17 +149,19 @@ void main() {
         expect(find.byType(StretchingOverscrollIndicator), findsNothing);
         expect(find.byType(GlowingOverscrollIndicator), findsNothing);
 
-        // La colonne partage la largeur fixe des pilules d'interface.
+        // La rangée horizontale occupe l'espace disponible et garde 46 px de
+        // hauteur, comme une capsule de pilule.
         final scrollRect = tester.getRect(scroll);
-        expect(scrollRect.width, 46);
+        expect(scrollRect.width, closeTo(800, 1));
+        expect(scrollRect.height, closeTo(46, 1));
 
         // Tentative d'overscroll : aucun étirement ni indicateur.
         await tester.drag(scroll, const Offset(-80, 0));
         await tester.pump();
         expect(find.byType(StretchingOverscrollIndicator), findsNothing);
 
-        // Un appui à côté de la pilule traverse la zone jusqu'au fond.
-        await tester.tapAt(const Offset(100, 600 - 24));
+        // Un appui au-dessus de la rangée traverse la zone jusqu'au fond.
+        await tester.tapAt(const Offset(100, 600 - 90));
         await tester.pump();
         expect(backgroundTaps, 1);
 
@@ -410,10 +412,10 @@ void main() {
         final outer = tester.widget<SingleChildScrollView>(
           find.byKey(const ValueKey('bottom-tool-pill-scroll')),
         );
-        expect(outer.scrollDirection, Axis.vertical, reason: id);
+        expect(outer.scrollDirection, Axis.horizontal, reason: id);
         expect(outer.physics, isA<ClampingScrollPhysics>(), reason: id);
-        // Chaque pilule est une capsule verticale étroite, sans défilement
-        // interne : seules les actions de la colonne défilent verticalement.
+        // Chaque pilule est une capsule horizontale de 46 px de haut, sans
+        // défilement interne : seule la rangée d'options défile horizontalement.
         expect(
           find.descendant(
             of: find.byType(BottomPill),
@@ -424,7 +426,7 @@ void main() {
         );
         for (final element in find.byType(BottomPill).evaluate()) {
           expect(
-            tester.getSize(find.byWidget(element.widget)).width,
+            tester.getSize(find.byWidget(element.widget)).height,
             46,
             reason: id,
           );

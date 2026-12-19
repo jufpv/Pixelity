@@ -5,6 +5,7 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
+import 'bottom_pill_layout.dart';
 import 'panels/color_picker.dart';
 
 /// Rend les descripteurs d'un outil dans la grande pilule horizontale du bas.
@@ -27,9 +28,7 @@ class BottomControlList extends StatelessWidget {
       if (i > 0) items.add(const BottomControlDivider());
       items.add(_buildControl(context, controls[i]));
     }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return BottomPillLayout(
       children: items,
     );
   }
@@ -95,12 +94,21 @@ class BottomControlList extends StatelessWidget {
   }
 }
 
-/// Séparateur horizontal fin entre deux contrôles superposés.
+/// Séparateur fin entre deux contrôles d'une pilule d'options.
 class BottomControlDivider extends StatelessWidget {
   const BottomControlDivider({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final horizontal = BottomPillAxisScope.of(context) == Axis.horizontal;
+    if (horizontal) {
+      return Container(
+        width: 1,
+        height: 26,
+        margin: const EdgeInsets.symmetric(horizontal: Gaps.xs),
+        color: Pal.glassBorder,
+      );
+    }
     return Container(
       width: 26,
       height: 1,

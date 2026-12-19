@@ -5,6 +5,7 @@ import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
+import 'bottom_pill_layout.dart';
 
 /// Boutons de mode de sélection (=, +, -) partagés par les outils de
 /// sélection : Nouveau/Remplacer, Ajouter et Soustraire.
@@ -28,7 +29,7 @@ class _SelectionModeButtons extends StatelessWidget {
     if (modeControl == null) return const SizedBox.shrink();
     final ownerId = 'tool:$toolId';
     final modeValue = session.choiceValue(ownerId, modeControl);
-    return Column(
+    return BottomPillLayout(
       key: ValueKey('control-choice-tool:$toolId-mode'),
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -79,9 +80,7 @@ class BottomSelectControls extends StatelessWidget {
             if (byId[id] != null) byId[id]!,
         ];
 
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return BottomPillLayout(
           children: [
             _SelectionModeButtons(session: session, toolId: selectToolId),
             for (final spec in actions)
@@ -118,7 +117,7 @@ class BottomLayerSelectControls extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: session,
-      builder: (context, _) => Column(
+      builder: (context, _) => BottomPillLayout(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -151,9 +150,7 @@ class BottomLayerSelectActions extends StatelessWidget {
         ];
         final canHide = selected.any((layer) => layer.visible);
         final canGroup = selected.isNotEmpty;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return BottomPillLayout(
           children: [
             SizedBox(
               width: PillButton.width,
@@ -213,9 +210,7 @@ class BottomLayerSelectEditControls extends StatelessWidget {
         final canDuplicate = selectedIds.isNotEmpty;
         final canDelete =
             selectedIds.isNotEmpty && !_wouldRemoveAllLayers(selectedIds);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return BottomPillLayout(
           children: [
             SizedBox(
               width: PillButton.width,

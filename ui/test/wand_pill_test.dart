@@ -31,7 +31,7 @@ Future<MockSession> _pumpWand(WidgetTester tester) async {
 
 void main() {
   testWidgets(
-    'Sélection par couleur expose ses options dans des pilules verticales',
+    'Sélection par couleur expose ses options dans des pilules horizontales',
     (tester) async {
       final session = await _pumpWand(tester);
 
@@ -58,16 +58,19 @@ void main() {
       final actions = find.byKey(
         const ValueKey('bottom-pill-wand-actions'),
       );
-      expect(tester.getSize(settings).width, 46);
-      expect(tester.getSize(modePill).width, 46);
-      expect(tester.getSize(actions).width, 46);
+      expect(tester.getSize(settings).height, 46);
+      expect(tester.getSize(modePill).height, 46);
+      expect(tester.getSize(actions).height, 46);
+      expect(tester.getSize(settings).width, 4 * 40 + 6);
+      expect(tester.getSize(modePill).width, 6 * 40 + 6);
+      expect(tester.getSize(actions).width, 6 * 40 + 6);
       expect(
-        tester.getRect(settings).top,
-        lessThan(tester.getRect(modePill).top),
+        tester.getRect(settings).left,
+        lessThan(tester.getRect(modePill).left),
       );
       expect(
-        tester.getRect(modePill).top,
-        lessThan(tester.getRect(actions).top),
+        tester.getRect(modePill).left,
+        lessThan(tester.getRect(actions).left),
       );
 
       final tool = catalog.toolById('wand')!;
@@ -111,7 +114,7 @@ void main() {
         expect(tester.getSize(button), standardSize, reason: option);
         expect(find.byTooltip(option), findsOneWidget);
       }
-      final modeTops = [
+      final modeLefts = [
         for (final option in const [
           'Nouveau',
           'Ajouter',
@@ -124,10 +127,10 @@ void main() {
                   ValueKey('control-option-tool:wand-mode-$option'),
                 ),
               )
-              .dy,
+              .dx,
       ];
-      for (var i = 1; i < modeTops.length; i++) {
-        expect(modeTops[i - 1], lessThan(modeTops[i]));
+      for (var i = 1; i < modeLefts.length; i++) {
+        expect(modeLefts[i - 1], lessThan(modeLefts[i]));
       }
       for (final id in const [
         'invert',

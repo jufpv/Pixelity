@@ -85,6 +85,7 @@ class _EditorScreenState extends State<EditorScreen> {
   static const double _pillWidth = _railWidth + 6;
   static const double _railColumnWidth = _pillWidth;
   static const double _bottomToolBarHeight = 46;
+  static const double _bottomOptionRowHeight = 46;
   static const double _horizontalPillChrome = 6;
   static const double _railInset = Gaps.s + _railColumnWidth + Gaps.s;
   static const double _rightHeaderPillWidth =
@@ -434,11 +435,14 @@ class _EditorScreenState extends State<EditorScreen> {
         ? null
         : (activeUsesBottomPill && _panel == _toolPanel ? null : _panel);
     final panelOnLeft = _panelOnLeft;
-    // La barre d'outils horizontale occupe le pied de l'écran ; panneaux,
-    // calques et colonne d'options s'arrêtent au-dessus avec une marge.
-    final panelBottom =
-        8.0 + navBottom + _bottomToolBarHeight + 8.0;
+    // La barre d'outils horizontale occupe le pied de l'écran, la rangée
+    // d'options de l'outil actif se place juste au-dessus ; panneaux et
+    // calques s'arrêtent au-dessus de cette rangée avec une marge.
     final bottomToolBarBottom = 8.0 + navBottom;
+    final optionsRowBottom =
+        bottomToolBarBottom + _bottomToolBarHeight + 8.0;
+    final panelBottom =
+        optionsRowBottom + _bottomOptionRowHeight + 8.0;
 
     final scaffold = Scaffold(
       backgroundColor: Pal.bg,
@@ -458,22 +462,13 @@ class _EditorScreenState extends State<EditorScreen> {
             ),
           ),
           if (bottomPill != null && panel == null)
-            Positioned.fill(
-              child: Padding(
-                padding: EdgeInsets.only(
-                  left: safeLeft + 8.0,
-                  top: panelTop,
-                  right:
-                      safeRight +
-                      8.0 +
-                      (_layersOpen ? 8.0 + layersSidebarWidth : 0.0),
-                  bottom: panelBottom,
-                ),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: bottomPill,
-                ),
-              ),
+            Positioned(
+              key: const ValueKey('editor-options-row'),
+              left: safeLeft + 8.0,
+              right: safeRight + 8.0,
+              bottom: optionsRowBottom,
+              height: _bottomOptionRowHeight,
+              child: bottomPill,
             ),
           Positioned(
             top: 0,

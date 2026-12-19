@@ -99,7 +99,7 @@ void main() {
   });
 
   testWidgets(
-    'la Déformation expose ses options en pilules verticales sans panneau',
+    'la Déformation expose ses options en pilules horizontales sans panneau',
     (tester) async {
       final session = await _pumpWarp(tester);
 
@@ -112,8 +112,10 @@ void main() {
       final options = find.byKey(const ValueKey('bottom-pill-warp'));
       expect(actions, findsOneWidget);
       expect(options, findsOneWidget);
-      expect(tester.getSize(actions).width, 46);
-      expect(tester.getSize(options).width, 46);
+      expect(tester.getSize(actions).height, 46);
+      expect(tester.getSize(options).height, 46);
+      expect(tester.getSize(actions).width, 4 * 40 + 6);
+      expect(tester.getSize(options).width, 7 * 40 + 6);
       expect(find.byKey(const ValueKey('warp-mode-grid')), findsOneWidget);
       expect(find.byKey(const ValueKey('warp-mode-brush')), findsOneWidget);
       expect(find.byKey(const ValueKey('warp-reset-button')), findsOneWidget);

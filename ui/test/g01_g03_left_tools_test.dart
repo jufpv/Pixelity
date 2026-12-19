@@ -204,8 +204,8 @@ void main() {
         expect(libreIcon, findsOneWidget);
         // Original est placé avant Libre.
         expect(
-          tester.getCenter(originalIcon).dy,
-          lessThan(tester.getCenter(libreIcon).dy),
+          tester.getCenter(originalIcon).dx,
+          lessThan(tester.getCenter(libreIcon).dx),
         );
         // Plus aucun autre réglage de rognage dans la pilule.
         for (final key in const [

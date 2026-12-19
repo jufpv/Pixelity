@@ -1986,12 +1986,12 @@ void main() {
         );
       }
       expect(
-        tester.getCenter(fill).dy,
-        lessThan(tester.getCenter(stroke).dy),
+        tester.getCenter(fill).dx,
+        lessThan(tester.getCenter(stroke).dx),
       );
       expect(
-        tester.getCenter(stroke).dy,
-        lessThan(tester.getCenter(thickness).dy),
+        tester.getCenter(stroke).dx,
+        lessThan(tester.getCenter(thickness).dx),
       );
       expect(
         find.byKey(const ValueKey('control-choice-tool:pen-mode')),

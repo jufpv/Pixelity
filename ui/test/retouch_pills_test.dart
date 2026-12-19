@@ -39,7 +39,7 @@ void main() {
   });
 
   testWidgets(
-    'Éclaircir / Assombrir expose ses options dans deux pilules verticales',
+    'Éclaircir / Assombrir expose ses options dans deux pilules horizontales',
     (tester) async {
       final session = await _pumpTool(tester, 'lightBrush');
 
@@ -54,11 +54,13 @@ void main() {
       );
       expect(settings, findsOneWidget);
       expect(rangePill, findsOneWidget);
-      expect(tester.getSize(settings).width, 46);
-      expect(tester.getSize(rangePill).width, 46);
+      expect(tester.getSize(settings).height, 46);
+      expect(tester.getSize(rangePill).height, 46);
+      expect(tester.getSize(settings).width, 4 * 40 + 6);
+      expect(tester.getSize(rangePill).width, 3 * 40 + 6);
       expect(
-        tester.getRect(settings).top,
-        lessThan(tester.getRect(rangePill).top),
+        tester.getRect(settings).left,
+        lessThan(tester.getRect(rangePill).left),
       );
       expect(
         find.descendant(
@@ -87,7 +89,7 @@ void main() {
         expect(tester.getSize(button), standardSize, reason: option);
         expect(find.byTooltip(option), findsOneWidget);
       }
-      final modeTops = [
+      final modeLefts = [
         for (final option in modeOptions)
           tester
               .getTopLeft(
@@ -95,9 +97,9 @@ void main() {
                   ValueKey('control-option-tool:lightBrush-mode-$option'),
                 ),
               )
-              .dy,
+              .dx,
       ];
-      expect(modeTops[0], lessThan(modeTops[1]));
+      expect(modeLefts[0], lessThan(modeLefts[1]));
 
       for (final id in const ['size', 'exposure']) {
         final trigger = find.byKey(
@@ -125,7 +127,7 @@ void main() {
         expect(tester.getSize(button), standardSize, reason: option);
         expect(find.byTooltip(option), findsOneWidget);
       }
-      final rangeTops = [
+      final rangeLefts = [
         for (final option in rangeOptions)
           tester
               .getTopLeft(
@@ -133,10 +135,10 @@ void main() {
                   ValueKey('control-option-tool:lightBrush-range-$option'),
                 ),
               )
-              .dy,
+              .dx,
       ];
-      expect(rangeTops[0], lessThan(rangeTops[1]));
-      expect(rangeTops[1], lessThan(rangeTops[2]));
+      expect(rangeLefts[0], lessThan(rangeLefts[1]));
+      expect(rangeLefts[1], lessThan(rangeLefts[2]));
       expect(find.byType(PillSlider), findsNothing);
 
       await tester.tap(
@@ -193,7 +195,7 @@ void main() {
     },
   );
 
-  testWidgets('Détails expose ses options dans une pilule verticale', (
+  testWidgets('Détails expose ses options dans une pilule horizontale', (
     tester,
   ) async {
     final session = await _pumpTool(tester, 'detailBrush');
@@ -203,7 +205,8 @@ void main() {
     expect(find.byType(BottomPill), findsOneWidget);
     final pill = find.byKey(const ValueKey('bottom-pill-detailBrush'));
     expect(pill, findsOneWidget);
-    expect(tester.getSize(pill).width, 46);
+    expect(tester.getSize(pill).height, 46);
+    expect(tester.getSize(pill).width, 5 * 40 + 6);
     expect(
       find.descendant(
         of: find.byType(BottomToolPill),
@@ -227,7 +230,7 @@ void main() {
       expect(tester.getSize(button), standardSize, reason: option);
       expect(find.byTooltip(option), findsOneWidget);
     }
-    final modeTops = [
+    final modeLefts = [
       for (final option in modeOptions)
         tester
             .getTopLeft(
@@ -235,10 +238,10 @@ void main() {
                 ValueKey('control-option-tool:detailBrush-mode-$option'),
               ),
             )
-            .dy,
+            .dx,
     ];
-    expect(modeTops[0], lessThan(modeTops[1]));
-    expect(modeTops[1], lessThan(modeTops[2]));
+    expect(modeLefts[0], lessThan(modeLefts[1]));
+    expect(modeLefts[1], lessThan(modeLefts[2]));
 
     for (final id in const ['size', 'strength']) {
       final trigger = find.byKey(
@@ -293,7 +296,7 @@ void main() {
   });
 
   testWidgets(
-    'Tampon & réparation expose ses options dans deux pilules verticales',
+    'Tampon & réparation expose ses options dans deux pilules horizontales',
     (tester) async {
       final session = await _pumpTool(tester, 'patch');
 
@@ -306,11 +309,13 @@ void main() {
       );
       expect(settings, findsOneWidget);
       expect(options, findsOneWidget);
-      expect(tester.getSize(settings).width, 46);
-      expect(tester.getSize(options).width, 46);
+      expect(tester.getSize(settings).height, 46);
+      expect(tester.getSize(options).height, 46);
+      expect(tester.getSize(settings).width, 6 * 40 + 6);
+      expect(tester.getSize(options).width, 2 * 40 + 6);
       expect(
-        tester.getRect(settings).top,
-        lessThan(tester.getRect(options).top),
+        tester.getRect(settings).left,
+        lessThan(tester.getRect(options).left),
       );
       expect(
         find.descendant(
@@ -340,7 +345,7 @@ void main() {
         expect(tester.getSize(button), standardSize, reason: option);
         expect(find.byTooltip(option), findsOneWidget);
       }
-      final modeTops = [
+      final modeLefts = [
         for (final option in modeOptions)
           tester
               .getTopLeft(
@@ -348,10 +353,10 @@ void main() {
                   ValueKey('control-option-tool:patch-mode-$option'),
                 ),
               )
-              .dy,
+              .dx,
       ];
-      for (var i = 1; i < modeTops.length; i++) {
-        expect(modeTops[i - 1], lessThan(modeTops[i]));
+      for (var i = 1; i < modeLefts.length; i++) {
+        expect(modeLefts[i - 1], lessThan(modeLefts[i]));
       }
 
       for (final id in const ['size', 'hardness']) {
@@ -373,7 +378,7 @@ void main() {
       expect(
         tester.getCenter(
           find.byKey(const ValueKey('control-toggle-tool:patch-aligned')),
-        ).dy,
+        ).dx,
         lessThan(
           tester
               .getCenter(
@@ -381,7 +386,7 @@ void main() {
                   const ValueKey('control-toggle-tool:patch-sampleAll'),
                 ),
               )
-              .dy,
+              .dx,
         ),
       );
       expect(find.byType(PillSlider), findsNothing);

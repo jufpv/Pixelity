@@ -68,8 +68,8 @@ void main() {
       }
       for (var i = 1; i < keys.length; i++) {
         expect(
-          tester.getCenter(find.byKey(ValueKey(keys[i - 1]))).dy,
-          lessThan(tester.getCenter(find.byKey(ValueKey(keys[i]))).dy),
+          tester.getCenter(find.byKey(ValueKey(keys[i - 1]))).dx,
+          lessThan(tester.getCenter(find.byKey(ValueKey(keys[i]))).dx),
           reason: '${keys[i - 1]} avant ${keys[i]}',
         );
       }

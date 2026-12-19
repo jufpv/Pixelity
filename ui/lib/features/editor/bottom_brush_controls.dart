@@ -11,6 +11,7 @@ import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
+import 'bottom_pill_layout.dart';
 import 'brush_type_selector.dart';
 import 'panels/color_picker.dart';
 
@@ -48,9 +49,7 @@ class BottomBrushControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = _brushControl('color');
     final blend = _brushControl('blend');
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return BottomPillLayout(
       children: [
         BrushTypeSelector(session: session),
         if (color != null) _BrushColorButton(control: color, session: session),
@@ -390,8 +389,7 @@ class _BottomBrushSlidersControlsState
       overlayChildBuilder: _popup,
       child: ListenableBuilder(
         listenable: _session,
-        builder: (context, _) => Column(
-          mainAxisSize: MainAxisSize.min,
+        builder: (context, _) => BottomPillLayout(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             for (final id in widget.controlIds)

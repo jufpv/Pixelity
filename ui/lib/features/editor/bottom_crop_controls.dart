@@ -5,6 +5,7 @@ import '../../core/pill.dart';
 import '../../core/theme.dart';
 import '../../domain/catalog.dart';
 import '../../domain/session.dart';
+import 'bottom_pill_layout.dart';
 
 /// Contrôles de l'outil Rognage dans la pilule du bas : boutons standard de
 /// pilule (40 × 40), proportions en icônes ou texte court puis validation.
@@ -31,12 +32,10 @@ class BottomCropControls extends StatelessWidget {
         final ratioValue = ratio == null
             ? ''
             : session.choiceValue('tool:crop', ratio);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return BottomPillLayout(
           children: [
             if (ratio != null)
-              Column(
+              BottomPillLayout(
                 key: const ValueKey('control-choice-tool:crop-ratio'),
                 mainAxisSize: MainAxisSize.min,
                 children: [

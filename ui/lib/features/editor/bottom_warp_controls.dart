@@ -5,6 +5,7 @@ import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
+import 'bottom_pill_layout.dart';
 import 'bottom_option_controls.dart';
 import 'warp_tool_controller.dart';
 
@@ -43,16 +44,14 @@ class BottomWarpOptionsControls extends StatelessWidget {
     final controls =
         toolById('warp')?.options ?? session.activeTool.options;
     final mode = _warpOption(controls, 'mode');
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return BottomPillLayout(
       children: [
         if (mode != null)
           ListenableBuilder(
             listenable: session,
             builder: (context, _) {
               final value = session.choiceValue(_warpOwnerId, mode);
-              return Column(
+              return BottomPillLayout(
                 key: const ValueKey('control-choice-tool:warp-mode'),
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -102,9 +101,7 @@ class BottomWarpActionsControls extends StatelessWidget {
 
   Widget _buttons(BuildContext context) {
     final grid = controller?.isGrid ?? true;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return BottomPillLayout(
       children: [
         SizedBox(
           width: PillButton.width,

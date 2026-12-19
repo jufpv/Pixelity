@@ -327,12 +327,12 @@ void main() {
       expect(find.byKey(const ValueKey('bottom-pill-layer-actions')), findsOneWidget);
       expect(find.byKey(const ValueKey('bottom-pill-layer-edit')), findsOneWidget);
 
-      // Ordre vertical des trois pilules : modes, actions, édition.
-      final modesY = tester.getCenter(modes).dy;
-      final actionsY = tester.getCenter(actions).dy;
-      final editY = tester.getCenter(edit).dy;
-      expect(modesY, lessThan(actionsY));
-      expect(actionsY, lessThan(editY));
+      // Ordre horizontal des trois pilules : modes, actions, édition.
+      final modesX = tester.getCenter(modes).dx;
+      final actionsX = tester.getCenter(actions).dx;
+      final editX = tester.getCenter(edit).dx;
+      expect(modesX, lessThan(actionsX));
+      expect(actionsX, lessThan(editX));
 
       // La deuxième pilule contient Masquer puis Grouper.
       for (final label in const ['Masquer', 'Grouper']) {
@@ -354,8 +354,8 @@ void main() {
         );
       }
       expect(
-        tester.getTopLeft(find.byTooltip('Masquer')).dy,
-        lessThan(tester.getTopLeft(find.byTooltip('Grouper')).dy),
+        tester.getTopLeft(find.byTooltip('Masquer')).dx,
+        lessThan(tester.getTopLeft(find.byTooltip('Grouper')).dx),
       );
 
       // La troisième pilule contient Dupliquer puis Supprimer.
@@ -378,8 +378,8 @@ void main() {
         );
       }
       expect(
-        tester.getTopLeft(find.byTooltip('Dupliquer')).dy,
-        lessThan(tester.getTopLeft(find.byTooltip('Supprimer')).dy),
+        tester.getTopLeft(find.byTooltip('Dupliquer')).dx,
+        lessThan(tester.getTopLeft(find.byTooltip('Supprimer')).dx),
       );
     },
   );

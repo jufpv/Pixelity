@@ -4,6 +4,7 @@ import '../../core/pill.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/session.dart';
+import 'bottom_pill_layout.dart';
 
 /// Actions de l'outil Disposition dans la pilule du bas : boutons standard
 /// de pilule, en icônes seules, sans séparateurs verticaux.
@@ -19,9 +20,7 @@ class BottomArrangeControls extends StatelessWidget {
       builder: (context, _) {
         final controls =
             toolById('arrange')?.options ?? session.activeTool.options;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return BottomPillLayout(
           children: [
             for (final control in controls)
               SizedBox(

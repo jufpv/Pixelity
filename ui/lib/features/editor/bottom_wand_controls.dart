@@ -5,6 +5,7 @@ import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
+import 'bottom_pill_layout.dart';
 import 'bottom_option_controls.dart';
 
 const String _wandOwnerId = 'tool:wand';
@@ -56,9 +57,7 @@ class BottomWandControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return BottomPillLayout(
       children: [
         BottomOptionSliderButtons(
           session: session,
@@ -108,12 +107,10 @@ class BottomWandModeControls extends StatelessWidget {
         final modeValue = mode == null
             ? ''
             : session.choiceValue(_wandOwnerId, mode);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return BottomPillLayout(
           children: [
             if (mode != null)
-              Column(
+              BottomPillLayout(
                 key: const ValueKey('control-choice-tool:wand-mode'),
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -172,9 +169,7 @@ class BottomWandActionControls extends StatelessWidget {
       listenable: session,
       builder: (context, _) {
         final controls = _wandControls(session);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return BottomPillLayout(
           children: [
             for (final id in _actionIds)
               if (_controlById(controls, id) case final control?)

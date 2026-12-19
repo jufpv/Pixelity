@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart';
 import '../../domain/session.dart';
+import 'bottom_pill_layout.dart';
 import 'bottom_option_controls.dart';
 
 const String _fillOwnerId = 'tool:fill';
@@ -21,9 +22,7 @@ class BottomFillControls extends StatelessWidget {
     final color = tool?.options
         .where((control) => control.id == 'color')
         .firstOrNull;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return BottomPillLayout(
       children: [
         if (color != null)
           BottomOptionColorButton(
@@ -91,9 +90,7 @@ class BottomEraseAdvancedControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return BottomPillLayout(
       children: [
         BottomOptionSliderButtons(
           session: session,
@@ -126,9 +123,7 @@ class BottomSmudgeControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return BottomPillLayout(
       children: [
         BottomOptionSliderButtons(
           session: session,

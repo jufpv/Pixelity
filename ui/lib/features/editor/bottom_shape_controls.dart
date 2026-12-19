@@ -10,6 +10,7 @@ import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
+import 'bottom_pill_layout.dart';
 import 'shape_fill_picker.dart';
 import 'vector_tools.dart';
 
@@ -33,9 +34,7 @@ class BottomShapeShapesControls extends StatelessWidget {
     return ValueListenableBuilder<String>(
       valueListenable: selectedShapeKind,
       builder: (context, selected, _) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return BottomPillLayout(
           children: [
             for (final spec in vectorShapeLibrary)
               SizedBox(
@@ -68,9 +67,7 @@ class BottomShapeColorsControls extends StatelessWidget {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return BottomPillLayout(
           children: [
             if (fill != null)
               SizedBox(
@@ -365,9 +362,7 @@ class _BottomShapeValuesControlsState
       child: ListenableBuilder(
         listenable: _session,
         builder: (context, _) {
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
+          return BottomPillLayout(
             children: [
               if (strokeWidth != null)
                 _trigger(
@@ -426,9 +421,7 @@ class BottomShapeBooleanControls extends StatelessWidget {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return BottomPillLayout(
           children: [
             for (final (id, icon, label) in _actions)
               SizedBox(

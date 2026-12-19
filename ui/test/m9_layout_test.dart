@@ -90,9 +90,9 @@ void main() {
       expect(panel.top, greaterThanOrEqualTo(24 + 48 + 8));
       expect(panel.bottom, lessThanOrEqualTo(rail.top - 7.5));
 
-      // La colonne d'options (Recadrage) est placée à gauche, au-dessus de la
-      // barre d'outils horizontale, dans les zones sûres et sans recouvrir les
-      // calques.
+      // La rangée d'options (Recadrage) est placée en bas, juste au-dessus de
+      // la barre d'outils horizontale, dans les zones sûres et sans recouvrir
+      // les calques.
       await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
@@ -101,24 +101,30 @@ void main() {
       final layersAfterCrop = tester.getRect(
         find.byKey(const ValueKey('editor-layers-panel')),
       );
+      final row = tester.getRect(
+        find.byKey(const ValueKey('editor-options-row')),
+      );
       final pill = tester.getRect(
         find.byKey(const ValueKey('bottom-tool-pill-surface')),
       );
       final viewport = tester.getRect(
         find.byKey(const ValueKey('bottom-tool-pill-scroll')),
       );
-      expect(pill.left, closeTo(44 + 8, 1));
-      // Même composant que la colonne d'options : marge verticale interne de
-      // 28 px avant le contenu lorsque la colonne déborde et défile.
-      expect(pill.top, closeTo(24 + 8 + 48 + 6 + 28, 1));
-      expect(pill.width, 46);
-      expect(pill.right, lessThanOrEqualTo(layersAfterCrop.left - 8 + 0.5));
-      // La colonne de Rognage est assez haute pour défiler verticalement en
-      // paysage : son viewport reste dans les zones sûres au-dessus de la
-      // barre d'outils.
-      expect(viewport.top, closeTo(24 + 8 + 48 + 6, 1));
-      expect(viewport.bottom, lessThanOrEqualTo(rail.top - 7.5));
-      expect(viewport.left, closeTo(44 + 8, 1));
+      expect(row.left, closeTo(44 + 8, 1));
+      expect(row.right, closeTo(844 - 44 - 8, 1));
+      expect(row.height, closeTo(46, 0.5));
+      expect(row.bottom, closeTo(rail.top - 8, 1));
+      expect(pill.height, 46);
+      expect(pill.width, 8 * 40 + 6);
+      expect(pill.left, greaterThanOrEqualTo(row.left - 0.5));
+      expect(pill.right, lessThanOrEqualTo(row.right + 0.5));
+      expect(pill.center.dx, closeTo(row.center.dx, 1));
+      expect(layersAfterCrop.bottom, lessThanOrEqualTo(row.top - 7.5));
+      // Le défilement horizontal de la rangée reste dans les zones sûres.
+      expect(viewport.top, closeTo(row.top, 1));
+      expect(viewport.bottom, closeTo(row.bottom, 1));
+      expect(viewport.left, closeTo(row.left, 1));
+      expect(viewport.right, closeTo(row.right, 1));
       expect(find.byType(BottomToolPill), findsOneWidget);
     },
   );

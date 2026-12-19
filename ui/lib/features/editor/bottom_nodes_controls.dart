@@ -4,6 +4,7 @@ import '../../core/pill.dart';
 import '../../core/theme.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
+import 'bottom_pill_layout.dart';
 import 'vector_tools.dart';
 
 /// Contrôles de l'outil « Édition de tracé » dans la pilule standard du bas.
@@ -69,9 +70,7 @@ class BottomNodesControls extends StatelessWidget {
               subpath.closed || validRef.nodeIndex < subpath.nodes.length - 1;
         }
 
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return BottomPillLayout(
           children: [
             _actionButton(
               key: const ValueKey('vector-node-add'),

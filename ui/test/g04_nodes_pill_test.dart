@@ -109,8 +109,8 @@ void main() {
         expect(tester.getSize(add), const Size(40, 40));
         expect(tester.getSize(delete), const Size(40, 40));
         expect(tester.getSize(type), const Size(40, 40));
-        expect(tester.getCenter(add).dy, lessThan(tester.getCenter(delete).dy));
-        expect(tester.getCenter(delete).dy, lessThan(tester.getCenter(type).dy));
+        expect(tester.getCenter(add).dx, lessThan(tester.getCenter(delete).dx));
+        expect(tester.getCenter(delete).dx, lessThan(tester.getCenter(type).dx));
         expect(find.byTooltip('Ajouter un nœud'), findsOneWidget);
         expect(find.byTooltip('Supprimer le nœud'), findsOneWidget);
         expect(find.byTooltip('Changer le type de nœud'), findsOneWidget);
