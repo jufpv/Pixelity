@@ -1005,6 +1005,10 @@ void main() {
       await _pumpDirect(tester);
       expect(find.byKey(const ValueKey('erase-value-slider-pill')), findsNothing);
 
+      // Les calques ne s'affichent que lorsque l'outil Sélection de calque
+      // est actif.
+      session.selectTool('layerSelect');
+      await _pumpDirect(tester);
       expect(find.byType(LayersPanel), findsOneWidget);
       final beforeVisibility = session.presented.length;
       final titleTile = find.byKey(const ValueKey('layer-tile-l-title'));

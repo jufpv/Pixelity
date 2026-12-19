@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/l10n.dart';
 import '../../../core/pill.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
@@ -31,12 +32,16 @@ class LayersPanel extends StatefulWidget {
     super.key,
     required this.session,
     this.onClose,
+    this.onAddLayer,
     this.shrinkWrap = false,
     this.thumbnailDebounce = const Duration(milliseconds: 200),
   });
 
   final ImaginSession session;
   final VoidCallback? onClose;
+
+  /// Ouvre le choix du type de calque depuis le bouton « + » en tête de liste.
+  final VoidCallback? onAddLayer;
   final bool shrinkWrap;
   final Duration thumbnailDebounce;
 
@@ -89,6 +94,10 @@ class _LayersPanelState extends State<LayersPanel> {
 
     return ReorderableListView.builder(
       shrinkWrap: widget.shrinkWrap,
+      header: Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: _AddLayerTile(onTap: widget.onAddLayer),
+      ),
       padding: EdgeInsets.symmetric(
         vertical: widget.shrinkWrap ? 0 : 28,
         horizontal: 4,
@@ -144,6 +153,67 @@ class _LayersPanelState extends State<LayersPanel> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Grande tuile vide « + » en tête de la liste des calques.
+///
+/// Style distinctif : verre teinté accent, bordure accent et grand signe
+/// plus, sans texte visible (libellé accessible et infobulle).
+class _AddLayerTile extends StatelessWidget {
+  const _AddLayerTile({this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = AppStrings.of(context).t('newLayer');
+    final enabled = onTap != null;
+    return Padding(
+      key: const ValueKey('layer-add-item'),
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Semantics(
+          button: true,
+          enabled: enabled,
+          label: label,
+          excludeSemantics: true,
+          child: Tooltip(
+            message: label,
+            child: GlassPanel(
+              key: const ValueKey('layer-add-button-surface'),
+              radius: 12,
+              blur: Pal.pillBlur,
+              tint: Pal.accent.withValues(alpha: 0.18),
+              borderColor: Pal.accent.withValues(alpha: enabled ? 0.78 : 0.35),
+              grouped: true,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: const ValueKey('layer-add-button'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: onTap,
+                  child: SizedBox(
+                    width: 68,
+                    height: 52,
+                    child: Center(
+                      child: Icon(
+                        Icons.add_rounded,
+                        size: 34,
+                        color: enabled
+                            ? Pal.accent
+                            : Pal.accent.withValues(alpha: 0.45),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

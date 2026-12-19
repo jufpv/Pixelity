@@ -40,7 +40,8 @@ void main() {
     expect(find.byTooltip('Descendre'), findsNothing);
     expect(find.byIcon(Icons.arrow_upward), findsNothing);
     expect(find.byIcon(Icons.arrow_downward), findsNothing);
-    // Options supprimées du panneau : masque, verrouillage et ajout de calque.
+    // Masque et verrouillage restent dans le menu contextuel ; l'ajout de
+    // calque vit dans la grande tuile « + » en tête de liste.
     expect(find.byTooltip('Ajouter un masque'), findsNothing);
     expect(find.byTooltip('Verrouiller'), findsNothing);
     expect(
@@ -48,7 +49,14 @@ void main() {
         of: find.byType(LayersPanel),
         matching: find.byTooltip('Nouveau calque'),
       ),
-      findsNothing,
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(LayersPanel),
+        matching: find.byKey(const ValueKey('layer-add-button')),
+      ),
+      findsOneWidget,
     );
 
     // La barre du haut du panneau Calques a été supprimée.
@@ -123,7 +131,7 @@ void main() {
       );
       // La zone scrollable est centrée verticalement et plus courte que la
       // sidebar tant que les calques tiennent à l'écran.
-      expect(scrollRect.height, lessThan(sidebarRect.height * 0.75));
+      expect(scrollRect.height, lessThan(sidebarRect.height * 0.8));
       expect(scrollRect.center.dy, closeTo(sidebarRect.center.dy, 1));
 
       // Un appui dans la zone vide au-dessus des calques atteint le canevas.
@@ -155,6 +163,7 @@ void main() {
 
     final session = MockSession();
     addTearDown(session.dispose);
+    session.selectTool('layerSelect');
 
     await tester.pumpWidget(
       MaterialApp(
@@ -203,24 +212,27 @@ void main() {
     );
     expect(scroll.physics, isA<ClampingScrollPhysics>());
 
-    // Le bouton d'ajout de calque est à droite du toggle Calques dans la
-    // même pilule d'en-tête.
-    final layersToggle = find.byKey(const ValueKey('rail-panel-Calques'));
-    final addLayerButton = find.byKey(
-      const ValueKey('editor-add-layer-button'),
-    );
+    // La pilule d'en-tête Calques a disparu : l'ajout se fait par la grande
+    // tuile « + » en tête de la liste des calques.
+    expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
+    final addLayerButton = find.byKey(const ValueKey('layer-add-button'));
     expect(addLayerButton, findsOneWidget);
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('editor-layers-pill')),
+        of: layersZone,
         matching: addLayerButton,
       ),
       findsOneWidget,
     );
-    expect(
-      tester.getCenter(addLayerButton).dx,
-      greaterThan(tester.getCenter(layersToggle).dx),
+    final addLayerRect = tester.getRect(
+      find.byKey(const ValueKey('layer-add-item')),
     );
+    final firstLayerRect = tester.getRect(
+      find.byKey(const ValueKey('layer-tile-l-title')),
+    );
+    expect(addLayerRect.top, lessThan(firstLayerRect.top));
+    expect(tester.getCenter(addLayerButton).dx, closeTo(firstLayerRect.left + 34, 1));
 
     // La flèche de déroulage d'un groupe est à droite de sa vignette.
     final groupTile = find.byKey(const ValueKey('layer-tile-l-group'));
@@ -285,14 +297,12 @@ void main() {
     final padding = content.padding as EdgeInsets;
     expect(padding.left, padding.right);
 
-    // Avec peu de calques, le bloc est centré verticalement dans la zone.
-    final firstRow = tester.getRect(
-      find.byKey(const ValueKey('layer-tile-l-title')),
-    );
+    // Avec peu de calques, le bloc (tuile d'ajout comprise) est centré
+    // verticalement dans la zone.
     final lastRow = tester.getRect(
       find.byKey(const ValueKey('layer-tile-l-cutout')),
     );
-    expect((firstRow.top + lastRow.bottom) / 2, closeTo(rect.center.dy, 2));
+    expect((addLayerRect.top + lastRow.bottom) / 2, closeTo(rect.center.dy, 2));
 
     final layerCount = session.layers.length;
     await tester.tap(addLayerButton);

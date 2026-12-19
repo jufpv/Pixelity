@@ -32,7 +32,7 @@ void main() {
 
       final session = MockSession();
       addTearDown(session.dispose);
-      session.selectTool('hand');
+      session.selectTool('layerSelect');
       session.selectLayer('l-bg');
 
       await tester.pumpWidget(
@@ -91,16 +91,15 @@ void main() {
       expect(panel.bottom, lessThanOrEqualTo(rail.top - 7.5));
 
       // La rangée d'options (Recadrage) est placée en bas, juste au-dessus de
-      // la barre d'outils horizontale, dans les zones sûres et sans recouvrir
-      // les calques.
+      // la barre d'outils horizontale, dans les zones sûres. Les calques,
+      // réservés à l'outil Sélection de calque, disparaissent avec le
+      // Recadrage.
       await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      final layersAfterCrop = tester.getRect(
-        find.byKey(const ValueKey('editor-layers-panel')),
-      );
+      expect(find.byKey(const ValueKey('editor-layers-panel')), findsNothing);
       final row = tester.getRect(
         find.byKey(const ValueKey('editor-options-row')),
       );
@@ -119,7 +118,6 @@ void main() {
       expect(pill.left, greaterThanOrEqualTo(row.left - 0.5));
       expect(pill.right, lessThanOrEqualTo(row.right + 0.5));
       expect(pill.center.dx, closeTo(row.center.dx, 1));
-      expect(layersAfterCrop.bottom, lessThanOrEqualTo(row.top - 7.5));
       // Le défilement horizontal de la rangée reste dans les zones sûres.
       expect(viewport.top, closeTo(row.top, 1));
       expect(viewport.bottom, closeTo(row.bottom, 1));

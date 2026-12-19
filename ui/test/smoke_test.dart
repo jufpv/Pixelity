@@ -24,7 +24,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(EditorScreen), findsOneWidget);
-    expect(find.byKey(const ValueKey('rail-panel-Calques')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
+    expect(find.byKey(const ValueKey('editor-layers-panel')), findsNothing);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('rail-tool-layerSelect')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('editor-layers-panel')), findsOneWidget);
   });
 
   testWidgets('le dialogue de nouveau document expose les presets', (

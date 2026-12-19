@@ -427,13 +427,11 @@ void main() {
   );
 
   testWidgets(
-    'la colonne d\'actions est à gauche, au-dessus de la barre d\'outils horizontale',
+    'la rangée d\'actions est au-dessus de la barre d\'outils horizontale',
     (tester) async {
       await _pumpShapeEditor(tester, size: const Size(1200, 900));
+      expect(find.byKey(const ValueKey('editor-layers-panel')), findsNothing);
 
-      final layers = tester.getRect(
-        find.byKey(const ValueKey('editor-layers-panel')),
-      );
       final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
       final zone = tester.getRect(
         find.byKey(const ValueKey('bottom-tool-pill-scroll')),
@@ -453,7 +451,6 @@ void main() {
       expect(zone.height, closeTo(46, 1));
       expect(zone.bottom, closeTo(rail.top - 8, 1));
       expect(rail.height, closeTo(46, 0.5));
-      expect(layers.bottom, lessThanOrEqualTo(zone.top - 7.5));
       expect(first.left, lessThan(second.left));
       expect(second.left, lessThan(third.left));
       expect(first.center.dy, closeTo(second.center.dy, 0.5));

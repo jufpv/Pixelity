@@ -451,7 +451,7 @@ void main() {
 
   group('Éditeur — import de fichier dans le document', () {
     Future<void> openAddLayerMenu(WidgetTester tester) async {
-      await tester.tap(find.byKey(const ValueKey('editor-add-layer-button')));
+      await tester.tap(find.byKey(const ValueKey('layer-add-button')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('add-layer-type-dialog')),
@@ -470,6 +470,7 @@ void main() {
       (tester) async {
         final session = MockSession();
         addTearDown(session.dispose);
+        session.selectTool('layerSelect');
         await _pumpEditor(tester, session);
         final initialCount = session.layers.length;
 
@@ -516,6 +517,7 @@ void main() {
       (tester) async {
         final session = MockSession();
         addTearDown(session.dispose);
+        session.selectTool('layerSelect');
         await _pumpEditor(tester, session);
         final initialCount = session.layers.length;
         fake.picked = PickedDocument(
@@ -539,6 +541,7 @@ void main() {
     ) async {
       final session = MockSession();
       addTearDown(session.dispose);
+      session.selectTool('layerSelect');
       await _pumpEditor(tester, session);
       final initialCount = session.layers.length;
       fake.picked = null;

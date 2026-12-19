@@ -94,9 +94,10 @@ typedef RightSidebar = ToolRailSidebar;
 /// des outils à gauche, mais avec une largeur suffisante pour afficher les
 /// calques.
 class LayersSidebar extends StatelessWidget {
-  const LayersSidebar({super.key, required this.session});
+  const LayersSidebar({super.key, required this.session, this.onAddLayer});
 
   final ImaginSession session;
+  final VoidCallback? onAddLayer;
 
   @override
   Widget build(BuildContext context) {
@@ -120,7 +121,11 @@ class LayersSidebar extends StatelessWidget {
             child: ListenableBuilder(
               listenable: session,
               builder: (context, _) =>
-                  LayersPanel(session: session, shrinkWrap: true),
+                  LayersPanel(
+                    session: session,
+                    shrinkWrap: true,
+                    onAddLayer: onAddLayer,
+                  ),
             ),
           ),
         );

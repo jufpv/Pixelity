@@ -29,6 +29,7 @@ void main() {
 
       final session = MockSession();
       addTearDown(session.dispose);
+      session.selectTool('layerSelect');
       session.selectLayer('l-bg');
 
       await tester.pumpWidget(
