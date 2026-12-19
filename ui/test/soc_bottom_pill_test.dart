@@ -103,7 +103,7 @@ void main() {
     });
 
     testWidgets(
-      'zone de pilules : pas d\'overscroll, ombres non clipées et taille flexible',
+      'zone de pilules : pas d\'overscroll, ombres non clipées et colonne fixe',
       (tester) async {
         _useSurface(tester, const Size(800, 600));
         var backgroundTaps = 0;
@@ -149,10 +149,9 @@ void main() {
         expect(find.byType(StretchingOverscrollIndicator), findsNothing);
         expect(find.byType(GlowingOverscrollIndicator), findsNothing);
 
-        // La zone se limite à la largeur de son contenu quand il est petit.
+        // La colonne partage la largeur fixe des pilules d'interface.
         final scrollRect = tester.getRect(scroll);
-        expect(scrollRect.width, lessThan(120));
-        expect(scrollRect.width, greaterThanOrEqualTo(80));
+        expect(scrollRect.width, 46);
 
         // Tentative d'overscroll : aucun étirement ni indicateur.
         await tester.drag(scroll, const Offset(-80, 0));

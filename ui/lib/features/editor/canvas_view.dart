@@ -926,20 +926,16 @@ class _CanvasPaneState extends State<CanvasPane> {
         ),
         child: Align(
           alignment: Alignment.centerLeft,
-          child: BottomToolPill(
-            pills: [
-              KeyedSubtree(
-                key: const ValueKey('pen-bottom-pill'),
-                child: BottomPill(
-                  key: const ValueKey('pen-validate-pill'),
-                  child: PenDraftActions(
-                    onValidate: canValidate
-                        ? () => _finishPen(session, closed: false)
-                        : null,
-                  ),
-                ),
+          child: KeyedSubtree(
+            key: const ValueKey('pen-bottom-pill'),
+            child: BottomPill(
+              key: const ValueKey('pen-validate-pill'),
+              child: PenDraftActions(
+                onValidate: canValidate
+                    ? () => _finishPen(session, closed: false)
+                    : null,
               ),
-            ],
+            ),
           ),
         ),
       ),

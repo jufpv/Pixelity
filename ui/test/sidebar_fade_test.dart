@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/core/pill.dart';
 import 'package:imagin/core/theme.dart';
+import 'package:imagin/core/widgets.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
+import 'package:imagin/features/editor/flexible_pill_column.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -50,6 +52,83 @@ void main() {
       );
       expect(
         find.descendant(of: cropPill, matching: find.byType(BackdropFilter)),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'les deux colonnes de gauche partagent le même composant, clipping et fondu',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 500);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final rail = find.byKey(const ValueKey('editor-rail'));
+      final secondaryScroll = find.byKey(
+        const ValueKey('bottom-tool-pill-scroll'),
+      );
+      expect(
+        find.descendant(
+          of: rail,
+          matching: find.byType(FlexiblePillColumn),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(
+          of: secondaryScroll,
+          matching: find.byType(FlexiblePillColumn),
+        ),
+        findsOneWidget,
+      );
+      final columnClip = find.byWidgetPredicate(
+        (widget) =>
+            widget is ClipRect && widget.clipper is PillColumnShadowClipper,
+      );
+      expect(
+        find.descendant(of: rail, matching: columnClip),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(of: secondaryScroll, matching: columnClip),
+        findsOneWidget,
+      );
+
+      final scrollable = find.descendant(
+        of: secondaryScroll,
+        matching: find.byType(Scrollable),
+      );
+      final position = tester.state<ScrollableState>(scrollable).position;
+      expect(position.maxScrollExtent, greaterThan(0));
+
+      GlassPanel brushGlass() => tester.widget<GlassPanel>(
+        find.descendant(
+          of: find.byKey(const ValueKey('bottom-pill-brush')),
+          matching: find.byType(GlassPanel),
+        ),
+      );
+      expect(brushGlass().fadeMask, isNull);
+      position.jumpTo(60);
+      await tester.pumpAndSettle();
+      expect(brushGlass().fadeMask, isNotNull);
+      expect(brushGlass().blurFactor, lessThan(1.0));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('bottom-pill-brush')),
+          matching: find.byType(ShaderMask),
+        ),
         findsOneWidget,
       );
     },

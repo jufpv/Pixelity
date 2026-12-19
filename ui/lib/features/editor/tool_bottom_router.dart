@@ -14,6 +14,7 @@ import 'bottom_shape_controls.dart';
 import 'bottom_tool_controls.dart';
 import 'bottom_tool_pill.dart';
 import 'bottom_wand_controls.dart';
+import 'flexible_pill_column.dart';
 
 /// Outils basculés vers la nouvelle pastille d'outils en bas de l'écran.
 ///
@@ -67,8 +68,12 @@ Widget? buildBottomToolPill(
   final tool = session.activeTool;
   if (!usesBottomToolPill(tool.id, migrated: migrated)) return null;
 
-  BottomToolPill zone(List<Widget> pills) => BottomToolPill(
+  BottomToolPill zone(
+    List<Widget> pills, {
+    double columnWidth = pillColumnWidth,
+  }) => BottomToolPill(
     pills: pills,
+    columnWidth: columnWidth,
     leftObstruction: leftObstruction,
     rightObstruction: rightObstruction,
   );
@@ -288,5 +293,5 @@ Widget? buildBottomToolPill(
         controls: tool.options,
       ),
     ),
-  ]);
+  ], columnWidth: 920);
 }

@@ -1,12 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/session.dart';
+import 'flexible_pill_column.dart';
 import 'panels/layers_panel.dart';
-import 'sidebar_fade.dart';
 import 'tool_rail.dart';
 
-const double _sidebarWidth = 46;
-const double _sidebarShadowOverflow = 96;
+const double _sidebarShadowOverflow = pillColumnShadowOverflow;
 
 /// Groupe de pilules de la sidebar d'outils à gauche (principaux, Disposition,
 /// texte, vectoriel, dessin puis photo/retouche), centré verticalement sous
@@ -35,8 +34,7 @@ class ToolRailSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _CenteredSidebar(
-      scrollable: true,
+    return FlexiblePillColumn(
       child: ToolRail(
         session: session,
         onTool: onTool,
@@ -90,7 +88,7 @@ class LayersSidebar extends StatelessWidget {
           ),
         );
         return ClipRect(
-          clipper: const _SidebarShadowClipper(),
+          clipper: const PillColumnShadowClipper(),
           child: OverflowBox(
             minWidth: expandedWidth,
             maxWidth: expandedWidth,
@@ -114,104 +112,4 @@ class LayersSidebar extends StatelessWidget {
   }
 }
 
-class _CenteredSidebar extends StatefulWidget {
-  const _CenteredSidebar({required this.child, this.scrollable = false});
 
-  final Widget child;
-  final bool scrollable;
-
-  @override
-  State<_CenteredSidebar> createState() => _CenteredSidebarState();
-}
-
-class _CenteredSidebarState extends State<_CenteredSidebar> {
-  final ScrollController _controller = ScrollController();
-  final GlobalKey _viewportKey = GlobalKey();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final child = widget.child;
-    final scrollable = widget.scrollable;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final content = SizedBox(width: _sidebarWidth, child: child);
-        if (!scrollable) {
-          return Center(child: content);
-        }
-        // Le scroll laisse déborder les ombres horizontalement (Clip.none)
-        // tandis que le clipper limite le débordement vertical au viewport du
-        // rail, pour que le contenu défilé ne recouvre pas l'en-tête.
-        final scroll = NotificationListener<OverscrollIndicatorNotification>(
-          onNotification: (notification) {
-            notification.disallowIndicator();
-            return true;
-          },
-          child: SingleChildScrollView(
-            controller: _controller,
-            physics: const ClampingScrollPhysics(),
-            clipBehavior: Clip.none,
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: constraints.maxHeight > 56
-                    ? constraints.maxHeight - 56
-                    : 0,
-              ),
-              child: Center(child: content),
-            ),
-          ),
-        );
-        final expandedWidth = _sidebarWidth + _sidebarShadowOverflow * 2;
-        return SidebarFadeScope(
-          viewportKey: _viewportKey,
-          controller: _controller,
-          child: ClipRect(
-            clipper: const _SidebarShadowClipper(),
-            child: OverflowBox(
-              minWidth: expandedWidth,
-              maxWidth: expandedWidth,
-              minHeight: constraints.maxHeight,
-              maxHeight: constraints.maxHeight,
-              alignment: Alignment.center,
-              child: SizedBox(
-                width: expandedWidth,
-                height: constraints.maxHeight,
-                child: Center(
-                  child: SizedBox(
-                    key: _viewportKey,
-                    width: _sidebarWidth,
-                    height: constraints.maxHeight,
-                    child: scroll,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// Autorise les ombres des pilules à déborder horizontalement de la largeur
-/// étroite du rail, sans laisser le contenu défiler hors du viewport vertical.
-class _SidebarShadowClipper extends CustomClipper<Rect> {
-  const _SidebarShadowClipper();
-
-  @override
-  Rect getClip(Size size) => Rect.fromLTRB(
-    -_sidebarShadowOverflow,
-    0,
-    size.width + _sidebarShadowOverflow,
-    size.height,
-  );
-
-  @override
-  bool shouldReclip(covariant _SidebarShadowClipper oldClipper) => false;
-}

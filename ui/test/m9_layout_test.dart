@@ -105,7 +105,9 @@ void main() {
         find.byKey(const ValueKey('bottom-tool-pill-scroll')),
       );
       expect(pill.left, closeTo(44 + 8 + 46 + 8, 1));
-      expect(pill.top, closeTo(24 + 8 + 48 + 6, 1));
+      // Même composant que le rail : marge verticale interne de 28 px avant le
+      // contenu lorsque la colonne déborde et défile.
+      expect(pill.top, closeTo(24 + 8 + 48 + 6 + 28, 1));
       expect(pill.width, 46);
       expect(pill.right, lessThanOrEqualTo(layersAfterCrop.left - 8 + 0.5));
       // La colonne de Rognage est assez haute pour défiler verticalement en

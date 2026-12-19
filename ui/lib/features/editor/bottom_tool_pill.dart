@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/pill.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import 'flexible_pill_column.dart';
+import 'sidebar_fade.dart';
 
 /// Pilule de verre verticale individuelle des options d'outil.
 ///
@@ -17,12 +19,16 @@ class BottomPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassPanel(
-      radius: 28,
-      blur: Pal.pillBlur,
-      tint: Pal.pillTint,
-      grouped: true,
-      child: Padding(padding: Pill.defaultPadding, child: child),
+    return FadingPill(
+      builder: (context, fadeMask, blurFactor) => GlassPanel(
+        radius: 28,
+        blur: Pal.pillBlur,
+        tint: Pal.pillTint,
+        fadeMask: fadeMask,
+        blurFactor: blurFactor,
+        grouped: true,
+        child: Padding(padding: Pill.defaultPadding, child: child),
+      ),
     );
   }
 }
@@ -40,6 +46,7 @@ class BottomToolPill extends StatelessWidget {
     this.pills,
     this.children,
     this.maxWidth = 920,
+    this.columnWidth = pillColumnWidth,
     this.leftObstruction = 0,
     this.rightObstruction = 0,
   }) : assert(pills != null || children != null);
@@ -51,6 +58,9 @@ class BottomToolPill extends StatelessWidget {
   final List<Widget>? children;
 
   final double maxWidth;
+
+  /// Largeur cible de la colonne flexible des pilules.
+  final double columnWidth;
 
   /// Largeur supplémentaire à réserver à gauche (rail d'outils).
   final double leftObstruction;
@@ -113,23 +123,15 @@ class BottomToolPill extends StatelessWidget {
         ),
       );
     }
-    // La colonne se dimensionne sur son contenu tant qu'il tient dans l'espace
-    // disponible, et devient défilable verticalement au-delà.
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth),
-      child: _noOverscroll(
-        context,
-        SingleChildScrollView(
-          key: const ValueKey('bottom-tool-pill-scroll'),
-          scrollDirection: Axis.vertical,
-          physics: const ClampingScrollPhysics(),
-          clipBehavior: Clip.none,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: items,
-          ),
-        ),
+    // Même colonne flexible, centrée tant qu'elle tient dans l'espace
+    // disponible, puis défilable en bloc avec le même clipping que le rail.
+    return FlexiblePillColumn(
+      scrollKey: const ValueKey('bottom-tool-pill-scroll'),
+      width: columnWidth,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: items,
       ),
     );
   }
