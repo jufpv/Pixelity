@@ -19,8 +19,6 @@ const List<String> _retouchTools = [
 
 const List<String> _sidebarRetouchTools = [
   'patch',
-  'lightBrush',
-  'detailBrush',
   'warp',
 ];
 
@@ -92,7 +90,8 @@ void main() {
         }
       }
 
-      // L'Estompe est désormais migrée dans la pilule du bas.
+      // L'Estompe, Éclaircir / Assombrir et Détails sont migrés dans les
+      // pilules du bas.
       session.selectTool('smudge');
       await tester.pumpAndSettle();
       expect(find.byType(ToolSettingsPanel), findsNothing);
@@ -102,8 +101,26 @@ void main() {
         findsOneWidget,
       );
 
+      for (final (id, pillKey) in const [
+        ('lightBrush', 'bottom-pill-lightBrush'),
+        ('detailBrush', 'bottom-pill-detailBrush'),
+      ]) {
+        final button = find.byKey(ValueKey('rail-tool-$id'));
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(session.activeToolId, id);
+        expect(find.byType(ToolSettingsPanel), findsNothing, reason: id);
+        expect(find.byType(BottomToolPill), findsOneWidget, reason: id);
+        expect(find.byKey(ValueKey(pillKey)), findsOneWidget, reason: id);
+      }
+
       // Un réglage de retouche modifie bien la session de l'outil actif.
-      session.selectTool('warp');
+      final warpButton = find.byKey(const ValueKey('rail-tool-warp'));
+      await tester.ensureVisible(warpButton);
+      await tester.pumpAndSettle();
+      await tester.tap(warpButton);
       await tester.pumpAndSettle();
       final sizeSpec = catalog
           .toolById('warp')!

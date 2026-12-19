@@ -8,6 +8,7 @@ import 'bottom_crop_controls.dart';
 import 'bottom_nodes_controls.dart';
 import 'bottom_paint_controls.dart';
 import 'bottom_pen_controls.dart';
+import 'bottom_retouch_controls.dart';
 import 'bottom_select_controls.dart';
 import 'bottom_shape_controls.dart';
 import 'bottom_tool_controls.dart';
@@ -34,6 +35,8 @@ const Set<String> kMigratedBottomPillTools = <String>{
   'fill',
   'erase',
   'smudge',
+  'lightBrush',
+  'detailBrush',
   'layerSelect',
 };
 
@@ -193,6 +196,26 @@ Widget? buildBottomToolPill(
       BottomPill(
         key: const ValueKey('bottom-pill-smudge'),
         child: BottomSmudgeControls(session: session),
+      ),
+    ]);
+  }
+  if (tool.id == 'lightBrush') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-lightBrush'),
+        child: BottomLightBrushControls(session: session),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-lightBrush-range'),
+        child: BottomLightBrushRangeControls(session: session),
+      ),
+    ]);
+  }
+  if (tool.id == 'detailBrush') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-detailBrush'),
+        child: BottomDetailBrushControls(session: session),
       ),
     ]);
   }

@@ -383,6 +383,8 @@ void main() {
         'fill',
         'erase',
         'smudge',
+        'lightBrush',
+        'detailBrush',
         'layerSelect',
       ]) {
         session.selectTool(id);
