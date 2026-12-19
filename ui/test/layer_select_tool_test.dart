@@ -181,7 +181,7 @@ void main() {
       final normal = tester.widget<GlassPanel>(
         find.byKey(const ValueKey('layer-tile-l-title')),
       );
-      expect(normal.tint, isNull);
+      expect(normal.tint, Pal.pillTint);
     },
   );
 

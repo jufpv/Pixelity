@@ -262,7 +262,8 @@ void main() {
     expect(selectedGlass.tint!.g, 1);
     expect(selectedGlass.tint!.b, 1);
     expect(selectedGlass.borderColor, isNull);
-    expect(normalGlass.tint, isNull);
+    // Les calques non sélectionnés reprennent la teinte grise des pilules.
+    expect(normalGlass.tint, Pal.pillTint);
     expect(normalGlass.borderColor, isNull);
     // Le fond explicitement teinté est bien peint (sans gradient qui
     // l'écraserait) pour la ligne sélectionnée.
@@ -410,7 +411,11 @@ void main() {
         final glass = tester.widget<GlassPanel>(
           find.byKey(ValueKey('layer-tile-$id')),
         );
-        expect(glass.tint, isNull, reason: '$id ne doit pas être surligné');
+        expect(
+          glass.tint,
+          Pal.pillTint,
+          reason: '$id ne doit pas être surligné',
+        );
       }
 
       // Un second clic sur l'objet groupe ouvre son menu d'actions.
@@ -437,7 +442,7 @@ void main() {
       expect(session.selectedLayer?.id, 'l-cutout');
       expect(find.text('Grouper'), findsNothing);
       final groupGlass = tester.widget<GlassPanel>(groupTile);
-      expect(groupGlass.tint, isNull);
+      expect(groupGlass.tint, Pal.pillTint);
       await tester.tap(childTile);
       await tester.pumpAndSettle();
       expect(find.text('Grouper'), findsOneWidget);

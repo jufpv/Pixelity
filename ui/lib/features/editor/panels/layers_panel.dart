@@ -368,7 +368,7 @@ class _LayerTile extends StatelessWidget {
             radius: 12,
             blur: 22,
             grouped: true,
-            tint: selected ? Colors.white.withValues(alpha: 0.35) : null,
+            tint: selected ? Colors.white.withValues(alpha: 0.35) : Pal.pillTint,
             child: Builder(
               builder: (tileContext) => InkWell(
                 onTap: () => _handleTileTap(tileContext),

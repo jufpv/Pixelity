@@ -55,12 +55,27 @@ void main() {
         expect(identical(key, keys.first), isTrue);
       }
 
-      // Les lignes de calques participent aussi au groupe partagé.
+      // Les lignes de calques (sélectionnée ou non) participent aussi au
+      // groupe partagé des pilules.
       final layerTile = find.byKey(const ValueKey('layer-tile-l-bg'));
       expect(layerTile, findsOneWidget);
+      final selectedTileGlass = tester.widget<GlassPanel>(layerTile);
+      expect(selectedTileGlass.grouped, isTrue);
+      expect(selectedTileGlass.tint, isNot(Pal.pillTint));
       final layerRender = _backdropOf(tester, layerTile);
       expect(layerRender.backdropKey, isNotNull);
       expect(identical(layerRender.backdropKey, keys.first), isTrue);
+
+      final unselectedTile = find.byKey(
+        const ValueKey('layer-tile-l-title'),
+      );
+      expect(unselectedTile, findsOneWidget);
+      final unselectedTileGlass = tester.widget<GlassPanel>(unselectedTile);
+      expect(unselectedTileGlass.grouped, isTrue);
+      expect(unselectedTileGlass.tint, Pal.pillTint);
+      final unselectedLayerRender = _backdropOf(tester, unselectedTile);
+      expect(unselectedLayerRender.backdropKey, isNotNull);
+      expect(identical(unselectedLayerRender.backdropKey, keys.first), isTrue);
 
       // Un panneau latéral conserve son BackdropFilter autonome.
       await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
