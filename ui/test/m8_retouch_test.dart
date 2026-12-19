@@ -58,8 +58,9 @@ const List<String> _retouchTools = [
   'sharpenBrush',
   'softenBrush',
   'saturate',
-  'warp',
 ];
+
+const List<String> _allRetouchTools = [..._retouchTools, 'warp'];
 
 Future<void> _pumpCanvasWith(WidgetTester tester, MockSession session) async {
   tester.view.devicePixelRatio = 1;
@@ -416,7 +417,7 @@ void main() {
 
   test('les neuf outils de retouche du catalogue ont des options valides', () {
     final seen = <String>{};
-    for (final id in _retouchTools) {
+    for (final id in _allRetouchTools) {
       final tool = catalog.toolById(id);
       expect(tool, isNotNull, reason: '$id absent du catalogue');
       expect(seen.add(tool!.id), isTrue, reason: '$id dupliqué');

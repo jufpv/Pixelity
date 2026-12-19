@@ -116,6 +116,12 @@ class FfiSession extends ImaginSession {
   _PendingLayerTransform? _pendingLayerTransform;
   bool _transformDrainScheduled = false;
 
+  /// Dernière grille de déformation en attente (latest-wins) : les événements
+  /// pointeur haute fréquence ne saturent ni la file FFI ni les recalculs.
+  _PendingLayerWarp? _pendingLayerWarp;
+  bool _warpDrainScheduled = false;
+  int? _warpGestureEpoch;
+
   /// Dernier glissement de nœud en attente (latest-wins : les événements
   /// pointeur à haute fréquence ne saturent ni la file FFI ni les frames).
   _PendingNodeDrag? _pendingNodeDrag;
@@ -306,6 +312,8 @@ class FfiSession extends ImaginSession {
     _gestureActive = false;
     _viewCache = null;
     _pendingLayerTransform = null;
+    _pendingLayerWarp = null;
+    _warpGestureEpoch = null;
     _pendingNodeDrag = null;
     _pendingFloodFillTolerance = null;
     _pendingViewportRequest = null;
@@ -2150,6 +2158,93 @@ class FfiSession extends ImaginSession {
   void resetLayerTransform(String id) =>
       unawaited(_enqueue(() => _handle.resetLayerTransform(id: id)));
 
+  Future<void> _flushPendingLayerWarp() async {
+    final pending = _pendingLayerWarp;
+    _pendingLayerWarp = null;
+    if (pending == null || _disposed) return;
+    await _handle.updateLayerWarp(
+      layerId: pending.layerId,
+      points: [
+        for (final point in pending.points)
+          ffi.PointDto(x: point.dx, y: point.dy),
+      ],
+    );
+    if (!_disposed) _liveSignal.emit();
+  }
+
+  @override
+  void beginLayerWarp(String layerId) {
+    _beginGesture();
+    _warpGestureEpoch = _gestureEpoch;
+    _pendingLayerWarp = null;
+    unawaited(_enqueue(() => _handle.beginLayerWarp(layerId: layerId)));
+  }
+
+  @override
+  void updateLayerWarp(String layerId, List<Offset> points) {
+    _pendingLayerWarp = _PendingLayerWarp(layerId, List<Offset>.of(points));
+    if (_warpDrainScheduled) return;
+    _warpDrainScheduled = true;
+    unawaited(
+      _enqueue(() async {
+        try {
+          while (_pendingLayerWarp != null && !_disposed) {
+            await _flushPendingLayerWarp();
+          }
+        } finally {
+          _warpDrainScheduled = false;
+        }
+      }),
+    );
+  }
+
+  @override
+  void endLayerWarpDrag() {
+    final epoch = _warpGestureEpoch ?? _gestureEpoch;
+    _warpGestureEpoch = null;
+    unawaited(
+      _enqueue(() async {
+        try {
+          await _flushPendingLayerWarp();
+        } finally {
+          _endGesture(epoch);
+        }
+      }),
+    );
+  }
+
+  @override
+  void commitLayerWarp() {
+    final epoch = _warpGestureEpoch;
+    _warpGestureEpoch = null;
+    unawaited(
+      _enqueue(() async {
+        try {
+          await _flushPendingLayerWarp();
+          await _handle.commitLayerWarp();
+        } finally {
+          if (epoch != null) _endGesture(epoch);
+        }
+      }),
+    );
+  }
+
+  @override
+  void cancelLayerWarp() {
+    _pendingLayerWarp = null;
+    final epoch = _warpGestureEpoch;
+    _warpGestureEpoch = null;
+    unawaited(
+      _enqueue(() async {
+        try {
+          await _handle.cancelLayerWarp();
+        } finally {
+          if (epoch != null) _endGesture(epoch);
+        }
+      }),
+    );
+  }
+
   double _controlNumber(String ownerId, String controlId) {
     final value = _view.numberOverrides[(ownerId, controlId)];
     if (value != null) return value;
@@ -2527,6 +2622,13 @@ class _PendingLayerTransform {
   final String id;
   final double dx;
   final double dy;
+}
+
+class _PendingLayerWarp {
+  const _PendingLayerWarp(this.layerId, this.points);
+
+  final String layerId;
+  final List<Offset> points;
 }
 
 class _PendingNodeDrag {

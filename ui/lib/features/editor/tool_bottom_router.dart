@@ -14,7 +14,9 @@ import 'bottom_shape_controls.dart';
 import 'bottom_tool_controls.dart';
 import 'bottom_tool_pill.dart';
 import 'bottom_wand_controls.dart';
+import 'bottom_warp_controls.dart';
 import 'flexible_pill_column.dart';
+import 'warp_tool_controller.dart';
 
 /// Outils basculés vers la nouvelle pastille d'outils en bas de l'écran.
 ///
@@ -40,6 +42,7 @@ const Set<String> kMigratedBottomPillTools = <String>{
   'detailBrush',
   'patch',
   'layerSelect',
+  'warp',
 };
 
 /// Indique si l'outil [toolId] utilise déjà la pastille d'outils en bas.
@@ -62,6 +65,7 @@ Widget? buildBottomToolPill(
   Set<String> migrated = kMigratedBottomPillTools,
   VoidCallback? onValidateCrop,
   PenDraftController? penDraft,
+  WarpToolController? warpController,
   double leftObstruction = 0,
   double rightObstruction = 0,
 }) {
@@ -234,6 +238,21 @@ Widget? buildBottomToolPill(
       BottomPill(
         key: const ValueKey('bottom-pill-patch-options'),
         child: BottomPatchOptionsControls(session: session),
+      ),
+    ]);
+  }
+  if (tool.id == 'warp') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-warp-actions'),
+        child: BottomWarpActionsControls(
+          session: session,
+          controller: warpController,
+        ),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-warp'),
+        child: BottomWarpOptionsControls(session: session),
       ),
     ]);
   }

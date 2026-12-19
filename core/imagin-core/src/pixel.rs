@@ -60,6 +60,19 @@ pub struct RetouchStrokeRequest {
     pub clone_source: Option<CloneSource>,
 }
 
+/// Requête de déformation raster par grille de contrôle 3×3.
+#[derive(Clone, Debug)]
+pub struct RasterWarpRequest {
+    /// Rectangle source local du contenu (neuf points couvrent cette boîte).
+    pub bounds: Rect,
+    /// Neuf points de contrôle ligne par ligne (haut-gauche → bas-droite),
+    /// en coordonnées locales du calque.
+    pub points: Vec<(f32, f32)>,
+    /// Masque de sélection local optionnel : hors couverture, la base reste
+    /// inchangée ; une couverture partielle mélange base et déformation.
+    pub selection: Option<Arc<TileGrid>>,
+}
+
 /// Requête unifiée d'un geste pixel.
 #[derive(Clone, Debug)]
 pub enum PixelStrokeRequest {
@@ -440,6 +453,19 @@ impl PixelResolver {
 }
 
 impl PixelResolver {
+    /// Déforme une grille raster par une grille de contrôle 3×3 (quatre coins,
+    /// quatre bords et centre) en échantillonnage bilinéaire prémultiplié.
+    ///
+    /// Retourne `None` pour une grille identité ou une requête invalide.
+    pub fn warp_raster_layer(base: &TileGrid, request: &RasterWarpRequest) -> Option<TileGrid> {
+        crate::warp_mesh::warp_raster_mesh(
+            base,
+            request.bounds,
+            &request.points,
+            request.selection.as_deref(),
+        )
+    }
+
     /// Prépare et démarre un geste pixel.
     ///
     /// Une base bornée est convertie en grille non bornée une seule fois avant

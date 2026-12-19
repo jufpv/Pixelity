@@ -20,6 +20,7 @@ import 'bottom_tool_pill.dart';
 import 'canvas_zoom.dart';
 import 'frame_pixels.dart';
 import 'vector_tools.dart';
+import 'warp_tool_controller.dart';
 
 /// Nombre de pixels écran parcourus depuis le centroïde (point d'appui) pour
 /// faire varier la tolérance de 1 % lors du glissement de l'outil Remplissage.
@@ -46,6 +47,7 @@ class CanvasPane extends StatefulWidget {
     this.loading = false,
     this.frameReady,
     this.penDraftController,
+    this.warpController,
   });
 
   final ImaginSession session;
@@ -65,6 +67,9 @@ class CanvasPane extends StatefulWidget {
   /// lorsque le canevas est utilisé seul (les actions restent alors dans une
   /// pilule flottante locale).
   final PenDraftController? penDraftController;
+
+  /// Mode et demandes de réinitialisation de la déformation par grille.
+  final WarpToolController? warpController;
 
   @override
   State<CanvasPane> createState() => _CanvasPaneState();
@@ -283,6 +288,15 @@ class _CanvasPaneState extends State<CanvasPane> {
   Offset? _hoverDoc;
   Offset _hoverTilt = Offset.zero;
   String? _lastToolId;
+  int _lastHistoryIndex = -1;
+  int _lastHistoryLength = 0;
+
+  // --- déformation par grille 3×3 -----------------------------------------
+  List<Offset>? _warpPoints;
+  String? _warpLayerId;
+  int? _warpHandleIndex;
+  List<Offset>? _warpStartPoints;
+  int _warpResetToken = 0;
 
   // --- outils M7 : vecteur et texte --------------------------------------
   Offset? _shapeDraftStart;
@@ -387,11 +401,29 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastSelectedVector = session.selectedLayer?.vector;
     _lastShapeGradientOverlayVisible = session.shapeGradientOverlayVisible;
     _lastShapeGradientSelectedStop = session.shapeGradientSelectedStop;
+    _lastHistoryIndex = session.historyIndex;
+    _lastHistoryLength = session.history.length;
     _lastCropRatio = session.activeToolId == 'crop'
         ? _optionChoice(session, 'ratio', 'Libre')
         : null;
     _cropFrame = _initialCropFrame(session);
     _clearCropDraft();
+    _warpPoints = null;
+    _warpLayerId = null;
+    _warpResetToken = widget.warpController?.resetToken ?? 0;
+    _clearWarpGesture();
+  }
+
+  void _onWarpControllerChanged() {
+    final controller = widget.warpController;
+    if (controller == null) return;
+    if (controller.resetToken == _warpResetToken) return;
+    _warpResetToken = controller.resetToken;
+    _warpPoints = null;
+    _warpLayerId = null;
+    _clearWarpGesture();
+    if (_pointerTool == 'warp') _pointerTool = '';
+    if (mounted) setState(() {});
   }
 
   @override
@@ -399,6 +431,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     super.initState();
     _syncPenDraftController(widget.session);
     widget.zoom.addListener(_onZoomChanged);
+    widget.warpController?.addListener(_onWarpControllerChanged);
     _attachSessionListeners(widget.session);
     widget.cropValidation?.addListener(_onCropValidationRequested);
     _adoptSessionState(widget.session);
@@ -411,6 +444,14 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (oldWidget.zoom != widget.zoom) {
       oldWidget.zoom.removeListener(_onZoomChanged);
       widget.zoom.addListener(_onZoomChanged);
+    }
+    if (oldWidget.warpController != widget.warpController) {
+      oldWidget.warpController?.removeListener(_onWarpControllerChanged);
+      widget.warpController?.addListener(_onWarpControllerChanged);
+      _warpResetToken = widget.warpController?.resetToken ?? 0;
+      _warpPoints = null;
+      _warpLayerId = null;
+      _clearWarpGesture();
     }
     if (oldWidget.cropValidation != widget.cropValidation) {
       oldWidget.cropValidation?.removeListener(_onCropValidationRequested);
@@ -433,6 +474,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   @override
   void dispose() {
     widget.zoom.removeListener(_onZoomChanged);
+    widget.warpController?.removeListener(_onWarpControllerChanged);
     _detachSessionListeners(widget.session);
     widget.cropValidation?.removeListener(_onCropValidationRequested);
     _viewportTimer?.cancel();
@@ -450,6 +492,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_fillPreviewActive) {
       _fillPreviewActive = false;
       widget.session.cancelFloodFill();
+    }
+    if (_pointerTool == 'warp') {
+      widget.session.endLayerWarpDrag();
     }
     _pointers.clear();
     _frameImage?.dispose();
@@ -1039,6 +1084,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       _lastToolId = toolId;
       toolChanged = true;
       _clearToolDrafts();
+      _warpPoints = null;
+      _warpLayerId = null;
       _lastCropRatio = toolId == 'crop'
           ? _optionChoice(session, 'ratio', 'Libre')
           : null;
@@ -1073,6 +1120,23 @@ class _CanvasPaneState extends State<CanvasPane> {
     final selectedLayer = session.selectedLayer;
     final selectedVector = selectedLayer?.vector;
     final selectedLayerChanged = selectedLayer?.id != _lastSelectedLayerId;
+    if (selectedLayerChanged) {
+      _warpPoints = null;
+      _warpLayerId = null;
+      _clearWarpGesture();
+      if (_pointerTool == 'warp') _pointerTool = '';
+    }
+    final historyIndex = session.historyIndex;
+    final historyLength = session.history.length;
+    if (historyIndex != _lastHistoryIndex ||
+        historyLength != _lastHistoryLength) {
+      _lastHistoryIndex = historyIndex;
+      _lastHistoryLength = historyLength;
+      if (_pointerTool != 'warp') {
+        _warpPoints = null;
+        _warpLayerId = null;
+      }
+    }
     final gradientOverlayChanged =
         _lastShapeGradientOverlayVisible !=
             session.shapeGradientOverlayVisible ||
@@ -1102,9 +1166,12 @@ class _CanvasPaneState extends State<CanvasPane> {
         ((toolChanged &&
                 (previousToolId == 'pen' ||
                     toolId == 'pen' ||
+                    previousToolId == 'warp' ||
+                    toolId == 'warp' ||
                     _isM7Tool(toolId) ||
                     toolId == 'crop' ||
                     toolId == catalog.layerSelectToolId)) ||
+            (toolId == 'warp' && selectedLayerChanged) ||
             (toolId == 'nodes' && selectionChanged) ||
             (toolId == 'shape' &&
                 (selectionChanged || gradientOverlayChanged)) ||
@@ -1159,6 +1226,7 @@ class _CanvasPaneState extends State<CanvasPane> {
             rustQuick &&
             (_isBrushTool(session) ||
                 _isRetouchTool(session) ||
+                _isWarpGridTool(session) ||
                 session.activeToolId == 'fill');
         // En présentation directe zéro-copie, la frame Rust est déjà sur le
         // GPU et `presentViewport` coalesce latest-wins : inutile d'attendre
@@ -1880,8 +1948,15 @@ class _CanvasPaneState extends State<CanvasPane> {
     'detailBrush',
   };
 
-  bool _isRetouchTool(ImaginSession session) =>
-      _retouchToolIds.contains(session.activeToolId);
+  bool _isWarpGridTool(ImaginSession session) {
+    if (session.activeToolId != 'warp') return false;
+    return widget.warpController?.isGrid ?? true;
+  }
+
+  bool _isRetouchTool(ImaginSession session) {
+    if (_isWarpGridTool(session)) return false;
+    return _retouchToolIds.contains(session.activeToolId);
+  }
 
   String _selectionIdsKey(ImaginSession session) {
     final ids = session.selectedLayerIds.toList()..sort();
@@ -2774,6 +2849,165 @@ class _CanvasPaneState extends State<CanvasPane> {
     _cropDragStartDoc = null;
   }
 
+  // --- déformation par grille 3×3 -----------------------------------------
+
+  /// Grille initiale régulière 3×3 sur le contenu du calque actif, exprimée en
+  /// coordonnées document (ordre ligne par ligne, haut-gauche → bas-droite).
+  List<Offset>? _initialWarpPoints(ImaginSession session) {
+    final layer = session.selectedLayer;
+    if (layer == null ||
+        layer.kind != LayerKind.raster ||
+        !layer.visible ||
+        layer.locked) {
+      return null;
+    }
+    final local = _layerContentBounds(session, layer);
+    if (local == null || local.width < 1 || local.height < 1) return null;
+    final world = layerWorldTransform(session.layers, layer.id);
+    return [
+      for (var row = 0; row < 3; row++)
+        for (var col = 0; col < 3; col++)
+          world.applyPoint(
+            Offset(
+              local.left + local.width * col / 2,
+              local.top + local.height * row / 2,
+            ),
+          ),
+    ];
+  }
+
+  /// Grille bilinéaire définie par les quatre coins [points] (indices 0, 2, 6,
+  /// 8) ; les points intermédiaires sont interpolés.
+  List<Offset> _warpBaseGridFromCorners(List<Offset> points) {
+    final tl = points[0];
+    final tr = points[2];
+    final bl = points[6];
+    final br = points[8];
+    Offset bilinear(double u, double v) {
+      final top = tl * (1 - u) + tr * u;
+      final bottom = bl * (1 - u) + br * u;
+      return top * (1 - v) + bottom * v;
+    }
+
+    return [
+      for (var row = 0; row < 3; row++)
+        for (var col = 0; col < 3; col++)
+          bilinear(col / 2, row / 2),
+    ];
+  }
+
+  List<Offset> _moveWarpHandle(
+    List<Offset> start,
+    int handle,
+    Offset target,
+    ImaginDocument doc,
+  ) {
+    final clamped = _clampDoc(target, doc);
+    final next = List<Offset>.of(start);
+    const corners = {0, 2, 6, 8};
+    if (corners.contains(handle)) {
+      final oldBase = _warpBaseGridFromCorners(start);
+      final withCorner = List<Offset>.of(start)..[handle] = clamped;
+      final newBase = _warpBaseGridFromCorners(withCorner);
+      for (var i = 0; i < next.length; i++) {
+        next[i] = start[i] + (newBase[i] - oldBase[i]);
+      }
+    } else {
+      next[handle] = clamped;
+    }
+    return next;
+  }
+
+  int? _hitTestWarpHandle(List<Offset> points, Offset point) {
+    final tolerance = 24 / _safeDisplayScale;
+    int? best;
+    var bestDistance = double.infinity;
+    for (var i = 0; i < points.length; i++) {
+      final distance = (points[i] - point).distance;
+      final limit = i == 4 ? tolerance * 1.15 : tolerance;
+      if (distance <= limit && distance < bestDistance) {
+        bestDistance = distance;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  void _clearWarpGesture() {
+    _warpHandleIndex = null;
+    _warpStartPoints = null;
+  }
+
+  void _startWarpGridPointer(
+    ImaginSession session,
+    ImaginDocument doc,
+    Offset point,
+  ) {
+    final layer = session.selectedLayer;
+    if (layer == null ||
+        layer.kind != LayerKind.raster ||
+        !layer.visible ||
+        layer.locked) {
+      _panning = true;
+      _pointerTool = 'view';
+      return;
+    }
+    if (_warpPoints == null || _warpLayerId != layer.id) {
+      _warpPoints = _initialWarpPoints(session);
+      _warpLayerId = layer.id;
+    }
+    final points = _warpPoints;
+    if (points == null || points.length != 9) {
+      _panning = true;
+      _pointerTool = 'view';
+      return;
+    }
+    final hit = _hitTestWarpHandle(points, point);
+    if (hit == null) {
+      // Hors poignées : le glissement reste un pan de la vue.
+      _panning = true;
+      _pointerTool = 'view';
+      return;
+    }
+    _pointerTool = 'warp';
+    _warpHandleIndex = hit;
+    _warpStartPoints = List<Offset>.of(points);
+    session.beginLayerWarp(layer.id);
+    if (mounted) setState(() {});
+  }
+
+  void _moveWarpGridPointer(
+    ImaginSession session,
+    ImaginDocument doc,
+    Offset point, {
+    bool notifyCore = true,
+  }) {
+    final start = _warpStartPoints;
+    final handle = _warpHandleIndex;
+    final layer = session.selectedLayer;
+    if (start == null || handle == null || layer == null) return;
+    final next = _moveWarpHandle(start, handle, point, doc);
+    final changed =
+        _warpPoints == null ||
+        _warpPoints!.length != next.length ||
+        next.indexed.any((entry) => entry.$2 != _warpPoints![entry.$1]);
+    if (!changed) return;
+    _warpPoints = next;
+    _warpLayerId = layer.id;
+    if (notifyCore) session.updateLayerWarp(layer.id, next);
+    if (mounted) setState(() {});
+  }
+
+  void _cancelWarpGridGesture(ImaginSession session) {
+    final start = _warpStartPoints;
+    final layer = session.selectedLayer;
+    if (start != null && layer != null) {
+      _warpPoints = List<Offset>.of(start);
+      session.updateLayerWarp(layer.id, start);
+    }
+    session.endLayerWarpDrag();
+  }
+
   void _finishCropDrag() {
     _clearCropDraft();
     _pointerTool = '';
@@ -2855,6 +3089,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     final cropFrame = session.activeToolId == 'crop'
         ? (_cropFrame ?? _initialCropFrame(session))
         : null;
+    final warpPoints = _isWarpGridTool(session)
+        ? (_warpPoints ??= _initialWarpPoints(session))
+        : null;
     final brushCursor =
         session.usesRustCore &&
             session.brushCursor &&
@@ -2890,6 +3127,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         layerBandRect != null ||
         selectedLayerOutlines.isNotEmpty ||
         cropFrame != null ||
+        (warpPoints != null && warpPoints.length == 9) ||
         brushCursor != null ||
         (handles && !selectedBounds.isEmpty) ||
         shapeDraft != null ||
@@ -2937,6 +3175,8 @@ class _CanvasPaneState extends State<CanvasPane> {
                   showNodeHandles: _optionBool(session, 'showHandles', true),
                   selectedNode: selectedNodeRef.value,
                   nodeDragOverride: _nodeDragOverride,
+                  warpPoints: warpPoints,
+                  warpActiveHandle: _warpHandleIndex,
                   accent: Pal.accent,
                 ),
               ),
@@ -3073,6 +3313,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final tool = session.activeToolId;
     if (_isBrushTool(session)) return;
     if (_isRetouchTool(session)) return;
+    if (_isWarpGridTool(session)) return;
     if (_isM7Tool(tool)) return;
     if (_isSelectionTool(session)) return;
     if (const {
@@ -3125,6 +3366,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _layerBandCurrent = null;
     _clearCropDraft();
     _clearArrangeGesture();
+    _clearWarpGesture();
     _shapeDraftStart = null;
     _shapeDraftCurrent = null;
     _penDraft = [];
@@ -3173,6 +3415,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_pointerTool == 'nodes' && _nodeEditActive) {
       session.cancelNodeEdit();
       _nodeEditActive = false;
+    }
+    if (_pointerTool == 'warp') {
+      _cancelWarpGridGesture(session);
     }
     _clearToolDrafts();
     if (mounted) setState(() {});
@@ -3228,6 +3473,10 @@ class _CanvasPaneState extends State<CanvasPane> {
     final session = widget.session;
     final tool = session.activeToolId;
     final point = _toDoc(event.localPosition);
+    if (_isWarpGridTool(session)) {
+      _startWarpGridPointer(session, doc, point);
+      return;
+    }
     if (_isBrushTool(session) || _isRetouchTool(session)) {
       _pointerTool = 'stroke';
       _strokeActive = true;
@@ -3667,6 +3916,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     final point = _toDoc(event.localPosition);
+    if (_pointerTool == 'warp') {
+      _moveWarpGridPointer(session, doc, point);
+      return;
+    }
     if (_pointerTool == 'stroke') {
       if (_strokeActive) {
         final pressure = _pressureOf(event);
@@ -3843,6 +4096,11 @@ class _CanvasPaneState extends State<CanvasPane> {
         // Revenir à la géométrie pleine résolution + marge de pré-rendu.
         if (mounted) setState(() {});
       }
+    } else if (tool == 'warp') {
+      _moveWarpGridPointer(session, doc, point);
+      session.endLayerWarpDrag();
+      _clearWarpGesture();
+      if (mounted) setState(() {});
     } else if (tool == 'selectRect') {
       final start = _draftStart;
       final end = _draftCurrent ?? point;
@@ -4773,6 +5031,8 @@ class _OverlayPainter extends CustomPainter {
     this.showNodeHandles = true,
     this.selectedNode,
     this.nodeDragOverride,
+    this.warpPoints,
+    this.warpActiveHandle,
   });
 
   final bool showGrid;
@@ -4802,6 +5062,8 @@ class _OverlayPainter extends CustomPainter {
   final bool showNodeHandles;
   final NodeRef? selectedNode;
   final _NodeDragOverride? nodeDragOverride;
+  final List<Offset>? warpPoints;
+  final int? warpActiveHandle;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -4954,6 +5216,129 @@ class _OverlayPainter extends CustomPainter {
         );
         canvas.drawRRect(handle, fill);
         canvas.drawRRect(handle, stroke);
+      }
+    }
+
+    // --- grille de déformation 3×3 (4 coins, bords et centre) ------------
+    final warp = warpPoints;
+    if (warp != null && warp.length == 9) {
+      Offset meshPoint(double u, double v) {
+        final cu = u.clamp(0.0, 1.0).toDouble() * 2;
+        final cv = v.clamp(0.0, 1.0).toDouble() * 2;
+        var cellC = cu.floor();
+        var cellR = cv.floor();
+        if (cellC > 1) cellC = 1;
+        if (cellR > 1) cellR = 1;
+        final fu = (cu - cellC).clamp(0.0, 1.0).toDouble();
+        final fv = (cv - cellR).clamp(0.0, 1.0).toDouble();
+        final p00 = mapPoint(warp[cellR * 3 + cellC]);
+        final p01 = mapPoint(warp[cellR * 3 + cellC + 1]);
+        final p10 = mapPoint(warp[(cellR + 1) * 3 + cellC]);
+        final p11 = mapPoint(warp[(cellR + 1) * 3 + cellC + 1]);
+        final top = p00 * (1 - fu) + p01 * fu;
+        final bottom = p10 * (1 - fu) + p11 * fu;
+        return top * (1 - fv) + bottom * fv;
+      }
+
+      Offset meshPointLocal(double u, double v) => meshPoint(u, v);
+
+      const samples = 16;
+      final shadow = Paint()
+        ..color = Colors.black.withValues(alpha: 0.5)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round;
+      final inner = Paint()
+        ..color = Colors.white.withValues(alpha: 0.72)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1
+        ..strokeCap = StrokeCap.round;
+      final cellBoundary = Paint()
+        ..color = accent.withValues(alpha: 0.9)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..strokeCap = StrokeCap.round;
+      final boundary = Paint()
+        ..color = accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..strokeCap = StrokeCap.round;
+      final paths = <Path>[];
+      for (var i = 0; i <= 4; i++) {
+        final t = i / 4;
+        final horizontal = Path()..moveTo(0, 0);
+        final vertical = Path()..moveTo(0, 0);
+        for (var s = 0; s <= samples; s++) {
+          final k = s / samples;
+          final ph = meshPointLocal(k, t);
+          final pv = meshPointLocal(t, k);
+          if (s == 0) {
+            horizontal.moveTo(ph.dx, ph.dy);
+            vertical.moveTo(pv.dx, pv.dy);
+          } else {
+            horizontal.lineTo(ph.dx, ph.dy);
+            vertical.lineTo(pv.dx, pv.dy);
+          }
+        }
+        paths.add(horizontal);
+        paths.add(vertical);
+      }
+      for (var i = 0; i < paths.length; i++) {
+        final isBoundary = i < 2 || i >= paths.length - 2;
+        final isCellLine = i == 4 || i == 5;
+        if (isBoundary) continue;
+        canvas.drawPath(paths[i], shadow);
+        canvas.drawPath(paths[i], isCellLine ? cellBoundary : inner);
+      }
+      for (var i = 0; i < paths.length; i++) {
+        final isBoundary = i < 2 || i >= paths.length - 2;
+        if (!isBoundary) continue;
+        canvas.drawPath(paths[i], shadow);
+        canvas.drawPath(paths[i], boundary);
+      }
+
+      final handleFill = Paint()..color = Colors.white;
+      final handleBorder = Paint()
+        ..color = accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5;
+      final activeFill = Paint()..color = accent;
+      final activeBorder = Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6;
+      for (var i = 0; i < warp.length; i++) {
+        final p = mapPoint(warp[i]);
+        final active = warpActiveHandle == i;
+        final center = i == 4;
+        final corner = i == 0 || i == 2 || i == 6 || i == 8;
+        if (corner) {
+          final rect = Rect.fromCenter(center: p, width: 12, height: 12);
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(rect, const Radius.circular(3)),
+            active ? activeFill : handleFill,
+          );
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(rect, const Radius.circular(3)),
+            active ? activeBorder : handleBorder,
+          );
+        } else if (center) {
+          canvas.drawCircle(p, 8, active ? activeFill : handleFill);
+          canvas.drawCircle(p, 8, active ? activeBorder : handleBorder);
+          canvas.drawCircle(
+            p,
+            2.5,
+            Paint()..color = active ? Colors.white : accent,
+          );
+          final cross = Paint()
+            ..color = active ? Colors.white : accent
+            ..strokeWidth = 1.2;
+          canvas.drawLine(p - const Offset(5, 0), p + const Offset(5, 0), cross);
+          canvas.drawLine(p - const Offset(0, 5), p + const Offset(0, 5), cross);
+        } else {
+          canvas.drawCircle(p, 5.5, active ? activeFill : handleFill);
+          canvas.drawCircle(p, 5.5, active ? activeBorder : handleBorder);
+        }
       }
     }
 
@@ -5396,7 +5781,9 @@ class _OverlayPainter extends CustomPainter {
       old.nodeTransform != nodeTransform ||
       old.showNodeHandles != showNodeHandles ||
       old.selectedNode != selectedNode ||
-      old.nodeDragOverride != nodeDragOverride;
+      old.nodeDragOverride != nodeDragOverride ||
+      !identical(old.warpPoints, warpPoints) ||
+      old.warpActiveHandle != warpActiveHandle;
 }
 
 class _RulerPainter extends CustomPainter {

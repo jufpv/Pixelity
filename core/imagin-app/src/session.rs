@@ -26,8 +26,9 @@ use imagin_core::{
     DocModel, Document, EffectInstance, ExportResult, ExportSettings, Fill, FillRule,
     FloodFillRequest, HistoryEntry, Layer, LayerFrame, LayerKind, LayerStyle, LineCap, LineJoin,
     NewDocumentSpec, PaintStrokeRequest, PathNode, PathStroke, PixelResolver, PixelStrokeRequest,
-    PixelStrokeSession, Preview, RecentDocument, Rect, RetouchStrokeRequest, Rgba8, ShapeGeometry,
-    ShapeKind, Subpath, TextData, TileGrid, TileId, Vec2, VectorData, VectorPath,
+    PixelStrokeSession, Preview, RasterWarpRequest, RecentDocument, Rect, RetouchStrokeRequest,
+    Rgba8, ShapeGeometry, ShapeKind, Subpath, TextData, TileGrid, TileId, Vec2, VectorData,
+    VectorPath,
 };
 
 use crate::archive::{PersistedPreferences, SessionArchive};
@@ -344,6 +345,23 @@ struct ActiveTransform {
     icon: String,
 }
 
+/// Déformation par grille 3×3 en cours (aperçu persistant jusqu'à validation).
+///
+/// La base immuable du calque est conservée pendant toute la session de
+/// déformation : chaque déplacement de poignée recalcule l'aperçu depuis cette
+/// base, et la validation n'ajoute qu'une seule entrée d'historique.
+#[derive(Clone, Debug)]
+struct ActiveWarp {
+    layer_id: String,
+    layer_name: String,
+    base_content: ContentMap,
+    base: Option<Arc<TileGrid>>,
+    base_bounds: Rect,
+    selection: Option<Arc<TileGrid>>,
+    dirty_region: Rect,
+    changed: bool,
+}
+
 /// Entrée récente avec son archive réelle éventuelle.
 pub(crate) type RecentEntry = (RecentDocument, Option<SessionArchive>);
 
@@ -405,6 +423,7 @@ pub struct SessionState {
     active_fill: Option<ActiveFill>,
     active_transform: Option<ActiveTransform>,
     active_node_edit: Option<ActiveNodeEdit>,
+    active_warp: Option<ActiveWarp>,
     /// Décalages destination → source du tampon de clonage persistés par
     /// calque lorsque `aligned = 1` (conservés entre gestes alignés jusqu'à
     /// ce que la source soit redéfinie).
@@ -501,6 +520,7 @@ impl SessionState {
             active_fill: None,
             active_transform: None,
             active_node_edit: None,
+            active_warp: None,
             retouch_clone_deltas: BTreeMap::new(),
             gesture_seq: 0,
             effect_control_gesture: None,
@@ -908,6 +928,18 @@ impl SessionState {
         // commande qui pourrait lire ou modifier l'historique. Les commandes
         // de peinture/déplacement eux-mêmes gèrent leur report à la fin du
         // geste (ou l'abandonnent à l'annulation).
+        let keeps_active_warp = matches!(
+            &command,
+            C::BeginLayerWarp { .. }
+                | C::UpdateLayerWarp { .. }
+                | C::CommitLayerWarp
+                | C::CancelLayerWarp
+        );
+        if self.active_warp.is_some() && !keeps_active_warp {
+            // Toute autre intention valide la déformation en cours avant
+            // d'être appliquée (une seule entrée d'historique).
+            self.commit_layer_warp();
+        }
         if !matches!(
             &command,
             C::BeginStroke { .. } | C::UpdateStroke { .. } | C::EndStroke | C::CancelStroke
@@ -1527,6 +1559,22 @@ impl SessionState {
                 self.reset_layer_transform(&id);
                 Ok(EventKind::Content)
             }
+            C::BeginLayerWarp { layer_id } => {
+                self.begin_layer_warp(&layer_id);
+                Ok(EventKind::Content)
+            }
+            C::UpdateLayerWarp { layer_id, points } => {
+                self.update_layer_warp(&layer_id, &points);
+                Ok(EventKind::Content)
+            }
+            C::CommitLayerWarp => {
+                self.commit_layer_warp();
+                Ok(EventKind::Content)
+            }
+            C::CancelLayerWarp => {
+                self.cancel_layer_warp();
+                Ok(EventKind::Content)
+            }
             C::SetNumber {
                 owner_id,
                 control_id,
@@ -1682,6 +1730,7 @@ impl SessionState {
                 self.active_fill = None;
                 self.active_transform = None;
                 self.active_node_edit = None;
+                self.active_warp = None;
                 let state = self.history.undo().cloned();
                 if let Some(state) = state {
                     self.restore(state);
@@ -1693,6 +1742,7 @@ impl SessionState {
                 self.active_fill = None;
                 self.active_transform = None;
                 self.active_node_edit = None;
+                self.active_warp = None;
                 let state = self.history.redo().cloned();
                 if let Some(state) = state {
                     self.restore(state);
@@ -1704,6 +1754,7 @@ impl SessionState {
                 self.active_fill = None;
                 self.active_transform = None;
                 self.active_node_edit = None;
+                self.active_warp = None;
                 let state = self.history.jump(index)?.clone();
                 self.restore(state);
                 Ok(EventKind::History)
@@ -1862,6 +1913,7 @@ impl SessionState {
         self.active_fill = None;
         self.active_transform = None;
         self.active_node_edit = None;
+        self.active_warp = None;
         self.retouch_clone_deltas.clear();
         self.demo_enabled = false;
         self.demo_generated.clear();
@@ -2349,6 +2401,7 @@ impl SessionState {
         self.active_fill = None;
         self.active_transform = None;
         self.active_node_edit = None;
+        self.active_warp = None;
         self.retouch_clone_deltas.clear();
         if let Some(document) = self.document.as_mut() {
             document.color_space = state.document_color_space;
@@ -3993,6 +4046,7 @@ impl SessionState {
         self.active_fill = None;
         self.active_transform = None;
         self.active_node_edit = None;
+        self.active_warp = None;
         self.sync_document_size();
         let factor_label = if (applied_factor.fract()).abs() < 1e-3 {
             format!("{}", applied_factor.round() as i32)
@@ -4518,6 +4572,135 @@ impl SessionState {
         );
     }
 
+    fn begin_layer_warp(&mut self, layer_id: &str) {
+        if self.document.is_none() {
+            return;
+        }
+        if let Some(active) = self.active_warp.as_ref() {
+            if active.layer_id == layer_id {
+                return;
+            }
+            self.commit_layer_warp();
+        }
+        let Some(layer) = self.layers.iter().find(|layer| layer.id == layer_id) else {
+            return;
+        };
+        if layer.kind != LayerKind::Raster || !layer.visible || layer.locked {
+            return;
+        }
+        let layer_name = layer.name.clone();
+        let base_content = self.content.clone();
+        let Some(base) = base_content.tiles(layer_id).cloned() else {
+            return;
+        };
+        let base_bounds = base.content_rect();
+        if base.is_empty() || base_bounds.is_empty() {
+            return;
+        }
+        let selection = self.selection_for_layer(layer_id);
+        let base_world_bounds = self.layer_world_bounds(layer_id);
+        self.active_warp = Some(ActiveWarp {
+            layer_id: layer_id.to_string(),
+            layer_name,
+            base_content,
+            base: Some(base),
+            base_bounds,
+            selection,
+            dirty_region: base_world_bounds,
+            changed: false,
+        });
+    }
+
+    fn update_layer_warp(&mut self, layer_id: &str, points: &[PointF]) {
+        if points.len() != 9 {
+            return;
+        }
+        if self
+            .active_warp
+            .as_ref()
+            .is_none_or(|active| active.layer_id != layer_id)
+        {
+            self.begin_layer_warp(layer_id);
+        }
+        let Some(mut active) = self.active_warp.take() else {
+            return;
+        };
+        let Some(base) = active.base.clone() else {
+            self.active_warp = Some(active);
+            return;
+        };
+        let local_points: Vec<(f32, f32)> = points
+            .iter()
+            .map(|point| self.output_to_layer_point(layer_id, point.x, point.y))
+            .collect();
+        if local_points
+            .iter()
+            .any(|(x, y)| !x.is_finite() || !y.is_finite())
+        {
+            self.active_warp = Some(active);
+            return;
+        }
+        let old_bounds = self.layer_world_bounds(layer_id);
+        let request = RasterWarpRequest {
+            bounds: active.base_bounds,
+            points: local_points,
+            selection: active.selection.clone(),
+        };
+        let warped = PixelResolver::warp_raster_layer(&base, &request);
+        let changed_now = warped.is_some();
+        let next_grid = warped.unwrap_or_else(|| (*base).clone());
+        self.content
+            .set_raster(layer_id.to_string(), Arc::new(next_grid));
+        let new_bounds = self.layer_world_bounds(layer_id);
+        let region = old_bounds.union(&new_bounds);
+        let region = if region.is_empty() {
+            active.dirty_region
+        } else {
+            region
+        };
+        active.dirty_region = active.dirty_region.union(&region);
+        active.changed = changed_now;
+        self.touch_region(region);
+        self.active_warp = Some(active);
+    }
+
+    fn commit_layer_warp(&mut self) {
+        let Some(active) = self.active_warp.take() else {
+            return;
+        };
+        if !active.changed {
+            return;
+        }
+        let region = if active.dirty_region.is_empty() {
+            self.full_source_bounds()
+        } else {
+            active.dirty_region
+        };
+        self.push_history_region(
+            format!("Déformation — {}", active.layer_name),
+            "waves",
+            region,
+        );
+    }
+
+    fn cancel_layer_warp(&mut self) {
+        let Some(active) = self.active_warp.take() else {
+            return;
+        };
+        let old_bounds = self.layer_world_bounds(&active.layer_id);
+        self.content = active.base_content;
+        let new_bounds = self.layer_world_bounds(&active.layer_id);
+        let region = old_bounds.union(&new_bounds).union(&active.dirty_region);
+        if active.changed {
+            let region = if region.is_empty() {
+                self.full_source_bounds()
+            } else {
+                region
+            };
+            self.touch_region(region);
+        }
+    }
+
     fn layer_mut(&mut self, id: &str) -> Option<&mut Layer> {
         self.layers.iter_mut().find(|layer| layer.id == id)
     }
@@ -4755,6 +4938,7 @@ impl SessionState {
         self.active_fill = None;
         self.active_transform = None;
         self.active_node_edit = None;
+        self.active_warp = None;
         self.retouch_clone_deltas.clear();
         self.preview_bypass = false;
         self.render_revision += 1;
@@ -4875,6 +5059,7 @@ impl SessionState {
         self.active_fill = None;
         self.active_transform = None;
         self.active_node_edit = None;
+        self.active_warp = None;
         self.retouch_clone_deltas.clear();
         self.preview_bypass = false;
         self.render_revision += 1;
@@ -4905,6 +5090,7 @@ impl SessionState {
         self.active_fill = None;
         self.active_transform = None;
         self.active_node_edit = None;
+        self.active_warp = None;
         self.retouch_clone_deltas.clear();
         self.preview_bypass = false;
         self.render_revision += 1;

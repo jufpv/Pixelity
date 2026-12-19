@@ -141,7 +141,7 @@ void main() {
   );
 
   testWidgets(
-    'un outil de droite conserve son panneau latéral et ferme la pilule du bas',
+    'un outil non migré conserve son panneau latéral et ferme la pilule du bas',
     (tester) async {
       final session = await _pumpEditor(tester, const Size(1200, 900));
 
@@ -150,11 +150,13 @@ void main() {
       await _tapKey(tester, 'rail-tool-select');
       _expectLeftToolState(tester, session, 'select');
 
-      final warpButton = find.byKey(const ValueKey('rail-tool-warp'));
-      await tester.ensureVisible(warpButton);
+      session.selectLayer('l-title');
       await tester.pumpAndSettle();
-      await _tapKey(tester, 'rail-tool-warp');
-      expect(session.activeToolId, 'warp');
+      final textButton = find.byKey(const ValueKey('rail-tool-text'));
+      await tester.ensureVisible(textButton);
+      await tester.pumpAndSettle();
+      await _tapKey(tester, 'rail-tool-text');
+      expect(session.activeToolId, 'text');
       expect(find.byType(BottomToolPill), findsNothing);
       expect(find.byType(ToolSettingsPanel), findsOneWidget);
       expect(find.byType(AdjustmentsPanel), findsNothing);

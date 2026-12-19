@@ -29,6 +29,7 @@ import 'bottom_pen_controls.dart';
 import 'tool_bottom_router.dart';
 import 'tool_rail.dart';
 import 'tool_settings_panel.dart';
+import 'warp_tool_controller.dart';
 
 enum _AddLayerAction { pixel, vector, text, importFile }
 
@@ -73,6 +74,7 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _layersOpen = true;
   final CanvasZoom _zoom = CanvasZoom();
   final PenDraftController _penDraftController = PenDraftController();
+  final WarpToolController _warpController = WarpToolController();
   final ValueNotifier<int> _cropValidation = ValueNotifier<int>(0);
   final ValueNotifier<bool> _canvasReady = ValueNotifier<bool>(false);
   bool _canvasLoading = false;
@@ -153,6 +155,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _canvasReady.dispose();
     _cropValidation.dispose();
     _penDraftController.dispose();
+    _warpController.dispose();
     _zoom.dispose();
     super.dispose();
   }
@@ -411,6 +414,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 migrated: widget.migratedBottomPillTools,
                 onValidateCrop: _requestCropValidation,
                 penDraft: _penDraftController,
+                warpController: _warpController,
               );
               return pill ?? const SizedBox.shrink();
             },
@@ -444,6 +448,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 loading: _canvasLoading,
                 frameReady: _canvasReady,
                 penDraftController: _penDraftController,
+                warpController: _warpController,
               ),
             ),
           ),
@@ -1005,6 +1010,7 @@ class _CanvasSessionHost extends StatefulWidget {
     required this.loading,
     required this.frameReady,
     required this.penDraftController,
+    required this.warpController,
   });
 
   final ImaginSession session;
@@ -1013,6 +1019,7 @@ class _CanvasSessionHost extends StatefulWidget {
   final bool loading;
   final ValueNotifier<bool> frameReady;
   final PenDraftController penDraftController;
+  final WarpToolController warpController;
 
   @override
   State<_CanvasSessionHost> createState() => _CanvasSessionHostState();
@@ -1104,6 +1111,7 @@ class _CanvasSessionHostState extends State<_CanvasSessionHost> {
       loading: widget.loading,
       frameReady: widget.frameReady,
       penDraftController: widget.penDraftController,
+      warpController: widget.warpController,
     );
   }
 }

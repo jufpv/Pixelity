@@ -550,7 +550,10 @@ void main() {
       lessThan(600),
     );
 
-    await tester.tap(find.byKey(const ValueKey('rail-tool-warp')));
+    // Un outil encore dans le panneau latéral (Texte) remplace Réglages.
+    session.selectLayer('l-title');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsNothing);
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
@@ -559,23 +562,33 @@ void main() {
       tester.getCenter(find.byType(ToolSettingsPanel)).dx,
       lessThan(600),
     );
-    expect(find.text('Déformation'), findsOneWidget);
-    expect(session.activeToolId, 'warp');
+    expect(session.activeToolId, 'text');
 
     // Deuxième clic sur l'outil : le volet se ferme, l'outil reste actif.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-warp')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
     await tester.pumpAndSettle();
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(session.activeToolId, 'warp');
+    expect(session.activeToolId, 'text');
 
-    // Rouvrir un panneau à gauche (outil non migré) puis cliquer un autre
-    // outil : le panneau se ferme.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-warp')));
+    // Rouvrir un panneau à gauche puis cliquer la Déformation (migrée) :
+    // le panneau se ferme et la pilule du bas affiche ses options.
+    await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
     await tester.pumpAndSettle();
     expect(
       tester.getCenter(find.byType(ToolSettingsPanel)).dx,
       lessThan(600),
     );
+    session.selectLayer('l-bg');
+    await tester.pumpAndSettle();
+    final warpButton = find.byKey(const ValueKey('rail-tool-warp'));
+    await tester.ensureVisible(warpButton);
+    await tester.pumpAndSettle();
+    await tester.tap(warpButton);
+    await tester.pumpAndSettle();
+    expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(find.byType(BottomToolPill), findsOneWidget);
+    expect(find.byKey(const ValueKey('bottom-pill-warp')), findsOneWidget);
+    expect(session.activeToolId, 'warp');
 
     // L'outil de sélection est un outil distinct dans la pilule principale,
     // avec sa propre pilule du bas ; Disposition n'a plus de bascule Sélection.
@@ -1019,13 +1032,14 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('rail-tool-warp')));
     await tester.pumpAndSettle();
     expect(session.activeToolId, 'warp');
-    expect(find.byType(ToolSettingsPanel), findsOneWidget);
+    expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(find.byType(BottomToolPill), findsOneWidget);
     expect(
       tester.state<ScrollableState>(scrollable).position.pixels,
       closeTo(before, 0.5),
     );
 
-    // Second clic (fermeture du panneau) : la position reste inchangée.
+    // Second clic : la position reste inchangée.
     await tester.tap(find.byKey(const ValueKey('rail-tool-warp')));
     await tester.pumpAndSettle();
     expect(find.byType(ToolSettingsPanel), findsNothing);

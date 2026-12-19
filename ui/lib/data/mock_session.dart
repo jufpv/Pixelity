@@ -620,6 +620,8 @@ class MockSession extends ImaginSession {
   @override
   void closeDocument() {
     _rememberCurrentRecent();
+    _warpLayerId = null;
+    _warpChanged = false;
     _document = null;
     _layers.clear();
     _applied.clear();
@@ -642,6 +644,7 @@ class MockSession extends ImaginSession {
       // au mode par défaut « = » (Nouveau/Remplacer).
       _values.removeWhere((key, _) => key.startsWith('tool:layerSelect/'));
     }
+    if (target != _activeToolId && _warpLayerId != null) commitLayerWarp();
     _activeToolId = target;
     notifyListeners();
   }
@@ -680,6 +683,7 @@ class MockSession extends ImaginSession {
   // --- calques ------------------------------------------------------------
   @override
   void selectLayer(String id) {
+    if (id != _selectedLayerId && _warpLayerId != null) commitLayerWarp();
     clearLayerSelectionGroup();
     _selectedLayerId = id;
     notifyListeners();
@@ -1611,6 +1615,63 @@ class MockSession extends ImaginSession {
       changed = true;
     }
     if (changed) notifyListeners();
+  }
+
+  // --- déformation par grille 3×3 -----------------------------------------
+  String? _warpLayerId;
+  bool _warpChanged = false;
+
+  @override
+  void beginLayerWarp(String layerId) {
+    final layer = _layer(layerId);
+    if (layer == null ||
+        layer.kind != LayerKind.raster ||
+        !layer.visible ||
+        layer.locked) {
+      _warpLayerId = null;
+      _warpChanged = false;
+        return;
+    }
+    if (_warpLayerId == layerId) return;
+    if (_warpLayerId != null) commitLayerWarp();
+    _warpLayerId = layerId;
+    _warpChanged = false;
+  }
+
+  @override
+  void updateLayerWarp(String layerId, List<Offset> points) {
+    if (points.length != 9) return;
+    if (_warpLayerId != layerId) {
+      beginLayerWarp(layerId);
+      if (_warpLayerId != layerId) return;
+    }
+    _warpChanged = true;
+    _document?.dirty = true;
+    notifyListeners();
+  }
+
+  @override
+  void endLayerWarpDrag() {}
+
+  @override
+  void commitLayerWarp() {
+    final id = _warpLayerId;
+    final changed = _warpChanged;
+    _warpLayerId = null;
+    _warpChanged = false;
+    if (id == null || !changed) return;
+    final layer = _layer(id);
+    if (layer != null) {
+      pushHistory('Déformation — ${layer.name}', Icons.waves);
+    }
+  }
+
+  @override
+  void cancelLayerWarp() {
+    if (_warpLayerId == null) return;
+    _warpLayerId = null;
+    _warpChanged = false;
+    notifyListeners();
   }
 
   // --- vecteur, texte et styles de calque (M7) ----------------------------
@@ -2680,6 +2741,8 @@ class MockSession extends ImaginSession {
   @override
   void undo() {
     if (!canUndo) return;
+    _warpLayerId = null;
+    _warpChanged = false;
     _historyIndex -= 1;
     if (_historyIndex < _effectStates.length) {
       _restoreEffects(_effectStates[_historyIndex]);
@@ -2690,6 +2753,8 @@ class MockSession extends ImaginSession {
   @override
   void redo() {
     if (!canRedo) return;
+    _warpLayerId = null;
+    _warpChanged = false;
     _historyIndex += 1;
     if (_historyIndex < _effectStates.length) {
       _restoreEffects(_effectStates[_historyIndex]);
@@ -2700,6 +2765,8 @@ class MockSession extends ImaginSession {
   @override
   void jumpHistory(int index) {
     if (index < 0 || index >= _history.length) return;
+    _warpLayerId = null;
+    _warpChanged = false;
     _historyIndex = index;
     if (_historyIndex < _effectStates.length) {
       _restoreEffects(_effectStates[_historyIndex]);

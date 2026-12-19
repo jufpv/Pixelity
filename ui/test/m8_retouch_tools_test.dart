@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/core/theme.dart';
-import 'package:imagin/core/widgets.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
 import 'package:imagin/features/editor/bottom_tool_pill.dart';
@@ -14,10 +13,6 @@ const List<String> _retouchTools = [
   'smudge',
   'lightBrush',
   'detailBrush',
-  'warp',
-];
-
-const List<String> _sidebarRetouchTools = [
   'warp',
 ];
 
@@ -55,40 +50,6 @@ void main() {
       );
       expect(scrollable, findsOneWidget);
 
-      for (final id in _sidebarRetouchTools) {
-        final tool = catalog.toolById(id)!;
-        final button = find.byKey(ValueKey('rail-tool-$id'));
-        await tester.scrollUntilVisible(button, 100, scrollable: scrollable);
-        await tester.pumpAndSettle();
-        await tester.tap(button);
-        await tester.pumpAndSettle();
-
-        expect(session.activeToolId, id);
-        expect(find.byType(ToolSettingsPanel), findsOneWidget, reason: id);
-        expect(
-          find.byType(BottomToolPill),
-          findsNothing,
-          reason: '$id n\'est pas migré vers la pastille du bas par défaut',
-        );
-        expect(
-          find.descendant(
-            of: find.byType(PanelHeader),
-            matching: find.text(tool.name),
-          ),
-          findsOneWidget,
-          reason: '$id : titre du panneau',
-        );
-        for (final option in tool.options) {
-          expect(
-            find.byKey(
-              ValueKey('control-${option.kind.name}-tool:$id-${option.id}'),
-            ),
-            findsOneWidget,
-            reason: '$id/${option.id}',
-          );
-        }
-      }
-
       // L'Estompe, Éclaircir / Assombrir, Détails et Tampon & réparation
       // sont migrés dans les pilules du bas.
       session.selectTool('smudge');
@@ -116,24 +77,43 @@ void main() {
         expect(find.byKey(ValueKey(pillKey)), findsOneWidget, reason: id);
       }
 
-      // Un réglage de retouche modifie bien la session de l'outil actif.
+      // La Déformation est elle aussi migrée : ses options sont des pilules.
       final warpButton = find.byKey(const ValueKey('rail-tool-warp'));
-      await tester.ensureVisible(warpButton);
+      await tester.scrollUntilVisible(
+        warpButton,
+        100,
+        scrollable: scrollable,
+      );
       await tester.pumpAndSettle();
       await tester.tap(warpButton);
       await tester.pumpAndSettle();
+      expect(session.activeToolId, 'warp');
+      expect(find.byType(ToolSettingsPanel), findsNothing);
+      expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(find.byKey(const ValueKey('bottom-pill-warp')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-warp-actions')),
+        findsOneWidget,
+      );
       final sizeSpec = catalog
           .toolById('warp')!
           .options
           .firstWhere((option) => option.id == 'size');
+      final sizeTrigger = find.byKey(
+        const ValueKey('control-slider-tool:warp-size'),
+      );
+      await tester.tap(sizeTrigger);
+      await tester.pumpAndSettle();
       final slider = find.descendant(
-        of: find.byKey(const ValueKey('control-slider-tool:warp-size')),
+        of: find.byKey(const ValueKey('warp-value-slider-pill')),
         matching: find.byType(Slider),
       );
       expect(slider, findsOneWidget);
       tester.widget<Slider>(slider).onChanged!(222);
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(session.numberValue('tool:warp', sizeSpec), closeTo(222, 1e-9));
+      await tester.tap(sizeTrigger);
+      await tester.pumpAndSettle();
 
       session.selectTool('patch');
       await tester.pumpAndSettle();

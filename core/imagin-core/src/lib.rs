@@ -37,6 +37,7 @@ pub mod tile;
 pub mod tree;
 pub mod undo;
 pub mod vector;
+mod warp_mesh;
 
 pub use adjustments::{
     curve_eval, descriptor, AdjustmentDescriptor, AdjustmentOp, ControlDescriptor, ControlKind,
@@ -59,7 +60,7 @@ pub use metrics::{compare as compare_images, delta_e00, srgb_to_lab, ImageMetric
 pub use paint::{BrushSettings, PaintStroke, PointerSample};
 pub use pixel::{
     FloodFillRequest, PaintStrokeRequest, PixelResolver, PixelStrokeRequest, PixelStrokeSession,
-    RetouchStrokeRequest,
+    RasterWarpRequest, RetouchStrokeRequest,
 };
 pub use preview::Preview;
 pub use render::{

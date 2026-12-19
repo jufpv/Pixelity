@@ -368,6 +368,19 @@ pub enum SessionCommand {
     RotateLayer { id: String, degrees: f32 },
     /// Remet la transformation d'un calque à l'identité.
     ResetLayerTransform { id: String },
+    /// Démarre (ou poursuit) une déformation par grille 3×3 sur un calque
+    /// raster. La base du calque est figée jusqu'à validation ou annulation.
+    BeginLayerWarp { layer_id: String },
+    /// Met à jour l'aperçu de la déformation avec les neuf points de contrôle
+    /// en coordonnées document (ligne par ligne, haut-gauche → bas-droite).
+    UpdateLayerWarp {
+        layer_id: String,
+        points: Vec<PointF>,
+    },
+    /// Valide la déformation en cours : une seule entrée d'historique.
+    CommitLayerWarp,
+    /// Annule la déformation en cours et restaure la base du calque.
+    CancelLayerWarp,
 
     /// Enregistre une valeur numérique de contrôle.
     SetNumber {

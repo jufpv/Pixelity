@@ -113,6 +113,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Démarre un geste de déplacement interactif coalescé.
   Future<void> beginLayerTransform({required String id});
 
+  /// Démarre ou poursuit une déformation par grille 3×3 du calque raster.
+  Future<void> beginLayerWarp({required String layerId});
+
   /// Démarre un geste de déplacement groupé de plusieurs calques.
   Future<void> beginLayersTransform({required List<String> ids});
 
@@ -147,6 +150,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Annule le geste de déplacement interactif et restaure l'état initial.
   Future<void> cancelLayerTransform();
 
+  /// Annule la déformation en cours et restaure le calque d'origine.
+  Future<void> cancelLayerWarp();
+
   /// Annule l'édition de nœuds en cours.
   Future<void> cancelNodeEdit();
 
@@ -171,6 +177,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required bool sampleAll,
     required String mode,
   });
+
+  /// Valide la déformation en cours (une seule entrée d'historique).
+  Future<void> commitLayerWarp();
 
   /// Convertit un calque texte en calque vectoriel (contour des glyphes).
   ///
@@ -643,6 +652,13 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required String id,
     required double dx,
     required double dy,
+  });
+
+  /// Met à jour l'aperçu de la déformation (neuf points document
+  /// ligne par ligne, haut-gauche → bas-droite).
+  Future<void> updateLayerWarp({
+    required String layerId,
+    required List<PointDto> points,
   });
 
   /// Met à jour le glissement de nœud en cours (coordonnées locales).

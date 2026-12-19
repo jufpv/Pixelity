@@ -2041,6 +2041,34 @@ impl SessionHandle {
         self.dispatch(SessionCommand::ResetLayerTransform { id })
     }
 
+    /// Démarre ou poursuit une déformation par grille 3×3 du calque raster.
+    pub fn begin_layer_warp(&self, layer_id: String) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::BeginLayerWarp { layer_id })
+    }
+
+    /// Met à jour l'aperçu de la déformation (neuf points document
+    /// ligne par ligne, haut-gauche → bas-droite).
+    pub fn update_layer_warp(
+        &self,
+        layer_id: String,
+        points: Vec<PointDto>,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::UpdateLayerWarp {
+            layer_id,
+            points: points.into_iter().map(Into::into).collect(),
+        })
+    }
+
+    /// Valide la déformation en cours (une seule entrée d'historique).
+    pub fn commit_layer_warp(&self) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::CommitLayerWarp)
+    }
+
+    /// Annule la déformation en cours et restaure le calque d'origine.
+    pub fn cancel_layer_warp(&self) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::CancelLayerWarp)
+    }
+
     // --- descripteurs -----------------------------------------------------
 
     /// Enregistre une valeur numérique de contrôle.

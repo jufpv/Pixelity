@@ -569,6 +569,23 @@ abstract class ImaginSession extends ChangeNotifier {
   void rotateLayer(String id, double degrees) {}
   void resetLayerTransform(String id) {}
 
+  // --- déformation par grille 3×3 ----------------------------------------
+  /// Démarre (ou poursuit) une déformation par grille 3×3 du calque raster.
+  void beginLayerWarp(String layerId) {}
+
+  /// Met à jour l'aperçu de la grille : neuf points document ligne par ligne
+  /// (haut-gauche → bas-droite).
+  void updateLayerWarp(String layerId, List<Offset> points) {}
+
+  /// Termine le glissement courant sans valider : la grille reste active.
+  void endLayerWarpDrag() {}
+
+  /// Valide la déformation en cours en une seule entrée d'historique.
+  void commitLayerWarp() {}
+
+  /// Annule la déformation en cours et restaure le calque d'origine.
+  void cancelLayerWarp() {}
+
   /// Exécute une action déclarée par un descripteur d'outil (inverser la
   /// sélection, miroir, réinitialiser le canevas…).
   void runToolAction(String ownerId, String controlId) {}
