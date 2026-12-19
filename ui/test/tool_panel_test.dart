@@ -271,7 +271,7 @@ void main() {
       ),
       findsNothing,
     );
-    // La pilule dessin contient Pinceau, Remplissage, Gomme puis Estompe,
+    // La pilule dessin contient Pinceau, Estompe, Remplissage puis Gomme,
     // dans cet ordre.
     final drawingToolButtons =
         find
@@ -295,9 +295,9 @@ void main() {
           );
     expect(drawingToolButtons.map((element) => element.widget.key).toList(), [
       const ValueKey('rail-tool-brush'),
+      const ValueKey('rail-tool-smudge'),
       const ValueKey('rail-tool-fill'),
       const ValueKey('rail-tool-erase'),
-      const ValueKey('rail-tool-smudge'),
     ]);
     // Les outils vectoriels et texte sont masqués sur un calque raster.
     expect(find.byKey(const ValueKey('rail-tool-pen')), findsNothing);

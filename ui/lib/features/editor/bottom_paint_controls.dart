@@ -6,6 +6,7 @@ import 'bottom_option_controls.dart';
 
 const String _fillOwnerId = 'tool:fill';
 const String _eraseOwnerId = 'tool:erase';
+const String _smudgeOwnerId = 'tool:smudge';
 
 /// Pilule de l'outil Remplissage : couleur, tolérance, contiguïté,
 /// échantillonnage de tous les calques et opacité.
@@ -110,6 +111,40 @@ class BottomEraseAdvancedControls extends StatelessWidget {
           ownerId: _eraseOwnerId,
           controlIds: const ['restore'],
           icons: const {'restore': Icons.restore},
+        ),
+      ],
+    );
+  }
+}
+
+
+/// Pilule de l'outil Estompe : taille, force et mode « doigt ».
+class BottomSmudgeControls extends StatelessWidget {
+  const BottomSmudgeControls({super.key, required this.session});
+
+  final ImaginSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        BottomOptionSliderButtons(
+          session: session,
+          ownerId: _smudgeOwnerId,
+          controlIds: const ['size', 'strength'],
+          icons: const {
+            'size': Icons.line_weight,
+            'strength': Icons.water_drop_outlined,
+          },
+          keyPrefix: 'smudge',
+        ),
+        BottomOptionToggleButtons(
+          session: session,
+          ownerId: _smudgeOwnerId,
+          controlIds: const ['finger'],
+          icons: const {'finger': Icons.touch_app_outlined},
         ),
       ],
     );

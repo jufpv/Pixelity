@@ -17,6 +17,13 @@ const List<String> _retouchTools = [
   'warp',
 ];
 
+const List<String> _sidebarRetouchTools = [
+  'patch',
+  'lightBrush',
+  'detailBrush',
+  'warp',
+];
+
 Future<MockSession> _pumpEditor(
   WidgetTester tester, {
   Set<String> migratedBottomPillTools = kMigratedBottomPillTools,
@@ -51,7 +58,7 @@ void main() {
       );
       expect(scrollable, findsOneWidget);
 
-      for (final id in _retouchTools) {
+      for (final id in _sidebarRetouchTools) {
         final tool = catalog.toolById(id)!;
         final button = find.byKey(ValueKey('rail-tool-$id'));
         await tester.scrollUntilVisible(button, 100, scrollable: scrollable);
@@ -84,6 +91,16 @@ void main() {
           );
         }
       }
+
+      // L'Estompe est désormais migrée dans la pilule du bas.
+      session.selectTool('smudge');
+      await tester.pumpAndSettle();
+      expect(find.byType(ToolSettingsPanel), findsNothing);
+      expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-smudge')),
+        findsOneWidget,
+      );
 
       // Un réglage de retouche modifie bien la session de l'outil actif.
       session.selectTool('warp');

@@ -31,6 +31,7 @@ const Set<String> kMigratedBottomPillTools = <String>{
   'brush',
   'fill',
   'erase',
+  'smudge',
   'layerSelect',
 };
 
@@ -166,6 +167,14 @@ Widget? buildBottomToolPill(
       BottomPill(
         key: const ValueKey('bottom-pill-erase-advanced'),
         child: BottomEraseAdvancedControls(session: session),
+      ),
+    ]);
+  }
+  if (tool.id == 'smudge') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-smudge'),
+        child: BottomSmudgeControls(session: session),
       ),
     ]);
   }

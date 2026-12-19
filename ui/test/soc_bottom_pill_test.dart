@@ -382,6 +382,7 @@ void main() {
         'brush',
         'fill',
         'erase',
+        'smudge',
         'layerSelect',
       ]) {
         session.selectTool(id);
