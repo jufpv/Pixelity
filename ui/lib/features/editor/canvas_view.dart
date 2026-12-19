@@ -925,7 +925,7 @@ class _CanvasPaneState extends State<CanvasPane> {
           bottom: media.padding.bottom + 8,
         ),
         child: Align(
-          alignment: Alignment.topLeft,
+          alignment: Alignment.centerLeft,
           child: BottomToolPill(
             pills: [
               KeyedSubtree(

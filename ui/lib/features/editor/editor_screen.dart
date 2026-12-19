@@ -460,7 +460,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   bottom: 8.0 + navBottom,
                 ),
                 child: Align(
-                  alignment: Alignment.topLeft,
+                  alignment: Alignment.centerLeft,
                   child: bottomPill,
                 ),
               ),

@@ -355,6 +355,10 @@ void main() {
         tester.state<ScrollableState>(scrollables).position.maxScrollExtent,
         greaterThan(0),
       );
+      // Colonne trop haute pour l'écran : ancrée en haut, elle défile.
+      final viewport = tester.getRect(scroll);
+      expect(viewport.top, closeTo(62, 1));
+      expect(viewport.bottom, lessThanOrEqualTo(480 - 8 + 0.5));
       for (final key in const [
         'bottom-pill-colors',
         'bottom-pill-values',
@@ -441,7 +445,10 @@ void main() {
         find.byKey(const ValueKey('bottom-pill-shapes')),
       );
       expect(zone.left, closeTo(primary.right + 8, 1));
-      expect(zone.top, closeTo(62, 1));
+      // Colonne courte : centrée verticalement dans l'espace entre le header
+      // et la marge basse de l'éditeur.
+      const columnCenter = (62.0 + (900.0 - 8.0)) / 2;
+      expect(zone.center.dy, closeTo(columnCenter, 1));
       expect(zone.left, greaterThan(rail.right));
       expect(zone.width, closeTo(46, 1));
       expect(zone.right, lessThanOrEqualTo(layers.left - 8 + 0.5));
