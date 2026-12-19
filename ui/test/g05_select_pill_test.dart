@@ -148,7 +148,7 @@ void main() {
         );
 
         final standardSize = const Size(40, 40);
-        expect(tester.getSize(modeControl), const Size(120, 40));
+        expect(tester.getSize(modeControl), const Size(40, 120));
         for (final id in actionIds) {
           final button = find.byKey(ValueKey('control-action-tool:select-$id'));
           expect(button, findsOneWidget, reason: 'Action $id');

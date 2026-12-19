@@ -21,7 +21,7 @@ class BottomFillControls extends StatelessWidget {
     final color = tool?.options
         .where((control) => control.id == 'color')
         .firstOrNull;
-    return Row(
+    return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -91,7 +91,7 @@ class BottomEraseAdvancedControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -126,7 +126,7 @@ class BottomSmudgeControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [

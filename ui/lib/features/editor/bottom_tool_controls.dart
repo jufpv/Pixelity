@@ -27,7 +27,7 @@ class BottomControlList extends StatelessWidget {
       if (i > 0) items.add(const BottomControlDivider());
       items.add(_buildControl(context, controls[i]));
     }
-    return Row(
+    return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: items,
@@ -95,16 +95,16 @@ class BottomControlList extends StatelessWidget {
   }
 }
 
-/// Séparateur vertical fin entre deux contrôles de la pilule du bas.
+/// Séparateur horizontal fin entre deux contrôles superposés.
 class BottomControlDivider extends StatelessWidget {
   const BottomControlDivider({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 1,
-      height: 26,
-      margin: const EdgeInsets.symmetric(horizontal: Gaps.s),
+      width: 26,
+      height: 1,
+      margin: const EdgeInsets.symmetric(vertical: Gaps.xs),
       color: Pal.glassBorder,
     );
   }

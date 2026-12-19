@@ -152,6 +152,7 @@ class _BottomPenControlsState extends State<BottomPenControls>
         link: _thicknessLink,
         triggerKey: _thicknessKey,
         popupWidth: PillSliderWithPreview.slotWidth,
+        popupHeight: StrokeSizePreview.height + 4 + PillButton.height + 6,
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) => _closeSlider(),
@@ -211,7 +212,7 @@ class _BottomPenControlsState extends State<BottomPenControls>
       overlayChildBuilder: _popup,
       child: ListenableBuilder(
         listenable: _session,
-        builder: (context, _) => Row(
+        builder: (context, _) => Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [

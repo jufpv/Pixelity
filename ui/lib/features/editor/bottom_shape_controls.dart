@@ -33,7 +33,7 @@ class BottomShapeShapesControls extends StatelessWidget {
     return ValueListenableBuilder<String>(
       valueListenable: selectedShapeKind,
       builder: (context, selected, _) {
-        return Row(
+        return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -68,7 +68,7 @@ class BottomShapeColorsControls extends StatelessWidget {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
-        return Row(
+        return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -305,6 +305,9 @@ class _BottomShapeValuesControlsState
         link: link,
         triggerKey: triggerKey,
         popupWidth: PillSliderWithPreview.slotWidth,
+        popupHeight: activeId == 'strokeWidth'
+            ? StrokeSizePreview.height + 4 + PillButton.height + 6
+            : PillButton.height + 6,
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) => _close(),
@@ -362,7 +365,7 @@ class _BottomShapeValuesControlsState
       child: ListenableBuilder(
         listenable: _session,
         builder: (context, _) {
-          return Row(
+          return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -423,7 +426,7 @@ class BottomShapeBooleanControls extends StatelessWidget {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
-        return Row(
+        return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [

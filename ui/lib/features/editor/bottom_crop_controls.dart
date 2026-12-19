@@ -31,12 +31,12 @@ class BottomCropControls extends StatelessWidget {
         final ratioValue = ratio == null
             ? ''
             : session.choiceValue('tool:crop', ratio);
-        return Row(
+        return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             if (ratio != null)
-              Row(
+              Column(
                 key: const ValueKey('control-choice-tool:crop-ratio'),
                 mainAxisSize: MainAxisSize.min,
                 children: [

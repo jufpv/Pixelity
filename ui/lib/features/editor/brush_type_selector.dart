@@ -66,6 +66,7 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector>
         link: _link,
         triggerKey: _triggerKey,
         popupWidth: width,
+        popupHeight: math.min(406.0, maxHeight),
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) => _close(),

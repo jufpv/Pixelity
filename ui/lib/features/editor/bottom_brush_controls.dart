@@ -48,7 +48,7 @@ class BottomBrushControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = _brushControl('color');
     final blend = _brushControl('blend');
-    return Row(
+    return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -154,6 +154,7 @@ class _BrushBlendSelectorState extends State<_BrushBlendSelector>
         link: _link,
         triggerKey: _triggerKey,
         popupWidth: width,
+        popupHeight: 190,
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) => _close(),
@@ -328,6 +329,9 @@ class _BottomBrushSlidersControlsState
         link: link,
         triggerKey: triggerKey,
         popupWidth: PillSliderWithPreview.slotWidth,
+        popupHeight: activeId == 'size'
+            ? StrokeSizePreview.height + 4 + PillButton.height + 6
+            : PillButton.height + 6,
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) => _close(),
@@ -386,7 +390,7 @@ class _BottomBrushSlidersControlsState
       overlayChildBuilder: _popup,
       child: ListenableBuilder(
         listenable: _session,
-        builder: (context, _) => Row(
+        builder: (context, _) => Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [

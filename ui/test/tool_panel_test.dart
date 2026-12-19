@@ -1139,7 +1139,7 @@ void main() {
       expect(value('flow'), closeTo(0.8, 0.001));
       expect(value('spacing'), closeTo(0.08, 0.001));
 
-      // Les réglages numériques ouvrent une pilule PillSlider sous le bouton.
+      // Les réglages numériques ouvrent une pilule PillSlider à droite.
       final sizeTrigger = find.byKey(
         const ValueKey('control-slider-tool:brush-size'),
       );
@@ -1160,7 +1160,7 @@ void main() {
       );
       final triggerRect = tester.getRect(sizeTrigger);
       final popupRect = tester.getRect(sliderPill);
-      expect(popupRect.top, greaterThanOrEqualTo(triggerRect.bottom + 4));
+      expect(popupRect.left, greaterThanOrEqualTo(triggerRect.right + 4));
       expect(popupRect.left, greaterThanOrEqualTo(8 - 0.5));
       expect(popupRect.right, lessThanOrEqualTo(1200 - 8 + 0.5));
       final slider = find.descendant(
@@ -1174,7 +1174,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(PillSlider), findsNothing);
 
-      // Mode de fusion : pilule de choix sous le bouton.
+      // Mode de fusion : pilule de choix à droite du bouton.
       final blendTrigger = find.byKey(
         const ValueKey('control-choice-tool:brush-blend'),
       );
@@ -1183,8 +1183,8 @@ void main() {
       final blendPill = find.byKey(const ValueKey('brush-blend-pill'));
       expect(blendPill, findsOneWidget);
       expect(
-        tester.getRect(blendPill).top,
-        greaterThanOrEqualTo(tester.getRect(blendTrigger).bottom + 4),
+        tester.getRect(blendPill).left,
+        greaterThanOrEqualTo(tester.getRect(blendTrigger).right + 4),
       );
       expect(find.byKey(const ValueKey('brush-blend-Normal')), findsOneWidget);
       await tester.tap(
@@ -1956,12 +1956,12 @@ void main() {
         );
       }
       expect(
-        tester.getCenter(fill).dx,
-        lessThan(tester.getCenter(stroke).dx),
+        tester.getCenter(fill).dy,
+        lessThan(tester.getCenter(stroke).dy),
       );
       expect(
-        tester.getCenter(stroke).dx,
-        lessThan(tester.getCenter(thickness).dx),
+        tester.getCenter(stroke).dy,
+        lessThan(tester.getCenter(thickness).dy),
       );
       expect(
         find.byKey(const ValueKey('control-choice-tool:pen-mode')),
@@ -2057,7 +2057,7 @@ void main() {
   );
 
   testWidgets(
-    'pilule Plume : le curseur d’épaisseur s’ouvre sous le bouton et met à jour la session',
+    'pilule Plume : le curseur d’épaisseur s’ouvre à droite et met à jour la session',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -2115,7 +2115,7 @@ void main() {
       );
       final triggerRect = tester.getRect(trigger);
       final popupRect = tester.getRect(sliderPill);
-      expect(popupRect.top, greaterThanOrEqualTo(triggerRect.bottom + 4));
+      expect(popupRect.left, greaterThanOrEqualTo(triggerRect.right + 4));
       expect(popupRect.left, greaterThanOrEqualTo(8 - 0.5));
       expect(popupRect.right, lessThanOrEqualTo(1200 - 8 + 0.5));
 

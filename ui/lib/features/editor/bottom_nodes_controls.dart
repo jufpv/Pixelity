@@ -69,7 +69,7 @@ class BottomNodesControls extends StatelessWidget {
               subpath.closed || validRef.nodeIndex < subpath.nodes.length - 1;
         }
 
-        return Row(
+        return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [

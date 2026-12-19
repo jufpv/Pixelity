@@ -68,14 +68,14 @@ void main() {
       }
       for (var i = 1; i < keys.length; i++) {
         expect(
-          tester.getCenter(find.byKey(ValueKey(keys[i - 1]))).dx,
-          lessThan(tester.getCenter(find.byKey(ValueKey(keys[i]))).dx),
+          tester.getCenter(find.byKey(ValueKey(keys[i - 1]))).dy,
+          lessThan(tester.getCenter(find.byKey(ValueKey(keys[i]))).dy),
           reason: '${keys[i - 1]} avant ${keys[i]}',
         );
       }
       expect(find.byType(PillSlider), findsNothing);
 
-      // Tolérance : pilule PillSlider au-dessus du bouton.
+      // Tolérance : pilule PillSlider à droite du bouton.
       final toleranceTrigger = find.byKey(
         const ValueKey('control-slider-tool:fill-tolerance'),
       );
@@ -91,8 +91,8 @@ void main() {
         findsOneWidget,
       );
       expect(
-        tester.getRect(sliderPill).top,
-        greaterThanOrEqualTo(tester.getRect(toleranceTrigger).bottom + 4),
+        tester.getRect(sliderPill).left,
+        greaterThanOrEqualTo(tester.getRect(toleranceTrigger).right + 4),
       );
       tester
           .widget<Slider>(
@@ -208,7 +208,7 @@ void main() {
       }
       expect(find.byType(PillSlider), findsNothing);
 
-      // Taille : pilule PillSlider au-dessus et mise à jour de la session.
+      // Taille : pilule PillSlider à droite et mise à jour de la session.
       final sizeTrigger = find.byKey(
         const ValueKey('control-slider-tool:erase-size'),
       );
@@ -224,8 +224,8 @@ void main() {
         findsOneWidget,
       );
       expect(
-        tester.getRect(sliderPill).top,
-        greaterThanOrEqualTo(tester.getRect(sizeTrigger).bottom + 4),
+        tester.getRect(sliderPill).left,
+        greaterThanOrEqualTo(tester.getRect(sizeTrigger).right + 4),
       );
       final size = catalog
           .toolById('erase')!

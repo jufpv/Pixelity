@@ -19,7 +19,7 @@ class BottomArrangeControls extends StatelessWidget {
       builder: (context, _) {
         final controls =
             toolById('arrange')?.options ?? session.activeTool.options;
-        return Row(
+        return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [

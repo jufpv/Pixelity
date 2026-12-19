@@ -4,13 +4,12 @@ import '../../core/pill.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 
-/// Pilule de verre individuelle des options d'outil.
+/// Pilule de verre verticale individuelle des options d'outil.
 ///
-/// Elle ne défile jamais en interne dans le sens vertical : lorsqu'il y a
-/// plusieurs pilules, c'est la colonne [BottomToolPill] qui gère le défilement
-/// vertical de l'ensemble. Une pilule trop large pour l'écran (ex. les dix
-/// formes sur téléphone) garde son contenu accessible par un défilement
-/// horizontal interne, sans élargir la colonne au-delà de l'espace disponible.
+/// Ses contrôles sont empilés verticalement, comme dans le rail d'outils :
+/// la pilule est une capsule étroite de 46 px. Lorsqu'il y a plusieurs
+/// pilules, c'est la colonne [BottomToolPill] qui gère le défilement vertical
+/// de l'ensemble.
 class BottomPill extends StatelessWidget {
   const BottomPill({super.key, required this.child});
 
@@ -23,21 +22,7 @@ class BottomPill extends StatelessWidget {
       blur: 22,
       tint: Pal.pillTint,
       grouped: true,
-      child: Padding(
-        padding: Pill.defaultPadding,
-        child: ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context).copyWith(
-            overscroll: false,
-            scrollbars: false,
-          ),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const ClampingScrollPhysics(),
-            clipBehavior: Clip.none,
-            child: child,
-          ),
-        ),
-      ),
+      child: Padding(padding: Pill.defaultPadding, child: child),
     );
   }
 }

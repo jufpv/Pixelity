@@ -410,18 +410,20 @@ void main() {
         );
         expect(outer.scrollDirection, Axis.vertical, reason: id);
         expect(outer.physics, isA<ClampingScrollPhysics>(), reason: id);
-        // Chaque pilule garde un défilement horizontal de secours pour les
-        // rangées de boutons plus larges que l'espace disponible.
-        for (final pill in find
-            .descendant(
-              of: find.byType(BottomPill),
-              matching: find.byType(Scrollable),
-            )
-            .evaluate()) {
-          final axis = (pill.widget as Scrollable).axisDirection;
+        // Chaque pilule est une capsule verticale étroite, sans défilement
+        // interne : seules les actions de la colonne défilent verticalement.
+        expect(
+          find.descendant(
+            of: find.byType(BottomPill),
+            matching: find.byType(Scrollable),
+          ),
+          findsNothing,
+          reason: id,
+        );
+        for (final element in find.byType(BottomPill).evaluate()) {
           expect(
-            axis == AxisDirection.right || axis == AxisDirection.left,
-            isTrue,
+            tester.getSize(find.byWidget(element.widget)).width,
+            46,
             reason: id,
           );
         }

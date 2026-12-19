@@ -354,8 +354,8 @@ void main() {
         );
       }
       expect(
-        tester.getTopLeft(find.byTooltip('Masquer')).dx,
-        lessThan(tester.getTopLeft(find.byTooltip('Grouper')).dx),
+        tester.getTopLeft(find.byTooltip('Masquer')).dy,
+        lessThan(tester.getTopLeft(find.byTooltip('Grouper')).dy),
       );
 
       // La troisième pilule contient Dupliquer puis Supprimer.
@@ -378,8 +378,8 @@ void main() {
         );
       }
       expect(
-        tester.getTopLeft(find.byTooltip('Dupliquer')).dx,
-        lessThan(tester.getTopLeft(find.byTooltip('Supprimer')).dx),
+        tester.getTopLeft(find.byTooltip('Dupliquer')).dy,
+        lessThan(tester.getTopLeft(find.byTooltip('Supprimer')).dy),
       );
     },
   );

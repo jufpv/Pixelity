@@ -28,7 +28,7 @@ class _SelectionModeButtons extends StatelessWidget {
     if (modeControl == null) return const SizedBox.shrink();
     final ownerId = 'tool:$toolId';
     final modeValue = session.choiceValue(ownerId, modeControl);
-    return Row(
+    return Column(
       key: ValueKey('control-choice-tool:$toolId-mode'),
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -79,7 +79,7 @@ class BottomSelectControls extends StatelessWidget {
             if (byId[id] != null) byId[id]!,
         ];
 
-        return Row(
+        return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -118,7 +118,7 @@ class BottomLayerSelectControls extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: session,
-      builder: (context, _) => Row(
+      builder: (context, _) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -151,7 +151,7 @@ class BottomLayerSelectActions extends StatelessWidget {
         ];
         final canHide = selected.any((layer) => layer.visible);
         final canGroup = selected.isNotEmpty;
-        return Row(
+        return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -213,7 +213,7 @@ class BottomLayerSelectEditControls extends StatelessWidget {
         final canDuplicate = selectedIds.isNotEmpty;
         final canDelete =
             selectedIds.isNotEmpty && !_wouldRemoveAllLayers(selectedIds);
-        return Row(
+        return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [

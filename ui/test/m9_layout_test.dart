@@ -101,10 +101,18 @@ void main() {
       final pill = tester.getRect(
         find.byKey(const ValueKey('bottom-tool-pill-surface')),
       );
+      final viewport = tester.getRect(
+        find.byKey(const ValueKey('bottom-tool-pill-scroll')),
+      );
       expect(pill.left, closeTo(44 + 8 + 46 + 8, 1));
       expect(pill.top, closeTo(24 + 8 + 48 + 6, 1));
+      expect(pill.width, 46);
       expect(pill.right, lessThanOrEqualTo(layersAfterCrop.left - 8 + 0.5));
-      expect(pill.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
+      // La colonne de Rognage est assez haute pour défiler verticalement en
+      // paysage : son viewport reste dans les zones sûres.
+      expect(viewport.top, closeTo(24 + 8 + 48 + 6, 1));
+      expect(viewport.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
+      expect(viewport.left, closeTo(44 + 8 + 46 + 8, 1));
       expect(find.byType(BottomToolPill), findsOneWidget);
     },
   );

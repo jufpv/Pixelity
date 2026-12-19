@@ -164,12 +164,17 @@ class _BottomOptionSliderButtonsState
       return const SizedBox.shrink();
     }
     final icon = widget.icons[activeId] ?? Icons.tune;
+    final withSizePreview =
+        widget.ownerId == 'tool:erase' && activeId == 'size';
     return Align(
       alignment: Alignment.topLeft,
       child: PillPopupFollower(
         link: link,
         triggerKey: triggerKey,
         popupWidth: PillSliderWithPreview.slotWidth,
+        popupHeight: withSizePreview
+            ? StrokeSizePreview.height + 4 + PillButton.height + 6
+            : PillButton.height + 6,
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) => _close(),
@@ -196,8 +201,6 @@ class _BottomOptionSliderButtonsState
                       _session.setNumber(widget.ownerId, control.id, v),
                 ),
               );
-              final withSizePreview =
-                  widget.ownerId == 'tool:erase' && activeId == 'size';
               final content = withSizePreview
                   ? PillSliderWithPreview(
                       preview: StrokeSizePreview(
@@ -230,7 +233,7 @@ class _BottomOptionSliderButtonsState
       overlayChildBuilder: _popup,
       child: ListenableBuilder(
         listenable: _session,
-        builder: (context, _) => Row(
+        builder: (context, _) => Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -263,7 +266,7 @@ class BottomOptionToggleButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: session,
-      builder: (context, _) => Row(
+      builder: (context, _) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
