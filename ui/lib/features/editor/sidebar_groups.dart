@@ -8,13 +8,13 @@ import 'tool_rail.dart';
 const double _sidebarWidth = 46;
 const double _sidebarShadowOverflow = 96;
 
-/// Groupe de pilules de la sidebar droite (Rognage, texte, vectoriel,
-/// dessin puis photo/retouche), centré verticalement sous l'en-tête, qui
-/// défile en bloc s'il dépasse la hauteur disponible : les pilules restent
-/// entièrement déroulées et défilent ensemble, sans listes internes
-/// scrollables.
-class RightSidebar extends StatelessWidget {
-  const RightSidebar({
+/// Groupe de pilules de la sidebar d'outils à gauche (principaux, Disposition,
+/// texte, vectoriel, dessin puis photo/retouche), centré verticalement sous
+/// l'en-tête, qui défile en bloc s'il dépasse la hauteur disponible : les
+/// pilules restent entièrement déroulées et défilent ensemble, sans listes
+/// internes scrollables.
+class ToolRailSidebar extends StatelessWidget {
+  const ToolRailSidebar({
     super.key,
     required this.session,
     this.onTool,
@@ -50,9 +50,14 @@ class RightSidebar extends StatelessWidget {
   }
 }
 
-/// Zone scrollable de gauche dédiée aux calques : même défilement en bloc,
+/// Ancien nom du rail d'outils, conservé pour compatibilité.
+@Deprecated('Le rail d\'outils est désormais à gauche : utiliser ToolRailSidebar.')
+typedef RightSidebar = ToolRailSidebar;
+
+/// Zone scrollable de droite dédiée aux calques : même défilement en bloc,
 /// même masque progressif haut/bas et même marge de défilement que la zone
-/// de droite, mais avec une largeur suffisante pour afficher les calques.
+/// des outils à gauche, mais avec une largeur suffisante pour afficher les
+/// calques.
 class LayersSidebar extends StatelessWidget {
   const LayersSidebar({super.key, required this.session});
 

@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets(
-    'les pilules du rail droit s\'estompent aux bords de la zone scrollable',
+    'les pilules du rail gauche s\'estompent aux bords de la zone scrollable',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 500);

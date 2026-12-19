@@ -53,18 +53,24 @@ void main() {
       final primaryPill = tester.getRect(
         find.byKey(const ValueKey('rail-pill-primary-tools')),
       );
-      final rightRail = tester.getRect(
+      final rail = tester.getRect(
         find.byKey(const ValueKey('editor-rail')),
+      );
+      final layersPanel = tester.getRect(
+        find.byKey(const ValueKey('editor-layers-panel')),
       );
 
       expect(back.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(back.top, greaterThanOrEqualTo(24));
       expect(undoPill.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
+      expect(rail.left, greaterThanOrEqualTo(44 + 8 - 0.5));
+      expect(rail.right, lessThanOrEqualTo(44 + 8 + 46 + 0.5));
       expect(primaryPill.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(primaryPill.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
       expect(primaryPill.top, greaterThanOrEqualTo(24 + 48));
       expect(primaryPill.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
-      expect(rightRail.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
+      expect(layersPanel.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
+      expect(layersPanel.right, greaterThan(844 - 44 - 8 - 160));
 
       await tester.ensureVisible(
         find.byKey(const ValueKey('rail-panel-Réglages')),
@@ -75,10 +81,10 @@ void main() {
       expect(tester.takeException(), isNull);
 
       final panel = tester.getRect(
-        find.byKey(const ValueKey('editor-panel-right')),
+        find.byKey(const ValueKey('editor-panel-left')),
       );
-      expect(panel.right, lessThanOrEqualTo(844 - 44 - 62 + 0.5));
-      expect(panel.left, greaterThanOrEqualTo(0));
+      expect(panel.left, greaterThanOrEqualTo(44 + 8 + 46 + 8 - 0.5));
+      expect(panel.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
       expect(panel.top, greaterThanOrEqualTo(24 + 48 + 8));
       expect(panel.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
 
@@ -122,7 +128,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: 'ouverture $size');
 
-        final panel = find.byKey(const ValueKey('editor-panel-right'));
+        final panel = find.byKey(const ValueKey('editor-panel-left'));
         if (panel.evaluate().isNotEmpty) {
           final panelRect = tester.getRect(panel);
           final railRect = tester.getRect(

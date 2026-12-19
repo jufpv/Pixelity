@@ -51,8 +51,8 @@ void main() {
       final primaryPillBefore = tester.widget<Pill>(
         find.byKey(const ValueKey('rail-pill-primary-tools')),
       );
-      final rightSidebarBefore = tester.widget<RightSidebar>(
-        find.byType(RightSidebar),
+      final sidebarBefore = tester.widget<ToolRailSidebar>(
+        find.byType(ToolRailSidebar),
       );
       final panelBefore = tester.widget<ToolSettingsPanel>(
         find.byType(ToolSettingsPanel),
@@ -116,8 +116,8 @@ void main() {
       );
       expect(
         identical(
-          tester.widget<RightSidebar>(find.byType(RightSidebar)),
-          rightSidebarBefore,
+          tester.widget<ToolRailSidebar>(find.byType(ToolRailSidebar)),
+          sidebarBefore,
         ),
         isTrue,
       );

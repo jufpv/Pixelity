@@ -66,7 +66,7 @@ class RailPanelAction {
   final String tooltip;
 }
 
-/// Rail d'outils flottant (bord droit), découpé en **six pilules** en verre :
+/// Rail d'outils flottant (bord gauche), découpé en **six pilules** en verre :
 /// 1. les outils principaux (Main, Sélection de calque, Sélection) ;
 /// 2. Disposition, Recadrage puis Booléens ;
 /// 3. les outils texte (texte et texte sur tracé) ;
@@ -78,7 +78,7 @@ class RailPanelAction {
 /// Les couleurs appartiennent aux outils (réglage `tool:<id>/color`) et non
 /// plus à une pastille globale du rail. La pilule des outils principaux
 /// (Main, Sélection de calque, Sélection), [`PrimaryToolsPill`], ouvre la zone
-/// scrollable du rail droit, suivie de la pilule Disposition + Recadrage +
+/// scrollable du rail gauche, suivie de la pilule Disposition + Recadrage +
 /// Booléens.
 class ToolRail extends StatelessWidget {
   const ToolRail({
@@ -325,7 +325,7 @@ class ToolRail extends StatelessWidget {
   }
 }
 
-/// Pilule verticale accrochée en haut du rail droit, sous l'en-tête :
+/// Pilule verticale accrochée en haut du rail gauche, sous l'en-tête :
 /// outils principaux (Main, Sélection de calque, Sélection).
 class PrimaryToolsPill extends StatelessWidget {
   const PrimaryToolsPill({

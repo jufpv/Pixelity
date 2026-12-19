@@ -158,7 +158,7 @@ void main() {
 
       final panel = find.byType(EffectsPanel);
       expect(panel, findsOneWidget);
-      expect(tester.getCenter(panel).dx, greaterThan(600));
+      expect(tester.getCenter(panel).dx, lessThan(600));
       expect(
         find.descendant(of: panel, matching: find.text('Effets')),
         findsOneWidget,

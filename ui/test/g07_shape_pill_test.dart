@@ -422,8 +422,8 @@ void main() {
       final zone = tester.getRect(
         find.byKey(const ValueKey('bottom-tool-pill-scroll')),
       );
-      expect(zone.left, greaterThanOrEqualTo(layers.right + 12 - 0.5));
-      expect(zone.right, lessThanOrEqualTo(rail.left - 12 + 0.5));
+      expect(zone.left, greaterThanOrEqualTo(rail.right + 12 - 0.5));
+      expect(zone.right, lessThanOrEqualTo(layers.left - 12 + 0.5));
       expect(
         find.descendant(
           of: find.byType(BottomToolPill),

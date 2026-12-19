@@ -61,12 +61,12 @@ class _EditorScreenState extends State<EditorScreen> {
   /// dédié dans le rail : il s'ouvre en cliquant sur l'outil lui-même).
   static const String _toolPanel = 'Outil';
 
-  /// Panneau actif et son côté : les panneaux des outils principaux s'ouvrent
-  /// à gauche, ceux des autres outils et panneaux à droite. Un seul panneau
-  /// de ce type à la fois ; le panneau Calques a son propre interrupteur
+  /// Panneau actif et son côté : tous les panneaux s'ouvrent à gauche, à côté
+  /// du rail d'outils ; les calques occupent la droite. Un seul panneau de ce
+  /// type à la fois ; le panneau Calques a son propre interrupteur
   /// indépendant (_layersOpen).
   String? _panel = _toolPanel;
-  bool _panelOnLeft = false;
+  bool _panelOnLeft = true;
 
   /// Le panneau Calques est un interrupteur indépendant : il reste affiché
   /// quand un outil est sélectionné ou qu'un autre panneau s'ouvre.
@@ -81,9 +81,9 @@ class _EditorScreenState extends State<EditorScreen> {
   static const double _headerRowHeight = 48;
   static const double _railWidth = 40;
   static const double _pillWidth = _railWidth + 6;
-  static const double _rightRailWidth = _pillWidth;
+  static const double _railColumnWidth = _pillWidth;
   static const double _horizontalPillChrome = 6;
-  static const double _railInset = Gaps.s + _rightRailWidth + Gaps.s;
+  static const double _railInset = Gaps.s + _railColumnWidth + Gaps.s;
   static const double _rightHeaderPillWidth =
       _railWidth * 2 + 1 + _horizontalPillChrome;
   static const double _filePillMinExpandedWidth = 130;
@@ -364,25 +364,25 @@ class _EditorScreenState extends State<EditorScreen> {
     // sous la barre d'état ; les rails et panneaux commencent en dessous.
     final controlsTop = statusTop + Gaps.s;
     final panelTop = controlsTop + _headerRowHeight + 6;
-    // Quitter + Calques occupent la gauche ; la pilule Fichier est calée à
-    // gauche à leur suite. Son nom et son sous-titre ne s'affichent que si la
-    // place reste disponible avant la pastille Annuler/Zoom à droite.
-    final layersPillLeft = 8.0 + _pillWidth + 6.0;
+    // Quitter occupe la gauche, suivi de la pilule Fichier. À droite, la
+    // pilule Calques précède Annuler/Zoom. Le nom et le sous-titre du
+    // document ne s'affichent que si la place reste disponible entre les deux.
     final layersPillWidth = _railWidth * 2 + _horizontalPillChrome;
-    final filePillLeft = safeLeft + layersPillLeft + layersPillWidth + 6.0;
+    final filePillLeft = safeLeft + 8.0 + _pillWidth + 6.0;
     final undoPillLeft =
         media.size.width - safeRight - 8.0 - _rightHeaderPillWidth;
+    final layersPillLeft = undoPillLeft - 6.0 - layersPillWidth;
     final filePillAvailableWidth = math.max(
       _pillWidth,
-      undoPillLeft - 6.0 - filePillLeft,
+      layersPillLeft - 6.0 - filePillLeft,
     );
     final showFileDetails = filePillAvailableWidth >= _filePillMinExpandedWidth;
     final activeUsesBottomPill = usesBottomToolPill(
       session.activeToolId,
       migrated: widget.migratedBottomPillTools,
     );
-    // Zone de calques à gauche : sa largeur s'adapte aux lignes de calques,
-    // sans dépasser l'espace disponible avant le rail droit.
+    // Zone de calques à droite : sa largeur s'adapte aux lignes de calques,
+    // sans dépasser l'espace disponible après le rail d'outils à gauche.
     final availableLayersWidth = math.max(
       72.0,
       media.size.width -
@@ -390,7 +390,7 @@ class _EditorScreenState extends State<EditorScreen> {
           safeRight -
           8.0 -
           8.0 -
-          _rightRailWidth -
+          _railColumnWidth -
           8.0,
     );
     final layersSidebarWidth = math.min(
@@ -411,8 +411,10 @@ class _EditorScreenState extends State<EditorScreen> {
                 migrated: widget.migratedBottomPillTools,
                 onValidateCrop: _requestCropValidation,
                 penDraft: _penDraftController,
-                leftObstruction: _layersOpen ? 8.0 + layersSidebarWidth : 0.0,
-                rightObstruction: 8.0 + _rightRailWidth,
+                leftObstruction: 8.0 + _railColumnWidth,
+                rightObstruction: _layersOpen
+                    ? 8.0 + layersSidebarWidth
+                    : 0.0,
               );
               return pill ?? const SizedBox.shrink();
             },
@@ -486,7 +488,7 @@ class _EditorScreenState extends State<EditorScreen> {
                         ),
                       ),
                       Positioned(
-                        left: layersPillLeft + safeLeft,
+                        left: layersPillLeft,
                         top: 0,
                         child: Pill(
                           key: const ValueKey('editor-layers-pill'),
@@ -526,7 +528,7 @@ class _EditorScreenState extends State<EditorScreen> {
                           ),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(23),
-                            onTap: () => _selectPanel('Plus', left: false),
+                            onTap: () => _selectPanel('Plus', left: true),
                             child: Pill(
                               key: const ValueKey('editor-document-pill'),
                               axis: Axis.horizontal,
@@ -539,9 +541,9 @@ class _EditorScreenState extends State<EditorScreen> {
                                     ),
                                     icon: Icons.insert_drive_file_outlined,
                                     tooltip: l10n.t('more'),
-                                    active: _panel == 'Plus' && !_panelOnLeft,
+                                    active: _panel == 'Plus',
                                     onTap: () =>
-                                        _selectPanel('Plus', left: false),
+                                        _selectPanel('Plus', left: true),
                                   ),
                                 ),
                                 if (showFileDetails) ...[
@@ -624,7 +626,7 @@ class _EditorScreenState extends State<EditorScreen> {
                                 onTap: session.canUndo ? session.undo : null,
                                 onLongPress: () => setState(() {
                                   _panel = 'Historique';
-                                  _panelOnLeft = false;
+                                  _panelOnLeft = true;
                                 }),
                               ),
                             ),
@@ -651,7 +653,7 @@ class _EditorScreenState extends State<EditorScreen> {
           if (_layersOpen)
             Positioned(
               key: const ValueKey('editor-layers-panel'),
-              left: 8 + safeLeft,
+              right: 8 + safeRight,
               top: panelTop,
               bottom: 8 + navBottom,
               width: layersSidebarWidth,
@@ -679,18 +681,18 @@ class _EditorScreenState extends State<EditorScreen> {
             ),
           Positioned(
             key: const ValueKey('editor-rail'),
-            right: 8 + safeRight,
+            left: 8 + safeLeft,
             top: panelTop,
             bottom: 8 + navBottom,
-            width: _rightRailWidth,
-            child: RightSidebar(
+            width: _railColumnWidth,
+            child: ToolRailSidebar(
               session: session,
               onTool: _onToolSelected,
-              onEffects: () => _selectPanel('Effets', left: false),
-              effectsActive: _panel == 'Effets' && !_panelOnLeft,
-              panelActions: _rightPanelActions(l10n),
-              activePanels: _activeRightPanels(),
-              onPanel: _onRightRailPanel,
+              onEffects: () => _selectPanel('Effets', left: true),
+              effectsActive: _panel == 'Effets' && _panelOnLeft,
+              panelActions: _railPanelActions(l10n),
+              activePanels: _activePanels(),
+              onPanel: _onRailPanel,
             ),
           ),
           if (_panel == 'Plus')
@@ -741,7 +743,7 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
-  List<RailPanelAction> _rightPanelActions(AppStrings l10n) => [
+  List<RailPanelAction> _railPanelActions(AppStrings l10n) => [
     RailPanelAction(
       id: 'Styles',
       icon: Icons.auto_awesome,
@@ -759,9 +761,9 @@ class _EditorScreenState extends State<EditorScreen> {
     ),
   ];
 
-  Set<String> _activeRightPanels() => _panelOnLeft ? const {} : {?_panel};
+  Set<String> _activePanels() => {?_panel};
 
-  void _onRightRailPanel(String id) => _selectPanel(id, left: false);
+  void _onRailPanel(String id) => _selectPanel(id, left: true);
 
   /// Cliquer un outil ouvre systématiquement son volet de détails (en
   /// remplaçant tout autre panneau ouvert). Cliquer à nouveau sur l'outil
@@ -791,10 +793,10 @@ class _EditorScreenState extends State<EditorScreen> {
       setState(() => _panel = null);
       return;
     }
-    // Les outils de la pilule de gauche (Main, Disposition, Sélection)
-    // ouvrent leur panneau à gauche ; ceux des pilules de droite l'ouvrent à
-    // droite. Un seul panneau à la fois : l'autre côté se ferme.
-    final panelOnLeft = catalog.isPrimaryTool(resolvedId);
+    // Tous les panneaux d'outils s'ouvrent à gauche, à côté du rail d'outils,
+    // tandis que les calques restent visibles à droite. Un seul panneau à la
+    // fois : un autre panneau ouvert est remplacé.
+    const panelOnLeft = true;
     final sameTool = session.activeToolId == resolvedId;
     final showingToolPanel =
         _panel == _toolPanel && _panelOnLeft == panelOnLeft;
@@ -862,10 +864,10 @@ class _EditorScreenState extends State<EditorScreen> {
         session.toggleSnap();
       default:
         // Le panneau Plus est ouvert depuis la pastille du document : ses
-        // sous-panneaux s'ouvrent du même côté.
+        // sous-panneaux s'ouvrent à gauche, comme les autres panneaux.
         setState(() {
           _panel = action;
-          _panelOnLeft = false;
+          _panelOnLeft = true;
         });
     }
   }

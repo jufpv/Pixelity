@@ -50,10 +50,10 @@ class BottomToolPill extends StatelessWidget {
 
   final double maxWidth;
 
-  /// Largeur supplémentaire à réserver à gauche (panneau Calques).
+  /// Largeur supplémentaire à réserver à gauche (rail d'outils).
   final double leftObstruction;
 
-  /// Largeur supplémentaire à réserver à droite (rail d'outils).
+  /// Largeur supplémentaire à réserver à droite (panneau Calques).
   final double rightObstruction;
 
   ScrollConfiguration _noOverscroll(BuildContext context, Widget child) {

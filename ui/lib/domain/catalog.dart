@@ -115,7 +115,7 @@ const String booleanToolId = 'boolean';
 /// Sélection de calque, Sélection.
 const List<String> primaryToolIds = ['hand', layerSelectToolId, selectToolId];
 
-/// Outils épinglés dans la deuxième pilule du rail droit : Disposition,
+/// Outils épinglés dans la deuxième pilule du rail d'outils : Disposition,
 /// Recadrage puis Booléens.
 const List<String> topRightToolIds = ['arrange', 'crop', booleanToolId];
 

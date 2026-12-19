@@ -65,7 +65,7 @@ void main() {
       // Un panneau latéral conserve son BackdropFilter autonome.
       await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
       await tester.pumpAndSettle();
-      final panel = find.byKey(const ValueKey('editor-panel-right'));
+      final panel = find.byKey(const ValueKey('editor-panel-left'));
       expect(panel, findsOneWidget);
       final panelFilter = find.descendant(
         of: panel,
