@@ -91,7 +91,6 @@ void main() {
       toolButtons.map((element) => (element.widget.key! as ValueKey<String>).value),
       [
         'rail-tool-patch',
-        'rail-tool-lightBrush',
         'rail-tool-detailBrush',
         'rail-tool-warp',
       ],
@@ -143,6 +142,29 @@ void main() {
     expect(
       tester.getCenter(wandButton).dy,
       greaterThan(tester.getCenter(selectButton).dy),
+    );
+
+    // Éclaircir / Assombrir est un pinceau : bouton dans la pilule de dessin,
+    // juste sous Estompe, et retiré de la pilule photo.
+    final lightButton = find.byKey(const ValueKey('rail-tool-lightBrush'));
+    final smudgeButton = find.byKey(const ValueKey('rail-tool-smudge'));
+    expect(
+      find.descendant(of: drawingPill, matching: lightButton),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: photoPill, matching: lightButton),
+      findsNothing,
+    );
+    expect(
+      tester.getCenter(lightButton).dy,
+      greaterThan(tester.getCenter(smudgeButton).dy),
+    );
+    expect(
+      tester.getTopLeft(lightButton).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
+      ),
     );
   });
 
