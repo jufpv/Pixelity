@@ -28,6 +28,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('rail-tool-smudge')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-smudge')));
+      await tester.pumpAndSettle();
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);

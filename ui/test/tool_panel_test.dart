@@ -506,7 +506,10 @@ void main() {
     expect(find.byKey(const ValueKey('rail-pill-colors')), findsNothing);
     // Le bouton « Réglages de l'outil » du rail a disparu.
     expect(find.byKey(const ValueKey('rail-panel-Outils')), findsNothing);
-    // L'outil actif (pinceau) expose ses pilules du bas par défaut.
+    // Cliquer le pinceau (outil actif) affiche ses options à la place des
+    // outils.
+    await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
+    await tester.pumpAndSettle();
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byKey(const ValueKey('bottom-pill-brush')), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
@@ -519,6 +522,8 @@ void main() {
 
     // Chaque outil porte sa propre couleur : le sélecteur est ouvert depuis
     // le contrôle de l'outil, pas depuis un panneau global.
+    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
+    await tester.pumpAndSettle();
     session.selectLayer('l-title');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
@@ -600,15 +605,16 @@ void main() {
     expect(find.byKey(const ValueKey('bottom-pill-warp')), findsOneWidget);
     expect(session.activeToolId, 'warp');
 
-    // L'outil de sélection est un outil distinct dans la pilule principale,
-    // avec sa propre pilule du bas ; Disposition n'a plus de bascule Sélection.
+    // Fermer les options réaffiche la barre d'outils : l'outil de sélection
+    // y est distinct dans la pilule principale ; Disposition n'a plus de
+    // bascule Sélection.
+    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
+    await tester.pumpAndSettle();
     final selectRailButton = find.byKey(const ValueKey('rail-tool-select'));
     expect(selectRailButton, findsOneWidget);
     for (final legacy in ['selectRect', 'selectEllipse', 'lasso', 'polygon']) {
       expect(find.byKey(ValueKey('rail-tool-$legacy')), findsNothing);
     }
-    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
-    await tester.pumpAndSettle();
     final arrangeRailButton = find.byKey(const ValueKey('rail-tool-arrange'));
     await tester.ensureVisible(arrangeRailButton);
     await tester.pumpAndSettle();
@@ -948,9 +954,9 @@ void main() {
         .dy;
     expect(handTop, lessThan(nextTop));
 
-    // L'outil par défaut (pinceau) expose sa pilule du bas et les autres
-    // pilules d'outils. Un panneau non-outil peut s'ouvrir depuis le rail.
-    expect(find.byType(BottomToolPill), findsOneWidget);
+    // À l'ouverture, seuls les outils sont visibles ; les options n'apparaissent
+    // qu'après sélection d'un outil.
+    expect(find.byType(BottomToolPill), findsNothing);
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(
       find.byKey(const ValueKey('rail-pill-drawing-tools')),
@@ -960,8 +966,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsOneWidget);
 
-    // Cliquer la Main la sélectionne, referme le panneau et masque toutes
-    // les pilules d'outils sauf Main / Sélection de calque.
+    // Cliquer la Main la sélectionne, referme le panneau et laisse la barre
+    // d'outils visible.
     await tester.tap(find.byKey(const ValueKey('rail-tool-hand')));
     await tester.pumpAndSettle();
     expect(session.activeToolId, 'hand');
@@ -973,19 +979,14 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('rail-tool-layerSelect')), findsOneWidget);
-    for (final key in const [
-      'rail-pill-crop-tools',
-      'rail-pill-selection-tools',
-      'rail-pill-drawing-tools',
-      'rail-pill-warp-tools',
-      'rail-pill-photo-tools',
-    ]) {
-      expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
-    }
+    expect(
+      find.byKey(const ValueKey('rail-pill-drawing-tools')),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
-    'le switch Main / Sélection de calque glisse dans la colonne sans perdre son état',
+    'le switch Main / Sélection de calque vit dans la colonne d\'outils',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -1007,23 +1008,32 @@ void main() {
       final thumb = find.byKey(const ValueKey('pill-switch-thumb'));
       final primary = find.byKey(const ValueKey('rail-pill-primary-tools'));
       expect(thumb, findsOneWidget);
-      double relativeThumbY() =>
-          tester.getCenter(thumb).dy - tester.getRect(primary).top;
-      final start = relativeThumbY();
+      expect(find.descendant(of: primary, matching: thumb), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('rail-tool-layerSelect')),
+        findsOneWidget,
+      );
 
-      // Le passage Main → Sélection de calque ajoute la colonne d'options et
-      // les calques : la pilule de la colonne d'outils garde son état.
-      session.selectTool('layerSelect');
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 90));
-      final mid = relativeThumbY();
+      // Sélectionner la Sélection de calque remplace entièrement la colonne
+      // d'outils par ses options : jamais les deux côte à côte.
+      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
       await tester.pumpAndSettle();
-      final end = relativeThumbY();
-
-      expect(end, greaterThan(start + 30));
-      expect(mid, greaterThan(start + 1));
-      expect(mid, lessThan(end - 1));
       expect(session.activeToolId, 'layerSelect');
+      expect(find.byKey(const ValueKey('editor-rail')), findsNothing);
+      expect(find.byKey(const ValueKey('editor-options-row')), findsOneWidget);
+      expect(thumb, findsNothing);
+
+      // « Fermer » sélectionne la Main et réaffiche la barre d'outils avec le
+      // switch en position Main.
+      await tester.tap(
+        find.byKey(const ValueKey('bottom-options-close-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(session.activeToolId, 'hand');
+      expect(find.byKey(const ValueKey('editor-options-row')), findsNothing);
+      expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
+      expect(thumb, findsOneWidget);
+      expect(find.descendant(of: primary, matching: thumb), findsOneWidget);
     },
   );
 
@@ -1100,25 +1110,21 @@ void main() {
     final before = tester.state<ScrollableState>(scrollable).position.pixels;
     expect(before, greaterThan(0));
 
-    // Sélectionner l'outil (ouverture du panneau) ne remonte pas la liste.
+    // Sélectionner l'outil remplace la colonne d'outils par ses options.
     await tester.tap(find.byKey(const ValueKey('rail-tool-warp')));
     await tester.pumpAndSettle();
     expect(session.activeToolId, 'warp');
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byType(BottomToolPill), findsOneWidget);
-    expect(
-      tester.state<ScrollableState>(scrollable).position.pixels,
-      closeTo(before, 0.5),
-    );
+    expect(find.byKey(const ValueKey('editor-options-row')), findsOneWidget);
+    expect(find.byKey(const ValueKey('editor-rail')), findsNothing);
 
-    // Second clic : la position reste inchangée.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-warp')));
+    // Fermer les options sélectionne la Main et réaffiche les outils.
+    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
     await tester.pumpAndSettle();
-    expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(
-      tester.state<ScrollableState>(scrollable).position.pixels,
-      closeTo(before, 0.5),
-    );
+    expect(session.activeToolId, 'hand');
+    expect(find.byKey(const ValueKey('editor-options-row')), findsNothing);
+    expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
   });
 
   testWidgets(
@@ -1130,6 +1136,7 @@ void main() {
 
       final session = MockSession();
       addTearDown(session.dispose);
+      session.selectLayer('l-bg');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -1137,6 +1144,10 @@ void main() {
           home: EditorScreen(session: session),
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-brush')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
       await tester.pumpAndSettle();
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
@@ -1319,6 +1330,10 @@ void main() {
       expect(find.text('Grille'), findsOneWidget);
 
       // Les outils vectoriels n'apparaissent que pour un calque vectoriel.
+      await tester.tap(
+        find.byKey(const ValueKey('bottom-options-close-button')),
+      );
+      await tester.pumpAndSettle();
       session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-shape')));
@@ -1334,6 +1349,13 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('vector-boolean-union')), findsNothing);
+
+      // Fermer les options de Forme réaffiche la barre d'outils où la pilule
+      // Booléens est seule, puis l'ouvrir affiche sa colonne d'options dédiée.
+      await tester.tap(
+        find.byKey(const ValueKey('bottom-options-close-button')),
+      );
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('rail-pill-boolean-tools')),
         findsOneWidget,
@@ -1345,12 +1367,6 @@ void main() {
         ),
         findsOneWidget,
       );
-
-      // La pilule Booléens est seule et ouvre la colonne d'options dédiée.
-      await tester.tap(
-        find.byKey(const ValueKey('bottom-options-close-button')),
-      );
-      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-boolean')));
       await tester.pumpAndSettle();
       expect(session.activeToolId, 'boolean');
@@ -1625,10 +1641,6 @@ void main() {
       // La Sélection de calque affiche la liste à gauche et ses contrôles.
       await tester.ensureVisible(
         find.byKey(const ValueKey('rail-tool-layerSelect')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('bottom-options-close-button')),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
@@ -2298,6 +2310,10 @@ void main() {
           home: EditorScreen(session: session),
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-pen')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
       await tester.pumpAndSettle();
 
       await tester.tap(

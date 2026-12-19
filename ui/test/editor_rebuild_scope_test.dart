@@ -132,6 +132,7 @@ void main() {
       addTearDown(session.dispose);
       // Document déjà modifié : le tick de contrôle ne change pas l'en-tête.
       session.document!.dirty = true;
+      session.selectLayer('l-bg');
       session.selectTool('select');
 
       await tester.pumpWidget(
@@ -140,6 +141,8 @@ void main() {
           home: EditorScreen(session: session),
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
       await tester.pumpAndSettle();
 
       expect(find.byType(BottomToolPill), findsOneWidget);

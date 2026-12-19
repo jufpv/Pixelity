@@ -89,20 +89,15 @@ void main() {
         _expectLeftToolState(tester, session, id);
 
         if (id == 'hand') {
-          // En mode Main, seule la pilule Main / Sélection de calque reste.
+          // La barre d'outils reste visible après fermeture des options.
           expect(
             find.byKey(const ValueKey('rail-pill-primary-tools')),
             findsOneWidget,
           );
-          for (final key in const [
-            'rail-pill-crop-tools',
-            'rail-pill-selection-tools',
-            'rail-pill-drawing-tools',
-            'rail-pill-warp-tools',
-            'rail-pill-photo-tools',
-          ]) {
-            expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
-          }
+          expect(
+            find.byKey(const ValueKey('rail-pill-drawing-tools')),
+            findsOneWidget,
+          );
           continue;
         }
 

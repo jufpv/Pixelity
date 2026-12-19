@@ -26,6 +26,10 @@ Future<MockSession> _pumpWand(WidgetTester tester) async {
     ),
   );
   await tester.pumpAndSettle();
+  await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-wand')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('rail-tool-wand')));
+  await tester.pumpAndSettle();
   return session;
 }
 

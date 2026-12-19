@@ -137,6 +137,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
+      await tester.pumpAndSettle();
 
       final rootKey = _backdropOf(
         tester,

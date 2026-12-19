@@ -69,8 +69,9 @@ class _EditorScreenState extends State<EditorScreen> {
   String? _panel = _toolPanel;
   bool _panelOnLeft = true;
 
-  /// Vrai quand les options de l'outil actif remplacent la barre d'outils à
-  /// droite (animation d'ouverture) ; « Fermer » revient aux outils.
+  /// Vrai quand les options de l'outil actif remplacent complètement la
+  /// colonne d'outils à droite ; « Fermer » sélectionne la Main et réaffiche
+  /// la colonne d'outils.
   bool _optionsExpanded = false;
 
   final CanvasZoom _zoom = CanvasZoom();
@@ -80,6 +81,7 @@ class _EditorScreenState extends State<EditorScreen> {
   final ValueNotifier<bool> _canvasReady = ValueNotifier<bool>(false);
   bool _canvasLoading = false;
   bool _documentReady = false;
+  String _lastActiveToolId = '';
 
   static const double _headerRowHeight = 48;
   static const double _railWidth = 40;
@@ -105,6 +107,7 @@ class _EditorScreenState extends State<EditorScreen> {
   void initState() {
     super.initState();
     _shellSignature = _computeShellSignature();
+    _lastActiveToolId = widget.session.activeToolId;
     widget.session.addListener(_onSessionChanged);
     _canvasReady.addListener(_onCanvasReadyChanged);
     final loadCanvas =
@@ -146,6 +149,7 @@ class _EditorScreenState extends State<EditorScreen> {
       oldWidget.session.removeListener(_onSessionChanged);
       widget.session.addListener(_onSessionChanged);
       _optionsExpanded = false;
+      _lastActiveToolId = widget.session.activeToolId;
     }
     _shellSignature = _computeShellSignature();
   }
@@ -203,8 +207,20 @@ class _EditorScreenState extends State<EditorScreen> {
     ].join('\u0002');
   }
 
+  bool _toolShowsOptions(String id) {
+    if (id == 'hand') return false;
+    final tool = catalog.toolById(id);
+    return usesBottomToolPill(id, migrated: widget.migratedBottomPillTools) &&
+        ((tool?.options.isNotEmpty ?? false) || id == catalog.booleanToolId);
+  }
+
   void _onSessionChanged() {
     if (!mounted) return;
+    final activeToolId = session.activeToolId;
+    if (activeToolId != _lastActiveToolId) {
+      _lastActiveToolId = activeToolId;
+      _optionsExpanded = _toolShowsOptions(activeToolId);
+    }
     final signature = _computeShellSignature();
     if (signature == _shellSignature) return;
     _shellSignature = signature;
@@ -434,9 +450,6 @@ class _EditorScreenState extends State<EditorScreen> {
     final panelOnLeft = _panelOnLeft && !showLayersPanel;
     final bottomInset = 8.0 + navBottom;
     final toolRight = 8.0 + safeRight;
-    final optionsRight = _optionsExpanded
-        ? toolRight
-        : toolRight + _railColumnWidth + 6.0;
     final panelRight = toolRight + _railColumnWidth + 6.0;
     final availablePanelWidth = math.max(
       120.0,
@@ -666,50 +679,56 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
             ),
           Positioned(
-            key: const ValueKey('editor-rail'),
             right: toolRight,
             top: panelTop,
             bottom: bottomInset,
             width: _railColumnWidth,
-            child: IgnorePointer(
-              ignoring: _optionsExpanded,
-              child: AnimatedSlide(
-                offset: _optionsExpanded ? const Offset(1.4, 0) : Offset.zero,
-                duration: _dockAnimationDuration,
-                curve: Curves.easeOutCubic,
-                child: AnimatedOpacity(
-                  opacity: _optionsExpanded ? 0 : 1,
-                  duration: _dockAnimationDuration,
-                  child: ToolRailSidebar(
-                    session: session,
-                    onTool: _onToolSelected,
-                    onEffects: () => _selectPanel('Effets', left: true),
-                    effectsActive: _panel == 'Effets' && _panelOnLeft,
-                    panelActions: _railPanelActions(l10n),
-                    activePanels: _activePanels(),
-                    onPanel: _onRailPanel,
+            child: AnimatedSwitcher(
+              duration: _dockAnimationDuration,
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) {
+                final isOptions =
+                    child.key == const ValueKey('editor-options-row');
+                final begin = isOptions
+                    ? const Offset(-1, 0)
+                    : const Offset(1, 0);
+                return FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: begin,
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
                   ),
-                ),
-              ),
+                );
+              },
+              child: _optionsExpanded && bottomPill != null && panel == null
+                  ? KeyedSubtree(
+                      key: const ValueKey('editor-options-row'),
+                      child: Column(
+                        children: [
+                          OptionsClosePill(onTap: _closeOptions),
+                          const SizedBox(height: Gaps.s),
+                          Expanded(child: bottomPill),
+                        ],
+                      ),
+                    )
+                  : KeyedSubtree(
+                      key: const ValueKey('editor-rail'),
+                      child: ToolRailSidebar(
+                        session: session,
+                        onTool: _onToolSelected,
+                        onEffects: () => _selectPanel('Effets', left: true),
+                        effectsActive: _panel == 'Effets' && _panelOnLeft,
+                        panelActions: _railPanelActions(l10n),
+                        activePanels: _activePanels(),
+                        onPanel: _onRailPanel,
+                      ),
+                    ),
             ),
           ),
-          if (bottomPill != null && panel == null)
-            AnimatedPositioned(
-              key: const ValueKey('editor-options-row'),
-              duration: _dockAnimationDuration,
-              curve: Curves.easeOutCubic,
-              right: optionsRight,
-              top: panelTop,
-              bottom: bottomInset,
-              width: toolOptionsColumnWidth,
-              child: Column(
-                children: [
-                  OptionsClosePill(onTap: _closeOptions),
-                  const SizedBox(height: Gaps.s),
-                  Expanded(child: bottomPill),
-                ],
-              ),
-            ),
           if (_panel == 'Plus')
             Positioned.fill(
               child: FloatingWindow(
@@ -784,7 +803,13 @@ class _EditorScreenState extends State<EditorScreen> {
   /// remplaçant tout autre panneau ouvert). Cliquer à nouveau sur l'outil
   /// actif alors que son volet est déjà ouvert ferme le volet sans changer
   /// d'outil : il reste prêt à l'emploi avec ses réglages conservés.
-  void _closeOptions() => setState(() => _optionsExpanded = false);
+  void _closeOptions() {
+    session.selectTool('hand');
+    setState(() {
+      _optionsExpanded = false;
+      _panel = null;
+    });
+  }
 
   void _onToolSelected(String id) {
     final resolvedId = id;
@@ -792,13 +817,17 @@ class _EditorScreenState extends State<EditorScreen> {
       resolvedId,
       migrated: widget.migratedBottomPillTools,
     )) {
-      // Un second appui sur le Rognage quitte l'outil et revient à la Main,
-      // ce qui valide aussi le cadre de rognage en cours.
+      // Un second appui sur le Rognage quitte l'outil, valide le cadre en
+      // cours et réaffiche la barre d'outils.
       if (resolvedId == 'crop' && session.activeToolId == resolvedId) {
         _requestCropValidation();
-      } else {
-        session.selectTool(resolvedId);
+        setState(() {
+          _panel = null;
+          _optionsExpanded = false;
+        });
+        return;
       }
+      session.selectTool(resolvedId);
       final tool = catalog.toolById(resolvedId);
       final hasOptions =
           (tool?.options.isNotEmpty ?? false) ||
@@ -835,6 +864,7 @@ class _EditorScreenState extends State<EditorScreen> {
     setState(() {
       _panel = _toolPanel;
       _panelOnLeft = panelOnLeft;
+      _optionsExpanded = false;
     });
   }
 

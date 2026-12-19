@@ -314,6 +314,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
+      await tester.pumpAndSettle();
 
       final modes = find.byKey(const ValueKey('bottom-pill-layer-select'));
       final actions = find.byKey(
@@ -407,6 +409,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
+    await tester.pumpAndSettle();
 
     // Masquer : le calque masqué reste sélectionné.
     await tester.tap(find.byTooltip('Masquer'));
@@ -473,6 +477,8 @@ void main() {
         home: EditorScreen(session: session),
       ),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
     await tester.pumpAndSettle();
 
     // Masquer les deux calques sélectionnés : ils restent sélectionnés.

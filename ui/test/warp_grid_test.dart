@@ -72,6 +72,10 @@ Future<MockSession> _pumpWarp(
     ),
   );
   await tester.pumpAndSettle();
+  await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-warp')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('rail-tool-warp')));
+  await tester.pumpAndSettle();
   return effective;
 }
 

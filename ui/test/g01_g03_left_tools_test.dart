@@ -76,8 +76,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Un panneau non-outil s'ouvre depuis le rail, puis la Main le
-        // referme ; en mode Main, seule la pilule Main / Sélection de calque
-        // reste affichée.
+        // referme et la barre d'outils reste visible.
         await _tapKey(tester, const ValueKey('rail-panel-Réglages'));
         expect(find.byType(AdjustmentsPanel), findsOneWidget);
 
@@ -90,15 +89,10 @@ void main() {
           find.byKey(const ValueKey('rail-pill-primary-tools')),
           findsOneWidget,
         );
-        for (final key in const [
-          'rail-pill-crop-tools',
-          'rail-pill-selection-tools',
-          'rail-pill-drawing-tools',
-          'rail-pill-warp-tools',
-          'rail-pill-photo-tools',
-        ]) {
-          expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
-        }
+        expect(
+          find.byKey(const ValueKey('rail-pill-drawing-tools')),
+          findsOneWidget,
+        );
       },
     );
   });
@@ -150,10 +144,7 @@ void main() {
         }
         // La pilule du Rognage utilise les mêmes boutons circulaires 40×40
         // que Disposition, sans séparateur ni pastille personnalisée.
-        final standardSize = tester.getSize(
-          find.byKey(const ValueKey('rail-tool-crop')),
-        );
-        expect(standardSize, const Size(40, 40));
+        const standardSize = Size(40, 40);
         final ratioOptions = const [
           'Original',
           'Libre',
@@ -288,12 +279,12 @@ void main() {
       expect(session.activeToolId, 'crop');
       expect(find.byType(BottomToolPill), findsOneWidget);
 
-      // Fermer les options ramène la barre d'outils pour un second appui.
+      // Fermer les options sélectionne la Main et réaffiche la barre d'outils.
       await _tapKey(tester, const ValueKey('bottom-options-close-button'));
-      await _tapKey(tester, const ValueKey('rail-tool-crop'));
       expect(session.activeToolId, 'hand');
       expect(find.byType(BottomToolPill), findsNothing);
       expect(find.byType(ToolSettingsPanel), findsNothing);
+      expect(find.byKey(const ValueKey('rail-tool-crop')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -403,10 +394,7 @@ void main() {
           'Réinitialiser la transformation',
         ),
       };
-      final standardSize = tester.getSize(
-        find.byKey(const ValueKey('rail-tool-arrange')),
-      );
-      expect(standardSize, const Size(40, 40));
+      const standardSize = Size(40, 40);
       for (final entry in actions.entries) {
         final button = find.byKey(
           ValueKey('control-action-tool:arrange-${entry.key}'),

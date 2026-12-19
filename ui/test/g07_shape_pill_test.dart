@@ -429,7 +429,6 @@ void main() {
     await _pumpShapeEditor(tester, size: const Size(1200, 900));
     expect(find.byKey(const ValueKey('editor-layers-panel')), findsNothing);
 
-    final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
     final zone = tester.getRect(
       find.byKey(const ValueKey('bottom-tool-pill-scroll')),
     );
@@ -446,10 +445,6 @@ void main() {
     expect(zone.left, closeTo(1200 - 8 - 46, 1));
     expect(zone.top, closeTo(62 + 46 + 8, 1));
     expect(zone.bottom, closeTo(900 - 8, 1));
-    expect(rail.right, closeTo(1200 - 8, 0.5));
-    expect(rail.width, 46);
-    expect(rail.top, closeTo(62, 0.5));
-    expect(rail.bottom, closeTo(900 - 8, 0.5));
     expect(first.top, lessThan(second.top));
     expect(second.top, lessThan(third.top));
     expect(first.center.dx, closeTo(second.center.dx, 0.5));

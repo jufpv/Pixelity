@@ -1059,6 +1059,10 @@ void main() {
       session.addEffect(selected.id, 'gaussian');
       await _pumpDirect(tester);
       final effectId = selected.effects.last.id;
+      await tester.tap(
+        find.byKey(const ValueKey('bottom-options-close-button')),
+      );
+      await _pumpDirect(tester);
       await tester.tap(find.byKey(const ValueKey('rail-panel-Effets')));
       await _pumpDirect(tester);
       expect(find.byType(EffectsPanel), findsOneWidget);

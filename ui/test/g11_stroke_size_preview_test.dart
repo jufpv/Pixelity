@@ -24,6 +24,10 @@ Future<MockSession> _pumpTool(
     ),
   );
   await tester.pumpAndSettle();
+  await tester.ensureVisible(find.byKey(ValueKey('rail-tool-$toolId')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(ValueKey('rail-tool-$toolId')));
+  await tester.pumpAndSettle();
   return session;
 }
 
