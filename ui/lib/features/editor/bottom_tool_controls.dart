@@ -28,9 +28,7 @@ class BottomControlList extends StatelessWidget {
       if (i > 0) items.add(const BottomControlDivider());
       items.add(_buildControl(context, controls[i]));
     }
-    return BottomPillLayout(
-      children: items,
-    );
+    return BottomPillLayout(children: items);
   }
 
   Widget _buildControl(BuildContext context, ControlSpec control) {
@@ -277,33 +275,53 @@ class BottomChoiceControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final vertical = BottomPillAxisScope.of(context) == Axis.vertical;
+    final labelWidget = Text(
+      label,
+      style: const TextStyle(
+        fontFamily: UiFont.family,
+        fontSize: 10.5,
+        color: Pal.textDim,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+    final chips = [
+      for (final option in options)
+        _BottomChip(
+          label: option,
+          icon: icons[option],
+          iconOnly: iconOnlyOptions.contains(option),
+          active: option == value,
+          onTap: () => onChanged(option),
+        ),
+    ];
+    if (vertical) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Gaps.xs),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (showLabel) ...[labelWidget, const SizedBox(height: Gaps.xs)],
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: Gaps.xs,
+              runSpacing: Gaps.xs,
+              children: chips,
+            ),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Gaps.xs),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          if (showLabel) ...[
-            Text(
-              label,
-              style: const TextStyle(
-                fontFamily: UiFont.family,
-                fontSize: 10.5,
-                color: Pal.textDim,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(width: Gaps.xs),
-          ],
-          for (var i = 0; i < options.length; i++) ...[
+          if (showLabel) ...[labelWidget, const SizedBox(width: Gaps.xs)],
+          for (var i = 0; i < chips.length; i++) ...[
             if (i > 0) const SizedBox(width: Gaps.xs),
-            _BottomChip(
-              label: options[i],
-              icon: icons[options[i]],
-              iconOnly: iconOnlyOptions.contains(options[i]),
-              active: options[i] == value,
-              onTap: () => onChanged(options[i]),
-            ),
+            chips[i],
           ],
         ],
       ),

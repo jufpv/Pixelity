@@ -26,6 +26,7 @@ import 'panels/style_panel.dart';
 import 'panels/text_panel.dart';
 import 'sidebar_groups.dart';
 import 'bottom_pen_controls.dart';
+import 'bottom_tool_pill.dart';
 import 'tool_bottom_router.dart';
 import 'tool_rail.dart';
 import 'tool_settings_panel.dart';
@@ -68,6 +69,10 @@ class _EditorScreenState extends State<EditorScreen> {
   String? _panel = _toolPanel;
   bool _panelOnLeft = true;
 
+  /// Vrai quand les options de l'outil actif remplacent la barre d'outils à
+  /// droite (animation d'ouverture) ; « Fermer » revient aux outils.
+  bool _optionsExpanded = false;
+
   final CanvasZoom _zoom = CanvasZoom();
   final PenDraftController _penDraftController = PenDraftController();
   final WarpToolController _warpController = WarpToolController();
@@ -80,15 +85,13 @@ class _EditorScreenState extends State<EditorScreen> {
   static const double _railWidth = 40;
   static const double _pillWidth = _railWidth + 6;
   static const double _railColumnWidth = _pillWidth;
-  static const double _bottomToolBarHeight = 46;
-  static const double _bottomOptionRowHeight = 46;
   static const double _horizontalPillChrome = 6;
-  static const double _railInset = Gaps.s + _railColumnWidth + Gaps.s;
   static const double _rightHeaderPillWidth =
       _railWidth * 2 + 1 + _horizontalPillChrome;
   static const double _primaryHeaderPillWidth =
       _railWidth * 2 + _horizontalPillChrome;
   static const double _filePillMinExpandedWidth = 130;
+  static const Duration _dockAnimationDuration = Duration(milliseconds: 220);
 
   /// Dernière empreinte de l'état qui pilote la coque (en-tête, rails et
   /// présence de la pilule du bas). Les réglages de panneau et les valeurs de
@@ -144,6 +147,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (oldWidget.session != widget.session) {
       oldWidget.session.removeListener(_onSessionChanged);
       widget.session.addListener(_onSessionChanged);
+      _optionsExpanded = false;
     }
     _shellSignature = _computeShellSignature();
   }
@@ -364,13 +368,8 @@ class _EditorScreenState extends State<EditorScreen> {
     // La première rangée de pastilles vit dans la zone d'en-tête, collée
     // sous la barre d'état ; les rails et panneaux commencent en dessous.
     final controlsTop = statusTop + Gaps.s;
-    // La barre d'outils horizontale vit juste sous le header ; panneaux et
-    // calques commencent sous cette barre lorsqu'elle est affichée.
-    final toolBarTop = controlsTop + _headerRowHeight + 6;
     final showToolRail = hasToolRailPills(session);
-    final panelTop = showToolRail
-        ? toolBarTop + _bottomToolBarHeight + 6
-        : toolBarTop;
+    final panelTop = controlsTop + _headerRowHeight + 6;
     // Quitter occupe la gauche, suivi de la pilule Fichier ; à droite,
     // Annuler/Zoom précède la pilule Main / Sélection de calque tout à droite.
     // Le nom et le sous-titre du document ne s'affichent que si la place
@@ -419,31 +418,48 @@ class _EditorScreenState extends State<EditorScreen> {
                 onValidateCrop: _requestCropValidation,
                 penDraft: _penDraftController,
                 warpController: _warpController,
+                axis: Axis.vertical,
               );
               return pill ?? const SizedBox.shrink();
             },
           )
         : null;
     // Un seul type de panneau : même largeur, même position, même mécanique.
-    // Sur téléphone, le panneau occupe l'espace utile entre les deux rails ;
+    // Sur téléphone, le panneau occupe l'espace utile entre les zones fixes ;
     // sur tablette il reste borné à 340 px pour préserver le canevas.
     final requestedPanelWidth = (media.size.width * 0.70).clamp(240.0, 340.0);
-    final availablePanelWidth = math.max(
-      160.0,
-      media.size.width - safeLeft - safeRight - _railInset - _railInset - 8.0,
-    );
-    final panelWidth = math.min(requestedPanelWidth, availablePanelWidth);
     final panel = _panel == 'Plus'
         ? null
         : (activeUsesBottomPill && _panel == _toolPanel ? null : _panel);
     final showLayersPanel = session.activeToolId == catalog.layerSelectToolId;
     // Les calques occupent la gauche : un panneau ouvert passe à droite pour
-    // rester visible sans les recouvrir.
+    // rester visible sans les recouvrir, et s'arrête avant le dock d'outils.
     final panelOnLeft = _panelOnLeft && !showLayersPanel;
-    // La rangée d'options de l'outil actif reste en bas de l'écran ; panneaux
-    // et calques s'arrêtent au-dessus de cette rangée avec une marge.
-    final optionsRowBottom = 8.0 + navBottom;
-    final panelBottom = optionsRowBottom + _bottomOptionRowHeight + 8.0;
+    final bottomInset = 8.0 + navBottom;
+    final toolRight = 8.0 + safeRight;
+    final optionsRight = _optionsExpanded || !showToolRail
+        ? toolRight
+        : toolRight + _railColumnWidth + 6.0;
+    final panelRight =
+        toolRight + (showToolRail ? _railColumnWidth + 6.0 : 0.0);
+    final availablePanelWidth = math.max(
+      120.0,
+      panelOnLeft
+          ? media.size.width -
+                safeLeft -
+                safeRight -
+                8.0 -
+                8.0 -
+                (showToolRail ? _railColumnWidth + 6.0 : 0.0)
+          : media.size.width -
+                safeLeft -
+                safeRight -
+                8.0 -
+                layersSidebarWidth -
+                6.0 -
+                panelRight,
+    );
+    final panelWidth = math.min(requestedPanelWidth, availablePanelWidth);
 
     final scaffold = Scaffold(
       backgroundColor: Pal.bg,
@@ -462,15 +478,6 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
             ),
           ),
-          if (bottomPill != null && panel == null)
-            Positioned(
-              key: const ValueKey('editor-options-row'),
-              left: safeLeft + 8.0,
-              right: safeRight + 8.0,
-              bottom: optionsRowBottom,
-              height: _bottomOptionRowHeight,
-              child: bottomPill,
-            ),
           Positioned(
             key: const ValueKey('editor-header'),
             top: 0,
@@ -648,7 +655,7 @@ class _EditorScreenState extends State<EditorScreen> {
               key: const ValueKey('editor-layers-panel'),
               left: 8.0 + safeLeft,
               top: panelTop,
-              bottom: panelBottom,
+              bottom: bottomInset,
               width: layersSidebarWidth,
               child: LayersSidebar(
                 session: session,
@@ -661,9 +668,9 @@ class _EditorScreenState extends State<EditorScreen> {
                 panelOnLeft ? 'editor-panel-left' : 'editor-panel-right',
               ),
               left: panelOnLeft ? 8.0 + safeLeft : null,
-              right: panelOnLeft ? null : 8.0 + safeRight,
+              right: panelOnLeft ? null : panelRight,
               top: panelTop,
-              bottom: panelBottom,
+              bottom: bottomInset,
               width: panelWidth,
               child: GlassPanel(
                 radius: Radii.m,
@@ -678,18 +685,47 @@ class _EditorScreenState extends State<EditorScreen> {
           if (showToolRail)
             Positioned(
               key: const ValueKey('editor-rail'),
-              left: safeLeft + 8.0,
-              right: safeRight + 8.0,
-              top: toolBarTop,
-              height: _bottomToolBarHeight,
-              child: ToolRailSidebar(
-                session: session,
-                onTool: _onToolSelected,
-                onEffects: () => _selectPanel('Effets', left: true),
-                effectsActive: _panel == 'Effets' && _panelOnLeft,
-                panelActions: _railPanelActions(l10n),
-                activePanels: _activePanels(),
-                onPanel: _onRailPanel,
+              right: toolRight,
+              top: panelTop,
+              bottom: bottomInset,
+              width: _railColumnWidth,
+              child: IgnorePointer(
+                ignoring: _optionsExpanded,
+                child: AnimatedSlide(
+                  offset: _optionsExpanded ? const Offset(1.4, 0) : Offset.zero,
+                  duration: _dockAnimationDuration,
+                  curve: Curves.easeOutCubic,
+                  child: AnimatedOpacity(
+                    opacity: _optionsExpanded ? 0 : 1,
+                    duration: _dockAnimationDuration,
+                    child: ToolRailSidebar(
+                      session: session,
+                      onTool: _onToolSelected,
+                      onEffects: () => _selectPanel('Effets', left: true),
+                      effectsActive: _panel == 'Effets' && _panelOnLeft,
+                      panelActions: _railPanelActions(l10n),
+                      activePanels: _activePanels(),
+                      onPanel: _onRailPanel,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (bottomPill != null && panel == null)
+            AnimatedPositioned(
+              key: const ValueKey('editor-options-row'),
+              duration: _dockAnimationDuration,
+              curve: Curves.easeOutCubic,
+              right: optionsRight,
+              top: panelTop,
+              bottom: bottomInset,
+              width: toolOptionsColumnWidth,
+              child: Column(
+                children: [
+                  OptionsClosePill(onTap: _closeOptions),
+                  const SizedBox(height: Gaps.s),
+                  Expanded(child: bottomPill),
+                ],
               ),
             ),
           if (_panel == 'Plus')
@@ -766,6 +802,8 @@ class _EditorScreenState extends State<EditorScreen> {
   /// remplaçant tout autre panneau ouvert). Cliquer à nouveau sur l'outil
   /// actif alors que son volet est déjà ouvert ferme le volet sans changer
   /// d'outil : il reste prêt à l'emploi avec ses réglages conservés.
+  void _closeOptions() => setState(() => _optionsExpanded = false);
+
   void _onToolSelected(String id) {
     final resolvedId = id;
     if (usesBottomToolPill(
@@ -779,7 +817,14 @@ class _EditorScreenState extends State<EditorScreen> {
       } else {
         session.selectTool(resolvedId);
       }
-      setState(() => _panel = null);
+      final tool = catalog.toolById(resolvedId);
+      final hasOptions =
+          (tool?.options.isNotEmpty ?? false) ||
+          resolvedId == catalog.booleanToolId;
+      setState(() {
+        _panel = null;
+        _optionsExpanded = resolvedId != 'hand' && hasOptions;
+      });
       return;
     }
     final opensPanel = catalog.toolById(resolvedId)?.opensPanel ?? true;
@@ -787,7 +832,10 @@ class _EditorScreenState extends State<EditorScreen> {
     // éventuellement ouvert, sans rien afficher à la place.
     if (!opensPanel) {
       session.selectTool(resolvedId);
-      setState(() => _panel = null);
+      setState(() {
+        _panel = null;
+        _optionsExpanded = false;
+      });
       return;
     }
     // Les panneaux d'outils s'ouvrent à gauche, sauf quand les calques sont

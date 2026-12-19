@@ -7,11 +7,13 @@ import 'bottom_pill_layout.dart';
 import 'flexible_pill_column.dart';
 import 'sidebar_fade.dart';
 
-/// Pilule de verre horizontale individuelle des options d'outil.
+/// Largeur de la colonne verticale des options d'outil à droite.
+const double toolOptionsColumnWidth = 104;
+
+/// Pilule de verre individuelle des options d'outil.
 ///
-/// Ses contrôles sont alignés en ligne (capsule horizontale de 46 px de haut).
-/// Lorsqu'il y a plusieurs pilules, c'est la rangée [BottomToolPill] qui gère
-/// le défilement horizontal de l'ensemble.
+/// Ses contrôles suivent l'axe du [BottomPillAxisScope] parent : en ligne
+/// dans l'aperçu horizontal historique, en colonne dans la barre verticale.
 class BottomPill extends StatelessWidget {
   const BottomPill({super.key, required this.child});
 
@@ -19,6 +21,7 @@ class BottomPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final axis = BottomPillAxisScope.of(context);
     return FadingPill(
       builder: (context, fadeMask, blurFactor) => GlassPanel(
         radius: 28,
@@ -28,7 +31,7 @@ class BottomPill extends StatelessWidget {
         blurFactor: blurFactor,
         grouped: true,
         child: BottomPillAxisScope(
-          axis: Axis.horizontal,
+          axis: axis,
           child: Padding(padding: Pill.defaultPadding, child: child),
         ),
       ),
@@ -48,11 +51,16 @@ class BottomToolPill extends StatelessWidget {
     super.key,
     this.pills,
     this.children,
+    this.axis = Axis.horizontal,
     this.maxWidth = 920,
     this.columnWidth = pillColumnWidth,
     this.leftObstruction = 0,
     this.rightObstruction = 0,
   }) : assert(pills != null || children != null);
+
+  /// Orientation de la pile de pilules : horizontale historique ou verticale
+  /// dans le dock de droite.
+  final Axis axis;
 
   /// Pilules individuelles (chacune sans défilement interne).
   final List<Widget>? pills;
@@ -157,13 +165,52 @@ class BottomToolPill extends StatelessWidget {
     );
   }
 
+  Widget _verticalZone(BuildContext context) {
+    final items = <Widget>[];
+    for (var i = 0; i < pills!.length; i++) {
+      if (i > 0) items.add(const SizedBox(height: Gaps.s));
+      items.add(
+        KeyedSubtree(
+          key: ValueKey(
+            i == 0 ? 'bottom-tool-pill-surface' : 'bottom-tool-pill-surface-$i',
+          ),
+          child: pills![i],
+        ),
+      );
+    }
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: items,
+    );
+    return BottomPillAxisScope(
+      axis: Axis.vertical,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.hasBoundedWidth
+              ? constraints.maxWidth
+              : toolOptionsColumnWidth;
+          return FlexiblePillColumn(
+            scrollKey: const ValueKey('bottom-tool-pill-scroll'),
+            width: width,
+            child: content,
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasPills = pills != null;
     if (hasPills && pills!.isEmpty) return const SizedBox.shrink();
     if (!hasPills && children!.isEmpty) return const SizedBox.shrink();
 
-    if (hasPills) return _horizontalZone(context);
+    if (hasPills) {
+      return axis == Axis.vertical
+          ? _verticalZone(context)
+          : _horizontalZone(context);
+    }
 
     final insets = MediaQuery.viewPaddingOf(context);
     final navBottom = insets.bottom;
@@ -185,6 +232,53 @@ class BottomToolPill extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth),
           child: zone,
+        ),
+      ),
+    );
+  }
+}
+
+/// Bouton « Fermer » de la barre verticale d'options : revient aux outils.
+class OptionsClosePill extends StatelessWidget {
+  const OptionsClosePill({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Pill(
+      key: const ValueKey('bottom-options-close'),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('bottom-options-close-button'),
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: SizedBox(
+            width: toolOptionsColumnWidth - 6,
+            height: PillButton.height,
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: const [
+                    Icon(Icons.close, size: 17, color: Colors.white),
+                    SizedBox(width: 6),
+                    Text(
+                      'Fermer',
+                      style: TextStyle(
+                        fontFamily: UiFont.family,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

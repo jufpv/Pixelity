@@ -61,12 +61,11 @@ void main() {
       expect(back.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(back.top, greaterThanOrEqualTo(24));
       expect(undoPill.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
-      expect(rail.left, greaterThanOrEqualTo(44 + 8 - 0.5));
-      expect(rail.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
-      expect(rail.height, closeTo(46, 0.5));
-      // Les outils sont en haut, juste sous le header.
+      // Les outils sont à droite, en colonne sous le header.
+      expect(rail.right, closeTo(844 - 44 - 8, 0.5));
+      expect(rail.width, 46);
       expect(rail.top, closeTo(24 + 8 + 48 + 6, 0.5));
-      expect(rail.bottom, closeTo(24 + 8 + 48 + 6 + 46, 0.5));
+      expect(rail.bottom, closeTo(390 - 20 - 8, 0.5));
       // La pilule Main / Sélection de calque est tout à droite du header.
       expect(primaryPill.right, closeTo(844 - 44 - 8, 0.5));
       expect(primaryPill.left, greaterThan(undoPill.right));
@@ -74,7 +73,7 @@ void main() {
       expect(primaryPill.top, greaterThanOrEqualTo(24));
       expect(layersPanel.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(layersPanel.left, lessThan(44 + 8 + 160));
-      expect(layersPanel.top, greaterThanOrEqualTo(rail.bottom));
+      expect(layersPanel.top, closeTo(24 + 8 + 48 + 6, 0.5));
 
       await tester.ensureVisible(
         find.byKey(const ValueKey('rail-panel-Réglages')),
@@ -88,9 +87,9 @@ void main() {
         find.byKey(const ValueKey('editor-panel-right')),
       );
       expect(panel.left, greaterThan(layersPanel.right));
-      expect(panel.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
-      expect(panel.top, greaterThanOrEqualTo(rail.bottom));
-      expect(panel.bottom, lessThanOrEqualTo(390 - 20 - 8 - 46 - 8 + 0.5));
+      expect(panel.right, lessThanOrEqualTo(rail.left));
+      expect(panel.top, greaterThanOrEqualTo(24 + 48 + 8));
+      expect(panel.bottom, closeTo(390 - 20 - 8, 0.5));
 
       // La rangée d'options (Recadrage) est ancrée en bas de l'écran, dans
       // les zones sûres. Les calques, réservés à l'outil Sélection de calque,
@@ -110,17 +109,17 @@ void main() {
       final viewport = tester.getRect(
         find.byKey(const ValueKey('bottom-tool-pill-scroll')),
       );
-      expect(row.left, closeTo(44 + 8, 1));
       expect(row.right, closeTo(844 - 44 - 8, 1));
-      expect(row.height, closeTo(46, 0.5));
+      expect(row.left, closeTo(844 - 44 - 8 - 104, 1));
+      expect(row.top, closeTo(24 + 8 + 48 + 6, 1));
       expect(row.bottom, closeTo(390 - 20 - 8, 1));
-      expect(pill.height, 46);
-      expect(pill.width, 8 * 40 + 6);
+      expect(pill.width, 46);
+      expect(pill.height, 8 * 40 + 6);
       expect(pill.left, greaterThanOrEqualTo(row.left - 0.5));
       expect(pill.right, lessThanOrEqualTo(row.right + 0.5));
       expect(pill.center.dx, closeTo(row.center.dx, 1));
-      // Le défilement horizontal de la rangée reste dans les zones sûres.
-      expect(viewport.top, closeTo(row.top, 1));
+      // Le défilement vertical de la colonne reste dans la zone du dock.
+      expect(viewport.top, closeTo(row.top + 46 + 8, 1));
       expect(viewport.bottom, closeTo(row.bottom, 1));
       expect(viewport.left, closeTo(row.left, 1));
       expect(viewport.right, closeTo(row.right, 1));

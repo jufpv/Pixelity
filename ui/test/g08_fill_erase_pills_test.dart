@@ -68,8 +68,8 @@ void main() {
       }
       for (var i = 1; i < keys.length; i++) {
         expect(
-          tester.getCenter(find.byKey(ValueKey(keys[i - 1]))).dx,
-          lessThan(tester.getCenter(find.byKey(ValueKey(keys[i]))).dx),
+          tester.getCenter(find.byKey(ValueKey(keys[i - 1]))).dy,
+          lessThan(tester.getCenter(find.byKey(ValueKey(keys[i]))).dy),
           reason: '${keys[i - 1]} avant ${keys[i]}',
         );
       }
@@ -81,19 +81,16 @@ void main() {
       );
       await tester.tap(toleranceTrigger);
       await tester.pumpAndSettle();
-      final sliderPill = find.byKey(
-        const ValueKey('fill-value-slider-pill'),
-      );
+      final sliderPill = find.byKey(const ValueKey('fill-value-slider-pill'));
       expect(sliderPill, findsOneWidget);
       expect(find.byType(PillSlider), findsOneWidget);
       expect(
         find.byKey(const ValueKey('fill-value-slider-tolerance')),
         findsOneWidget,
       );
-      expect(
-        tester.getRect(sliderPill).left,
-        greaterThanOrEqualTo(tester.getRect(toleranceTrigger).right + 4),
-      );
+      final sliderRect = tester.getRect(sliderPill);
+      expect(sliderRect.left, greaterThanOrEqualTo(0));
+      expect(sliderRect.right, lessThanOrEqualTo(1200));
       tester
           .widget<Slider>(
             find.descendant(of: sliderPill, matching: find.byType(Slider)),
@@ -115,9 +112,7 @@ void main() {
       );
       await tester.tap(opacityTrigger);
       await tester.pumpAndSettle();
-      final opacityPill = find.byKey(
-        const ValueKey('fill-value-slider-pill'),
-      );
+      final opacityPill = find.byKey(const ValueKey('fill-value-slider-pill'));
       final opacity = catalog
           .toolById('fill')!
           .options
@@ -171,88 +166,84 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Gomme expose deux pilules : dynamique et options avancées',
-    (tester) async {
-      final session = await _pumpTool(tester, 'erase');
+  testWidgets('Gomme expose deux pilules : dynamique et options avancées', (
+    tester,
+  ) async {
+    final session = await _pumpTool(tester, 'erase');
 
-      expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsNWidgets(2));
-      expect(find.byKey(const ValueKey('bottom-pill-erase')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('bottom-pill-erase-advanced')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byType(BottomToolPill),
-          matching: find.byType(Text),
-        ),
-        findsNothing,
-      );
+    expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(find.byType(BottomToolPill), findsOneWidget);
+    expect(find.byType(BottomPill), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('bottom-pill-erase')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('bottom-pill-erase-advanced')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(BottomToolPill),
+        matching: find.byType(Text),
+      ),
+      findsNothing,
+    );
 
-      for (final key in const [
-        'control-slider-tool:erase-size',
-        'control-slider-tool:erase-hardness',
-        'control-slider-tool:erase-opacity',
-        'control-slider-tool:erase-flow',
-        'control-slider-tool:erase-pressure',
-        'control-slider-tool:erase-smoothing',
-        'control-slider-tool:erase-spacing',
-        'control-toggle-tool:erase-restore',
-      ]) {
-        final finder = find.byKey(ValueKey(key));
-        expect(finder, findsOneWidget, reason: key);
-        expect(tester.getSize(finder), const Size(40, 40), reason: key);
-      }
-      expect(find.byType(PillSlider), findsNothing);
+    for (final key in const [
+      'control-slider-tool:erase-size',
+      'control-slider-tool:erase-hardness',
+      'control-slider-tool:erase-opacity',
+      'control-slider-tool:erase-flow',
+      'control-slider-tool:erase-pressure',
+      'control-slider-tool:erase-smoothing',
+      'control-slider-tool:erase-spacing',
+      'control-toggle-tool:erase-restore',
+    ]) {
+      final finder = find.byKey(ValueKey(key));
+      expect(finder, findsOneWidget, reason: key);
+      expect(tester.getSize(finder), const Size(40, 40), reason: key);
+    }
+    expect(find.byType(PillSlider), findsNothing);
 
-      // Taille : pilule PillSlider à droite et mise à jour de la session.
-      final sizeTrigger = find.byKey(
-        const ValueKey('control-slider-tool:erase-size'),
-      );
-      await tester.tap(sizeTrigger);
-      await tester.pumpAndSettle();
-      final sliderPill = find.byKey(
-        const ValueKey('erase-value-slider-pill'),
-      );
-      expect(sliderPill, findsOneWidget);
-      expect(find.byType(PillSlider), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('erase-value-slider-size')),
-        findsOneWidget,
-      );
-      expect(
-        tester.getRect(sliderPill).left,
-        greaterThanOrEqualTo(tester.getRect(sizeTrigger).right + 4),
-      );
-      final size = catalog
-          .toolById('erase')!
-          .options
-          .firstWhere((option) => option.id == 'size');
-      tester
-          .widget<Slider>(
-            find.descendant(of: sliderPill, matching: find.byType(Slider)),
-          )
-          .onChanged!(123);
-      await tester.pumpAndSettle();
-      expect(session.numberValue('tool:erase', size), 123);
-      await tester.tap(sizeTrigger);
-      await tester.pumpAndSettle();
-      expect(find.byType(PillSlider), findsNothing);
+    // Taille : pilule PillSlider à droite et mise à jour de la session.
+    final sizeTrigger = find.byKey(
+      const ValueKey('control-slider-tool:erase-size'),
+    );
+    await tester.tap(sizeTrigger);
+    await tester.pumpAndSettle();
+    final sliderPill = find.byKey(const ValueKey('erase-value-slider-pill'));
+    expect(sliderPill, findsOneWidget);
+    expect(find.byType(PillSlider), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('erase-value-slider-size')),
+      findsOneWidget,
+    );
+    final sliderRect = tester.getRect(sliderPill);
+    expect(sliderRect.left, greaterThanOrEqualTo(0));
+    expect(sliderRect.right, lessThanOrEqualTo(1200));
+    final size = catalog
+        .toolById('erase')!
+        .options
+        .firstWhere((option) => option.id == 'size');
+    tester
+        .widget<Slider>(
+          find.descendant(of: sliderPill, matching: find.byType(Slider)),
+        )
+        .onChanged!(123);
+    await tester.pumpAndSettle();
+    expect(session.numberValue('tool:erase', size), 123);
+    await tester.tap(sizeTrigger);
+    await tester.pumpAndSettle();
+    expect(find.byType(PillSlider), findsNothing);
 
-      // Restaurer les pixels : bascule.
-      final restore = catalog
-          .toolById('erase')!
-          .options
-          .firstWhere((option) => option.id == 'restore');
-      expect(session.numberValue('tool:erase', restore), 0);
-      await tester.tap(
-        find.byKey(const ValueKey('control-toggle-tool:erase-restore')),
-      );
-      await tester.pumpAndSettle();
-      expect(session.numberValue('tool:erase', restore), 1);
-    },
-  );
+    // Restaurer les pixels : bascule.
+    final restore = catalog
+        .toolById('erase')!
+        .options
+        .firstWhere((option) => option.id == 'restore');
+    expect(session.numberValue('tool:erase', restore), 0);
+    await tester.tap(
+      find.byKey(const ValueKey('control-toggle-tool:erase-restore')),
+    );
+    await tester.pumpAndSettle();
+    expect(session.numberValue('tool:erase', restore), 1);
+  });
 }

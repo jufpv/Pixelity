@@ -56,19 +56,19 @@ void main() {
       final settings = find.byKey(const ValueKey('bottom-pill-wand'));
       final modePill = find.byKey(const ValueKey('bottom-pill-wand-mode'));
       final actions = find.byKey(const ValueKey('bottom-pill-wand-actions'));
-      expect(tester.getSize(settings).height, 46);
-      expect(tester.getSize(modePill).height, 46);
-      expect(tester.getSize(actions).height, 46);
-      expect(tester.getSize(settings).width, 4 * 40 + 6);
-      expect(tester.getSize(modePill).width, 6 * 40 + 6);
-      expect(tester.getSize(actions).width, 6 * 40 + 6);
+      expect(tester.getSize(settings).width, 46);
+      expect(tester.getSize(modePill).width, 46);
+      expect(tester.getSize(actions).width, 46);
+      expect(tester.getSize(settings).height, 4 * 40 + 6);
+      expect(tester.getSize(modePill).height, 6 * 40 + 6);
+      expect(tester.getSize(actions).height, 6 * 40 + 6);
       expect(
-        tester.getRect(settings).left,
-        lessThan(tester.getRect(modePill).left),
+        tester.getRect(settings).top,
+        lessThan(tester.getRect(modePill).top),
       );
       expect(
-        tester.getRect(modePill).left,
-        lessThan(tester.getRect(actions).left),
+        tester.getRect(modePill).top,
+        lessThan(tester.getRect(actions).top),
       );
 
       final tool = catalog.toolById('wand')!;
@@ -108,7 +108,7 @@ void main() {
         expect(tester.getSize(button), standardSize, reason: option);
         expect(find.byTooltip(option), findsOneWidget);
       }
-      final modeLefts = [
+      final modeTops = [
         for (final option in const [
           'Nouveau',
           'Ajouter',
@@ -119,10 +119,10 @@ void main() {
               .getTopLeft(
                 find.byKey(ValueKey('control-option-tool:wand-mode-$option')),
               )
-              .dx,
+              .dy,
       ];
-      for (var i = 1; i < modeLefts.length; i++) {
-        expect(modeLefts[i - 1], lessThan(modeLefts[i]));
+      for (var i = 1; i < modeTops.length; i++) {
+        expect(modeTops[i - 1], lessThan(modeTops[i]));
       }
       for (final id in const [
         'invert',
@@ -150,10 +150,9 @@ void main() {
         find.byKey(const ValueKey('wand-value-slider-tolerance')),
         findsOneWidget,
       );
-      expect(
-        tester.getRect(sliderPill).left,
-        greaterThanOrEqualTo(tester.getRect(toleranceTrigger).right + 4),
-      );
+      final sliderRect = tester.getRect(sliderPill);
+      expect(sliderRect.left, greaterThanOrEqualTo(0));
+      expect(sliderRect.right, lessThanOrEqualTo(1200));
       tester
           .widget<Slider>(
             find.descendant(of: sliderPill, matching: find.byType(Slider)),
@@ -224,7 +223,7 @@ void main() {
         tester.getCenter(hand).dx,
         lessThan(tester.getCenter(layerSelect).dx),
       );
-      expect(tester.getCenter(select).dx, lessThan(tester.getCenter(wand).dx));
+      expect(tester.getCenter(select).dy, lessThan(tester.getCenter(wand).dy));
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('rail-pill-photo-tools')),

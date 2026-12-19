@@ -66,6 +66,7 @@ Widget? buildBottomToolPill(
   VoidCallback? onValidateCrop,
   PenDraftController? penDraft,
   WarpToolController? warpController,
+  Axis axis = Axis.horizontal,
   double leftObstruction = 0,
   double rightObstruction = 0,
 }) {
@@ -77,6 +78,7 @@ Widget? buildBottomToolPill(
     double columnWidth = pillColumnWidth,
   }) => BottomToolPill(
     pills: pills,
+    axis: axis,
     columnWidth: columnWidth,
     leftObstruction: leftObstruction,
     rightObstruction: rightObstruction,

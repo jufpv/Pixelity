@@ -492,6 +492,10 @@ void main() {
           findsOneWidget,
         );
 
+        await tester.tap(
+          find.byKey(const ValueKey('bottom-options-close-button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
         await tester.pumpAndSettle();
         expect(session.activeToolId, 'brush');

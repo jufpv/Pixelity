@@ -181,9 +181,9 @@ void main() {
     // La zone s'adapte à la largeur des lignes compactes.
     expect(rect.width, greaterThan(46));
     expect(rect.width, lessThan(160));
-    // Les calques commencent sous la barre d'outils, désormais en haut.
-    expect(rect.top, 114);
-    expect(rect.bottom, lessThanOrEqualTo(900 - 8 - 46 - 8 + 0.5));
+    // Les calques commencent sous le header ; le dock d'outils est à droite.
+    expect(rect.top, 62);
+    expect(rect.bottom, lessThanOrEqualTo(900 - 8 + 0.5));
     // Défilement borné et aucun ShaderMask ancêtre qui casserait le
     // BackdropFilter des lignes.
     expect(

@@ -96,7 +96,7 @@ void main() {
       expect(fill, findsOneWidget);
       expect(tester.getSize(stroke), const Size(40, 40));
       expect(tester.getSize(fill), const Size(40, 40));
-      expect(tester.getCenter(fill).dx, lessThan(tester.getCenter(stroke).dx));
+      expect(tester.getCenter(fill).dy, lessThan(tester.getCenter(stroke).dy));
       expect(colorsPill, findsOneWidget);
 
       // Pilule 3 : deux boutons d'icônes ; les curseurs sont masqués.
@@ -150,11 +150,11 @@ void main() {
         find.descendant(of: sliderPill, matching: find.byType(Text)),
         findsNothing,
       );
-      final triggerRect = tester.getRect(strokeWidth);
       final popupRect = tester.getRect(sliderPill);
-      expect(popupRect.left, greaterThanOrEqualTo(triggerRect.right + 4));
       expect(popupRect.left, greaterThanOrEqualTo(8 - 0.5));
       expect(popupRect.right, lessThanOrEqualTo(1200 - 8 + 0.5));
+      expect(popupRect.top, greaterThanOrEqualTo(8 - 0.5));
+      expect(popupRect.bottom, lessThanOrEqualTo(900 - 8 + 0.5));
       final slider = find.descendant(
         of: sliderPill,
         matching: find.byType(Slider),
@@ -243,19 +243,19 @@ void main() {
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byKey(const ValueKey('shape-chip-star')), findsNothing);
 
-    double x(String key) => tester.getCenter(find.byKey(ValueKey(key))).dx;
+    double y(String key) => tester.getCenter(find.byKey(ValueKey(key))).dy;
     // Les 4 opérations booléennes, en icônes 40 × 40.
     for (final action in const ['union', 'subtract', 'intersect', 'exclude']) {
       final button = find.byKey(ValueKey('vector-boolean-$action'));
       expect(button, findsOneWidget, reason: action);
       expect(tester.getSize(button), const Size(40, 40), reason: action);
     }
-    final booleanX = [
+    final booleanY = [
       for (final action in const ['union', 'subtract', 'intersect', 'exclude'])
-        x('vector-boolean-$action'),
+        y('vector-boolean-$action'),
     ];
-    for (var i = 1; i < booleanX.length; i++) {
-      expect(booleanX[i - 1], lessThan(booleanX[i]));
+    for (var i = 1; i < booleanY.length; i++) {
+      expect(booleanY[i - 1], lessThan(booleanY[i]));
     }
     // L'icône Exclusion est un XOR : deux disques pleins, intersection vide.
     expect(
@@ -294,26 +294,31 @@ void main() {
     (tester) async {
       final session = await _pumpShapeEditor(tester);
 
-      // Les pilules sont alignées horizontalement dans l'ordre demandé :
+      // Les pilules sont empilées verticalement dans l'ordre demandé :
       // couleurs, valeurs puis formes.
-      double x(String key) => tester.getCenter(find.byKey(ValueKey(key))).dx;
-      expect(x('bottom-pill-colors'), lessThan(x('bottom-pill-values')));
-      expect(x('bottom-pill-values'), lessThan(x('bottom-pill-shapes')));
+      double y(String key) => tester.getCenter(find.byKey(ValueKey(key))).dy;
+      expect(y('bottom-pill-colors'), lessThan(y('bottom-pill-values')));
+      expect(y('bottom-pill-values'), lessThan(y('bottom-pill-shapes')));
       expect(
-        x('control-color-tool:shape-fill'),
-        lessThan(x('control-color-tool:shape-stroke')),
+        y('control-color-tool:shape-fill'),
+        lessThan(y('control-color-tool:shape-stroke')),
       );
       expect(
-        x('control-slider-tool:shape-strokeWidth'),
-        lessThan(x('control-slider-tool:shape-cornerRadius')),
+        y('control-slider-tool:shape-strokeWidth'),
+        lessThan(y('control-slider-tool:shape-cornerRadius')),
       );
-      final shapeX = [
-        for (final spec in vectorShapeLibrary) x('shape-chip-${spec.kind}'),
+      final shapeY = [
+        for (final spec in vectorShapeLibrary) y('shape-chip-${spec.kind}'),
       ];
-      for (var i = 1; i < shapeX.length; i++) {
-        expect(shapeX[i - 1], lessThan(shapeX[i]));
+      for (var i = 1; i < shapeY.length; i++) {
+        expect(shapeY[i - 1], lessThan(shapeY[i]));
       }
 
+      // Changer d'outil passe par le retour aux outils puis la sélection.
+      await tester.tap(
+        find.byKey(const ValueKey('bottom-options-close-button')),
+      );
+      await tester.pumpAndSettle();
       session.selectTool('boolean');
       await tester.pumpAndSettle();
       final bools = [
@@ -323,7 +328,7 @@ void main() {
           'intersect',
           'exclude',
         ])
-          x('vector-boolean-$action'),
+          y('vector-boolean-$action'),
       ];
       for (var i = 1; i < bools.length; i++) {
         expect(bools[i - 1], lessThan(bools[i]));
@@ -343,7 +348,7 @@ void main() {
       final scroll = find.byKey(const ValueKey('bottom-tool-pill-scroll'));
       expect(scroll, findsOneWidget);
       final outer = tester.widget<SingleChildScrollView>(scroll);
-      expect(outer.scrollDirection, Axis.horizontal);
+      expect(outer.scrollDirection, Axis.vertical);
       expect(outer.physics, isA<ClampingScrollPhysics>());
       final scrollables = find.descendant(
         of: find.byType(BottomToolPill),
@@ -354,11 +359,12 @@ void main() {
         tester.state<ScrollableState>(scrollables).position.maxScrollExtent,
         greaterThan(0),
       );
-      // Rangée trop large pour l'écran : ancrée à gauche, elle défile.
+      // Colonne trop haute pour l'écran : ancrée à droite, elle défile.
       final viewport = tester.getRect(scroll);
-      expect(viewport.left, closeTo(8, 1));
-      expect(viewport.right, lessThanOrEqualTo(390 - 8 + 0.5));
-      expect(viewport.height, closeTo(46, 0.5));
+      expect(viewport.right, closeTo(390 - 8, 1));
+      expect(viewport.left, closeTo(390 - 8 - 104, 1));
+      expect(viewport.top, closeTo(62 + 46 + 8, 1));
+      expect(viewport.bottom, closeTo(480 - 8, 1));
       for (final key in const [
         'bottom-pill-colors',
         'bottom-pill-values',
@@ -366,18 +372,18 @@ void main() {
       ]) {
         final pill = find.byKey(ValueKey(key));
         expect(pill, findsOneWidget, reason: key);
-        expect(tester.getSize(pill).height, 46, reason: key);
+        expect(tester.getSize(pill).width, 46, reason: key);
         expect(
           find.descendant(of: pill, matching: find.byType(Scrollable)),
           findsNothing,
-          reason: '$key : contenu horizontal sans défilement interne',
+          reason: '$key : contenu vertical sans défilement interne',
         );
       }
       final shapes = tester.getRect(
         find.byKey(const ValueKey('bottom-pill-shapes')),
       );
-      expect(shapes.width, 10 * 40 + 6);
-      expect(shapes.height, 46);
+      expect(shapes.width, 46);
+      expect(shapes.height, 10 * 40 + 6);
 
       // Même sur un petit écran, le bouton ouvre le curseur à droite et reste
       // manipulable.
@@ -396,9 +402,7 @@ void main() {
         matching: find.byType(Slider),
       );
       expect(slider, findsOneWidget);
-      final triggerRect = tester.getRect(valueButton);
       final popupRect = tester.getRect(sliderPill);
-      expect(popupRect.left, greaterThanOrEqualTo(triggerRect.right + 4));
       expect(popupRect.left, greaterThanOrEqualTo(8 - 0.5));
       expect(popupRect.right, lessThanOrEqualTo(390 - 8 + 0.5));
       expect(popupRect.top, greaterThanOrEqualTo(8 - 0.5));
@@ -419,7 +423,7 @@ void main() {
     },
   );
 
-  testWidgets('la rangée d\'actions reste ancrée en bas de l\'écran', (
+  testWidgets('la colonne d\'options reste à droite sous le header', (
     tester,
   ) async {
     await _pumpShapeEditor(tester, size: const Size(1200, 900));
@@ -438,24 +442,24 @@ void main() {
     final third = tester.getRect(
       find.byKey(const ValueKey('bottom-pill-shapes')),
     );
-    expect(zone.left, closeTo(8, 1));
     expect(zone.right, closeTo(1200 - 8, 1));
-    // Rangée d'options ancrée en bas ; les outils sont en haut.
-    expect(zone.height, closeTo(46, 1));
+    expect(zone.left, closeTo(1200 - 8 - 104, 1));
+    expect(zone.top, closeTo(62 + 46 + 8, 1));
     expect(zone.bottom, closeTo(900 - 8, 1));
-    expect(zone.bottom, greaterThan(rail.bottom));
+    expect(rail.right, closeTo(1200 - 8, 0.5));
+    expect(rail.width, 46);
     expect(rail.top, closeTo(62, 0.5));
-    expect(rail.height, closeTo(46, 0.5));
-    expect(first.left, lessThan(second.left));
-    expect(second.left, lessThan(third.left));
-    expect(first.center.dy, closeTo(second.center.dy, 0.5));
-    expect(second.center.dy, closeTo(third.center.dy, 0.5));
-    expect(first.height, 46);
-    expect(second.height, 46);
-    expect(third.height, 46);
-    expect(first.width, 2 * 40 + 6);
-    expect(second.width, 2 * 40 + 6);
-    expect(third.width, 10 * 40 + 6);
+    expect(rail.bottom, closeTo(900 - 8, 0.5));
+    expect(first.top, lessThan(second.top));
+    expect(second.top, lessThan(third.top));
+    expect(first.center.dx, closeTo(second.center.dx, 0.5));
+    expect(second.center.dx, closeTo(third.center.dx, 0.5));
+    expect(first.width, 46);
+    expect(second.width, 46);
+    expect(third.width, 46);
+    expect(first.height, 2 * 40 + 6);
+    expect(second.height, 2 * 40 + 6);
+    expect(third.height, 10 * 40 + 6);
     expect(
       find.descendant(
         of: find.byType(BottomToolPill),

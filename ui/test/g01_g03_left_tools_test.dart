@@ -212,10 +212,10 @@ void main() {
         );
         expect(originalIcon, findsOneWidget);
         expect(libreIcon, findsOneWidget);
-        // Original est placé avant Libre.
+        // Original est placé avant Libre (verticalement).
         expect(
-          tester.getCenter(originalIcon).dx,
-          lessThan(tester.getCenter(libreIcon).dx),
+          tester.getCenter(originalIcon).dy,
+          lessThan(tester.getCenter(libreIcon).dy),
         );
         // Plus aucun autre réglage de rognage dans la pilule.
         for (final key in const [
@@ -288,6 +288,8 @@ void main() {
       expect(session.activeToolId, 'crop');
       expect(find.byType(BottomToolPill), findsOneWidget);
 
+      // Fermer les options ramène la barre d'outils pour un second appui.
+      await _tapKey(tester, const ValueKey('bottom-options-close-button'));
       await _tapKey(tester, const ValueKey('rail-tool-crop'));
       expect(session.activeToolId, 'hand');
       expect(find.byType(BottomToolPill), findsNothing);
@@ -483,6 +485,7 @@ void main() {
         // Quitte l'outil actif initial (Pinceau) via un outil migré, puis
         // revient sur le Pinceau : ses réglages vivent dans les pilules du bas.
         await _tapKey(tester, const ValueKey('rail-tool-crop'));
+        await _tapKey(tester, const ValueKey('bottom-options-close-button'));
         await _tapKey(tester, const ValueKey('rail-tool-brush'));
         expect(session.activeToolId, 'brush');
         expect(find.byType(BottomToolPill), findsOneWidget);

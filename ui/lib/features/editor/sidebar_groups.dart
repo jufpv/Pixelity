@@ -7,11 +7,11 @@ import 'tool_rail.dart';
 
 const double _sidebarShadowOverflow = pillColumnShadowOverflow;
 
-/// Barre horizontale des pilules d'outils complémentaires juste sous le
-/// header (Disposition, sélection, texte, vectoriel, dessin, Déformation puis
+/// Barre verticale des pilules d'outils complémentaires à droite de
+/// l'écran (Disposition, sélection, texte, vectoriel, dessin, Déformation puis
 /// photo/retouche). La pilule principale Main / Sélection de calque vit dans
-/// l'en-tête. Les pilules sont centrées horizontalement quand elles tiennent
-/// dans la largeur disponible, puis défilent en bloc de gauche à droite sans
+/// l'en-tête. Les pilules sont centrées verticalement quand elles tiennent
+/// dans la hauteur disponible, puis défilent en bloc de haut en bas sans
 /// liste interne scrollable.
 class ToolRailSidebar extends StatelessWidget {
   const ToolRailSidebar({
@@ -35,57 +35,24 @@ class ToolRailSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final maxWidth = constraints.hasBoundedWidth
-            ? constraints.maxWidth
-            : 0.0;
-        final rail = ToolRail(
-          session: session,
-          axis: Axis.horizontal,
-          onTool: onTool,
-          onEffects: onEffects,
-          effectsActive: effectsActive,
-          panelActions: panelActions,
-          activePanels: activePanels,
-          onPanel: onPanel,
-        );
-        final scroll = NotificationListener<OverscrollIndicatorNotification>(
-          onNotification: (notification) {
-            notification.disallowIndicator();
-            return true;
-          },
-          child: ScrollConfiguration(
-            behavior: ScrollConfiguration.of(context)
-                .copyWith(overscroll: false, scrollbars: false),
-            child: SingleChildScrollView(
-              key: const ValueKey('bottom-tool-rail-scroll'),
-              scrollDirection: Axis.horizontal,
-              physics: const ClampingScrollPhysics(),
-              clipBehavior: Clip.none,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minWidth: maxWidth),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [rail],
-                ),
-              ),
-            ),
-          ),
-        );
-        return SizedBox(
-          width: constraints.hasBoundedWidth ? constraints.maxWidth : null,
-          height: constraints.hasBoundedHeight ? constraints.maxHeight : null,
-          child: scroll,
-        );
-      },
+    return FlexiblePillColumn(
+      scrollKey: const ValueKey('tool-rail-scroll'),
+      child: ToolRail(
+        session: session,
+        axis: Axis.vertical,
+        onTool: onTool,
+        onEffects: onEffects,
+        effectsActive: effectsActive,
+        panelActions: panelActions,
+        activePanels: activePanels,
+        onPanel: onPanel,
+      ),
     );
   }
 }
 
 /// Ancien nom du rail d'outils, conservé pour compatibilité.
-@Deprecated('La barre d\'outils est en bas : utiliser ToolRailSidebar.')
+@Deprecated('La barre d\'outils est à droite : utiliser ToolRailSidebar.')
 typedef RightSidebar = ToolRailSidebar;
 
 /// Zone scrollable de gauche dédiée aux calques : même défilement en bloc,

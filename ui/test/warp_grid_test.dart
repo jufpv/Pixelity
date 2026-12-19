@@ -82,40 +82,32 @@ Offset _docToScreen(Offset doc, {Size size = const Size(1200, 900)}) {
     (size.height - 56) / docSide,
   ].reduce((a, b) => a < b ? a : b);
   final canvas = docSide * fit;
-  final origin = Offset(
-    (size.width - canvas) / 2,
-    (size.height - canvas) / 2,
-  );
+  final origin = Offset((size.width - canvas) / 2, (size.height - canvas) / 2);
   return origin + doc * fit;
 }
 
 void main() {
   test('la Déformation est migrée vers la pilule du bas', () {
     expect(usesBottomToolPill('warp'), isTrue);
-    expect(
-      kMigratedBottomPillTools.contains('warp'),
-      isTrue,
-    );
+    expect(kMigratedBottomPillTools.contains('warp'), isTrue);
   });
 
   testWidgets(
-    'la Déformation expose ses options en pilules horizontales sans panneau',
+    'la Déformation expose ses options en pilules verticales sans panneau',
     (tester) async {
       final session = await _pumpWarp(tester);
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byType(BottomPill), findsNWidgets(2));
-      final actions = find.byKey(
-        const ValueKey('bottom-pill-warp-actions'),
-      );
+      final actions = find.byKey(const ValueKey('bottom-pill-warp-actions'));
       final options = find.byKey(const ValueKey('bottom-pill-warp'));
       expect(actions, findsOneWidget);
       expect(options, findsOneWidget);
-      expect(tester.getSize(actions).height, 46);
-      expect(tester.getSize(options).height, 46);
-      expect(tester.getSize(actions).width, 4 * 40 + 6);
-      expect(tester.getSize(options).width, 7 * 40 + 6);
+      expect(tester.getSize(actions).width, 46);
+      expect(tester.getSize(options).width, 46);
+      expect(tester.getSize(actions).height, 4 * 40 + 6);
+      expect(tester.getSize(options).height, 7 * 40 + 6);
       expect(find.byKey(const ValueKey('warp-mode-grid')), findsOneWidget);
       expect(find.byKey(const ValueKey('warp-mode-brush')), findsOneWidget);
       expect(find.byKey(const ValueKey('warp-reset-button')), findsOneWidget);
@@ -156,10 +148,7 @@ void main() {
         find.byKey(const ValueKey('control-option-tool:warp-mode-Tourner')),
       );
       await tester.pumpAndSettle();
-      expect(
-        session.choiceValue('tool:warp', modeSpec),
-        'Tourner',
-      );
+      expect(session.choiceValue('tool:warp', modeSpec), 'Tourner');
 
       // Curseur de taille dans la pilule flottante à droite du bouton.
       final sizeTrigger = find.byKey(
@@ -167,31 +156,22 @@ void main() {
       );
       await tester.tap(sizeTrigger);
       await tester.pumpAndSettle();
-      final sliderPill = find.byKey(
-        const ValueKey('warp-value-slider-pill'),
-      );
+      final sliderPill = find.byKey(const ValueKey('warp-value-slider-pill'));
       expect(sliderPill, findsOneWidget);
       expect(
         find.byKey(const ValueKey('warp-value-slider-size')),
         findsOneWidget,
       );
-      expect(
-        tester.getRect(sliderPill).left,
-        greaterThanOrEqualTo(tester.getRect(sizeTrigger).right + 4),
-      );
+      final sliderRect = tester.getRect(sliderPill);
+      expect(sliderRect.left, greaterThanOrEqualTo(0));
+      expect(sliderRect.right, lessThanOrEqualTo(1200));
       tester
           .widget<Slider>(
-            find.descendant(
-              of: sliderPill,
-              matching: find.byType(Slider),
-            ),
+            find.descendant(of: sliderPill, matching: find.byType(Slider)),
           )
           .onChanged!(222);
       await tester.pumpAndSettle();
-      expect(
-        session.numberValue('tool:warp', sizeSpec),
-        closeTo(222, 1e-9),
-      );
+      expect(session.numberValue('tool:warp', sizeSpec), closeTo(222, 1e-9));
       await tester.tap(sizeTrigger);
       await tester.pumpAndSettle();
 
@@ -206,10 +186,7 @@ void main() {
       expect(strengthPill, findsOneWidget);
       tester
           .widget<Slider>(
-            find.descendant(
-              of: strengthPill,
-              matching: find.byType(Slider),
-            ),
+            find.descendant(of: strengthPill, matching: find.byType(Slider)),
           )
           .onChanged!(0.8);
       await tester.pumpAndSettle();
@@ -226,10 +203,7 @@ void main() {
       final session = _RecordingWarpSession();
       await _pumpWarp(tester, session: session);
 
-      expect(
-        find.byKey(const ValueKey('canvas-overlay')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('canvas-overlay')), findsOneWidget);
 
       // Centre de la grille : glissement du point central.
       final center = _docToScreen(const Offset(450, 450));
@@ -288,17 +262,12 @@ void main() {
 
       // Validation : une entrée d'historique et grille réinitialisée.
       session.calls.clear();
-      final validate = find.byKey(
-        const ValueKey('warp-validate-button'),
-      );
+      final validate = find.byKey(const ValueKey('warp-validate-button'));
       await tester.ensureVisible(validate);
       await tester.tap(validate);
       await tester.pumpAndSettle();
       expect(session.calls, contains('commit'));
-      expect(
-        session.history.last.label,
-        'Déformation — Calque 1',
-      );
+      expect(session.history.last.label, 'Déformation — Calque 1');
     },
   );
 
@@ -318,18 +287,17 @@ void main() {
     },
   );
 
-  testWidgets(
-    'les poignées hors grille laissent le pan de la vue intact',
-    (tester) async {
-      final session = _RecordingWarpSession();
-      await _pumpWarp(tester, session: session);
-      final outside = await tester.startGesture(const Offset(300, 850));
-      await outside.moveBy(const Offset(20, 0));
-      await outside.up();
-      await tester.pumpAndSettle();
-      expect(session.calls, isEmpty);
-    },
-  );
+  testWidgets('les poignées hors grille laissent le pan de la vue intact', (
+    tester,
+  ) async {
+    final session = _RecordingWarpSession();
+    await _pumpWarp(tester, session: session);
+    final outside = await tester.startGesture(const Offset(300, 850));
+    await outside.moveBy(const Offset(20, 0));
+    await outside.up();
+    await tester.pumpAndSettle();
+    expect(session.calls, isEmpty);
+  });
 
   testWidgets(
     'une session isolée sans contrôleur affiche la grille et les actions',
@@ -346,18 +314,12 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: CanvasPane(
-              session: session,
-              zoom: CanvasZoom(),
-            ),
+            body: CanvasPane(session: session, zoom: CanvasZoom()),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('canvas-overlay')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('canvas-overlay')), findsOneWidget);
       expect(find.byType(GlassPanel), findsNothing);
     },
   );

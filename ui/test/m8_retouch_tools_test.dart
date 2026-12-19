@@ -56,16 +56,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('bottom-pill-smudge')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('bottom-pill-smudge')), findsOneWidget);
 
       for (final (id, pillKey) in const [
         ('lightBrush', 'bottom-pill-lightBrush'),
         ('detailBrush', 'bottom-pill-detailBrush'),
         ('patch', 'bottom-pill-patch'),
       ]) {
+        final close = find.byKey(const ValueKey('bottom-options-close-button'));
+        await tester.tap(close);
+        await tester.pumpAndSettle();
         final button = find.byKey(ValueKey('rail-tool-$id'));
         await tester.ensureVisible(button);
         await tester.pumpAndSettle();
@@ -78,12 +78,12 @@ void main() {
       }
 
       // La Déformation est elle aussi migrée : ses options sont des pilules.
-      final warpButton = find.byKey(const ValueKey('rail-tool-warp'));
-      await tester.scrollUntilVisible(
-        warpButton,
-        100,
-        scrollable: scrollable,
+      await tester.tap(
+        find.byKey(const ValueKey('bottom-options-close-button')),
       );
+      await tester.pumpAndSettle();
+      final warpButton = find.byKey(const ValueKey('rail-tool-warp'));
+      await tester.scrollUntilVisible(warpButton, 100, scrollable: scrollable);
       await tester.pumpAndSettle();
       await tester.tap(warpButton);
       await tester.pumpAndSettle();

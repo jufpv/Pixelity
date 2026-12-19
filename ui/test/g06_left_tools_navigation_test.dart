@@ -33,6 +33,14 @@ Future<void> _tapKey(WidgetTester tester, String key) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _closeOptions(WidgetTester tester) async {
+  final close = find.byKey(const ValueKey('bottom-options-close-button'));
+  if (close.evaluate().isNotEmpty) {
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+  }
+}
+
 void _expectLeftToolState(WidgetTester tester, MockSession session, String id) {
   expect(session.activeToolId, id);
   expect(
@@ -98,6 +106,9 @@ void main() {
           continue;
         }
 
+        // Fermer les options de l'outil courant ramène la barre d'outils.
+        await _closeOptions(tester);
+
         // Un panneau non lié à un outil s'ouvre correctement...
         await _tapKey(tester, 'rail-panel-Réglages');
         expect(find.byType(AdjustmentsPanel), findsOneWidget);
@@ -130,6 +141,7 @@ void main() {
 
       String? previousKey;
       for (final (id, key) in cases) {
+        await _closeOptions(tester);
         await _tapKey(tester, 'rail-tool-$id');
         _expectLeftToolState(tester, session, id);
         expect(
@@ -170,6 +182,7 @@ void main() {
 
       session.selectLayer('l-title');
       await tester.pumpAndSettle();
+      await _closeOptions(tester);
       final textButton = find.byKey(const ValueKey('rail-tool-text'));
       await tester.ensureVisible(textButton);
       await tester.pumpAndSettle();
@@ -192,6 +205,7 @@ void main() {
       final session = await _pumpEditor(tester, const Size(390, 844));
 
       for (final id in leftTools) {
+        await _closeOptions(tester);
         await _tapKey(tester, 'rail-tool-$id');
         _expectLeftToolState(tester, session, id);
       }
@@ -229,6 +243,7 @@ void main() {
         findsNothing,
       );
 
+      await _closeOptions(tester);
       await _tapKey(tester, 'rail-tool-select');
       expect(session.activeToolId, 'select');
       final modeChoice = find.byKey(

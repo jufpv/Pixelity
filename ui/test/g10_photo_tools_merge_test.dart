@@ -155,8 +155,8 @@ void main() {
     );
     expect(find.descendant(of: photoPill, matching: wandButton), findsNothing);
     expect(
-      tester.getCenter(wandButton).dx,
-      greaterThan(tester.getCenter(selectButton).dx),
+      tester.getCenter(wandButton).dy,
+      greaterThan(tester.getCenter(selectButton).dy),
     );
 
     // Éclaircir / Assombrir est un pinceau : bouton dans la pilule de dessin,
@@ -169,13 +169,13 @@ void main() {
     );
     expect(find.descendant(of: photoPill, matching: lightButton), findsNothing);
     expect(
-      tester.getCenter(lightButton).dx,
-      greaterThan(tester.getCenter(smudgeButton).dx),
+      tester.getCenter(lightButton).dy,
+      greaterThan(tester.getCenter(smudgeButton).dy),
     );
     expect(
-      tester.getTopLeft(lightButton).dx,
+      tester.getTopLeft(lightButton).dy,
       lessThan(
-        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dx,
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
       ),
     );
 
@@ -191,13 +191,13 @@ void main() {
       findsNothing,
     );
     expect(
-      tester.getCenter(detailButton).dx,
-      greaterThan(tester.getCenter(lightButton).dx),
+      tester.getCenter(detailButton).dy,
+      greaterThan(tester.getCenter(lightButton).dy),
     );
     expect(
-      tester.getTopLeft(detailButton).dx,
+      tester.getTopLeft(detailButton).dy,
       lessThan(
-        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dx,
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
       ),
     );
 
@@ -210,13 +210,13 @@ void main() {
     );
     expect(find.descendant(of: photoPill, matching: patchButton), findsNothing);
     expect(
-      tester.getCenter(patchButton).dx,
-      greaterThan(tester.getCenter(detailButton).dx),
+      tester.getCenter(patchButton).dy,
+      greaterThan(tester.getCenter(detailButton).dy),
     );
     expect(
-      tester.getTopLeft(patchButton).dx,
+      tester.getTopLeft(patchButton).dy,
       lessThan(
-        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dx,
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
       ),
     );
   });
