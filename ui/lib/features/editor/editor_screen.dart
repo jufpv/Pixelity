@@ -88,8 +88,6 @@ class _EditorScreenState extends State<EditorScreen> {
   static const double _horizontalPillChrome = 6;
   static const double _rightHeaderPillWidth =
       _railWidth * 2 + 1 + _horizontalPillChrome;
-  static const double _primaryHeaderPillWidth =
-      _railWidth * 2 + _horizontalPillChrome;
   static const double _filePillMinExpandedWidth = 130;
   static const Duration _dockAnimationDuration = Duration(milliseconds: 220);
 
@@ -368,14 +366,13 @@ class _EditorScreenState extends State<EditorScreen> {
     // La première rangée de pastilles vit dans la zone d'en-tête, collée
     // sous la barre d'état ; les rails et panneaux commencent en dessous.
     final controlsTop = statusTop + Gaps.s;
-    final showToolRail = hasToolRailPills(session);
     final panelTop = controlsTop + _headerRowHeight + 6;
     // Quitter occupe la gauche, suivi de la pilule Fichier ; à droite,
     // Annuler/Zoom précède la pilule Main / Sélection de calque tout à droite.
     // Le nom et le sous-titre du document ne s'affichent que si la place
     // reste disponible entre les deux.
     final filePillLeft = safeLeft + 8.0 + _pillWidth + 6.0;
-    final undoPillRight = 8.0 + safeRight + _primaryHeaderPillWidth + 6.0;
+    final undoPillRight = 8.0 + safeRight;
     final undoPillLeft =
         media.size.width - undoPillRight - _rightHeaderPillWidth;
     final filePillAvailableWidth = math.max(
@@ -437,11 +434,10 @@ class _EditorScreenState extends State<EditorScreen> {
     final panelOnLeft = _panelOnLeft && !showLayersPanel;
     final bottomInset = 8.0 + navBottom;
     final toolRight = 8.0 + safeRight;
-    final optionsRight = _optionsExpanded || !showToolRail
+    final optionsRight = _optionsExpanded
         ? toolRight
         : toolRight + _railColumnWidth + 6.0;
-    final panelRight =
-        toolRight + (showToolRail ? _railColumnWidth + 6.0 : 0.0);
+    final panelRight = toolRight + _railColumnWidth + 6.0;
     final availablePanelWidth = math.max(
       120.0,
       panelOnLeft
@@ -450,7 +446,8 @@ class _EditorScreenState extends State<EditorScreen> {
                 safeRight -
                 8.0 -
                 8.0 -
-                (showToolRail ? _railColumnWidth + 6.0 : 0.0)
+                _railColumnWidth -
+                6.0
           : media.size.width -
                 safeLeft -
                 safeRight -
@@ -596,20 +593,6 @@ class _EditorScreenState extends State<EditorScreen> {
                         ),
                       ),
                       Positioned(
-                        right: 8 + safeRight,
-                        top: 0,
-                        child: KeyedSubtree(
-                          key: const ValueKey('editor-primary-tools-pill'),
-                          child: PrimaryToolsPill(
-                            session: session,
-                            onTool: _onToolSelected,
-                            axis: Axis.horizontal,
-                            toolIds: catalog.primaryLayerToolIds,
-                            asSwitch: true,
-                          ),
-                        ),
-                      ),
-                      Positioned(
                         right: undoPillRight,
                         top: 0,
                         child: Pill(
@@ -682,35 +665,34 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
               ),
             ),
-          if (showToolRail)
-            Positioned(
-              key: const ValueKey('editor-rail'),
-              right: toolRight,
-              top: panelTop,
-              bottom: bottomInset,
-              width: _railColumnWidth,
-              child: IgnorePointer(
-                ignoring: _optionsExpanded,
-                child: AnimatedSlide(
-                  offset: _optionsExpanded ? const Offset(1.4, 0) : Offset.zero,
+          Positioned(
+            key: const ValueKey('editor-rail'),
+            right: toolRight,
+            top: panelTop,
+            bottom: bottomInset,
+            width: _railColumnWidth,
+            child: IgnorePointer(
+              ignoring: _optionsExpanded,
+              child: AnimatedSlide(
+                offset: _optionsExpanded ? const Offset(1.4, 0) : Offset.zero,
+                duration: _dockAnimationDuration,
+                curve: Curves.easeOutCubic,
+                child: AnimatedOpacity(
+                  opacity: _optionsExpanded ? 0 : 1,
                   duration: _dockAnimationDuration,
-                  curve: Curves.easeOutCubic,
-                  child: AnimatedOpacity(
-                    opacity: _optionsExpanded ? 0 : 1,
-                    duration: _dockAnimationDuration,
-                    child: ToolRailSidebar(
-                      session: session,
-                      onTool: _onToolSelected,
-                      onEffects: () => _selectPanel('Effets', left: true),
-                      effectsActive: _panel == 'Effets' && _panelOnLeft,
-                      panelActions: _railPanelActions(l10n),
-                      activePanels: _activePanels(),
-                      onPanel: _onRailPanel,
-                    ),
+                  child: ToolRailSidebar(
+                    session: session,
+                    onTool: _onToolSelected,
+                    onEffects: () => _selectPanel('Effets', left: true),
+                    effectsActive: _panel == 'Effets' && _panelOnLeft,
+                    panelActions: _railPanelActions(l10n),
+                    activePanels: _activePanels(),
+                    onPanel: _onRailPanel,
                   ),
                 ),
               ),
             ),
+          ),
           if (bottomPill != null && panel == null)
             AnimatedPositioned(
               key: const ValueKey('editor-options-row'),

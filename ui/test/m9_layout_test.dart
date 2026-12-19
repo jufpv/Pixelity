@@ -66,11 +66,12 @@ void main() {
       expect(rail.width, 46);
       expect(rail.top, closeTo(24 + 8 + 48 + 6, 0.5));
       expect(rail.bottom, closeTo(390 - 20 - 8, 0.5));
-      // La pilule Main / Sélection de calque est tout à droite du header.
-      expect(primaryPill.right, closeTo(844 - 44 - 8, 0.5));
-      expect(primaryPill.left, greaterThan(undoPill.right));
-      expect(primaryPill.top, closeTo(undoPill.top, 0.2));
-      expect(primaryPill.top, greaterThanOrEqualTo(24));
+      // La pilule Main / Sélection de calque est en tête de la colonne
+      // d'outils à droite, sous forme d'interrupteur vertical.
+      expect(primaryPill.width, 46);
+      expect(primaryPill.right, closeTo(rail.right, 0.5));
+      expect(primaryPill.top, greaterThan(rail.top));
+      expect(primaryPill.bottom, lessThanOrEqualTo(rail.bottom));
       expect(layersPanel.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(layersPanel.left, lessThan(44 + 8 + 160));
       expect(layersPanel.top, closeTo(24 + 8 + 48 + 6, 0.5));
@@ -110,7 +111,7 @@ void main() {
         find.byKey(const ValueKey('bottom-tool-pill-scroll')),
       );
       expect(row.right, closeTo(844 - 44 - 8, 1));
-      expect(row.left, closeTo(844 - 44 - 8 - 104, 1));
+      expect(row.left, closeTo(844 - 44 - 8 - 46, 1));
       expect(row.top, closeTo(24 + 8 + 48 + 6, 1));
       expect(row.bottom, closeTo(390 - 20 - 8, 1));
       expect(pill.width, 46);

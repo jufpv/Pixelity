@@ -156,8 +156,8 @@ void main() {
     expect(cropSize.width, drawingSize.width);
     // Dans l'en-tête, le switch est horizontal ; les pilules d'outils sont
     // verticales dans la colonne de droite.
-    expect(primarySize.height, 46);
-    expect(primarySize.width, 2 * 40 + 6);
+    expect(primarySize.width, 46);
+    expect(primarySize.height, 2 * 40 + 6);
     expect(selectionSize.width, 46);
     expect(selectionSize.height, 2 * 40 + 6);
     expect(drawingSize.height, 7 * 40 + 6);
@@ -190,9 +190,6 @@ void main() {
     final backRect = tester.getRect(
       find.byKey(const ValueKey('editor-back-pill')),
     );
-    final undoRect = tester.getRect(
-      find.byKey(const ValueKey('editor-undo-pill')),
-    );
     final primaryRect = tester.getRect(
       find.byKey(const ValueKey('rail-pill-primary-tools')),
     );
@@ -210,9 +207,11 @@ void main() {
     expect(railRect.top, closeTo(62, 0.5));
     expect(railRect.bottom, closeTo(900 - 8, 0.5));
     expect(primaryRect.right, closeTo(1200 - 8, 0.5));
-    expect(primaryRect.left, greaterThan(undoRect.right));
-    expect(primaryRect.center.dy, closeTo(undoRect.center.dy, 1));
-    expect(primaryRect.bottom, lessThan(railRect.top));
+    expect(primaryRect.width, 46);
+    expect(primaryRect.height, 2 * 40 + 6);
+    expect(primaryRect.top, greaterThanOrEqualTo(railRect.top));
+    expect(primaryRect.bottom, lessThanOrEqualTo(railRect.bottom));
+    expect(primaryRect.center.dx, closeTo(railRect.center.dx, 1));
     final cropRect = tester.getRect(
       find.byKey(const ValueKey('rail-pill-crop-tools')),
     );
@@ -220,6 +219,7 @@ void main() {
       find.byKey(const ValueKey('rail-pill-drawing-tools')),
     );
     expect(selectionRect.center.dx, closeTo(railRect.center.dx, 1));
+    expect(cropRect.top, greaterThan(primaryRect.bottom));
     expect(selectionRect.top, greaterThan(cropRect.bottom));
     expect(drawingRect.top, greaterThan(selectionRect.bottom));
     expect(drawingRect.top - selectionRect.bottom, closeTo(6, 0.5));
@@ -473,11 +473,11 @@ void main() {
     // Chaque pilule respecte son ordre interne : Main puis Sélection de
     // calque dans l'en-tête, Sélection puis Sélection par couleur en bas.
     expect(
-      tester.getTopLeft(find.byKey(const ValueKey('rail-tool-hand'))).dx,
+      tester.getTopLeft(find.byKey(const ValueKey('rail-tool-hand'))).dy,
       lessThan(
         tester
             .getTopLeft(find.byKey(const ValueKey('rail-tool-layerSelect')))
-            .dx,
+            .dy,
       ),
     );
     expect(
@@ -940,13 +940,13 @@ void main() {
 
     expect(find.byKey(const ValueKey('rail-tool-zoom')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-hand')), findsOneWidget);
-    final handLeft = tester
+    final handTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-tool-hand')))
-        .dx;
-    final nextLeft = tester
+        .dy;
+    final nextTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-tool-layerSelect')))
-        .dx;
-    expect(handLeft, lessThan(nextLeft));
+        .dy;
+    expect(handTop, lessThan(nextTop));
 
     // L'outil par défaut (pinceau) expose sa pilule du bas et les autres
     // pilules d'outils. Un panneau non-outil peut s'ouvrir depuis le rail.
@@ -985,7 +985,7 @@ void main() {
   });
 
   testWidgets(
-    'le switch Main / Sélection de calque glisse dans le header sans perdre son état',
+    'le switch Main / Sélection de calque glisse dans la colonne sans perdre son état',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -1005,17 +1005,20 @@ void main() {
       await tester.pumpAndSettle();
 
       final thumb = find.byKey(const ValueKey('pill-switch-thumb'));
+      final primary = find.byKey(const ValueKey('rail-pill-primary-tools'));
       expect(thumb, findsOneWidget);
-      final start = tester.getCenter(thumb).dx;
+      double relativeThumbY() =>
+          tester.getCenter(thumb).dy - tester.getRect(primary).top;
+      final start = relativeThumbY();
 
-      // Le passage Main → Sélection de calque ajoute la rangée d'options et
-      // les calques : la pilule du header doit garder son état pour animer.
-      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
+      // Le passage Main → Sélection de calque ajoute la colonne d'options et
+      // les calques : la pilule de la colonne d'outils garde son état.
+      session.selectTool('layerSelect');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 90));
-      final mid = tester.getCenter(thumb).dx;
+      final mid = relativeThumbY();
       await tester.pumpAndSettle();
-      final end = tester.getCenter(thumb).dx;
+      final end = relativeThumbY();
 
       expect(end, greaterThan(start + 30));
       expect(mid, greaterThan(start + 1));
@@ -1524,7 +1527,7 @@ void main() {
   );
 
   testWidgets(
-    'la pilule principale est dans l\'en-tête et la sélection précède le dessin',
+    'la pilule principale est en tête de la colonne d\'outils à droite',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 1400);
@@ -1556,13 +1559,12 @@ void main() {
       final drawingRect = tester.getRect(
         find.byKey(const ValueKey('rail-pill-drawing-tools')),
       );
-      // La pilule principale est dans l'en-tête tout à droite ; dans la
-      // colonne de droite, Disposition + Rognage précède la sélection pixel
-      // qui précède immédiatement le dessin.
-      expect(primaryRect.width, 2 * 40 + 6);
-      expect(primaryRect.height, 46);
+      // La pilule principale est en tête de la colonne d'outils à droite,
+      // suivie de Disposition + Rognage, sélection pixel puis dessin.
+      expect(primaryRect.width, 46);
+      expect(primaryRect.height, 2 * 40 + 6);
       expect(primaryRect.right, closeTo(1200 - 8, 0.5));
-      expect(primaryRect.top, lessThan(60));
+      expect(primaryRect.top, greaterThan(60));
       expect(selectionRect.width, 46);
       expect(selectionRect.height, 2 * 40 + 6);
       expect(cropRect.width, 46);
@@ -1570,22 +1572,22 @@ void main() {
       expect(primaryRect.bottom, lessThan(cropRect.top));
       expect(cropRect.top, lessThan(selectionRect.top));
       expect(selectionRect.top, lessThan(drawingRect.top));
+      expect(cropRect.top - primaryRect.bottom, closeTo(6, 0.5));
       expect(selectionRect.top - cropRect.bottom, closeTo(6, 0.5));
       expect(docRect.center.dx, lessThan(600));
-      expect(
-        find.ancestor(
-          of: find.byKey(const ValueKey('rail-pill-primary-tools')),
-          matching: find.byType(Scrollable),
-        ),
-        findsNothing,
-      );
-      expect(
-        find.ancestor(
-          of: find.byKey(const ValueKey('rail-pill-selection-tools')),
-          matching: find.byType(Scrollable),
-        ),
-        findsOneWidget,
-      );
+      for (final key in const [
+        'rail-pill-primary-tools',
+        'rail-pill-selection-tools',
+      ]) {
+        expect(
+          find.ancestor(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(Scrollable),
+          ),
+          findsOneWidget,
+          reason: key,
+        );
+      }
       final railRect = tester.getRect(
         find.byKey(const ValueKey('editor-rail')),
       );
@@ -1623,6 +1625,10 @@ void main() {
       // La Sélection de calque affiche la liste à gauche et ses contrôles.
       await tester.ensureVisible(
         find.byKey(const ValueKey('rail-tool-layerSelect')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('bottom-options-close-button')),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
@@ -1701,6 +1707,10 @@ void main() {
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byType(ToolSettingsPanel), findsNothing);
 
+      await tester.tap(
+        find.byKey(const ValueKey('bottom-options-close-button')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
       await tester.pumpAndSettle();
       expect(session.activeToolId, catalog.layerSelectToolId);
@@ -1711,7 +1721,7 @@ void main() {
     'la pilule Fichier se réduit au bouton icône quand le header est étroit',
     (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 700);
+      tester.view.physicalSize = const Size(280, 700);
       addTearDown(tester.view.reset);
 
       final session = MockSession();

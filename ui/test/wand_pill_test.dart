@@ -220,8 +220,8 @@ void main() {
         expect(find.descendant(of: primary, matching: button), findsNothing);
       }
       expect(
-        tester.getCenter(hand).dx,
-        lessThan(tester.getCenter(layerSelect).dx),
+        tester.getCenter(hand).dy,
+        lessThan(tester.getCenter(layerSelect).dy),
       );
       expect(tester.getCenter(select).dy, lessThan(tester.getCenter(wand).dy));
       expect(

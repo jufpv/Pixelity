@@ -8,7 +8,7 @@ import 'flexible_pill_column.dart';
 import 'sidebar_fade.dart';
 
 /// Largeur de la colonne verticale des options d'outil à droite.
-const double toolOptionsColumnWidth = 104;
+const double toolOptionsColumnWidth = 46;
 
 /// Pilule de verre individuelle des options d'outil.
 ///
@@ -238,7 +238,8 @@ class BottomToolPill extends StatelessWidget {
   }
 }
 
-/// Bouton « Fermer » de la barre verticale d'options : revient aux outils.
+/// Bouton « Fermer » de la barre verticale d'options : icône seule, revient
+/// aux outils.
 class OptionsClosePill extends StatelessWidget {
   const OptionsClosePill({super.key, required this.onTap});
 
@@ -248,38 +249,12 @@ class OptionsClosePill extends StatelessWidget {
   Widget build(BuildContext context) {
     return Pill(
       key: const ValueKey('bottom-options-close'),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: const ValueKey('bottom-options-close-button'),
-          borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
-          child: SizedBox(
-            width: toolOptionsColumnWidth - 6,
-            height: PillButton.height,
-            child: Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: const [
-                    Icon(Icons.close, size: 17, color: Colors.white),
-                    SizedBox(width: 6),
-                    Text(
-                      'Fermer',
-                      style: TextStyle(
-                        fontFamily: UiFont.family,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
+      child: PillButton(
+        key: const ValueKey('bottom-options-close-button'),
+        icon: Icons.close,
+        tooltip: 'Fermer',
+        active: false,
+        onTap: onTap,
       ),
     );
   }

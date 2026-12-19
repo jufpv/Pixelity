@@ -321,6 +321,16 @@ class ToolRail extends StatelessWidget {
       pills.add(pill);
     }
 
+    // La pilule Main / Sélection de calque vit en tête de la colonne
+    // d'outils à droite, sous forme d'interrupteur vertical.
+    addPill(
+      primaryPill(
+        key: const ValueKey('editor-primary-tools-pill'),
+        pillKey: const ValueKey('rail-pill-primary-tools'),
+        toolIds: catalog.primaryLayerToolIds,
+        asSwitch: true,
+      ),
+    );
     final showPills = hasToolRailPills(session);
     if (showPills && topTools.isNotEmpty) {
       addPill(

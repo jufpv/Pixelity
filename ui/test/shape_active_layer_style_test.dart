@@ -112,7 +112,14 @@ void main() {
         find.byKey(const ValueKey('color-picker-swatch-${0xFFE4572E}')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Fermer'));
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('color-picker-sheet')),
+              matching: find.byTooltip('Fermer'),
+            )
+            .last,
+      );
       await tester.pumpAndSettle();
 
       final layer = session.layers.firstWhere((l) => l.id == layerId);
@@ -318,7 +325,14 @@ void main() {
       expect(movedStop.offset, lessThan(1));
       expect(movedStop.offset, greaterThan(0.5));
 
-      await tester.tap(find.byTooltip('Fermer'));
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('color-picker-sheet')),
+              matching: find.byTooltip('Fermer'),
+            )
+            .last,
+      );
       await tester.pumpAndSettle();
       layer = session.layers.firstWhere((l) => l.id == layerId);
       expect(layer.vector!.fill!.kind, 'linear');

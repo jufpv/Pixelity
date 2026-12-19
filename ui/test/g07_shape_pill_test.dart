@@ -362,7 +362,7 @@ void main() {
       // Colonne trop haute pour l'écran : ancrée à droite, elle défile.
       final viewport = tester.getRect(scroll);
       expect(viewport.right, closeTo(390 - 8, 1));
-      expect(viewport.left, closeTo(390 - 8 - 104, 1));
+      expect(viewport.left, closeTo(390 - 8 - 46, 1));
       expect(viewport.top, closeTo(62 + 46 + 8, 1));
       expect(viewport.bottom, closeTo(480 - 8, 1));
       for (final key in const [
@@ -443,7 +443,7 @@ void main() {
       find.byKey(const ValueKey('bottom-pill-shapes')),
     );
     expect(zone.right, closeTo(1200 - 8, 1));
-    expect(zone.left, closeTo(1200 - 8 - 104, 1));
+    expect(zone.left, closeTo(1200 - 8 - 46, 1));
     expect(zone.top, closeTo(62 + 46 + 8, 1));
     expect(zone.bottom, closeTo(900 - 8, 1));
     expect(rail.right, closeTo(1200 - 8, 0.5));

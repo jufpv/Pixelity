@@ -45,6 +45,7 @@ void main() {
       );
       expect(scrollableState.position.maxScrollExtent, greaterThan(50));
       for (final key in const [
+        'rail-pill-primary-tools',
         'rail-pill-selection-tools',
         'rail-pill-crop-tools',
         'rail-pill-drawing-tools',
@@ -100,8 +101,8 @@ void main() {
     expect(row.top, closeTo(62, 1));
     expect(row.bottom, closeTo(500 - 8, 1));
     expect(row.right, closeTo(rail.left - 6, 1));
-    expect(row.width, closeTo(104, 0.5));
-    expect(row.left, closeTo(rail.left - 6 - 104, 1));
+    expect(row.width, closeTo(46, 0.5));
+    expect(row.left, closeTo(rail.left - 6 - 46, 1));
 
     final scroll = find.byKey(const ValueKey('bottom-tool-pill-scroll'));
     final scrollView = tester.widget<SingleChildScrollView>(scroll);
