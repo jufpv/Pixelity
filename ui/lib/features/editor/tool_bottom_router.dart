@@ -37,6 +37,7 @@ const Set<String> kMigratedBottomPillTools = <String>{
   'smudge',
   'lightBrush',
   'detailBrush',
+  'patch',
   'layerSelect',
 };
 
@@ -216,6 +217,18 @@ Widget? buildBottomToolPill(
       BottomPill(
         key: const ValueKey('bottom-pill-detailBrush'),
         child: BottomDetailBrushControls(session: session),
+      ),
+    ]);
+  }
+  if (tool.id == 'patch') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-patch'),
+        child: BottomPatchControls(session: session),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-patch-options'),
+        child: BottomPatchOptionsControls(session: session),
       ),
     ]);
   }

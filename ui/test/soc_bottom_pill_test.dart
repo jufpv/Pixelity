@@ -385,6 +385,7 @@ void main() {
         'smudge',
         'lightBrush',
         'detailBrush',
+        'patch',
         'layerSelect',
       ]) {
         session.selectTool(id);

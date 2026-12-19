@@ -18,7 +18,6 @@ const List<String> _retouchTools = [
 ];
 
 const List<String> _sidebarRetouchTools = [
-  'patch',
   'warp',
 ];
 
@@ -90,8 +89,8 @@ void main() {
         }
       }
 
-      // L'Estompe, Éclaircir / Assombrir et Détails sont migrés dans les
-      // pilules du bas.
+      // L'Estompe, Éclaircir / Assombrir, Détails et Tampon & réparation
+      // sont migrés dans les pilules du bas.
       session.selectTool('smudge');
       await tester.pumpAndSettle();
       expect(find.byType(ToolSettingsPanel), findsNothing);
@@ -104,6 +103,7 @@ void main() {
       for (final (id, pillKey) in const [
         ('lightBrush', 'bottom-pill-lightBrush'),
         ('detailBrush', 'bottom-pill-detailBrush'),
+        ('patch', 'bottom-pill-patch'),
       ]) {
         final button = find.byKey(ValueKey('rail-tool-$id'));
         await tester.ensureVisible(button);
@@ -186,13 +186,18 @@ void main() {
           .toolById('patch')!
           .options
           .firstWhere((option) => option.id == 'size');
+      final sizeTrigger = find.byKey(
+        const ValueKey('control-slider-tool:patch-size'),
+      );
+      await tester.tap(sizeTrigger);
+      await tester.pumpAndSettle();
       final slider = find.descendant(
-        of: find.byKey(const ValueKey('control-slider-tool:patch-size')),
+        of: find.byKey(const ValueKey('patch-value-slider-pill')),
         matching: find.byType(Slider),
       );
       expect(slider, findsOneWidget);
       tester.widget<Slider>(slider).onChanged!(120);
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(session.numberValue('tool:patch', sizeSpec), closeTo(120, 1e-9));
     },
   );

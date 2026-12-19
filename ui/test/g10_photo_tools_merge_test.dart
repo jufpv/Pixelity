@@ -90,7 +90,6 @@ void main() {
     expect(
       toolButtons.map((element) => (element.widget.key! as ValueKey<String>).value),
       [
-        'rail-tool-patch',
         'rail-tool-warp',
       ],
     );
@@ -185,6 +184,28 @@ void main() {
     );
     expect(
       tester.getTopLeft(detailButton).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
+      ),
+    );
+
+    // Tampon & réparation rejoint la pilule de dessin, sous Détails, et
+    // quitte la pilule photo.
+    final patchButton = find.byKey(const ValueKey('rail-tool-patch'));
+    expect(
+      find.descendant(of: drawingPill, matching: patchButton),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: photoPill, matching: patchButton),
+      findsNothing,
+    );
+    expect(
+      tester.getCenter(patchButton).dy,
+      greaterThan(tester.getCenter(detailButton).dy),
+    );
+    expect(
+      tester.getTopLeft(patchButton).dy,
       lessThan(
         tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
       ),

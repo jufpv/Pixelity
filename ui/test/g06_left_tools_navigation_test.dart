@@ -150,11 +150,11 @@ void main() {
       await _tapKey(tester, 'rail-tool-select');
       _expectLeftToolState(tester, session, 'select');
 
-      final patchButton = find.byKey(const ValueKey('rail-tool-patch'));
-      await tester.ensureVisible(patchButton);
+      final warpButton = find.byKey(const ValueKey('rail-tool-warp'));
+      await tester.ensureVisible(warpButton);
       await tester.pumpAndSettle();
-      await _tapKey(tester, 'rail-tool-patch');
-      expect(session.activeToolId, 'patch');
+      await _tapKey(tester, 'rail-tool-warp');
+      expect(session.activeToolId, 'warp');
       expect(find.byType(BottomToolPill), findsNothing);
       expect(find.byType(ToolSettingsPanel), findsOneWidget);
       expect(find.byType(AdjustmentsPanel), findsNothing);

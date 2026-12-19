@@ -341,7 +341,7 @@ void main() {
       findsNothing,
     );
     // La pilule dessin contient Pinceau, Estompe, Éclaircir / Assombrir,
-    // Détails, Remplissage puis Gomme, dans cet ordre.
+    // Détails, Tampon & réparation, Remplissage puis Gomme, dans cet ordre.
     final drawingToolButtons =
         find
             .descendant(
@@ -367,6 +367,7 @@ void main() {
       const ValueKey('rail-tool-smudge'),
       const ValueKey('rail-tool-lightBrush'),
       const ValueKey('rail-tool-detailBrush'),
+      const ValueKey('rail-tool-patch'),
       const ValueKey('rail-tool-fill'),
       const ValueKey('rail-tool-erase'),
     ]);
@@ -549,7 +550,7 @@ void main() {
       lessThan(600),
     );
 
-    await tester.tap(find.byKey(const ValueKey('rail-tool-patch')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-warp')));
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsNothing);
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
@@ -558,18 +559,18 @@ void main() {
       tester.getCenter(find.byType(ToolSettingsPanel)).dx,
       lessThan(600),
     );
-    expect(find.text('Tampon & réparation'), findsOneWidget);
-    expect(session.activeToolId, 'patch');
+    expect(find.text('Déformation'), findsOneWidget);
+    expect(session.activeToolId, 'warp');
 
     // Deuxième clic sur l'outil : le volet se ferme, l'outil reste actif.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-patch')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-warp')));
     await tester.pumpAndSettle();
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(session.activeToolId, 'patch');
+    expect(session.activeToolId, 'warp');
 
     // Rouvrir un panneau à gauche (outil non migré) puis cliquer un autre
     // outil : le panneau se ferme.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-patch')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-warp')));
     await tester.pumpAndSettle();
     expect(
       tester.getCenter(find.byType(ToolSettingsPanel)).dx,
