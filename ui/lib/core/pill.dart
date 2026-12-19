@@ -44,7 +44,7 @@ class Pill extends StatelessWidget {
     final resolvedPadding = padding ?? defaultPadding;
     return GlassPanel(
       radius: 23,
-      blur: 22,
+      blur: Pal.pillBlur,
       tint: Pal.pillTint,
       fadeMask: fadeMask,
       blurFactor: blurFactor,

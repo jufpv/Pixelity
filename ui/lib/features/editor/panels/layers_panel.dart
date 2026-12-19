@@ -366,7 +366,7 @@ class _LayerTile extends StatelessWidget {
           child: GlassPanel(
             key: ValueKey('layer-tile-${layer.id}'),
             radius: 12,
-            blur: 22,
+            blur: Pal.pillBlur,
             grouped: true,
             tint: selected ? Colors.white.withValues(alpha: 0.35) : Pal.pillTint,
             child: Builder(

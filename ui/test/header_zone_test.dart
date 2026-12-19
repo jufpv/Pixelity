@@ -145,6 +145,6 @@ void main() {
     expect(glass.tint, Pal.pillTint);
     expect(glass.tint!.withValues(alpha: 1), Pal.surfaceAlt);
     expect(glass.tint!.a, lessThan(1));
-    expect(glass.blur, greaterThan(0));
+    expect(glass.blur, Pal.pillBlur);
   });
 }

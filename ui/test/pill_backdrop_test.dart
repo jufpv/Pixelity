@@ -1,5 +1,6 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/core/choice_pill.dart';
 import 'package:imagin/core/floating_window.dart';
 import 'package:imagin/core/pill.dart';
 import 'package:imagin/core/theme.dart';
@@ -62,6 +63,7 @@ void main() {
       final selectedTileGlass = tester.widget<GlassPanel>(layerTile);
       expect(selectedTileGlass.grouped, isTrue);
       expect(selectedTileGlass.tint, isNot(Pal.pillTint));
+      expect(selectedTileGlass.blur, Pal.pillBlur);
       final layerRender = _backdropOf(tester, layerTile);
       expect(layerRender.backdropKey, isNotNull);
       expect(identical(layerRender.backdropKey, keys.first), isTrue);
@@ -73,24 +75,51 @@ void main() {
       final unselectedTileGlass = tester.widget<GlassPanel>(unselectedTile);
       expect(unselectedTileGlass.grouped, isTrue);
       expect(unselectedTileGlass.tint, Pal.pillTint);
+      expect(unselectedTileGlass.blur, Pal.pillBlur);
       final unselectedLayerRender = _backdropOf(tester, unselectedTile);
       expect(unselectedLayerRender.backdropKey, isNotNull);
       expect(identical(unselectedLayerRender.backdropKey, keys.first), isTrue);
 
-      // Un panneau latéral conserve son BackdropFilter autonome.
+      // Un panneau latéral conserve son propre BackdropFilter autonome ; les
+      // pilules de choix qu'il contient rejoignent le groupe partagé de
+      // l'éditeur avec la même teinte et le même flou.
       await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
       await tester.pumpAndSettle();
       final panel = find.byKey(const ValueKey('editor-panel-left'));
       expect(panel, findsOneWidget);
-      final panelFilter = find.descendant(
+      final panelFilters = find.descendant(
         of: panel,
         matching: find.byType(BackdropFilter),
       );
-      expect(panelFilter, findsOneWidget);
+      expect(panelFilters, findsWidgets);
       expect(
-        tester.renderObject<RenderBackdropFilter>(panelFilter).backdropKey,
+        tester
+            .renderObject<RenderBackdropFilter>(panelFilters.first)
+            .backdropKey,
         isNull,
       );
+      final choicePills = find.descendant(
+        of: panel,
+        matching: find.byType(ChoicePill),
+      );
+      expect(choicePills, findsWidgets);
+      for (final choicePill in tester.widgetList<ChoicePill>(choicePills)) {
+        final scope = find.byWidget(choicePill);
+        final glass = tester.widget<GlassPanel>(
+          find.descendant(of: scope, matching: find.byType(GlassPanel)),
+        );
+        expect(glass.tint, Pal.pillTint);
+        expect(glass.blur, Pal.pillBlur);
+        expect(glass.grouped, isTrue);
+        final render = tester.renderObject<RenderBackdropFilter>(
+          find.descendant(
+            of: scope,
+            matching: find.byType(BackdropFilter),
+          ),
+        );
+        expect(render.backdropKey, isNotNull);
+        expect(identical(render.backdropKey, keys.first), isTrue);
+      }
     },
   );
 
@@ -121,9 +150,19 @@ void main() {
       expect(rootKey, isNotNull);
 
       void expectSameBackdrop(Finder scope) {
-        final render = _backdropOf(tester, scope);
-        expect(render.backdropKey, isNotNull, reason: '$scope');
-        expect(identical(render.backdropKey, rootKey), isTrue, reason: '$scope');
+        final filters = find
+            .descendant(of: scope, matching: find.byType(BackdropFilter))
+            .evaluate();
+        expect(filters, isNotEmpty, reason: '$scope');
+        for (final filter in filters) {
+          final render = filter.renderObject! as RenderBackdropFilter;
+          expect(render.backdropKey, isNotNull, reason: '$scope');
+          expect(
+            identical(render.backdropKey, rootKey),
+            isTrue,
+            reason: '$scope',
+          );
+        }
       }
 
       // Pilule du bas elle-même : teinte grise translucide issue du panneau
@@ -136,13 +175,19 @@ void main() {
       expect(bottomGlass.tint, Pal.pillTint);
       expect(bottomGlass.tint!.withValues(alpha: 1), Pal.surfaceAlt);
       expect(bottomGlass.tint!.a, lessThan(1));
-      expect(bottomGlass.blur, greaterThan(0));
+      expect(bottomGlass.blur, Pal.pillBlur);
 
       // Popup Type de pinceau.
       await tester.tap(find.byKey(const ValueKey('brush-type-selector')));
       await tester.pumpAndSettle();
       final typePill = find.byKey(const ValueKey('brush-type-pill'));
       expectSameBackdrop(typePill);
+      expect(
+        tester.widget<GlassPanel>(
+          find.descendant(of: typePill, matching: find.byType(GlassPanel)),
+        ).blur,
+        Pal.pillBlur,
+      );
       expect(
         tester.widget<GlassPanel>(
           find.descendant(of: typePill, matching: find.byType(GlassPanel)),

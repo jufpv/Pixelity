@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'pill.dart';
 import 'theme.dart';
 
 /// Pilule de choix unique, style commun à tous les panneaux.
@@ -37,10 +38,11 @@ class ChoicePill extends StatelessWidget {
         color: selected ? Colors.white : Pal.textDim,
         fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
       ),
-      backgroundColor: Pal.surfaceAlt,
+      backgroundColor: Colors.transparent,
       selectedColor: Pal.accent,
-      side: BorderSide(color: selected ? Pal.accent : Pal.border),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
+      surfaceTintColor: Colors.transparent,
+      side: BorderSide.none,
+      shape: const StadiumBorder(),
       visualDensity: VisualDensity.compact,
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -49,7 +51,7 @@ class ChoicePill extends StatelessWidget {
       button: true,
       selected: selected,
       label: label,
-      child: chip,
+      child: Pill(padding: EdgeInsets.zero, child: chip),
     );
   }
 }

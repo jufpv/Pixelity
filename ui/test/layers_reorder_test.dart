@@ -193,7 +193,7 @@ void main() {
     expect(rowGlass, isNotEmpty);
     for (final glass in rowGlass) {
       expect(glass.radius, 12);
-      expect(glass.blur, 22);
+      expect(glass.blur, Pal.pillBlur);
     }
     final scroll = tester.widget<SingleChildScrollView>(
       find.descendant(

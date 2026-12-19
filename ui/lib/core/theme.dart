@@ -27,6 +27,9 @@ abstract final class Pal {
   /// par le `BackdropFilter` du groupe partagé.
   static const pillTint = Color(0xB31C1F29);
 
+  /// Flou commun des pilules d'interface et des lignes de calques.
+  static const double pillBlur = 22;
+
   static const accent = Color(0xFF7C5CFF);
   static const accentSoft = Color(0x2E7C5CFF);
   static const good = Color(0xFF2DD4BF);
