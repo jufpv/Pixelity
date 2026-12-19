@@ -231,7 +231,7 @@ void main() {
       expect(selectRailButton, findsOneWidget);
       expect(
         find.descendant(
-          of: find.byKey(const ValueKey('rail-pill-primary-tools')),
+          of: find.byKey(const ValueKey('rail-pill-selection-tools')),
           matching: selectRailButton,
         ),
         findsOneWidget,

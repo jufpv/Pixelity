@@ -8,10 +8,10 @@ import 'tool_rail.dart';
 const double _sidebarShadowOverflow = pillColumnShadowOverflow;
 
 /// Barre horizontale des pilules d'outils en bas de l'éditeur (principaux,
-/// Disposition, texte, vectoriel, dessin puis photo/retouche). Les pilules
-/// sont centrées horizontalement quand elles tiennent dans la largeur
-/// disponible, puis défilent en bloc de gauche à droite sans liste interne
-/// scrollable.
+/// sélection, Disposition, texte, vectoriel, dessin puis photo/retouche).
+/// Les pilules sont centrées horizontalement quand elles tiennent dans la
+/// largeur disponible, puis défilent en bloc de gauche à droite sans liste
+/// interne scrollable.
 class ToolRailSidebar extends StatelessWidget {
   const ToolRailSidebar({
     super.key,

@@ -55,9 +55,7 @@ void main() {
 
       final settings = find.byKey(const ValueKey('bottom-pill-wand'));
       final modePill = find.byKey(const ValueKey('bottom-pill-wand-mode'));
-      final actions = find.byKey(
-        const ValueKey('bottom-pill-wand-actions'),
-      );
+      final actions = find.byKey(const ValueKey('bottom-pill-wand-actions'));
       expect(tester.getSize(settings).height, 46);
       expect(tester.getSize(modePill).height, 46);
       expect(tester.getSize(actions).height, 46);
@@ -84,9 +82,7 @@ void main() {
         'feather',
         'growRadius',
       ]) {
-        final trigger = find.byKey(
-          ValueKey('control-slider-tool:wand-$id'),
-        );
+        final trigger = find.byKey(ValueKey('control-slider-tool:wand-$id'));
         expect(trigger, findsOneWidget, reason: id);
         expect(tester.getSize(trigger), standardSize, reason: id);
         expect(find.byTooltip(controls[id]!.label), findsOneWidget);
@@ -97,9 +93,7 @@ void main() {
         expect(tester.getSize(toggle), standardSize, reason: id);
         expect(find.byTooltip(controls[id]!.label), findsOneWidget);
       }
-      final mode = find.byKey(
-        const ValueKey('control-choice-tool:wand-mode'),
-      );
+      final mode = find.byKey(const ValueKey('control-choice-tool:wand-mode'));
       expect(mode, findsOneWidget);
       for (final option in const [
         'Nouveau',
@@ -123,9 +117,7 @@ void main() {
         ])
           tester
               .getTopLeft(
-                find.byKey(
-                  ValueKey('control-option-tool:wand-mode-$option'),
-                ),
+                find.byKey(ValueKey('control-option-tool:wand-mode-$option')),
               )
               .dx,
       ];
@@ -152,9 +144,7 @@ void main() {
       );
       await tester.tap(toleranceTrigger);
       await tester.pumpAndSettle();
-      final sliderPill = find.byKey(
-        const ValueKey('wand-value-slider-pill'),
-      );
+      final sliderPill = find.byKey(const ValueKey('wand-value-slider-pill'));
       expect(sliderPill, findsOneWidget);
       expect(
         find.byKey(const ValueKey('wand-value-slider-tolerance')),
@@ -166,17 +156,11 @@ void main() {
       );
       tester
           .widget<Slider>(
-            find.descendant(
-              of: sliderPill,
-              matching: find.byType(Slider),
-            ),
+            find.descendant(of: sliderPill, matching: find.byType(Slider)),
           )
           .onChanged!(42);
       await tester.pumpAndSettle();
-      expect(
-        session.numberValue('tool:wand', controls['tolerance']!),
-        42,
-      );
+      expect(session.numberValue('tool:wand', controls['tolerance']!), 42);
       await tester.tap(toleranceTrigger);
       await tester.pumpAndSettle();
       expect(find.byType(Slider), findsNothing);
@@ -205,7 +189,7 @@ void main() {
   );
 
   testWidgets(
-    'Sélection par couleur est sous Sélection dans la pilule principale',
+    'Sélection par couleur suit Sélection dans la seconde pilule principale',
     (tester) async {
       _useSurface(tester);
       final session = MockSession();
@@ -219,17 +203,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final primary = find.byKey(
-        const ValueKey('rail-pill-primary-tools'),
-      );
+      final primary = find.byKey(const ValueKey('rail-pill-primary-tools'));
+      final selection = find.byKey(const ValueKey('rail-pill-selection-tools'));
       final hand = find.byKey(const ValueKey('rail-tool-hand'));
-      final layerSelect = find.byKey(
-        const ValueKey('rail-tool-layerSelect'),
-      );
+      final layerSelect = find.byKey(const ValueKey('rail-tool-layerSelect'));
       final select = find.byKey(const ValueKey('rail-tool-select'));
       final wand = find.byKey(const ValueKey('rail-tool-wand'));
-      for (final button in [hand, layerSelect, select, wand]) {
+      for (final button in [hand, layerSelect]) {
         expect(find.descendant(of: primary, matching: button), findsOneWidget);
+        expect(find.descendant(of: selection, matching: button), findsNothing);
+      }
+      for (final button in [select, wand]) {
+        expect(
+          find.descendant(of: selection, matching: button),
+          findsOneWidget,
+        );
+        expect(find.descendant(of: primary, matching: button), findsNothing);
       }
       final lefts = [
         for (final button in [hand, layerSelect, select, wand])

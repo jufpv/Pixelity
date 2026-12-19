@@ -7,45 +7,50 @@ import 'package:imagin/features/editor/editor_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  test('les doublons photo sont fusionnés dans les descripteurs canoniques', () {
-    final patch = catalog.toolById('patch')!;
-    final mode = patch.options.firstWhere((option) => option.id == 'mode');
-    expect(mode.options, ['Clonage', 'Objet', 'Réparation', 'Correcteur']);
+  test(
+    'les doublons photo sont fusionnés dans les descripteurs canoniques',
+    () {
+      final patch = catalog.toolById('patch')!;
+      final mode = patch.options.firstWhere((option) => option.id == 'mode');
+      expect(mode.options, ['Clonage', 'Objet', 'Réparation', 'Correcteur']);
 
-    final light = catalog.toolById('lightBrush')!;
-    final lightMode = light.options.firstWhere((option) => option.id == 'mode');
-    expect(lightMode.options, ['Éclaircir', 'Assombrir']);
-
-    final detail = catalog.toolById('detailBrush')!;
-    final detailMode = detail.options.firstWhere(
-      (option) => option.id == 'mode',
-    );
-    expect(detailMode.options, ['Netteté', 'Adoucir', 'Saturer']);
-
-    final wand = catalog.toolById('wand')!;
-    expect(
-      wand.options.any((option) => option.id == 'smoothness'),
-      isTrue,
-      reason: 'la sélection couleur unifiée expose l’adoucissement',
-    );
-
-    for (final legacy in const [
-      'colorSelect',
-      'clone',
-      'repair',
-      'dodge',
-      'burn',
-      'sharpenBrush',
-      'softenBrush',
-      'saturate',
-    ]) {
-      expect(
-        catalog.hiddenRailToolIds.contains(legacy),
-        isTrue,
-        reason: '$legacy doit rester hors rail',
+      final light = catalog.toolById('lightBrush')!;
+      final lightMode = light.options.firstWhere(
+        (option) => option.id == 'mode',
       );
-    }
-  });
+      expect(lightMode.options, ['Éclaircir', 'Assombrir']);
+
+      final detail = catalog.toolById('detailBrush')!;
+      final detailMode = detail.options.firstWhere(
+        (option) => option.id == 'mode',
+      );
+      expect(detailMode.options, ['Netteté', 'Adoucir', 'Saturer']);
+
+      final wand = catalog.toolById('wand')!;
+      expect(
+        wand.options.any((option) => option.id == 'smoothness'),
+        isTrue,
+        reason: 'la sélection couleur unifiée expose l’adoucissement',
+      );
+
+      for (final legacy in const [
+        'colorSelect',
+        'clone',
+        'repair',
+        'dodge',
+        'burn',
+        'sharpenBrush',
+        'softenBrush',
+        'saturate',
+      ]) {
+        expect(
+          catalog.hiddenRailToolIds.contains(legacy),
+          isTrue,
+          reason: '$legacy doit rester hors rail',
+        );
+      }
+    },
+  );
 
   testWidgets('la pilule photo expose les outils fusionnés sans doublon', (
     tester,
@@ -88,10 +93,10 @@ void main() {
                 .compareTo(tester.getTopLeft(find.byKey(b.widget.key!)).dy),
           );
     expect(
-      toolButtons.map((element) => (element.widget.key! as ValueKey<String>).value),
-      [
-        'rail-tool-warp',
-      ],
+      toolButtons.map(
+        (element) => (element.widget.key! as ValueKey<String>).value,
+      ),
+      ['rail-tool-warp'],
     );
     for (final hidden in const [
       'colorSelect',
@@ -111,9 +116,7 @@ void main() {
     }
 
     // L'Estompe a rejoint la pilule des outils de dessin.
-    final drawingPill = find.byKey(
-      const ValueKey('rail-pill-drawing-tools'),
-    );
+    final drawingPill = find.byKey(const ValueKey('rail-pill-drawing-tools'));
     expect(
       find.descendant(
         of: drawingPill,
@@ -122,21 +125,18 @@ void main() {
       findsOneWidget,
     );
 
-    // La Sélection par couleur est sous l'outil Sélection dans la pilule
-    // principale, et n'apparaît plus dans la pilule photo.
-    final primaryPill = find.byKey(
-      const ValueKey('rail-pill-primary-tools'),
+    // La Sélection par couleur suit l'outil Sélection dans la pilule de
+    // sélection, et n'apparaît plus dans la pilule photo.
+    final selectionPill = find.byKey(
+      const ValueKey('rail-pill-selection-tools'),
     );
     final wandButton = find.byKey(const ValueKey('rail-tool-wand'));
     final selectButton = find.byKey(const ValueKey('rail-tool-select'));
     expect(
-      find.descendant(of: primaryPill, matching: wandButton),
+      find.descendant(of: selectionPill, matching: wandButton),
       findsOneWidget,
     );
-    expect(
-      find.descendant(of: photoPill, matching: wandButton),
-      findsNothing,
-    );
+    expect(find.descendant(of: photoPill, matching: wandButton), findsNothing);
     expect(
       tester.getCenter(wandButton).dx,
       greaterThan(tester.getCenter(selectButton).dx),
@@ -150,10 +150,7 @@ void main() {
       find.descendant(of: drawingPill, matching: lightButton),
       findsOneWidget,
     );
-    expect(
-      find.descendant(of: photoPill, matching: lightButton),
-      findsNothing,
-    );
+    expect(find.descendant(of: photoPill, matching: lightButton), findsNothing);
     expect(
       tester.getCenter(lightButton).dx,
       greaterThan(tester.getCenter(smudgeButton).dx),
@@ -167,9 +164,7 @@ void main() {
 
     // Détails est aussi un pinceau : bouton dans la pilule de dessin, juste
     // sous Éclaircir / Assombrir, et retiré de la pilule photo.
-    final detailButton = find.byKey(
-      const ValueKey('rail-tool-detailBrush'),
-    );
+    final detailButton = find.byKey(const ValueKey('rail-tool-detailBrush'));
     expect(
       find.descendant(of: drawingPill, matching: detailButton),
       findsOneWidget,
@@ -196,10 +191,7 @@ void main() {
       find.descendant(of: drawingPill, matching: patchButton),
       findsOneWidget,
     );
-    expect(
-      find.descendant(of: photoPill, matching: patchButton),
-      findsNothing,
-    );
+    expect(find.descendant(of: photoPill, matching: patchButton), findsNothing);
     expect(
       tester.getCenter(patchButton).dx,
       greaterThan(tester.getCenter(detailButton).dx),

@@ -111,13 +111,17 @@ const String layerSelectToolId = 'layerSelect';
 /// soustraction, intersection, exclusion).
 const String booleanToolId = 'boolean';
 
-/// Outils épinglés dans la pilule principale, dans cet ordre : Main,
+/// Première pilule principale : Main puis Sélection de calque.
+const List<String> primaryLayerToolIds = ['hand', layerSelectToolId];
+
+/// Seconde pilule principale : Sélection puis Sélection par couleur.
+const List<String> primarySelectionToolIds = [selectToolId, 'wand'];
+
+/// Outils épinglés dans les pilules principales, dans cet ordre : Main,
 /// Sélection de calque, Sélection puis Sélection par couleur.
 const List<String> primaryToolIds = [
-  'hand',
-  layerSelectToolId,
-  selectToolId,
-  'wand',
+  ...primaryLayerToolIds,
+  ...primarySelectionToolIds,
 ];
 
 /// Outils épinglés dans la deuxième pilule du rail d'outils : Disposition,

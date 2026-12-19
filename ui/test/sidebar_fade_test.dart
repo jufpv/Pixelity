@@ -43,6 +43,7 @@ void main() {
       expect(scrollableState.position.maxScrollExtent, greaterThan(50));
       for (final key in const [
         'rail-pill-primary-tools',
+        'rail-pill-selection-tools',
         'rail-pill-crop-tools',
         'rail-pill-drawing-tools',
         'rail-pill-photo-tools',
@@ -92,9 +93,7 @@ void main() {
       final row = tester.getRect(
         find.byKey(const ValueKey('editor-options-row')),
       );
-      final rail = tester.getRect(
-        find.byKey(const ValueKey('editor-rail')),
-      );
+      final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
       expect(row.bottom, closeTo(rail.top - 8, 1));
       expect(row.height, closeTo(46, 0.5));
       expect(row.left, closeTo(8, 0.5));

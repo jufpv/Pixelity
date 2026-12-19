@@ -37,11 +37,8 @@ Widget Function(Color)? _toolIconBuilder(String toolId) {
     );
   }
   if (toolId == 'erase') {
-    return (Color color) => EraserIcon(
-      key: const ValueKey('eraser-icon'),
-      size: 18,
-      color: color,
-    );
+    return (Color color) =>
+        EraserIcon(key: const ValueKey('eraser-icon'), size: 18, color: color);
   }
   if (toolId == 'smudge') {
     return (Color color) => SmudgeIcon(
@@ -66,15 +63,15 @@ class RailPanelAction {
   final String tooltip;
 }
 
-/// Rail d'outils flottant, découpé en **six pilules** en verre :
-/// 1. les outils principaux (Main, Sélection de calque, Sélection puis
-///    Sélection par couleur) ;
-/// 2. Disposition, Recadrage puis Booléens ;
-/// 3. les outils texte (texte et texte sur tracé) ;
-/// 4. les outils plutôt vectoriels (plumes et formes) ;
-/// 5. les outils de dessin : Pinceau, Estompe, Éclaircir / Assombrir,
+/// Rail d'outils flottant, découpé en **sept pilules** en verre :
+/// 1. les outils principaux (Main puis Sélection de calque) ;
+/// 2. les outils de sélection (Sélection puis Sélection par couleur) ;
+/// 3. Disposition, Recadrage puis Booléens ;
+/// 4. les outils texte (texte et texte sur tracé) ;
+/// 5. les outils plutôt vectoriels (plumes et formes) ;
+/// 6. les outils de dessin : Pinceau, Estompe, Éclaircir / Assombrir,
 ///    Détails, Tampon & réparation, Remplissage puis Gomme ;
-/// 6. les outils plutôt photo : bouton du panneau Effets, sélection
+/// 7. les outils plutôt photo : bouton du panneau Effets, sélection
 ///    automatique, clonage et retouche.
 ///
 /// En [Axis.horizontal] (barre du bas), chaque pilule aligne ses boutons
@@ -82,9 +79,9 @@ class RailPanelAction {
 /// [Axis.vertical] (rail gauche historique), les pilules restent empilées.
 ///
 /// Les couleurs appartiennent aux outils (réglage `tool:<id>/color`) et non
-/// plus à une pastille globale du rail. La pilule des outils principaux
-/// (Main, Sélection de calque, Sélection, Sélection par couleur),
-/// [`PrimaryToolsPill`].
+/// plus à une pastille globale du rail. Les pilules principales (Main puis
+/// Sélection de calque, puis Sélection puis Sélection par couleur) sont
+/// rendues par [`PrimaryToolsPill`].
 class ToolRail extends StatelessWidget {
   const ToolRail({
     super.key,
@@ -209,9 +206,7 @@ class ToolRail extends StatelessWidget {
       if (_isVectorTool(tool)) continue;
       final groups = _isTextTool(tool)
           ? textGroups
-          : (drawingToolIds.contains(tool.id)
-                ? drawingGroups
-                : photoGroups);
+          : (drawingToolIds.contains(tool.id) ? drawingGroups : photoGroups);
       groups.putIfAbsent(tool.group, () => []).add(tool);
     }
 
@@ -269,8 +264,12 @@ class ToolRail extends StatelessWidget {
       );
     }
 
-    Widget primaryPill() => KeyedSubtree(
-      key: const ValueKey('editor-primary-tools-pill'),
+    Widget primaryPill({
+      required Key key,
+      required Key pillKey,
+      required List<String> toolIds,
+    }) => KeyedSubtree(
+      key: key,
       child: FadingPill(
         builder: (context, fadeMask, blurFactor) => PrimaryToolsPill(
           session: session,
@@ -278,6 +277,8 @@ class ToolRail extends StatelessWidget {
           axis: axis,
           fadeMask: fadeMask,
           blurFactor: blurFactor,
+          toolIds: toolIds,
+          pillKey: pillKey,
         ),
       ),
     );
@@ -285,12 +286,27 @@ class ToolRail extends StatelessWidget {
     final pills = <Widget>[];
     void addPill(Widget pill) {
       if (pills.isNotEmpty) {
-        pills.add(horizontal ? const SizedBox(width: 6) : const SizedBox(height: 6));
+        pills.add(
+          horizontal ? const SizedBox(width: 6) : const SizedBox(height: 6),
+        );
       }
       pills.add(pill);
     }
 
-    addPill(primaryPill());
+    addPill(
+      primaryPill(
+        key: const ValueKey('editor-primary-tools-pill'),
+        pillKey: const ValueKey('rail-pill-primary-tools'),
+        toolIds: catalog.primaryLayerToolIds,
+      ),
+    );
+    addPill(
+      primaryPill(
+        key: const ValueKey('editor-primary-selection-pill'),
+        pillKey: const ValueKey('rail-pill-selection-tools'),
+        toolIds: catalog.primarySelectionToolIds,
+      ),
+    );
     if (topTools.isNotEmpty) {
       addPill(
         toolList(
@@ -375,9 +391,8 @@ class ToolRail extends StatelessWidget {
   }
 }
 
-/// Pilule verticale accrochée en haut du rail gauche, sous l'en-tête :
-/// outils principaux (Main, Sélection de calque, Sélection, Sélection par
-/// couleur).
+/// Pilule d'outils principaux (Main puis Sélection de calque, ou Sélection
+/// puis Sélection par couleur selon [toolIds]).
 class PrimaryToolsPill extends StatelessWidget {
   const PrimaryToolsPill({
     super.key,
@@ -386,6 +401,8 @@ class PrimaryToolsPill extends StatelessWidget {
     this.axis = Axis.vertical,
     this.fadeMask,
     this.blurFactor = 1.0,
+    this.toolIds = catalog.primaryToolIds,
+    this.pillKey = const ValueKey('rail-pill-primary-tools'),
   });
 
   final ImaginSession session;
@@ -394,15 +411,19 @@ class PrimaryToolsPill extends StatelessWidget {
   final GlassFadeMask? fadeMask;
   final double blurFactor;
 
+  /// Outils affichés dans cette pilule, dans l'ordre du catalogue.
+  final List<String> toolIds;
+  final Key pillKey;
+
   @override
   Widget build(BuildContext context) {
     final toolsById = {for (final tool in catalog.tools) tool.id: tool};
     final primaryTools = [
-      for (final id in catalog.primaryToolIds)
+      for (final id in toolIds)
         if (toolsById[id] != null) toolsById[id]!,
     ];
     return Pill(
-      key: const ValueKey('rail-pill-primary-tools'),
+      key: pillKey,
       axis: axis,
       fadeMask: fadeMask,
       blurFactor: blurFactor,
