@@ -92,7 +92,6 @@ void main() {
       [
         'rail-tool-wand',
         'rail-tool-patch',
-        'rail-tool-smudge',
         'rail-tool-lightBrush',
         'rail-tool-detailBrush',
         'rail-tool-warp',
@@ -114,6 +113,18 @@ void main() {
         reason: '$hidden ne doit plus apparaître dans le rail',
       );
     }
+
+    // L'Estompe a rejoint la pilule des outils de dessin.
+    final drawingPill = find.byKey(
+      const ValueKey('rail-pill-drawing-tools'),
+    );
+    expect(
+      find.descendant(
+        of: drawingPill,
+        matching: find.byKey(const ValueKey('rail-tool-smudge')),
+      ),
+      findsOneWidget,
+    );
   });
 
   test('MockSession journalise le libellé de la variante active', () {

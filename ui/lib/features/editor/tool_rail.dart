@@ -63,7 +63,7 @@ class RailPanelAction {
 /// 2. Disposition, Recadrage puis Booléens ;
 /// 3. les outils texte (texte et texte sur tracé) ;
 /// 4. les outils plutôt vectoriels (plumes et formes) ;
-/// 5. les outils de dessin : Pinceau, Remplissage puis Gomme ;
+/// 5. les outils de dessin : Pinceau, Remplissage, Gomme puis Estompe ;
 /// 6. les outils plutôt photo : bouton du panneau Effets, sélection
 ///    automatique, clonage et retouche.
 ///
@@ -108,9 +108,9 @@ class ToolRail extends StatelessWidget {
 
   Widget _buildRail(BuildContext context) {
     // Les outils de dessin sont épinglés dans la pilule de dessin dans cet
-    // ordre : Pinceau, Remplissage puis Gomme. Les outils photo/retouche
-    // vivent dans la pilule juste en dessous.
-    const pinnedDrawingToolIds = ['brush', 'fill', 'erase'];
+    // ordre : Pinceau, Remplissage, Gomme puis Estompe. Les outils
+    // photo/retouche restants vivent dans la pilule juste en dessous.
+    const pinnedDrawingToolIds = ['brush', 'fill', 'erase', 'smudge'];
     const drawingToolIds = <String>{};
     // Ordre imposé de la pilule vectorielle : Forme, Plume, Édition de tracé.
     const vectorToolOrder = ['shape', 'pen', 'nodes'];
