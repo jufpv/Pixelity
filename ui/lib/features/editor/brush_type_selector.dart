@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
+import '../../core/pill_popup.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/brush_presets.dart';
@@ -12,7 +13,7 @@ import '../../domain/session.dart';
 
 /// Bouton + pilule flottante de sélection du **type de pinceau** (préréglage).
 ///
-/// Le bouton 40 × 40 reste dans la pilule du bas ; un appui ouvre au-dessus
+/// Le bouton 40 × 40 reste dans la pilule d'options ; un appui ouvre sous lui
 /// une petite pilule horizontale listant les pinceaux prédéfinis. Choisir un
 /// type applique ses cinq réglages au pinceau actif.
 class BrushTypeSelector extends StatefulWidget {
@@ -30,6 +31,7 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector>
 
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _link = LayerLink();
+  final GlobalKey _triggerKey = GlobalKey();
   final Object _tapGroup = Object();
   bool _open = false;
 
@@ -60,12 +62,10 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector>
     final maxHeight = math.min(420.0, math.max(120.0, screen.height - 180));
     return Align(
       alignment: Alignment.topLeft,
-      child: CompositedTransformFollower(
+      child: PillPopupFollower(
         link: _link,
-        showWhenUnlinked: false,
-        targetAnchor: Alignment.topCenter,
-        followerAnchor: Alignment.bottomCenter,
-        offset: const Offset(0, -Gaps.s),
+        triggerKey: _triggerKey,
+        popupWidth: width,
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) => _close(),
@@ -121,6 +121,7 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector>
       controller: _portal,
       overlayChildBuilder: _popup,
       child: CompositedTransformTarget(
+        key: _triggerKey,
         link: _link,
         child: TapRegion(
           groupId: _tapGroup,

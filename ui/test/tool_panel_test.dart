@@ -1085,7 +1085,7 @@ void main() {
       }
       expect(find.byType(PillSlider), findsNothing);
 
-      // Type de pinceau : la pilule de préréglages s'ouvre au-dessus.
+      // Type de pinceau : la pilule de préréglages s'ouvre sous le bouton.
       final selector = find.byKey(const ValueKey('brush-type-selector'));
       expect(selector, findsOneWidget);
       expect(find.byTooltip('Type de pinceau'), findsOneWidget);
@@ -1139,7 +1139,7 @@ void main() {
       expect(value('flow'), closeTo(0.8, 0.001));
       expect(value('spacing'), closeTo(0.08, 0.001));
 
-      // Les réglages numériques ouvrent une pilule PillSlider au-dessus.
+      // Les réglages numériques ouvrent une pilule PillSlider sous le bouton.
       final sizeTrigger = find.byKey(
         const ValueKey('control-slider-tool:brush-size'),
       );
@@ -1160,7 +1160,9 @@ void main() {
       );
       final triggerRect = tester.getRect(sizeTrigger);
       final popupRect = tester.getRect(sliderPill);
-      expect(popupRect.bottom, lessThanOrEqualTo(triggerRect.top - 4));
+      expect(popupRect.top, greaterThanOrEqualTo(triggerRect.bottom + 4));
+      expect(popupRect.left, greaterThanOrEqualTo(8 - 0.5));
+      expect(popupRect.right, lessThanOrEqualTo(1200 - 8 + 0.5));
       final slider = find.descendant(
         of: sliderPill,
         matching: find.byType(Slider),
@@ -1172,13 +1174,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(PillSlider), findsNothing);
 
-      // Mode de fusion : pilule de choix au-dessus du bouton.
+      // Mode de fusion : pilule de choix sous le bouton.
       final blendTrigger = find.byKey(
         const ValueKey('control-choice-tool:brush-blend'),
       );
       await tester.tap(blendTrigger);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('brush-blend-pill')), findsOneWidget);
+      final blendPill = find.byKey(const ValueKey('brush-blend-pill'));
+      expect(blendPill, findsOneWidget);
+      expect(
+        tester.getRect(blendPill).top,
+        greaterThanOrEqualTo(tester.getRect(blendTrigger).bottom + 4),
+      );
       expect(find.byKey(const ValueKey('brush-blend-Normal')), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('brush-blend-Superposition')),
@@ -2050,7 +2057,7 @@ void main() {
   );
 
   testWidgets(
-    'pilule Plume : le curseur d’épaisseur s’ouvre au-dessus et met à jour la session',
+    'pilule Plume : le curseur d’épaisseur s’ouvre sous le bouton et met à jour la session',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -2108,7 +2115,9 @@ void main() {
       );
       final triggerRect = tester.getRect(trigger);
       final popupRect = tester.getRect(sliderPill);
-      expect(popupRect.bottom, lessThanOrEqualTo(triggerRect.top - 4));
+      expect(popupRect.top, greaterThanOrEqualTo(triggerRect.bottom + 4));
+      expect(popupRect.left, greaterThanOrEqualTo(8 - 0.5));
+      expect(popupRect.right, lessThanOrEqualTo(1200 - 8 + 0.5));
 
       final slider = find.descendant(
         of: sliderPill,

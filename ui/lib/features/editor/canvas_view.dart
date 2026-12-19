@@ -915,23 +915,32 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   Widget _buildPenOverlayButtons(ImaginSession session) {
     final canValidate = _penDraft.length >= 2;
+    final media = MediaQuery.of(context);
     return Positioned.fill(
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: BottomToolPill(
-          pills: [
-            KeyedSubtree(
-              key: const ValueKey('pen-bottom-pill'),
-              child: BottomPill(
-                key: const ValueKey('pen-validate-pill'),
-                child: PenDraftActions(
-                  onValidate: canValidate
-                      ? () => _finishPen(session, closed: false)
-                      : null,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: media.padding.left + 8 + 46 + 8,
+          top: media.padding.top + 8 + 48 + 6,
+          right: media.padding.right + 8,
+          bottom: media.padding.bottom + 8,
+        ),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: BottomToolPill(
+            pills: [
+              KeyedSubtree(
+                key: const ValueKey('pen-bottom-pill'),
+                child: BottomPill(
+                  key: const ValueKey('pen-validate-pill'),
+                  child: PenDraftActions(
+                    onValidate: canValidate
+                        ? () => _finishPen(session, closed: false)
+                        : null,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1027,6 +1036,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _onSessionChanged() {
     final session = widget.session;
     final toolId = session.activeToolId;
+    final previousToolId = _lastToolId;
     var toolChanged = false;
     if (toolId != _lastToolId) {
       // Quitter le rognage sans validation annule le cadre en cours.
@@ -1094,7 +1104,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastShapeGradientSelectedStop = session.shapeGradientSelectedStop;
     if (mounted &&
         ((toolChanged &&
-                (_isM7Tool(toolId) ||
+                (previousToolId == 'pen' ||
+                    toolId == 'pen' ||
+                    _isM7Tool(toolId) ||
                     toolId == 'crop' ||
                     toolId == catalog.layerSelectToolId)) ||
             (toolId == 'nodes' && selectionChanged) ||

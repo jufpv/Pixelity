@@ -91,8 +91,8 @@ void main() {
         findsOneWidget,
       );
       expect(
-        tester.getRect(sliderPill).bottom,
-        lessThanOrEqualTo(tester.getRect(toleranceTrigger).top - 4),
+        tester.getRect(sliderPill).top,
+        greaterThanOrEqualTo(tester.getRect(toleranceTrigger).bottom + 4),
       );
       tester
           .widget<Slider>(
@@ -224,8 +224,8 @@ void main() {
         findsOneWidget,
       );
       expect(
-        tester.getRect(sliderPill).bottom,
-        lessThanOrEqualTo(tester.getRect(sizeTrigger).top - 4),
+        tester.getRect(sliderPill).top,
+        greaterThanOrEqualTo(tester.getRect(sizeTrigger).bottom + 4),
       );
       final size = catalog
           .toolById('erase')!

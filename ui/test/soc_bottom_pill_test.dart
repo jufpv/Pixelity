@@ -405,22 +405,26 @@ void main() {
           findsOneWidget,
           reason: id,
         );
-        expect(
-          find.descendant(
-            of: find.byType(BottomToolPill),
-            matching: find.byType(Scrollable),
-          ),
-          findsOneWidget,
-          reason: '$id : un seul scroll horizontal dans la zone',
+        final outer = tester.widget<SingleChildScrollView>(
+          find.byKey(const ValueKey('bottom-tool-pill-scroll')),
         );
-        expect(
-          find.descendant(
-            of: find.byType(BottomPill),
-            matching: find.byType(Scrollable),
-          ),
-          findsNothing,
-          reason: '$id : aucune pilule ne défile en interne',
-        );
+        expect(outer.scrollDirection, Axis.vertical, reason: id);
+        expect(outer.physics, isA<ClampingScrollPhysics>(), reason: id);
+        // Chaque pilule garde un défilement horizontal de secours pour les
+        // rangées de boutons plus larges que l'espace disponible.
+        for (final pill in find
+            .descendant(
+              of: find.byType(BottomPill),
+              matching: find.byType(Scrollable),
+            )
+            .evaluate()) {
+          final axis = (pill.widget as Scrollable).axisDirection;
+          expect(
+            axis == AxisDirection.right || axis == AxisDirection.left,
+            isTrue,
+            reason: id,
+          );
+        }
         expect(tester.takeException(), isNull, reason: id);
       }
     },

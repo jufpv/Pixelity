@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
+import '../../core/pill_popup.dart';
 import '../../core/pill_slider.dart';
-import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
@@ -72,8 +72,8 @@ class BottomOptionColorButton extends StatelessWidget {
 
 /// Rangée de boutons d'options numériques d'un outil dans une pilule du bas.
 ///
-/// Chaque bouton 40 × 40 ouvre la pilule réutilisable [PillSlider] au-dessus
-/// de lui ; aucune piste de curseur n'est affichée en permanence.
+/// Chaque bouton 40 × 40 ouvre la pilule réutilisable [PillSlider] sous lui ;
+/// aucune piste de curseur n'est affichée en permanence.
 class BottomOptionSliderButtons extends StatefulWidget {
   const BottomOptionSliderButtons({
     super.key,
@@ -102,6 +102,7 @@ class _BottomOptionSliderButtonsState
     with SharedBackdropGroupState<BottomOptionSliderButtons> {
   final OverlayPortalController _portal = OverlayPortalController();
   final Map<String, LayerLink> _links = {};
+  final Map<String, GlobalKey> _triggerKeys = {};
   final Object _tapGroup = Object();
   String? _openId;
 
@@ -133,7 +134,9 @@ class _BottomOptionSliderButtonsState
   Widget _trigger(String id, ControlSpec control) {
     final icon = widget.icons[id] ?? Icons.tune;
     final link = _links.putIfAbsent(id, LayerLink.new);
+    final triggerKey = _triggerKeys.putIfAbsent(id, GlobalKey.new);
     return CompositedTransformTarget(
+      key: triggerKey,
       link: link,
       child: TapRegion(
         groupId: _tapGroup,
@@ -156,16 +159,17 @@ class _BottomOptionSliderButtonsState
     if (activeId == null) return const SizedBox.shrink();
     final control = _toolControl(widget.ownerId, activeId);
     final link = _links[activeId];
-    if (control == null || link == null) return const SizedBox.shrink();
+    final triggerKey = _triggerKeys[activeId];
+    if (control == null || link == null || triggerKey == null) {
+      return const SizedBox.shrink();
+    }
     final icon = widget.icons[activeId] ?? Icons.tune;
     return Align(
       alignment: Alignment.topLeft,
-      child: CompositedTransformFollower(
+      child: PillPopupFollower(
         link: link,
-        showWhenUnlinked: false,
-        targetAnchor: Alignment.topCenter,
-        followerAnchor: Alignment.bottomCenter,
-        offset: const Offset(0, -Gaps.s),
+        triggerKey: triggerKey,
+        popupWidth: PillSliderWithPreview.slotWidth,
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) => _close(),

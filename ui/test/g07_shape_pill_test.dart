@@ -132,7 +132,7 @@ void main() {
       expect(find.byType(PillSlider), findsNothing);
 
       // Appui sur l'épaisseur : le curseur réutilisable apparaît dans une
-      // petite pilule au-dessus du bouton.
+      // petite pilule sous le bouton.
       final strokeWidthSpec = catalog
           .toolById('shape')!
           .options
@@ -152,7 +152,9 @@ void main() {
       );
       final triggerRect = tester.getRect(strokeWidth);
       final popupRect = tester.getRect(sliderPill);
-      expect(popupRect.bottom, lessThanOrEqualTo(triggerRect.top - 4));
+      expect(popupRect.top, greaterThanOrEqualTo(triggerRect.bottom + 4));
+      expect(popupRect.left, greaterThanOrEqualTo(8 - 0.5));
+      expect(popupRect.right, lessThanOrEqualTo(1200 - 8 + 0.5));
       final slider = find.descendant(
         of: sliderPill,
         matching: find.byType(Slider),
@@ -293,9 +295,12 @@ void main() {
     (tester) async {
       final session = await _pumpShapeEditor(tester);
 
+      // Les pilules sont empilées verticalement dans l'ordre demandé :
+      // couleurs, valeurs puis formes.
+      double y(String key) => tester.getCenter(find.byKey(ValueKey(key))).dy;
+      expect(y('bottom-pill-colors'), lessThan(y('bottom-pill-values')));
+      expect(y('bottom-pill-values'), lessThan(y('bottom-pill-shapes')));
       double x(String key) => tester.getCenter(find.byKey(ValueKey(key))).dx;
-      expect(x('bottom-pill-colors'), lessThan(x('bottom-pill-values')));
-      expect(x('bottom-pill-values'), lessThan(x('bottom-pill-shapes')));
       expect(
         x('control-color-tool:shape-fill'),
         lessThan(x('control-color-tool:shape-stroke')),
@@ -313,23 +318,25 @@ void main() {
 
       session.selectTool('boolean');
       await tester.pumpAndSettle();
-      final booleanX = [
+      double booleanX(String key) =>
+          tester.getCenter(find.byKey(ValueKey(key))).dx;
+      final bools = [
         for (final action in const [
           'union',
           'subtract',
           'intersect',
           'exclude',
         ])
-          x('vector-boolean-$action'),
+          booleanX('vector-boolean-$action'),
       ];
-      for (var i = 1; i < booleanX.length; i++) {
-        expect(booleanX[i - 1], lessThan(booleanX[i]));
+      for (var i = 1; i < bools.length; i++) {
+        expect(bools[i - 1], lessThan(bools[i]));
       }
     },
   );
 
   testWidgets(
-    'la zone d\'actions du bas défile horizontalement sans scroll dans les pilules',
+    'la colonne d\'actions défile verticalement et les pilules larges restent accessibles',
     (tester) async {
       final session = await _pumpShapeEditor(
         tester,
@@ -339,47 +346,55 @@ void main() {
       expect(find.byType(BottomToolPill), findsOneWidget);
       final scroll = find.byKey(const ValueKey('bottom-tool-pill-scroll'));
       expect(scroll, findsOneWidget);
+      final outer = tester.widget<SingleChildScrollView>(scroll);
+      expect(outer.scrollDirection, Axis.vertical);
+      expect(outer.physics, isA<ClampingScrollPhysics>());
       final scrollable = find.descendant(
         of: find.byType(BottomToolPill),
         matching: find.byType(Scrollable),
       );
-      expect(scrollable, findsOneWidget);
-      final axis = tester.widget<Scrollable>(scrollable).axisDirection;
-      expect(axis == AxisDirection.right || axis == AxisDirection.left, isTrue);
-      final position = tester.state<ScrollableState>(scrollable).position;
-      expect(position.maxScrollExtent, greaterThan(0));
-      for (final pill in tester.widgetList<BottomPill>(
-        find.byType(BottomPill),
-      )) {
-        expect(pill, isNotNull);
-      }
+      final axes = [
+        for (final element in scrollable.evaluate())
+          (element.widget as Scrollable).axisDirection,
+      ];
+      expect(
+        axes.where(
+          (axis) => axis == AxisDirection.down || axis == AxisDirection.up,
+        ),
+        hasLength(1),
+      );
       for (final key in const [
         'bottom-pill-colors',
         'bottom-pill-values',
         'bottom-pill-shapes',
       ]) {
+        final pill = find.byKey(ValueKey(key));
+        expect(pill, findsOneWidget, reason: key);
+        final inner = find.descendant(
+          of: pill,
+          matching: find.byType(Scrollable),
+        );
+        expect(inner, findsOneWidget, reason: '$key : contenu horizontal');
+        final innerScroll = tester.widget<Scrollable>(inner);
         expect(
-          find.descendant(
-            of: find.byKey(ValueKey(key)),
-            matching: find.byType(Scrollable),
-          ),
-          findsNothing,
+          innerScroll.axisDirection == AxisDirection.right ||
+              innerScroll.axisDirection == AxisDirection.left,
+          isTrue,
           reason: key,
         );
       }
+      // Sur téléphone la rangée des 10 formes dépasse la largeur disponible
+      // et se parcourt horizontalement sans élargir la colonne.
+      final shapesScroll = find.descendant(
+        of: find.byKey(const ValueKey('bottom-pill-shapes')),
+        matching: find.byType(Scrollable),
+      );
+      expect(
+        tester.state<ScrollableState>(shapesScroll).position.maxScrollExtent,
+        greaterThan(0),
+      );
 
-      // Aucune pilule ne possède son propre défilement.
-      for (final key in const ['bottom-pill-colors', 'bottom-pill-values']) {
-        expect(
-          find.descendant(
-            of: find.byKey(ValueKey(key)),
-            matching: find.byType(Scrollable),
-          ),
-          findsNothing,
-          reason: key,
-        );
-      }
-      // Même sur téléphone, le bouton ouvre le curseur au-dessus et reste
+      // Même sur téléphone, le bouton ouvre le curseur sous lui et reste
       // manipulable.
       final valueButton = find.byKey(
         const ValueKey('control-slider-tool:shape-strokeWidth'),
@@ -389,11 +404,20 @@ void main() {
       expect(find.byType(PillSlider), findsNothing);
       await tester.tap(valueButton);
       await tester.pumpAndSettle();
+      final sliderPill = find.byKey(
+        const ValueKey('shape-value-slider-pill'),
+      );
+      expect(sliderPill, findsOneWidget);
       final slider = find.descendant(
-        of: find.byKey(const ValueKey('shape-value-slider-pill')),
+        of: sliderPill,
         matching: find.byType(Slider),
       );
       expect(slider, findsOneWidget);
+      expect(tester.getRect(sliderPill).left, greaterThanOrEqualTo(8 - 0.5));
+      expect(
+        tester.getRect(sliderPill).right,
+        lessThanOrEqualTo(390 - 8 + 0.5),
+      );
       await tester.drag(slider, const Offset(30, 0));
       await tester.pumpAndSettle();
       expect(
@@ -411,7 +435,7 @@ void main() {
   );
 
   testWidgets(
-    'la zone de scroll reste centrée entre les calques et le rail d\'outils',
+    'la colonne d\'actions est à gauche, à droite des outils principaux',
     (tester) async {
       await _pumpShapeEditor(tester, size: const Size(1200, 900));
 
@@ -419,11 +443,29 @@ void main() {
         find.byKey(const ValueKey('editor-layers-panel')),
       );
       final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
+      final primary = tester.getRect(
+        find.byKey(const ValueKey('rail-pill-primary-tools')),
+      );
       final zone = tester.getRect(
         find.byKey(const ValueKey('bottom-tool-pill-scroll')),
       );
-      expect(zone.left, greaterThanOrEqualTo(rail.right + 12 - 0.5));
-      expect(zone.right, lessThanOrEqualTo(layers.left - 12 + 0.5));
+      final first = tester.getRect(
+        find.byKey(const ValueKey('bottom-pill-colors')),
+      );
+      final second = tester.getRect(
+        find.byKey(const ValueKey('bottom-pill-values')),
+      );
+      final third = tester.getRect(
+        find.byKey(const ValueKey('bottom-pill-shapes')),
+      );
+      expect(zone.left, closeTo(primary.right + 8, 1));
+      expect(zone.top, closeTo(62, 1));
+      expect(zone.left, greaterThan(rail.right));
+      expect(zone.right, lessThanOrEqualTo(layers.left - 8 + 0.5));
+      expect(first.top, lessThan(second.top));
+      expect(second.top, lessThan(third.top));
+      expect(first.left, closeTo(second.left, 0.5));
+      expect(second.left, closeTo(third.left, 0.5));
       expect(
         find.descendant(
           of: find.byType(BottomToolPill),

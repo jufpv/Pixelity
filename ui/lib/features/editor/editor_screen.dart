@@ -411,10 +411,6 @@ class _EditorScreenState extends State<EditorScreen> {
                 migrated: widget.migratedBottomPillTools,
                 onValidateCrop: _requestCropValidation,
                 penDraft: _penDraftController,
-                leftObstruction: 8.0 + _railColumnWidth,
-                rightObstruction: _layersOpen
-                    ? 8.0 + layersSidebarWidth
-                    : 0.0,
               );
               return pill ?? const SizedBox.shrink();
             },
@@ -433,10 +429,7 @@ class _EditorScreenState extends State<EditorScreen> {
         ? null
         : (activeUsesBottomPill && _panel == _toolPanel ? null : _panel);
     final panelOnLeft = _panelOnLeft;
-    final panelBottom =
-        8.0 +
-        navBottom +
-        (bottomPill != null && media.size.height < 480 ? 56.0 : 0.0);
+    final panelBottom = 8.0 + navBottom;
 
     final scaffold = Scaffold(
       backgroundColor: Pal.bg,
@@ -454,11 +447,22 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
             ),
           ),
-          if (bottomPill != null)
+          if (bottomPill != null && panel == null)
             Positioned.fill(
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: bottomPill,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: safeLeft + _railInset,
+                  top: panelTop,
+                  right:
+                      safeRight +
+                      8.0 +
+                      (_layersOpen ? 8.0 + layersSidebarWidth : 0.0),
+                  bottom: 8.0 + navBottom,
+                ),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: bottomPill,
+                ),
               ),
             ),
           Positioned(

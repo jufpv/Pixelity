@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n.dart';
 import '../../core/pill.dart';
+import '../../core/pill_popup.dart';
 import '../../core/pill_slider.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
@@ -64,7 +65,7 @@ class PenDraftController extends ChangeNotifier {
 ///
 /// La couleur et le contour reprennent les pastilles de l'outil. L'épaisseur
 /// reprend le système de l'outil Forme : un bouton d'icône ouvre une petite
-/// pilule de curseur flottante au-dessus de lui.
+/// pilule de curseur flottante sous lui.
 class BottomPenControls extends StatefulWidget {
   const BottomPenControls({
     super.key,
@@ -83,6 +84,7 @@ class _BottomPenControlsState extends State<BottomPenControls>
     with SharedBackdropGroupState<BottomPenControls> {
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _thicknessLink = LayerLink();
+  final GlobalKey _thicknessKey = GlobalKey();
   final Object _tapGroup = Object();
   bool _sliderOpen = false;
 
@@ -114,6 +116,7 @@ class _BottomPenControlsState extends State<BottomPenControls>
 
   Widget _thicknessTrigger(ControlSpec control) {
     return CompositedTransformTarget(
+      key: _thicknessKey,
       link: _thicknessLink,
       child: TapRegion(
         groupId: _tapGroup,
@@ -145,12 +148,10 @@ class _BottomPenControlsState extends State<BottomPenControls>
         : Color(strokeArgb);
     return Align(
       alignment: Alignment.topLeft,
-      child: CompositedTransformFollower(
+      child: PillPopupFollower(
         link: _thicknessLink,
-        showWhenUnlinked: false,
-        targetAnchor: Alignment.topCenter,
-        followerAnchor: Alignment.bottomCenter,
-        offset: const Offset(0, -Gaps.s),
+        triggerKey: _thicknessKey,
+        popupWidth: PillSliderWithPreview.slotWidth,
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) => _closeSlider(),

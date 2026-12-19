@@ -327,12 +327,12 @@ void main() {
       expect(find.byKey(const ValueKey('bottom-pill-layer-actions')), findsOneWidget);
       expect(find.byKey(const ValueKey('bottom-pill-layer-edit')), findsOneWidget);
 
-      // Ordre horizontal des trois pilules : modes, actions, édition.
-      final modesX = tester.getCenter(modes).dx;
-      final actionsX = tester.getCenter(actions).dx;
-      final editX = tester.getCenter(edit).dx;
-      expect(modesX, lessThan(actionsX));
-      expect(actionsX, lessThan(editX));
+      // Ordre vertical des trois pilules : modes, actions, édition.
+      final modesY = tester.getCenter(modes).dy;
+      final actionsY = tester.getCenter(actions).dy;
+      final editY = tester.getCenter(edit).dy;
+      expect(modesY, lessThan(actionsY));
+      expect(actionsY, lessThan(editY));
 
       // La deuxième pilule contient Masquer puis Grouper.
       for (final label in const ['Masquer', 'Grouper']) {

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/choice_pill.dart';
 import '../../core/pill.dart';
+import '../../core/pill_popup.dart';
 import '../../core/pill_slider.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
@@ -102,7 +103,7 @@ class _BrushColorButton extends StatelessWidget {
   }
 }
 
-/// Sélecteur du mode de fusion du pinceau dans une pilule flottante au-dessus.
+/// Sélecteur du mode de fusion du pinceau dans une pilule flottante sous le bouton.
 class _BrushBlendSelector extends StatefulWidget {
   const _BrushBlendSelector({required this.control, required this.session});
 
@@ -117,6 +118,7 @@ class _BrushBlendSelectorState extends State<_BrushBlendSelector>
     with SharedBackdropGroupState<_BrushBlendSelector> {
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _link = LayerLink();
+  final GlobalKey _triggerKey = GlobalKey();
   final Object _tapGroup = Object();
   bool _open = false;
 
@@ -148,12 +150,10 @@ class _BrushBlendSelectorState extends State<_BrushBlendSelector>
     );
     return Align(
       alignment: Alignment.topLeft,
-      child: CompositedTransformFollower(
+      child: PillPopupFollower(
         link: _link,
-        showWhenUnlinked: false,
-        targetAnchor: Alignment.topCenter,
-        followerAnchor: Alignment.bottomCenter,
-        offset: const Offset(0, -Gaps.s),
+        triggerKey: _triggerKey,
+        popupWidth: width,
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) => _close(),
@@ -211,6 +211,7 @@ class _BrushBlendSelectorState extends State<_BrushBlendSelector>
       controller: _portal,
       overlayChildBuilder: _popup,
       child: CompositedTransformTarget(
+        key: _triggerKey,
         link: _link,
         child: TapRegion(
           groupId: _tapGroup,
@@ -231,7 +232,7 @@ class _BrushBlendSelectorState extends State<_BrushBlendSelector>
 }
 
 /// Boutons de réglages numériques du Pinceau. Chaque bouton ouvre la pilule
-/// réutilisable [PillSlider] au-dessus de lui.
+/// réutilisable [PillSlider] sous lui.
 class BottomBrushSlidersControls extends StatefulWidget {
   const BottomBrushSlidersControls({
     super.key,
@@ -252,6 +253,7 @@ class _BottomBrushSlidersControlsState
     with SharedBackdropGroupState<BottomBrushSlidersControls> {
   final OverlayPortalController _portal = OverlayPortalController();
   final Map<String, LayerLink> _links = {};
+  final Map<String, GlobalKey> _triggerKeys = {};
   final Object _tapGroup = Object();
   String? _openId;
 
@@ -283,7 +285,9 @@ class _BottomBrushSlidersControlsState
   Widget _trigger(String id, ControlSpec control) {
     final icon = _brushControlIcons[id] ?? Icons.tune;
     final link = _links.putIfAbsent(id, LayerLink.new);
+    final triggerKey = _triggerKeys.putIfAbsent(id, GlobalKey.new);
     return CompositedTransformTarget(
+      key: triggerKey,
       link: link,
       child: TapRegion(
         groupId: _tapGroup,
@@ -306,7 +310,10 @@ class _BottomBrushSlidersControlsState
     if (activeId == null) return const SizedBox.shrink();
     final control = _brushControl(activeId);
     final link = _links[activeId];
-    if (control == null || link == null) return const SizedBox.shrink();
+    final triggerKey = _triggerKeys[activeId];
+    if (control == null || link == null || triggerKey == null) {
+      return const SizedBox.shrink();
+    }
     final icon = _brushControlIcons[activeId] ?? Icons.tune;
     final colorControl = _brushControl('color');
     final brushArgb = colorControl == null
@@ -317,12 +324,10 @@ class _BottomBrushSlidersControlsState
         : Color(brushArgb);
     return Align(
       alignment: Alignment.topLeft,
-      child: CompositedTransformFollower(
+      child: PillPopupFollower(
         link: link,
-        showWhenUnlinked: false,
-        targetAnchor: Alignment.topCenter,
-        followerAnchor: Alignment.bottomCenter,
-        offset: const Offset(0, -Gaps.s),
+        triggerKey: triggerKey,
+        popupWidth: PillSliderWithPreview.slotWidth,
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) => _close(),

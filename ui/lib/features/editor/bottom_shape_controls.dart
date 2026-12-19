@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/boolean_icons.dart';
 import '../../core/pill.dart';
+import '../../core/pill_popup.dart';
 import '../../core/pill_slider.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
@@ -209,7 +210,7 @@ class _ShapePaintSwatch extends StatelessWidget {
 
 /// Pilule « Valeurs » : boutons d'icônes pour l'épaisseur du trait et
 /// l'arrondi. Le curseur n'apparaît qu'après appui, dans une petite pilule
-/// flottante au-dessus du bouton.
+/// flottante sous le bouton.
 class BottomShapeValuesControls extends StatefulWidget {
   const BottomShapeValuesControls({super.key, required this.session});
 
@@ -226,6 +227,8 @@ class _BottomShapeValuesControlsState
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _strokeWidthLink = LayerLink();
   final LayerLink _cornerRadiusLink = LayerLink();
+  final GlobalKey _strokeWidthKey = GlobalKey();
+  final GlobalKey _cornerRadiusKey = GlobalKey();
   final Object _tapGroup = Object();
   String? _openId;
 
@@ -251,8 +254,10 @@ class _BottomShapeValuesControlsState
     required ControlSpec control,
     required IconData icon,
     required LayerLink link,
+    required GlobalKey triggerKey,
   }) {
     return CompositedTransformTarget(
+      key: triggerKey,
       link: link,
       child: TapRegion(
         groupId: _tapGroup,
@@ -278,6 +283,9 @@ class _BottomShapeValuesControlsState
     final link = activeId == 'strokeWidth'
         ? _strokeWidthLink
         : _cornerRadiusLink;
+    final triggerKey = activeId == 'strokeWidth'
+        ? _strokeWidthKey
+        : _cornerRadiusKey;
     final icon = activeId == 'strokeWidth'
         ? Icons.line_weight
         : Icons.rounded_corner;
@@ -293,12 +301,10 @@ class _BottomShapeValuesControlsState
     // de clic et son ancrage à la seule pilule.
     return Align(
       alignment: Alignment.topLeft,
-      child: CompositedTransformFollower(
+      child: PillPopupFollower(
         link: link,
-        showWhenUnlinked: false,
-        targetAnchor: Alignment.topCenter,
-        followerAnchor: Alignment.bottomCenter,
-        offset: const Offset(0, -Gaps.s),
+        triggerKey: triggerKey,
+        popupWidth: PillSliderWithPreview.slotWidth,
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) => _close(),
@@ -366,6 +372,7 @@ class _BottomShapeValuesControlsState
                   control: strokeWidth,
                   icon: Icons.line_weight,
                   link: _strokeWidthLink,
+                  triggerKey: _strokeWidthKey,
                 ),
               if (cornerRadius != null)
                 _trigger(
@@ -373,6 +380,7 @@ class _BottomShapeValuesControlsState
                   control: cornerRadius,
                   icon: Icons.rounded_corner,
                   link: _cornerRadiusLink,
+                  triggerKey: _cornerRadiusKey,
                 ),
             ],
           );

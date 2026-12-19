@@ -88,18 +88,23 @@ void main() {
       expect(panel.top, greaterThanOrEqualTo(24 + 48 + 8));
       expect(panel.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
 
-      // La pilule du bas (Recadrage) respecte aussi les marges latérales sûres.
+      // La colonne d'options (Recadrage) est placée à gauche, à droite des
+      // outils principaux, dans les zones sûres et sans recouvrir les calques.
       await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      final layersAfterCrop = tester.getRect(
+        find.byKey(const ValueKey('editor-layers-panel')),
+      );
       final pill = tester.getRect(
         find.byKey(const ValueKey('bottom-tool-pill-surface')),
       );
-      expect(pill.left, greaterThanOrEqualTo(44 + 12 - 0.5));
-      expect(pill.right, lessThanOrEqualTo(844 - 44 - 12 + 0.5));
-      expect(pill.bottom, lessThanOrEqualTo(390 - 20 - 12 + 0.5));
+      expect(pill.left, closeTo(44 + 8 + 46 + 8, 1));
+      expect(pill.top, closeTo(24 + 8 + 48 + 6, 1));
+      expect(pill.right, lessThanOrEqualTo(layersAfterCrop.left - 8 + 0.5));
+      expect(pill.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
       expect(find.byType(BottomToolPill), findsOneWidget);
     },
   );
