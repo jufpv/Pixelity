@@ -3,6 +3,7 @@ import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/core/eraser_icon.dart';
 import 'package:imagin/core/pen_tool_icon.dart';
+import 'package:imagin/core/smudge_icon.dart';
 import 'package:imagin/core/pill.dart';
 import 'package:imagin/core/pill_slider.dart';
 import 'package:imagin/features/editor/bottom_pen_controls.dart';
@@ -738,6 +739,42 @@ void main() {
       );
       final icon = tester.widget<EraserIcon>(
         find.descendant(of: erase, matching: find.byType(EraserIcon)),
+      );
+      expect(icon.size, 18);
+    },
+  );
+
+  testWidgets(
+    'l’Estompe utilise l’icône Smudge Tool issue de PhotoCraft',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final smudge = find.byKey(const ValueKey('rail-tool-smudge'));
+      expect(smudge, findsOneWidget);
+      expect(
+        find.descendant(of: smudge, matching: find.byType(SmudgeIcon)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: smudge, matching: find.byIcon(Icons.blur_on)),
+        findsNothing,
+      );
+      final icon = tester.widget<SmudgeIcon>(
+        find.descendant(of: smudge, matching: find.byType(SmudgeIcon)),
       );
       expect(icon.size, 18);
     },

@@ -4,6 +4,7 @@ import '../../core/l10n.dart';
 import '../../core/eraser_icon.dart';
 import '../../core/pill.dart';
 import '../../core/pen_tool_icon.dart';
+import '../../core/smudge_icon.dart';
 import '../../core/pointer_cursor_icon.dart';
 import '../../core/selection_frame_icon.dart';
 import '../../core/theme.dart';
@@ -38,6 +39,13 @@ Widget Function(Color)? _toolIconBuilder(String toolId) {
   if (toolId == 'erase') {
     return (Color color) => EraserIcon(
       key: const ValueKey('eraser-icon'),
+      size: 18,
+      color: color,
+    );
+  }
+  if (toolId == 'smudge') {
+    return (Color color) => SmudgeIcon(
+      key: const ValueKey('smudge-tool-icon'),
       size: 18,
       color: color,
     );
