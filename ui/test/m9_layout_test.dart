@@ -64,11 +64,13 @@ void main() {
       expect(back.top, greaterThanOrEqualTo(24));
       expect(undoPill.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
       expect(rail.left, greaterThanOrEqualTo(44 + 8 - 0.5));
-      expect(rail.right, lessThanOrEqualTo(44 + 8 + 46 + 0.5));
+      expect(rail.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
+      expect(rail.height, closeTo(46, 0.5));
+      expect(rail.bottom, lessThanOrEqualTo(390 - 20 - 8 + 0.5));
       expect(primaryPill.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(primaryPill.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
       expect(primaryPill.top, greaterThanOrEqualTo(24 + 48));
-      expect(primaryPill.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
+      expect(primaryPill.bottom, lessThanOrEqualTo(rail.bottom + 0.5));
       expect(layersPanel.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
       expect(layersPanel.right, greaterThan(844 - 44 - 8 - 160));
 
@@ -83,13 +85,14 @@ void main() {
       final panel = tester.getRect(
         find.byKey(const ValueKey('editor-panel-left')),
       );
-      expect(panel.left, greaterThanOrEqualTo(44 + 8 + 46 + 8 - 0.5));
+      expect(panel.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(panel.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
       expect(panel.top, greaterThanOrEqualTo(24 + 48 + 8));
-      expect(panel.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
+      expect(panel.bottom, lessThanOrEqualTo(rail.top - 7.5));
 
-      // La colonne d'options (Recadrage) est placée à gauche, à droite des
-      // outils principaux, dans les zones sûres et sans recouvrir les calques.
+      // La colonne d'options (Recadrage) est placée à gauche, au-dessus de la
+      // barre d'outils horizontale, dans les zones sûres et sans recouvrir les
+      // calques.
       await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
@@ -104,17 +107,18 @@ void main() {
       final viewport = tester.getRect(
         find.byKey(const ValueKey('bottom-tool-pill-scroll')),
       );
-      expect(pill.left, closeTo(44 + 8 + 46 + 8, 1));
-      // Même composant que le rail : marge verticale interne de 28 px avant le
-      // contenu lorsque la colonne déborde et défile.
+      expect(pill.left, closeTo(44 + 8, 1));
+      // Même composant que la colonne d'options : marge verticale interne de
+      // 28 px avant le contenu lorsque la colonne déborde et défile.
       expect(pill.top, closeTo(24 + 8 + 48 + 6 + 28, 1));
       expect(pill.width, 46);
       expect(pill.right, lessThanOrEqualTo(layersAfterCrop.left - 8 + 0.5));
       // La colonne de Rognage est assez haute pour défiler verticalement en
-      // paysage : son viewport reste dans les zones sûres.
+      // paysage : son viewport reste dans les zones sûres au-dessus de la
+      // barre d'outils.
       expect(viewport.top, closeTo(24 + 8 + 48 + 6, 1));
-      expect(viewport.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
-      expect(viewport.left, closeTo(44 + 8 + 46 + 8, 1));
+      expect(viewport.bottom, lessThanOrEqualTo(rail.top - 7.5));
+      expect(viewport.left, closeTo(44 + 8, 1));
       expect(find.byType(BottomToolPill), findsOneWidget);
     },
   );

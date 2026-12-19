@@ -258,11 +258,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.calls, contains('cancel'));
 
-      // Coin bas-gauche : les points internes suivent la déformation du
-      // quadrilatère (les autres coins restent fixes).
+      // Coin bas-gauche : on remonte d'abord la vue au-dessus de la barre
+      // d'outils horizontale, puis les points internes suivent la déformation
+      // du quadrilatère (les autres coins restent fixes).
       session.calls.clear();
+      await tester.dragFrom(const Offset(400, 620), const Offset(0, -200));
+      await tester.pumpAndSettle();
       final cornerGesture = await tester.startGesture(
-        _docToScreen(const Offset(0, 900)),
+        _docToScreen(const Offset(0, 900)) + const Offset(0, -200),
       );
       await cornerGesture.moveBy(const Offset(45, -45));
       await tester.pump();

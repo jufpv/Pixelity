@@ -138,8 +138,8 @@ void main() {
       findsNothing,
     );
     expect(
-      tester.getCenter(wandButton).dy,
-      greaterThan(tester.getCenter(selectButton).dy),
+      tester.getCenter(wandButton).dx,
+      greaterThan(tester.getCenter(selectButton).dx),
     );
 
     // Éclaircir / Assombrir est un pinceau : bouton dans la pilule de dessin,
@@ -155,13 +155,13 @@ void main() {
       findsNothing,
     );
     expect(
-      tester.getCenter(lightButton).dy,
-      greaterThan(tester.getCenter(smudgeButton).dy),
+      tester.getCenter(lightButton).dx,
+      greaterThan(tester.getCenter(smudgeButton).dx),
     );
     expect(
-      tester.getTopLeft(lightButton).dy,
+      tester.getTopLeft(lightButton).dx,
       lessThan(
-        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dx,
       ),
     );
 
@@ -179,13 +179,13 @@ void main() {
       findsNothing,
     );
     expect(
-      tester.getCenter(detailButton).dy,
-      greaterThan(tester.getCenter(lightButton).dy),
+      tester.getCenter(detailButton).dx,
+      greaterThan(tester.getCenter(lightButton).dx),
     );
     expect(
-      tester.getTopLeft(detailButton).dy,
+      tester.getTopLeft(detailButton).dx,
       lessThan(
-        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dx,
       ),
     );
 
@@ -201,13 +201,13 @@ void main() {
       findsNothing,
     );
     expect(
-      tester.getCenter(patchButton).dy,
-      greaterThan(tester.getCenter(detailButton).dy),
+      tester.getCenter(patchButton).dx,
+      greaterThan(tester.getCenter(detailButton).dx),
     );
     expect(
-      tester.getTopLeft(patchButton).dy,
+      tester.getTopLeft(patchButton).dx,
       lessThan(
-        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
+        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dx,
       ),
     );
   });

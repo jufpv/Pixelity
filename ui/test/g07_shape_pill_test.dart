@@ -421,7 +421,7 @@ void main() {
   );
 
   testWidgets(
-    'la colonne d\'actions est à gauche, à droite des outils principaux',
+    'la colonne d\'actions est à gauche, au-dessus de la barre d\'outils horizontale',
     (tester) async {
       await _pumpShapeEditor(tester, size: const Size(1200, 900));
 
@@ -429,9 +429,6 @@ void main() {
         find.byKey(const ValueKey('editor-layers-panel')),
       );
       final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
-      final primary = tester.getRect(
-        find.byKey(const ValueKey('rail-pill-primary-tools')),
-      );
       final zone = tester.getRect(
         find.byKey(const ValueKey('bottom-tool-pill-scroll')),
       );
@@ -444,12 +441,13 @@ void main() {
       final third = tester.getRect(
         find.byKey(const ValueKey('bottom-pill-shapes')),
       );
-      expect(zone.left, closeTo(primary.right + 8, 1));
+      expect(zone.left, closeTo(8, 1));
       // Colonne courte : centrée verticalement dans l'espace entre le header
-      // et la marge basse de l'éditeur.
-      const columnCenter = (62.0 + (900.0 - 8.0)) / 2;
+      // et la barre d'outils horizontale du bas.
+      const columnCenter = (62.0 + (900.0 - 62.0)) / 2;
       expect(zone.center.dy, closeTo(columnCenter, 1));
-      expect(zone.left, greaterThan(rail.right));
+      expect(zone.bottom, lessThanOrEqualTo(rail.top - 7.5));
+      expect(rail.height, closeTo(46, 0.5));
       expect(zone.width, closeTo(46, 1));
       expect(zone.right, lessThanOrEqualTo(layers.left - 8 + 0.5));
       expect(first.top, lessThan(second.top));

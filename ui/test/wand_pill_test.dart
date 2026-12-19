@@ -228,13 +228,13 @@ void main() {
       for (final button in [hand, layerSelect, select, wand]) {
         expect(find.descendant(of: primary, matching: button), findsOneWidget);
       }
-      final tops = [
+      final lefts = [
         for (final button in [hand, layerSelect, select, wand])
-          tester.getCenter(button).dy,
+          tester.getCenter(button).dx,
       ];
-      expect(tops[0], lessThan(tops[1]));
-      expect(tops[1], lessThan(tops[2]));
-      expect(tops[2], lessThan(tops[3]));
+      expect(lefts[0], lessThan(lefts[1]));
+      expect(lefts[1], lessThan(lefts[2]));
+      expect(lefts[2], lessThan(lefts[3]));
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('rail-pill-photo-tools')),

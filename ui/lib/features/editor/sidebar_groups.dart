@@ -7,11 +7,11 @@ import 'tool_rail.dart';
 
 const double _sidebarShadowOverflow = pillColumnShadowOverflow;
 
-/// Groupe de pilules de la sidebar d'outils à gauche (principaux, Disposition,
-/// texte, vectoriel, dessin puis photo/retouche), centré verticalement sous
-/// l'en-tête, qui défile en bloc s'il dépasse la hauteur disponible : les
-/// pilules restent entièrement déroulées et défilent ensemble, sans listes
-/// internes scrollables.
+/// Barre horizontale des pilules d'outils en bas de l'éditeur (principaux,
+/// Disposition, texte, vectoriel, dessin puis photo/retouche). Les pilules
+/// sont centrées horizontalement quand elles tiennent dans la largeur
+/// disponible, puis défilent en bloc de gauche à droite sans liste interne
+/// scrollable.
 class ToolRailSidebar extends StatelessWidget {
   const ToolRailSidebar({
     super.key,
@@ -34,22 +34,59 @@ class ToolRailSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FlexiblePillColumn(
-      child: ToolRail(
-        session: session,
-        onTool: onTool,
-        onEffects: onEffects,
-        effectsActive: effectsActive,
-        panelActions: panelActions,
-        activePanels: activePanels,
-        onPanel: onPanel,
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : 0.0;
+        final rail = ToolRail(
+          session: session,
+          axis: Axis.horizontal,
+          onTool: onTool,
+          onEffects: onEffects,
+          effectsActive: effectsActive,
+          panelActions: panelActions,
+          activePanels: activePanels,
+          onPanel: onPanel,
+        );
+        final scroll = NotificationListener<OverscrollIndicatorNotification>(
+          onNotification: (notification) {
+            notification.disallowIndicator();
+            return true;
+          },
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(
+              overscroll: false,
+              scrollbars: false,
+            ),
+            child: SingleChildScrollView(
+              key: const ValueKey('bottom-tool-rail-scroll'),
+              scrollDirection: Axis.horizontal,
+              physics: const ClampingScrollPhysics(),
+              clipBehavior: Clip.none,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minWidth: maxWidth),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [rail],
+                ),
+              ),
+            ),
+          ),
+        );
+        return SizedBox(
+          width: constraints.hasBoundedWidth ? constraints.maxWidth : null,
+          height: constraints.hasBoundedHeight ? constraints.maxHeight : null,
+          child: scroll,
+        );
+      },
     );
   }
 }
 
 /// Ancien nom du rail d'outils, conservé pour compatibilité.
-@Deprecated('Le rail d\'outils est désormais à gauche : utiliser ToolRailSidebar.')
+@Deprecated('La barre d\'outils est en bas : utiliser ToolRailSidebar.')
 typedef RightSidebar = ToolRailSidebar;
 
 /// Zone scrollable de droite dédiée aux calques : même défilement en bloc,

@@ -84,6 +84,7 @@ class _EditorScreenState extends State<EditorScreen> {
   static const double _railWidth = 40;
   static const double _pillWidth = _railWidth + 6;
   static const double _railColumnWidth = _pillWidth;
+  static const double _bottomToolBarHeight = 46;
   static const double _horizontalPillChrome = 6;
   static const double _railInset = Gaps.s + _railColumnWidth + Gaps.s;
   static const double _rightHeaderPillWidth =
@@ -433,7 +434,11 @@ class _EditorScreenState extends State<EditorScreen> {
         ? null
         : (activeUsesBottomPill && _panel == _toolPanel ? null : _panel);
     final panelOnLeft = _panelOnLeft;
-    final panelBottom = 8.0 + navBottom;
+    // La barre d'outils horizontale occupe le pied de l'écran ; panneaux,
+    // calques et colonne d'options s'arrêtent au-dessus avec une marge.
+    final panelBottom =
+        8.0 + navBottom + _bottomToolBarHeight + 8.0;
+    final bottomToolBarBottom = 8.0 + navBottom;
 
     final scaffold = Scaffold(
       backgroundColor: Pal.bg,
@@ -456,13 +461,13 @@ class _EditorScreenState extends State<EditorScreen> {
             Positioned.fill(
               child: Padding(
                 padding: EdgeInsets.only(
-                  left: safeLeft + _railInset,
+                  left: safeLeft + 8.0,
                   top: panelTop,
                   right:
                       safeRight +
                       8.0 +
                       (_layersOpen ? 8.0 + layersSidebarWidth : 0.0),
-                  bottom: 8.0 + navBottom,
+                  bottom: panelBottom,
                 ),
                 child: Align(
                   alignment: Alignment.centerLeft,
@@ -664,7 +669,7 @@ class _EditorScreenState extends State<EditorScreen> {
               key: const ValueKey('editor-layers-panel'),
               right: 8 + safeRight,
               top: panelTop,
-              bottom: 8 + navBottom,
+              bottom: panelBottom,
               width: layersSidebarWidth,
               child: LayersSidebar(session: session),
             ),
@@ -673,7 +678,7 @@ class _EditorScreenState extends State<EditorScreen> {
               key: ValueKey(
                 panelOnLeft ? 'editor-panel-left' : 'editor-panel-right',
               ),
-              left: panelOnLeft ? _railInset + safeLeft : null,
+              left: panelOnLeft ? 8.0 + safeLeft : null,
               right: panelOnLeft ? null : _railInset + safeRight,
               top: panelTop,
               bottom: panelBottom,
@@ -690,10 +695,10 @@ class _EditorScreenState extends State<EditorScreen> {
             ),
           Positioned(
             key: const ValueKey('editor-rail'),
-            left: 8 + safeLeft,
-            top: panelTop,
-            bottom: 8 + navBottom,
-            width: _railColumnWidth,
+            left: safeLeft + 8.0,
+            right: safeRight + 8.0,
+            bottom: bottomToolBarBottom,
+            height: _bottomToolBarHeight,
             child: ToolRailSidebar(
               session: session,
               onTool: _onToolSelected,

@@ -66,7 +66,7 @@ class RailPanelAction {
   final String tooltip;
 }
 
-/// Rail d'outils flottant (bord gauche), découpé en **six pilules** en verre :
+/// Rail d'outils flottant, découpé en **six pilules** en verre :
 /// 1. les outils principaux (Main, Sélection de calque, Sélection puis
 ///    Sélection par couleur) ;
 /// 2. Disposition, Recadrage puis Booléens ;
@@ -77,11 +77,14 @@ class RailPanelAction {
 /// 6. les outils plutôt photo : bouton du panneau Effets, sélection
 ///    automatique, clonage et retouche.
 ///
+/// En [Axis.horizontal] (barre du bas), chaque pilule aligne ses boutons
+/// horizontalement et les groupes défilent ensemble de gauche à droite. En
+/// [Axis.vertical] (rail gauche historique), les pilules restent empilées.
+///
 /// Les couleurs appartiennent aux outils (réglage `tool:<id>/color`) et non
 /// plus à une pastille globale du rail. La pilule des outils principaux
 /// (Main, Sélection de calque, Sélection, Sélection par couleur),
-/// [`PrimaryToolsPill`], ouvre la zone scrollable du rail gauche, suivie de
-/// la pilule Disposition + Recadrage + Booléens.
+/// [`PrimaryToolsPill`].
 class ToolRail extends StatelessWidget {
   const ToolRail({
     super.key,
@@ -92,9 +95,13 @@ class ToolRail extends StatelessWidget {
     this.panelActions = const [],
     this.activePanels = const {},
     this.onPanel,
+    this.axis = Axis.vertical,
   });
 
   final ImaginSession session;
+
+  /// Orientation des pilules et du rail : horizontale pour la barre du bas.
+  final Axis axis;
 
   /// Sélection d'un outil depuis le rail : l'écran éditeur ouvre le volet de
   /// détails de l'outil, ou le ferme si c'est déjà l'outil actif affiché.
@@ -117,6 +124,12 @@ class ToolRail extends StatelessWidget {
   Widget build(BuildContext context) => _buildRail(context);
 
   Widget _buildRail(BuildContext context) {
+    final horizontal = axis == Axis.horizontal;
+    Widget buttonSlot(Widget child) => SizedBox(
+      width: PillButton.width,
+      height: PillButton.height,
+      child: child,
+    );
     // Les outils de dessin sont épinglés dans la pilule de dessin dans cet
     // ordre : Pinceau, Estompe, Éclaircir / Assombrir, Détails, Tampon &
     // réparation, Remplissage puis Gomme. Les outils photo/retouche restants
@@ -202,77 +215,93 @@ class ToolRail extends StatelessWidget {
       groups.putIfAbsent(tool.group, () => []).add(tool);
     }
 
-    Widget toolButton(ToolSpec tool) => PillButton(
-      key: ValueKey('rail-tool-${tool.id}'),
-      icon: tool.icon,
-      iconBuilder: _toolIconBuilder(tool.id),
-      tooltip: tool.shortcut == null
-          ? tool.name
-          : '${tool.name}  ·  ${tool.shortcut}',
-      active: session.activeToolId == tool.id,
-      onTap: () {
-        final handler = onTool;
-        if (handler != null) {
-          handler(tool.id);
-        } else {
-          session.selectTool(tool.id);
-        }
-      },
+    Widget toolButton(ToolSpec tool) => buttonSlot(
+      PillButton(
+        key: ValueKey('rail-tool-${tool.id}'),
+        icon: tool.icon,
+        iconBuilder: _toolIconBuilder(tool.id),
+        tooltip: tool.shortcut == null
+            ? tool.name
+            : '${tool.name}  ·  ${tool.shortcut}',
+        active: session.activeToolId == tool.id,
+        onTap: () {
+          final handler = onTool;
+          if (handler != null) {
+            handler(tool.id);
+          } else {
+            session.selectTool(tool.id);
+          }
+        },
+      ),
     );
 
-    Widget groupDivider() => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-      child: Container(height: 1, color: Pal.glassBorder),
-    );
+    Widget groupDivider() => horizontal
+        ? Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            child: Container(width: 1, height: 24, color: Pal.glassBorder),
+          )
+        : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+            child: Container(height: 1, color: Pal.glassBorder),
+          );
 
     Widget toolList({
       required Key key,
       required Map<String, List<ToolSpec>> groups,
       List<Widget> leading = const [],
     }) {
+      final items = <Widget>[
+        for (final widget in leading) buttonSlot(widget),
+        if (leading.isNotEmpty && groups.isNotEmpty) groupDivider(),
+        for (final entry in groups.entries) ...[
+          for (final tool in entry.value) toolButton(tool),
+          if (entry.key != groups.keys.last) groupDivider(),
+        ],
+      ];
       return FadingPill(
         builder: (context, fadeMask, blurFactor) => Pill(
           key: key,
+          axis: axis,
           fadeMask: fadeMask,
           blurFactor: blurFactor,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ...leading,
-              if (leading.isNotEmpty && groups.isNotEmpty) groupDivider(),
-              for (final entry in groups.entries) ...[
-                for (final tool in entry.value) toolButton(tool),
-                if (entry.key != groups.keys.last) groupDivider(),
-              ],
-            ],
-          ),
+          children: items,
         ),
       );
     }
 
-    final pills = <Widget>[
-      KeyedSubtree(
-        key: const ValueKey('editor-primary-tools-pill'),
-        child: FadingPill(
-          builder: (context, fadeMask, blurFactor) => PrimaryToolsPill(
-            session: session,
-            onTool: onTool,
-            fadeMask: fadeMask,
-            blurFactor: blurFactor,
-          ),
+    Widget primaryPill() => KeyedSubtree(
+      key: const ValueKey('editor-primary-tools-pill'),
+      child: FadingPill(
+        builder: (context, fadeMask, blurFactor) => PrimaryToolsPill(
+          session: session,
+          onTool: onTool,
+          axis: axis,
+          fadeMask: fadeMask,
+          blurFactor: blurFactor,
         ),
       ),
-      if (topTools.isNotEmpty) ...[
-        const SizedBox(height: 6),
+    );
+
+    final pills = <Widget>[];
+    void addPill(Widget pill) {
+      if (pills.isNotEmpty) {
+        pills.add(horizontal ? const SizedBox(width: 6) : const SizedBox(height: 6));
+      }
+      pills.add(pill);
+    }
+
+    addPill(primaryPill());
+    if (topTools.isNotEmpty) {
+      addPill(
         toolList(
           key: const ValueKey('rail-pill-crop-tools'),
           groups: const {},
           leading: [for (final tool in topTools) toolButton(tool)],
         ),
-      ],
-      if (showTextTools) ...[
-        const SizedBox(height: 6),
+      );
+    }
+    if (showTextTools) {
+      addPill(
         toolList(
           key: const ValueKey('rail-pill-text-tools'),
           groups: textGroups,
@@ -286,22 +315,25 @@ class ToolRail extends StatelessWidget {
             ),
           ],
         ),
-      ],
-      if (showVectorTools) ...[
-        const SizedBox(height: 6),
+      );
+    }
+    if (showVectorTools) {
+      addPill(
         toolList(
           key: const ValueKey('rail-pill-vector-tools'),
           groups: vectorGroups,
         ),
-      ],
-      if (showRasterTools) ...[
-        const SizedBox(height: 6),
+      );
+    }
+    if (showRasterTools) {
+      addPill(
         toolList(
           key: const ValueKey('rail-pill-drawing-tools'),
           groups: drawingGroups,
           leading: [for (final tool in pinnedDrawingTools) toolButton(tool)],
         ),
-        const SizedBox(height: 6),
+      );
+      addPill(
         toolList(
           key: const ValueKey('rail-pill-photo-tools'),
           groups: photoGroups,
@@ -323,9 +355,16 @@ class ToolRail extends StatelessWidget {
               ),
           ],
         ),
-      ],
-    ];
+      );
+    }
 
+    if (horizontal) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: pills,
+      );
+    }
     return Column(
       // Toutes les pilules occupent exactement la même largeur que le rail.
       // Chaque groupe n'est affiché que pour les types de calques concernés.
@@ -344,12 +383,14 @@ class PrimaryToolsPill extends StatelessWidget {
     super.key,
     required this.session,
     this.onTool,
+    this.axis = Axis.vertical,
     this.fadeMask,
     this.blurFactor = 1.0,
   });
 
   final ImaginSession session;
   final ValueChanged<String>? onTool;
+  final Axis axis;
   final GlassFadeMask? fadeMask;
   final double blurFactor;
 
@@ -362,26 +403,31 @@ class PrimaryToolsPill extends StatelessWidget {
     ];
     return Pill(
       key: const ValueKey('rail-pill-primary-tools'),
+      axis: axis,
       fadeMask: fadeMask,
       blurFactor: blurFactor,
       children: [
         for (final tool in primaryTools)
-          PillButton(
-            key: ValueKey('rail-tool-${tool.id}'),
-            icon: tool.icon,
-            iconBuilder: _toolIconBuilder(tool.id),
-            tooltip: tool.shortcut == null
-                ? tool.name
-                : '${tool.name}  ·  ${tool.shortcut}',
-            active: session.activeToolId == tool.id,
-            onTap: () {
-              final onToolHandler = onTool;
-              if (onToolHandler != null) {
-                onToolHandler(tool.id);
-              } else {
-                session.selectTool(tool.id);
-              }
-            },
+          SizedBox(
+            width: PillButton.width,
+            height: PillButton.height,
+            child: PillButton(
+              key: ValueKey('rail-tool-${tool.id}'),
+              icon: tool.icon,
+              iconBuilder: _toolIconBuilder(tool.id),
+              tooltip: tool.shortcut == null
+                  ? tool.name
+                  : '${tool.name}  ·  ${tool.shortcut}',
+              active: session.activeToolId == tool.id,
+              onTap: () {
+                final onToolHandler = onTool;
+                if (onToolHandler != null) {
+                  onToolHandler(tool.id);
+                } else {
+                  session.selectTool(tool.id);
+                }
+              },
+            ),
           ),
       ],
     );
