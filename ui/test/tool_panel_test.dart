@@ -155,8 +155,9 @@ void main() {
     expect(drawingSize.width, 7 * 40 + 6);
     expect(photoSize.width, 4 * 40 + 7 + 40 + 6);
     expect(cropSize.width, 3 * 40 + 6);
-    // Ordre horizontal en bas : pilule principale, pilule de sélection,
-    // Disposition + Recadrage + Booléens, dessin, photo.
+    // Ordre horizontal en bas : pilule principale, Disposition + Recadrage +
+    // Booléens, pilule de sélection pixel juste avant le dessin, dessin puis
+    // photo.
     final photoLeft = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-photo-tools')))
         .dx;
@@ -172,9 +173,9 @@ void main() {
     final selectionLeft = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-selection-tools')))
         .dx;
-    expect(primaryLeft, lessThan(selectionLeft));
-    expect(selectionLeft, lessThan(cropLeft));
-    expect(cropLeft, lessThan(drawingLeft));
+    expect(primaryLeft, lessThan(cropLeft));
+    expect(cropLeft, lessThan(selectionLeft));
+    expect(selectionLeft, lessThan(drawingLeft));
     expect(drawingLeft, lessThan(photoLeft));
     // La barre d'outils est en bas. Dans l'en-tête, la pilule Fichier suit
     // Quitter, tandis qu'Annuler/Zoom restent à droite.
@@ -202,12 +203,17 @@ void main() {
     expect(primaryRect.center.dy, closeTo(photoPillRect.center.dy, 1));
     expect(primaryRect.center.dy, closeTo(railRect.center.dy, 1));
     expect(selectionRect.center.dy, closeTo(railRect.center.dy, 1));
-    final cropTopLeft = tester.getTopLeft(
+    final cropRect = tester.getRect(
       find.byKey(const ValueKey('rail-pill-crop-tools')),
     );
+    final drawingRect = tester.getRect(
+      find.byKey(const ValueKey('rail-pill-drawing-tools')),
+    );
     expect(primaryRect.top, closeTo(railRect.top, 1));
-    expect(selectionRect.left, greaterThan(primaryRect.right));
-    expect(cropTopLeft.dx, greaterThan(selectionRect.right));
+    expect(cropRect.left, greaterThan(primaryRect.right));
+    expect(selectionRect.left, greaterThan(cropRect.right));
+    expect(drawingRect.left, greaterThan(selectionRect.right));
+    expect(drawingRect.left - selectionRect.right, closeTo(6, 0.5));
     expect(docRect.center.dx, lessThan(600));
     // La pilule secondaire gauche a disparu ; Réglages vit dans la pilule photo.
     final photoPill = find.byKey(const ValueKey('rail-pill-photo-tools'));
@@ -1415,7 +1421,7 @@ void main() {
   );
 
   testWidgets(
-    'les pilules principales sont en tête de la barre d\'outils horizontale',
+    'la pilule principale ouvre la barre et la sélection précède le dessin',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 1400);
@@ -1444,17 +1450,22 @@ void main() {
       final cropRect = tester.getRect(
         find.byKey(const ValueKey('rail-pill-crop-tools')),
       );
-      // La pilule principale ouvre la barre, suivie de la pilule de
-      // sélection puis du groupe Disposition + Rognage + Booléens, dans la
-      // même zone scrollable horizontale.
+      final drawingRect = tester.getRect(
+        find.byKey(const ValueKey('rail-pill-drawing-tools')),
+      );
+      // La pilule principale ouvre la barre, suivie de Disposition + Rognage
+      // + Booléens ; la pilule de sélection pixel précède immédiatement le
+      // dessin, dans la même zone scrollable horizontale.
       expect(primaryRect.width, 2 * 40 + 6);
       expect(primaryRect.height, 46);
       expect(selectionRect.width, 2 * 40 + 6);
       expect(selectionRect.height, 46);
       expect(cropRect.width, 3 * 40 + 6);
       expect(cropRect.height, 46);
-      expect(primaryRect.left, lessThan(selectionRect.left));
-      expect(selectionRect.left, lessThan(cropRect.left));
+      expect(primaryRect.left, lessThan(cropRect.left));
+      expect(cropRect.left, lessThan(selectionRect.left));
+      expect(selectionRect.left, lessThan(drawingRect.left));
+      expect(drawingRect.left - selectionRect.right, closeTo(6, 0.5));
       expect(docRect.center.dx, lessThan(600));
       for (final key in const [
         'rail-pill-primary-tools',
@@ -1666,11 +1677,8 @@ void main() {
         find.byKey(const ValueKey('rail-pill-primary-tools')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('rail-pill-selection-tools')),
-        findsOneWidget,
-      );
       for (final key in const [
+        'rail-pill-selection-tools',
         'rail-pill-crop-tools',
         'rail-pill-text-tools',
         'rail-pill-vector-tools',
@@ -1695,13 +1703,18 @@ void main() {
         find.byKey(const ValueKey('rail-pill-crop-tools')),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const ValueKey('rail-pill-selection-tools')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
       expect(
         find.byKey(const ValueKey('rail-pill-vector-tools')),
         findsNothing,
       );
 
-      // Calque vectoriel : seule la pilule vectorielle est proposée.
+      // Calque vectoriel : la pilule vectorielle remplace dessin et
+      // sélection pixel.
       session.addLayer(kind: LayerKind.vector, name: 'Forme');
       final vectorId = session.selectedLayer!.id;
       await tester.pumpAndSettle();
@@ -1711,6 +1724,10 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('rail-pill-drawing-tools')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('rail-pill-selection-tools')),
         findsNothing,
       );
       expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
@@ -1732,6 +1749,10 @@ void main() {
         find.byKey(const ValueKey('rail-pill-drawing-tools')),
         findsNothing,
       );
+      expect(
+        find.byKey(const ValueKey('rail-pill-selection-tools')),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
       expect(find.byKey(const ValueKey('rail-tool-crop')), findsOneWidget);
 
@@ -1747,6 +1768,10 @@ void main() {
       expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
       expect(
         find.byKey(const ValueKey('rail-pill-vector-tools')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('rail-pill-selection-tools')),
         findsNothing,
       );
 
@@ -1765,6 +1790,10 @@ void main() {
       expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
       expect(
         find.byKey(const ValueKey('rail-pill-vector-tools')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('rail-pill-selection-tools')),
         findsNothing,
       );
       expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);

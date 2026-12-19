@@ -63,10 +63,11 @@ class RailPanelAction {
   final String tooltip;
 }
 
-/// Rail d'outils flottant, découpé en **sept pilules** en verre :
+/// Rail d'outils flottant, découpé en pilules en verre :
 /// 1. les outils principaux (Main puis Sélection de calque) ;
-/// 2. les outils de sélection (Sélection puis Sélection par couleur) ;
-/// 3. Disposition, Recadrage puis Booléens ;
+/// 2. Disposition, Recadrage puis Booléens ;
+/// 3. sur calque pixel uniquement, juste avant le dessin : Sélection puis
+///    Sélection par couleur ;
 /// 4. les outils texte (texte et texte sur tracé) ;
 /// 5. les outils plutôt vectoriels (plumes et formes) ;
 /// 6. les outils de dessin : Pinceau, Estompe, Éclaircir / Assombrir,
@@ -300,13 +301,6 @@ class ToolRail extends StatelessWidget {
         toolIds: catalog.primaryLayerToolIds,
       ),
     );
-    addPill(
-      primaryPill(
-        key: const ValueKey('editor-primary-selection-pill'),
-        pillKey: const ValueKey('rail-pill-selection-tools'),
-        toolIds: catalog.primarySelectionToolIds,
-      ),
-    );
     if (topTools.isNotEmpty) {
       addPill(
         toolList(
@@ -342,6 +336,15 @@ class ToolRail extends StatelessWidget {
       );
     }
     if (showRasterTools) {
+      // Sélection de pixels et Sélection par couleur : réservées au calque
+      // pixel actif, juste avant les outils de dessin.
+      addPill(
+        primaryPill(
+          key: const ValueKey('editor-primary-selection-pill'),
+          pillKey: const ValueKey('rail-pill-selection-tools'),
+          toolIds: catalog.primarySelectionToolIds,
+        ),
+      );
       addPill(
         toolList(
           key: const ValueKey('rail-pill-drawing-tools'),
