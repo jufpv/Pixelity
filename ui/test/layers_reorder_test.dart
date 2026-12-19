@@ -219,10 +219,7 @@ void main() {
     final addLayerButton = find.byKey(const ValueKey('layer-add-button'));
     expect(addLayerButton, findsOneWidget);
     expect(
-      find.descendant(
-        of: layersZone,
-        matching: addLayerButton,
-      ),
+      find.descendant(of: layersZone, matching: addLayerButton),
       findsOneWidget,
     );
     final addLayerRect = tester.getRect(
@@ -232,7 +229,10 @@ void main() {
       find.byKey(const ValueKey('layer-tile-l-title')),
     );
     expect(addLayerRect.top, lessThan(firstLayerRect.top));
-    expect(tester.getCenter(addLayerButton).dx, closeTo(firstLayerRect.left + 34, 1));
+    expect(
+      tester.getRect(addLayerButton).left,
+      closeTo(firstLayerRect.left, 1),
+    );
 
     // La flèche de déroulage d'un groupe est à droite de sa vignette.
     final groupTile = find.byKey(const ValueKey('layer-tile-l-group'));

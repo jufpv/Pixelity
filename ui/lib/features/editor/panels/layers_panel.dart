@@ -96,7 +96,10 @@ class _LayersPanelState extends State<LayersPanel> {
       shrinkWrap: widget.shrinkWrap,
       header: Padding(
         padding: const EdgeInsets.only(bottom: 6),
-        child: _AddLayerTile(onTap: widget.onAddLayer),
+        child: _AddLayerTile(
+          width: layersPanelWidth(layers) - 8.0,
+          onTap: widget.onAddLayer,
+        ),
       ),
       padding: EdgeInsets.symmetric(
         vertical: widget.shrinkWrap ? 0 : 28,
@@ -162,8 +165,11 @@ class _LayersPanelState extends State<LayersPanel> {
 /// Style distinctif : verre teinté accent, bordure accent et grand signe
 /// plus, sans texte visible (libellé accessible et infobulle).
 class _AddLayerTile extends StatelessWidget {
-  const _AddLayerTile({this.onTap});
+  const _AddLayerTile({required this.width, this.onTap});
 
+  /// Largeur des lignes de calques : le bouton d'ajout a exactement la même
+  /// largeur que la ligne la plus large du panneau.
+  final double width;
   final VoidCallback? onTap;
 
   @override
@@ -173,46 +179,58 @@ class _AddLayerTile extends StatelessWidget {
     return Padding(
       key: const ValueKey('layer-add-item'),
       padding: const EdgeInsets.only(bottom: 2),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Semantics(
-          button: true,
-          enabled: enabled,
-          label: label,
-          excludeSemantics: true,
-          child: Tooltip(
-            message: label,
-            child: GlassPanel(
-              key: const ValueKey('layer-add-button-surface'),
-              radius: 12,
-              blur: Pal.pillBlur,
-              tint: Pal.accent.withValues(alpha: 0.18),
-              borderColor: Pal.accent.withValues(alpha: enabled ? 0.78 : 0.35),
-              grouped: true,
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  key: const ValueKey('layer-add-button'),
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: onTap,
-                  child: SizedBox(
-                    width: 68,
-                    height: 52,
-                    child: Center(
-                      child: Icon(
-                        Icons.add_rounded,
-                        size: 34,
-                        color: enabled
-                            ? Pal.accent
-                            : Pal.accent.withValues(alpha: 0.45),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final resolvedWidth =
+              constraints.hasBoundedWidth && constraints.maxWidth < width
+              ? constraints.maxWidth
+              : width;
+          return Align(
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: resolvedWidth,
+              child: Semantics(
+                button: true,
+                enabled: enabled,
+                label: label,
+                excludeSemantics: true,
+                child: Tooltip(
+                  message: label,
+                  child: GlassPanel(
+                    key: const ValueKey('layer-add-button-surface'),
+                    radius: 12,
+                    blur: Pal.pillBlur,
+                    tint: Pal.blue.withValues(alpha: 0.18),
+                    borderColor: Pal.blueSoft.withValues(
+                      alpha: enabled ? 0.85 : 0.35,
+                    ),
+                    grouped: true,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        key: const ValueKey('layer-add-button'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: onTap,
+                        child: SizedBox(
+                          height: 52,
+                          child: Center(
+                            child: Icon(
+                              Icons.add_rounded,
+                              size: 34,
+                              color: enabled
+                                  ? Pal.blue
+                                  : Pal.blue.withValues(alpha: 0.45),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -438,7 +456,9 @@ class _LayerTile extends StatelessWidget {
             radius: 12,
             blur: Pal.pillBlur,
             grouped: true,
-            tint: selected ? Colors.white.withValues(alpha: 0.35) : Pal.pillTint,
+            tint: selected
+                ? Colors.white.withValues(alpha: 0.35)
+                : Pal.pillTint,
             child: Builder(
               builder: (tileContext) => InkWell(
                 onTap: () => _handleTileTap(tileContext),

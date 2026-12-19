@@ -1493,13 +1493,25 @@ void main() {
         find.byKey(const ValueKey('layer-tile-l-title')),
       );
       expect(addRect.top, lessThan(firstLayerRect.top));
+      expect(
+        addRect.width,
+        closeTo(layersPanelWidth(session.layers) - 8.0, 0.5),
+      );
+      expect(addRect.width, greaterThan(firstLayerRect.width));
       expect(addRect.height, greaterThan(firstLayerRect.height * 0.6));
       final addGlass = tester.widget<GlassPanel>(
         find.byKey(const ValueKey('layer-add-button-surface')),
       );
-      expect(addGlass.tint, Pal.accent.withValues(alpha: 0.18));
-      expect(addGlass.borderColor, Pal.accent.withValues(alpha: 0.78));
+      expect(addGlass.tint, Pal.blue.withValues(alpha: 0.18));
+      expect(addGlass.borderColor, Pal.blueSoft.withValues(alpha: 0.85));
       expect(addGlass.grouped, isTrue);
+      final addIcon = tester.widget<Icon>(
+        find.descendant(
+          of: addButton,
+          matching: find.byIcon(Icons.add_rounded),
+        ),
+      );
+      expect(addIcon.color, Pal.blue);
 
       // Le « + » ouvre le choix du type et ajoute le calque.
       final layerCount = session.layers.length;

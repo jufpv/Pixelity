@@ -32,6 +32,9 @@ abstract final class Pal {
 
   static const accent = Color(0xFF7C5CFF);
   static const accentSoft = Color(0x2E7C5CFF);
+  // Nuances bleues dédiées aux actions d'ajout (bouton « + » des calques).
+  static const blue = Color(0xFF3B8CFF);
+  static const blueSoft = Color(0xFF7CC4FF);
   static const good = Color(0xFF2DD4BF);
   static const warn = Color(0xFFFFB020);
   static const danger = Color(0xFFFF5A6E);
@@ -40,9 +43,18 @@ abstract final class Pal {
 
   /// Nuancier commun aux sélecteurs de couleur réutilisables.
   static const swatches = <Color>[
-    Color(0xFF0D0F14), Color(0xFF3A3F4B), Color(0xFF8A8F9C), Color(0xFFF2E6D8),
-    Color(0xFFE4572E), Color(0xFFF3A712), Color(0xFFF0C808), Color(0xFF7BD88F),
-    Color(0xFF2DD4BF), Color(0xFF3F88C5), Color(0xFF7C5CFF), Color(0xFFD46BFF),
+    Color(0xFF0D0F14),
+    Color(0xFF3A3F4B),
+    Color(0xFF8A8F9C),
+    Color(0xFFF2E6D8),
+    Color(0xFFE4572E),
+    Color(0xFFF3A712),
+    Color(0xFFF0C808),
+    Color(0xFF7BD88F),
+    Color(0xFF2DD4BF),
+    Color(0xFF3F88C5),
+    Color(0xFF7C5CFF),
+    Color(0xFFD46BFF),
   ];
 }
 
@@ -102,15 +114,40 @@ ThemeData buildTheme() {
 
   return base.copyWith(
     textTheme: tt.copyWith(
-      titleLarge: tt.titleLarge?.copyWith(fontSize: 20, fontWeight: FontWeight.w600, letterSpacing: -0.2),
-      titleMedium: tt.titleMedium?.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
-      titleSmall: tt.titleSmall?.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
+      titleLarge: tt.titleLarge?.copyWith(
+        fontSize: 20,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.2,
+      ),
+      titleMedium: tt.titleMedium?.copyWith(
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+      ),
+      titleSmall: tt.titleSmall?.copyWith(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+      ),
       bodyMedium: tt.bodyMedium?.copyWith(fontSize: 13.5, height: 1.3),
-      bodySmall: tt.bodySmall?.copyWith(fontSize: 12, color: Pal.textDim, height: 1.3),
-      labelLarge: tt.labelLarge?.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
-      labelSmall: tt.labelSmall?.copyWith(fontSize: 10.5, fontWeight: FontWeight.w600, letterSpacing: 0.4),
+      bodySmall: tt.bodySmall?.copyWith(
+        fontSize: 12,
+        color: Pal.textDim,
+        height: 1.3,
+      ),
+      labelLarge: tt.labelLarge?.copyWith(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+      ),
+      labelSmall: tt.labelSmall?.copyWith(
+        fontSize: 10.5,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.4,
+      ),
     ),
-    dividerTheme: const DividerThemeData(color: Pal.borderSoft, thickness: 1, space: 1),
+    dividerTheme: const DividerThemeData(
+      color: Pal.borderSoft,
+      thickness: 1,
+      space: 1,
+    ),
     sliderTheme: const SliderThemeData(
       trackHeight: 3,
       activeTrackColor: Pal.accent,
@@ -133,7 +170,10 @@ ThemeData buildTheme() {
       ),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
-    dialogTheme: const DialogThemeData(backgroundColor: Pal.surface, surfaceTintColor: Colors.transparent),
+    dialogTheme: const DialogThemeData(
+      backgroundColor: Pal.surface,
+      surfaceTintColor: Colors.transparent,
+    ),
     bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: Pal.surface,
       surfaceTintColor: Colors.transparent,
@@ -149,7 +189,11 @@ ThemeData buildTheme() {
         borderRadius: BorderRadius.circular(Radii.s),
         border: Border.all(color: Pal.border),
       ),
-      textStyle: const TextStyle(fontSize: 11.5, color: Pal.text, fontFamily: UiFont.family),
+      textStyle: const TextStyle(
+        fontSize: 11.5,
+        color: Pal.text,
+        fontFamily: UiFont.family,
+      ),
       waitDuration: const Duration(milliseconds: 450),
     ),
     snackBarTheme: const SnackBarThemeData(
@@ -165,14 +209,10 @@ ThemeData buildTheme() {
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(48, 48),
-      ),
+      style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(48, 48),
-      ),
+      style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
     ),
   );
 }
