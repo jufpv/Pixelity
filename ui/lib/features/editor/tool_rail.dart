@@ -94,7 +94,8 @@ class RailPanelAction {
 ///    formes) puis une pilule dédiée à l'outil Booléens ;
 /// 6. les outils de dessin : Pinceau, Estompe, Éclaircir / Assombrir,
 ///    Détails, Tampon & réparation, Remplissage puis Gomme ;
-/// 7. les outils plutôt photo : bouton du panneau Effets, sélection
+/// 7. la Déformation seule, entre le dessin et la photo ;
+/// 8. les outils plutôt photo : bouton du panneau Effets, sélection
 ///    automatique, clonage et retouche.
 ///
 /// En [Axis.horizontal] (barre du bas), chaque pilule aligne ses boutons
@@ -225,6 +226,7 @@ class ToolRail extends StatelessWidget {
       if (catalog.isPrimaryTool(tool.id)) continue;
       if (catalog.topRightToolIds.contains(tool.id)) continue;
       if (tool.id == catalog.booleanToolId) continue;
+      if (tool.id == 'warp') continue;
       if (catalog.hiddenRailToolIds.contains(tool.id)) continue;
       if (pinnedDrawingToolIds.contains(tool.id)) continue;
       if (_isVectorTool(tool)) continue;
@@ -381,6 +383,17 @@ class ToolRail extends StatelessWidget {
           leading: [for (final tool in pinnedDrawingTools) toolButton(tool)],
         ),
       );
+      // La Déformation a sa propre pilule, entre le dessin et la photo.
+      final warpTool = toolsById['warp'];
+      if (warpTool != null) {
+        addPill(
+          toolList(
+            key: const ValueKey('rail-pill-warp-tools'),
+            groups: const {},
+            leading: [toolButton(warpTool)],
+          ),
+        );
+      }
       addPill(
         toolList(
           key: const ValueKey('rail-pill-photo-tools'),

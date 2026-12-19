@@ -94,6 +94,7 @@ void main() {
           'rail-pill-crop-tools',
           'rail-pill-selection-tools',
           'rail-pill-drawing-tools',
+          'rail-pill-warp-tools',
           'rail-pill-photo-tools',
         ]) {
           expect(find.byKey(ValueKey(key)), findsNothing, reason: key);

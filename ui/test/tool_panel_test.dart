@@ -136,6 +136,9 @@ void main() {
     final photoSize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-photo-tools')),
     );
+    final warpSize = tester.getSize(
+      find.byKey(const ValueKey('rail-pill-warp-tools')),
+    );
     final cropSize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-crop-tools')),
     );
@@ -147,6 +150,7 @@ void main() {
     );
     expect(drawingSize.height, 46);
     expect(photoSize.height, drawingSize.height);
+    expect(warpSize.height, drawingSize.height);
     expect(cropSize.height, drawingSize.height);
     // Chaque pilule est horizontale, en bas de l'écran.
     expect(primarySize.height, 46);
@@ -154,12 +158,16 @@ void main() {
     expect(selectionSize.height, 46);
     expect(selectionSize.width, 2 * 40 + 6);
     expect(drawingSize.width, 7 * 40 + 6);
-    expect(photoSize.width, 4 * 40 + 7 + 40 + 6);
+    expect(warpSize.width, 40 + 6);
+    expect(photoSize.width, 4 * 40 + 6);
     expect(cropSize.width, 2 * 40 + 6);
     // Ordre horizontal en bas : Disposition + Recadrage, pilule de sélection
-    // pixel juste avant le dessin, dessin puis photo.
+    // pixel juste avant le dessin, dessin, Déformation seule puis photo.
     final photoLeft = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-photo-tools')))
+        .dx;
+    final warpLeft = tester
+        .getTopLeft(find.byKey(const ValueKey('rail-pill-warp-tools')))
         .dx;
     final drawingLeft = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-drawing-tools')))
@@ -172,7 +180,8 @@ void main() {
         .dx;
     expect(cropLeft, lessThan(selectionLeft));
     expect(selectionLeft, lessThan(drawingLeft));
-    expect(drawingLeft, lessThan(photoLeft));
+    expect(drawingLeft, lessThan(warpLeft));
+    expect(warpLeft, lessThan(photoLeft));
     // La barre d'outils est en bas ; dans l'en-tête, la pilule principale
     // occupe l'extrémité droite, après Annuler/Zoom.
     final backRect = tester.getRect(
@@ -952,6 +961,7 @@ void main() {
       'rail-pill-crop-tools',
       'rail-pill-selection-tools',
       'rail-pill-drawing-tools',
+      'rail-pill-warp-tools',
       'rail-pill-photo-tools',
     ]) {
       expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
@@ -1010,6 +1020,7 @@ void main() {
       'rail-pill-text-tools',
       'rail-pill-vector-tools',
       'rail-pill-drawing-tools',
+      'rail-pill-warp-tools',
       'rail-pill-photo-tools',
     ]) {
       expect(
@@ -1724,6 +1735,7 @@ void main() {
         'rail-pill-vector-tools',
         'rail-pill-boolean-tools',
         'rail-pill-drawing-tools',
+        'rail-pill-warp-tools',
         'rail-pill-photo-tools',
       ]) {
         expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
@@ -1747,6 +1759,17 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('rail-pill-selection-tools')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('rail-pill-warp-tools')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('rail-pill-warp-tools')),
+          matching: find.byKey(const ValueKey('rail-tool-warp')),
+        ),
         findsOneWidget,
       );
       expect(
@@ -1795,6 +1818,7 @@ void main() {
         find.byKey(const ValueKey('rail-pill-selection-tools')),
         findsNothing,
       );
+      expect(find.byKey(const ValueKey('rail-pill-warp-tools')), findsNothing);
       expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
       expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
       expect(find.byKey(const ValueKey('rail-tool-shape')), findsOneWidget);

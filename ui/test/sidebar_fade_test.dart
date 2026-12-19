@@ -46,6 +46,7 @@ void main() {
         'rail-pill-selection-tools',
         'rail-pill-crop-tools',
         'rail-pill-drawing-tools',
+        'rail-pill-warp-tools',
         'rail-pill-photo-tools',
       ]) {
         expect(

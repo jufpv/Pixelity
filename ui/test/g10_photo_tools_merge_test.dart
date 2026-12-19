@@ -96,7 +96,24 @@ void main() {
       toolButtons.map(
         (element) => (element.widget.key! as ValueKey<String>).value,
       ),
-      ['rail-tool-warp'],
+      isEmpty,
+    );
+    // La Déformation seule a sa propre pilule entre dessin et photo.
+    final warpPill = find.byKey(const ValueKey('rail-pill-warp-tools'));
+    expect(warpPill, findsOneWidget);
+    expect(
+      find.descendant(
+        of: warpPill,
+        matching: find.byKey(const ValueKey('rail-tool-warp')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: photoPill,
+        matching: find.byKey(const ValueKey('rail-tool-warp')),
+      ),
+      findsNothing,
     );
     for (final hidden in const [
       'colorSelect',
