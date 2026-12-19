@@ -968,6 +968,46 @@ void main() {
     }
   });
 
+  testWidgets(
+    'le switch Main / Sélection de calque glisse dans le header sans perdre son état',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectTool('hand');
+      session.selectLayer('l-bg');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final thumb = find.byKey(const ValueKey('pill-switch-thumb'));
+      expect(thumb, findsOneWidget);
+      final start = tester.getCenter(thumb).dx;
+
+      // Le passage Main → Sélection de calque ajoute la rangée d'options et
+      // les calques : la pilule du header doit garder son état pour animer.
+      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      final mid = tester.getCenter(thumb).dx;
+      await tester.pumpAndSettle();
+      final end = tester.getCenter(thumb).dx;
+
+      expect(end, greaterThan(start + 30));
+      expect(mid, greaterThan(start + 1));
+      expect(mid, lessThan(end - 1));
+      expect(session.activeToolId, 'layerSelect');
+    },
+  );
+
   testWidgets('le défilement de la liste des outils survit aux clics', (
     tester,
   ) async {

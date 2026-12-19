@@ -112,6 +112,7 @@ class PillSwitch<T> extends StatelessWidget {
               curve: Curves.easeOutCubic,
               alignment: alignmentFor(selectedIndex),
               child: Material(
+                key: const ValueKey('pill-switch-thumb'),
                 color: Colors.white,
                 shape: const CircleBorder(),
                 child: const SizedBox(

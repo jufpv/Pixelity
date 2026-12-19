@@ -468,6 +468,7 @@ class _EditorScreenState extends State<EditorScreen> {
               child: bottomPill,
             ),
           Positioned(
+            key: const ValueKey('editor-header'),
             top: 0,
             left: 0,
             right: 0,
