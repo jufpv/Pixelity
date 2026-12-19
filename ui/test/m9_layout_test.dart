@@ -137,7 +137,7 @@ void main() {
         _configureView(tester, size);
         final session = MockSession();
         addTearDown(session.dispose);
-        session.selectTool('hand');
+        session.selectTool('brush');
         session.selectLayer('l-bg');
 
         await tester.pumpWidget(

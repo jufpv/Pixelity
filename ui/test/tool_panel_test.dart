@@ -920,25 +920,39 @@ void main() {
         .dx;
     expect(handLeft, lessThan(nextLeft));
 
-    // L'outil par défaut (pinceau) expose sa pilule du bas ; cliquer la Main
-    // la sélectionne et referme la pilule comme tout panneau ouvert.
+    // L'outil par défaut (pinceau) expose sa pilule du bas et les autres
+    // pilules d'outils. Un panneau non-outil peut s'ouvrir depuis le rail.
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('rail-tool-hand')));
-    await tester.pumpAndSettle();
-    expect(session.activeToolId, 'hand');
-    expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(find.byType(BottomToolPill), findsNothing);
-
-    // La Main referme aussi un panneau non lié à un outil.
+    expect(
+      find.byKey(const ValueKey('rail-pill-drawing-tools')),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsOneWidget);
+
+    // Cliquer la Main la sélectionne, referme le panneau et masque toutes
+    // les pilules d'outils sauf Main / Sélection de calque.
     await tester.tap(find.byKey(const ValueKey('rail-tool-hand')));
     await tester.pumpAndSettle();
-    expect(find.byType(AdjustmentsPanel), findsNothing);
-    expect(find.byType(BottomToolPill), findsNothing);
     expect(session.activeToolId, 'hand');
+    expect(find.byType(AdjustmentsPanel), findsNothing);
+    expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(find.byType(BottomToolPill), findsNothing);
+    expect(
+      find.byKey(const ValueKey('rail-pill-primary-tools')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('rail-tool-layerSelect')), findsOneWidget);
+    for (final key in const [
+      'rail-pill-crop-tools',
+      'rail-pill-selection-tools',
+      'rail-pill-drawing-tools',
+      'rail-pill-photo-tools',
+    ]) {
+      expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+    }
   });
 
   testWidgets('le défilement de la liste des outils survit aux clics', (
@@ -1983,6 +1997,7 @@ void main() {
         ),
       );
       session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+      session.selectTool('layerSelect');
       final historyBefore = session.history.length;
 
       await tester.pumpWidget(

@@ -53,7 +53,7 @@ void main() {
   ) async {
     final session = MockSession();
     addTearDown(session.dispose);
-    session.selectTool('hand');
+    session.selectTool('brush');
     session.selectLayer('l-bg');
 
     await tester.pumpWidget(

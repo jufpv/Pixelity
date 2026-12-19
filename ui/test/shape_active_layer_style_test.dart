@@ -33,6 +33,7 @@ Future<MockSession> _vectorSession() async {
     const NewDocumentSpec(name: 'Vecteurs', width: 100, height: 100),
   );
   session.addVectorLayer(_twoSubpathsVector(), name: 'Mon tracé');
+  session.selectTool('shape');
   return session;
 }
 

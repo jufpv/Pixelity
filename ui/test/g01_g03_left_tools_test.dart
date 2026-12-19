@@ -75,12 +75,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await _tapKey(tester, const ValueKey('rail-tool-hand'));
-        expect(session.activeToolId, 'hand');
-        expect(find.byType(ToolSettingsPanel), findsNothing);
-        expect(find.byType(BottomToolPill), findsNothing);
-
-        // Un panneau non-outil s'ouvre depuis le rail, puis la Main le referme.
+        // Un panneau non-outil s'ouvre depuis le rail, puis la Main le
+        // referme ; en mode Main, seule la pilule Main / Sélection de calque
+        // reste affichée.
         await _tapKey(tester, const ValueKey('rail-panel-Réglages'));
         expect(find.byType(AdjustmentsPanel), findsOneWidget);
 
@@ -89,6 +86,18 @@ void main() {
         expect(find.byType(AdjustmentsPanel), findsNothing);
         expect(find.byType(ToolSettingsPanel), findsNothing);
         expect(find.byType(BottomToolPill), findsNothing);
+        expect(
+          find.byKey(const ValueKey('rail-pill-primary-tools')),
+          findsOneWidget,
+        );
+        for (final key in const [
+          'rail-pill-crop-tools',
+          'rail-pill-selection-tools',
+          'rail-pill-drawing-tools',
+          'rail-pill-photo-tools',
+        ]) {
+          expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+        }
       },
     );
   });

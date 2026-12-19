@@ -66,7 +66,7 @@ void _expectLeftToolState(WidgetTester tester, MockSession session, String id) {
 }
 
 void main() {
-  const leftTools = <String>['hand', 'arrange', 'select'];
+  const leftTools = <String>['arrange', 'select', 'hand'];
 
   testWidgets(
     'les outils de gauche n\'ouvrent plus de panneau latéral et Réglages se referme au suivant',
@@ -80,13 +80,30 @@ void main() {
         }
         _expectLeftToolState(tester, session, id);
 
+        if (id == 'hand') {
+          // En mode Main, seule la pilule Main / Sélection de calque reste.
+          expect(
+            find.byKey(const ValueKey('rail-pill-primary-tools')),
+            findsOneWidget,
+          );
+          for (final key in const [
+            'rail-pill-crop-tools',
+            'rail-pill-selection-tools',
+            'rail-pill-drawing-tools',
+            'rail-pill-photo-tools',
+          ]) {
+            expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+          }
+          continue;
+        }
+
         // Un panneau non lié à un outil s'ouvre correctement...
         await _tapKey(tester, 'rail-panel-Réglages');
         expect(find.byType(AdjustmentsPanel), findsOneWidget);
         expect(find.byType(ToolSettingsPanel), findsNothing);
 
         // ...puis se referme dès qu'on sélectionne l'outil de gauche suivant.
-        final nextId = leftTools[(i + 1) % leftTools.length];
+        final nextId = leftTools[i + 1];
         await _tapKey(tester, 'rail-tool-$nextId');
         expect(
           find.byType(AdjustmentsPanel),

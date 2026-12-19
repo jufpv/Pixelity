@@ -307,7 +307,10 @@ class ToolRail extends StatelessWidget {
         asSwitch: true,
       ),
     );
-    if (topTools.isNotEmpty) {
+    // En mode Main, seule la pilule Main / Sélection de calque reste visible :
+    // toutes les autres pilules d'outils sont masquées.
+    final handOnly = session.activeToolId == 'hand';
+    if (!handOnly && topTools.isNotEmpty) {
       addPill(
         toolList(
           key: const ValueKey('rail-pill-crop-tools'),
@@ -316,7 +319,7 @@ class ToolRail extends StatelessWidget {
         ),
       );
     }
-    if (showTextTools) {
+    if (!handOnly && showTextTools) {
       addPill(
         toolList(
           key: const ValueKey('rail-pill-text-tools'),
@@ -333,7 +336,7 @@ class ToolRail extends StatelessWidget {
         ),
       );
     }
-    if (showVectorTools) {
+    if (!handOnly && showVectorTools) {
       addPill(
         toolList(
           key: const ValueKey('rail-pill-vector-tools'),
@@ -351,7 +354,7 @@ class ToolRail extends StatelessWidget {
         );
       }
     }
-    if (showRasterTools) {
+    if (!handOnly && showRasterTools) {
       // Sélection de pixels et Sélection par couleur : réservées au calque
       // pixel actif, juste avant les outils de dessin.
       addPill(
