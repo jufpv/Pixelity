@@ -127,7 +127,8 @@ const List<String> topRightToolIds = ['arrange', 'crop'];
 
 /// Outils historiques conservés pour compatibilité mais retirés des rails :
 /// leurs variantes sont fusionnées dans des outils à modes (`wand`, `patch`,
-/// `lightBrush`, `detailBrush`).
+/// `draw`, `arrange` en mode Déformation) ou repris par les outils dédiés
+/// (`detailBrush`).
 const Set<String> hiddenRailToolIds = <String>{
   'colorSelect',
   'clone',
@@ -137,6 +138,7 @@ const Set<String> hiddenRailToolIds = <String>{
   'sharpenBrush',
   'softenBrush',
   'saturate',
+  'warp',
 };
 
 const List<ToolSpec> tools = [
@@ -161,6 +163,14 @@ const List<ToolSpec> tools = [
     icon: Icons.open_with,
     shortcut: 'V',
     options: [
+      ControlSpec(
+        id: 'mode',
+        label: 'Mode',
+        kind: ControlKind.choice,
+        options: ['Classique', 'Déformation'],
+        hideLabel: true,
+        defaultChoice: 'Classique',
+      ),
       ControlSpec(
         id: 'align',
         label: 'Aligner',
@@ -202,6 +212,33 @@ const List<ToolSpec> tools = [
         kind: ControlKind.action,
         icon: Icons.restart_alt,
         iconOnly: true,
+      ),
+      ControlSpec(
+        id: 'warpMode',
+        label: 'Sens',
+        kind: ControlKind.choice,
+        options: ['Pousser', 'Tirer', 'Contracter', 'Expanser', 'Tourner'],
+        defaultChoice: 'Pousser',
+      ),
+      ControlSpec(
+        id: 'size',
+        label: 'Taille',
+        kind: ControlKind.slider,
+        min: 10,
+        max: 500,
+        defaultValue: 150,
+        step: 1,
+        unit: 'px',
+      ),
+      ControlSpec(
+        id: 'strength',
+        label: 'Force',
+        kind: ControlKind.slider,
+        min: 0,
+        max: 1,
+        defaultValue: 0.5,
+        step: 0.01,
+        unit: '%',
       ),
     ],
   ),
@@ -313,7 +350,14 @@ const List<ToolSpec> tools = [
         id: 'mode',
         label: 'Mode',
         kind: ControlKind.choice,
-        options: ['Peinture', 'Estompe', 'Gomme'],
+        options: [
+          'Peinture',
+          'Estompe',
+          'Netteté',
+          'Adoucir',
+          'Exposition',
+          'Gomme',
+        ],
         hideLabel: true,
         defaultChoice: 'Peinture',
       ),
@@ -507,19 +551,12 @@ const List<ToolSpec> tools = [
     ],
   ),
   ToolSpec(
-    id: 'lightBrush',
-    name: 'Éclaircir / Assombrir',
+    id: 'detailBrush',
+    name: 'Saturer',
     group: 'Retouche',
-    icon: Icons.brightness_6,
-    shortcut: 'O',
+    icon: Icons.palette,
+    shortcut: 'R',
     options: [
-      ControlSpec(
-        id: 'mode',
-        label: 'Type',
-        kind: ControlKind.choice,
-        options: ['Éclaircir', 'Assombrir'],
-        defaultChoice: 'Éclaircir',
-      ),
       ControlSpec(
         id: 'size',
         label: 'Taille',
@@ -527,49 +564,6 @@ const List<ToolSpec> tools = [
         min: 1,
         max: 300,
         defaultValue: 60,
-        step: 1,
-        unit: 'px',
-      ),
-      ControlSpec(
-        id: 'exposure',
-        label: 'Exposition',
-        kind: ControlKind.slider,
-        min: 0,
-        max: 1,
-        defaultValue: 0.3,
-        step: 0.01,
-        unit: '%',
-      ),
-      ControlSpec(
-        id: 'range',
-        label: 'Plage',
-        kind: ControlKind.choice,
-        options: ['Tons moyens', 'Ombres', 'Hautes lumières'],
-        defaultChoice: 'Tons moyens',
-      ),
-    ],
-  ),
-  ToolSpec(
-    id: 'detailBrush',
-    name: 'Détails',
-    group: 'Retouche',
-    icon: Icons.details,
-    shortcut: 'D',
-    options: [
-      ControlSpec(
-        id: 'mode',
-        label: 'Effet',
-        kind: ControlKind.choice,
-        options: ['Netteté', 'Adoucir', 'Saturer'],
-        defaultChoice: 'Netteté',
-      ),
-      ControlSpec(
-        id: 'size',
-        label: 'Taille',
-        kind: ControlKind.slider,
-        min: 1,
-        max: 300,
-        defaultValue: 50,
         step: 1,
         unit: 'px',
       ),
@@ -823,18 +817,6 @@ const List<ToolSpec> tools = [
         defaultValue: 12,
         step: 1,
         unit: '%',
-      ),
-      ControlSpec(
-        id: 'contiguous',
-        label: 'Contigu',
-        kind: ControlKind.toggle,
-        defaultValue: 1,
-      ),
-      ControlSpec(
-        id: 'sampleAll',
-        label: 'Tous les calques',
-        kind: ControlKind.toggle,
-        defaultValue: 0,
       ),
       ControlSpec(
         id: 'opacity',

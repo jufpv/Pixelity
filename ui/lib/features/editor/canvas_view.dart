@@ -280,6 +280,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   Offset? _cropDragStartDoc;
   Offset? _arrangeStart;
   String? _arrangeLayerId;
+  String? _lastArrangeMode;
   Offset _arrangeDelta = Offset.zero;
   _ArrangeHandle? _arrangeHandle;
   Rect? _arrangeStartBounds;
@@ -395,6 +396,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     _adjustmentState = _adjustmentStateOf(session);
     _lastContentRevision = session.contentRevision;
     _lastToolId = session.activeToolId;
+    _lastArrangeMode = session.activeToolId == 'arrange'
+        ? _optionChoice(session, 'mode', 'Classique')
+        : null;
     _lastSelectedLayerId = session.selectedLayer?.id;
     _lastSelectedLayerIdsKey = _selectionIdsKey(session);
     _lastSelectedVector = session.selectedLayer?.vector;
@@ -1096,6 +1100,25 @@ class _CanvasPaneState extends State<CanvasPane> {
         _cancelFillGesture(session);
       }
     }
+    final arrangeMode = toolId == 'arrange'
+        ? _optionChoice(session, 'mode', 'Classique')
+        : null;
+    final arrangeModeChanged = !toolChanged && arrangeMode != _lastArrangeMode;
+    _lastArrangeMode = arrangeMode;
+    if (arrangeModeChanged) {
+      // Bascule Classique ↔ Déformation dans Disposition : mêmes nettoyages
+      // qu'un changement d'outil pour ne pas conserver un geste en cours.
+      _clearToolDrafts();
+      _warpPoints = null;
+      _warpLayerId = null;
+      if (_strokeActive) {
+        session.cancelStroke();
+        _strokeActive = false;
+      }
+      if (_pointerTool == 'fill' || _fillPreviewActive) {
+        _cancelFillGesture(session);
+      }
+    }
     if (toolId == 'crop') {
       final ratioLabel = _optionChoice(session, 'ratio', 'Libre');
       if (ratioLabel != _lastCropRatio) {
@@ -1161,7 +1184,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastShapeGradientOverlayVisible = session.shapeGradientOverlayVisible;
     _lastShapeGradientSelectedStop = session.shapeGradientSelectedStop;
     if (mounted &&
-        ((toolChanged &&
+        (arrangeModeChanged ||
+            (toolChanged &&
                 (previousToolId == 'pen' ||
                     toolId == 'pen' ||
                     previousToolId == 'warp' ||
@@ -1169,7 +1193,7 @@ class _CanvasPaneState extends State<CanvasPane> {
                     _isM7Tool(toolId) ||
                     toolId == 'crop' ||
                     toolId == catalog.layerSelectToolId)) ||
-            (toolId == 'warp' && selectedLayerChanged) ||
+            (_isWarpMode(session) && selectedLayerChanged) ||
             (toolId == 'nodes' && selectionChanged) ||
             (toolId == 'shape' &&
                 (selectionChanged || gradientOverlayChanged)) ||
@@ -1940,17 +1964,24 @@ class _CanvasPaneState extends State<CanvasPane> {
     'saturate',
     'warp',
     'patch',
-    'lightBrush',
     'detailBrush',
   };
 
+  /// Disposition — mode Déformation : grille/pinceau de warp intégré.
+  bool _isWarpMode(ImaginSession session) {
+    if (session.activeToolId == 'warp') return true;
+    return session.activeToolId == 'arrange' &&
+        _optionChoice(session, 'mode', 'Classique') == 'Déformation';
+  }
+
   bool _isWarpGridTool(ImaginSession session) {
-    if (session.activeToolId != 'warp') return false;
+    if (!_isWarpMode(session)) return false;
     return widget.warpController?.isGrid ?? true;
   }
 
   bool _isRetouchTool(ImaginSession session) {
     if (_isWarpGridTool(session)) return false;
+    if (session.activeToolId == 'arrange') return _isWarpMode(session);
     return _retouchToolIds.contains(session.activeToolId);
   }
 
@@ -3083,6 +3114,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         : null;
     final handles =
         session.activeToolId == 'arrange' &&
+        !_isWarpMode(session) &&
         session.selectedLayerIds.length <= 1 &&
         selectedLayer != null &&
         !selectedLayer.locked &&
@@ -3987,8 +4019,8 @@ class _CanvasPaneState extends State<CanvasPane> {
             x: seed.dx,
             y: seed.dy,
             tolerance: _fillDragTolerance,
-            contiguous: _optionBool(session, 'contiguous', true),
-            sampleAll: _optionBool(session, 'sampleAll', false),
+            contiguous: true,
+            sampleAll: false,
           );
           _fillPreviewActive = true;
         }
@@ -4152,8 +4184,8 @@ class _CanvasPaneState extends State<CanvasPane> {
           x: seed.dx,
           y: seed.dy,
           tolerance: 100.0,
-          contiguous: _optionBool(session, 'contiguous', true),
-          sampleAll: _optionBool(session, 'sampleAll', false),
+          contiguous: true,
+          sampleAll: false,
         );
       }
     } else if (tool == 'click') {

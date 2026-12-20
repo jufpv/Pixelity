@@ -429,13 +429,45 @@ void main() {
           findsNothing,
         );
       }
+      expect(
+        find.byKey(const ValueKey('bottom-pill-arrange-mode')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('arrange-mode-switch')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('arrange-mode-Classique')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('arrange-mode-Déformation')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('bottom-pill-arrange-mode')))
+            .dy,
+        lessThan(
+          tester
+              .getTopLeft(find.byKey(const ValueKey('bottom-pill-arrange')))
+              .dy,
+        ),
+      );
+      expect(find.byKey(const ValueKey('bottom-pill-warp')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-warp-actions')),
+        findsNothing,
+      );
       expect(catalog.toolById('arrange')!.options.map((o) => o.id), [
+        'mode',
         'align',
         'distribute',
         'flipH',
         'flipV',
         'rotate90',
         'resetTransform',
+        'warpMode',
+        'size',
+        'strength',
       ]);
 
       // Une action sur un calque sélectionné s'exécute sans exception.

@@ -8,12 +8,7 @@ import 'package:imagin/features/editor/tool_bottom_router.dart';
 import 'package:imagin/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
-const List<String> _retouchTools = [
-  'patch',
-  'lightBrush',
-  'detailBrush',
-  'warp',
-];
+const List<String> _retouchTools = ['patch', 'detailBrush', 'warp'];
 
 Future<MockSession> _pumpEditor(
   WidgetTester tester, {
@@ -50,7 +45,6 @@ void main() {
       expect(scrollable, findsOneWidget);
 
       for (final (id, pillKey) in const [
-        ('lightBrush', 'bottom-pill-lightBrush'),
         ('detailBrush', 'bottom-pill-detailBrush'),
         ('patch', 'bottom-pill-patch'),
       ]) {
@@ -70,17 +64,25 @@ void main() {
         expect(find.byKey(ValueKey(pillKey)), findsOneWidget, reason: id);
       }
 
-      // La Déformation est elle aussi migrée : ses options sont des pilules.
+      // La Déformation n'est plus un outil racine : elle est portée par le
+      // mode Déformation de Disposition, avec les mêmes pilules de réglages.
       await tester.tap(
         find.byKey(const ValueKey('bottom-options-close-button')),
       );
       await tester.pumpAndSettle();
-      final warpButton = find.byKey(const ValueKey('rail-tool-warp'));
-      await tester.scrollUntilVisible(warpButton, 100, scrollable: scrollable);
+      expect(find.byKey(const ValueKey('rail-tool-warp')), findsNothing);
+      final arrangeButton = find.byKey(const ValueKey('rail-tool-arrange'));
+      await tester.scrollUntilVisible(
+        arrangeButton,
+        100,
+        scrollable: scrollable,
+      );
       await tester.pumpAndSettle();
-      await tester.tap(warpButton);
+      await tester.tap(arrangeButton);
       await tester.pumpAndSettle();
-      expect(session.activeToolId, 'warp');
+      await tester.tap(find.byKey(const ValueKey('arrange-mode-Déformation')));
+      await tester.pumpAndSettle();
+      expect(session.activeToolId, 'arrange');
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byKey(const ValueKey('bottom-pill-warp')), findsOneWidget);
@@ -89,11 +91,11 @@ void main() {
         findsOneWidget,
       );
       final sizeSpec = catalog
-          .toolById('warp')!
+          .toolById('arrange')!
           .options
           .firstWhere((option) => option.id == 'size');
       final sizeTrigger = find.byKey(
-        const ValueKey('control-slider-tool:warp-size'),
+        const ValueKey('control-slider-tool:arrange-size'),
       );
       await tester.tap(sizeTrigger);
       await tester.pumpAndSettle();
@@ -104,7 +106,7 @@ void main() {
       expect(slider, findsOneWidget);
       tester.widget<Slider>(slider).onChanged!(222);
       await tester.pumpAndSettle();
-      expect(session.numberValue('tool:warp', sizeSpec), closeTo(222, 1e-9));
+      expect(session.numberValue('tool:arrange', sizeSpec), closeTo(222, 1e-9));
       await tester.tap(sizeTrigger);
       await tester.pumpAndSettle();
 

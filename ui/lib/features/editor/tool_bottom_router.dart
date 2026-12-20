@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart' as catalog;
+import '../../domain/controls.dart';
 import '../../domain/session.dart';
 import 'bottom_arrange_controls.dart';
 import 'bottom_brush_controls.dart';
@@ -34,7 +35,6 @@ const Set<String> kMigratedBottomPillTools = <String>{
   'pen',
   'draw',
   'fill',
-  'lightBrush',
   'detailBrush',
   'patch',
   'layerSelect',
@@ -110,11 +110,38 @@ Widget? buildBottomToolPill(
     ]);
   }
   if (tool.id == 'arrange') {
+    final modeControl = controlById(tool.options, 'mode');
+    final rawMode = modeControl == null
+        ? ''
+        : session.choiceValue('tool:arrange', modeControl);
+    final mode = rawMode.isEmpty
+        ? (modeControl?.defaultChoice ?? 'Classique')
+        : rawMode;
     return zone([
       BottomPill(
-        key: const ValueKey('bottom-pill-arrange'),
-        child: BottomArrangeControls(session: session),
+        key: const ValueKey('bottom-pill-arrange-mode'),
+        child: BottomArrangeModeSwitch(
+          session: session,
+          controller: warpController,
+        ),
       ),
+      if (mode == 'Déformation') ...[
+        BottomPill(
+          key: const ValueKey('bottom-pill-warp-actions'),
+          child: BottomWarpActionsControls(
+            session: session,
+            controller: warpController,
+          ),
+        ),
+        BottomPill(
+          key: const ValueKey('bottom-pill-warp'),
+          child: BottomWarpOptionsControls(session: session),
+        ),
+      ] else
+        BottomPill(
+          key: const ValueKey('bottom-pill-arrange'),
+          child: BottomArrangeControls(session: session),
+        ),
     ]);
   }
   if (tool.id == 'nodes') {
@@ -182,18 +209,6 @@ Widget? buildBottomToolPill(
       BottomPill(
         key: const ValueKey('bottom-pill-draw'),
         child: BottomDrawControls(session: session),
-      ),
-    ]);
-  }
-  if (tool.id == 'lightBrush') {
-    return zone([
-      BottomPill(
-        key: const ValueKey('bottom-pill-lightBrush'),
-        child: BottomLightBrushControls(session: session),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-lightBrush-range'),
-        child: BottomLightBrushRangeControls(session: session),
       ),
     ]);
   }

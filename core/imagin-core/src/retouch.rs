@@ -3258,7 +3258,11 @@ fn parse_warp_mode(label: &str) -> WarpMode {
 fn sanitize_settings(mut settings: RetouchSettings) -> RetouchSettings {
     let (min_size, max_size) = match settings.kind {
         RetouchKind::Warp => (10.0, 500.0),
-        RetouchKind::Smudge => (1.0, 500.0),
+        RetouchKind::Smudge
+        | RetouchKind::Sharpen
+        | RetouchKind::Soften
+        | RetouchKind::Dodge
+        | RetouchKind::Burn => (1.0, 500.0),
         _ => (1.0, 300.0),
     };
     settings.size = if settings.size.is_finite() {

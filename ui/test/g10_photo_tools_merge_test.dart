@@ -14,17 +14,22 @@ void main() {
       final mode = patch.options.firstWhere((option) => option.id == 'mode');
       expect(mode.options, ['Clonage', 'Objet', 'Réparation', 'Correcteur']);
 
-      final light = catalog.toolById('lightBrush')!;
-      final lightMode = light.options.firstWhere(
-        (option) => option.id == 'mode',
-      );
-      expect(lightMode.options, ['Éclaircir', 'Assombrir']);
+      final light = catalog.toolById('lightBrush');
+      expect(light, isNull);
+      final draw = catalog.toolById('draw')!;
+      final drawMode = draw.options.firstWhere((option) => option.id == 'mode');
+      expect(drawMode.options, [
+        'Peinture',
+        'Estompe',
+        'Netteté',
+        'Adoucir',
+        'Exposition',
+        'Gomme',
+      ]);
 
       final detail = catalog.toolById('detailBrush')!;
-      final detailMode = detail.options.firstWhere(
-        (option) => option.id == 'mode',
-      );
-      expect(detailMode.options, ['Netteté', 'Adoucir', 'Saturer']);
+      expect(detail.name, 'Saturer');
+      expect(detail.options.any((option) => option.id == 'mode'), isFalse);
 
       final wand = catalog.toolById('wand')!;
       expect(
@@ -42,6 +47,7 @@ void main() {
         'sharpenBrush',
         'softenBrush',
         'saturate',
+        'warp',
       ]) {
         expect(
           catalog.hiddenRailToolIds.contains(legacy),
@@ -98,16 +104,10 @@ void main() {
       ),
       isEmpty,
     );
-    // La Déformation seule a sa propre pilule entre dessin et photo.
-    final warpPill = find.byKey(const ValueKey('rail-pill-warp-tools'));
-    expect(warpPill, findsOneWidget);
-    expect(
-      find.descendant(
-        of: warpPill,
-        matching: find.byKey(const ValueKey('rail-tool-warp')),
-      ),
-      findsOneWidget,
-    );
+    // La Déformation n'est plus un outil racine : elle est intégrée à la
+    // pilule Disposition par son interrupteur de mode.
+    expect(find.byKey(const ValueKey('rail-pill-warp-tools')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-tool-warp')), findsNothing);
     expect(
       find.descendant(
         of: photoPill,
@@ -124,6 +124,7 @@ void main() {
       'sharpenBrush',
       'softenBrush',
       'saturate',
+      'warp',
     ]) {
       expect(
         find.byKey(ValueKey('rail-tool-$hidden')),
@@ -167,28 +168,12 @@ void main() {
       greaterThan(tester.getCenter(selectButton).dy),
     );
 
-    // Éclaircir / Assombrir est un pinceau : bouton dans la pilule de dessin,
-    // juste sous Dessin, et retiré de la pilule photo.
-    final lightButton = find.byKey(const ValueKey('rail-tool-lightBrush'));
-    final drawButton = find.byKey(const ValueKey('rail-tool-draw'));
-    expect(
-      find.descendant(of: drawingPill, matching: lightButton),
-      findsOneWidget,
-    );
-    expect(find.descendant(of: photoPill, matching: lightButton), findsNothing);
-    expect(
-      tester.getCenter(lightButton).dy,
-      greaterThan(tester.getCenter(drawButton).dy),
-    );
-    expect(
-      tester.getTopLeft(lightButton).dy,
-      lessThan(
-        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
-      ),
-    );
+    // Éclaircir / Assombrir et les modes Netteté/Adoucir sont désormais des
+    // modes de Dessin : l'ancien bouton lightBrush disparaît du rail.
+    expect(find.byKey(const ValueKey('rail-tool-lightBrush')), findsNothing);
 
-    // Détails est aussi un pinceau : bouton dans la pilule de dessin, juste
-    // sous Éclaircir / Assombrir, et retiré de la pilule photo.
+    // Saturer reste un outil dédié dans la pilule de dessin, sous Dessin.
+    final drawButton = find.byKey(const ValueKey('rail-tool-draw'));
     final detailButton = find.byKey(const ValueKey('rail-tool-detailBrush'));
     expect(
       find.descendant(of: drawingPill, matching: detailButton),
@@ -200,7 +185,7 @@ void main() {
     );
     expect(
       tester.getCenter(detailButton).dy,
-      greaterThan(tester.getCenter(lightButton).dy),
+      greaterThan(tester.getCenter(drawButton).dy),
     );
     expect(
       tester.getTopLeft(detailButton).dy,
@@ -209,7 +194,7 @@ void main() {
       ),
     );
 
-    // Tampon & réparation rejoint la pilule de dessin, sous Détails, et
+    // Tampon & réparation rejoint la pilule de dessin, sous Saturer, et
     // quitte la pilule photo.
     final patchButton = find.byKey(const ValueKey('rail-tool-patch'));
     expect(
@@ -250,10 +235,10 @@ void main() {
     strokeWith('patch', 'Clonage', 'Clonage');
     strokeWith('patch', 'Objet', 'Réparation');
     strokeWith('patch', 'Correcteur', 'Réparation');
-    strokeWith('lightBrush', 'Éclaircir', 'Éclaircir');
-    strokeWith('lightBrush', 'Assombrir', 'Assombrir');
-    strokeWith('detailBrush', 'Netteté', 'Netteté');
-    strokeWith('detailBrush', 'Adoucir', 'Adoucir');
-    strokeWith('detailBrush', 'Saturer', 'Saturer');
+    strokeWith('draw', 'Estompe', 'Estompe');
+    strokeWith('draw', 'Netteté', 'Netteté');
+    strokeWith('draw', 'Adoucir', 'Adoucir');
+    strokeWith('draw', 'Exposition', 'Exposition');
+    strokeWith('detailBrush', null, 'Saturer');
   });
 }

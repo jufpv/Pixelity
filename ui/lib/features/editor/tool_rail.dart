@@ -78,11 +78,14 @@ class RailPanelAction {
 /// 4. les outils texte (texte et texte sur tracé) ;
 /// 5. sur calque vectoriel uniquement : les outils vectoriels (plumes et
 ///    formes) puis une pilule dédiée à l'outil Booléens ;
-/// 6. les outils de dessin : Dessin (Peinture, Estompe, Gomme),
-///    Éclaircir / Assombrir, Détails, Tampon & réparation puis Remplissage ;
-/// 7. la Déformation seule, entre le dessin et la photo ;
-/// 8. les outils plutôt photo : bouton du panneau Effets, sélection
+/// 6. les outils de dessin : Dessin (Peinture, Estompe, Netteté, Adoucir,
+///    Exposition, Gomme), Saturer, Tampon & réparation puis Remplissage ;
+/// 7. les outils plutôt photo : bouton du panneau Effets, sélection
 ///    automatique, clonage et retouche.
+///
+/// La Déformation n'est plus un outil racine : elle est accessible dans la
+/// pilule de Disposition par son interrupteur de mode (Classique /
+/// Déformation).
 ///
 /// En [Axis.horizontal] (barre du bas), chaque pilule aligne ses boutons
 /// horizontalement et les groupes défilent ensemble de gauche à droite. En
@@ -138,16 +141,10 @@ class ToolRail extends StatelessWidget {
       child: child,
     );
     // Les outils de dessin sont épinglés dans la pilule de dessin dans cet
-    // ordre : Dessin (Peinture, Estompe, Gomme), Éclaircir / Assombrir,
-    // Détails, Tampon & réparation puis Remplissage. Les outils photo/retouche
-    // restants vivent dans la pilule juste en dessous.
-    const pinnedDrawingToolIds = [
-      'draw',
-      'lightBrush',
-      'detailBrush',
-      'patch',
-      'fill',
-    ];
+    // ordre : Dessin (tous les modes), Saturer, Tampon & réparation puis
+    // Remplissage. Les outils photo/retouche restants vivent dans la pilule
+    // juste en dessous.
+    const pinnedDrawingToolIds = ['draw', 'detailBrush', 'patch', 'fill'];
     // Ordre imposé de la pilule vectorielle : Forme, Plume, Édition de tracé.
     const vectorToolOrder = ['shape', 'pen', 'nodes'];
     final toolsById = {for (final tool in catalog.tools) tool.id: tool};
@@ -207,7 +204,6 @@ class ToolRail extends StatelessWidget {
     for (final tool in catalog.tools) {
       if (catalog.isPrimaryTool(tool.id)) continue;
       if (catalog.topRightToolIds.contains(tool.id)) continue;
-      if (tool.id == 'warp') continue;
       if (catalog.hiddenRailToolIds.contains(tool.id)) continue;
       if (pinnedDrawingToolIds.contains(tool.id)) continue;
       if (_isVectorTool(tool)) continue;
@@ -362,17 +358,6 @@ class ToolRail extends StatelessWidget {
           leading: [for (final tool in pinnedDrawingTools) toolButton(tool)],
         ),
       );
-      // La Déformation a sa propre pilule, entre le dessin et la photo.
-      final warpTool = toolsById['warp'];
-      if (warpTool != null) {
-        addPill(
-          toolList(
-            key: const ValueKey('rail-pill-warp-tools'),
-            groups: const {},
-            leading: [toolButton(warpTool)],
-          ),
-        );
-      }
       addPill(
         toolList(
           key: const ValueKey('rail-pill-photo-tools'),

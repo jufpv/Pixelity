@@ -238,8 +238,15 @@ class MockSession extends ImaginSession {
     'repair' => ('Réparation', Icons.healing),
     'draw' => switch (_toolChoice('draw', 'mode', 'Peinture')) {
       'Estompe' => ('Estompe', Icons.blur_on),
+      'Netteté' => ('Netteté', Icons.details),
+      'Adoucir' => ('Adoucir', Icons.blur_circular),
+      'Exposition' => ('Exposition', Icons.exposure),
       _ => null,
     },
+    'arrange' =>
+      _toolChoice('arrange', 'mode', 'Classique') == 'Déformation'
+          ? ('Déformation', Icons.waves)
+          : null,
     'dodge' => ('Éclaircir', Icons.brightness_high),
     'burn' => ('Assombrir', Icons.brightness_low),
     'sharpenBrush' => ('Netteté', Icons.details),
@@ -250,15 +257,7 @@ class MockSession extends ImaginSession {
       _toolChoice(tool, 'mode', 'Réparation') == 'Clonage'
           ? ('Clonage', Icons.content_copy)
           : ('Réparation', Icons.healing),
-    'lightBrush' =>
-      _toolChoice(tool, 'mode', 'Éclaircir') == 'Assombrir'
-          ? ('Assombrir', Icons.brightness_low)
-          : ('Éclaircir', Icons.brightness_high),
-    'detailBrush' => switch (_toolChoice(tool, 'mode', 'Netteté')) {
-      'Adoucir' => ('Adoucir', Icons.blur_circular),
-      'Saturer' => ('Saturer', Icons.palette),
-      _ => ('Netteté', Icons.details),
-    },
+    'detailBrush' => ('Saturer', Icons.palette),
     _ => null,
   };
 
@@ -1408,6 +1407,12 @@ class MockSession extends ImaginSession {
 
   @override
   void setChoice(String ownerId, String controlId, String value) {
+    if (ownerId == 'tool:arrange' &&
+        controlId == 'mode' &&
+        value == 'Classique' &&
+        _warpLayerId != null) {
+      commitLayerWarp();
+    }
     _values[_key(ownerId, controlId)] = value;
     _syncEffectValue(ownerId, controlId, value);
     _document?.dirty = true;

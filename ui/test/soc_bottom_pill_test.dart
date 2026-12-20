@@ -380,7 +380,6 @@ void main() {
         'pen',
         'draw',
         'fill',
-        'lightBrush',
         'detailBrush',
         'patch',
         'layerSelect',

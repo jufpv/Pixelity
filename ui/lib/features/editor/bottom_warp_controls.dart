@@ -9,8 +9,6 @@ import 'bottom_pill_layout.dart';
 import 'bottom_option_controls.dart';
 import 'warp_tool_controller.dart';
 
-const String _warpOwnerId = 'tool:warp';
-
 const Map<String, IconData> _warpModeIcons = {
   'Pousser': Icons.arrow_forward,
   'Tirer': Icons.arrow_back,
@@ -34,20 +32,30 @@ class BottomWarpOptionsControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controls = toolById('warp')?.options ?? session.activeTool.options;
-    final mode = controlById(controls, 'mode');
+    // La Déformation vit désormais dans Disposition (mode Déformation) ; on
+    // conserve le propriétaire historique `tool:warp` pour les appels
+    // programmatiques hérités.
+    final ownerId = session.activeToolId == 'warp'
+        ? 'tool:warp'
+        : 'tool:arrange';
+    final toolId = ownerId.substring('tool:'.length);
+    final controls = toolById(toolId)?.options ?? session.activeTool.options;
+    final mode = controlById(
+      controls,
+      ownerId == 'tool:arrange' ? 'warpMode' : 'mode',
+    );
     return BottomPillLayout(
       children: [
         if (mode != null)
           BottomOptionChoiceButtons(
             session: session,
-            ownerId: _warpOwnerId,
+            ownerId: ownerId,
             control: mode,
             icons: _warpModeIcons,
           ),
         BottomOptionSliderButtons(
           session: session,
-          ownerId: _warpOwnerId,
+          ownerId: ownerId,
           controlIds: const ['size', 'strength'],
           icons: _warpSliderIcons,
           keyPrefix: 'warp',

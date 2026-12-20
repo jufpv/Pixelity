@@ -124,7 +124,7 @@ fn remplissage_respecte_selection_et_opacite() {
 }
 
 #[test]
-fn sample_all_borne_au_composite_et_ecrit_dans_le_calque_cible() {
+fn remplissage_limite_au_calque_actif_et_ignore_sample_all() {
     let mut state = new_state(16, 16, "Transparent");
     apply(&mut state, SessionCommand::SelectTool("brush".to_string()));
     set_number(&mut state, "tool:draw", "color", f64::from(0xFFFF_0000u32));
@@ -170,22 +170,19 @@ fn sample_all_borne_au_composite_et_ecrit_dans_le_calque_cible() {
     );
     set_number(&mut state, "tool:fill", "color", f64::from(0xFF00_00FFu32));
 
-    // Échantillonnage tous calques : la barrière rouge du calque inférieur
-    // sépare la zone transparente gauche de la zone droite.
-    fill(&mut state, 3.0, 8.0, 0.0, true);
-    let frame = compose_document(&state.document_model());
-    assert_eq!(pixel(&frame, 3, 8), Rgba8::rgb(0, 0, 255));
-    assert_eq!(pixel(&frame, 8, 8), Rgba8::rgb(255, 0, 0));
-    assert_eq!(pixel(&frame, 12, 8), Rgba8::TRANSPARENT);
-
-    apply(&mut state, SessionCommand::Undo);
-    // Échantillonnage du seul calque cible (vide) : toute la zone transparente
-    // est connexe et le remplissage recouvre aussi la barrière.
-    fill(&mut state, 3.0, 8.0, 0.0, false);
-    let frame = compose_document(&state.document_model());
-    assert_eq!(pixel(&frame, 3, 8), Rgba8::rgb(0, 0, 255));
-    assert_eq!(pixel(&frame, 8, 8), Rgba8::rgb(0, 0, 255));
-    assert_eq!(pixel(&frame, 12, 8), Rgba8::rgb(0, 0, 255));
+    // Même avec sample_all = true, le remplissage ignore le calque inférieur
+    // et remplit uniquement le calque actif (transparent) sur toute sa zone.
+    for sample_all in [true, false] {
+        fill(&mut state, 3.0, 8.0, 0.0, sample_all);
+        let frame = compose_document(&state.document_model());
+        assert_eq!(pixel(&frame, 3, 8), Rgba8::rgb(0, 0, 255));
+        assert_eq!(pixel(&frame, 8, 8), Rgba8::rgb(0, 0, 255));
+        assert_eq!(pixel(&frame, 12, 8), Rgba8::rgb(0, 0, 255));
+        apply(&mut state, SessionCommand::Undo);
+        let frame = compose_document(&state.document_model());
+        assert_eq!(pixel(&frame, 8, 8), Rgba8::rgb(255, 0, 0));
+        assert_eq!(pixel(&frame, 12, 8), Rgba8::TRANSPARENT);
+    }
 }
 
 #[test]

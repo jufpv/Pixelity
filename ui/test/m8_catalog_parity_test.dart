@@ -214,6 +214,9 @@ void main() {
         expectChoice('draw', 'mode', [
           'Peinture',
           'Estompe',
+          'Netteté',
+          'Adoucir',
+          'Exposition',
           'Gomme',
         ], 'Peinture');
         expectSlider('draw', 'size', 1, 500, 40);

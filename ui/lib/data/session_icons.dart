@@ -35,6 +35,11 @@ const Map<String, IconData> _iconsByName = {
   'restart_alt': Icons.restart_alt,
   'masks': Icons.masks,
   'merge_type': Icons.merge_type,
+  'details': Icons.details,
+  'blur_circular': Icons.blur_circular,
+  'blur_on': Icons.blur_on,
+  'exposure': Icons.exposure,
+  'cleaning_services_outlined': Icons.cleaning_services_outlined,
   'format_color_fill': Icons.format_color_fill,
 };
 

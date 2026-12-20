@@ -139,9 +139,6 @@ void main() {
     final photoSize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-photo-tools')),
     );
-    final warpSize = tester.getSize(
-      find.byKey(const ValueKey('rail-pill-warp-tools')),
-    );
     final cropSize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-crop-tools')),
     );
@@ -153,25 +150,21 @@ void main() {
     );
     expect(drawingSize.width, 46);
     expect(photoSize.width, drawingSize.width);
-    expect(warpSize.width, drawingSize.width);
     expect(cropSize.width, drawingSize.width);
+    expect(find.byKey(const ValueKey('rail-pill-warp-tools')), findsNothing);
     // Dans l'en-tête, le switch est horizontal ; les pilules d'outils sont
     // verticales dans la colonne de droite.
     expect(primarySize.width, 46);
     expect(primarySize.height, 2 * 40 + 6);
     expect(selectionSize.width, 46);
     expect(selectionSize.height, 2 * 40 + 6);
-    expect(drawingSize.height, 5 * 40 + 6);
-    expect(warpSize.height, 40 + 6);
+    expect(drawingSize.height, 4 * 40 + 6);
     expect(photoSize.height, 4 * 40 + 6);
     expect(cropSize.height, 2 * 40 + 6);
     // Ordre vertical à droite : Disposition + Recadrage, sélection pixel,
-    // dessin, Déformation seule puis photo.
+    // dessin puis photo.
     final photoTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-photo-tools')))
-        .dy;
-    final warpTop = tester
-        .getTopLeft(find.byKey(const ValueKey('rail-pill-warp-tools')))
         .dy;
     final drawingTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-drawing-tools')))
@@ -184,8 +177,7 @@ void main() {
         .dy;
     expect(cropTop, lessThan(selectionTop));
     expect(selectionTop, lessThan(drawingTop));
-    expect(drawingTop, lessThan(warpTop));
-    expect(warpTop, lessThan(photoTop));
+    expect(drawingTop, lessThan(photoTop));
     // La barre d'outils est en bas ; dans l'en-tête, la pilule principale
     // occupe l'extrémité droite, après Annuler/Zoom.
     final backRect = tester.getRect(
@@ -345,8 +337,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    // La pilule dessin contient Dessin (Peinture, Estompe, Gomme),
-    // Éclaircir / Assombrir, Détails, Tampon & réparation puis Remplissage.
+    // La pilule dessin contient Dessin (tous les modes), Saturer,
+    // Tampon & réparation puis Remplissage.
     final drawingToolButtons =
         find
             .descendant(
@@ -369,7 +361,6 @@ void main() {
           );
     expect(drawingToolButtons.map((element) => element.widget.key).toList(), [
       const ValueKey('rail-tool-draw'),
-      const ValueKey('rail-tool-lightBrush'),
       const ValueKey('rail-tool-detailBrush'),
       const ValueKey('rail-tool-patch'),
       const ValueKey('rail-tool-fill'),
@@ -580,22 +571,31 @@ void main() {
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(session.activeToolId, 'text');
 
-    // Rouvrir un panneau à gauche puis cliquer la Déformation (migrée) :
-    // le panneau se ferme et la pilule du bas affiche ses options.
+    // Rouvrir un panneau à gauche puis cliquer Disposition (migrée) :
+    // le panneau se ferme et la pilule du bas affiche son interrupteur de mode.
     await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
     await tester.pumpAndSettle();
     expect(tester.getCenter(find.byType(ToolSettingsPanel)).dx, lessThan(600));
     session.selectLayer('l-bg');
     await tester.pumpAndSettle();
-    final warpButton = find.byKey(const ValueKey('rail-tool-warp'));
-    await tester.ensureVisible(warpButton);
+    final arrangeButton = find.byKey(const ValueKey('rail-tool-arrange'));
+    await tester.ensureVisible(arrangeButton);
     await tester.pumpAndSettle();
-    await tester.tap(warpButton);
+    await tester.tap(arrangeButton);
     await tester.pumpAndSettle();
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byType(BottomToolPill), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('bottom-pill-arrange-mode')),
+      findsOneWidget,
+    );
+    expect(session.activeToolId, 'arrange');
+    await tester.tap(find.byKey(const ValueKey('arrange-mode-Déformation')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('bottom-pill-warp')), findsOneWidget);
-    expect(session.activeToolId, 'warp');
+    await tester.tap(find.byKey(const ValueKey('arrange-mode-Classique')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bottom-pill-arrange')), findsOneWidget);
 
     // Fermer les options réaffiche la barre d'outils : l'outil de sélection
     // y est distinct dans la pilule principale ; Disposition n'a plus de
@@ -1091,7 +1091,6 @@ void main() {
       'rail-pill-text-tools',
       'rail-pill-vector-tools',
       'rail-pill-drawing-tools',
-      'rail-pill-warp-tools',
       'rail-pill-photo-tools',
     ]) {
       expect(
@@ -1104,7 +1103,7 @@ void main() {
       );
     }
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('rail-tool-warp')),
+      find.byKey(const ValueKey('rail-tool-detailBrush')),
       120,
       scrollable: scrollable,
     );
@@ -1113,9 +1112,9 @@ void main() {
     expect(before, greaterThan(0));
 
     // Sélectionner l'outil remplace la colonne d'outils par ses options.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-warp')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-detailBrush')));
     await tester.pumpAndSettle();
-    expect(session.activeToolId, 'warp');
+    expect(session.activeToolId, 'detailBrush');
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byKey(const ValueKey('editor-options-row')), findsOneWidget);
@@ -1178,7 +1177,14 @@ void main() {
       // sa pilule, les réglages principaux sont regroupés dans l'ordre
       // type de pinceau / taille / opacité / dureté / couleur.
       expect(find.byKey(const ValueKey('draw-mode-switch')), findsOneWidget);
-      for (final mode in const ['Peinture', 'Estompe', 'Gomme']) {
+      for (final mode in const [
+        'Peinture',
+        'Estompe',
+        'Netteté',
+        'Adoucir',
+        'Exposition',
+        'Gomme',
+      ]) {
         expect(find.byKey(ValueKey('draw-mode-$mode')), findsOneWidget);
       }
       final mainPill = find.byKey(const ValueKey('bottom-pill-draw'));
@@ -1855,7 +1861,6 @@ void main() {
         'rail-pill-text-tools',
         'rail-pill-vector-tools',
         'rail-pill-drawing-tools',
-        'rail-pill-warp-tools',
         'rail-pill-photo-tools',
       ]) {
         expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
@@ -1881,17 +1886,8 @@ void main() {
         find.byKey(const ValueKey('rail-pill-selection-tools')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('rail-pill-warp-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('rail-pill-warp-tools')),
-          matching: find.byKey(const ValueKey('rail-tool-warp')),
-        ),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('rail-pill-warp-tools')), findsNothing);
+      expect(find.byKey(const ValueKey('rail-tool-warp')), findsNothing);
       expect(
         find.byKey(const ValueKey('rail-pill-boolean-tools')),
         findsNothing,

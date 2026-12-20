@@ -300,8 +300,6 @@ struct ActiveFill {
     seed: (i32, i32),
     color: Rgba8,
     opacity: f32,
-    contiguous: bool,
-    sample_source: Option<Arc<TileGrid>>,
     selection: Option<Arc<TileGrid>>,
     source_width: u32,
     source_height: u32,
@@ -1607,6 +1605,12 @@ impl SessionState {
             } => {
                 if owner_id == "tool:patch" && control_id == "mode" {
                     self.retouch_clone_deltas.clear();
+                }
+                if owner_id == "tool:arrange"
+                    && control_id == "mode"
+                    && value == "Classique"
+                {
+                    self.commit_layer_warp();
                 }
                 self.controls.set_choice(&owner_id, &control_id, value);
                 if owner_id.starts_with("effect:") {
@@ -3040,13 +3044,22 @@ impl SessionState {
                 "Assombrir" => Some((RetouchKind::Burn, "Assombrir", "brightness_low", 60.0)),
                 _ => Some((RetouchKind::Dodge, "Éclaircir", "brightness_high", 60.0)),
             },
-            "detailBrush" => match mode.unwrap_or("Netteté") {
+            "detailBrush" => match mode.unwrap_or("Saturer") {
+                "Netteté" => Some((RetouchKind::Sharpen, "Netteté", "details", 50.0)),
                 "Adoucir" => Some((RetouchKind::Soften, "Adoucir", "blur_circular", 50.0)),
-                "Saturer" => Some((RetouchKind::Saturate, "Saturer", "palette", 60.0)),
-                _ => Some((RetouchKind::Sharpen, "Netteté", "details", 50.0)),
+                _ => Some((RetouchKind::Saturate, "Saturer", "palette", 60.0)),
             },
             "draw" => match mode.unwrap_or("Peinture") {
                 "Estompe" => Some((RetouchKind::Smudge, "Estompe", "blur_on", 40.0)),
+                "Netteté" => Some((RetouchKind::Sharpen, "Netteté", "details", 40.0)),
+                "Adoucir" => Some((RetouchKind::Soften, "Adoucir", "blur_circular", 40.0)),
+                "Exposition" => Some((RetouchKind::Dodge, "Exposition", "exposure", 40.0)),
+                _ => None,
+            },
+            // Le mode Déformation de Disposition réutilise le pinceau warp
+            // historique (`size`, `strength`, `warpMode`).
+            "arrange" => match mode.unwrap_or("Classique") {
+                "Déformation" => Some((RetouchKind::Warp, "Déformation", "waves", 150.0)),
                 _ => None,
             },
             _ => None,
@@ -3070,7 +3083,7 @@ impl SessionState {
         let is_draw = tool == "draw";
         let (min_size, max_size) = if kind == RetouchKind::Warp {
             (10.0, 500.0)
-        } else if is_draw && kind == RetouchKind::Smudge {
+        } else if is_draw {
             (1.0, 500.0)
         } else {
             (1.0, 300.0)
@@ -3086,22 +3099,33 @@ impl SessionState {
             RetouchKind::Sharpen | RetouchKind::Soften | RetouchKind::Saturate => 0.4,
             _ => 0.5,
         };
-        let strength = if is_draw && kind == RetouchKind::Smudge {
-            // L'Estompe de Dessin n'a pas de force dédiée : elle réutilise les
-            // variables communes opacité et flux (ce dernier étant porté par
-            // le type de pinceau).
+        // Tous les modes de retouche de Dessin partagent la même intensité
+        // commune : opacité × flux (le flux étant porté par le type de pinceau).
+        let intensity = if is_draw {
             let opacity = number("opacity", 1.0).clamp(0.0, 1.0);
             let flow = number("flow", 0.8).clamp(0.0, 1.0);
             opacity * flow
         } else {
+            0.0
+        };
+        let strength = if is_draw {
+            intensity
+        } else {
             number("strength", strength_default).clamp(0.0, 1.0)
         };
-        let exposure = number("exposure", 0.3).clamp(0.0, 1.0);
-        let range = self
-            .controls
-            .choice(&owner, "range")
-            .unwrap_or("Tons moyens")
-            .to_string();
+        let exposure = if is_draw {
+            intensity
+        } else {
+            number("exposure", 0.3).clamp(0.0, 1.0)
+        };
+        let range = if is_draw {
+            "Tons moyens".to_string()
+        } else {
+            self.controls
+                .choice(&owner, "range")
+                .unwrap_or("Tons moyens")
+                .to_string()
+        };
         let smoothing = number("smoothing", 0.2).clamp(0.0, 1.0);
         let spacing = if is_draw {
             number("spacing", 0.08).clamp(0.02, 0.25)
@@ -3115,11 +3139,17 @@ impl SessionState {
         };
         let aligned = number("aligned", 1.0) > 0.5;
         let sample_all = number("sampleAll", 0.0) > 0.5;
-        let warp_mode = self
-            .controls
-            .choice(&owner, "mode")
-            .unwrap_or("Pousser")
-            .to_string();
+        let warp_mode = if tool == "arrange" {
+            self.controls
+                .choice(&owner, "warpMode")
+                .unwrap_or("Pousser")
+                .to_string()
+        } else {
+            self.controls
+                .choice(&owner, "mode")
+                .unwrap_or("Pousser")
+                .to_string()
+        };
         let repair_mode = self
             .controls
             .choice(&owner, "mode")
@@ -3186,9 +3216,15 @@ impl SessionState {
             {
                 let settings = self.build_retouch_settings(&self.active_tool, kind, default_size);
                 let size = settings.size;
+                let history_action =
+                    if self.active_tool == "draw" && self.draw_mode() == "Exposition" {
+                        "Exposition"
+                    } else {
+                        Self::retouch_history_action(kind)
+                    };
                 (
                     PreparedStroke::Retouch(settings),
-                    format!("{} — {layer_name}", Self::retouch_history_action(kind)),
+                    format!("{history_action} — {layer_name}"),
                     icon.to_string(),
                     size,
                 )
@@ -3363,10 +3399,18 @@ impl SessionState {
 
     /// Remplissage par diffusion du calque raster actif.
     ///
-    /// La couleur, l'opacité, la tolérance, la contiguïté, l'échantillonnage
-    /// de tous les calques et la sélection active sont respectés. Une seule
-    /// entrée d'historique est créée si au moins un pixel change.
-    fn flood_fill(&mut self, x: f32, y: f32, tolerance: f32, contiguous: bool, sample_all: bool) {
+    /// La couleur, l'opacité, la tolérance et la sélection active sont
+    /// respectés. Le remplissage est toujours contigu et limité au calque
+    /// actif : `contiguous` et `sample_all` sont ignorés. Une seule entrée
+    /// d'historique est créée si au moins un pixel change.
+    fn flood_fill(
+        &mut self,
+        x: f32,
+        y: f32,
+        tolerance: f32,
+        _contiguous: bool,
+        _sample_all: bool,
+    ) {
         if self.document.is_none() {
             return;
         }
@@ -3390,11 +3434,6 @@ impl SessionState {
         {
             self.ensure_demo_region(Rect::from_size(self.source_width, self.source_height));
         }
-        let sample_source = if sample_all {
-            self.sample_source_grid(true).map(Arc::new)
-        } else {
-            None
-        };
         let base = self.content.tiles(&layer_id).cloned();
         let selection_mask = self.selection_for_layer(&layer_id);
         let request = FloodFillRequest {
@@ -3402,8 +3441,8 @@ impl SessionState {
             color: self.fill_color(),
             opacity: self.fill_opacity(),
             tolerance,
-            contiguous,
-            sample_source,
+            contiguous: true,
+            sample_source: None,
             selection: selection_mask,
             source_width: self.source_width,
             source_height: self.source_height,
@@ -3426,13 +3465,14 @@ impl SessionState {
     }
 
     /// Démarre un remplissage interactif en prévisualisant la tolérance.
+    /// Toujours contigu et limité au calque actif.
     fn begin_flood_fill(
         &mut self,
         x: f32,
         y: f32,
         tolerance: f32,
-        contiguous: bool,
-        sample_all: bool,
+        _contiguous: bool,
+        _sample_all: bool,
     ) {
         self.cancel_flood_fill();
         if self.document.is_none() {
@@ -3458,11 +3498,6 @@ impl SessionState {
         {
             self.ensure_demo_region(Rect::from_size(self.source_width, self.source_height));
         }
-        let sample_source = if sample_all {
-            self.sample_source_grid(true).map(Arc::new)
-        } else {
-            None
-        };
         let base_content = self.content.clone();
         let base = base_content.tiles(&layer_id).cloned();
         let selection_mask = self.selection_for_layer(&layer_id);
@@ -3475,8 +3510,6 @@ impl SessionState {
             seed,
             color: self.fill_color(),
             opacity: self.fill_opacity(),
-            contiguous,
-            sample_source,
             selection: selection_mask,
             source_width: self.source_width,
             source_height: self.source_height,
@@ -3504,8 +3537,8 @@ impl SessionState {
             color: active.color,
             opacity: active.opacity,
             tolerance,
-            contiguous: active.contiguous,
-            sample_source: active.sample_source.clone(),
+            contiguous: true,
+            sample_source: None,
             selection: active.selection.clone(),
             source_width: active.source_width,
             source_height: active.source_height,

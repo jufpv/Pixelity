@@ -120,7 +120,10 @@ void main() {
     expect(session.calls, ['flood:30.0,30.0:100:1:0']);
     // Le clic ponctuel n'altère pas la tolérance enregistrée dans la pilule.
     expect(session.numberValue('tool:fill', toleranceOption), 12);
-    expect(find.byKey(const ValueKey('fill-tolerance-indicator')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('fill-tolerance-indicator')),
+      findsNothing,
+    );
     expect(session.history.last.label, 'Remplissage — Calque 1');
     await tester.pump(const Duration(milliseconds: 400));
   });
@@ -133,21 +136,21 @@ void main() {
           .toolById('fill')!
           .options
           .firstWhere((option) => option.id == 'tolerance');
-      session.setNumber('tool:fill', 'contiguous', 0);
-      session.setNumber('tool:fill', 'sampleAll', 1);
-      await tester.pump();
 
       final gesture = await tester.startGesture(
         screenOf(tester, const Offset(20, 20)),
       );
       await tester.pump();
       expect(session.calls, isEmpty);
-      expect(find.byKey(const ValueKey('fill-tolerance-indicator')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('fill-tolerance-indicator')),
+        findsNothing,
+      );
 
       // 100 px du centroïde = 50 % de tolérance.
       await gesture.moveBy(const Offset(100, 0));
       await tester.pump();
-      expect(session.calls, ['begin:20.0,20.0:50:0:1']);
+      expect(session.calls, ['begin:20.0,20.0:50:1:0']);
       expect(session.numberValue('tool:fill', toleranceOption), 50);
       expect(
         find.byKey(const ValueKey('fill-tolerance-indicator')),
@@ -190,7 +193,10 @@ void main() {
       expect(session.calls.last, 'end:75');
       expect(session.calls.any((call) => call.startsWith('flood:')), isFalse);
       expect(session.history.last.label, 'Remplissage — Calque 1');
-      expect(find.byKey(const ValueKey('fill-tolerance-indicator')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('fill-tolerance-indicator')),
+        findsNothing,
+      );
       await tester.pump(const Duration(milliseconds: 400));
     },
   );
@@ -222,7 +228,10 @@ void main() {
       expect(session.calls.last, 'cancel');
       expect(session.calls.contains('end:50'), isFalse);
       expect(session.numberValue('tool:fill', toleranceOption), 12);
-      expect(find.byKey(const ValueKey('fill-tolerance-indicator')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('fill-tolerance-indicator')),
+        findsNothing,
+      );
       expect(session.history.last.label, 'Nouveau document');
 
       final countAfterCancel = session.calls.length;
@@ -257,7 +266,10 @@ void main() {
       expect(session.calls.last, 'cancel');
       expect(session.calls.contains('end:50'), isFalse);
       expect(session.numberValue('tool:fill', toleranceOption), 12);
-      expect(find.byKey(const ValueKey('fill-tolerance-indicator')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('fill-tolerance-indicator')),
+        findsNothing,
+      );
       expect(session.history.last.label, 'Nouveau document');
       await tester.pump(const Duration(milliseconds: 400));
     },

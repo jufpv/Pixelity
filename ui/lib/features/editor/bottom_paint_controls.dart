@@ -8,8 +8,9 @@ import 'bottom_option_controls.dart';
 
 const String _fillOwnerId = 'tool:fill';
 
-/// Pilule de l'outil Remplissage : couleur, tolérance, contiguïté,
-/// échantillonnage de tous les calques et opacité.
+/// Pilule de l'outil Remplissage : couleur et opacité. La tolérance est
+/// pilotée par le geste dans le canevas ; le remplissage cible uniquement le
+/// calque actif en mode contigu.
 class BottomFillControls extends StatelessWidget {
   const BottomFillControls({super.key, required this.session});
 
@@ -26,22 +27,6 @@ class BottomFillControls extends StatelessWidget {
             ownerId: _fillOwnerId,
             control: color,
           ),
-        BottomOptionSliderButtons(
-          session: session,
-          ownerId: _fillOwnerId,
-          controlIds: const ['tolerance'],
-          icons: const {'tolerance': Icons.tune},
-          keyPrefix: 'fill',
-        ),
-        BottomOptionToggleButtons(
-          session: session,
-          ownerId: _fillOwnerId,
-          controlIds: const ['contiguous', 'sampleAll'],
-          icons: const {
-            'contiguous': Icons.join_inner,
-            'sampleAll': Icons.layers_outlined,
-          },
-        ),
         BottomOptionSliderButtons(
           session: session,
           ownerId: _fillOwnerId,

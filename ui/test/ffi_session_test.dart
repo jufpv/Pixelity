@@ -1469,15 +1469,18 @@ void main() {
         ),
       );
       await session.flush();
-      session.selectTool('lightBrush');
-      session.setChoice('tool:lightBrush', 'mode', 'Assombrir');
-      session.setNumber('tool:lightBrush', 'size', 20);
-      session.setNumber('tool:lightBrush', 'exposure', 1);
+      session.selectTool('draw');
+      session.setChoice('tool:draw', 'mode', 'Exposition');
+      session.setNumber('tool:draw', 'size', 20);
+      session.setNumber('tool:draw', 'hardness', 1);
+      session.setNumber('tool:draw', 'opacity', 1);
+      session.setNumber('tool:draw', 'flow', 1);
+      session.setNumber('tool:draw', 'smoothing', 0);
       session.beginStroke(x: 16, y: 16);
       session.updateStroke(x: 16, y: 16);
       session.endStroke();
       await session.flush();
-      expect(session.history.last.label, 'Assombrir — Fond');
+      expect(session.history.last.label, 'Exposition — Fond');
       await session.requestViewport(
         const CanvasViewportRequest(
           x: 0,
@@ -1490,7 +1493,7 @@ void main() {
       );
       final frame = session.canvasFrame!;
       final offset = (16 * 32 + 16) * 4;
-      expect(frame.pixels[offset], lessThan(128));
+      expect(frame.pixels[offset], greaterThan(128));
       expect(frame.pixels[offset + 3], 255);
     });
 

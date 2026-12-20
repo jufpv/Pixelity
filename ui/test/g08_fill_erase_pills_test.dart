@@ -42,7 +42,7 @@ void main() {
   });
 
   testWidgets(
-    'Remplissage expose une pilule complète avec curseurs et bascules',
+    'Remplissage expose uniquement couleur et opacité, sans tolérance ni options retirées',
     (tester) async {
       final session = await _pumpTool(tester, 'fill');
 
@@ -58,11 +58,20 @@ void main() {
         findsNothing,
       );
 
+      final tool = catalog.toolById('fill')!;
+      expect(
+        tool.options.any((option) => option.id == 'contiguous'),
+        isFalse,
+        reason: 'le remplissage est toujours contigu',
+      );
+      expect(
+        tool.options.any((option) => option.id == 'sampleAll'),
+        isFalse,
+        reason: 'le remplissage cible uniquement le calque actif',
+      );
+
       const keys = [
         'control-color-tool:fill-color',
-        'control-slider-tool:fill-tolerance',
-        'control-toggle-tool:fill-contiguous',
-        'control-toggle-tool:fill-sampleAll',
         'control-slider-tool:fill-opacity',
       ];
       for (final key in keys) {
@@ -70,57 +79,35 @@ void main() {
         expect(finder, findsOneWidget, reason: key);
         expect(tester.getSize(finder), const Size(40, 40), reason: key);
       }
-      for (var i = 1; i < keys.length; i++) {
-        expect(
-          tester.getCenter(find.byKey(ValueKey(keys[i - 1]))).dy,
-          lessThan(tester.getCenter(find.byKey(ValueKey(keys[i]))).dy),
-          reason: '${keys[i - 1]} avant ${keys[i]}',
-        );
+      expect(
+        tester.getCenter(find.byKey(ValueKey(keys.first))).dy,
+        lessThan(tester.getCenter(find.byKey(ValueKey(keys.last))).dy),
+      );
+      for (final removed in const [
+        'control-slider-tool:fill-tolerance',
+        'control-toggle-tool:fill-contiguous',
+        'control-toggle-tool:fill-sampleAll',
+      ]) {
+        expect(find.byKey(ValueKey(removed)), findsNothing, reason: removed);
       }
       expect(find.byType(PillSlider), findsNothing);
 
-      // Tolérance : pilule PillSlider à droite du bouton.
-      final toleranceTrigger = find.byKey(
-        const ValueKey('control-slider-tool:fill-tolerance'),
-      );
-      await tester.tap(toleranceTrigger);
-      await tester.pumpAndSettle();
-      final sliderPill = find.byKey(const ValueKey('fill-value-slider-pill'));
-      expect(sliderPill, findsOneWidget);
-      expect(find.byType(PillSlider), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('fill-value-slider-tolerance')),
-        findsOneWidget,
-      );
-      final sliderRect = tester.getRect(sliderPill);
-      expect(sliderRect.left, greaterThanOrEqualTo(0));
-      expect(sliderRect.right, lessThanOrEqualTo(1200));
-      tester
-          .widget<Slider>(
-            find.descendant(of: sliderPill, matching: find.byType(Slider)),
-          )
-          .onChanged!(42);
-      await tester.pumpAndSettle();
-      final tolerance = catalog
-          .toolById('fill')!
-          .options
-          .firstWhere((option) => option.id == 'tolerance');
-      expect(session.numberValue('tool:fill', tolerance), 42);
-      await tester.tap(toleranceTrigger);
-      await tester.pumpAndSettle();
-      expect(find.byType(PillSlider), findsNothing);
-
-      // Opacité : autre pilule PillSlider.
+      // Opacité : pilule PillSlider à droite du bouton.
       final opacityTrigger = find.byKey(
         const ValueKey('control-slider-tool:fill-opacity'),
       );
       await tester.tap(opacityTrigger);
       await tester.pumpAndSettle();
       final opacityPill = find.byKey(const ValueKey('fill-value-slider-pill'));
-      final opacity = catalog
-          .toolById('fill')!
-          .options
-          .firstWhere((option) => option.id == 'opacity');
+      expect(opacityPill, findsOneWidget);
+      expect(find.byType(PillSlider), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('fill-value-slider-opacity')),
+        findsOneWidget,
+      );
+      final opacity = tool.options.firstWhere(
+        (option) => option.id == 'opacity',
+      );
       tester
           .widget<Slider>(
             find.descendant(of: opacityPill, matching: find.byType(Slider)),
@@ -130,27 +117,7 @@ void main() {
       expect(session.numberValue('tool:fill', opacity), closeTo(0.5, 1e-9));
       await tester.tap(opacityTrigger);
       await tester.pumpAndSettle();
-
-      // Contigu et Tous les calques : bascules actives/inactives.
-      final contiguous = catalog
-          .toolById('fill')!
-          .options
-          .firstWhere((option) => option.id == 'contiguous');
-      final sampleAll = catalog
-          .toolById('fill')!
-          .options
-          .firstWhere((option) => option.id == 'sampleAll');
-      expect(session.numberValue('tool:fill', contiguous), 1);
-      expect(session.numberValue('tool:fill', sampleAll), 0);
-      await tester.tap(
-        find.byKey(const ValueKey('control-toggle-tool:fill-contiguous')),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('control-toggle-tool:fill-sampleAll')),
-      );
-      await tester.pumpAndSettle();
-      expect(session.numberValue('tool:fill', contiguous), 0);
-      expect(session.numberValue('tool:fill', sampleAll), 1);
+      expect(find.byType(PillSlider), findsNothing);
 
       // Couleur : sélecteur dédié.
       await tester.tap(
@@ -162,10 +129,7 @@ void main() {
         find.byKey(const ValueKey('color-picker-swatch-${0xFFE4572E}')),
       );
       await tester.pumpAndSettle();
-      final color = catalog
-          .toolById('fill')!
-          .options
-          .firstWhere((option) => option.id == 'color');
+      final color = tool.options.firstWhere((option) => option.id == 'color');
       expect(session.numberValue('tool:fill', color).toInt(), 0xFFE4572E);
     },
   );
@@ -207,10 +171,27 @@ void main() {
         ),
         findsNothing,
       );
-      for (final mode in const ['Peinture', 'Estompe', 'Gomme']) {
+      const modes = [
+        'Peinture',
+        'Estompe',
+        'Netteté',
+        'Adoucir',
+        'Exposition',
+        'Gomme',
+      ];
+      final modeTops = <double>[];
+      for (final mode in modes) {
         final option = find.byKey(ValueKey('draw-mode-$mode'));
         expect(option, findsOneWidget, reason: mode);
         expect(tester.getSize(option), const Size(40, 40), reason: mode);
+        modeTops.add(tester.getTopLeft(option).dy);
+      }
+      for (var i = 1; i < modeTops.length; i++) {
+        expect(
+          modeTops[i - 1],
+          lessThan(modeTops[i]),
+          reason: 'ordre des modes du switch',
+        );
       }
 
       // Réglages regroupés dans l'ordre : type, taille, opacité, dureté, couleur.
@@ -367,6 +348,64 @@ void main() {
             .value,
         123,
       );
+    },
+  );
+
+  testWidgets(
+    'Netteté, Adoucir et Exposition restent sur les variables communes',
+    (tester) async {
+      final session = await _pumpTool(tester, 'draw');
+      final tool = catalog.toolById('draw')!;
+      final modeSpec = tool.options.firstWhere((o) => o.id == 'mode');
+      final opacitySpec = tool.options.firstWhere((o) => o.id == 'opacity');
+      final flowSpec = tool.options.firstWhere((o) => o.id == 'flow');
+      session.setNumber('tool:draw', 'opacity', 0.6);
+      session.setNumber('tool:draw', 'flow', 0.7);
+      await tester.pumpAndSettle();
+
+      final mainPill = find.byKey(const ValueKey('bottom-pill-draw'));
+      for (final mode in const ['Netteté', 'Adoucir', 'Exposition']) {
+        await tester.tap(find.byKey(ValueKey('draw-mode-$mode')));
+        await tester.pumpAndSettle();
+        expect(session.choiceValue('tool:draw', modeSpec), mode);
+        expect(find.byType(BottomPill), findsNWidgets(2));
+        expect(
+          find.byKey(const ValueKey('bottom-pill-draw-options')),
+          findsNothing,
+        );
+        for (final key in const [
+          'brush-type-selector',
+          'control-slider-tool:draw-size',
+          'control-slider-tool:draw-opacity',
+          'control-slider-tool:draw-hardness',
+          'control-color-tool:draw-color',
+        ]) {
+          expect(
+            find.descendant(of: mainPill, matching: find.byKey(ValueKey(key))),
+            findsOneWidget,
+            reason: '$mode / $key',
+          );
+        }
+        for (final absent in const [
+          'control-slider-tool:draw-strength',
+          'control-slider-tool:draw-exposure',
+          'control-choice-tool:draw-range',
+          'control-slider-tool:draw-pressure',
+          'control-toggle-tool:draw-restore',
+          'control-choice-tool:draw-blend',
+        ]) {
+          expect(
+            find.byKey(ValueKey(absent)),
+            findsNothing,
+            reason: '$mode / $absent',
+          );
+        }
+        expect(
+          session.numberValue('tool:draw', opacitySpec),
+          closeTo(0.6, 1e-9),
+        );
+        expect(session.numberValue('tool:draw', flowSpec), closeTo(0.7, 1e-9));
+      }
     },
   );
 }
