@@ -5,26 +5,19 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/choice_pill.dart';
 import '../../core/pill.dart';
 import '../../core/pill_popup.dart';
-import '../../core/pill_slider.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
+import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
 import 'brush_type_selector.dart';
-import 'panels/color_picker.dart';
 
 const String _brushOwnerId = 'tool:brush';
 
-ControlSpec? _brushControl(String id) {
-  final tool = toolById('brush');
-  if (tool == null) return null;
-  for (final control in tool.options) {
-    if (control.id == id) return control;
-  }
-  return null;
-}
+ControlSpec? _brushControl(String id) =>
+    controlById(toolById('brush')?.options ?? const [], id);
 
 const Map<String, IconData> _brushControlIcons = {
   'size': Icons.line_weight,
@@ -52,52 +45,16 @@ class BottomBrushControls extends StatelessWidget {
     return BottomPillLayout(
       children: [
         BrushTypeSelector(session: session),
-        if (color != null) _BrushColorButton(control: color, session: session),
+        if (color != null)
+          BottomOptionColorButton(
+            session: session,
+            ownerId: _brushOwnerId,
+            control: color,
+            icon: Icons.brush,
+          ),
         if (blend != null)
           _BrushBlendSelector(control: blend, session: session),
       ],
-    );
-  }
-}
-
-class _BrushColorButton extends StatelessWidget {
-  const _BrushColorButton({required this.control, required this.session});
-
-  final ControlSpec control;
-  final ImaginSession session;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        final argb = session.numberValue(_brushOwnerId, control).toInt();
-        return SizedBox(
-          width: PillButton.width,
-          child: PillButton(
-            key: const ValueKey('control-color-tool:brush-color'),
-            icon: Icons.brush,
-            tooltip: control.label,
-            active: false,
-            iconBuilder: (_) => Container(
-              width: 19,
-              height: 19,
-              decoration: BoxDecoration(
-                color: Color(argb),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white70, width: 1.5),
-              ),
-            ),
-            onTap: () => showColorPicker(
-              context,
-              title: control.label,
-              initialColor: argb,
-              onChanged: (value) =>
-                  session.setNumber(_brushOwnerId, control.id, value),
-            ),
-          ),
-        );
-      },
     );
   }
 }
@@ -231,9 +188,19 @@ class _BrushBlendSelectorState extends State<_BrushBlendSelector>
   }
 }
 
+/// Aperçu coloré de taille de trait du Pinceau, d'après sa couleur active.
+Color _brushPreviewColor(ImaginSession session) {
+  final colorControl = _brushControl('color');
+  final argb = colorControl == null
+      ? defaultToolColor
+      : session.numberValue(_brushOwnerId, colorControl).toInt();
+  final color = Color(argb);
+  return color.a == 0 ? Colors.white : color;
+}
+
 /// Boutons de réglages numériques du Pinceau. Chaque bouton ouvre la pilule
 /// réutilisable [PillSlider] sous lui.
-class BottomBrushSlidersControls extends StatefulWidget {
+class BottomBrushSlidersControls extends StatelessWidget {
   const BottomBrushSlidersControls({
     super.key,
     required this.session,
@@ -244,159 +211,16 @@ class BottomBrushSlidersControls extends StatefulWidget {
   final List<String> controlIds;
 
   @override
-  State<BottomBrushSlidersControls> createState() =>
-      _BottomBrushSlidersControlsState();
-}
-
-class _BottomBrushSlidersControlsState
-    extends State<BottomBrushSlidersControls>
-    with SharedBackdropGroupState<BottomBrushSlidersControls> {
-  final OverlayPortalController _portal = OverlayPortalController();
-  final Map<String, LayerLink> _links = {};
-  final Map<String, GlobalKey> _triggerKeys = {};
-  final Object _tapGroup = Object();
-  String? _openId;
-
-  ImaginSession get _session => widget.session;
-
-  @override
-  void initState() {
-    super.initState();
-    for (final id in widget.controlIds) {
-      _links[id] = LayerLink();
-    }
-  }
-
-  void _toggle(String id) {
-    if (_openId == id && _portal.isShowing) {
-      _close();
-      return;
-    }
-    setState(() => _openId = id);
-    _portal.show();
-  }
-
-  void _close() {
-    if (_openId == null && !_portal.isShowing) return;
-    _portal.hide();
-    if (mounted) setState(() => _openId = null);
-  }
-
-  Widget _trigger(String id, ControlSpec control) {
-    final icon = _brushControlIcons[id] ?? Icons.tune;
-    final link = _links.putIfAbsent(id, LayerLink.new);
-    final triggerKey = _triggerKeys.putIfAbsent(id, GlobalKey.new);
-    return CompositedTransformTarget(
-      key: triggerKey,
-      link: link,
-      child: TapRegion(
-        groupId: _tapGroup,
-        child: SizedBox(
-          width: PillButton.width,
-          child: PillButton(
-            key: ValueKey('control-slider-$_brushOwnerId-$id'),
-            icon: icon,
-            tooltip: control.label,
-            active: _openId == id,
-            onTap: () => _toggle(id),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _popup(BuildContext overlayContext) {
-    final activeId = _openId;
-    if (activeId == null) return const SizedBox.shrink();
-    final control = _brushControl(activeId);
-    final link = _links[activeId];
-    final triggerKey = _triggerKeys[activeId];
-    if (control == null || link == null || triggerKey == null) {
-      return const SizedBox.shrink();
-    }
-    final icon = _brushControlIcons[activeId] ?? Icons.tune;
-    final colorControl = _brushControl('color');
-    final brushArgb = colorControl == null
-        ? 0xFFF2E6D8
-        : _session.numberValue(_brushOwnerId, colorControl).toInt();
-    final previewColor = Color(brushArgb).a == 0
-        ? Colors.white
-        : Color(brushArgb);
-    return Align(
-      alignment: Alignment.topLeft,
-      child: PillPopupFollower(
-        link: link,
-        triggerKey: triggerKey,
-        popupWidth: PillSliderWithPreview.slotWidth,
-        popupHeight: activeId == 'size'
-            ? StrokeSizePreview.height + 4 + PillButton.height + 6
-            : PillButton.height + 6,
-        child: TapRegion(
-          groupId: _tapGroup,
-          onTapOutside: (_) => _close(),
-          child: ListenableBuilder(
-            listenable: _session,
-            builder: (context, _) {
-              final value = _session
-                  .numberValue(_brushOwnerId, control)
-                  .toDouble();
-              final pill = Pill(
-                key: const ValueKey('brush-value-slider-pill'),
-                child: PillSlider(
-                  key: ValueKey('brush-value-slider-$activeId'),
-                  icon: icon,
-                  label: control.label,
-                  value: value,
-                  min: control.min,
-                  max: control.max,
-                  step: control.step,
-                  defaultValue: control.defaultValue,
-                  valueFormatter: control.format,
-                  onChanged: (v) =>
-                      _session.setNumber(_brushOwnerId, control.id, v),
-                ),
-              );
-              final content = activeId == 'size'
-                  ? PillSliderWithPreview(
-                      preview: StrokeSizePreview(
-                        key: const ValueKey('brush-size-preview'),
-                        value: value,
-                        min: control.min,
-                        max: control.max,
-                        color: previewColor,
-                      ),
-                      child: pill,
-                    )
-                  : pill;
-              return inSharedBackdropGroup(
-                KeyedSubtree(
-                  key: const ValueKey('brush-slider-pill'),
-                  child: content,
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final controls = {for (final c in toolById('brush')?.options ?? const <ControlSpec>[]) c.id: c};
-    return OverlayPortal(
-      controller: _portal,
-      overlayChildBuilder: _popup,
-      child: ListenableBuilder(
-        listenable: _session,
-        builder: (context, _) => BottomPillLayout(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            for (final id in widget.controlIds)
-              if (controls[id] != null) _trigger(id, controls[id]!),
-          ],
-        ),
-      ),
+    return BottomOptionSliderButtons(
+      session: session,
+      ownerId: _brushOwnerId,
+      controlIds: controlIds,
+      icons: _brushControlIcons,
+      keyPrefix: 'brush',
+      previewControlId: 'size',
+      previewKey: 'brush-size-preview',
+      previewColor: _brushPreviewColor,
     );
   }
 }

@@ -36,14 +36,12 @@ class PillSwitch<T> extends StatelessWidget {
     required this.options,
     required this.onChanged,
     this.axis = Axis.horizontal,
-    this.duration = const Duration(milliseconds: 180),
   });
 
   final T value;
   final List<PillSwitchOption<T>> options;
   final ValueChanged<T> onChanged;
   final Axis axis;
-  final Duration duration;
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +106,7 @@ class PillSwitch<T> extends StatelessWidget {
         children: [
           if (selectedIndex >= 0)
             AnimatedAlign(
-              duration: duration,
+              duration: const Duration(milliseconds: 180),
               curve: Curves.easeOutCubic,
               alignment: alignmentFor(selectedIndex),
               child: Material(

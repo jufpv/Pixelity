@@ -2,28 +2,20 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/boolean_icons.dart';
 import '../../core/pill.dart';
-import '../../core/pill_popup.dart';
-import '../../core/pill_slider.dart';
 import '../../core/theme.dart';
-import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
+import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
 import 'shape_fill_picker.dart';
 import 'vector_tools.dart';
 
 const String _shapeOwnerId = 'tool:shape';
 
-ControlSpec? _shapeControl(String id) {
-  final tool = toolById('shape');
-  if (tool == null) return null;
-  for (final control in tool.options) {
-    if (control.id == id) return control;
-  }
-  return null;
-}
+ControlSpec? _shapeControl(String id) =>
+    controlById(toolById('shape')?.options ?? const [], id);
 
 /// Pilule « Formes » : bibliothèque des dix formes, en icônes seules 40 × 40.
 class BottomShapeShapesControls extends StatelessWidget {
@@ -205,185 +197,37 @@ class _ShapePaintSwatch extends StatelessWidget {
   }
 }
 
+Color _shapePreviewColor(ImaginSession session) {
+  final strokeColorControl = _shapeControl('stroke');
+  final strokeArgb = strokeColorControl == null
+      ? defaultToolColor
+      : session.numberValue(_shapeOwnerId, strokeColorControl).toInt();
+  final color = Color(strokeArgb);
+  return color.a == 0 ? Colors.white : color;
+}
+
 /// Pilule « Valeurs » : boutons d'icônes pour l'épaisseur du trait et
 /// l'arrondi. Le curseur n'apparaît qu'après appui, dans une petite pilule
 /// flottante sous le bouton.
-class BottomShapeValuesControls extends StatefulWidget {
+class BottomShapeValuesControls extends StatelessWidget {
   const BottomShapeValuesControls({super.key, required this.session});
 
   final ImaginSession session;
 
   @override
-  State<BottomShapeValuesControls> createState() =>
-      _BottomShapeValuesControlsState();
-}
-
-class _BottomShapeValuesControlsState
-    extends State<BottomShapeValuesControls>
-    with SharedBackdropGroupState<BottomShapeValuesControls> {
-  final OverlayPortalController _portal = OverlayPortalController();
-  final LayerLink _strokeWidthLink = LayerLink();
-  final LayerLink _cornerRadiusLink = LayerLink();
-  final GlobalKey _strokeWidthKey = GlobalKey();
-  final GlobalKey _cornerRadiusKey = GlobalKey();
-  final Object _tapGroup = Object();
-  String? _openId;
-
-  ImaginSession get _session => widget.session;
-
-  void _toggle(String id) {
-    if (_openId == id && _portal.isShowing) {
-      _close();
-      return;
-    }
-    setState(() => _openId = id);
-    _portal.show();
-  }
-
-  void _close() {
-    if (_openId == null && !_portal.isShowing) return;
-    _portal.hide();
-    if (mounted) setState(() => _openId = null);
-  }
-
-  Widget _trigger({
-    required String id,
-    required ControlSpec control,
-    required IconData icon,
-    required LayerLink link,
-    required GlobalKey triggerKey,
-  }) {
-    return CompositedTransformTarget(
-      key: triggerKey,
-      link: link,
-      child: TapRegion(
-        groupId: _tapGroup,
-        child: SizedBox(
-          width: 40,
-          child: PillButton(
-            key: ValueKey('control-slider-tool:shape-${control.id}'),
-            icon: icon,
-            tooltip: control.label,
-            active: _openId == id,
-            onTap: () => _toggle(id),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _popup(BuildContext overlayContext) {
-    final activeId = _openId;
-    if (activeId == null) return const SizedBox.shrink();
-    final control = _shapeControl(activeId);
-    if (control == null) return const SizedBox.shrink();
-    final link = activeId == 'strokeWidth'
-        ? _strokeWidthLink
-        : _cornerRadiusLink;
-    final triggerKey = activeId == 'strokeWidth'
-        ? _strokeWidthKey
-        : _cornerRadiusKey;
-    final icon = activeId == 'strokeWidth'
-        ? Icons.line_weight
-        : Icons.rounded_corner;
-    final strokeColorControl = _shapeControl('stroke');
-    final strokeArgb = strokeColorControl == null
-        ? 0xFFF2E6D8
-        : _session.numberValue(_shapeOwnerId, strokeColorControl).toInt();
-    final previewColor = Color(strokeArgb).a == 0
-        ? Colors.white
-        : Color(strokeArgb);
-    // L'overlay impose des contraintes plein écran : l'alignement laisse le
-    // follower prendre la taille naturelle de la pilule pour limiter sa zone
-    // de clic et son ancrage à la seule pilule.
-    return Align(
-      alignment: Alignment.topLeft,
-      child: PillPopupFollower(
-        link: link,
-        triggerKey: triggerKey,
-        popupWidth: PillSliderWithPreview.slotWidth,
-        popupHeight: activeId == 'strokeWidth'
-            ? StrokeSizePreview.height + 4 + PillButton.height + 6
-            : PillButton.height + 6,
-        child: TapRegion(
-          groupId: _tapGroup,
-          onTapOutside: (_) => _close(),
-          child: ListenableBuilder(
-            listenable: _session,
-            builder: (context, _) {
-              final value = _session
-                  .numberValue(_shapeOwnerId, control)
-                  .toDouble();
-              final pill = Pill(
-                key: const ValueKey('shape-value-slider-pill'),
-                child: PillSlider(
-                  key: ValueKey('shape-value-slider-${control.id}'),
-                  icon: icon,
-                  label: control.label,
-                  value: value,
-                  min: control.min,
-                  max: control.max,
-                  step: control.step,
-                  defaultValue: control.defaultValue,
-                  valueFormatter: control.format,
-                  onChanged: (v) =>
-                      _session.setNumber(_shapeOwnerId, control.id, v),
-                ),
-              );
-              if (activeId != 'strokeWidth') {
-                return inSharedBackdropGroup(pill);
-              }
-              return inSharedBackdropGroup(
-                PillSliderWithPreview(
-                  preview: StrokeSizePreview(
-                    key: const ValueKey('shape-stroke-width-preview'),
-                    value: value,
-                    min: control.min,
-                    max: control.max,
-                    color: previewColor,
-                  ),
-                  child: pill,
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final strokeWidth = _shapeControl('strokeWidth');
-    final cornerRadius = _shapeControl('cornerRadius');
-    return OverlayPortal(
-      controller: _portal,
-      overlayChildBuilder: _popup,
-      child: ListenableBuilder(
-        listenable: _session,
-        builder: (context, _) {
-          return BottomPillLayout(
-            children: [
-              if (strokeWidth != null)
-                _trigger(
-                  id: 'strokeWidth',
-                  control: strokeWidth,
-                  icon: Icons.line_weight,
-                  link: _strokeWidthLink,
-                  triggerKey: _strokeWidthKey,
-                ),
-              if (cornerRadius != null)
-                _trigger(
-                  id: 'cornerRadius',
-                  control: cornerRadius,
-                  icon: Icons.rounded_corner,
-                  link: _cornerRadiusLink,
-                  triggerKey: _cornerRadiusKey,
-                ),
-            ],
-          );
-        },
-      ),
+    return BottomOptionSliderButtons(
+      session: session,
+      ownerId: _shapeOwnerId,
+      controlIds: const ['strokeWidth', 'cornerRadius'],
+      icons: const {
+        'strokeWidth': Icons.line_weight,
+        'cornerRadius': Icons.rounded_corner,
+      },
+      keyPrefix: 'shape',
+      previewControlId: 'strokeWidth',
+      previewKey: 'shape-stroke-width-preview',
+      previewColor: _shapePreviewColor,
     );
   }
 }

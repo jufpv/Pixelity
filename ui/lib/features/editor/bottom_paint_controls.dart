@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart';
+import '../../domain/controls.dart';
 import '../../domain/session.dart';
 import 'bottom_pill_layout.dart';
 import 'bottom_option_controls.dart';
@@ -18,10 +19,7 @@ class BottomFillControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tool = toolById('fill');
-    final color = tool?.options
-        .where((control) => control.id == 'color')
-        .firstOrNull;
+    final color = controlById(toolById('fill')?.options ?? const [], 'color');
     return BottomPillLayout(
       children: [
         if (color != null)
@@ -113,7 +111,6 @@ class BottomEraseAdvancedControls extends StatelessWidget {
     );
   }
 }
-
 
 /// Pilule de l'outil Estompe : taille, force et mode « doigt ».
 class BottomSmudgeControls extends StatelessWidget {

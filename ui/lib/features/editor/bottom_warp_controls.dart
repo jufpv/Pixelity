@@ -11,13 +11,6 @@ import 'warp_tool_controller.dart';
 
 const String _warpOwnerId = 'tool:warp';
 
-ControlSpec? _warpOption(List<ControlSpec> options, String id) {
-  for (final option in options) {
-    if (option.id == id) return option;
-  }
-  return null;
-}
-
 const Map<String, IconData> _warpModeIcons = {
   'Pousser': Icons.arrow_forward,
   'Tirer': Icons.arrow_back,
@@ -41,39 +34,16 @@ class BottomWarpOptionsControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controls =
-        toolById('warp')?.options ?? session.activeTool.options;
-    final mode = _warpOption(controls, 'mode');
+    final controls = toolById('warp')?.options ?? session.activeTool.options;
+    final mode = controlById(controls, 'mode');
     return BottomPillLayout(
       children: [
         if (mode != null)
-          ListenableBuilder(
-            listenable: session,
-            builder: (context, _) {
-              final value = session.choiceValue(_warpOwnerId, mode);
-              return BottomPillLayout(
-                key: const ValueKey('control-choice-tool:warp-mode'),
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final option in mode.options)
-                    SizedBox(
-                      width: PillButton.width,
-                      child: PillButton(
-                        key: ValueKey(
-                          'control-option-tool:warp-mode-$option',
-                        ),
-                        icon: mode.optionIcons[option] ??
-                            _warpModeIcons[option] ??
-                            Icons.circle_outlined,
-                        tooltip: option,
-                        active: option == value,
-                        onTap: () =>
-                            session.setChoice(_warpOwnerId, mode.id, option),
-                      ),
-                    ),
-                ],
-              );
-            },
+          BottomOptionChoiceButtons(
+            session: session,
+            ownerId: _warpOwnerId,
+            control: mode,
+            icons: _warpModeIcons,
           ),
         BottomOptionSliderButtons(
           session: session,
@@ -141,7 +111,9 @@ class BottomWarpActionsControls extends StatelessWidget {
             onTap: () {
               session.cancelLayerWarp();
               controller?.requestGridReset();
-              if (controller == null) showToast(context, 'Déformation réinitialisée');
+              if (controller == null) {
+                showToast(context, 'Déformation réinitialisée');
+              }
             },
           ),
         ),

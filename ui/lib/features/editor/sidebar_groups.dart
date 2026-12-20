@@ -9,10 +9,10 @@ const double _sidebarShadowOverflow = pillColumnShadowOverflow;
 
 /// Barre verticale des pilules d'outils complémentaires à droite de
 /// l'écran (Disposition, sélection, texte, vectoriel, dessin, Déformation puis
-/// photo/retouche). La pilule principale Main / Sélection de calque vit dans
-/// l'en-tête. Les pilules sont centrées verticalement quand elles tiennent
-/// dans la hauteur disponible, puis défilent en bloc de haut en bas sans
-/// liste interne scrollable.
+/// photo/retouche). La pilule principale Main / Sélection de calque vit en
+/// tête de cette colonne. Les pilules sont centrées verticalement quand elles
+/// tiennent dans la hauteur disponible, puis défilent en bloc de haut en bas
+/// sans liste interne scrollable.
 class ToolRailSidebar extends StatelessWidget {
   const ToolRailSidebar({
     super.key,
@@ -50,10 +50,6 @@ class ToolRailSidebar extends StatelessWidget {
     );
   }
 }
-
-/// Ancien nom du rail d'outils, conservé pour compatibilité.
-@Deprecated('La barre d\'outils est à droite : utiliser ToolRailSidebar.')
-typedef RightSidebar = ToolRailSidebar;
 
 /// Zone scrollable de gauche dédiée aux calques : même défilement en bloc,
 /// même masque progressif haut/bas et même marge de défilement que la zone

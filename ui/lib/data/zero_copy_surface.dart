@@ -114,12 +114,8 @@ class ZeroCopyCanvasSurface {
   /// Identifiant de texture Flutter à passer au widget `Texture`.
   int get textureId => _descriptor.textureId;
 
-  /// Descripteur courant (mis à jour après un resize réussi).
-  ZeroCopySurfaceDescriptor get descriptor => _descriptor;
-
   int get width => _descriptor.width;
   int get height => _descriptor.height;
-  String get kind => _descriptor.kind;
   bool get isReleased => _released;
 
   /// Redimensionne la surface native ; retourne `false` si elle est libérée

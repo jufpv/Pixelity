@@ -12,12 +12,7 @@ import 'panels/color_picker.dart';
 
 ControlSpec? _toolControl(String ownerId, String id) {
   if (!ownerId.startsWith('tool:')) return null;
-  final tool = toolById(ownerId.substring(5));
-  if (tool == null) return null;
-  for (final control in tool.options) {
-    if (control.id == id) return control;
-  }
-  return null;
+  return controlById(toolById(ownerId.substring(5))?.options ?? const [], id);
 }
 
 /// Bouton de couleur 40 × 40 d'une option d'outil dans une pilule du bas.
@@ -83,6 +78,9 @@ class BottomOptionSliderButtons extends StatefulWidget {
     required this.controlIds,
     required this.icons,
     required this.keyPrefix,
+    this.previewControlId,
+    this.previewKey,
+    this.previewColor,
   });
 
   final ImaginSession session;
@@ -93,13 +91,23 @@ class BottomOptionSliderButtons extends StatefulWidget {
   /// Préfixe des clés de la pilule flottante (`fill`, `erase`…).
   final String keyPrefix;
 
+  /// Contrôle dont la pilule affiche un aperçu de taille de trait.
+  ///
+  /// Par défaut, seul le curseur `size` de la Gomme en affiche un.
+  final String? previewControlId;
+
+  /// Clé de l'aperçu de taille de trait (`erase-size-preview` par défaut).
+  final String? previewKey;
+
+  /// Couleur de l'aperçu de taille de trait (blanc par défaut).
+  final Color Function(ImaginSession session)? previewColor;
+
   @override
   State<BottomOptionSliderButtons> createState() =>
       _BottomOptionSliderButtonsState();
 }
 
-class _BottomOptionSliderButtonsState
-    extends State<BottomOptionSliderButtons>
+class _BottomOptionSliderButtonsState extends State<BottomOptionSliderButtons>
     with SharedBackdropGroupState<BottomOptionSliderButtons> {
   final OverlayPortalController _portal = OverlayPortalController();
   final Map<String, LayerLink> _links = {};
@@ -165,8 +173,13 @@ class _BottomOptionSliderButtonsState
       return const SizedBox.shrink();
     }
     final icon = widget.icons[activeId] ?? Icons.tune;
-    final withSizePreview =
-        widget.ownerId == 'tool:erase' && activeId == 'size';
+    final previewControlId =
+        widget.previewControlId ??
+        (widget.ownerId == 'tool:erase' ? 'size' : null);
+    final withSizePreview = activeId == previewControlId;
+    final previewKey =
+        widget.previewKey ??
+        (widget.ownerId == 'tool:erase' ? 'erase-size-preview' : '');
     return Align(
       alignment: Alignment.topLeft,
       child: PillPopupFollower(
@@ -205,11 +218,12 @@ class _BottomOptionSliderButtonsState
               final content = withSizePreview
                   ? PillSliderWithPreview(
                       preview: StrokeSizePreview(
-                        key: const ValueKey('erase-size-preview'),
+                        key: ValueKey(previewKey),
                         value: value,
                         min: control.min,
                         max: control.max,
-                        color: Colors.white,
+                        color:
+                            widget.previewColor?.call(_session) ?? Colors.white,
                       ),
                       child: pill,
                     )
@@ -279,17 +293,63 @@ class BottomOptionToggleButtons extends StatelessWidget {
                       icon: icons[id] ?? Icons.tune,
                       tooltip: control.label,
                       active: enabled,
-                      onTap: () => session.setNumber(
-                        ownerId,
-                        id,
-                        enabled ? 0 : 1,
-                      ),
+                      onTap: () =>
+                          session.setNumber(ownerId, id, enabled ? 0 : 1),
                     );
                   },
                 ),
               ),
         ],
       ),
+    );
+  }
+}
+
+/// Boutons de choix 40 × 40 d'une option de type `choice`, chacun illustré
+/// par une icône et ouvrant la sélection [control].
+class BottomOptionChoiceButtons extends StatelessWidget {
+  const BottomOptionChoiceButtons({
+    super.key,
+    required this.session,
+    required this.ownerId,
+    required this.control,
+    required this.icons,
+  });
+
+  final ImaginSession session;
+  final String ownerId;
+  final ControlSpec control;
+  final Map<String, IconData> icons;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final value = session.choiceValue(ownerId, control);
+        return BottomPillLayout(
+          key: ValueKey('control-choice-$ownerId-${control.id}'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final option in control.options)
+              SizedBox(
+                width: PillButton.width,
+                child: PillButton(
+                  key: ValueKey(
+                    'control-option-$ownerId-${control.id}-$option',
+                  ),
+                  icon:
+                      control.optionIcons[option] ??
+                      icons[option] ??
+                      Icons.circle_outlined,
+                  tooltip: option,
+                  active: option == value,
+                  onTap: () => session.setChoice(ownerId, control.id, option),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

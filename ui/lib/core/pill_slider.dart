@@ -21,7 +21,6 @@ class PillSlider extends StatelessWidget {
     required this.step,
     required this.onChanged,
     this.defaultValue,
-    this.width = defaultWidth,
     this.valueFormatter,
   });
 
@@ -36,7 +35,6 @@ class PillSlider extends StatelessWidget {
   final double step;
   final ValueChanged<double> onChanged;
   final double? defaultValue;
-  final double width;
   final String Function(double value)? valueFormatter;
 
   @override
@@ -68,7 +66,7 @@ class PillSlider extends StatelessWidget {
     return Tooltip(
       message: label,
       child: SizedBox(
-        width: width,
+        width: defaultWidth,
         height: 40,
         child: Row(
           mainAxisSize: MainAxisSize.min,

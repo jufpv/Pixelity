@@ -5,51 +5,8 @@ import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
+import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
-
-/// Boutons de mode de sélection (=, +, -) partagés par les outils de
-/// sélection : Nouveau/Remplacer, Ajouter et Soustraire.
-class _SelectionModeButtons extends StatelessWidget {
-  const _SelectionModeButtons({required this.session, required this.toolId});
-
-  final ImaginSession session;
-  final String toolId;
-
-  @override
-  Widget build(BuildContext context) {
-    final controls = toolById(toolId)?.options ?? session.activeTool.options;
-    ControlSpec? mode;
-    for (final control in controls) {
-      if (control.id == 'mode') {
-        mode = control;
-        break;
-      }
-    }
-    final modeControl = mode;
-    if (modeControl == null) return const SizedBox.shrink();
-    final ownerId = 'tool:$toolId';
-    final modeValue = session.choiceValue(ownerId, modeControl);
-    return BottomPillLayout(
-      key: ValueKey('control-choice-tool:$toolId-mode'),
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final option in modeControl.options)
-          SizedBox(
-            width: 40,
-            child: PillButton(
-              key: ValueKey(
-                'control-option-$ownerId-${modeControl.id}-$option',
-              ),
-              icon: modeControl.optionIcons[option] ?? Icons.circle_outlined,
-              tooltip: option,
-              active: option == modeValue,
-              onTap: () => session.setChoice(ownerId, modeControl.id, option),
-            ),
-          ),
-      ],
-    );
-  }
-}
 
 /// Contrôles de l'outil Sélection dans la pilule du bas : modes (=, +, -) et
 /// actions contextuelles en boutons standard de pilule, icônes seules.
@@ -79,10 +36,17 @@ class BottomSelectControls extends StatelessWidget {
           for (final id in _actionIds)
             if (byId[id] != null) byId[id]!,
         ];
+        final mode = byId['mode'];
 
         return BottomPillLayout(
           children: [
-            _SelectionModeButtons(session: session, toolId: selectToolId),
+            if (mode != null)
+              BottomOptionChoiceButtons(
+                session: session,
+                ownerId: _ownerId,
+                control: mode,
+                icons: const {},
+              ),
             for (final spec in actions)
               SizedBox(
                 width: 40,
@@ -115,19 +79,19 @@ class BottomLayerSelectControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) => BottomPillLayout(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          _SelectionModeButtons(session: session, toolId: layerSelectToolId),
-        ],
-      ),
+    final mode = controlById(
+      toolById(layerSelectToolId)?.options ?? session.activeTool.options,
+      'mode',
+    );
+    if (mode == null) return const SizedBox.shrink();
+    return BottomOptionChoiceButtons(
+      session: session,
+      ownerId: 'tool:$layerSelectToolId',
+      control: mode,
+      icons: const {},
     );
   }
 }
-
 
 /// Actions Masquer / Grouper de l'outil Sélection de calque.
 ///
@@ -194,9 +158,7 @@ class BottomLayerSelectEditControls extends StatelessWidget {
     if (selectedIds.isEmpty) return false;
     final covered = <String>{...selectedIds};
     for (final id in selectedIds) {
-      covered.addAll(
-        session.descendantLayerIds(id, includeGroups: true),
-      );
+      covered.addAll(session.descendantLayerIds(id, includeGroups: true));
     }
     return session.layers.every((layer) => covered.contains(layer.id));
   }

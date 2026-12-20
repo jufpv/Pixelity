@@ -2,13 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n.dart';
 import '../../core/pill.dart';
-import '../../core/pill_popup.dart';
-import '../../core/pill_slider.dart';
 import '../../core/theme.dart';
-import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
+import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
 import 'panels/color_picker.dart';
 
@@ -62,12 +60,24 @@ class PenDraftController extends ChangeNotifier {
   }
 }
 
+ControlSpec? _penControl(String toolId, String id) =>
+    controlById(toolById(toolId)?.options ?? const [], id);
+
+Color _penPreviewColor(ImaginSession session, String ownerId, String toolId) {
+  final strokeControl = _penControl(toolId, 'stroke');
+  final strokeArgb = strokeControl == null
+      ? defaultToolColor
+      : session.numberValue(ownerId, strokeControl).toInt();
+  final color = Color(strokeArgb);
+  return color.a == 0 ? Colors.white : color;
+}
+
 /// Première pilule de l'outil Plume : Remplissage, Contour puis Épaisseur.
 ///
 /// La couleur et le contour reprennent les pastilles de l'outil. L'épaisseur
 /// reprend le système de l'outil Forme : un bouton d'icône ouvre une petite
 /// pilule de curseur flottante sous lui.
-class BottomPenControls extends StatefulWidget {
+class BottomPenControls extends StatelessWidget {
   const BottomPenControls({
     super.key,
     required this.session,
@@ -78,167 +88,51 @@ class BottomPenControls extends StatefulWidget {
   final String toolId;
 
   @override
-  State<BottomPenControls> createState() => _BottomPenControlsState();
-}
-
-class _BottomPenControlsState extends State<BottomPenControls>
-    with SharedBackdropGroupState<BottomPenControls> {
-  final OverlayPortalController _portal = OverlayPortalController();
-  final LayerLink _thicknessLink = LayerLink();
-  final GlobalKey _thicknessKey = GlobalKey();
-  final Object _tapGroup = Object();
-  bool _sliderOpen = false;
-
-  ImaginSession get _session => widget.session;
-
-  String get _ownerId => 'tool:${widget.toolId}';
-
-  ControlSpec? _findControl(List<ControlSpec> controls, String id) {
-    for (final control in controls) {
-      if (control.id == id) return control;
-    }
-    return null;
-  }
-
-  void _toggleSlider() {
-    if (_sliderOpen && _portal.isShowing) {
-      _closeSlider();
-      return;
-    }
-    setState(() => _sliderOpen = true);
-    _portal.show();
-  }
-
-  void _closeSlider() {
-    if (!_sliderOpen && !_portal.isShowing) return;
-    _portal.hide();
-    if (mounted) setState(() => _sliderOpen = false);
-  }
-
-  Widget _thicknessTrigger(ControlSpec control) {
-    return CompositedTransformTarget(
-      key: _thicknessKey,
-      link: _thicknessLink,
-      child: TapRegion(
-        groupId: _tapGroup,
-        child: SizedBox(
-          width: PillButton.width,
-          child: PillButton(
-            key: ValueKey('control-slider-$_ownerId-${control.id}'),
-            icon: Icons.line_weight,
-            tooltip: control.label,
-            active: _sliderOpen,
-            onTap: _toggleSlider,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _popup(BuildContext overlayContext) {
-    if (!_sliderOpen) return const SizedBox.shrink();
-    final tool = toolById(widget.toolId) ?? _session.activeTool;
-    final control = _findControl(tool.options, 'strokeWidth');
-    if (control == null) return const SizedBox.shrink();
-    final strokeColorControl = _findControl(tool.options, 'stroke');
-    final strokeArgb = strokeColorControl == null
-        ? 0xFFF2E6D8
-        : _session.numberValue(_ownerId, strokeColorControl).toInt();
-    final previewColor = Color(strokeArgb).a == 0
-        ? Colors.white
-        : Color(strokeArgb);
-    return Align(
-      alignment: Alignment.topLeft,
-      child: PillPopupFollower(
-        link: _thicknessLink,
-        triggerKey: _thicknessKey,
-        popupWidth: PillSliderWithPreview.slotWidth,
-        popupHeight: StrokeSizePreview.height + 4 + PillButton.height + 6,
-        child: TapRegion(
-          groupId: _tapGroup,
-          onTapOutside: (_) => _closeSlider(),
-          child: ListenableBuilder(
-            listenable: _session,
-            builder: (context, _) {
-              final value = _session
-                  .numberValue(_ownerId, control)
-                  .toDouble();
-              final pill = Pill(
-                key: const ValueKey('pen-value-slider-pill'),
-                child: PillSlider(
-                  key: const ValueKey('pen-value-slider-strokeWidth'),
-                  icon: Icons.line_weight,
-                  label: control.label,
-                  value: value,
-                  min: control.min,
-                  max: control.max,
-                  step: control.step,
-                  defaultValue: control.defaultValue,
-                  valueFormatter: control.format,
-                  onChanged: (v) =>
-                      _session.setNumber(_ownerId, control.id, v),
-                ),
-              );
-              if (control.id != 'strokeWidth') {
-                return inSharedBackdropGroup(pill);
-              }
-              return inSharedBackdropGroup(
-                PillSliderWithPreview(
-                  preview: StrokeSizePreview(
-                    key: const ValueKey('pen-stroke-width-preview'),
-                    value: value,
-                    min: control.min,
-                    max: control.max,
-                    color: previewColor,
-                  ),
-                  child: pill,
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final tool = toolById(widget.toolId) ?? _session.activeTool;
+    final tool = toolById(toolId) ?? session.activeTool;
     final controls = tool.options;
-    final fill = _findControl(controls, 'fill');
-    final stroke = _findControl(controls, 'stroke');
-    final strokeWidth = _findControl(controls, 'strokeWidth');
-    return OverlayPortal(
-      controller: _portal,
-      overlayChildBuilder: _popup,
-      child: ListenableBuilder(
-        listenable: _session,
-        builder: (context, _) => BottomPillLayout(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            if (fill != null)
-              SizedBox(
-                width: PillButton.width,
-                child: _PenColorButton(
-                  session: _session,
-                  ownerId: _ownerId,
-                  control: fill,
-                  stroke: false,
-                ),
+    final fill = controlById(controls, 'fill');
+    final stroke = controlById(controls, 'stroke');
+    final strokeWidth = controlById(controls, 'strokeWidth');
+    final ownerId = 'tool:$toolId';
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) => BottomPillLayout(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (fill != null)
+            SizedBox(
+              width: PillButton.width,
+              child: _PenColorButton(
+                session: session,
+                ownerId: ownerId,
+                control: fill,
+                stroke: false,
               ),
-            if (stroke != null)
-              SizedBox(
-                width: PillButton.width,
-                child: _PenColorButton(
-                  session: _session,
-                  ownerId: _ownerId,
-                  control: stroke,
-                  stroke: true,
-                ),
+            ),
+          if (stroke != null)
+            SizedBox(
+              width: PillButton.width,
+              child: _PenColorButton(
+                session: session,
+                ownerId: ownerId,
+                control: stroke,
+                stroke: true,
               ),
-            if (strokeWidth != null) _thicknessTrigger(strokeWidth),
-          ],
-        ),
+            ),
+          if (strokeWidth != null)
+            BottomOptionSliderButtons(
+              session: session,
+              ownerId: ownerId,
+              controlIds: const ['strokeWidth'],
+              icons: const {'strokeWidth': Icons.line_weight},
+              keyPrefix: 'pen',
+              previewControlId: 'strokeWidth',
+              previewKey: 'pen-stroke-width-preview',
+              previewColor: (session) =>
+                  _penPreviewColor(session, ownerId, toolId),
+            ),
+        ],
       ),
     );
   }
@@ -266,11 +160,7 @@ class PenDraftActions extends StatelessWidget {
           onTap: onValidate,
           iconBuilder: enabled
               ? null
-              : (_) => const Icon(
-                  Icons.done,
-                  size: 18,
-                  color: Pal.textFaint,
-                ),
+              : (_) => const Icon(Icons.done, size: 18, color: Pal.textFaint),
         ),
       ),
     );
@@ -297,8 +187,7 @@ class _PenColorButton extends StatelessWidget {
     // remplissage). À l'ouverture du sélecteur, on part d'une couleur opaque
     // pour que le choix d'une teinte remplisse réellement le tracé ; sans
     // changement, la valeur transparente n'est pas réécrite.
-    final pickerInitial =
-        !stroke && ((argb >>> 24) & 0xFF) == 0
+    final pickerInitial = !stroke && ((argb >>> 24) & 0xFF) == 0
         ? ((argb & 0x00FFFFFF) | 0xFF000000)
         : argb;
     return PillButton(

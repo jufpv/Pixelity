@@ -7,9 +7,6 @@ import 'bottom_pill_layout.dart';
 import 'flexible_pill_column.dart';
 import 'sidebar_fade.dart';
 
-/// Largeur de la colonne verticale des options d'outil à droite.
-const double toolOptionsColumnWidth = 46;
-
 /// Pilule de verre individuelle des options d'outil.
 ///
 /// Ses contrôles suivent l'axe du [BottomPillAxisScope] parent : en ligne
@@ -189,7 +186,7 @@ class BottomToolPill extends StatelessWidget {
         builder: (context, constraints) {
           final width = constraints.hasBoundedWidth
               ? constraints.maxWidth
-              : toolOptionsColumnWidth;
+              : pillColumnWidth;
           return FlexiblePillColumn(
             scrollKey: const ValueKey('bottom-tool-pill-scroll'),
             width: width,

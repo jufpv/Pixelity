@@ -7,9 +7,10 @@ import 'theme.dart';
 /// Ancre une pilule flottante (curseur, choix, préréglages) **sous** son
 /// bouton déclencheur, en la recalant horizontalement dans l'écran.
 ///
-/// Les pilules d'options vivent désormais en haut à gauche de l'éditeur : les
-/// ouvrir au-dessus du bouton les ferait sortir de l'écran. Le placement sous
-/// le déclencheur conserve l'aperçu rond au-dessus de la pilule de curseur.
+/// Les pilules d'options vivent dans le dock de droite de l'éditeur : les
+/// ouvrir au-dessus du bouton les ferait sortir de l'écran. Le placement
+/// latéral ou sous le déclencheur conserve l'aperçu rond au-dessus de la
+/// pilule de curseur.
 class PillPopupFollower extends StatelessWidget {
   const PillPopupFollower({
     super.key,
@@ -54,8 +55,8 @@ class PillPopupFollower extends StatelessWidget {
       screen.height - _screenInset - popupHeight,
     );
 
-    // Colonne d'options à gauche : le popup s'ouvre de préférence à droite du
-    // bouton pour ne pas masquer les contrôles voisins de la colonne.
+    // Dock à droite : le popup s'ouvre à droite du bouton s'il reste de la
+    // place, sinon à gauche sans masquer les contrôles voisins.
     if (right + Gaps.s + popupWidth <= screen.width - _screenInset) {
       final top = (bottom - popupHeight).clamp(_screenInset, maxTop).toDouble();
       return Offset(box.size.width + Gaps.s, top - origin.dy);

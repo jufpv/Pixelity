@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'sidebar_fade.dart';
 
-/// Largeur commune des colonnes de pilules à gauche de l'éditeur.
+/// Largeur commune des colonnes de pilules de l'éditeur.
 const double pillColumnWidth = 46;
 
 /// Débordement horizontal autorisé pour laisser peindre les ombres des

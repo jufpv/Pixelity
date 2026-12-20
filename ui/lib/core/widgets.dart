@@ -274,9 +274,8 @@ class PanelHeader extends StatelessWidget {
 }
 
 class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.text, {super.key, this.trailing});
+  const SectionTitle(this.text, {super.key});
   final String text;
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -291,7 +290,6 @@ class SectionTitle extends StatelessWidget {
                   ?.copyWith(color: Pal.textFaint, letterSpacing: 0.8),
             ),
           ),
-          ?trailing,
         ],
       ),
     );
@@ -304,31 +302,26 @@ class IconAction extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     this.onPressed,
-    this.active = false,
-    this.size = 18,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback? onPressed;
-  final bool active;
-  final double size;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
       enabled: onPressed != null,
-      selected: active,
       label: tooltip,
       excludeSemantics: true,
       child: IconButton(
         onPressed: onPressed,
         tooltip: tooltip,
-        iconSize: size,
+        iconSize: 18,
         style: IconButton.styleFrom(
-          foregroundColor: active ? Pal.accent : Pal.textDim,
-          backgroundColor: active ? Pal.accentSoft : Colors.transparent,
+          foregroundColor: Pal.textDim,
+          backgroundColor: Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(Radii.s),
           ),
@@ -343,27 +336,20 @@ class IconAction extends StatelessWidget {
 
 /// Badge carré d'icône utilisé dans les en-têtes de panneaux.
 class PanelIconBadge extends StatelessWidget {
-  const PanelIconBadge({
-    super.key,
-    required this.icon,
-    this.size = 30,
-    this.iconSize = 16,
-  });
+  const PanelIconBadge({super.key, required this.icon});
 
   final IconData icon;
-  final double size;
-  final double iconSize;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: size,
-      height: size,
+      width: 30,
+      height: 30,
       decoration: BoxDecoration(
         color: Pal.accentSoft,
         borderRadius: BorderRadius.circular(Radii.s),
       ),
-      child: Icon(icon, size: iconSize, color: Pal.accent),
+      child: Icon(icon, size: 16, color: Pal.accent),
     );
   }
 }
@@ -375,20 +361,16 @@ class InfoCard extends StatelessWidget {
     required this.icon,
     required this.message,
     this.trailing,
-    this.iconColor = Pal.accent,
-    this.margin = const EdgeInsets.all(Gaps.m),
   });
 
   final IconData icon;
   final String message;
   final Widget? trailing;
-  final Color iconColor;
-  final EdgeInsetsGeometry margin;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: margin,
+      margin: const EdgeInsets.all(Gaps.m),
       padding: const EdgeInsets.all(Gaps.m),
       decoration: BoxDecoration(
         color: Pal.surfaceAlt,
@@ -397,7 +379,7 @@ class InfoCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: iconColor),
+          Icon(icon, size: 18, color: Pal.accent),
           const SizedBox(width: Gaps.m),
           Expanded(
             child: Text(
@@ -458,7 +440,6 @@ class InfoRow extends StatelessWidget {
     this.label,
     this.value, {
     super.key,
-    this.labelWidth = 150,
     this.fontSize = 12,
     this.labelColor = Pal.textDim,
     this.valueColor = Pal.text,
@@ -466,7 +447,6 @@ class InfoRow extends StatelessWidget {
 
   final String label;
   final String value;
-  final double labelWidth;
   final double fontSize;
   final Color labelColor;
   final Color valueColor;
@@ -479,7 +459,7 @@ class InfoRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: labelWidth,
+            width: 150,
             child: Text(
               label,
               style: TextStyle(fontSize: fontSize, color: labelColor),

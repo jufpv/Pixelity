@@ -64,6 +64,14 @@ class ControlSpec {
   }
 }
 
+/// Retourne le premier descripteur d'identifiant [id] dans [controls].
+ControlSpec? controlById(Iterable<ControlSpec> controls, String id) {
+  for (final control in controls) {
+    if (control.id == id) return control;
+  }
+  return null;
+}
+
 ControlSpec sld(
   String id,
   String label,
@@ -93,27 +101,6 @@ ControlSpec tog(String id, String label, {bool value = false, String? hint}) => 
       defaultValue: value ? 1 : 0,
       hint: hint,
     );
-
-ControlSpec cho(String id, String label, List<String> options, {String? value, String? hint}) =>
-    ControlSpec(
-      id: id,
-      label: label,
-      kind: ControlKind.choice,
-      options: options,
-      defaultChoice: value ?? options.first,
-      hint: hint,
-    );
-
-ControlSpec col(String id, String label, {int value = 0xFF7C5CFF, String? hint}) => ControlSpec(
-      id: id,
-      label: label,
-      kind: ControlKind.color,
-      defaultValue: value.toDouble(),
-      hint: hint,
-    );
-
-ControlSpec act(String id, String label, {String? hint}) =>
-    ControlSpec(id: id, label: label, kind: ControlKind.action, hint: hint);
 
 class AdjustmentSpec {
   const AdjustmentSpec({

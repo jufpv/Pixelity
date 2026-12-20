@@ -66,7 +66,6 @@ class ChoicePillWrap extends StatelessWidget {
     this.icons = const {},
     this.labels = const {},
     this.fontSize = 11,
-    this.spacing = Gaps.xs,
   });
 
   final List<String> options;
@@ -79,13 +78,12 @@ class ChoicePillWrap extends StatelessWidget {
   /// Libellé affiché pour une option (la valeur métier reste l'option).
   final Map<String, String> labels;
   final double fontSize;
-  final double spacing;
 
   @override
   Widget build(BuildContext context) {
     return Wrap(
-      spacing: spacing,
-      runSpacing: spacing,
+      spacing: Gaps.xs,
+      runSpacing: Gaps.xs,
       children: [
         for (final option in options) _pill(option),
       ],
@@ -124,7 +122,6 @@ class ChoicePillScroller extends StatelessWidget {
     this.labels = const {},
     this.fontSize = 11,
     this.height = 32,
-    this.padding = const EdgeInsets.symmetric(horizontal: Gaps.m),
   });
 
   final List<String> options;
@@ -133,7 +130,6 @@ class ChoicePillScroller extends StatelessWidget {
   final Map<String, String> labels;
   final double fontSize;
   final double height;
-  final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) {
@@ -141,7 +137,7 @@ class ChoicePillScroller extends StatelessWidget {
       height: height,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: padding,
+        padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
         itemCount: options.length,
         separatorBuilder: (_, _) => const SizedBox(width: Gaps.xs),
         itemBuilder: (context, i) {

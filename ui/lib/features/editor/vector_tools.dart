@@ -300,30 +300,6 @@ List<PathNodeData> smoothFreehandNodes(
   return nodes;
 }
 
-/// Évalue un segment de Bézier (ou ligne) au paramètre [t] ∈ [0, 1].
-VectorPointData evaluateSegment(PathNodeData from, PathNodeData to, double t) {
-  final p0x = from.point.x;
-  final p0y = from.point.y;
-  final p1x = from.point.x + (from.outHandle?.x ?? 0);
-  final p1y = from.point.y + (from.outHandle?.y ?? 0);
-  final p2x = to.point.x + (to.inHandle?.x ?? 0);
-  final p2y = to.point.y + (to.inHandle?.y ?? 0);
-  final p3x = to.point.x;
-  final p3y = to.point.y;
-  final u = 1 - t;
-  final x =
-      u * u * u * p0x +
-      3 * u * u * t * p1x +
-      3 * u * t * t * p2x +
-      t * t * t * p3x;
-  final y =
-      u * u * u * p0y +
-      3 * u * u * t * p1y +
-      3 * u * t * t * p2y +
-      t * t * t * p3y;
-  return VectorPointData(x, y);
-}
-
 /// Supprime le nœud sélectionné s'il reste au moins deux nœuds.
 bool deleteSelectedNode(ImaginSession session) {
   final layer = session.selectedLayer;

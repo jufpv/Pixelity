@@ -17,20 +17,11 @@ class FloatingCard extends StatelessWidget {
     this.onClose,
     this.width,
     this.maxHeight,
-    this.headerPadding = const EdgeInsets.fromLTRB(
-      Gaps.m,
-      Gaps.s,
-      Gaps.s,
-      Gaps.s,
-    ),
     this.contentPadding = const EdgeInsets.fromLTRB(Gaps.m, 0, Gaps.m, Gaps.m),
     this.backgroundColor = Pal.surfaceAlt,
-    this.borderRadius = 23,
     this.dragHandleKey,
     this.closeButtonKey,
     this.closeTooltip = 'Fermer',
-    this.titleStyle,
-    this.headerActions = const [],
   });
 
   /// Titre affiché dans l'en-tête.
@@ -48,10 +39,8 @@ class FloatingCard extends StatelessWidget {
   /// Hauteur maximale ; par défaut l'écran moins une marge de 16 px.
   final double? maxHeight;
 
-  final EdgeInsetsGeometry headerPadding;
   final EdgeInsetsGeometry contentPadding;
   final Color backgroundColor;
-  final double borderRadius;
 
   /// Clé de la zone de glissement de l'en-tête (dans une [FloatingWindow]).
   final Key? dragHandleKey;
@@ -60,17 +49,13 @@ class FloatingCard extends StatelessWidget {
   final Key? closeButtonKey;
 
   final String closeTooltip;
-  final TextStyle? titleStyle;
-
-  /// Widgets optionnels placés avant la croix de fermeture.
-  final List<Widget> headerActions;
 
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
     final maxH =
         maxHeight ?? (screen.height - 16).clamp(120.0, double.infinity);
-    final shape = BorderRadius.circular(borderRadius);
+    const shape = BorderRadius.all(Radius.circular(23));
     return SizedBox(
       width: width,
       child: ConstrainedBox(
@@ -100,7 +85,12 @@ class FloatingCard extends StatelessWidget {
                   FloatingWindowDragHandle(
                     key: dragHandleKey,
                     child: Padding(
-                      padding: headerPadding,
+                      padding: const EdgeInsets.fromLTRB(
+                        Gaps.m,
+                        Gaps.s,
+                        Gaps.s,
+                        Gaps.s,
+                      ),
                       child: Row(
                         children: [
                           Expanded(
@@ -108,18 +98,15 @@ class FloatingCard extends StatelessWidget {
                               title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style:
-                                  titleStyle ??
-                                  const TextStyle(
-                                    fontFamily: UiFont.family,
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: Pal.text,
-                                    letterSpacing: -0.2,
-                                  ),
+                              style: const TextStyle(
+                                fontFamily: UiFont.family,
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                                color: Pal.text,
+                                letterSpacing: -0.2,
+                              ),
                             ),
                           ),
-                          ...headerActions,
                           if (onClose != null)
                             _FloatingCardCloseButton(
                               key: closeButtonKey,

@@ -41,13 +41,6 @@ const Map<String, IconData> _wandActionIcons = {
 List<ControlSpec> _wandControls(ImaginSession session) =>
     toolById('wand')?.options ?? session.activeTool.options;
 
-ControlSpec? _controlById(List<ControlSpec> controls, String id) {
-  for (final control in controls) {
-    if (control.id == id) return control;
-  }
-  return null;
-}
-
 /// Première pilule de **Sélection par couleur** : tolérance, contiguïté,
 /// adoucissement et échantillonnage de tous les calques.
 class BottomWandControls extends StatelessWidget {
@@ -99,50 +92,24 @@ class BottomWandModeControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        final controls = _wandControls(session);
-        final mode = _controlById(controls, 'mode');
-        final modeValue = mode == null
-            ? ''
-            : session.choiceValue(_wandOwnerId, mode);
-        return BottomPillLayout(
-          children: [
-            if (mode != null)
-              BottomPillLayout(
-                key: const ValueKey('control-choice-tool:wand-mode'),
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final option in mode.options)
-                    SizedBox(
-                      width: PillButton.width,
-                      child: PillButton(
-                        key: ValueKey(
-                          'control-option-tool:wand-mode-$option',
-                        ),
-                        icon:
-                            mode.optionIcons[option] ??
-                            _wandModeIcons[option] ??
-                            Icons.circle_outlined,
-                        tooltip: option,
-                        active: option == modeValue,
-                        onTap: () =>
-                            session.setChoice(_wandOwnerId, mode.id, option),
-                      ),
-                    ),
-                ],
-              ),
-            BottomOptionSliderButtons(
-              session: session,
-              ownerId: _wandOwnerId,
-              controlIds: const ['feather', 'growRadius'],
-              icons: _wandSliderIcons,
-              keyPrefix: 'wand',
-            ),
-          ],
-        );
-      },
+    final mode = controlById(_wandControls(session), 'mode');
+    return BottomPillLayout(
+      children: [
+        if (mode != null)
+          BottomOptionChoiceButtons(
+            session: session,
+            ownerId: _wandOwnerId,
+            control: mode,
+            icons: _wandModeIcons,
+          ),
+        BottomOptionSliderButtons(
+          session: session,
+          ownerId: _wandOwnerId,
+          controlIds: const ['feather', 'growRadius'],
+          icons: _wandSliderIcons,
+          keyPrefix: 'wand',
+        ),
+      ],
     );
   }
 }
@@ -172,13 +139,12 @@ class BottomWandActionControls extends StatelessWidget {
         return BottomPillLayout(
           children: [
             for (final id in _actionIds)
-              if (_controlById(controls, id) case final control?)
+              if (controlById(controls, id) case final control?)
                 SizedBox(
                   width: PillButton.width,
                   child: PillButton(
                     key: ValueKey('control-action-tool:wand-$id'),
-                    icon:
-                        _wandActionIcons[id] ?? Icons.play_circle_outline,
+                    icon: _wandActionIcons[id] ?? Icons.play_circle_outline,
                     tooltip: control.label,
                     active: false,
                     onTap: () {

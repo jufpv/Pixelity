@@ -19,7 +19,6 @@ class FloatingWindow extends StatefulWidget {
     this.surfaceBuilder,
     this.visible = true,
     this.overlay,
-    this.margin = 8,
   });
 
   /// Contenu de la fenêtre (doit se dimensionner lui-même ou être contraint).
@@ -36,9 +35,6 @@ class FloatingWindow extends StatefulWidget {
 
   /// Superposition plein écran rendue au-dessus de la fenêtre (ex. loupe).
   final Widget? overlay;
-
-  /// Marge minimale conservée entre la fenêtre et les limites de l'écran.
-  final double margin;
 
   @override
   State<FloatingWindow> createState() => _FloatingWindowState();
@@ -68,7 +64,7 @@ class _FloatingWindowState extends State<FloatingWindow> {
     final screen = MediaQuery.sizeOf(context);
     final insets = MediaQuery.paddingOf(context);
     final target = _baseTopLeft + _drag + delta;
-    final margin = widget.margin;
+    const margin = 8.0;
     final minX = margin;
     final maxX = math.max(minX, screen.width - box.size.width - margin);
     final minY = insets.top + margin;
