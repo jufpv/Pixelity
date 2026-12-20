@@ -820,3 +820,60 @@ fn renderer_viewport_document_et_cache_revision() {
     let after_reset = renderer.render_document(&doc2).expect("après reset");
     assert_eq!(after_reset.pixels, frame2.pixels);
 }
+
+#[test]
+fn rasterisation_vectorielle_non_bornee_conserve_hors_document() {
+    let color = Rgba8::rgb(212, 97, 60);
+    let data = solid_data(rect_path(-300.0, -40.0, 900.0, 300.0), color);
+    let grid = imagin_render_cpu::rasterize_vector_content(&data);
+    assert!(grid.is_unbounded());
+    // Coordonnées négatives (hors coin haut-gauche) et positives au-delà d'un
+    // petit document restent rasterisées.
+    assert_eq!(grid.get(-250, 10), color);
+    assert_eq!(grid.get(-10, -10), color);
+    assert_eq!(grid.get(500, 100), color);
+    assert_eq!(grid.get(-350, 100), Rgba8::TRANSPARENT);
+}
+
+#[test]
+fn vecteur_etendu_hors_document_reste_rendu_apres_translation() {
+    let orange = Rgba8::rgb(212, 97, 60);
+    // Tracé local plus grand que le document (400 > 256), comme après édition
+    // de nœuds ; le calque est ensuite décalé pour que la zone hors grille
+    // documentaire entre dans le cadre du document.
+    let data = solid_data(rect_path(0.0, 0.0, 400.0, 400.0), orange);
+    let mut layer = Layer::new("v", "Vecteur", LayerKind::Vector).with_vector(data.clone());
+    layer.transform = Affine {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        e: -100.0,
+        f: -100.0,
+    };
+    let doc = DocModel::from_layers(256, 256, &[layer], &ContentMap::new(), 1);
+    let mut renderer = CpuRenderer::new();
+    let frame = renderer.render_document(&doc).expect("rendu document");
+    // (220, 60) → local (320, 160) : au-delà de source_width = 256.
+    assert_eq!(frame_pixel(&frame, 220, 60), orange);
+    assert_eq!(frame_pixel(&frame, 20, 20), orange);
+
+    // Symétrique : coordonnées locales négatives décalées dans le document.
+    let data = solid_data(rect_path(-100.0, -100.0, 400.0, 400.0), orange);
+    let mut layer = Layer::new("v", "Vecteur", LayerKind::Vector).with_vector(data);
+    layer.transform = Affine {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        e: 80.0,
+        f: 80.0,
+    };
+    let doc = DocModel::from_layers(256, 256, &[layer], &ContentMap::new(), 2);
+    let frame = renderer
+        .render_document(&doc)
+        .expect("rendu document négatif");
+    // (5, 5) → local (-75, -75) : hors grille documentaire (négatif).
+    assert_eq!(frame_pixel(&frame, 5, 5), orange);
+    assert_eq!(frame_pixel(&frame, 250, 250), orange);
+}

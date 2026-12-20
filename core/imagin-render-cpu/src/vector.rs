@@ -452,30 +452,25 @@ fn build_stroke(stroke: &PathStroke) -> Option<Stroke> {
     })
 }
 
-/// Rastérise la tuile `tile` d'un calque vectoriel (remplissage + contour).
-/// Retourne `None` si la tuile est vide.
-pub fn rasterize_vector_tile(
-    data: &VectorData,
-    tile: TileId,
-    doc_width: u32,
-    doc_height: u32,
-) -> Option<Tile> {
-    if doc_width == 0
-        || doc_height == 0
-        || tile.x >= doc_width.div_ceil(TILE_SIZE)
-        || tile.y >= doc_height.div_ceil(TILE_SIZE)
-    {
-        return None;
-    }
+/// Origine entière (pixels locaux) d'une tuile, coordonnées signées admises.
+fn tile_origin(tile: TileId) -> (i64, i64) {
+    (
+        i64::from(tile.signed_x()) * i64::from(TILE_SIZE),
+        i64::from(tile.signed_y()) * i64::from(TILE_SIZE),
+    )
+}
+
+/// Peint un calque vectoriel dans le pixmap d'une tuile (translations
+/// signées admises, sans borne document).
+fn render_vector_pixmap(data: &VectorData, tile: TileId) -> Option<Pixmap> {
     if data.fill.is_none() && data.stroke.is_none() {
         return None;
     }
     let resolved = data.effective_path();
     let path = build_tiny_path(resolved.as_ref())?;
     let mut pixmap = Pixmap::new(TILE_SIZE, TILE_SIZE)?;
-    let origin_x = (tile.x * TILE_SIZE) as f32;
-    let origin_y = (tile.y * TILE_SIZE) as f32;
-    let transform = Transform::from_translate(-origin_x, -origin_y);
+    let (origin_x, origin_y) = tile_origin(tile);
+    let transform = Transform::from_translate(-(origin_x as f32), -(origin_y as f32));
 
     if let Some(fill) = &data.fill {
         if let Some(paint) = build_paint(fill) {
@@ -504,21 +499,29 @@ pub fn rasterize_vector_tile(
             pixmap.stroke_path(&path, &paint, &stroke, transform, None);
         }
     }
+    Some(pixmap)
+}
 
+/// Convertit le pixmap d'une tuile en tuile RGBA8 ; `clip` borne la copie au
+/// document `(largeur, hauteur)` pour les grilles bornées historiques.
+fn pixmap_to_tile(pixmap: &Pixmap, tile: TileId, clip: Option<(u32, u32)>) -> Option<Tile> {
     let pixels = pixmap.pixels();
     let mut out = Tile::transparent();
     let mut any = false;
-    let tile_origin_x = tile.x * TILE_SIZE;
-    let tile_origin_y = tile.y * TILE_SIZE;
+    let (tile_origin_x, tile_origin_y) = tile_origin(tile);
     for local_y in 0..TILE_SIZE {
-        let doc_y = tile_origin_y + local_y;
-        if doc_y >= doc_height {
-            continue;
+        let doc_y = tile_origin_y + i64::from(local_y);
+        if let Some((_, doc_height)) = clip {
+            if doc_y < 0 || doc_y >= i64::from(doc_height) {
+                continue;
+            }
         }
         for local_x in 0..TILE_SIZE {
-            let doc_x = tile_origin_x + local_x;
-            if doc_x >= doc_width {
-                continue;
+            let doc_x = tile_origin_x + i64::from(local_x);
+            if let Some((doc_width, _)) = clip {
+                if doc_x < 0 || doc_x >= i64::from(doc_width) {
+                    continue;
+                }
             }
             let premultiplied = pixels[(local_y * TILE_SIZE + local_x) as usize];
             if premultiplied.alpha() == 0 {
@@ -533,9 +536,35 @@ pub fn rasterize_vector_tile(
             any = true;
         }
     }
-    if any {
-        Some(out)
-    } else {
-        None
+    any.then_some(out)
+}
+
+/// Rastérise la tuile `tile` d'un calque vectoriel (remplissage + contour),
+/// bornée au document `doc_width × doc_height` (coordonnées positives).
+/// Retourne `None` si la tuile est vide.
+pub fn rasterize_vector_tile(
+    data: &VectorData,
+    tile: TileId,
+    doc_width: u32,
+    doc_height: u32,
+) -> Option<Tile> {
+    if doc_width == 0
+        || doc_height == 0
+        || tile.signed_x() < 0
+        || tile.signed_y() < 0
+        || tile.x >= doc_width.div_ceil(TILE_SIZE)
+        || tile.y >= doc_height.div_ceil(TILE_SIZE)
+    {
+        return None;
     }
+    let pixmap = render_vector_pixmap(data, tile)?;
+    pixmap_to_tile(&pixmap, tile, Some((doc_width, doc_height)))
+}
+
+/// Rastérise une tuile **non bornée** d'un calque vectoriel : coordonnées
+/// signées et contenu hors document conservés (le calque vectoriel n'est pas
+/// limité à la grille du document).
+pub fn rasterize_vector_tile_unbounded(data: &VectorData, tile: TileId) -> Option<Tile> {
+    let pixmap = render_vector_pixmap(data, tile)?;
+    pixmap_to_tile(&pixmap, tile, None)
 }

@@ -34,7 +34,7 @@ pub use text::{
 };
 pub use vector::{
     boolean_operation, boolean_operation_with_fill_rules, merge_subpaths_with_fill_rule,
-    rasterize_vector_tile,
+    rasterize_vector_tile, rasterize_vector_tile_unbounded,
 };
 
 /// Rôle de l'adaptateur, utile aux tests d'architecture et aux diagnostics.
@@ -276,7 +276,7 @@ fn prepare_node(
                     }
                     keys.insert(node.id.clone(), key);
                 } else {
-                    let grid = rasterize_vector_grid(data, width, height);
+                    let grid = rasterize_vector_asset(data, width, height, !active_effects);
                     let styled = match &node.styles {
                         Some(style) => apply_styles_to_grid(&grid, style, width, height),
                         None => Arc::new(grid),
@@ -394,6 +394,86 @@ fn prepare_node(
     for child in &node.children {
         prepare_node(child, doc, old_assets, old_keys, assets, keys, built);
     }
+}
+
+/// Convertit les bornes d'encre en plage de tuiles signée `(x0, y0, x1, y1)`.
+fn vector_tile_bounds(bounds: Rect) -> Option<(i32, i32, i32, i32)> {
+    if bounds.width <= 0 || bounds.height <= 0 {
+        return None;
+    }
+    let right = i64::from(bounds.x) + i64::from(bounds.width);
+    let bottom = i64::from(bounds.y) + i64::from(bounds.height);
+    let tile = i64::from(TILE_SIZE as i32);
+    let first_x = i64::from(bounds.x).div_euclid(tile);
+    let first_y = i64::from(bounds.y).div_euclid(tile);
+    let last_x = (right - 1).div_euclid(tile);
+    let last_y = (bottom - 1).div_euclid(tile);
+    if first_x < i64::from(i32::MIN)
+        || first_y < i64::from(i32::MIN)
+        || last_x > i64::from(i32::MAX)
+        || last_y > i64::from(i32::MAX)
+        || last_x < first_x
+        || last_y < first_y
+    {
+        return None;
+    }
+    Some((first_x as i32, first_y as i32, last_x as i32, last_y as i32))
+}
+
+/// Garde-fou d'allocation pour les grilles vectorielles non bornées :
+/// 32 tuiles de côté (8192 px) et 512 tuiles au total au plus.
+const MAX_UNBOUNDED_VECTOR_SIDE_TILES: i64 = 32;
+const MAX_UNBOUNDED_VECTOR_TILES: i64 = 512;
+
+fn vector_bounds_within_budget(bounds: Rect) -> bool {
+    let Some((x0, y0, x1, y1)) = vector_tile_bounds(bounds) else {
+        return false;
+    };
+    let columns = i64::from(x1) - i64::from(x0) + 1;
+    let rows = i64::from(y1) - i64::from(y0) + 1;
+    columns > 0
+        && rows > 0
+        && columns <= MAX_UNBOUNDED_VECTOR_SIDE_TILES
+        && rows <= MAX_UNBOUNDED_VECTOR_SIDE_TILES
+        && columns.saturating_mul(rows) <= MAX_UNBOUNDED_VECTOR_TILES
+}
+
+/// Rastérise un calque vectoriel dans une grille **non bornée** couvrant
+/// toutes les tuiles de ses bornes d'encre, coordonnées négatives et contenu
+/// hors document compris.
+///
+/// Le calque vectoriel n'a pas de limite documentaire propre : c'est son
+/// contenu qui définit son emprise, pas la grille du document.
+pub fn rasterize_vector_content(data: &VectorData) -> TileGrid {
+    let mut grid = TileGrid::new_unbounded();
+    let bounds = data.ink_bounds();
+    let Some((first_x, first_y, last_x, last_y)) = vector_tile_bounds(bounds) else {
+        return grid;
+    };
+    for tile_y in first_y..=last_y {
+        for tile_x in first_x..=last_x {
+            let id = TileId::from_signed(tile_x, tile_y);
+            if let Some(tile) = rasterize_vector_tile_unbounded(data, id) {
+                grid.set_tile(id, Arc::new(tile));
+            }
+        }
+    }
+    grid
+}
+
+/// Choisit la grille d'asset d'un calque vectoriel : non bornée si elle tient
+/// dans le budget mémoire et si aucun effet plein calque n'impose la grille
+/// documentaire historique, sinon grille bornée au document.
+pub(crate) fn rasterize_vector_asset(
+    data: &VectorData,
+    width: u32,
+    height: u32,
+    allow_unbounded: bool,
+) -> TileGrid {
+    if allow_unbounded && vector_bounds_within_budget(data.ink_bounds()) {
+        return rasterize_vector_content(data);
+    }
+    rasterize_vector_grid(data, width, height)
 }
 
 /// Rastérise un calque vectoriel sur les tuiles touchant ses bornes élargies.

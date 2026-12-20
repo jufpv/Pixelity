@@ -47,6 +47,9 @@ pub fn apply_styles_to_grid(
     doc_width: u32,
     doc_height: u32,
 ) -> Arc<TileGrid> {
+    if base.is_unbounded() {
+        return apply_styles_to_unbounded_grid(base, style);
+    }
     if doc_width == 0 || doc_height == 0 {
         return Arc::new(TileGrid::new(doc_width, doc_height));
     }
@@ -90,7 +93,58 @@ pub fn apply_styles_to_grid(
     for tile_y in first_y..=last_y {
         for tile_x in first_x..=last_x {
             let id = TileId::new(tile_x, tile_y);
-            if let Some(tile) = render_styled_tile(base, style, id, doc_width, doc_height, halo) {
+            if let Some(tile) =
+                render_styled_tile(base, style, id, Some((doc_width, doc_height)), halo)
+            {
+                if !tile.is_empty() {
+                    grid.set_tile(id, Arc::new(tile));
+                }
+            }
+        }
+    }
+    Arc::new(grid)
+}
+
+/// Variante non bornée : le style suit le contenu hors document et en
+/// coordonnées signées (aucune limite à la grille documentaire).
+fn apply_styles_to_unbounded_grid(base: &TileGrid, style: &LayerStyle) -> Arc<TileGrid> {
+    if !has_effect(style) {
+        return Arc::new(base.clone());
+    }
+    if base.is_empty() {
+        return Arc::new(TileGrid::new_unbounded());
+    }
+    let bounds = base.content_rect();
+    if bounds.is_empty() {
+        return Arc::new(TileGrid::new_unbounded());
+    }
+    let halo = style_halo(style);
+    let x = i64::from(bounds.x) - i64::from(halo);
+    let y = i64::from(bounds.y) - i64::from(halo);
+    let right = i64::from(bounds.x) + i64::from(bounds.width) + i64::from(halo);
+    let bottom = i64::from(bounds.y) + i64::from(bounds.height) + i64::from(halo);
+    if right <= x || bottom <= y {
+        return Arc::new(TileGrid::new_unbounded());
+    }
+    let tile = i64::from(TILE_SIZE as i32);
+    let first_x = x.div_euclid(tile);
+    let first_y = y.div_euclid(tile);
+    let last_x = (right - 1).div_euclid(tile);
+    let last_y = (bottom - 1).div_euclid(tile);
+    if last_x < first_x
+        || last_y < first_y
+        || first_x < i64::from(i32::MIN)
+        || first_y < i64::from(i32::MIN)
+        || last_x > i64::from(i32::MAX)
+        || last_y > i64::from(i32::MAX)
+    {
+        return Arc::new(TileGrid::new_unbounded());
+    }
+    let mut grid = TileGrid::new_unbounded();
+    for tile_y in first_y..=last_y {
+        for tile_x in first_x..=last_x {
+            let id = TileId::from_signed(tile_x as i32, tile_y as i32);
+            if let Some(tile) = render_styled_tile(base, style, id, None, halo) {
                 if !tile.is_empty() {
                     grid.set_tile(id, Arc::new(tile));
                 }
@@ -212,17 +266,27 @@ fn over(destination: RgbaF, source: RgbaF) -> RgbaF {
     }
 }
 
+/// Vrai si le pixel de coordonnées absolues `(x, y)` appartient à la zone
+/// copiée : document borné fourni, ou aucune limite pour une grille non bornée.
+fn in_tile_clip(x: i32, y: i32, clip: Option<(u32, u32)>) -> bool {
+    match clip {
+        None => true,
+        Some((width, height)) => {
+            x >= 0 && y >= 0 && i64::from(x) < i64::from(width) && i64::from(y) < i64::from(height)
+        }
+    }
+}
+
 fn render_styled_tile(
     base: &TileGrid,
     style: &LayerStyle,
     id: TileId,
-    doc_width: u32,
-    doc_height: u32,
+    clip: Option<(u32, u32)>,
     halo: i32,
 ) -> Option<Tile> {
     let halo = halo.max(0) as usize;
-    let origin_x = (id.x * TILE_SIZE) as i32;
-    let origin_y = (id.y * TILE_SIZE) as i32;
+    let origin_x = id.signed_x().saturating_mul(TILE_SIZE as i32);
+    let origin_y = id.signed_y().saturating_mul(TILE_SIZE as i32);
     let win_w = TILE_SIZE as usize + halo * 2;
     let win_h = TILE_SIZE as usize + halo * 2;
     let window_x0 = origin_x - halo as i32;
@@ -263,13 +327,13 @@ fn render_styled_tile(
         };
         let shadow_color = RgbaF::from_rgba8(shadow.color);
         for local_y in 0..TILE_SIZE {
-            let doc_y = origin_y + local_y as i32;
-            if doc_y >= doc_height as i32 {
+            let doc_y = origin_y.saturating_add(local_y as i32);
+            if !in_tile_clip(origin_x, doc_y, clip) {
                 continue;
             }
             for local_x in 0..TILE_SIZE {
-                let doc_x = origin_x + local_x as i32;
-                if doc_x >= doc_width as i32 {
+                let doc_x = origin_x.saturating_add(local_x as i32);
+                if !in_tile_clip(doc_x, doc_y, clip) {
                     continue;
                 }
                 let sample_x = halo as f32 + local_x as f32 - ox;
@@ -298,21 +362,20 @@ fn render_styled_tile(
                 stroke.color,
                 origin_x,
                 origin_y,
-                doc_width,
-                doc_height,
+                clip,
             );
         }
     }
 
     // 3. Contenu (recoloré par `fill` le cas échéant) par-dessus les ombres.
     for local_y in 0..TILE_SIZE {
-        let doc_y = origin_y + local_y as i32;
-        if doc_y >= doc_height as i32 {
+        let doc_y = origin_y.saturating_add(local_y as i32);
+        if !in_tile_clip(origin_x, doc_y, clip) {
             continue;
         }
         for local_x in 0..TILE_SIZE {
-            let doc_x = origin_x + local_x as i32;
-            if doc_x >= doc_width as i32 {
+            let doc_x = origin_x.saturating_add(local_x as i32);
+            if !in_tile_clip(doc_x, doc_y, clip) {
                 continue;
             }
             let base_pixel = base.get(doc_x, doc_y);
@@ -338,8 +401,7 @@ fn render_styled_tile(
                 stroke.color,
                 origin_x,
                 origin_y,
-                doc_width,
-                doc_height,
+                clip,
             );
         }
     }
@@ -347,13 +409,13 @@ fn render_styled_tile(
     let mut tile = Tile::transparent();
     let mut any = false;
     for local_y in 0..TILE_SIZE {
-        let doc_y = origin_y + local_y as i32;
-        if doc_y >= doc_height as i32 {
+        let doc_y = origin_y.saturating_add(local_y as i32);
+        if !in_tile_clip(origin_x, doc_y, clip) {
             continue;
         }
         for local_x in 0..TILE_SIZE {
-            let doc_x = origin_x + local_x as i32;
-            if doc_x >= doc_width as i32 {
+            let doc_x = origin_x.saturating_add(local_x as i32);
+            if !in_tile_clip(doc_x, doc_y, clip) {
                 continue;
             }
             let pixel = destination[(local_y * TILE_SIZE + local_x) as usize];
@@ -377,18 +439,17 @@ fn composite_stroke_tile(
     color: Rgba8,
     origin_x: i32,
     origin_y: i32,
-    doc_width: u32,
-    doc_height: u32,
+    clip: Option<(u32, u32)>,
 ) {
     let base = RgbaF::from_rgba8(color);
     for local_y in 0..TILE_SIZE {
-        let doc_y = origin_y + local_y as i32;
-        if doc_y >= doc_height as i32 {
+        let doc_y = origin_y.saturating_add(local_y as i32);
+        if !in_tile_clip(origin_x, doc_y, clip) {
             continue;
         }
         for local_x in 0..TILE_SIZE {
-            let doc_x = origin_x + local_x as i32;
-            if doc_x >= doc_width as i32 {
+            let doc_x = origin_x.saturating_add(local_x as i32);
+            if !in_tile_clip(doc_x, doc_y, clip) {
                 continue;
             }
             let index = (local_y * TILE_SIZE + local_x) as usize;

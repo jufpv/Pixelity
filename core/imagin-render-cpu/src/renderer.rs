@@ -23,9 +23,9 @@ use imagin_core::{
 use rayon::prelude::*;
 
 use crate::cache::{TileCache, DEFAULT_CACHE_BUDGET};
+use crate::rasterize_vector_asset;
 use crate::styles::{apply_styles_to_grid, style_halo};
 use crate::text::{rasterize_text_tile, text_bounds, FontRegistry};
-use crate::rasterize_vector_grid;
 
 /// Compteurs de diagnostic du renderer.
 ///
@@ -883,7 +883,12 @@ fn collect_assets(
                     keys,
                     effect_layers,
                 ) {
-                    let grid = rasterize_vector_grid(data, doc.source_width, doc.source_height);
+                    let grid = rasterize_vector_asset(
+                        data,
+                        doc.source_width,
+                        doc.source_height,
+                        !active_effects,
+                    );
                     let styled = match &node.styles {
                         Some(style) => {
                             apply_styles_to_grid(&grid, style, doc.source_width, doc.source_height)

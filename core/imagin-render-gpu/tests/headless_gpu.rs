@@ -1533,6 +1533,57 @@ fn cache_borne_par_budget_memoire_et_evince_en_lru() {
     assert!(renderer.cache_evictions() > evictions_before);
 }
 
+#[test]
+fn vecteur_etendu_hors_document_rendu_gpu_et_parite_cpu() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let orange = Rgba8::rgb(212, 97, 60);
+    let request = RenderRequest {
+        viewport: Viewport::fit(256, 256, 256, 256),
+        dirty: Vec::new(),
+    };
+    for (path, dx, dy, probe, revision) in [
+        (
+            rect_path(0.0, 0.0, 400.0, 400.0),
+            -100.0,
+            -100.0,
+            (220, 60),
+            1,
+        ),
+        (
+            rect_path(-100.0, -100.0, 400.0, 400.0),
+            80.0,
+            80.0,
+            (5, 5),
+            2,
+        ),
+    ] {
+        let vector = solid_vector(path, orange);
+        let mut layer = Layer::new("v", "Vecteur", LayerKind::Vector).with_vector(vector);
+        layer.transform = Affine {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: dx,
+            f: dy,
+        };
+        let doc = DocModel::from_layers(256, 256, &[layer], &ContentMap::new(), revision);
+        let gpu = renderer
+            .render_viewport(&doc, &request)
+            .expect("viewport GPU");
+        assert_eq!(
+            frame_pixel(&gpu, probe.0, probe.1),
+            orange,
+            "le contenu vectoriel hors grille documentaire doit être rendu ({probe:?})"
+        );
+        let mut cpu = CpuRenderer::new();
+        let expected = cpu.render_viewport(&doc, &request).expect("viewport CPU");
+        assert_parity(&expected, &gpu, "vecteur étendu hors document");
+    }
+}
+
 fn hsv_to_rgb(hue: f32, saturation: f32, value: f32) -> (f32, f32, f32) {
     let h = hue.rem_euclid(360.0) / 60.0;
     let c = value * saturation;
