@@ -532,32 +532,9 @@ impl VectorData {
     /// des ancres) pour les caches de rastérisation et la dirty-rect.
     pub fn ink_bounds(&self) -> Rect {
         let resolved = self.effective_path();
-        let mut min_x = f32::INFINITY;
-        let mut min_y = f32::INFINITY;
-        let mut max_x = f32::NEG_INFINITY;
-        let mut max_y = f32::NEG_INFINITY;
-        let mut include = |x: f32, y: f32| {
-            if x.is_finite() && y.is_finite() {
-                min_x = min_x.min(x);
-                min_y = min_y.min(y);
-                max_x = max_x.max(x);
-                max_y = max_y.max(y);
-            }
-        };
-        for subpath in &resolved.subpaths {
-            for node in &subpath.nodes {
-                include(node.point.x, node.point.y);
-                if let Some(handle) = node.in_handle {
-                    include(node.point.x + handle.x, node.point.y + handle.y);
-                }
-                if let Some(handle) = node.out_handle {
-                    include(node.point.x + handle.x, node.point.y + handle.y);
-                }
-            }
-        }
-        if !min_x.is_finite() {
+        let Some((min_x, min_y, max_x, max_y)) = vector_path_extents(&resolved) else {
             return Rect::empty();
-        }
+        };
         let mut padding = 1.0f32;
         if let Some(stroke) = &self.stroke {
             if stroke.is_visible() {
@@ -692,23 +669,15 @@ impl VectorPath {
         }
     }
 
-    /// Boîte englobante entière du tracé.
+    /// Boîte englobante entière du tracé, courbes de Bézier comprises.
+    ///
+    /// Les ancres et les extrema réels des segments cubiques sont inclus : un
+    /// nœud rendu lisse dont les poignées font dépasser la courbe au-delà des
+    /// ancres élargit donc correctement le cadre de sélection.
     pub fn bounds(&self) -> Rect {
-        let mut min_x = f32::INFINITY;
-        let mut min_y = f32::INFINITY;
-        let mut max_x = f32::NEG_INFINITY;
-        let mut max_y = f32::NEG_INFINITY;
-        for subpath in &self.subpaths {
-            for node in &subpath.nodes {
-                min_x = min_x.min(node.point.x);
-                min_y = min_y.min(node.point.y);
-                max_x = max_x.max(node.point.x);
-                max_y = max_y.max(node.point.y);
-            }
-        }
-        if !min_x.is_finite() {
+        let Some((min_x, min_y, max_x, max_y)) = vector_path_extents(self) else {
             return Rect::empty();
-        }
+        };
         let x = min_x.floor() as i32;
         let y = min_y.floor() as i32;
         let right = max_x.ceil() as i32;
@@ -1174,6 +1143,82 @@ const DEFAULT_HANDLE_LENGTH: f32 = 12.0;
 const DEFAULT_CURVE_SAMPLES: usize = 32;
 const MAX_CURVE_SAMPLES: usize = 4096;
 const BOUNDARY_TOLERANCE: f32 = 1.0e-4;
+
+/// Bornes exactes (non arrondies) d'un tracé, extrema des cubiques compris.
+fn vector_path_extents(path: &VectorPath) -> Option<(f32, f32, f32, f32)> {
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    let mut include = |x: f32, y: f32| {
+        if x.is_finite() && y.is_finite() {
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+        }
+    };
+    let cubic_value = |p0: f32, p1: f32, p2: f32, p3: f32, t: f32| -> f32 {
+        let u = 1.0 - t;
+        u * u * u * p0 + 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t * p3
+    };
+    let extrema_params = |p0: f32, p1: f32, p2: f32, p3: f32| -> Vec<f32> {
+        let a = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
+        let b = 2.0 * (p2 - 2.0 * p1 + p0);
+        let c = p1 - p0;
+        let eps = 1e-7;
+        let mut ts = Vec::with_capacity(2);
+        if a.abs() <= eps {
+            if b.abs() > eps {
+                ts.push(-c / b);
+            }
+        } else {
+            let disc = b * b - 4.0 * a * c;
+            if disc >= 0.0 {
+                let root = disc.sqrt();
+                ts.push((-b - root) / (2.0 * a));
+                ts.push((-b + root) / (2.0 * a));
+            }
+        }
+        ts.retain(|t| t.is_finite() && *t > eps && *t < 1.0 - eps);
+        ts
+    };
+    for subpath in &path.subpaths {
+        if subpath.nodes.is_empty() {
+            continue;
+        }
+        for node in &subpath.nodes {
+            include(node.point.x, node.point.y);
+        }
+        let segments = if subpath.closed {
+            subpath.nodes.len()
+        } else {
+            subpath.nodes.len().saturating_sub(1)
+        };
+        for index in 0..segments {
+            let from = &subpath.nodes[index];
+            let to = &subpath.nodes[(index + 1) % subpath.nodes.len()];
+            if from.out_handle.is_none() && to.in_handle.is_none() {
+                continue;
+            }
+            let p0 = from.point;
+            let out = from.out_handle.unwrap_or(Vec2::new(0.0, 0.0));
+            let inn = to.in_handle.unwrap_or(Vec2::new(0.0, 0.0));
+            let p1 = Vec2::new(p0.x + out.x, p0.y + out.y);
+            let p2 = Vec2::new(to.point.x + inn.x, to.point.y + inn.y);
+            let p3 = to.point;
+            for t in extrema_params(p0.x, p1.x, p2.x, p3.x) {
+                include(cubic_value(p0.x, p1.x, p2.x, p3.x, t), p0.y);
+            }
+            for t in extrema_params(p0.y, p1.y, p2.y, p3.y) {
+                include(p0.x, cubic_value(p0.y, p1.y, p2.y, p3.y, t));
+            }
+        }
+    }
+    min_x
+        .is_finite()
+        .then_some((min_x, min_y, max_x, max_y))
+}
 
 fn polygon_subpath(points: &[Vec2]) -> Subpath {
     Subpath {

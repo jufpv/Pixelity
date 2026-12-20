@@ -1678,31 +1678,20 @@ class MockSession extends ImaginSession {
   void _applyVectorBounds(ImaginLayer layer) {
     final data = layer.vector;
     if (data == null) return;
-    var minX = double.infinity;
-    var minY = double.infinity;
-    var maxX = double.negativeInfinity;
-    var maxY = double.negativeInfinity;
-    for (final subpath in data.path.subpaths) {
-      for (final node in subpath.nodes) {
-        minX = math.min(minX, node.point.x);
-        minY = math.min(minY, node.point.y);
-        maxX = math.max(maxX, node.point.x);
-        maxY = math.max(maxY, node.point.y);
-      }
-    }
-    if (!minX.isFinite || !minY.isFinite || !maxX.isFinite || !maxY.isFinite) {
+    final bounds = vectorPathBounds(data.path);
+    if (bounds == null) {
       layer.boundsX = 0;
       layer.boundsY = 0;
       layer.width = 0;
       layer.height = 0;
       return;
     }
-    final x = minX.floor();
-    final y = minY.floor();
+    final x = bounds.left.floor();
+    final y = bounds.top.floor();
     layer.boundsX = x;
     layer.boundsY = y;
-    layer.width = math.max(0, maxX.ceil() - x);
-    layer.height = math.max(0, maxY.ceil() - y);
+    layer.width = math.max(0, bounds.right.ceil() - x);
+    layer.height = math.max(0, bounds.bottom.ceil() - y);
   }
 
   void _applyTextBounds(ImaginLayer layer) {

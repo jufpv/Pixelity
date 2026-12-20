@@ -476,8 +476,96 @@ class ShapeFillGradientData {
   }
 }
 
+/// Bornes locales exactes d'un tracé, extrema des courbes de Bézier compris.
+///
+/// Retourne `null` si le tracé ne contient aucun point fini.
+Rect? vectorPathBounds(VectorPathData path) {
+  double? minX;
+  double? minY;
+  double? maxX;
+  double? maxY;
+  void include(double x, double y) {
+    if (!x.isFinite || !y.isFinite) return;
+    minX = minX == null ? x : math.min(minX!, x);
+    minY = minY == null ? y : math.min(minY!, y);
+    maxX = maxX == null ? x : math.max(maxX!, x);
+    maxY = maxY == null ? y : math.max(maxY!, y);
+  }
+
+  double cubic(double p0, double p1, double p2, double p3, double t) {
+    final u = 1 - t;
+    return u * u * u * p0 +
+        3 * u * u * t * p1 +
+        3 * u * t * t * p2 +
+        t * t * t * p3;
+  }
+
+  List<double> extrema(double p0, double p1, double p2, double p3) {
+    final a = -p0 + 3 * p1 - 3 * p2 + p3;
+    final b = 2 * (p2 - 2 * p1 + p0);
+    final c = p1 - p0;
+    const eps = 1e-7;
+    final roots = <double>[];
+    if (a.abs() <= eps) {
+      if (b.abs() > eps) roots.add(-c / b);
+    } else {
+      final disc = b * b - 4 * a * c;
+      if (disc >= 0) {
+        final root = math.sqrt(disc);
+        roots
+          ..add((-b - root) / (2 * a))
+          ..add((-b + root) / (2 * a));
+      }
+    }
+    return roots.where((t) => t.isFinite && t > eps && t < 1 - eps).toList();
+  }
+
+  for (final subpath in path.subpaths) {
+    final nodes = subpath.nodes;
+    if (nodes.isEmpty) continue;
+    for (final node in nodes) {
+      include(node.point.x, node.point.y);
+    }
+    final segments = subpath.closed ? nodes.length : nodes.length - 1;
+    for (var i = 0; i < segments; i++) {
+      final from = nodes[i];
+      final to = nodes[(i + 1) % nodes.length];
+      if (from.outHandle == null && to.inHandle == null) continue;
+      final p0x = from.point.x;
+      final p0y = from.point.y;
+      final out = from.outHandle;
+      final inn = to.inHandle;
+      final p1x = p0x + (out?.x ?? 0);
+      final p1y = p0y + (out?.y ?? 0);
+      final p2x = to.point.x + (inn?.x ?? 0);
+      final p2y = to.point.y + (inn?.y ?? 0);
+      final p3x = to.point.x;
+      final p3y = to.point.y;
+      for (final t in extrema(p0x, p1x, p2x, p3x)) {
+        include(cubic(p0x, p1x, p2x, p3x, t), p0y);
+      }
+      for (final t in extrema(p0y, p1y, p2y, p3y)) {
+        include(p0x, cubic(p0y, p1y, p2y, p3y, t));
+      }
+    }
+  }
+  if (minX == null || minY == null || maxX == null || maxY == null) {
+    return null;
+  }
+  return Rect.fromLTRB(minX!, minY!, maxX!, maxY!);
+}
+
 /// Boîte englobante locale d'un contenu vectoriel (coordonnées des tracés).
 Rect vectorDataBounds(VectorData data) {
+  final bounds = vectorPathBounds(data.path);
+  if (bounds != null) {
+    return Rect.fromLTWH(
+      bounds.left,
+      bounds.top,
+      math.max(1.0, bounds.width),
+      math.max(1.0, bounds.height),
+    );
+  }
   final shape = data.shape;
   if (shape != null) {
     final w = shape.width.isFinite && shape.width > 0 ? shape.width : 1.0;
@@ -486,31 +574,7 @@ Rect vectorDataBounds(VectorData data) {
     final y = shape.y.isFinite ? shape.y : 0.0;
     return Rect.fromLTWH(x, y, w, h);
   }
-  double? minX;
-  double? minY;
-  double? maxX;
-  double? maxY;
-  void include(VectorPointData? p) {
-    if (p == null || !p.x.isFinite || !p.y.isFinite) return;
-    minX = minX == null ? p.x : math.min(minX!, p.x);
-    minY = minY == null ? p.y : math.min(minY!, p.y);
-    maxX = maxX == null ? p.x : math.max(maxX!, p.x);
-    maxY = maxY == null ? p.y : math.max(maxY!, p.y);
-  }
-
-  for (final subpath in data.path.subpaths) {
-    for (final node in subpath.nodes) {
-      include(node.point);
-      include(node.inHandle);
-      include(node.outHandle);
-    }
-  }
-  if (minX == null || minY == null || maxX == null || maxY == null) {
-    return const Rect.fromLTWH(0, 0, 1, 1);
-  }
-  final width = math.max(1.0, maxX! - minX!);
-  final height = math.max(1.0, maxY! - minY!);
-  return Rect.fromLTWH(minX!, minY!, width, height);
+  return const Rect.fromLTWH(0, 0, 1, 1);
 }
 
 /// Contour d'un tracé vectoriel.
@@ -915,7 +979,6 @@ class ToolSpec {
   final IconData icon;
   final List<ControlSpec> options;
   final String? shortcut;
-
 }
 
 class BrushSpec {
