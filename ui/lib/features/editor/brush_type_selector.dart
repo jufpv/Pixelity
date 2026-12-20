@@ -2,20 +2,23 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/floating_card.dart';
+import '../../core/floating_window.dart';
 import '../../core/pill.dart';
-import '../../core/pill_popup.dart';
 import '../../core/theme.dart';
-import '../../core/widgets.dart';
 import '../../domain/brush_presets.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 
-/// Bouton + pilule flottante de sélection du **type de pinceau** (préréglage).
+/// Bouton + fenêtre flottante de sélection du **type de pinceau** (préréglage).
 ///
-/// Le bouton 40 × 40 reste dans la pilule d'options ; un appui ouvre sous lui
-/// une petite pilule horizontale listant les pinceaux prédéfinis. Choisir un
-/// type applique ses cinq réglages à l'outil Dessin actif.
+/// Le bouton 40 × 40 reste dans la pilule des réglages ; un appui ouvre la
+/// même fenêtre flottante que le sélecteur de couleur ([FloatingWindow] +
+/// [FloatingCard], fond opaque `Pal.surfaceAlt`, en-tête déplaçable et bouton
+/// Fermer), centrée puis déplaçable à l'écran. Choisir un type applique ses
+/// réglages à l'outil Dessin actif, dont les valeurs masquées (flux,
+/// stabilisation, espacement).
 class BrushTypeSelector extends StatefulWidget {
   const BrushTypeSelector({super.key, required this.session});
 
@@ -25,14 +28,10 @@ class BrushTypeSelector extends StatefulWidget {
   State<BrushTypeSelector> createState() => _BrushTypeSelectorState();
 }
 
-class _BrushTypeSelectorState extends State<BrushTypeSelector>
-    with SharedBackdropGroupState<BrushTypeSelector> {
+class _BrushTypeSelectorState extends State<BrushTypeSelector> {
   static const String _ownerId = 'tool:draw';
 
   final OverlayPortalController _portal = OverlayPortalController();
-  final LayerLink _link = LayerLink();
-  final GlobalKey _triggerKey = GlobalKey();
-  final Object _tapGroup = Object();
   bool _open = false;
 
   void _toggle() {
@@ -57,54 +56,15 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector>
 
   Widget _popup(BuildContext overlayContext) {
     if (!_open) return const SizedBox.shrink();
-    final screen = MediaQuery.sizeOf(overlayContext);
-    final width = math.min(250.0, math.max(160.0, screen.width - 24));
-    final maxHeight = math.min(420.0, math.max(120.0, screen.height - 180));
-    return Align(
-      alignment: Alignment.topLeft,
-      child: PillPopupFollower(
-        link: _link,
-        triggerKey: _triggerKey,
-        popupWidth: width,
-        popupHeight: math.min(406.0, maxHeight),
-        child: TapRegion(
-          groupId: _tapGroup,
-          onTapOutside: (_) => _close(),
-          child: ListenableBuilder(
-            listenable: widget.session,
-            builder: (context, _) {
-              return inSharedBackdropGroup(
-                Pill(
-                  key: const ValueKey('brush-type-pill'),
-                  child: SizedBox(
-                    width: width,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxHeight: maxHeight),
-                      child: SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final brush in catalog.brushes)
-                              _BrushTypeOption(
-                                key: ValueKey('brush-preset-${brush.name}'),
-                                brush: brush,
-                                selected: brushPresetMatches(
-                                  widget.session,
-                                  _ownerId,
-                                  brush,
-                                ),
-                                onTap: () => _select(brush),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
+    return FloatingWindow(
+      windowKey: const ValueKey('brush-type-sheet'),
+      surfaceBuilder: (context, child) => child,
+      child: ListenableBuilder(
+        listenable: widget.session,
+        builder: (context, _) => _BrushTypePanel(
+          session: widget.session,
+          onClose: _close,
+          onSelected: _select,
         ),
       ),
     );
@@ -115,26 +75,70 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector>
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: _popup,
-      child: CompositedTransformTarget(
-        key: _triggerKey,
-        link: _link,
-        child: TapRegion(
-          groupId: _tapGroup,
-          child: SizedBox(
-            width: PillButton.width,
-            child: PillButton(
-              key: const ValueKey('brush-type-selector'),
-              icon: Icons.gesture,
-              tooltip: 'Type de pinceau',
-              active: _open,
-              onTap: _toggle,
-              iconBuilder: (color) => CustomPaint(
-                key: const ValueKey('brush-type-wave-icon'),
-                size: const Size(22, 18),
-                painter: _BrushTypeWavePainter(color: color),
-              ),
-            ),
+      child: SizedBox(
+        width: PillButton.width,
+        child: PillButton(
+          key: const ValueKey('brush-type-selector'),
+          icon: Icons.gesture,
+          tooltip: 'Type de pinceau',
+          active: _open,
+          onTap: _toggle,
+          iconBuilder: (color) => CustomPaint(
+            key: const ValueKey('brush-type-wave-icon'),
+            size: const Size(22, 18),
+            painter: _BrushTypeWavePainter(color: color),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Contenu du panneau flottant des types de pinceau.
+class _BrushTypePanel extends StatelessWidget {
+  const _BrushTypePanel({
+    required this.session,
+    required this.onClose,
+    required this.onSelected,
+  });
+
+  final ImaginSession session;
+  final VoidCallback onClose;
+  final ValueChanged<BrushSpec> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final panelWidth = math.min(324.0, math.max(296.0, screen.width - 16));
+    final maxHeight = math.max(200.0, screen.height - 16);
+    return FloatingCard(
+      key: const ValueKey('brush-type-panel'),
+      title: 'Type de pinceau',
+      onClose: onClose,
+      width: panelWidth,
+      maxHeight: maxHeight,
+      dragHandleKey: const ValueKey('brush-type-drag-handle'),
+      closeButtonKey: const ValueKey('brush-type-close'),
+      closeTooltip: 'Fermer',
+      contentPadding: const EdgeInsets.fromLTRB(Gaps.m, 0, Gaps.m, Gaps.m),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: Gaps.m),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final brush in catalog.brushes)
+              _BrushTypeOption(
+                key: ValueKey('brush-preset-${brush.name}'),
+                brush: brush,
+                selected: brushPresetMatches(
+                  session,
+                  _BrushTypeSelectorState._ownerId,
+                  brush,
+                ),
+                onTap: () => onSelected(brush),
+              ),
+          ],
         ),
       ),
     );
@@ -155,14 +159,18 @@ class _BrushTypeOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = selected ? Colors.white : Colors.white70;
+    final foreground = selected ? Colors.white : Pal.text;
     return Tooltip(
       message: brush.name,
       child: Material(
-        color: selected
-            ? Colors.white.withValues(alpha: 0.16)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(18),
+        color: selected ? Pal.accentSoft : Colors.transparent,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: selected
+                ? Pal.accent.withValues(alpha: 0.55)
+                : Colors.transparent,
+          ),
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: ValueKey('brush-type-${brush.name}'),

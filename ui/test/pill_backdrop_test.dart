@@ -1,6 +1,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/core/choice_pill.dart';
+import 'package:imagin/core/floating_card.dart';
 import 'package:imagin/core/floating_window.dart';
 import 'package:imagin/core/pill.dart';
 import 'package:imagin/core/theme.dart';
@@ -174,29 +175,27 @@ void main() {
       expect(bottomGlass.tint!.a, lessThan(1));
       expect(bottomGlass.blur, Pal.pillBlur);
 
-      // Popup Type de pinceau.
+      // Panneau Type de pinceau : même fenêtre flottante opaque que le
+      // sélecteur de couleur, sans flou partagé ni GlassPanel.
       await tester.tap(find.byKey(const ValueKey('brush-type-selector')));
       await tester.pumpAndSettle();
-      final typePill = find.byKey(const ValueKey('brush-type-pill'));
-      expectSameBackdrop(typePill);
+      final typeSheet = find.byKey(const ValueKey('brush-type-sheet'));
+      expect(typeSheet, findsOneWidget);
       expect(
-        tester
-            .widget<GlassPanel>(
-              find.descendant(of: typePill, matching: find.byType(GlassPanel)),
-            )
-            .blur,
-        Pal.pillBlur,
+        find.descendant(of: typeSheet, matching: find.byType(GlassPanel)),
+        findsNothing,
       );
       expect(
-        tester
-            .widget<GlassPanel>(
-              find.descendant(of: typePill, matching: find.byType(GlassPanel)),
-            )
-            .tint,
-        Pal.pillTint,
+        find.descendant(of: typeSheet, matching: find.byType(BackdropFilter)),
+        findsNothing,
       );
-      await tester.tap(find.byKey(const ValueKey('brush-type-selector')));
+      final typeCard = tester.widget<FloatingCard>(
+        find.descendant(of: typeSheet, matching: find.byType(FloatingCard)),
+      );
+      expect(typeCard.backgroundColor, Pal.surfaceAlt);
+      await tester.tap(find.byKey(const ValueKey('brush-type-close')));
       await tester.pumpAndSettle();
+      expect(typeSheet, findsNothing);
 
       // Popup curseur de taille du pinceau.
       await tester.tap(

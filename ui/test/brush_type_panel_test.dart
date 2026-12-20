@@ -1,0 +1,101 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/core/floating_card.dart';
+import 'package:imagin/core/floating_window.dart';
+import 'package:imagin/core/theme.dart';
+import 'package:imagin/core/widgets.dart';
+import 'package:imagin/data/mock_session.dart';
+import 'package:imagin/domain/catalog.dart' as catalog;
+import 'package:imagin/features/editor/editor_screen.dart';
+import 'package:material_ui/material_ui.dart';
+
+Future<MockSession> _pumpDrawEditor(WidgetTester tester) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(430, 900);
+  addTearDown(tester.view.reset);
+  final session = MockSession();
+  addTearDown(session.dispose);
+  session.selectLayer('l-bg');
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildTheme(),
+      home: EditorScreen(session: session),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
+  await tester.pumpAndSettle();
+  return session;
+}
+
+void main() {
+  testWidgets(
+    'Type de pinceau : même fenêtre flottante opaque et déplaçable que la couleur',
+    (tester) async {
+      await _pumpDrawEditor(tester);
+      await tester.tap(find.byKey(const ValueKey('brush-type-selector')));
+      await tester.pumpAndSettle();
+
+      final sheet = find.byKey(const ValueKey('brush-type-sheet'));
+      expect(sheet, findsOneWidget);
+      expect(find.byType(FloatingWindow), findsOneWidget);
+      final panel = find.byKey(const ValueKey('brush-type-panel'));
+      expect(panel, findsOneWidget);
+      expect(find.byType(FloatingCard), findsOneWidget);
+      final card = tester.widget<FloatingCard>(panel);
+      expect(card.title, 'Type de pinceau');
+      expect(card.backgroundColor, Pal.surfaceAlt);
+      expect(find.text('Type de pinceau'), findsOneWidget);
+      expect(find.byKey(const ValueKey('brush-type-close')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('brush-type-drag-handle')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.byType(GlassPanel)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.byType(BackdropFilter)),
+        findsNothing,
+      );
+      for (final brush in catalog.brushes) {
+        expect(
+          find.byKey(ValueKey('brush-preset-${brush.name}')),
+          findsOneWidget,
+          reason: brush.name,
+        );
+      }
+
+      // Même géométrie compacte et centrée que le panneau de couleur.
+      final initial = tester.getRect(panel);
+      expect(initial.width, lessThanOrEqualTo(324));
+      expect(initial.height, lessThan(520));
+      expect((initial.center.dx - 215).abs(), lessThan(2));
+      expect((initial.center.dy - 450).abs(), lessThan(2));
+
+      // En-tête déplaçable, borné aux bords de l'écran.
+      final handle = find.byKey(const ValueKey('brush-type-drag-handle'));
+      await tester.drag(handle, const Offset(40, -60));
+      await tester.pumpAndSettle();
+      final moved = tester.getRect(panel);
+      expect(moved.left - initial.left, closeTo(40, 1));
+      expect(moved.top - initial.top, closeTo(-60, 1));
+
+      await tester.drag(handle, const Offset(2000, 2000));
+      await tester.pumpAndSettle();
+      final clamped = tester.getRect(panel);
+      expect(clamped.right, lessThanOrEqualTo(430 - 8 + 0.1));
+      expect(clamped.bottom, lessThanOrEqualTo(900 - 8 + 0.1));
+
+      await tester.drag(handle, const Offset(-2000, -2000));
+      await tester.pumpAndSettle();
+      final topLeft = tester.getRect(panel);
+      expect(topLeft.left, greaterThanOrEqualTo(8 - 0.1));
+      expect(topLeft.top, greaterThanOrEqualTo(8 - 0.1));
+
+      await tester.tap(find.byKey(const ValueKey('brush-type-close')));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+    },
+  );
+}

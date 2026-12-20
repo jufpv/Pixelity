@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/core/floating_card.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/core/widgets.dart';
 import 'package:imagin/data/mock_session.dart';
@@ -1254,7 +1255,20 @@ void main() {
       expect(catalog.brushes, hasLength(10));
       await tester.tap(selector);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('brush-type-pill')), findsOneWidget);
+      final sheet = find.byKey(const ValueKey('brush-type-sheet'));
+      expect(sheet, findsOneWidget);
+      final typeCard = find.byKey(const ValueKey('brush-type-panel'));
+      expect(typeCard, findsOneWidget);
+      expect(
+        tester.widget<FloatingCard>(typeCard).backgroundColor,
+        Pal.surfaceAlt,
+      );
+      expect(find.text('Type de pinceau'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('brush-type-drag-handle')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('brush-type-close')), findsOneWidget);
       for (final name in const ['Douce ronde', 'Ronde nette', 'Aquarelle']) {
         expect(
           find.byKey(ValueKey('brush-preset-$name')),
@@ -1295,7 +1309,7 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('brush-preset-Douce ronde')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('brush-type-pill')), findsNothing);
+      expect(find.byKey(const ValueKey('brush-type-sheet')), findsNothing);
       expect(value('size'), 80);
       expect(value('hardness'), closeTo(0.1, 0.001));
       expect(value('opacity'), 1);
