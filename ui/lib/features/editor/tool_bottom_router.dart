@@ -262,7 +262,7 @@ Widget? buildBottomToolPill(
         key: const ValueKey('bottom-pill-brush-stroke'),
         child: BottomBrushSlidersControls(
           session: session,
-          controlIds: const ['pressure', 'smoothing', 'spacing', 'tilt'],
+          controlIds: const ['smoothing', 'spacing'],
         ),
       ),
     ]);

@@ -1212,13 +1212,19 @@ void main() {
         'control-slider-tool:brush-hardness',
         'control-slider-tool:brush-opacity',
         'control-slider-tool:brush-flow',
-        'control-slider-tool:brush-pressure',
         'control-slider-tool:brush-smoothing',
         'control-slider-tool:brush-spacing',
-        'control-slider-tool:brush-tilt',
       ]) {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
+      expect(
+        find.byKey(const ValueKey('control-slider-tool:brush-pressure')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('control-slider-tool:brush-tilt')),
+        findsNothing,
+      );
       expect(find.byType(PillSlider), findsNothing);
 
       // Type de pinceau : la pilule de préréglages s'ouvre sous le bouton.

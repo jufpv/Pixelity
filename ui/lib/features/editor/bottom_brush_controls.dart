@@ -24,10 +24,8 @@ const Map<String, IconData> _brushControlIcons = {
   'hardness': Icons.blur_on,
   'opacity': Icons.opacity,
   'flow': Icons.water_drop_outlined,
-  'pressure': Icons.speed,
   'smoothing': Icons.gesture,
   'spacing': Icons.drag_indicator,
-  'tilt': Icons.edit,
 };
 
 /// Première pilule de l'outil Pinceau : type de pinceau, couleur et mode de

@@ -2894,13 +2894,12 @@ impl SessionState {
         let opacity = number("opacity", 1.0).clamp(0.0, 1.0);
         let flow = number("flow", if erase { 1.0 } else { 0.8 }).clamp(0.0, 1.0);
         let spacing = number("spacing", 0.08).clamp(0.01, 2.0);
-        let pressure_sensitivity = number("pressure", 0.6).clamp(0.0, 1.0);
-        let smoothing = number("smoothing", if erase { 0.1 } else { 0.2 }).clamp(0.0, 1.0);
-        let tilt_sensitivity = if erase {
-            0.0
+        let pressure_sensitivity = if erase {
+            number("pressure", 0.6).clamp(0.0, 1.0)
         } else {
-            number("tilt", 0.5).clamp(0.0, 1.0)
+            0.0
         };
+        let smoothing = number("smoothing", if erase { 0.1 } else { 0.2 }).clamp(0.0, 1.0);
         let blend_label = if erase {
             "Normal".to_string()
         } else {
@@ -2917,7 +2916,7 @@ impl SessionState {
             spacing,
             pressure_sensitivity,
             smoothing,
-            tilt_sensitivity,
+            tilt_sensitivity: 0.0,
             blend: BlendMode::from_label_or_normal(&blend_label),
             erase,
         }

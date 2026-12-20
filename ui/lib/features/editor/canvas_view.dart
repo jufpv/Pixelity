@@ -286,7 +286,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   LayerTransform _arrangeStartTransform = LayerTransform.identity;
   LayerTransform? _arrangePreviewTransform;
   Offset? _hoverDoc;
-  Offset _hoverTilt = Offset.zero;
   String? _lastToolId;
   int _lastHistoryIndex = -1;
   int _lastHistoryLength = 0;
@@ -2542,18 +2541,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     return normalized > 0 ? normalized.clamp(0.05, 1.0) : 1.0;
   }
 
-  double _tiltXOf(PointerEvent event) {
-    if (event.kind != ui.PointerDeviceKind.stylus) return 0.0;
-    final magnitude = math.sin(event.tilt).abs().clamp(0.0, 1.0);
-    return magnitude * math.cos(event.orientation * 2);
-  }
-
-  double _tiltYOf(PointerEvent event) {
-    if (event.kind != ui.PointerDeviceKind.stylus) return 0.0;
-    final magnitude = math.sin(event.tilt).abs().clamp(0.0, 1.0);
-    return magnitude * math.sin(event.orientation * 2);
-  }
-
   Rect? _draftRect() {
     final start = _draftStart;
     final current = _draftCurrent;
@@ -3148,11 +3135,6 @@ class _CanvasPaneState extends State<CanvasPane> {
                   cropFrame: cropFrame,
                   brushCursor: brushCursor,
                   brushRadiusDoc: _optionNumber(session, 'size', 40) / 2,
-                  brushTilt: _hoverTilt,
-                  brushTiltSensitivity:
-                      session.activeToolId == 'erase' || _isRetouchTool(session)
-                      ? 0
-                      : _optionNumber(session, 'tilt', 0.5),
                   docWidth: doc.width.toDouble(),
                   docHeight: doc.height.toDouble(),
                   handles: handles,
@@ -3293,11 +3275,9 @@ class _CanvasPaneState extends State<CanvasPane> {
           if (doc == null) return;
           final point = _toDoc(event.localPosition);
           final hover = _insideDoc(point, doc) ? point : null;
-          final tilt = Offset(_tiltXOf(event), _tiltYOf(event));
-          if (hover != _hoverDoc || tilt != _hoverTilt) {
+          if (hover != _hoverDoc) {
             setState(() {
               _hoverDoc = hover;
-              _hoverTilt = tilt;
             });
           }
         },
@@ -3480,17 +3460,14 @@ class _CanvasPaneState extends State<CanvasPane> {
       _strokeActive = true;
       _hoverDoc = point;
       final pressure = _pressureOf(event);
-      final tiltX = _tiltXOf(event);
-      final tiltY = _tiltYOf(event);
-      _hoverTilt = Offset(tiltX, tiltY);
       // Chaque échantillon part au cœur, qui maintient l'état du geste
       // jusqu'à endStroke (ou cancelStroke).
       session.beginStroke(
         x: point.dx,
         y: point.dy,
         pressure: pressure,
-        tiltX: tiltX,
-        tiltY: tiltY,
+        tiltX: 0,
+        tiltY: 0,
       );
       if (mounted) setState(() {});
       return;
@@ -3923,15 +3900,13 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_pointerTool == 'stroke') {
       if (_strokeActive) {
         final pressure = _pressureOf(event);
-        final tiltX = _tiltXOf(event);
-        final tiltY = _tiltYOf(event);
         _hoverDoc = point;
         session.updateStroke(
           x: point.dx,
           y: point.dy,
           pressure: pressure,
-          tiltX: tiltX,
-          tiltY: tiltY,
+          tiltX: 0,
+          tiltY: 0,
         );
       }
       return;
@@ -4082,14 +4057,12 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (tool == 'stroke') {
       if (_strokeActive) {
         final pressure = _pressureOf(event);
-        final tiltX = _tiltXOf(event);
-        final tiltY = _tiltYOf(event);
         session.updateStroke(
           x: point.dx,
           y: point.dy,
           pressure: pressure,
-          tiltX: tiltX,
-          tiltY: tiltY,
+          tiltX: 0,
+          tiltY: 0,
         );
         session.endStroke();
         _strokeActive = false;
@@ -5014,8 +4987,6 @@ class _OverlayPainter extends CustomPainter {
     required this.cropFrame,
     required this.brushCursor,
     required this.brushRadiusDoc,
-    required this.brushTilt,
-    required this.brushTiltSensitivity,
     required this.docWidth,
     required this.docHeight,
     required this.handles,
@@ -5045,8 +5016,6 @@ class _OverlayPainter extends CustomPainter {
   final Rect? cropFrame;
   final Offset? brushCursor;
   final double brushRadiusDoc;
-  final Offset brushTilt;
-  final double brushTiltSensitivity;
   final double docWidth;
   final double docHeight;
   final bool handles;
@@ -5622,19 +5591,7 @@ class _OverlayPainter extends CustomPainter {
     if (cursor != null) {
       final center = mapPoint(cursor);
       final radius = math.max(1.0, brushRadiusDoc * sx);
-      final tiltMagnitude = math.min(1.0, brushTilt.distance);
-      final stretch = 1 + 1.5 * brushTiltSensitivity * tiltMagnitude;
-      final angle = tiltMagnitude > 0
-          ? math.atan2(brushTilt.dy, brushTilt.dx)
-          : 0.0;
-      final outline = Rect.fromCenter(
-        center: Offset.zero,
-        width: radius * 2 * stretch,
-        height: radius * 2,
-      );
-      canvas.save();
-      canvas.translate(center.dx, center.dy);
-      canvas.rotate(angle);
+      final outline = Rect.fromCircle(center: center, radius: radius);
       canvas.drawOval(
         outline,
         Paint()
@@ -5649,7 +5606,6 @@ class _OverlayPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2,
       );
-      canvas.restore();
     }
 
     final bounds = handleBounds;
@@ -5774,8 +5730,6 @@ class _OverlayPainter extends CustomPainter {
       old.cropFrame != cropFrame ||
       old.brushCursor != brushCursor ||
       old.brushRadiusDoc != brushRadiusDoc ||
-      old.brushTilt != brushTilt ||
-      old.brushTiltSensitivity != brushTiltSensitivity ||
       old.handles != handles ||
       old.handleTransform != handleTransform ||
       old.handleBounds != handleBounds ||
