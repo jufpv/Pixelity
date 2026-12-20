@@ -985,6 +985,34 @@ void main() {
     );
   });
 
+  testWidgets('ouvrir un projet en Main n\'ouvre aucun panneau d\'options', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 900);
+    addTearDown(tester.view.reset);
+
+    final session = MockSession();
+    addTearDown(session.dispose);
+    session.createDocument(
+      const NewDocumentSpec(name: 'Projet', width: 800, height: 600),
+    );
+    expect(session.activeToolId, 'hand');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
+    expect(find.byKey(const ValueKey('editor-panel-right')), findsNothing);
+    expect(find.text('Aucun réglage'), findsNothing);
+  });
+
   testWidgets(
     'le switch Main / Sélection de calque vit dans la colonne d\'outils',
     (tester) async {

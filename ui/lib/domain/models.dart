@@ -907,7 +907,6 @@ class ToolSpec {
     required this.icon,
     this.options = const [],
     this.shortcut,
-    this.opensPanel = true,
   });
 
   final String id;
@@ -917,9 +916,6 @@ class ToolSpec {
   final List<ControlSpec> options;
   final String? shortcut;
 
-  /// Vrai si sélectionner l'outil ouvre son volet de réglages. Certains outils
-  /// purement gestuels (la Main par exemple) n'ont aucun panneau.
-  final bool opensPanel;
 }
 
 class BrushSpec {

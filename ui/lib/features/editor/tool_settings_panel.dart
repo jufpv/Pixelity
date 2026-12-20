@@ -56,13 +56,6 @@ class ToolSettingsPanel extends StatelessWidget {
       return BrushPresetPanel(session: session);
     }
     final options = tool.options;
-    if (options.isEmpty) {
-      return const EmptyState(
-        icon: Icons.tune,
-        title: 'Aucun réglage',
-        message: 'Cet outil n\'a pas d\'options.',
-      );
-    }
     return ListView(
       padding: const EdgeInsets.only(top: Gaps.xs, bottom: Gaps.l),
       children: [

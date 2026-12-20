@@ -445,7 +445,10 @@ class _EditorScreenState extends State<EditorScreen> {
     final requestedPanelWidth = (media.size.width * 0.70).clamp(240.0, 340.0);
     final panel = _panel == 'Plus'
         ? null
-        : (hasBottomPill && _panel == _toolPanel ? null : _panel);
+        : (_panel == _toolPanel &&
+                  (hasBottomPill || !_toolHasOptions(session.activeToolId))
+              ? null
+              : _panel);
     final showLayersPanel = session.activeToolId == catalog.layerSelectToolId;
     // Les calques occupent la gauche : un panneau ouvert passe à droite pour
     // rester visible sans les recouvrir, et s'arrête avant le dock d'outils.
@@ -814,6 +817,14 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _onToolSelected(String id) {
+    if (id == 'hand') {
+      session.selectTool(id);
+      setState(() {
+        _panel = null;
+        _optionsExpanded = false;
+      });
+      return;
+    }
     if (usesBottomToolPill(id, migrated: widget.migratedBottomPillTools)) {
       // Un second appui sur le Rognage quitte l'outil, valide le cadre en
       // cours et réaffiche la barre d'outils.
@@ -829,17 +840,6 @@ class _EditorScreenState extends State<EditorScreen> {
       setState(() {
         _panel = null;
         _optionsExpanded = id != 'hand' && _toolHasOptions(id);
-      });
-      return;
-    }
-    final opensPanel = catalog.toolById(id)?.opensPanel ?? true;
-    // Outil sans panneau (la Main) : il devient actif et referme tout volet
-    // éventuellement ouvert, sans rien afficher à la place.
-    if (!opensPanel) {
-      session.selectTool(id);
-      setState(() {
-        _panel = null;
-        _optionsExpanded = false;
       });
       return;
     }

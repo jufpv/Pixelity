@@ -150,14 +150,12 @@ const List<ToolSpec> tools = [
     group: 'Vue',
     icon: Icons.pan_tool_outlined,
     shortcut: 'H',
-    opensPanel: false,
   ),
   ToolSpec(
     id: layerSelectToolId,
     name: 'Sélection de calque',
     group: 'Sélection',
     icon: Icons.ads_click,
-    opensPanel: false,
     options: [_selectMode],
   ),
   ToolSpec(
@@ -950,7 +948,6 @@ const List<ToolSpec> tools = [
     name: 'Booléens',
     group: 'Sélection',
     icon: Icons.join_full,
-    opensPanel: false,
   ),
   ToolSpec(
     id: 'fill',
