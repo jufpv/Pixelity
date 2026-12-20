@@ -52,7 +52,7 @@ class ToolSettingsPanel extends StatelessWidget {
   }
 
   Widget _content(ToolSpec tool, String owner) {
-    if (tool.id == 'brush') {
+    if (tool.id == 'draw') {
       return BrushPresetPanel(session: session);
     }
     final options = tool.options;

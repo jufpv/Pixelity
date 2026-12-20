@@ -160,7 +160,7 @@ void main() {
     expect(primarySize.height, 2 * 40 + 6);
     expect(selectionSize.width, 46);
     expect(selectionSize.height, 2 * 40 + 6);
-    expect(drawingSize.height, 7 * 40 + 6);
+    expect(drawingSize.height, 5 * 40 + 6);
     expect(warpSize.height, 40 + 6);
     expect(photoSize.height, 4 * 40 + 6);
     expect(cropSize.height, 2 * 40 + 6);
@@ -299,14 +299,14 @@ void main() {
     expect(
       find.descendant(
         of: drawingPill,
-        matching: find.byKey(const ValueKey('rail-tool-brush')),
+        matching: find.byKey(const ValueKey('rail-tool-draw')),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
         of: photoPill,
-        matching: find.byKey(const ValueKey('rail-tool-brush')),
+        matching: find.byKey(const ValueKey('rail-tool-draw')),
       ),
       findsNothing,
     );
@@ -344,8 +344,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    // La pilule dessin contient Pinceau, Estompe, Éclaircir / Assombrir,
-    // Détails, Tampon & réparation, Remplissage puis Gomme, dans cet ordre.
+    // La pilule dessin contient Dessin (Peinture, Estompe, Gomme),
+    // Éclaircir / Assombrir, Détails, Tampon & réparation puis Remplissage.
     final drawingToolButtons =
         find
             .descendant(
@@ -367,13 +367,11 @@ void main() {
                 .compareTo(tester.getTopLeft(find.byKey(b.widget.key!)).dy),
           );
     expect(drawingToolButtons.map((element) => element.widget.key).toList(), [
-      const ValueKey('rail-tool-brush'),
-      const ValueKey('rail-tool-smudge'),
+      const ValueKey('rail-tool-draw'),
       const ValueKey('rail-tool-lightBrush'),
       const ValueKey('rail-tool-detailBrush'),
       const ValueKey('rail-tool-patch'),
       const ValueKey('rail-tool-fill'),
-      const ValueKey('rail-tool-erase'),
     ]);
     // Les outils vectoriels et texte sont masqués sur un calque raster.
     expect(find.byKey(const ValueKey('rail-tool-pen')), findsNothing);
@@ -391,14 +389,7 @@ void main() {
       );
       expect(icon.color, Colors.white, reason: 'icône non blanche pour $key');
     }
-    final eraser = tester.widget<EraserIcon>(
-      find.descendant(
-        of: find.byKey(const ValueKey('rail-tool-erase')),
-        matching: find.byType(EraserIcon),
-      ),
-    );
-    expect(eraser.color, Colors.white);
-    final activeBrush = find.byKey(const ValueKey('rail-tool-brush'));
+    final activeBrush = find.byKey(const ValueKey('rail-tool-draw'));
     final activeIcon = tester.widget<Icon>(
       find.descendant(of: activeBrush, matching: find.byType(Icon)),
     );
@@ -415,7 +406,7 @@ void main() {
     );
     for (final key in const [
       'rail-tool-arrange',
-      'rail-tool-brush',
+      'rail-tool-draw',
       'rail-panel-Réglages',
     ]) {
       final size = tester.getSize(find.byKey(ValueKey(key)));
@@ -508,10 +499,10 @@ void main() {
     expect(find.byKey(const ValueKey('rail-panel-Outils')), findsNothing);
     // Cliquer le pinceau (outil actif) affiche ses options à la place des
     // outils.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
     await tester.pumpAndSettle();
     expect(find.byType(BottomToolPill), findsOneWidget);
-    expect(find.byKey(const ValueKey('bottom-pill-brush')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bottom-pill-draw')), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
 
     // L'outil Pipette a été retiré du rail.
@@ -547,12 +538,12 @@ void main() {
         .options
         .firstWhere((option) => option.id == 'color');
     final brushColor = catalog
-        .toolById('brush')!
+        .toolById('draw')!
         .options
         .firstWhere((option) => option.id == 'color');
     expect(session.numberValue('tool:text', textColor).toInt(), 0xFFE4572E);
     expect(
-      session.numberValue('tool:brush', brushColor).toInt(),
+      session.numberValue('tool:draw', brushColor).toInt(),
       catalog.defaultToolColor,
       reason: 'la couleur du pinceau reste indépendante',
     );
@@ -816,7 +807,7 @@ void main() {
     },
   );
 
-  testWidgets('la Gomme utilise l’icône Eraser issue de PhotoCraft', (
+  testWidgets('le switch de mode Dessin utilise les icônes PhotoCraft', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -834,59 +825,41 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
+    await tester.pumpAndSettle();
 
-    final erase = find.byKey(const ValueKey('rail-tool-erase'));
-    expect(erase, findsOneWidget);
+    final eraserOption = find.byKey(const ValueKey('draw-mode-Gomme'));
+    expect(eraserOption, findsOneWidget);
     expect(
-      find.descendant(of: erase, matching: find.byType(EraserIcon)),
+      find.descendant(of: eraserOption, matching: find.byType(EraserIcon)),
       findsOneWidget,
     );
     expect(
       find.descendant(
-        of: erase,
+        of: eraserOption,
         matching: find.byIcon(Icons.cleaning_services_outlined),
       ),
       findsNothing,
     );
-    final icon = tester.widget<EraserIcon>(
-      find.descendant(of: erase, matching: find.byType(EraserIcon)),
+    final eraserIcon = tester.widget<EraserIcon>(
+      find.descendant(of: eraserOption, matching: find.byType(EraserIcon)),
     );
-    expect(icon.size, 18);
-  });
+    expect(eraserIcon.size, 18);
 
-  testWidgets('l’Estompe utilise l’icône Smudge Tool issue de PhotoCraft', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1200, 900);
-    addTearDown(tester.view.reset);
-
-    final session = MockSession();
-    addTearDown(session.dispose);
-    session.selectLayer('l-bg');
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: EditorScreen(session: session),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final smudge = find.byKey(const ValueKey('rail-tool-smudge'));
-    expect(smudge, findsOneWidget);
+    final smudgeOption = find.byKey(const ValueKey('draw-mode-Estompe'));
+    expect(smudgeOption, findsOneWidget);
     expect(
-      find.descendant(of: smudge, matching: find.byType(SmudgeIcon)),
+      find.descendant(of: smudgeOption, matching: find.byType(SmudgeIcon)),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: smudge, matching: find.byIcon(Icons.blur_on)),
+      find.descendant(of: smudgeOption, matching: find.byIcon(Icons.blur_on)),
       findsNothing,
     );
-    final icon = tester.widget<SmudgeIcon>(
-      find.descendant(of: smudge, matching: find.byType(SmudgeIcon)),
+    final smudgeIcon = tester.widget<SmudgeIcon>(
+      find.descendant(of: smudgeOption, matching: find.byType(SmudgeIcon)),
     );
-    expect(icon.size, 18);
+    expect(smudgeIcon.size, 18);
   });
 
   testWidgets('la Plume utilise l’icône Pen tool issue de PhotoCraft', (
@@ -1156,7 +1129,7 @@ void main() {
   });
 
   testWidgets(
-    'le Pinceau expose préréglages et personnalisation dans les pilules du bas',
+    'le Dessin expose préréglages et personnalisation dans les pilules du bas',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -1173,18 +1146,18 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-brush')));
+      await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-draw')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
+      await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
       await tester.pumpAndSettle();
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byType(BottomPill), findsNWidgets(3));
       for (final key in const [
-        'bottom-pill-brush',
-        'bottom-pill-brush-dynamics',
-        'bottom-pill-brush-stroke',
+        'bottom-pill-draw',
+        'bottom-pill-draw-dynamics',
+        'bottom-pill-draw-stroke',
       ]) {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
@@ -1196,35 +1169,39 @@ void main() {
         findsNothing,
       );
 
-      final brushTool = catalog.tools.firstWhere((tool) => tool.id == 'brush');
+      final brushTool = catalog.tools.firstWhere((tool) => tool.id == 'draw');
       double value(String id) => session
           .numberValue(
-            'tool:brush',
+            'tool:draw',
             brushTool.options.firstWhere((option) => option.id == id),
           )
           .toDouble();
 
       // Contrôles présents dans les pilules du bas.
       for (final key in const [
-        'control-color-tool:brush-color',
-        'control-choice-tool:brush-blend',
-        'control-slider-tool:brush-size',
-        'control-slider-tool:brush-hardness',
-        'control-slider-tool:brush-opacity',
-        'control-slider-tool:brush-flow',
-        'control-slider-tool:brush-smoothing',
-        'control-slider-tool:brush-spacing',
+        'control-color-tool:draw-color',
+        'control-choice-tool:draw-blend',
+        'control-slider-tool:draw-size',
+        'control-slider-tool:draw-hardness',
+        'control-slider-tool:draw-opacity',
+        'control-slider-tool:draw-flow',
+        'control-slider-tool:draw-smoothing',
+        'control-slider-tool:draw-spacing',
       ]) {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
       expect(
-        find.byKey(const ValueKey('control-slider-tool:brush-pressure')),
+        find.byKey(const ValueKey('control-slider-tool:draw-pressure')),
         findsNothing,
       );
       expect(
-        find.byKey(const ValueKey('control-slider-tool:brush-tilt')),
+        find.byKey(const ValueKey('control-slider-tool:draw-tilt')),
         findsNothing,
       );
+      expect(find.byKey(const ValueKey('draw-mode-switch')), findsOneWidget);
+      for (final mode in const ['Peinture', 'Estompe', 'Gomme']) {
+        expect(find.byKey(ValueKey('draw-mode-$mode')), findsOneWidget);
+      }
       expect(find.byType(PillSlider), findsNothing);
 
       // Type de pinceau : la pilule de préréglages s'ouvre sous le bouton.
@@ -1300,15 +1277,15 @@ void main() {
 
       // Les réglages numériques ouvrent une pilule PillSlider à droite.
       final sizeTrigger = find.byKey(
-        const ValueKey('control-slider-tool:brush-size'),
+        const ValueKey('control-slider-tool:draw-size'),
       );
       await tester.tap(sizeTrigger);
       await tester.pumpAndSettle();
-      final sliderPill = find.byKey(const ValueKey('brush-value-slider-pill'));
+      final sliderPill = find.byKey(const ValueKey('draw-value-slider-pill'));
       expect(sliderPill, findsOneWidget);
       expect(find.byType(PillSlider), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('brush-value-slider-size')),
+        find.byKey(const ValueKey('draw-value-slider-size')),
         findsOneWidget,
       );
       expect(
@@ -1331,25 +1308,25 @@ void main() {
 
       // Mode de fusion : pilule de choix à droite du bouton.
       final blendTrigger = find.byKey(
-        const ValueKey('control-choice-tool:brush-blend'),
+        const ValueKey('control-choice-tool:draw-blend'),
       );
       await tester.tap(blendTrigger);
       await tester.pumpAndSettle();
-      final blendPill = find.byKey(const ValueKey('brush-blend-pill'));
+      final blendPill = find.byKey(const ValueKey('draw-blend-pill'));
       expect(blendPill, findsOneWidget);
       expect(tester.getRect(blendPill).left, greaterThanOrEqualTo(8 - 0.5));
-      expect(find.byKey(const ValueKey('brush-blend-Normal')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('brush-blend-Superposition')));
+      expect(find.byKey(const ValueKey('draw-blend-Normal')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('draw-blend-Superposition')));
       await tester.pumpAndSettle();
       final blend = brushTool.options.firstWhere(
         (option) => option.id == 'blend',
       );
-      expect(session.choiceValue('tool:brush', blend), 'Superposition');
-      expect(find.byKey(const ValueKey('brush-blend-pill')), findsNothing);
+      expect(session.choiceValue('tool:draw', blend), 'Superposition');
+      expect(find.byKey(const ValueKey('draw-blend-pill')), findsNothing);
 
       // Couleur du pinceau : sélecteur de couleur dédié.
       await tester.tap(
-        find.byKey(const ValueKey('control-color-tool:brush-color')),
+        find.byKey(const ValueKey('control-color-tool:draw-color')),
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('color-picker-sheet')), findsOneWidget);
@@ -1361,7 +1338,7 @@ void main() {
         (option) => option.id == 'color',
       );
       expect(
-        session.numberValue('tool:brush', colorControl).toInt(),
+        session.numberValue('tool:draw', colorControl).toInt(),
         0xFFE4572E,
       );
       await tester.tap(find.byTooltip('Fermer').last);
@@ -1756,9 +1733,9 @@ void main() {
         find.byKey(const ValueKey('bottom-options-close-button')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
+      await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
       await tester.pumpAndSettle();
-      expect(session.activeToolId, 'brush');
+      expect(session.activeToolId, 'draw');
       expect(find.byType(LayersPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byType(ToolSettingsPanel), findsNothing);

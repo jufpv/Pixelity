@@ -132,15 +132,23 @@ void main() {
       );
     }
 
-    // L'Estompe a rejoint la pilule des outils de dessin.
+    // L'outil Dessin fusionné (Peinture, Estompe, Gomme) vit dans la pilule
+    // des outils de dessin, sans les anciens boutons séparés.
     final drawingPill = find.byKey(const ValueKey('rail-pill-drawing-tools'));
     expect(
       find.descendant(
         of: drawingPill,
-        matching: find.byKey(const ValueKey('rail-tool-smudge')),
+        matching: find.byKey(const ValueKey('rail-tool-draw')),
       ),
       findsOneWidget,
     );
+    for (final legacy in const ['brush', 'erase', 'smudge']) {
+      expect(
+        find.byKey(ValueKey('rail-tool-$legacy')),
+        findsNothing,
+        reason: '$legacy est fusionné dans Dessin',
+      );
+    }
 
     // La Sélection par couleur suit l'outil Sélection dans la pilule de
     // sélection, et n'apparaît plus dans la pilule photo.
@@ -160,9 +168,9 @@ void main() {
     );
 
     // Éclaircir / Assombrir est un pinceau : bouton dans la pilule de dessin,
-    // juste sous Estompe, et retiré de la pilule photo.
+    // juste sous Dessin, et retiré de la pilule photo.
     final lightButton = find.byKey(const ValueKey('rail-tool-lightBrush'));
-    final smudgeButton = find.byKey(const ValueKey('rail-tool-smudge'));
+    final drawButton = find.byKey(const ValueKey('rail-tool-draw'));
     expect(
       find.descendant(of: drawingPill, matching: lightButton),
       findsOneWidget,
@@ -170,7 +178,7 @@ void main() {
     expect(find.descendant(of: photoPill, matching: lightButton), findsNothing);
     expect(
       tester.getCenter(lightButton).dy,
-      greaterThan(tester.getCenter(smudgeButton).dy),
+      greaterThan(tester.getCenter(drawButton).dy),
     );
     expect(
       tester.getTopLeft(lightButton).dy,

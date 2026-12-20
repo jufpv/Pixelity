@@ -15,7 +15,7 @@ import '../../domain/session.dart';
 ///
 /// Le bouton 40 × 40 reste dans la pilule d'options ; un appui ouvre sous lui
 /// une petite pilule horizontale listant les pinceaux prédéfinis. Choisir un
-/// type applique ses cinq réglages au pinceau actif.
+/// type applique ses cinq réglages à l'outil Dessin actif.
 class BrushTypeSelector extends StatefulWidget {
   const BrushTypeSelector({super.key, required this.session});
 
@@ -27,7 +27,7 @@ class BrushTypeSelector extends StatefulWidget {
 
 class _BrushTypeSelectorState extends State<BrushTypeSelector>
     with SharedBackdropGroupState<BrushTypeSelector> {
-  static const String _ownerId = 'tool:brush';
+  static const String _ownerId = 'tool:draw';
 
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _link = LayerLink();

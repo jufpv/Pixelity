@@ -118,7 +118,7 @@ void main() {
 
   testWidgets('le pinceau envoie begin/update/end au cœur', (tester) async {
     final session = await pump(tester);
-    session.selectTool('brush');
+    session.selectTool('draw');
     await tester.pump();
     await tester.dragFrom(
       screenOf(tester, const Offset(20, 20)),
@@ -200,7 +200,7 @@ void main() {
     tester,
   ) async {
     final session = await pump(tester);
-    session.selectTool('brush');
+    session.selectTool('draw');
     await tester.pump();
     final first = await tester.startGesture(
       screenOf(tester, const Offset(20, 20)),

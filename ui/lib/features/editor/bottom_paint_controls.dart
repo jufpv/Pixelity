@@ -7,8 +7,6 @@ import 'bottom_pill_layout.dart';
 import 'bottom_option_controls.dart';
 
 const String _fillOwnerId = 'tool:fill';
-const String _eraseOwnerId = 'tool:erase';
-const String _smudgeOwnerId = 'tool:smudge';
 
 /// Pilule de l'outil Remplissage : couleur, tolérance, contiguïté,
 /// échantillonnage de tous les calques et opacité.
@@ -52,83 +50,6 @@ class BottomFillControls extends StatelessWidget {
           keyPrefix: 'fill',
         ),
       ],
-    );
-  }
-}
-
-/// Première pilule de la Gomme : taille, dureté, opacité et flux.
-class BottomEraseControls extends StatelessWidget {
-  const BottomEraseControls({super.key, required this.session});
-
-  final ImaginSession session;
-
-  @override
-  Widget build(BuildContext context) {
-    return BottomOptionSliderButtons(
-      session: session,
-      ownerId: _eraseOwnerId,
-      controlIds: const ['size', 'hardness', 'opacity', 'flow'],
-      icons: const {
-        'size': Icons.line_weight,
-        'hardness': Icons.blur_on,
-        'opacity': Icons.opacity,
-        'flow': Icons.water_drop_outlined,
-      },
-      keyPrefix: 'erase',
-    );
-  }
-}
-
-/// Seconde pilule de la Gomme : pression, stabilisation, espacement et
-/// restauration des pixels.
-class BottomEraseAdvancedControls extends StatelessWidget {
-  const BottomEraseAdvancedControls({super.key, required this.session});
-
-  final ImaginSession session;
-
-  @override
-  Widget build(BuildContext context) {
-    return BottomPillLayout(
-      children: [
-        BottomOptionSliderButtons(
-          session: session,
-          ownerId: _eraseOwnerId,
-          controlIds: const ['pressure', 'smoothing', 'spacing'],
-          icons: const {
-            'pressure': Icons.speed,
-            'smoothing': Icons.gesture,
-            'spacing': Icons.drag_indicator,
-          },
-          keyPrefix: 'erase',
-        ),
-        BottomOptionToggleButtons(
-          session: session,
-          ownerId: _eraseOwnerId,
-          controlIds: const ['restore'],
-          icons: const {'restore': Icons.restore},
-        ),
-      ],
-    );
-  }
-}
-
-/// Pilule de l'outil Estompe : taille et force.
-class BottomSmudgeControls extends StatelessWidget {
-  const BottomSmudgeControls({super.key, required this.session});
-
-  final ImaginSession session;
-
-  @override
-  Widget build(BuildContext context) {
-    return BottomOptionSliderButtons(
-      session: session,
-      ownerId: _smudgeOwnerId,
-      controlIds: const ['size', 'strength'],
-      icons: const {
-        'size': Icons.line_weight,
-        'strength': Icons.water_drop_outlined,
-      },
-      keyPrefix: 'smudge',
     );
   }
 }

@@ -705,7 +705,7 @@ void main() {
       final ctx = await _pumpStrictCanvas(tester);
       final session = ctx.session;
 
-      session.selectTool('brush');
+      session.selectTool('draw');
       await tester.pump();
       var before = session.presented.length;
       final brush = await tester.startGesture(const Offset(400, 300));
@@ -956,23 +956,25 @@ void main() {
       final ctx = await _pumpStrictEditor(tester);
       final session = ctx.session;
 
-      session.selectTool('erase');
+      session.selectTool('select');
+      await tester.pump();
+      session.selectTool('draw');
+      await tester.pump();
+      session.setChoice('tool:draw', 'mode', 'Gomme');
       await tester.pump();
       await _pumpDirect(tester);
-      session.setNumber('tool:erase', 'size', 55);
+      session.setNumber('tool:draw', 'size', 55);
       await _pumpDirect(tester);
 
       final canvasBefore = tester.widget<CanvasPane>(find.byType(CanvasPane));
       final beforeSlider = session.presented.length;
       final sizeButton = find.byKey(
-        const ValueKey('control-slider-tool:erase-size'),
+        const ValueKey('control-slider-tool:draw-size'),
       );
       expect(sizeButton, findsOneWidget);
       await tester.tap(sizeButton);
       await _pumpDirect(tester);
-      final sliderPill = find.byKey(
-        const ValueKey('erase-value-slider-pill'),
-      );
+      final sliderPill = find.byKey(const ValueKey('draw-value-slider-pill'));
       expect(sliderPill, findsOneWidget);
       final slider = find.descendant(
         of: sliderPill,
@@ -996,14 +998,20 @@ void main() {
       );
       expect(
         session.numberValue(
-          'tool:erase',
-          catalog.toolById('erase')!.options.first,
+          'tool:draw',
+          catalog
+              .toolById('draw')!
+              .options
+              .firstWhere((option) => option.id == 'size'),
         ),
         closeTo(140, 1e-9),
       );
       await tester.tap(sizeButton);
       await _pumpDirect(tester);
-      expect(find.byKey(const ValueKey('erase-value-slider-pill')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('draw-value-slider-pill')),
+        findsNothing,
+      );
 
       // Les calques ne s'affichent que lorsque l'outil Sélection de calque
       // est actif.

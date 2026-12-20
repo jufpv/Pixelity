@@ -36,9 +36,9 @@ Future<MockSession> _pumpTool(WidgetTester tester, String toolId) async {
 }
 
 void main() {
-  test('Remplissage et Gomme sont migrés vers les pilules du bas', () {
+  test('Remplissage et Dessin sont migrés vers les pilules du bas', () {
     expect(usesBottomToolPill('fill'), isTrue);
-    expect(usesBottomToolPill('erase'), isTrue);
+    expect(usesBottomToolPill('draw'), isTrue);
   });
 
   testWidgets(
@@ -170,84 +170,169 @@ void main() {
     },
   );
 
-  testWidgets('Gomme expose deux pilules : dynamique et options avancées', (
-    tester,
-  ) async {
-    final session = await _pumpTool(tester, 'erase');
+  testWidgets(
+    'Dessin expose le switch de mode et partage les réglages entre modes',
+    (tester) async {
+      final session = await _pumpTool(tester, 'draw');
 
-    expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(find.byType(BottomToolPill), findsOneWidget);
-    expect(find.byType(BottomPill), findsNWidgets(2));
-    expect(find.byKey(const ValueKey('bottom-pill-erase')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('bottom-pill-erase-advanced')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byType(BottomToolPill),
-        matching: find.byType(Text),
-      ),
-      findsNothing,
-    );
+      expect(find.byType(ToolSettingsPanel), findsNothing);
+      expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(find.byType(BottomPill), findsNWidgets(3));
+      for (final key in const [
+        'bottom-pill-draw',
+        'bottom-pill-draw-dynamics',
+        'bottom-pill-draw-stroke',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
+      expect(
+        find.descendant(
+          of: find.byType(BottomToolPill),
+          matching: find.byType(Text),
+        ),
+        findsNothing,
+      );
 
-    for (final key in const [
-      'control-slider-tool:erase-size',
-      'control-slider-tool:erase-hardness',
-      'control-slider-tool:erase-opacity',
-      'control-slider-tool:erase-flow',
-      'control-slider-tool:erase-pressure',
-      'control-slider-tool:erase-smoothing',
-      'control-slider-tool:erase-spacing',
-      'control-toggle-tool:erase-restore',
-    ]) {
-      final finder = find.byKey(ValueKey(key));
-      expect(finder, findsOneWidget, reason: key);
-      expect(tester.getSize(finder), const Size(40, 40), reason: key);
-    }
-    expect(find.byType(PillSlider), findsNothing);
+      final tool = catalog.toolById('draw')!;
+      final modeSpec = tool.options.firstWhere((o) => o.id == 'mode');
+      expect(session.choiceValue('tool:draw', modeSpec), 'Peinture');
 
-    // Taille : pilule PillSlider à droite et mise à jour de la session.
-    final sizeTrigger = find.byKey(
-      const ValueKey('control-slider-tool:erase-size'),
-    );
-    await tester.tap(sizeTrigger);
-    await tester.pumpAndSettle();
-    final sliderPill = find.byKey(const ValueKey('erase-value-slider-pill'));
-    expect(sliderPill, findsOneWidget);
-    expect(find.byType(PillSlider), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('erase-value-slider-size')),
-      findsOneWidget,
-    );
-    final sliderRect = tester.getRect(sliderPill);
-    expect(sliderRect.left, greaterThanOrEqualTo(0));
-    expect(sliderRect.right, lessThanOrEqualTo(1200));
-    final size = catalog
-        .toolById('erase')!
-        .options
-        .firstWhere((option) => option.id == 'size');
-    tester
-        .widget<Slider>(
-          find.descendant(of: sliderPill, matching: find.byType(Slider)),
-        )
-        .onChanged!(123);
-    await tester.pumpAndSettle();
-    expect(session.numberValue('tool:erase', size), 123);
-    await tester.tap(sizeTrigger);
-    await tester.pumpAndSettle();
-    expect(find.byType(PillSlider), findsNothing);
+      // Le switch de mode expose les trois choix Peinture / Estompe / Gomme.
+      expect(find.byKey(const ValueKey('draw-mode-switch')), findsOneWidget);
+      for (final mode in const ['Peinture', 'Estompe', 'Gomme']) {
+        final option = find.byKey(ValueKey('draw-mode-$mode'));
+        expect(option, findsOneWidget, reason: mode);
+        expect(tester.getSize(option), const Size(40, 40), reason: mode);
+      }
 
-    // Restaurer les pixels : bascule.
-    final restore = catalog
-        .toolById('erase')!
-        .options
-        .firstWhere((option) => option.id == 'restore');
-    expect(session.numberValue('tool:erase', restore), 0);
-    await tester.tap(
-      find.byKey(const ValueKey('control-toggle-tool:erase-restore')),
-    );
-    await tester.pumpAndSettle();
-    expect(session.numberValue('tool:erase', restore), 1);
-  });
+      // En Peinture : réglages partagés + fusion, sans pression/force/restore.
+      for (final key in const [
+        'control-color-tool:draw-color',
+        'control-choice-tool:draw-blend',
+        'control-slider-tool:draw-size',
+        'control-slider-tool:draw-hardness',
+        'control-slider-tool:draw-opacity',
+        'control-slider-tool:draw-flow',
+        'control-slider-tool:draw-smoothing',
+        'control-slider-tool:draw-spacing',
+      ]) {
+        final finder = find.byKey(ValueKey(key));
+        expect(finder, findsOneWidget, reason: key);
+        expect(tester.getSize(finder), const Size(40, 40), reason: key);
+      }
+      expect(
+        find.byKey(const ValueKey('control-slider-tool:draw-pressure')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('control-slider-tool:draw-strength')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('control-toggle-tool:draw-restore')),
+        findsNothing,
+      );
+      expect(find.byType(PillSlider), findsNothing);
+
+      // Bascule Gomme : mêmes réglages partagés, pression et restauration.
+      await tester.tap(find.byKey(const ValueKey('draw-mode-Gomme')));
+      await tester.pumpAndSettle();
+      expect(session.choiceValue('tool:draw', modeSpec), 'Gomme');
+      expect(
+        find.byKey(const ValueKey('control-choice-tool:draw-blend')),
+        findsNothing,
+      );
+      for (final key in const [
+        'control-slider-tool:draw-size',
+        'control-slider-tool:draw-hardness',
+        'control-slider-tool:draw-opacity',
+        'control-slider-tool:draw-flow',
+        'control-slider-tool:draw-pressure',
+        'control-slider-tool:draw-smoothing',
+        'control-slider-tool:draw-spacing',
+        'control-toggle-tool:draw-restore',
+      ]) {
+        final finder = find.byKey(ValueKey(key));
+        expect(finder, findsOneWidget, reason: key);
+        expect(tester.getSize(finder), const Size(40, 40), reason: key);
+      }
+      expect(
+        find.byKey(const ValueKey('control-slider-tool:draw-strength')),
+        findsNothing,
+      );
+
+      // Taille : pilule PillSlider à droite et mise à jour de la session.
+      final sizeTrigger = find.byKey(
+        const ValueKey('control-slider-tool:draw-size'),
+      );
+      await tester.tap(sizeTrigger);
+      await tester.pumpAndSettle();
+      final sliderPill = find.byKey(const ValueKey('draw-value-slider-pill'));
+      expect(sliderPill, findsOneWidget);
+      expect(find.byType(PillSlider), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('draw-value-slider-size')),
+        findsOneWidget,
+      );
+      final sliderRect = tester.getRect(sliderPill);
+      expect(sliderRect.left, greaterThanOrEqualTo(0));
+      expect(sliderRect.right, lessThanOrEqualTo(1200));
+      final size = tool.options.firstWhere((option) => option.id == 'size');
+      tester
+          .widget<Slider>(
+            find.descendant(of: sliderPill, matching: find.byType(Slider)),
+          )
+          .onChanged!(123);
+      await tester.pumpAndSettle();
+      expect(session.numberValue('tool:draw', size), 123);
+      await tester.tap(sizeTrigger);
+      await tester.pumpAndSettle();
+      expect(find.byType(PillSlider), findsNothing);
+
+      // Restaurer les pixels : bascule du mode Gomme.
+      final restore = tool.options.firstWhere(
+        (option) => option.id == 'restore',
+      );
+      expect(session.numberValue('tool:draw', restore), 0);
+      await tester.tap(
+        find.byKey(const ValueKey('control-toggle-tool:draw-restore')),
+      );
+      await tester.pumpAndSettle();
+      expect(session.numberValue('tool:draw', restore), 1);
+
+      // Bascule Estompe : la force apparaît, la taille partagée est conservée.
+      await tester.tap(find.byKey(const ValueKey('draw-mode-Estompe')));
+      await tester.pumpAndSettle();
+      expect(session.choiceValue('tool:draw', modeSpec), 'Estompe');
+      expect(
+        find.byKey(const ValueKey('control-slider-tool:draw-strength')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('control-slider-tool:draw-pressure')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('control-toggle-tool:draw-restore')),
+        findsNothing,
+      );
+      final estompeSize = find.byKey(
+        const ValueKey('control-slider-tool:draw-size'),
+      );
+      expect(estompeSize, findsOneWidget);
+      expect(session.numberValue('tool:draw', size), 123);
+      await tester.tap(estompeSize);
+      await tester.pumpAndSettle();
+      expect(find.byType(PillSlider), findsOneWidget);
+      expect(find.byKey(const ValueKey('draw-size-preview')), findsOneWidget);
+      expect(
+        tester
+            .widget<StrokeSizePreview>(
+              find.byKey(const ValueKey('draw-size-preview')),
+            )
+            .value,
+        123,
+      );
+    },
+  );
 }

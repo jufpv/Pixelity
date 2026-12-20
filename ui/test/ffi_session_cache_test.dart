@@ -126,7 +126,7 @@ void main() {
 
       final toolBefore = session.activeTool;
       final toolIdBefore = session.activeToolId;
-      final nextToolId = toolIdBefore == 'brush' ? 'erase' : 'brush';
+      final nextToolId = toolIdBefore == 'draw' ? 'select' : 'draw';
       session.selectTool(nextToolId);
       await session.flush();
       expect(session.activeToolId, nextToolId);
@@ -218,7 +218,7 @@ void main() {
       final contrastControl = exposure.controls.firstWhere(
         (control) => control.id == 'contrast',
       );
-      final brush = catalog.toolById('brush')!;
+      final brush = catalog.toolById('draw')!;
       final sizeControl = brush.options.firstWhere(
         (option) => option.id == 'size',
       );
@@ -233,8 +233,8 @@ void main() {
       session.selectTool('select');
       session.setNumber('adj:adj-1', exposureControl.id, 0.35);
       session.setNumber('adj:adj-1', contrastControl.id, -0.2);
-      session.setNumber('tool:brush', sizeControl.id, 24);
-      session.setNumber('tool:brush', colorControl.id, 0xFFFF0000);
+      session.setNumber('tool:draw', sizeControl.id, 24);
+      session.setNumber('tool:draw', colorControl.id, 0xFFFF0000);
       session.setChoice('tool:select', modeControl.id, 'Ajouter');
       await session.flush();
 
@@ -248,11 +248,11 @@ void main() {
           closeTo(-0.2, 1e-9),
         );
         expect(
-          session.numberValue('tool:brush', sizeControl),
+          session.numberValue('tool:draw', sizeControl),
           closeTo(24, 1e-9),
         );
         expect(
-          session.numberValue('tool:brush', colorControl),
+          session.numberValue('tool:draw', colorControl),
           closeTo(0xFFFF0000, 1e-9),
         );
         expect(session.choiceValue('tool:select', modeControl), 'Ajouter');
@@ -268,7 +268,7 @@ void main() {
         exposureControl.defaultValue,
       );
       expect(
-        session.choiceValue('tool:brush', modeControl),
+        session.choiceValue('tool:draw', modeControl),
         modeControl.defaultChoice,
       );
       const unknownNumber = ControlSpec(
@@ -298,7 +298,7 @@ void main() {
         session.numberValue('adj:adj-1', contrastControl),
         closeTo(-0.2, 1e-9),
       );
-      expect(session.numberValue('tool:brush', sizeControl), closeTo(24, 1e-9));
+      expect(session.numberValue('tool:draw', sizeControl), closeTo(24, 1e-9));
       expect(session.choiceValue('tool:select', modeControl), 'Ajouter');
     });
   }, skip: skipReason);

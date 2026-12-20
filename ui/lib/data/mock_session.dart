@@ -34,7 +34,7 @@ class MockSession extends ImaginSession {
   final List<AppliedAdjustment> _applied = [];
   final Map<String, Object> _values = {};
 
-  String _activeToolId = 'brush';
+  String _activeToolId = 'draw';
   bool _showRulers = false;
   bool _showGrid = false;
   bool _showGuides = false;
@@ -236,7 +236,10 @@ class MockSession extends ImaginSession {
   (String, IconData)? _retouchStrokeStyle(String tool) => switch (tool) {
     'clone' => ('Tampon de clonage', Icons.content_copy),
     'repair' => ('Réparation', Icons.healing),
-    'smudge' => ('Estompe', Icons.blur_on),
+    'draw' => switch (_toolChoice('draw', 'mode', 'Peinture')) {
+      'Estompe' => ('Estompe', Icons.blur_on),
+      _ => null,
+    },
     'dodge' => ('Éclaircir', Icons.brightness_high),
     'burn' => ('Assombrir', Icons.brightness_low),
     'sharpenBrush' => ('Netteté', Icons.details),

@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets(
-    'l\'Estompe expose ses options dans une pilule du bas sans panneau latéral',
+    'le mode Estompe du Dessin expose ses options dans les pilules du bas',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -19,7 +19,8 @@ void main() {
       final session = MockSession();
       addTearDown(session.dispose);
       session.selectLayer('l-bg');
-      session.selectTool('smudge');
+      session.selectTool('draw');
+      session.setChoice('tool:draw', 'mode', 'Estompe');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -28,43 +29,57 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('rail-tool-smudge')),
-      );
+      await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-draw')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-smudge')));
+      await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
       await tester.pumpAndSettle();
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsOneWidget);
-      expect(find.byKey(const ValueKey('bottom-pill-smudge')), findsOneWidget);
+      expect(find.byType(BottomPill), findsNWidgets(3));
+      expect(find.byKey(const ValueKey('bottom-pill-draw')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-draw-dynamics')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('bottom-pill-draw-stroke')),
+        findsOneWidget,
+      );
 
-      final tool = catalog.toolById('smudge')!;
+      final tool = catalog.toolById('draw')!;
       final sizeSpec = tool.options.firstWhere((o) => o.id == 'size');
       final strengthSpec = tool.options.firstWhere((o) => o.id == 'strength');
       expect(tool.options.any((o) => o.id == 'finger'), isFalse);
 
       for (final key in const [
-        'control-slider-tool:smudge-size',
-        'control-slider-tool:smudge-strength',
+        'control-slider-tool:draw-size',
+        'control-slider-tool:draw-strength',
       ]) {
         final finder = find.byKey(ValueKey(key));
         expect(finder, findsOneWidget, reason: key);
         expect(tester.getSize(finder), const Size(40, 40), reason: key);
       }
       expect(
-        find.byKey(const ValueKey('control-toggle-tool:smudge-finger')),
+        find.byKey(const ValueKey('control-slider-tool:draw-pressure')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('control-toggle-tool:draw-restore')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('control-choice-tool:draw-blend')),
         findsNothing,
       );
       expect(find.byType(PillSlider), findsNothing);
 
-      // Curseur de taille au-dessus du bouton.
+      // Curseur de taille partagé.
       await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:smudge-size')),
+        find.byKey(const ValueKey('control-slider-tool:draw-size')),
       );
       await tester.pumpAndSettle();
-      final sizePill = find.byKey(const ValueKey('smudge-value-slider-size'));
+      final sizePill = find.byKey(const ValueKey('draw-value-slider-size'));
       expect(sizePill, findsOneWidget);
       expect(find.byType(PillSlider), findsOneWidget);
       final sizeSlider = find.descendant(
@@ -73,20 +88,20 @@ void main() {
       );
       tester.widget<Slider>(sizeSlider).onChanged!(120);
       await tester.pumpAndSettle();
-      expect(session.numberValue('tool:smudge', sizeSpec), 120);
+      expect(session.numberValue('tool:draw', sizeSpec), 120);
       await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:smudge-size')),
+        find.byKey(const ValueKey('control-slider-tool:draw-size')),
       );
       await tester.pumpAndSettle();
       expect(find.byType(PillSlider), findsNothing);
 
-      // Curseur de force.
+      // Curseur de force de l'Estompe.
       await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:smudge-strength')),
+        find.byKey(const ValueKey('control-slider-tool:draw-strength')),
       );
       await tester.pumpAndSettle();
       final strengthPill = find.byKey(
-        const ValueKey('smudge-value-slider-strength'),
+        const ValueKey('draw-value-slider-strength'),
       );
       expect(strengthPill, findsOneWidget);
       tester
@@ -96,11 +111,11 @@ void main() {
           .onChanged!(0.8);
       await tester.pumpAndSettle();
       expect(
-        session.numberValue('tool:smudge', strengthSpec),
+        session.numberValue('tool:draw', strengthSpec),
         closeTo(0.8, 1e-9),
       );
       await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:smudge-strength')),
+        find.byKey(const ValueKey('control-slider-tool:draw-strength')),
       );
       await tester.pumpAndSettle();
       expect(find.byType(PillSlider), findsNothing);

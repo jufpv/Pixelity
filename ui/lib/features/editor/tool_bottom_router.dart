@@ -32,10 +32,8 @@ const Set<String> kMigratedBottomPillTools = <String>{
   'wand',
   'shape',
   'pen',
-  'brush',
+  'draw',
   'fill',
-  'erase',
-  'smudge',
   'lightBrush',
   'detailBrush',
   'patch',
@@ -175,23 +173,22 @@ Widget? buildBottomToolPill(
       ),
     ]);
   }
-  if (tool.id == 'erase') {
+  if (tool.id == 'draw') {
     return zone([
       BottomPill(
-        key: const ValueKey('bottom-pill-erase'),
-        child: BottomEraseControls(session: session),
+        key: const ValueKey('bottom-pill-draw'),
+        child: BottomDrawControls(session: session),
       ),
       BottomPill(
-        key: const ValueKey('bottom-pill-erase-advanced'),
-        child: BottomEraseAdvancedControls(session: session),
+        key: const ValueKey('bottom-pill-draw-dynamics'),
+        child: BottomDrawSlidersControls(
+          session: session,
+          controlIds: const ['size', 'hardness', 'opacity', 'flow'],
+        ),
       ),
-    ]);
-  }
-  if (tool.id == 'smudge') {
-    return zone([
       BottomPill(
-        key: const ValueKey('bottom-pill-smudge'),
-        child: BottomSmudgeControls(session: session),
+        key: const ValueKey('bottom-pill-draw-stroke'),
+        child: BottomDrawStrokeControls(session: session),
       ),
     ]);
   }
@@ -239,31 +236,6 @@ Widget? buildBottomToolPill(
       BottomPill(
         key: const ValueKey('bottom-pill-warp'),
         child: BottomWarpOptionsControls(session: session),
-      ),
-    ]);
-  }
-  if (tool.id == 'brush') {
-    return zone([
-      BottomPill(
-        key: const ValueKey('bottom-pill-brush'),
-        child: KeyedSubtree(
-          key: const ValueKey('bottom-pill-brush-type'),
-          child: BottomBrushControls(session: session),
-        ),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-brush-dynamics'),
-        child: BottomBrushSlidersControls(
-          session: session,
-          controlIds: const ['size', 'hardness', 'opacity', 'flow'],
-        ),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-brush-stroke'),
-        child: BottomBrushSlidersControls(
-          session: session,
-          controlIds: const ['smoothing', 'spacing'],
-        ),
       ),
     ]);
   }

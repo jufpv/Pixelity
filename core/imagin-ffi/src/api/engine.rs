@@ -229,7 +229,9 @@ impl GeometryKernel for RenderCpuGeometryKernel {
         width: u32,
         height: u32,
     ) -> imagin_app::ports::PortResult<imagin_core::TileGrid> {
-        Ok(imagin_render_cpu::rasterize_vector_grid(data, width, height))
+        Ok(imagin_render_cpu::rasterize_vector_grid(
+            data, width, height,
+        ))
     }
 }
 
@@ -3076,7 +3078,7 @@ mod tests {
         assert!(snapshot.can_undo);
         assert_eq!(snapshot.applied_adjustments.len(), 1);
         assert_eq!(snapshot.recents.len(), 0);
-        assert_eq!(snapshot.active_tool, "brush");
+        assert_eq!(snapshot.active_tool, "draw");
         assert_eq!(snapshot.workspace, "Édition photo");
         handle.shutdown();
     }
@@ -3174,22 +3176,22 @@ mod tests {
     fn paint_red(handle: &SessionHandle) {
         handle
             .set_number(
-                "tool:brush".to_string(),
+                "tool:draw".to_string(),
                 "color".to_string(),
                 0xFFFF0000u32 as f64,
             )
             .expect("couleur");
         handle
-            .set_number("tool:brush".to_string(), "size".to_string(), 8.0)
+            .set_number("tool:draw".to_string(), "size".to_string(), 8.0)
             .expect("taille");
         handle
-            .set_number("tool:brush".to_string(), "hardness".to_string(), 1.0)
+            .set_number("tool:draw".to_string(), "hardness".to_string(), 1.0)
             .expect("dureté");
         handle
-            .set_number("tool:brush".to_string(), "opacity".to_string(), 1.0)
+            .set_number("tool:draw".to_string(), "opacity".to_string(), 1.0)
             .expect("opacité");
         handle
-            .set_number("tool:brush".to_string(), "flow".to_string(), 1.0)
+            .set_number("tool:draw".to_string(), "flow".to_string(), 1.0)
             .expect("flux");
         handle.begin_stroke(8.0, 8.0, 1.0, 0.0, 0.0).expect("début");
         handle.end_stroke().expect("fin");
@@ -3306,10 +3308,10 @@ mod tests {
         assert!(!full.premultiplied);
         assert_eq!(full.pixels.len(), 256 * 256 * 4);
 
-        handle.select_tool("brush".to_string()).expect("outil");
+        handle.select_tool("draw".to_string()).expect("outil");
         handle
             .set_number(
-                "tool:brush".to_string(),
+                "tool:draw".to_string(),
                 "color".to_string(),
                 0xFFFF0000u32 as f64,
             )
@@ -3322,7 +3324,7 @@ mod tests {
             ("smoothing", 0.0),
         ] {
             handle
-                .set_number("tool:brush".to_string(), key.to_string(), value)
+                .set_number("tool:draw".to_string(), key.to_string(), value)
                 .expect("option");
         }
         handle
@@ -3467,7 +3469,7 @@ mod tests {
             .expect("document");
         handle
             .set_number(
-                "tool:brush".to_string(),
+                "tool:draw".to_string(),
                 "color".to_string(),
                 0xFFFF0000u32 as f64,
             )
@@ -3482,21 +3484,21 @@ mod tests {
         assert_eq!(selection.outline.len(), 1);
         assert_eq!(selection.outline[0].len(), 4);
 
-        handle.select_tool("brush".to_string()).expect("outil");
+        handle.select_tool("draw".to_string()).expect("outil");
         handle
-            .set_number("tool:brush".to_string(), "size".to_string(), 10.0)
+            .set_number("tool:draw".to_string(), "size".to_string(), 10.0)
             .expect("taille");
         handle
-            .set_number("tool:brush".to_string(), "opacity".to_string(), 1.0)
+            .set_number("tool:draw".to_string(), "opacity".to_string(), 1.0)
             .expect("opacité");
         handle
-            .set_number("tool:brush".to_string(), "flow".to_string(), 1.0)
+            .set_number("tool:draw".to_string(), "flow".to_string(), 1.0)
             .expect("flux");
         handle
-            .set_number("tool:brush".to_string(), "hardness".to_string(), 1.0)
+            .set_number("tool:draw".to_string(), "hardness".to_string(), 1.0)
             .expect("dureté");
         handle
-            .set_number("tool:brush".to_string(), "smoothing".to_string(), 0.0)
+            .set_number("tool:draw".to_string(), "smoothing".to_string(), 0.0)
             .expect("lissage");
         handle
             .begin_stroke(5.0, 30.0, 1.0, 0.0, 0.0)
@@ -3666,22 +3668,22 @@ mod tests {
 
         handle
             .set_number(
-                "tool:brush".to_string(),
+                "tool:draw".to_string(),
                 "color".to_string(),
                 0xFFFF0000u32 as f64,
             )
             .expect("couleur");
         handle
-            .set_number("tool:brush".to_string(), "size".to_string(), 20.0)
+            .set_number("tool:draw".to_string(), "size".to_string(), 20.0)
             .expect("taille");
         handle
-            .set_number("tool:brush".to_string(), "hardness".to_string(), 1.0)
+            .set_number("tool:draw".to_string(), "hardness".to_string(), 1.0)
             .expect("dureté");
         handle
-            .set_number("tool:brush".to_string(), "opacity".to_string(), 1.0)
+            .set_number("tool:draw".to_string(), "opacity".to_string(), 1.0)
             .expect("opacité");
         handle
-            .set_number("tool:brush".to_string(), "flow".to_string(), 1.0)
+            .set_number("tool:draw".to_string(), "flow".to_string(), 1.0)
             .expect("flux");
         handle
             .begin_stroke(16.0, 16.0, 1.0, 0.0, 0.0)
@@ -4020,7 +4022,7 @@ mod tests {
             .add_layer(LayerKindDto::Raster, "Calque".to_string())
             .expect("calque");
         handle
-            .set_number("tool:brush".to_string(), "size".to_string(), 12.0)
+            .set_number("tool:draw".to_string(), "size".to_string(), 12.0)
             .expect("contrôle");
         let bytes = handle.save_native_document().expect("archive .imgn");
         assert!(bytes.starts_with(&[0x50, 0x4B, 0x03, 0x04]));
@@ -4037,7 +4039,7 @@ mod tests {
         assert!(snapshot
             .controls
             .iter()
-            .any(|control| control.owner_id == "tool:brush" && control.control_id == "size"));
+            .any(|control| control.owner_id == "tool:draw" && control.control_id == "size"));
         handle.shutdown();
         imported.shutdown();
     }
@@ -5013,7 +5015,11 @@ mod tests {
             let a = rgba_at(&frame, 64, 12, 12);
             let overlap = rgba_at(&frame, 64, 30, 30);
             let b = rgba_at(&frame, 64, 50, 50);
-            assert_eq!((a[3], overlap[3], b[3]), (expected.0[3], expected.1[3], expected.2[3]), "{operation}");
+            assert_eq!(
+                (a[3], overlap[3], b[3]),
+                (expected.0[3], expected.1[3], expected.2[3]),
+                "{operation}"
+            );
             if operation == "union" {
                 assert_eq!((a[0], a[1], a[2]), (20, 80, 240));
             }
@@ -5037,7 +5043,9 @@ mod tests {
             sides: 5,
             inner_ratio: 0.5,
         });
-        rect.path = VectorPathDto { subpaths: Vec::new() };
+        rect.path = VectorPathDto {
+            subpaths: Vec::new(),
+        };
         rect.fill = Some(FillDto {
             kind: "solid".to_string(),
             color_argb: Some(0xFFFF0000),
@@ -5057,11 +5065,7 @@ mod tests {
             .expect("union");
         let snapshot = handle.snapshot();
         assert!(snapshot.layers.iter().all(|l| l.id != other_id));
-        let base = snapshot
-            .layers
-            .iter()
-            .find(|l| l.id == base_id)
-            .unwrap();
+        let base = snapshot.layers.iter().find(|l| l.id == base_id).unwrap();
         assert_eq!(base.kind, LayerKindDto::Raster);
         assert_eq!(snapshot.selected_layer.as_deref(), Some(base_id.as_str()));
         let frame = handle.request_viewport(viewport_full(64)).expect("frame");
@@ -5090,7 +5094,9 @@ mod tests {
             sides: 5,
             inner_ratio: 0.5,
         });
-        rect.path = VectorPathDto { subpaths: Vec::new() };
+        rect.path = VectorPathDto {
+            subpaths: Vec::new(),
+        };
         rect.fill = Some(FillDto {
             kind: "solid".to_string(),
             color_argb: Some(0xFFFF0000),
@@ -5129,7 +5135,9 @@ mod tests {
             sides: 5,
             inner_ratio: 0.5,
         });
-        rect.path = VectorPathDto { subpaths: Vec::new() };
+        rect.path = VectorPathDto {
+            subpaths: Vec::new(),
+        };
         rect.fill = Some(FillDto {
             kind: "solid".to_string(),
             color_argb: Some(0xFFFF0000),
@@ -5154,11 +5162,7 @@ mod tests {
             .expect("soustraction");
         let snapshot = handle.snapshot();
         assert!(snapshot.layers.iter().all(|l| l.id != pixel_id));
-        let base = snapshot
-            .layers
-            .iter()
-            .find(|l| l.id == base_id)
-            .unwrap();
+        let base = snapshot.layers.iter().find(|l| l.id == base_id).unwrap();
         assert_eq!(base.kind, LayerKindDto::Vector);
         assert!(base.vector.is_some());
         let frame = handle.request_viewport(viewport_full(64)).expect("frame");
@@ -5186,7 +5190,9 @@ mod tests {
             sides: 5,
             inner_ratio: 0.5,
         });
-        rect.path = VectorPathDto { subpaths: Vec::new() };
+        rect.path = VectorPathDto {
+            subpaths: Vec::new(),
+        };
         rect.fill = Some(FillDto {
             kind: "solid".to_string(),
             color_argb: Some(0xFFFF0000),
@@ -5211,11 +5217,7 @@ mod tests {
             .expect("union");
         let snapshot = handle.snapshot();
         assert!(snapshot.layers.iter().all(|l| l.id != pixel_id));
-        let base = snapshot
-            .layers
-            .iter()
-            .find(|l| l.id == base_id)
-            .unwrap();
+        let base = snapshot.layers.iter().find(|l| l.id == base_id).unwrap();
         assert_eq!(base.kind, LayerKindDto::Raster);
         assert!(base.vector.is_none());
         let frame = handle.request_viewport(viewport_full(64)).expect("frame");

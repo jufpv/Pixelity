@@ -179,7 +179,7 @@ void main() {
         const NewDocumentSpec(name: 'Actions', width: 64, height: 48),
       );
       session.selectLayer('l-1');
-      session.selectTool('brush');
+      session.selectTool('draw');
       await _pumpEditor(tester, session);
 
       await _openAutoPanel(tester);

@@ -5,7 +5,7 @@ import 'package:imagin/domain/catalog.dart' as catalog;
 
 void main() {
   num valueOf(MockSession session, String owner, String controlId) {
-    final tool = catalog.toolById('brush')!;
+    final tool = catalog.toolById('draw')!;
     final control = tool.options.firstWhere((c) => c.id == controlId);
     return session.numberValue(owner, control);
   }
@@ -13,7 +13,7 @@ void main() {
   test('applyBrushPreset écrit les cinq valeurs et correspond au preset', () {
     final session = MockSession();
     addTearDown(session.dispose);
-    final owner = catalog.toolOwnerId('brush');
+    final owner = catalog.toolOwnerId('draw');
     final brush = catalog.brushes.first;
 
     applyBrushPreset(session, owner, brush);
@@ -29,7 +29,7 @@ void main() {
   test('un autre pinceau ne correspond pas après modification', () {
     final session = MockSession();
     addTearDown(session.dispose);
-    final owner = catalog.toolOwnerId('brush');
+    final owner = catalog.toolOwnerId('draw');
     final brush = catalog.brushes[0];
     final other = catalog.brushes[1];
 

@@ -42,7 +42,7 @@ void main() {
     _useSurface(tester, const Size(430, 900));
     final session = MockSession();
     addTearDown(session.dispose);
-    session.selectTool('brush');
+    session.selectTool('draw');
     session.selectLayer('l-bg');
 
     await tester.pumpWidget(ImaginApp(session: session));
@@ -80,7 +80,7 @@ void main() {
     _useSurface(tester, const Size(1200, 900));
     final session = MockSession();
     addTearDown(session.dispose);
-    session.selectTool('brush');
+    session.selectTool('draw');
     session.selectLayer('l-bg');
     session.setLanguage('English');
 
@@ -118,7 +118,7 @@ void main() {
     _useSurface(tester, const Size(1200, 900));
     final session = MockSession();
     addTearDown(session.dispose);
-    session.selectTool('brush');
+    session.selectTool('draw');
     session.selectLayer('l-bg');
 
     await tester.pumpWidget(

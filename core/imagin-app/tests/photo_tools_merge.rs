@@ -94,12 +94,12 @@ fn stroke_points(state: &mut SessionState, points: &[(f32, f32)]) {
 
 fn paint_brush(state: &mut SessionState, color: u32, size: f64, points: &[(f32, f32)]) {
     apply(state, SessionCommand::SelectTool("brush".to_string()));
-    set_number(state, "tool:brush", "color", color as f64);
-    set_number(state, "tool:brush", "size", size);
-    set_number(state, "tool:brush", "hardness", 1.0);
-    set_number(state, "tool:brush", "opacity", 1.0);
-    set_number(state, "tool:brush", "flow", 1.0);
-    set_number(state, "tool:brush", "smoothing", 0.0);
+    set_number(state, "tool:draw", "color", color as f64);
+    set_number(state, "tool:draw", "size", size);
+    set_number(state, "tool:draw", "hardness", 1.0);
+    set_number(state, "tool:draw", "opacity", 1.0);
+    set_number(state, "tool:draw", "flow", 1.0);
+    set_number(state, "tool:draw", "smoothing", 0.0);
     stroke_points(state, points);
 }
 

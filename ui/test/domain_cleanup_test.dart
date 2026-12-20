@@ -10,12 +10,12 @@ void main() {
   test(
     'helpers de catalogue : recherche, propriétaire et outils primaires',
     () {
-      expect(catalog.toolById('brush')?.name, 'Pinceau');
+      expect(catalog.toolById('draw')?.name, 'Dessin');
       expect(catalog.toolById('inconnu'), isNull);
-      expect(catalog.toolOwnerId('brush'), 'tool:brush');
+      expect(catalog.toolOwnerId('draw'), 'tool:draw');
       expect(catalog.isPrimaryTool('hand'), isTrue);
       expect(catalog.isPrimaryTool('wand'), isTrue);
-      expect(catalog.isPrimaryTool('brush'), isFalse);
+      expect(catalog.isPrimaryTool('draw'), isFalse);
     },
   );
 

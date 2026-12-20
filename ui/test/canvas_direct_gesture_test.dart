@@ -268,7 +268,7 @@ void main() {
     final presentedBefore = session.presented.length;
     final createdBefore = host.createdCount;
 
-    session.selectTool('brush');
+    session.selectTool('draw');
     await tester.pump();
     final gesture = await tester.startGesture(const Offset(400, 300));
     await tester.pump();

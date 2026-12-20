@@ -24,10 +24,7 @@ Color previewColorForControl(
   required String toolId,
   required String controlId,
 }) {
-  final control = controlById(
-    toolById(toolId)?.options ?? const [],
-    controlId,
-  );
+  final control = controlById(toolById(toolId)?.options ?? const [], controlId);
   final argb = control == null
       ? defaultToolColor
       : session.numberValue(ownerId, control).toInt();
@@ -159,10 +156,10 @@ class BottomOptionSliderButtons extends StatefulWidget {
 
   /// Contrôle dont la pilule affiche un aperçu de taille de trait.
   ///
-  /// Par défaut, seul le curseur `size` de la Gomme en affiche un.
+  /// Nul si aucun curseur n'affiche d'aperçu.
   final String? previewControlId;
 
-  /// Clé de l'aperçu de taille de trait (`erase-size-preview` par défaut).
+  /// Clé de l'aperçu de taille de trait.
   final String? previewKey;
 
   /// Couleur de l'aperçu de taille de trait (blanc par défaut).
@@ -231,7 +228,9 @@ class _BottomOptionSliderButtonsState extends State<BottomOptionSliderButtons>
 
   Widget _popup(BuildContext overlayContext) {
     final activeId = _openId;
-    if (activeId == null) return const SizedBox.shrink();
+    if (activeId == null || !widget.controlIds.contains(activeId)) {
+      return const SizedBox.shrink();
+    }
     final control = _toolControl(widget.ownerId, activeId);
     final link = _links[activeId];
     final triggerKey = _triggerKeys[activeId];
@@ -239,13 +238,9 @@ class _BottomOptionSliderButtonsState extends State<BottomOptionSliderButtons>
       return const SizedBox.shrink();
     }
     final icon = widget.icons[activeId] ?? Icons.tune;
-    final previewControlId =
-        widget.previewControlId ??
-        (widget.ownerId == 'tool:erase' ? 'size' : null);
+    final previewControlId = widget.previewControlId;
     final withSizePreview = activeId == previewControlId;
-    final previewKey =
-        widget.previewKey ??
-        (widget.ownerId == 'tool:erase' ? 'erase-size-preview' : '');
+    final previewKey = widget.previewKey ?? '';
     return Align(
       alignment: Alignment.topLeft,
       child: PillPopupFollower(

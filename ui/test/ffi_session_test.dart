@@ -326,13 +326,13 @@ void main() {
         // Deuxième frame après un petit trait : la frame reste cohérente et
         // conserve le même format de pixels, y compris si le cœur renvoie un
         // patch partiel.
-        session.selectTool('brush');
-        session.setNumber('tool:brush', 'color', 0xFFFF0000);
-        session.setNumber('tool:brush', 'size', 8);
-        session.setNumber('tool:brush', 'opacity', 1);
-        session.setNumber('tool:brush', 'flow', 1);
-        session.setNumber('tool:brush', 'hardness', 1);
-        session.setNumber('tool:brush', 'smoothing', 0);
+        session.selectTool('draw');
+        session.setNumber('tool:draw', 'color', 0xFFFF0000);
+        session.setNumber('tool:draw', 'size', 8);
+        session.setNumber('tool:draw', 'opacity', 1);
+        session.setNumber('tool:draw', 'flow', 1);
+        session.setNumber('tool:draw', 'hardness', 1);
+        session.setNumber('tool:draw', 'smoothing', 0);
         session.beginStroke(x: 20, y: 20);
         session.updateStroke(x: 28, y: 20);
         session.endStroke();
@@ -560,7 +560,7 @@ void main() {
       expect(session.selectedLayer?.id, session.layers[0].id);
       expect(session.selectedLayer?.visible, isTrue);
 
-      session.setNumber('tool:brush', 'color', 0xFFFFFF00);
+      session.setNumber('tool:draw', 'color', 0xFFFFFF00);
       for (final entry in {
         'size': 40.0,
         'opacity': 1.0,
@@ -568,7 +568,7 @@ void main() {
         'hardness': 1.0,
         'smoothing': 0.0,
       }.entries) {
-        session.setNumber('tool:brush', entry.key, entry.value);
+        session.setNumber('tool:draw', entry.key, entry.value);
       }
       session.beginStroke(x: 100, y: 100);
       session.updateStroke(x: 200, y: 200);
@@ -598,8 +598,8 @@ void main() {
         ),
       );
       await session.flush();
-      session.setNumber('tool:brush', 'color', 0xFFFF0000);
-      session.selectTool('brush');
+      session.setNumber('tool:draw', 'color', 0xFFFF0000);
+      session.selectTool('draw');
       for (final entry in {
         'size': 6.0,
         'opacity': 1.0,
@@ -607,7 +607,7 @@ void main() {
         'hardness': 1.0,
         'smoothing': 0.0,
       }.entries) {
-        session.setNumber('tool:brush', entry.key, entry.value);
+        session.setNumber('tool:draw', entry.key, entry.value);
       }
       const viewport = CanvasViewportRequest(
         x: 0,
@@ -971,7 +971,7 @@ void main() {
         ),
       );
       await session.flush();
-      session.setNumber('tool:brush', 'color', 0xFFFF0000);
+      session.setNumber('tool:draw', 'color', 0xFFFF0000);
       session.beginStroke(x: 8, y: 8);
       session.endStroke();
       await session.flush();
@@ -1179,7 +1179,7 @@ void main() {
         );
         expect(session.choiceValue('tool:select', modeOption), 'Ajouter');
 
-        session.setNumber('tool:brush', 'color', 0xFFFF0000);
+        session.setNumber('tool:draw', 'color', 0xFFFF0000);
         session.selectRectangle(
           x: 0,
           y: 0,
@@ -1192,12 +1192,12 @@ void main() {
         expect(session.selection?.width, 32);
         expect(session.selection?.coverage, closeTo(0.5, 0.01));
 
-        session.selectTool('brush');
-        session.setNumber('tool:brush', 'size', 10);
-        session.setNumber('tool:brush', 'opacity', 1);
-        session.setNumber('tool:brush', 'flow', 1);
-        session.setNumber('tool:brush', 'hardness', 1);
-        session.setNumber('tool:brush', 'smoothing', 0);
+        session.selectTool('draw');
+        session.setNumber('tool:draw', 'size', 10);
+        session.setNumber('tool:draw', 'opacity', 1);
+        session.setNumber('tool:draw', 'flow', 1);
+        session.setNumber('tool:draw', 'hardness', 1);
+        session.setNumber('tool:draw', 'smoothing', 0);
         session.beginStroke(x: 5, y: 30);
         session.updateStroke(x: 15, y: 30);
         session.updateStroke(x: 25, y: 30);
@@ -1206,11 +1206,11 @@ void main() {
         expect(session.history.last.label, 'Pinceau');
         expect(session.contentRevision, greaterThan(0));
         final brushColor = catalog
-            .toolById('brush')!
+            .toolById('draw')!
             .options
             .firstWhere((option) => option.id == 'color');
         expect(
-          session.numberValue('tool:brush', brushColor).toInt(),
+          session.numberValue('tool:draw', brushColor).toInt(),
           0xFFFF0000,
         );
 
@@ -1293,7 +1293,7 @@ void main() {
         ),
       );
       await session.flush();
-      session.setNumber('tool:brush', 'color', 0xFFFF0000);
+      session.setNumber('tool:draw', 'color', 0xFFFF0000);
       for (final entry in {
         'size': 10.0,
         'opacity': 1.0,
@@ -1301,7 +1301,7 @@ void main() {
         'hardness': 1.0,
         'smoothing': 0.0,
       }.entries) {
-        session.setNumber('tool:brush', entry.key, entry.value);
+        session.setNumber('tool:draw', entry.key, entry.value);
       }
       await session.flush();
       session.beginStroke(x: 5, y: 30);
@@ -1335,8 +1335,8 @@ void main() {
         ),
       );
       await session.flush();
-      session.setNumber('tool:brush', 'color', 0xFFFF0000);
-      session.selectTool('brush');
+      session.setNumber('tool:draw', 'color', 0xFFFF0000);
+      session.selectTool('draw');
       for (final entry in {
         'size': 20.0,
         'opacity': 1.0,
@@ -1344,7 +1344,7 @@ void main() {
         'hardness': 1.0,
         'smoothing': 0.0,
       }.entries) {
-        session.setNumber('tool:brush', entry.key, entry.value);
+        session.setNumber('tool:draw', entry.key, entry.value);
       }
       await session.flush();
       session.beginStroke(x: 8, y: 32);
@@ -1353,7 +1353,8 @@ void main() {
       session.endStroke();
       await session.flush();
 
-      session.selectTool('erase');
+      session.selectTool('draw');
+      session.setChoice('tool:draw', 'mode', 'Gomme');
       for (final entry in {
         'size': 10.0,
         'opacity': 1.0,
@@ -1361,7 +1362,7 @@ void main() {
         'hardness': 1.0,
         'smoothing': 0.0,
       }.entries) {
-        session.setNumber('tool:erase', entry.key, entry.value);
+        session.setNumber('tool:draw', entry.key, entry.value);
       }
       await session.flush();
       session.beginStroke(x: 20, y: 32);
@@ -1458,43 +1459,40 @@ void main() {
       },
     );
 
-    test(
-      'outils photo fusionnés : la variante active pilote le cœur et l historique',
-      () async {
-        session.createDocument(
-          const NewDocumentSpec(
-            name: 'Fusion M8',
-            width: 32,
-            height: 32,
-            background: '#808080',
-          ),
-        );
-        await session.flush();
-        session.selectTool('lightBrush');
-        session.setChoice('tool:lightBrush', 'mode', 'Assombrir');
-        session.setNumber('tool:lightBrush', 'size', 20);
-        session.setNumber('tool:lightBrush', 'exposure', 1);
-        session.beginStroke(x: 16, y: 16);
-        session.updateStroke(x: 16, y: 16);
-        session.endStroke();
-        await session.flush();
-        expect(session.history.last.label, 'Assombrir — Fond');
-        await session.requestViewport(
-          const CanvasViewportRequest(
-            x: 0,
-            y: 0,
-            width: 32,
-            height: 32,
-            outWidth: 32,
-            outHeight: 32,
-          ),
-        );
-        final frame = session.canvasFrame!;
-        final offset = (16 * 32 + 16) * 4;
-        expect(frame.pixels[offset], lessThan(128));
-        expect(frame.pixels[offset + 3], 255);
-      },
-    );
+    test('outils photo fusionnés : la variante active pilote le cœur et l historique', () async {
+      session.createDocument(
+        const NewDocumentSpec(
+          name: 'Fusion M8',
+          width: 32,
+          height: 32,
+          background: '#808080',
+        ),
+      );
+      await session.flush();
+      session.selectTool('lightBrush');
+      session.setChoice('tool:lightBrush', 'mode', 'Assombrir');
+      session.setNumber('tool:lightBrush', 'size', 20);
+      session.setNumber('tool:lightBrush', 'exposure', 1);
+      session.beginStroke(x: 16, y: 16);
+      session.updateStroke(x: 16, y: 16);
+      session.endStroke();
+      await session.flush();
+      expect(session.history.last.label, 'Assombrir — Fond');
+      await session.requestViewport(
+        const CanvasViewportRequest(
+          x: 0,
+          y: 0,
+          width: 32,
+          height: 32,
+          outWidth: 32,
+          outHeight: 32,
+        ),
+      );
+      final frame = session.canvasFrame!;
+      final offset = (16 * 32 + 16) * 4;
+      expect(frame.pixels[offset], lessThan(128));
+      expect(frame.pixels[offset + 3], 255);
+    });
 
     test('remplissage par diffusion : tolérance 100 puis annulation', () async {
       session.createDocument(
@@ -1556,13 +1554,13 @@ void main() {
         ),
       );
       await session.flush();
-      session.selectTool('brush');
-      session.setNumber('tool:brush', 'size', 10);
-      session.setNumber('tool:brush', 'opacity', 1);
-      session.setNumber('tool:brush', 'flow', 1);
-      session.setNumber('tool:brush', 'hardness', 1);
-      session.setNumber('tool:brush', 'smoothing', 0);
-      session.setNumber('tool:brush', 'color', 0xFFFF0000);
+      session.selectTool('draw');
+      session.setNumber('tool:draw', 'size', 10);
+      session.setNumber('tool:draw', 'opacity', 1);
+      session.setNumber('tool:draw', 'flow', 1);
+      session.setNumber('tool:draw', 'hardness', 1);
+      session.setNumber('tool:draw', 'smoothing', 0);
+      session.setNumber('tool:draw', 'color', 0xFFFF0000);
       final historyBefore = session.history.length;
       session.beginStroke(x: 10, y: 20);
       session.updateStroke(x: 40, y: 20);
@@ -1780,10 +1778,7 @@ void main() {
           height: 10,
         ),
         fill: const FillData.solid(0xFF112233),
-        stroke: const PathStrokeData(
-          colorArgb: 0xFF445566,
-          width: 2,
-        ),
+        stroke: const PathStrokeData(colorArgb: 0xFF445566, width: 2),
       );
       await session.flush();
       expect(session.lastError, isNull);
@@ -1805,89 +1800,92 @@ void main() {
       expect(session.history.last.label, 'Modifier le tracé — Logo');
     });
 
-    test('M7 : édition de nœuds coalescée en un geste et un historique', () async {
-      session.createDocument(
-        NewDocumentSpec(
-          name: 'Nœuds',
-          width: 64,
-          height: 64,
-          background: 'Transparent',
-        ),
-      );
-      await session.flush();
-      session.addVectorLayer(
-        VectorData(
-          path: VectorPathData([
-            SubpathData(
-              nodes: const [
-                PathNodeData(point: VectorPointData(10, 10)),
-                PathNodeData(point: VectorPointData(30, 10)),
-                PathNodeData(point: VectorPointData(30, 30)),
-              ],
-              closed: false,
-            ),
-          ]),
-          fill: const FillData.solid(0xFFFFFFFF),
-        ),
-        name: 'Tracé',
-      );
-      await session.flush();
-      final id = session.selectedLayer!.id;
-      final historyBefore = session.history.length;
-      session.beginNodeEdit(id);
-      session.updateNodeDrag(id, 0, 0, 'anchor', 12, 11);
-      session.updateNodeDrag(id, 0, 0, 'anchor', 14, 12);
-      session.updateNodeDrag(id, 0, 0, 'anchor', 16, 13);
-      session.endNodeEdit();
-      await session.flush();
-      expect(session.lastError, isNull);
-      final layer = session.layers.firstWhere((l) => l.id == id);
-      expect(layer.vector!.path.subpaths.single.nodes.first.point.x, 16);
-      expect(layer.vector!.path.subpaths.single.nodes.first.point.y, 13);
-      expect(session.history.length, historyBefore + 1);
-      expect(session.history.last.label, 'Modifier le tracé — Tracé');
+    test(
+      'M7 : édition de nœuds coalescée en un geste et un historique',
+      () async {
+        session.createDocument(
+          NewDocumentSpec(
+            name: 'Nœuds',
+            width: 64,
+            height: 64,
+            background: 'Transparent',
+          ),
+        );
+        await session.flush();
+        session.addVectorLayer(
+          VectorData(
+            path: VectorPathData([
+              SubpathData(
+                nodes: const [
+                  PathNodeData(point: VectorPointData(10, 10)),
+                  PathNodeData(point: VectorPointData(30, 10)),
+                  PathNodeData(point: VectorPointData(30, 30)),
+                ],
+                closed: false,
+              ),
+            ]),
+            fill: const FillData.solid(0xFFFFFFFF),
+          ),
+          name: 'Tracé',
+        );
+        await session.flush();
+        final id = session.selectedLayer!.id;
+        final historyBefore = session.history.length;
+        session.beginNodeEdit(id);
+        session.updateNodeDrag(id, 0, 0, 'anchor', 12, 11);
+        session.updateNodeDrag(id, 0, 0, 'anchor', 14, 12);
+        session.updateNodeDrag(id, 0, 0, 'anchor', 16, 13);
+        session.endNodeEdit();
+        await session.flush();
+        expect(session.lastError, isNull);
+        final layer = session.layers.firstWhere((l) => l.id == id);
+        expect(layer.vector!.path.subpaths.single.nodes.first.point.x, 16);
+        expect(layer.vector!.path.subpaths.single.nodes.first.point.y, 13);
+        expect(session.history.length, historyBefore + 1);
+        expect(session.history.last.label, 'Modifier le tracé — Tracé');
 
-      // Annulation d'un geste restaure le tracé initial sans historique.
-      session.beginNodeEdit(id);
-      session.updateNodeDrag(id, 0, 1, 'anchor', 40, 20);
-      session.cancelNodeEdit();
-      await session.flush();
-      expect(session.lastError, isNull);
-      final cancelled = session.layers.firstWhere((l) => l.id == id);
-      expect(cancelled.vector!.path.subpaths.single.nodes[1].point.x, 30);
-      expect(session.history.length, historyBefore + 1);
+        // Annulation d'un geste restaure le tracé initial sans historique.
+        session.beginNodeEdit(id);
+        session.updateNodeDrag(id, 0, 1, 'anchor', 40, 20);
+        session.cancelNodeEdit();
+        await session.flush();
+        expect(session.lastError, isNull);
+        final cancelled = session.layers.firstWhere((l) => l.id == id);
+        expect(cancelled.vector!.path.subpaths.single.nodes[1].point.x, 30);
+        expect(session.history.length, historyBefore + 1);
 
-      // Suppression, insertion et bascule lisse.
-      session.insertNode(id, 0, 0);
-      await session.flush();
-      expect(session.lastError, isNull);
-      var nodes = session.layers
-          .firstWhere((l) => l.id == id)
-          .vector!
-          .path
-          .subpaths
-          .single
-          .nodes;
-      expect(nodes.length, 4);
-      expect(nodes[1].point.x, closeTo(23, 0.1));
-      session.deleteNode(id, 0, 1);
-      await session.flush();
-      expect(session.lastError, isNull);
-      session.setNodeSmooth(id, 0, 0);
-      await session.flush();
-      expect(session.lastError, isNull);
-      nodes = session.layers
-          .firstWhere((l) => l.id == id)
-          .vector!
-          .path
-          .subpaths
-          .single
-          .nodes;
-      expect(nodes.length, 3);
-      expect(nodes.first.smooth, isTrue);
-      expect(nodes.first.inHandle, isNotNull);
-      expect(nodes.first.outHandle, isNotNull);
-    });
+        // Suppression, insertion et bascule lisse.
+        session.insertNode(id, 0, 0);
+        await session.flush();
+        expect(session.lastError, isNull);
+        var nodes = session.layers
+            .firstWhere((l) => l.id == id)
+            .vector!
+            .path
+            .subpaths
+            .single
+            .nodes;
+        expect(nodes.length, 4);
+        expect(nodes[1].point.x, closeTo(23, 0.1));
+        session.deleteNode(id, 0, 1);
+        await session.flush();
+        expect(session.lastError, isNull);
+        session.setNodeSmooth(id, 0, 0);
+        await session.flush();
+        expect(session.lastError, isNull);
+        nodes = session.layers
+            .firstWhere((l) => l.id == id)
+            .vector!
+            .path
+            .subpaths
+            .single
+            .nodes;
+        expect(nodes.length, 3);
+        expect(nodes.first.smooth, isTrue);
+        expect(nodes.first.inHandle, isNotNull);
+        expect(nodes.first.outHandle, isNotNull);
+      },
+    );
 
     test('M7 : glissement de nœud live sans rebuild UI et coalescé', () async {
       session.createDocument(
@@ -2267,8 +2265,8 @@ void main() {
         expect(session.layers.single.width, 0);
         expect(session.layers.single.height, 0);
 
-        session.selectTool('brush');
-        session.setNumber('tool:brush', 'color', 0xFFFF0000);
+        session.selectTool('draw');
+        session.setNumber('tool:draw', 'color', 0xFFFF0000);
         for (final entry in {
           'size': 12.0,
           'hardness': 1.0,
@@ -2276,7 +2274,7 @@ void main() {
           'flow': 1.0,
           'smoothing': 0.0,
         }.entries) {
-          session.setNumber('tool:brush', entry.key, entry.value);
+          session.setNumber('tool:draw', entry.key, entry.value);
         }
         await session.flush();
         session.beginStroke(x: 300, y: 300);
@@ -2352,8 +2350,8 @@ void main() {
           ),
         );
         await session.flush();
-        session.selectTool('brush');
-        final brush = catalog.toolById('brush')!;
+        session.selectTool('draw');
+        final brush = catalog.toolById('draw')!;
         for (final entry in {
           'size': 10.0,
           'opacity': 1.0,
@@ -2364,10 +2362,10 @@ void main() {
         }.entries) {
           if (entry.key == 'color') {
             final color = brush.options.firstWhere((o) => o.id == 'color');
-            session.setNumber('tool:brush', color.id, entry.value);
+            session.setNumber('tool:draw', color.id, entry.value);
           } else {
             final opt = brush.options.firstWhere((o) => o.id == entry.key);
-            session.setNumber('tool:brush', opt.id, entry.value);
+            session.setNumber('tool:draw', opt.id, entry.value);
           }
         }
         session.beginStroke(x: 10, y: 30);

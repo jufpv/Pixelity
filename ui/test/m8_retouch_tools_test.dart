@@ -10,7 +10,6 @@ import 'package:material_ui/material_ui.dart';
 
 const List<String> _retouchTools = [
   'patch',
-  'smudge',
   'lightBrush',
   'detailBrush',
   'warp',
@@ -50,22 +49,16 @@ void main() {
       );
       expect(scrollable, findsOneWidget);
 
-      // L'Estompe, Éclaircir / Assombrir, Détails et Tampon & réparation
-      // sont migrés dans les pilules du bas.
-      session.selectTool('smudge');
-      await tester.pumpAndSettle();
-      expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byKey(const ValueKey('bottom-pill-smudge')), findsOneWidget);
-
       for (final (id, pillKey) in const [
         ('lightBrush', 'bottom-pill-lightBrush'),
         ('detailBrush', 'bottom-pill-detailBrush'),
         ('patch', 'bottom-pill-patch'),
       ]) {
         final close = find.byKey(const ValueKey('bottom-options-close-button'));
-        await tester.tap(close);
-        await tester.pumpAndSettle();
+        if (close.evaluate().isNotEmpty) {
+          await tester.tap(close);
+          await tester.pumpAndSettle();
+        }
         final button = find.byKey(ValueKey('rail-tool-$id'));
         await tester.ensureVisible(button);
         await tester.pumpAndSettle();

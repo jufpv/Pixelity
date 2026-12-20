@@ -13,7 +13,6 @@ import 'package:imagin/domain/controls.dart';
 const _retouchTools = [
   'clone',
   'repair',
-  'smudge',
   'dodge',
   'burn',
   'sharpenBrush',
@@ -206,9 +205,23 @@ void main() {
       expectSlider('saturate', 'size', 1, 300, 60);
       expectSlider('saturate', 'strength', 0, 1, 0.4);
 
-      // RTC-05 / RTC-07
-      expectSlider('smudge', 'size', 1, 300, 50);
-      expectSlider('smudge', 'strength', 0, 1, 0.5);
+      // Outil Dessin fusionné : modes Peinture, Estompe et Gomme sur les
+      // mêmes réglages partagés.
+      final draw = catalog.toolById('draw');
+      if (draw == null) {
+        errors.add('outil draw absent du catalogue');
+      } else {
+        expectChoice('draw', 'mode', [
+          'Peinture',
+          'Estompe',
+          'Gomme',
+        ], 'Peinture');
+        expectSlider('draw', 'size', 1, 500, 40);
+        expectSlider('draw', 'hardness', 0, 1, 0.7);
+        expectSlider('draw', 'strength', 0, 1, 0.5);
+      }
+
+      // RTC-07
       expectSlider('warp', 'size', 10, 500, 150);
       expectSlider('warp', 'strength', 0, 1, 0.5);
       expectChoice('warp', 'mode', [

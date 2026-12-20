@@ -12,7 +12,7 @@
 | SRC-01 | G:smudge — https://support.apple.com/guide/pixelmator-pro/pix42f1fe0a7/mac | 2026-12-15 | Guide v5.0 : outil d'estompe qui étale et mélange les pixels le long du geste, avec taille, force et peinture avec la couleur d'avant-plan (reformulé). |
 | SRC-02 | G:reshape — https://support.apple.com/guide/pixelmator-pro/pixab55580d5/mac | 2026-12-15 | Guide v5.0 : déformation locale de formes/calques par pinceaux de déplacement, contraction/expansion et rotation (reformulé). |
 | SRC-03 | G:warp — https://support.apple.com/guide/pixelmator-pro/md49514rvgv2/mac | 2026-12-15 | Guide v5.0 : outil de déformation (warp) par pinceau avec taille, force et sens de déformation (pousser, tirer, contracter, expanser, tourner) (reformulé). |
-| SRC-04 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Outil `smudge` (« Estompe », raccourci R, groupe Retouche) : `size` 1..300 px (défaut 50), `strength` 0..1 (défaut 0,5). Outil `warp` (« Déformation », raccourci R, groupe Retouche) : `size` 10..500 px (défaut 150), `strength` 0..1 (défaut 0,5), `mode` « Sens » choix `Pousser`/`Tirer`/`Contracter`/`Expanser`/`Tourner` (défaut `Pousser`). |
+| SRC-04 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Outil fusionné `draw` (« Dessin », raccourci B, groupe Peinture) : mode `Peinture`/`Estompe`/`Gomme` et réglages partagés `size` 1..500 px (défaut 40), `hardness` 0..1 (défaut 0,7), `color`, `opacity`, `flow`, `pressure`, `strength` 0..1 (défaut 0,5), `smoothing`, `spacing`, `blend`, `restore`. Outil `warp` (« Déformation », raccourci F, groupe Retouche) : `size` 10..500 px (défaut 150), `strength` 0..1 (défaut 0,5), `mode` « Sens » choix `Pousser`/`Tirer`/`Contracter`/`Expanser`/`Tourner` (défaut `Pousser`). |
 | SRC-05 | `docs/FEATURES.md` §7 (RTC-05, RTC-07), `docs/PLAN.md` §5 (M8), `docs/ARCHITECTURE.md` §3.1, §3.3 | 2026-12-15 | Estompe et warp sont V2, retouche classique déterministe sans ML ; historique par geste (ADR-0017), moteur de pinceau/transactions (ADR-0020), tuiles 256² et composition linéaire prémultipliée. |
 | SRC-06 | `core/imagin-core/src/retouch.rs`, ADR-0033, ADR-0017, ADR-0020 | 2026-12-15 | Socle `imagin-core::retouch` en cours ; décision M8 : opérations classiques CPU pures, réversibles par snapshot COW, une entrée d'historique par geste, aucun modèle IA. |
 | SRC-07 | Concepts publics d'estompe par tampon porté, de champ de déplacement et d'échantillonnage bilinéaire inverse | 2026-12-15 | Outils classiques de peinture/déformation ; formules et champs définis par nous, aucune implémentation tierce copiée. |
@@ -52,7 +52,7 @@ corriger une silhouette ou un détail, sans outil vectoriel ni modèle IA.
 
 | Outil | Contrôles | Plage | Défaut | Remarque |
 |---|---|---|---|---|
-| `smudge` (RTC-05) | `size`, `strength` | 1..300 px ; 0..1 | 50 px ; 0,5 | Peint avec la couleur d'avant-plan en étalant/ramenant les pixels. |
+| `draw` mode `Estompe` (RTC-05) | `size`, `hardness`, `strength`, `smoothing`, `spacing`, `pressure` | 1..500 px ; 0..1 ; 0..1 ; 0..1 ; 0,01..1 ; 0..1 | 40 px ; 0,7 ; 0,5 ; 0,2 ; 0,08 ; 0,6 | Peint avec la couleur d'avant-plan partagée `color` en étalant/ramenant les pixels ; mêmes réglages que les modes Peinture et Gomme. |
 | `warp` (RTC-07) | `size`, `strength`, `mode` | 10..500 px ; 0..1 ; `Pousser`/`Tirer`/`Contracter`/`Expanser`/`Tourner` | 150 px ; 0,5 ; `Pousser` | Sens de déformation appliqué par chaque stamp. |
 
 ### Paramètres internes (définis par nous)
@@ -74,7 +74,7 @@ accès réseau/ML. Un trait est découpé en stamps réguliers le long de la pol
 stamps est l'ordre du geste. Une entrée d'historique unique à la fin du trait ; seules les
 tuiles 256² intersectant l'empreinte sont invalidées.
 
-### RTC-05 — Estompe (`smudge`)
+### RTC-05 — Estompe (mode `Estompe` de l'outil `draw`)
 
 1. **Initialisation.** Au premier stamp centré en `c_0`, initialiser le tampon porté `T`
    avec la couleur d'avant-plan courante `(r, g, b, a)` (convertie en linéaire prémultiplié ;
@@ -166,7 +166,7 @@ tuiles 256² intersectant l'empreinte sont invalidées.
       **Vérifié** : `determinisme_et_base_immuable_pour_tous_les_outils` et
       `cadre_pointeur_et_couverture_maximale_sans_double_effet` (comparaison tracé direct vs
       subdivisé pour les 9 outils, dont smudge et warp) ; aucun aléa dans le module.
-- [ ] Smudge : sur une mire à bandes verticales, un trait horizontal étale les couleurs
+- [ ] Smudge (mode `Estompe` de Dessin) : sur une mire à bandes verticales, un trait horizontal étale les couleurs
       dans le sens du geste avec continuité et sans bord net ; dépôt de la couleur d'avant-plan
       choisie le long du trait, avec bord doux ; `strength` croissant augmente l'étalement de
       façon monotone ; alpha correct sur calque transparent.

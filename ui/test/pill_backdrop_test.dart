@@ -137,7 +137,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
+      await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
       await tester.pumpAndSettle();
 
       final rootKey = _backdropOf(
@@ -164,7 +164,7 @@ void main() {
 
       // Pilule du bas elle-même : teinte grise translucide issue du panneau
       // Couleurs, flou conservé dans le groupe partagé.
-      final bottomPill = find.byKey(const ValueKey('bottom-pill-brush'));
+      final bottomPill = find.byKey(const ValueKey('bottom-pill-draw'));
       expectSameBackdrop(bottomPill);
       final bottomGlass = tester.widget<GlassPanel>(
         find.descendant(of: bottomPill, matching: find.byType(GlassPanel)),
@@ -200,37 +200,37 @@ void main() {
 
       // Popup curseur de taille du pinceau.
       await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:brush-size')),
+        find.byKey(const ValueKey('control-slider-tool:draw-size')),
       );
       await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('brush-value-slider-pill')));
+      expectSameBackdrop(find.byKey(const ValueKey('draw-value-slider-pill')));
       await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:brush-size')),
+        find.byKey(const ValueKey('control-slider-tool:draw-size')),
       );
       await tester.pumpAndSettle();
 
       // Popup Mode de fusion du pinceau.
       await tester.tap(
-        find.byKey(const ValueKey('control-choice-tool:brush-blend')),
+        find.byKey(const ValueKey('control-choice-tool:draw-blend')),
       );
       await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('brush-blend-pill')));
+      expectSameBackdrop(find.byKey(const ValueKey('draw-blend-pill')));
       await tester.tap(
-        find.byKey(const ValueKey('control-choice-tool:brush-blend')),
+        find.byKey(const ValueKey('control-choice-tool:draw-blend')),
       );
       await tester.pumpAndSettle();
 
-      // Popup curseur de taille de la Gomme.
-      session.selectTool('erase');
+      // Popup curseur de taille en mode Gomme (outil Dessin fusionné).
+      session.setChoice('tool:draw', 'mode', 'Gomme');
       await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-erase')));
+      expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-draw')));
       await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:erase-size')),
+        find.byKey(const ValueKey('control-slider-tool:draw-size')),
       );
       await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('erase-value-slider-pill')));
+      expectSameBackdrop(find.byKey(const ValueKey('draw-value-slider-pill')));
       await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:erase-size')),
+        find.byKey(const ValueKey('control-slider-tool:draw-size')),
       );
       await tester.pumpAndSettle();
 

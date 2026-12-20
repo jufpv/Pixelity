@@ -3,12 +3,17 @@ import 'models.dart';
 import 'session.dart';
 
 /// Vrai si les réglages courants du pinceau correspondent à [brush].
-bool brushPresetMatches(ImaginSession session, String ownerId, BrushSpec brush) {
-  final options = toolById('brush')!.options;
+bool brushPresetMatches(
+  ImaginSession session,
+  String ownerId,
+  BrushSpec brush,
+) {
+  final options = toolById('draw')!.options;
   double value(String id) => session
       .numberValue(ownerId, options.firstWhere((c) => c.id == id))
       .toDouble();
-  bool close(String id, double expected) => (value(id) - expected).abs() < 0.001;
+  bool close(String id, double expected) =>
+      (value(id) - expected).abs() < 0.001;
   return close('size', brush.size) &&
       close('hardness', brush.hardness) &&
       close('opacity', brush.opacity) &&

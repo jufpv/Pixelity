@@ -196,7 +196,7 @@ void main() {
     session.createDocument(
       const NewDocumentSpec(name: 'Test', width: 100, height: 100),
     );
-    session.selectTool('brush');
+    session.selectTool('draw');
     await _pumpCanvas(tester, session);
     await tester.pump();
     final initialRevision = session.contentRevision;
@@ -221,7 +221,7 @@ void main() {
     tester.view.physicalSize = const Size(400, 400);
     addTearDown(tester.view.reset);
 
-    for (final tool in const ['brush', 'erase']) {
+    for (final mode in const ['Peinture', 'Gomme']) {
       final session = _RustFrameSession(null);
       addTearDown(session.dispose);
       session.createDocument(
@@ -231,7 +231,8 @@ void main() {
       session.beginLayerTransform(layerId);
       session.updateLayerTransform(layerId, 20, 10);
       session.endLayerTransform();
-      session.selectTool(tool);
+      session.selectTool('draw');
+      session.setChoice('tool:draw', 'mode', mode);
       await _pumpCanvas(tester, session);
       await tester.pump();
       final before = session.contentRevision;
@@ -257,7 +258,8 @@ void main() {
     session.createDocument(
       const NewDocumentSpec(name: 'Test', width: 100, height: 100),
     );
-    session.selectTool('erase');
+    session.selectTool('draw');
+    session.setChoice('tool:draw', 'mode', 'Gomme');
     await _pumpCanvas(tester, session);
     await tester.pump();
     final initialRevision = session.contentRevision;
@@ -283,7 +285,7 @@ void main() {
     session.createDocument(
       const NewDocumentSpec(name: 'Test', width: 100, height: 100),
     );
-    session.selectTool('brush');
+    session.selectTool('draw');
     await _pumpCanvas(tester, session);
     await tester.pump();
     await tester.runAsync(() async {
@@ -620,7 +622,7 @@ void main() {
       expect(session.requests, isNotEmpty);
       final initial = session.requests.last;
       expect(math.max(initial.outWidth, initial.outHeight), greaterThan(1024));
-      session.selectTool('brush');
+      session.selectTool('draw');
       await tester.pump();
 
       final gesture = await tester.startGesture(const Offset(400, 300));

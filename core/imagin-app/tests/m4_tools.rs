@@ -72,11 +72,11 @@ fn paint_dab(state: &mut SessionState, x: f32, y: f32) {
 }
 
 fn paint_full(state: &mut SessionState, width: u32, height: u32) {
-    set_number(state, "tool:brush", "size", 500.0);
-    set_number(state, "tool:brush", "opacity", 1.0);
-    set_number(state, "tool:brush", "flow", 1.0);
-    set_number(state, "tool:brush", "hardness", 1.0);
-    set_number(state, "tool:brush", "smoothing", 0.0);
+    set_number(state, "tool:draw", "size", 500.0);
+    set_number(state, "tool:draw", "opacity", 1.0);
+    set_number(state, "tool:draw", "flow", 1.0);
+    set_number(state, "tool:draw", "hardness", 1.0);
+    set_number(state, "tool:draw", "smoothing", 0.0);
     apply(
         state,
         SessionCommand::BeginStroke {
@@ -228,10 +228,10 @@ fn selection_ellipse_lasso_polygone_et_modifications() {
 fn baguette_magique_et_plage_de_couleurs() {
     let mut state = new_state(64, 64);
     // Peinture d'un aplat rouge opaque sur tout le calque.
-    set_number(&mut state, "tool:brush", "color", 0xFFFF0000u32 as f64);
+    set_number(&mut state, "tool:draw", "color", 0xFFFF0000u32 as f64);
     paint_full(&mut state, 64, 64);
-    set_number(&mut state, "tool:brush", "color", 0xFF00FF00u32 as f64);
-    set_number(&mut state, "tool:brush", "size", 12.0);
+    set_number(&mut state, "tool:draw", "color", 0xFF00FF00u32 as f64);
+    set_number(&mut state, "tool:draw", "size", 12.0);
     paint_dab(&mut state, 32.0, 32.0);
 
     apply(
@@ -268,7 +268,7 @@ fn baguette_magique_et_plage_de_couleurs() {
 #[test]
 fn trait_annule_restaure_contenu_et_branche_future() {
     let mut state = new_state(64, 64);
-    set_number(&mut state, "tool:brush", "color", 0xFFFF0000u32 as f64);
+    set_number(&mut state, "tool:draw", "color", 0xFFFF0000u32 as f64);
     paint_full(&mut state, 64, 64);
     // Annule le premier trait : une branche future (rouge) existe.
     apply(&mut state, SessionCommand::Undo);
@@ -277,12 +277,12 @@ fn trait_annule_restaure_contenu_et_branche_future() {
     assert_eq!(before.history_index, 0);
     assert!(before.can_redo);
 
-    set_number(&mut state, "tool:brush", "size", 10.0);
-    set_number(&mut state, "tool:brush", "hardness", 1.0);
-    set_number(&mut state, "tool:brush", "opacity", 1.0);
-    set_number(&mut state, "tool:brush", "flow", 1.0);
-    set_number(&mut state, "tool:brush", "smoothing", 0.0);
-    set_number(&mut state, "tool:brush", "color", 0xFF00FF00u32 as f64);
+    set_number(&mut state, "tool:draw", "size", 10.0);
+    set_number(&mut state, "tool:draw", "hardness", 1.0);
+    set_number(&mut state, "tool:draw", "opacity", 1.0);
+    set_number(&mut state, "tool:draw", "flow", 1.0);
+    set_number(&mut state, "tool:draw", "smoothing", 0.0);
+    set_number(&mut state, "tool:draw", "color", 0xFF00FF00u32 as f64);
     apply(
         &mut state,
         SessionCommand::BeginStroke {
@@ -321,11 +321,11 @@ fn trait_annule_restaure_contenu_et_branche_future() {
 fn peinture_ignore_calque_non_raster_verrouille_ou_invisible() {
     let mut state = new_state(64, 64);
     let raster = state.snapshot().layers[0].id.clone();
-    set_number(&mut state, "tool:brush", "size", 20.0);
-    set_number(&mut state, "tool:brush", "opacity", 1.0);
-    set_number(&mut state, "tool:brush", "flow", 1.0);
-    set_number(&mut state, "tool:brush", "hardness", 1.0);
-    set_number(&mut state, "tool:brush", "smoothing", 0.0);
+    set_number(&mut state, "tool:draw", "size", 20.0);
+    set_number(&mut state, "tool:draw", "opacity", 1.0);
+    set_number(&mut state, "tool:draw", "flow", 1.0);
+    set_number(&mut state, "tool:draw", "hardness", 1.0);
+    set_number(&mut state, "tool:draw", "smoothing", 0.0);
 
     // Calque actif non raster : aucun pixel ni entrée d'historique.
     apply(
@@ -376,12 +376,12 @@ fn masquer_le_fond_selectionne_bascule_sur_le_calque_peignable() {
         Some(state.snapshot().layers[0].id.as_str()),
         "le calque caché ne doit pas rester la cible de peinture"
     );
-    set_number(&mut state, "tool:brush", "color", 0xFFFFFF00u32 as f64);
-    set_number(&mut state, "tool:brush", "size", 10.0);
-    set_number(&mut state, "tool:brush", "opacity", 1.0);
-    set_number(&mut state, "tool:brush", "flow", 1.0);
-    set_number(&mut state, "tool:brush", "hardness", 1.0);
-    set_number(&mut state, "tool:brush", "smoothing", 0.0);
+    set_number(&mut state, "tool:draw", "color", 0xFFFFFF00u32 as f64);
+    set_number(&mut state, "tool:draw", "size", 10.0);
+    set_number(&mut state, "tool:draw", "opacity", 1.0);
+    set_number(&mut state, "tool:draw", "flow", 1.0);
+    set_number(&mut state, "tool:draw", "hardness", 1.0);
+    set_number(&mut state, "tool:draw", "smoothing", 0.0);
     paint_dab(&mut state, 20.0, 20.0);
     let frame = compose_document(&state.document_model());
     assert_eq!(pixel(&frame, 20, 20), Rgba8::rgb(255, 255, 0));
@@ -466,13 +466,13 @@ fn modifications_de_selection_sans_effet_ignorees() {
 #[test]
 fn pinceau_geste_unique_et_annulation() {
     let mut state = new_state(64, 64);
-    set_number(&mut state, "tool:brush", "color", 0xFF204080u32 as f64);
-    set_number(&mut state, "tool:brush", "size", 10.0);
-    set_number(&mut state, "tool:brush", "hardness", 1.0);
-    set_number(&mut state, "tool:brush", "opacity", 1.0);
-    set_number(&mut state, "tool:brush", "flow", 1.0);
-    set_number(&mut state, "tool:brush", "smoothing", 0.0);
-    set_number(&mut state, "tool:brush", "spacing", 0.1);
+    set_number(&mut state, "tool:draw", "color", 0xFF204080u32 as f64);
+    set_number(&mut state, "tool:draw", "size", 10.0);
+    set_number(&mut state, "tool:draw", "hardness", 1.0);
+    set_number(&mut state, "tool:draw", "opacity", 1.0);
+    set_number(&mut state, "tool:draw", "flow", 1.0);
+    set_number(&mut state, "tool:draw", "smoothing", 0.0);
+    set_number(&mut state, "tool:draw", "spacing", 0.1);
 
     let before_history = state.snapshot().history.len();
     apply(
@@ -525,7 +525,7 @@ fn pinceau_geste_unique_et_annulation() {
 #[test]
 fn gomme_reduit_alpha_et_la_selection_clippe() {
     let mut state = new_state(64, 64);
-    set_number(&mut state, "tool:brush", "color", 0xFFFFFFFFu32 as f64);
+    set_number(&mut state, "tool:draw", "color", 0xFFFFFFFFu32 as f64);
     paint_full(&mut state, 64, 64);
 
     // La sélection limite la gomme au quart gauche.
@@ -568,7 +568,7 @@ fn gomme_reduit_alpha_et_la_selection_clippe() {
 #[test]
 fn selection_convertie_en_masque() {
     let mut state = new_state(64, 64);
-    set_number(&mut state, "tool:brush", "color", 0xFFFFFFFFu32 as f64);
+    set_number(&mut state, "tool:draw", "color", 0xFFFFFFFFu32 as f64);
     paint_full(&mut state, 64, 64);
     apply(
         &mut state,
@@ -622,7 +622,7 @@ fn selection_convertie_en_masque() {
 #[test]
 fn recadrage_non_destructif_et_reversible() {
     let mut state = new_state(128, 96);
-    set_number(&mut state, "tool:brush", "color", 0xFFFF0000u32 as f64);
+    set_number(&mut state, "tool:draw", "color", 0xFFFF0000u32 as f64);
     paint_full(&mut state, 128, 96);
     let full = state.snapshot();
     let revision_before = full.render_revision;
@@ -674,7 +674,7 @@ fn recadrage_non_destructif_et_reversible() {
 #[test]
 fn redressement_rotation_et_masque_suivent_la_vue() {
     let mut state = new_state(64, 64);
-    set_number(&mut state, "tool:brush", "color", 0xFF00FF00u32 as f64);
+    set_number(&mut state, "tool:draw", "color", 0xFF00FF00u32 as f64);
     paint_full(&mut state, 64, 64);
     apply(
         &mut state,
@@ -696,7 +696,7 @@ fn redressement_rotation_et_masque_suivent_la_vue() {
 #[test]
 fn transformations_de_calque_et_historique() {
     let mut state = new_state(64, 64);
-    set_number(&mut state, "tool:brush", "color", 0xFFFFFFFFu32 as f64);
+    set_number(&mut state, "tool:draw", "color", 0xFFFFFFFFu32 as f64);
     paint_full(&mut state, 64, 64);
     let layer_id = state.snapshot().layers[0].id.clone();
 
@@ -760,7 +760,7 @@ fn transformations_de_calque_et_historique() {
 #[test]
 fn duplication_copie_le_contenu_et_suppression_liber_les_tuiles() {
     let mut state = new_state(64, 64);
-    set_number(&mut state, "tool:brush", "color", 0xFF112233u32 as f64);
+    set_number(&mut state, "tool:draw", "color", 0xFF112233u32 as f64);
     paint_full(&mut state, 64, 64);
     let layer_id = state.snapshot().layers[0].id.clone();
     let bytes_before = state.content_bytes();
@@ -800,7 +800,7 @@ fn couche_sans_contenu_peinte_par_tuiles_cow() {
         .clone()
         .expect("nouveau calque");
     assert_ne!(first, second);
-    set_number(&mut state, "tool:brush", "color", 0xFFFF0000u32 as f64);
+    set_number(&mut state, "tool:draw", "color", 0xFFFF0000u32 as f64);
     paint_full(&mut state, 32, 32);
     let content: Arc<TileGrid> = state
         .document_model()

@@ -1926,15 +1926,13 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   // --- gestes d'outils M4 -------------------------------------------------
 
-  bool _isBrushTool(ImaginSession session) =>
-      session.activeToolId == 'brush' || session.activeToolId == 'erase';
+  bool _isBrushTool(ImaginSession session) => session.activeToolId == 'draw';
 
   /// Outils de retouche M8 : leurs gestes sont streamés directement au cœur
   /// (begin/update/end), comme le pinceau et la gomme.
   static const Set<String> _retouchToolIds = {
     'clone',
     'repair',
-    'smudge',
     'dodge',
     'burn',
     'sharpenBrush',

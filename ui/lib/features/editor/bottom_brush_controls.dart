@@ -3,8 +3,11 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/choice_pill.dart';
+import '../../core/eraser_icon.dart';
 import '../../core/pill.dart';
 import '../../core/pill_popup.dart';
+import '../../core/pill_switch.dart';
+import '../../core/smudge_icon.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
@@ -14,61 +17,138 @@ import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
 import 'brush_type_selector.dart';
 
-const String _brushOwnerId = 'tool:brush';
+const String _drawOwnerId = 'tool:draw';
 
-ControlSpec? _brushControl(String id) =>
-    controlById(toolById('brush')?.options ?? const [], id);
+ControlSpec? _drawControl(String id) =>
+    controlById(toolById('draw')?.options ?? const [], id);
 
-const Map<String, IconData> _brushControlIcons = {
+String _drawMode(ImaginSession session) {
+  final control = _drawControl('mode');
+  if (control == null) return 'Peinture';
+  final value = session.choiceValue(_drawOwnerId, control);
+  return value.isEmpty ? control.defaultChoice : value;
+}
+
+const Map<String, IconData> _drawControlIcons = {
   'size': Icons.line_weight,
   'hardness': Icons.blur_on,
   'opacity': Icons.opacity,
   'flow': Icons.water_drop_outlined,
+  'pressure': Icons.speed,
+  'strength': Icons.water_drop_outlined,
   'smoothing': Icons.gesture,
   'spacing': Icons.drag_indicator,
 };
 
-/// Première pilule de l'outil Pinceau : type de pinceau, couleur et mode de
-/// fusion. Tous les boutons sont des `PillButton` 40 × 40 à icône seule.
-class BottomBrushControls extends StatelessWidget {
-  const BottomBrushControls({super.key, required this.session});
+/// Première pilule de l'outil Dessin : mode (Peinture, Estompe, Gomme),
+/// type de pinceau, couleur et mode de fusion.
+class BottomDrawControls extends StatelessWidget {
+  const BottomDrawControls({super.key, required this.session});
 
   final ImaginSession session;
 
   @override
   Widget build(BuildContext context) {
-    final color = _brushControl('color');
-    final blend = _brushControl('blend');
-    return BottomPillLayout(
-      children: [
-        BrushTypeSelector(session: session),
-        if (color != null)
-          BottomOptionColorButton(
-            session: session,
-            ownerId: _brushOwnerId,
-            control: color,
-            icon: Icons.brush,
-          ),
-        if (blend != null)
-          _BrushBlendSelector(control: blend, session: session),
-      ],
+    final color = _drawControl('color');
+    final blend = _drawControl('blend');
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final mode = _drawMode(session);
+        return BottomPillLayout(
+          children: [
+            BottomDrawModeSwitch(session: session),
+            BrushTypeSelector(session: session),
+            if (color != null)
+              BottomOptionColorButton(
+                session: session,
+                ownerId: _drawOwnerId,
+                control: color,
+                icon: Icons.brush,
+              ),
+            if (blend != null && mode == 'Peinture')
+              _DrawBlendSelector(control: blend, session: session),
+          ],
+        );
+      },
     );
   }
 }
 
-/// Sélecteur du mode de fusion du pinceau dans une pilule flottante sous le bouton.
-class _BrushBlendSelector extends StatefulWidget {
-  const _BrushBlendSelector({required this.control, required this.session});
+/// Interrupteur segmenté du mode de dessin : Peinture, Estompe ou Gomme.
+class BottomDrawModeSwitch extends StatelessWidget {
+  const BottomDrawModeSwitch({super.key, required this.session});
+
+  final ImaginSession session;
+
+  IconData _icon(String option) => switch (option) {
+    'Estompe' => Icons.blur_on,
+    'Gomme' => Icons.cleaning_services_outlined,
+    _ => Icons.brush,
+  };
+
+  Widget Function(Color)? _iconBuilder(String option) {
+    if (option == 'Estompe') {
+      return (color) => SmudgeIcon(
+        key: const ValueKey('draw-mode-smudge-icon'),
+        size: 18,
+        color: color,
+      );
+    }
+    if (option == 'Gomme') {
+      return (color) => EraserIcon(
+        key: const ValueKey('draw-mode-eraser-icon'),
+        size: 18,
+        color: color,
+      );
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final modeControl = _drawControl('mode');
+    final options =
+        modeControl?.options ?? const ['Peinture', 'Estompe', 'Gomme'];
+    final axis = BottomPillAxisScope.of(context);
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        return PillSwitch<String>(
+          key: const ValueKey('draw-mode-switch'),
+          value: _drawMode(session),
+          axis: axis,
+          options: [
+            for (final option in options)
+              PillSwitchOption<String>(
+                value: option,
+                icon: _icon(option),
+                tooltip: option,
+                key: ValueKey('draw-mode-$option'),
+                iconBuilder: _iconBuilder(option),
+              ),
+          ],
+          onChanged: (value) => session.setChoice(_drawOwnerId, 'mode', value),
+        );
+      },
+    );
+  }
+}
+
+/// Sélecteur du mode de fusion du dessin dans une pilule flottante sous le
+/// bouton.
+class _DrawBlendSelector extends StatefulWidget {
+  const _DrawBlendSelector({required this.control, required this.session});
 
   final ControlSpec control;
   final ImaginSession session;
 
   @override
-  State<_BrushBlendSelector> createState() => _BrushBlendSelectorState();
+  State<_DrawBlendSelector> createState() => _DrawBlendSelectorState();
 }
 
-class _BrushBlendSelectorState extends State<_BrushBlendSelector>
-    with SharedBackdropGroupState<_BrushBlendSelector> {
+class _DrawBlendSelectorState extends State<_DrawBlendSelector>
+    with SharedBackdropGroupState<_DrawBlendSelector> {
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _link = LayerLink();
   final GlobalKey _triggerKey = GlobalKey();
@@ -91,7 +171,7 @@ class _BrushBlendSelectorState extends State<_BrushBlendSelector>
   }
 
   String _currentValue() {
-    final raw = widget.session.choiceValue(_brushOwnerId, widget.control);
+    final raw = widget.session.choiceValue(_drawOwnerId, widget.control);
     return raw.isEmpty ? 'Normal' : raw;
   }
 
@@ -117,9 +197,9 @@ class _BrushBlendSelectorState extends State<_BrushBlendSelector>
               final selected = _currentValue();
               return inSharedBackdropGroup(
                 KeyedSubtree(
-                  key: const ValueKey('brush-blend-pill'),
+                  key: const ValueKey('draw-blend-pill'),
                   child: Pill(
-                    key: const ValueKey('brush-blend-options-pill'),
+                    key: const ValueKey('draw-blend-options-pill'),
                     child: SizedBox(
                       width: width,
                       child: ConstrainedBox(
@@ -131,13 +211,13 @@ class _BrushBlendSelectorState extends State<_BrushBlendSelector>
                             children: [
                               for (final mode in widget.control.options)
                                 ChoicePill(
-                                  key: ValueKey('brush-blend-$mode'),
+                                  key: ValueKey('draw-blend-$mode'),
                                   label: mode,
                                   selected: mode == selected,
                                   fontSize: 10.5,
                                   onSelected: () {
                                     widget.session.setChoice(
-                                      _brushOwnerId,
+                                      _drawOwnerId,
                                       widget.control.id,
                                       mode,
                                     );
@@ -172,7 +252,7 @@ class _BrushBlendSelectorState extends State<_BrushBlendSelector>
           child: SizedBox(
             width: PillButton.width,
             child: PillButton(
-              key: const ValueKey('control-choice-tool:brush-blend'),
+              key: const ValueKey('control-choice-tool:draw-blend'),
               icon: Icons.merge_type,
               tooltip: widget.control.label,
               active: _open,
@@ -185,10 +265,10 @@ class _BrushBlendSelectorState extends State<_BrushBlendSelector>
   }
 }
 
-/// Boutons de réglages numériques du Pinceau. Chaque bouton ouvre la pilule
-/// réutilisable [PillSlider] sous lui.
-class BottomBrushSlidersControls extends StatelessWidget {
-  const BottomBrushSlidersControls({
+/// Boutons de réglages numériques de l'outil Dessin. Chaque bouton ouvre la
+/// pilule réutilisable [PillSlider] sous lui.
+class BottomDrawSlidersControls extends StatelessWidget {
+  const BottomDrawSlidersControls({
     super.key,
     required this.session,
     required this.controlIds,
@@ -201,18 +281,61 @@ class BottomBrushSlidersControls extends StatelessWidget {
   Widget build(BuildContext context) {
     return BottomOptionSliderButtons(
       session: session,
-      ownerId: _brushOwnerId,
+      ownerId: _drawOwnerId,
       controlIds: controlIds,
-      icons: _brushControlIcons,
-      keyPrefix: 'brush',
+      icons: _drawControlIcons,
+      keyPrefix: 'draw',
       previewControlId: 'size',
-      previewKey: 'brush-size-preview',
+      previewKey: 'draw-size-preview',
       previewColor: (session) => previewColorForControl(
         session,
-        ownerId: _brushOwnerId,
-        toolId: 'brush',
+        ownerId: _drawOwnerId,
+        toolId: 'draw',
         controlId: 'color',
       ),
+    );
+  }
+}
+
+/// Troisième pilule de l'outil Dessin : stabilisation, espacement et réglages
+/// propres au mode actif (force de l'Estompe, pression et restauration de la
+/// Gomme).
+class BottomDrawStrokeControls extends StatelessWidget {
+  const BottomDrawStrokeControls({super.key, required this.session});
+
+  final ImaginSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final mode = _drawMode(session);
+        final sliderIds = [
+          'smoothing',
+          'spacing',
+          if (mode == 'Estompe') 'strength',
+          if (mode == 'Gomme') 'pressure',
+        ];
+        return BottomPillLayout(
+          children: [
+            BottomOptionSliderButtons(
+              session: session,
+              ownerId: _drawOwnerId,
+              controlIds: sliderIds,
+              icons: _drawControlIcons,
+              keyPrefix: 'draw',
+            ),
+            if (mode == 'Gomme')
+              BottomOptionToggleButtons(
+                session: session,
+                ownerId: _drawOwnerId,
+                controlIds: const ['restore'],
+                icons: const {'restore': Icons.restore},
+              ),
+          ],
+        );
+      },
     );
   }
 }

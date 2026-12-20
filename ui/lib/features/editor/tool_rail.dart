@@ -1,11 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n.dart';
-import '../../core/eraser_icon.dart';
 import '../../core/pill.dart';
 import '../../core/pill_switch.dart';
 import '../../core/pen_tool_icon.dart';
-import '../../core/smudge_icon.dart';
 import '../../core/pointer_cursor_icon.dart';
 import '../../core/selection_frame_icon.dart';
 import '../../core/theme.dart';
@@ -33,17 +31,6 @@ Widget Function(Color)? _toolIconBuilder(String toolId) {
   if (toolId == 'pen') {
     return (Color color) => PenToolIcon(
       key: const ValueKey('pen-tool-icon'),
-      size: 18,
-      color: color,
-    );
-  }
-  if (toolId == 'erase') {
-    return (Color color) =>
-        EraserIcon(key: const ValueKey('eraser-icon'), size: 18, color: color);
-  }
-  if (toolId == 'smudge') {
-    return (Color color) => SmudgeIcon(
-      key: const ValueKey('smudge-tool-icon'),
       size: 18,
       color: color,
     );
@@ -91,8 +78,8 @@ class RailPanelAction {
 /// 4. les outils texte (texte et texte sur tracé) ;
 /// 5. sur calque vectoriel uniquement : les outils vectoriels (plumes et
 ///    formes) puis une pilule dédiée à l'outil Booléens ;
-/// 6. les outils de dessin : Pinceau, Estompe, Éclaircir / Assombrir,
-///    Détails, Tampon & réparation, Remplissage puis Gomme ;
+/// 6. les outils de dessin : Dessin (Peinture, Estompe, Gomme),
+///    Éclaircir / Assombrir, Détails, Tampon & réparation puis Remplissage ;
 /// 7. la Déformation seule, entre le dessin et la photo ;
 /// 8. les outils plutôt photo : bouton du panneau Effets, sélection
 ///    automatique, clonage et retouche.
@@ -151,17 +138,15 @@ class ToolRail extends StatelessWidget {
       child: child,
     );
     // Les outils de dessin sont épinglés dans la pilule de dessin dans cet
-    // ordre : Pinceau, Estompe, Éclaircir / Assombrir, Détails, Tampon &
-    // réparation, Remplissage puis Gomme. Les outils photo/retouche restants
-    // vivent dans la pilule juste en dessous.
+    // ordre : Dessin (Peinture, Estompe, Gomme), Éclaircir / Assombrir,
+    // Détails, Tampon & réparation puis Remplissage. Les outils photo/retouche
+    // restants vivent dans la pilule juste en dessous.
     const pinnedDrawingToolIds = [
-      'brush',
-      'smudge',
+      'draw',
       'lightBrush',
       'detailBrush',
       'patch',
       'fill',
-      'erase',
     ];
     // Ordre imposé de la pilule vectorielle : Forme, Plume, Édition de tracé.
     const vectorToolOrder = ['shape', 'pen', 'nodes'];

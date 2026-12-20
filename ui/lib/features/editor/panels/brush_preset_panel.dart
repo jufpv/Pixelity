@@ -9,7 +9,7 @@ import '../../../domain/models.dart';
 import '../../../domain/session.dart';
 import 'control_list.dart';
 
-/// Contenu du panneau de l'outil Pinceau : pinceaux préconfigurés, gestion,
+/// Contenu du panneau de l'outil Dessin : pinceaux préconfigurés, gestion,
 /// puis personnalisation des réglages du pinceau actif.
 class BrushPresetPanel extends StatefulWidget {
   const BrushPresetPanel({super.key, required this.session});
@@ -23,9 +23,9 @@ class BrushPresetPanel extends StatefulWidget {
 class _BrushPresetPanelState extends State<BrushPresetPanel> {
   String _family = 'Tous';
 
-  ToolSpec get _brushTool => catalog.toolById('brush')!;
+  ToolSpec get _brushTool => catalog.toolById('draw')!;
 
-  String get _owner => catalog.toolOwnerId('brush');
+  String get _owner => catalog.toolOwnerId('draw');
 
   @override
   Widget build(BuildContext context) {
@@ -174,9 +174,22 @@ class _StrokePainter extends CustomPainter {
     for (var i = 0; i < 3; i++) {
       final path = Path()
         ..moveTo(2, y)
-        ..quadraticBezierTo(size.width * 0.35, y - 7 + i * 3, size.width * 0.65, y + 4 - i * 2)
-        ..quadraticBezierTo(size.width * 0.85, y + 10 - i * 4, size.width - 2, y - 3 + i * 2);
-      canvas.drawPath(path, paint..strokeWidth = (paint.strokeWidth * 0.9).clamp(1.0, 18.0));
+        ..quadraticBezierTo(
+          size.width * 0.35,
+          y - 7 + i * 3,
+          size.width * 0.65,
+          y + 4 - i * 2,
+        )
+        ..quadraticBezierTo(
+          size.width * 0.85,
+          y + 10 - i * 4,
+          size.width - 2,
+          y - 3 + i * 2,
+        );
+      canvas.drawPath(
+        path,
+        paint..strokeWidth = (paint.strokeWidth * 0.9).clamp(1.0, 18.0),
+      );
     }
   }
 

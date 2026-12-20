@@ -942,13 +942,7 @@ impl RetouchStroke {
         // précédent a déjà été restauré) et on simule l'évolution du tampon
         // porté sur une copie locale, sans modifier le tampon persistant.
         let smudge_carried = (kind == RetouchKind::Smudge).then(|| {
-            next_smudge_buffer(
-                self.smudge_buffer,
-                self.color,
-                target,
-                position,
-                strength,
-            )
+            next_smudge_buffer(self.smudge_buffer, self.color, target, position, strength)
         });
         let ctx = RetouchPixelContext {
             kind,
@@ -1201,13 +1195,8 @@ impl RetouchStroke {
         // Pour l'étalement, lire la couleur courante au centre de la touche et
         // faire évoluer le tampon porté avant de déposer la touche.
         let smudge_carried = if kind == RetouchKind::Smudge {
-            let updated = next_smudge_buffer(
-                self.smudge_buffer,
-                self.color,
-                target,
-                position,
-                strength,
-            );
+            let updated =
+                next_smudge_buffer(self.smudge_buffer, self.color, target, position, strength);
             self.smudge_buffer = Some(updated);
             Some(updated)
         } else {
@@ -3269,6 +3258,7 @@ fn parse_warp_mode(label: &str) -> WarpMode {
 fn sanitize_settings(mut settings: RetouchSettings) -> RetouchSettings {
     let (min_size, max_size) = match settings.kind {
         RetouchKind::Warp => (10.0, 500.0),
+        RetouchKind::Smudge => (1.0, 500.0),
         _ => (1.0, 300.0),
     };
     settings.size = if settings.size.is_finite() {

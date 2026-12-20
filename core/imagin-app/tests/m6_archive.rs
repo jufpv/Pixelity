@@ -27,32 +27,32 @@ fn build_modified_state() -> SessionState {
         .expect("calque");
     for command in [
         SessionCommand::SetNumber {
-            owner_id: "tool:brush".to_string(),
+            owner_id: "tool:draw".to_string(),
             control_id: "color".to_string(),
             value: 0xFFFF0000u32 as f64,
         },
         SessionCommand::SetNumber {
-            owner_id: "tool:brush".to_string(),
+            owner_id: "tool:draw".to_string(),
             control_id: "size".to_string(),
             value: 20.0,
         },
         SessionCommand::SetNumber {
-            owner_id: "tool:brush".to_string(),
+            owner_id: "tool:draw".to_string(),
             control_id: "opacity".to_string(),
             value: 1.0,
         },
         SessionCommand::SetNumber {
-            owner_id: "tool:brush".to_string(),
+            owner_id: "tool:draw".to_string(),
             control_id: "flow".to_string(),
             value: 1.0,
         },
         SessionCommand::SetNumber {
-            owner_id: "tool:brush".to_string(),
+            owner_id: "tool:draw".to_string(),
             control_id: "hardness".to_string(),
             value: 1.0,
         },
         SessionCommand::SetNumber {
-            owner_id: "tool:brush".to_string(),
+            owner_id: "tool:draw".to_string(),
             control_id: "smoothing".to_string(),
             value: 0.0,
         },
@@ -105,7 +105,7 @@ fn build_modified_state() -> SessionState {
             angle_degrees: 0.0,
         },
         SessionCommand::SetNumber {
-            owner_id: "tool:brush".to_string(),
+            owner_id: "tool:draw".to_string(),
             control_id: "color".to_string(),
             value: 0xFF112233u32 as f64,
         },

@@ -1051,7 +1051,7 @@ fn reset_owner_supprime_les_derogations_du_proprietaire() {
     apply(&mut state, set_number("adj:adj-1", "exposure", 0.5));
     apply(&mut state, set_choice("adj:adj-1", "range", "Ombres"));
     apply(&mut state, set_number("adj:adj-10", "exposure", 0.2));
-    apply(&mut state, set_number("tool:brush", "size", 40.0));
+    apply(&mut state, set_number("tool:draw", "size", 40.0));
 
     let kind = apply(
         &mut state,
@@ -1067,7 +1067,7 @@ fn reset_owner_supprime_les_derogations_du_proprietaire() {
         Some(ControlValue::Number(0.2))
     );
     assert_eq!(
-        control(&snapshot, "tool:brush", "size"),
+        control(&snapshot, "tool:draw", "size"),
         Some(ControlValue::Number(40.0))
     );
     // M1 ne remet pas le drapeau « modifié » à zéro (les écritures l'ont posé).

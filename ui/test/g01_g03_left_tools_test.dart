@@ -474,10 +474,10 @@ void main() {
         // revient sur le Pinceau : ses réglages vivent dans les pilules du bas.
         await _tapKey(tester, const ValueKey('rail-tool-crop'));
         await _tapKey(tester, const ValueKey('bottom-options-close-button'));
-        await _tapKey(tester, const ValueKey('rail-tool-brush'));
-        expect(session.activeToolId, 'brush');
+        await _tapKey(tester, const ValueKey('rail-tool-draw'));
+        expect(session.activeToolId, 'draw');
         expect(find.byType(BottomToolPill), findsOneWidget);
-        expect(find.byKey(const ValueKey('bottom-pill-brush')), findsOneWidget);
+        expect(find.byKey(const ValueKey('bottom-pill-draw')), findsOneWidget);
         expect(find.byType(ToolSettingsPanel), findsNothing);
       },
     );

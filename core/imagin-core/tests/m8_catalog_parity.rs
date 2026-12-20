@@ -17,10 +17,9 @@ use std::path::{Path, PathBuf};
 use imagin_core::effects::{apply_effect, apply_effect_defaults, effect_owner_id, EFFECT_IDS};
 use imagin_core::{ControlStore, Rgba8, TileGrid};
 
-const RETOUCH_TOOLS: [&str; 9] = [
+const RETOUCH_TOOLS: [&str; 8] = [
     "clone",
     "repair",
-    "smudge",
     "dodge",
     "burn",
     "sharpenBrush",
@@ -1389,7 +1388,6 @@ fn outils_retouche_identifiants_et_controles_catalogue_specs_et_coeur() {
         let kind = match tool {
             "clone" => "Clone",
             "repair" => "Repair",
-            "smudge" => "Smudge",
             "dodge" => "Dodge",
             "burn" => "Burn",
             "sharpenBrush" => "Sharpen",

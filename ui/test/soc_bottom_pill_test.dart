@@ -250,7 +250,7 @@ void main() {
         _useSurface(tester, const Size(1200, 900));
         final session = MockSession();
         addTearDown(session.dispose);
-        final brush = catalog.toolById('brush')!;
+        final brush = catalog.toolById('draw')!;
         final color = brush.options.firstWhere((o) => o.id == 'color');
 
         await tester.pumpWidget(
@@ -260,7 +260,7 @@ void main() {
               body: Center(
                 child: BottomControlList(
                   session: session,
-                  ownerId: 'tool:brush',
+                  ownerId: 'tool:draw',
                   controls: [color],
                 ),
               ),
@@ -270,11 +270,11 @@ void main() {
         await tester.pumpAndSettle();
 
         final colorControl = find.byKey(
-          const ValueKey('control-color-tool:brush-color'),
+          const ValueKey('control-color-tool:draw-color'),
         );
         expect(colorControl, findsOneWidget);
         expect(
-          session.numberValue('tool:brush', color).toInt(),
+          session.numberValue('tool:draw', color).toInt(),
           catalog.defaultToolColor,
         );
 
@@ -292,7 +292,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(swatch);
         await tester.pumpAndSettle();
-        expect(session.numberValue('tool:brush', color).toInt(), 0xFFE4572E);
+        expect(session.numberValue('tool:draw', color).toInt(), 0xFFE4572E);
 
         await tester.tap(find.byTooltip('Fermer').last);
         await tester.pumpAndSettle();
@@ -313,10 +313,9 @@ void main() {
         expect(usesBottomToolPill('crop'), isTrue);
         expect(usesBottomToolPill('crop', migrated: const {}), isFalse);
         expect(usesBottomToolPill('crop', migrated: {'crop'}), isTrue);
-        expect(usesBottomToolPill('brush'), isTrue);
-        expect(usesBottomToolPill('brush', migrated: {'crop'}), isFalse);
+        expect(usesBottomToolPill('draw'), isTrue);
+        expect(usesBottomToolPill('draw', migrated: {'crop'}), isFalse);
         expect(usesBottomToolPill('fill'), isTrue);
-        expect(usesBottomToolPill('erase'), isTrue);
         expect(usesBottomToolPill('clone'), isFalse);
 
         Widget? built;
@@ -379,10 +378,8 @@ void main() {
         'nodes',
         'shape',
         'pen',
-        'brush',
+        'draw',
         'fill',
-        'erase',
-        'smudge',
         'lightBrush',
         'detailBrush',
         'patch',
@@ -495,9 +492,9 @@ void main() {
           find.byKey(const ValueKey('bottom-options-close-button')),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('rail-tool-brush')));
+        await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
         await tester.pumpAndSettle();
-        expect(session.activeToolId, 'brush');
+        expect(session.activeToolId, 'draw');
         expect(find.byType(BottomToolPill), findsNothing);
         expect(find.byType(ToolSettingsPanel), findsOneWidget);
       },

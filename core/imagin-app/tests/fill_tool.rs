@@ -127,7 +127,7 @@ fn remplissage_respecte_selection_et_opacite() {
 fn sample_all_borne_au_composite_et_ecrit_dans_le_calque_cible() {
     let mut state = new_state(16, 16, "Transparent");
     apply(&mut state, SessionCommand::SelectTool("brush".to_string()));
-    set_number(&mut state, "tool:brush", "color", f64::from(0xFFFF_0000u32));
+    set_number(&mut state, "tool:draw", "color", f64::from(0xFFFF_0000u32));
     for (id, value) in [
         ("size", 4.0),
         ("hardness", 1.0),
@@ -135,7 +135,7 @@ fn sample_all_borne_au_composite_et_ecrit_dans_le_calque_cible() {
         ("flow", 1.0),
         ("smoothing", 0.0),
     ] {
-        set_number(&mut state, "tool:brush", id, value);
+        set_number(&mut state, "tool:draw", id, value);
     }
     apply(
         &mut state,

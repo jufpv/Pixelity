@@ -491,7 +491,7 @@ impl SessionState {
             selected_layer: None,
             recents: Vec::new(),
             recent_archives: BTreeMap::new(),
-            active_tool: "brush".to_string(),
+            active_tool: "draw".to_string(),
             show_rulers: false,
             show_grid: false,
             show_guides: false,
@@ -2009,12 +2009,19 @@ impl SessionState {
         }
     }
 
-    /// Couleur du pinceau définie par l'outil (`tool:brush/color`).
+    /// Couleur de l'outil Dessin (`tool:draw/color`), avec repli sur
+    /// `tool:brush/color` pour les anciens identifiants.
     fn brush_color(&self) -> Rgba8 {
         const DEFAULT_BRUSH_COLOR: u32 = 0xFFF2_E6D8;
+        let owner = if self.active_tool == "brush" {
+            "tool:brush"
+        } else {
+            "tool:draw"
+        };
         let raw = self
             .controls
-            .number("tool:brush", "color")
+            .number(owner, "color")
+            .or_else(|| self.controls.number("tool:draw", "color"))
             .filter(|value| value.is_finite())
             .map(|value| value.round().clamp(0.0, u32::MAX as f64) as u32)
             .unwrap_or(DEFAULT_BRUSH_COLOR);
@@ -2883,28 +2890,48 @@ impl SessionState {
         );
     }
 
+    /// Mode actif de l'outil Dessin : Peinture, Estompe ou Gomme.
+    fn draw_mode(&self) -> &str {
+        self.controls
+            .choice("tool:draw", "mode")
+            .unwrap_or("Peinture")
+    }
+
     fn build_brush_settings(&self) -> BrushSettings {
-        let erase = self.active_tool == "erase";
-        let owner = if erase { "tool:erase" } else { "tool:brush" };
-        let number = |id: &str, default: f64| -> f32 {
-            self.controls.number(owner, id).unwrap_or(default) as f32
+        let legacy_brush = self.active_tool == "brush";
+        let legacy_erase = self.active_tool == "erase";
+        let draw_erase = self.active_tool == "draw" && self.draw_mode() == "Gomme";
+        let erase = legacy_erase || draw_erase;
+        let owner = if legacy_erase {
+            "tool:erase"
+        } else if legacy_brush {
+            "tool:brush"
+        } else {
+            "tool:draw"
         };
-        let size = number("size", if erase { 60.0 } else { 40.0 }).max(1.0);
-        let hardness = number("hardness", if erase { 0.6 } else { 0.7 }).clamp(0.0, 1.0);
+        let number = |id: &str, default: f64| -> f32 {
+            self.controls
+                .number(owner, id)
+                .or_else(|| self.controls.number("tool:draw", id))
+                .unwrap_or(default) as f32
+        };
+        let size = number("size", if legacy_erase { 60.0 } else { 40.0 }).max(1.0);
+        let hardness = number("hardness", if legacy_erase { 0.6 } else { 0.7 }).clamp(0.0, 1.0);
         let opacity = number("opacity", 1.0).clamp(0.0, 1.0);
-        let flow = number("flow", if erase { 1.0 } else { 0.8 }).clamp(0.0, 1.0);
+        let flow = number("flow", if legacy_erase { 1.0 } else { 0.8 }).clamp(0.0, 1.0);
         let spacing = number("spacing", 0.08).clamp(0.01, 2.0);
         let pressure_sensitivity = if erase {
             number("pressure", 0.6).clamp(0.0, 1.0)
         } else {
             0.0
         };
-        let smoothing = number("smoothing", if erase { 0.1 } else { 0.2 }).clamp(0.0, 1.0);
+        let smoothing = number("smoothing", if legacy_erase { 0.1 } else { 0.2 }).clamp(0.0, 1.0);
         let blend_label = if erase {
             "Normal".to_string()
         } else {
             self.controls
                 .choice(owner, "blend")
+                .or_else(|| self.controls.choice("tool:draw", "blend"))
                 .unwrap_or("Normal")
                 .to_string()
         };
@@ -3028,6 +3055,10 @@ impl SessionState {
                 "Saturer" => Some((RetouchKind::Saturate, "Saturer", "palette", 60.0)),
                 _ => Some((RetouchKind::Sharpen, "Netteté", "details", 50.0)),
             },
+            "draw" => match mode.unwrap_or("Peinture") {
+                "Estompe" => Some((RetouchKind::Smudge, "Estompe", "blur_on", 40.0)),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -3046,13 +3077,21 @@ impl SessionState {
         let number = |id: &str, default: f64| -> f32 {
             self.controls.number(&owner, id).unwrap_or(default) as f32
         };
+        let is_draw = tool == "draw";
         let (min_size, max_size) = if kind == RetouchKind::Warp {
             (10.0, 500.0)
+        } else if is_draw && kind == RetouchKind::Smudge {
+            (1.0, 500.0)
         } else {
             (1.0, 300.0)
         };
         let size = number("size", default_size).clamp(min_size, max_size);
-        let hardness = number("hardness", 0.5).clamp(0.0, 1.0);
+        let hardness = if is_draw {
+            number("hardness", 0.7)
+        } else {
+            number("hardness", 0.5)
+        }
+        .clamp(0.0, 1.0);
         let strength_default = match kind {
             RetouchKind::Sharpen | RetouchKind::Soften | RetouchKind::Saturate => 0.4,
             _ => 0.5,
@@ -3065,7 +3104,11 @@ impl SessionState {
             .unwrap_or("Tons moyens")
             .to_string();
         let smoothing = number("smoothing", 0.2).clamp(0.0, 1.0);
-        let spacing = number("spacing", 0.10).clamp(0.02, 0.25);
+        let spacing = if is_draw {
+            number("spacing", 0.08).clamp(0.02, 0.25)
+        } else {
+            number("spacing", 0.10).clamp(0.02, 0.25)
+        };
         let pressure_sensitivity = number("pressure", 0.6).clamp(0.0, 1.0);
         let aligned = number("aligned", 1.0) > 0.5;
         let sample_all = number("sampleAll", 0.0) > 0.5;
@@ -5991,9 +6034,7 @@ impl SessionState {
                         .content
                         .tiles(base_id)
                         .map(|grid| grid.as_ref().clone())
-                        .unwrap_or_else(|| {
-                            TileGrid::new(self.source_width, self.source_height)
-                        })
+                        .unwrap_or_else(|| TileGrid::new(self.source_width, self.source_height))
                         .into_unbounded();
                     let result = PixelResolver::combine_boolean_grids(&base_grid, &operand, op);
                     self.content
@@ -6009,10 +6050,7 @@ impl SessionState {
                             .into_iter()
                             .filter(|contour| contour.len() >= 3)
                             .map(|contour| Subpath {
-                                nodes: contour
-                                    .into_iter()
-                                    .map(PathNode::corner)
-                                    .collect(),
+                                nodes: contour.into_iter().map(PathNode::corner).collect(),
                                 closed: true,
                             })
                             .collect(),
@@ -6048,10 +6086,8 @@ impl SessionState {
                     let layer = &mut self.layers[base_index];
                     layer.kind = LayerKind::Raster;
                     layer.vector = None;
-                    layer.subtitle = Some(format!(
-                        "{} × {} px",
-                        self.source_width, self.source_height
-                    ));
+                    layer.subtitle =
+                        Some(format!("{} × {} px", self.source_width, self.source_height));
                 }
                 _ => unreachable!("types validés ci-dessus"),
             }
@@ -7214,7 +7250,7 @@ mod tests {
         assert_eq!(snapshot.history_index, 4);
         assert!(snapshot.can_undo);
         assert_eq!(snapshot.applied_adjustments.len(), 1);
-        assert_eq!(snapshot.active_tool, "brush");
+        assert_eq!(snapshot.active_tool, "draw");
         assert_eq!(snapshot.workspace, "Édition photo");
         assert_eq!(snapshot.recents.len(), 0);
     }
@@ -8069,7 +8105,7 @@ mod tests {
         ] {
             state
                 .apply(SessionCommand::SetNumber {
-                    owner_id: "tool:brush".into(),
+                    owner_id: "tool:draw".into(),
                     control_id: control_id.into(),
                     value,
                 })
@@ -8154,7 +8190,7 @@ mod tests {
             snapshot
                 .controls
                 .iter()
-                .find(|entry| entry.owner_id == "tool:brush" && entry.control_id == "size")
+                .find(|entry| entry.owner_id == "tool:draw" && entry.control_id == "size")
                 .map(|entry| entry.value.clone()),
             Some(ControlValue::Number(10.0))
         );
@@ -8183,19 +8219,19 @@ mod tests {
         // l'annulation du trait.
         state
             .apply(SessionCommand::SetNumber {
-                owner_id: "tool:brush".into(),
+                owner_id: "tool:draw".into(),
                 control_id: "size".into(),
                 value: 27.0,
             })
             .unwrap();
 
         state.apply(SessionCommand::Undo).unwrap();
-        assert_eq!(state.controls.number("tool:brush", "size"), Some(27.0));
-        assert_eq!(state.controls.number("tool:brush", "hardness"), Some(1.0));
+        assert_eq!(state.controls.number("tool:draw", "size"), Some(27.0));
+        assert_eq!(state.controls.number("tool:draw", "hardness"), Some(1.0));
         assert_eq!(frame_pixel(&state, 24, 20), Rgba8::TRANSPARENT);
 
         state.apply(SessionCommand::Redo).unwrap();
-        assert_eq!(state.controls.number("tool:brush", "size"), Some(27.0));
+        assert_eq!(state.controls.number("tool:draw", "size"), Some(27.0));
         assert_eq!(
             frame_pixel(&state, 40, 20),
             Rgba8::new(0x20, 0x40, 0x80, 255)

@@ -38,11 +38,11 @@ fn set_number(state: &mut SessionState, owner: &str, id: &str, value: f64) {
 }
 
 fn paint_stroke(state: &mut SessionState, x: f32, y: f32) {
-    set_number(state, "tool:brush", "size", 12.0);
-    set_number(state, "tool:brush", "hardness", 1.0);
-    set_number(state, "tool:brush", "opacity", 1.0);
-    set_number(state, "tool:brush", "flow", 1.0);
-    set_number(state, "tool:brush", "smoothing", 0.0);
+    set_number(state, "tool:draw", "size", 12.0);
+    set_number(state, "tool:draw", "hardness", 1.0);
+    set_number(state, "tool:draw", "opacity", 1.0);
+    set_number(state, "tool:draw", "flow", 1.0);
+    set_number(state, "tool:draw", "smoothing", 0.0);
     apply(
         state,
         SessionCommand::BeginStroke {
@@ -168,12 +168,12 @@ fn vecteur_texte_et_groupe_derivent_leur_taille_du_contenu() {
 #[test]
 fn pinceau_sur_un_calque_deplace_ecrit_sous_le_doigt() {
     let mut state = new_state(128, 128);
-    set_number(&mut state, "tool:brush", "size", 10.0);
-    set_number(&mut state, "tool:brush", "hardness", 1.0);
-    set_number(&mut state, "tool:brush", "opacity", 1.0);
-    set_number(&mut state, "tool:brush", "flow", 1.0);
-    set_number(&mut state, "tool:brush", "smoothing", 0.0);
-    set_number(&mut state, "tool:brush", "color", 0xFFFF0000u32 as f64);
+    set_number(&mut state, "tool:draw", "size", 10.0);
+    set_number(&mut state, "tool:draw", "hardness", 1.0);
+    set_number(&mut state, "tool:draw", "opacity", 1.0);
+    set_number(&mut state, "tool:draw", "flow", 1.0);
+    set_number(&mut state, "tool:draw", "smoothing", 0.0);
+    set_number(&mut state, "tool:draw", "color", 0xFFFF0000u32 as f64);
     // Déplace le calque de +30, +20 dans le document.
     apply(
         &mut state,
@@ -228,11 +228,11 @@ fn pinceau_sur_un_calque_deplace_ecrit_sous_le_doigt() {
 #[test]
 fn rognage_puis_peinture_laisse_le_calque_grandir_dynamiquement() {
     let mut state = new_state(64, 64);
-    set_number(&mut state, "tool:brush", "size", 12.0);
-    set_number(&mut state, "tool:brush", "hardness", 1.0);
-    set_number(&mut state, "tool:brush", "opacity", 1.0);
-    set_number(&mut state, "tool:brush", "flow", 1.0);
-    set_number(&mut state, "tool:brush", "smoothing", 0.0);
+    set_number(&mut state, "tool:draw", "size", 12.0);
+    set_number(&mut state, "tool:draw", "hardness", 1.0);
+    set_number(&mut state, "tool:draw", "opacity", 1.0);
+    set_number(&mut state, "tool:draw", "flow", 1.0);
+    set_number(&mut state, "tool:draw", "smoothing", 0.0);
     paint_stroke(&mut state, 10.0, 10.0);
     let id = state.snapshot().layers[0].id.clone();
     apply(&mut state, SessionCommand::SelectLayer(id.clone()));
@@ -268,11 +268,11 @@ fn rognage_puis_peinture_laisse_le_calque_grandir_dynamiquement() {
 #[test]
 fn peinture_hors_document_etend_le_calque_sans_limite() {
     let mut state = new_state(64, 64);
-    set_number(&mut state, "tool:brush", "size", 12.0);
-    set_number(&mut state, "tool:brush", "hardness", 1.0);
-    set_number(&mut state, "tool:brush", "opacity", 1.0);
-    set_number(&mut state, "tool:brush", "flow", 1.0);
-    set_number(&mut state, "tool:brush", "smoothing", 0.0);
+    set_number(&mut state, "tool:draw", "size", 12.0);
+    set_number(&mut state, "tool:draw", "hardness", 1.0);
+    set_number(&mut state, "tool:draw", "opacity", 1.0);
+    set_number(&mut state, "tool:draw", "flow", 1.0);
+    set_number(&mut state, "tool:draw", "smoothing", 0.0);
     let id = state.snapshot().layers[0].id.clone();
 
     // Hors document à gauche/haut (coordonnées négatives).
@@ -303,11 +303,11 @@ fn peinture_hors_document_etend_le_calque_sans_limite() {
 #[test]
 fn transformation_ne_borne_pas_la_taille_locale_du_calque() {
     let mut state = new_state(64, 64);
-    set_number(&mut state, "tool:brush", "size", 10.0);
-    set_number(&mut state, "tool:brush", "hardness", 1.0);
-    set_number(&mut state, "tool:brush", "opacity", 1.0);
-    set_number(&mut state, "tool:brush", "flow", 1.0);
-    set_number(&mut state, "tool:brush", "smoothing", 0.0);
+    set_number(&mut state, "tool:draw", "size", 10.0);
+    set_number(&mut state, "tool:draw", "hardness", 1.0);
+    set_number(&mut state, "tool:draw", "opacity", 1.0);
+    set_number(&mut state, "tool:draw", "flow", 1.0);
+    set_number(&mut state, "tool:draw", "smoothing", 0.0);
     let id = state.snapshot().layers[0].id.clone();
     paint_stroke(&mut state, 10.0, 10.0);
     let before = state.snapshot().layers[0].bounds;
@@ -505,7 +505,7 @@ fn selection_restreint_la_peinture_dans_le_repere_du_calque_deplace() {
         ("flow", 1.0),
         ("smoothing", 0.0),
     ] {
-        set_number(&mut state, "tool:brush", control, value);
+        set_number(&mut state, "tool:draw", control, value);
     }
     // Point document (35, 20) -> local (15, 20), au centre de la sélection.
     apply(

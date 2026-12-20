@@ -250,7 +250,7 @@ void main() {
 
         final session = _LiveStrokeFrameSession();
         addTearDown(session.dispose);
-        session.selectTool('brush');
+        session.selectTool('draw');
 
         var screenBuilds = 0;
         var liveNotifications = 0;
@@ -356,8 +356,8 @@ void main() {
 
       // Petit trait de pinceau : la dirty-rect ne couvre qu'une fraction de
       // la frame, le patch transféré doit être proportionnel à cette zone.
-      session.setNumber('tool:brush', 'color', 0xFFFF0000);
-      session.selectTool('brush');
+      session.setNumber('tool:draw', 'color', 0xFFFF0000);
+      session.selectTool('draw');
       for (final entry in {
         'size': 6.0,
         'opacity': 1.0,
@@ -365,7 +365,7 @@ void main() {
         'hardness': 1.0,
         'smoothing': 0.0,
       }.entries) {
-        session.setNumber('tool:brush', entry.key, entry.value);
+        session.setNumber('tool:draw', entry.key, entry.value);
       }
       session.beginStroke(x: 40, y: 60);
       session.updateStroke(x: 56, y: 60);
@@ -594,8 +594,8 @@ void main() {
           background: 'Transparent',
         ),
       );
-      session.selectTool('brush');
-      session.setNumber('tool:brush', 'color', 0xFFFF0000);
+      session.selectTool('draw');
+      session.setNumber('tool:draw', 'color', 0xFFFF0000);
       for (final entry in {
         'size': 8.0,
         'opacity': 1.0,
@@ -603,7 +603,7 @@ void main() {
         'hardness': 1.0,
         'smoothing': 0.0,
       }.entries) {
-        session.setNumber('tool:brush', entry.key, entry.value);
+        session.setNumber('tool:draw', entry.key, entry.value);
       }
       await session.flush();
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -710,8 +710,8 @@ void main() {
             background: 'Transparent',
           ),
         );
-        session.selectTool('brush');
-        session.setNumber('tool:brush', 'color', 0xFFFF0000);
+        session.selectTool('draw');
+        session.setNumber('tool:draw', 'color', 0xFFFF0000);
         for (final entry in {
           'size': 8.0,
           'opacity': 1.0,
@@ -719,7 +719,7 @@ void main() {
           'hardness': 1.0,
           'smoothing': 0.0,
         }.entries) {
-          session.setNumber('tool:brush', entry.key, entry.value);
+          session.setNumber('tool:draw', entry.key, entry.value);
         }
         await session.flush();
         await Future<void>.delayed(const Duration(milliseconds: 50));

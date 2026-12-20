@@ -54,14 +54,14 @@ fn les_controles_d_outil_ne_relancent_pas_le_rendu_rust() {
     let before = state.render_revision();
     state
         .apply(SessionCommand::SetNumber {
-            owner_id: "tool:brush".into(),
+            owner_id: "tool:draw".into(),
             control_id: "size".into(),
             value: 44.0,
         })
         .unwrap();
     state
         .apply(SessionCommand::SetChoice {
-            owner_id: "tool:brush".into(),
+            owner_id: "tool:draw".into(),
             control_id: "blend".into(),
             value: "Produit".into(),
         })

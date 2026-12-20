@@ -52,7 +52,6 @@ const Size _canvasSize = Size(400, 400);
 const List<String> _retouchTools = [
   'clone',
   'repair',
-  'smudge',
   'dodge',
   'burn',
   'sharpenBrush',
@@ -171,7 +170,7 @@ void main() {
   );
 
   testWidgets(
-    'un second doigt annule le geste de retouche sans le valider (9 outils)',
+    'un second doigt annule le geste de retouche sans le valider (7 outils)',
     (tester) async {
       final session = await _pumpCanvas(tester);
       var pointer = 10;
@@ -208,7 +207,7 @@ void main() {
     },
   );
 
-  testWidgets('un pointer cancel annule le geste de retouche (9 outils)', (
+  testWidgets('un pointer cancel annule le geste de retouche (7 outils)', (
     tester,
   ) async {
     final session = await _pumpCanvas(tester);
@@ -236,7 +235,7 @@ void main() {
   });
 
   testWidgets(
-    'changer d\'outil pendant un geste de retouche annule proprement (9 outils)',
+    'changer d\'outil pendant un geste de retouche annule proprement (7 outils)',
     (tester) async {
       final session = await _pumpCanvas(tester);
       var pointer = 50;
@@ -255,7 +254,7 @@ void main() {
         expect(session.calls.last, startsWith('update:'), reason: tool);
 
         // Bascule vers un autre outil de retouche (ou vers un outil distinct).
-        final target = tool == 'repair' ? 'smudge' : 'repair';
+        final target = tool == 'repair' ? 'dodge' : 'repair';
         session.selectTool(target);
         await tester.pump();
         expect(session.calls.last, 'cancel', reason: tool);
@@ -415,7 +414,7 @@ void main() {
     },
   );
 
-  test('les neuf outils de retouche du catalogue ont des options valides', () {
+  test('les huit outils de retouche du catalogue ont des options valides', () {
     final seen = <String>{};
     for (final id in _allRetouchTools) {
       final tool = catalog.toolById(id);
@@ -457,7 +456,7 @@ void main() {
     tester,
   ) async {
     final session = await _pumpCanvas(tester);
-    session.selectTool('brush');
+    session.selectTool('draw');
     await tester.pump();
     session.calls.clear();
 
