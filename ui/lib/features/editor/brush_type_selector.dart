@@ -128,6 +128,11 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector>
               tooltip: 'Type de pinceau',
               active: _open,
               onTap: _toggle,
+              iconBuilder: (color) => CustomPaint(
+                key: const ValueKey('brush-type-wave-icon'),
+                size: const Size(22, 18),
+                painter: _BrushTypeWavePainter(color: color),
+              ),
             ),
           ),
         ),
@@ -206,6 +211,34 @@ class _BrushTypeOption extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Ondulation symbolique du bouton « Type de pinceau » : même tracé que les
+/// glyphes de la liste des préréglages, dans une icône compacte 22 × 18.
+class _BrushTypeWavePainter extends CustomPainter {
+  const _BrushTypeWavePainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 2.4;
+    final w = size.width;
+    final h = size.height;
+    final path = Path()
+      ..moveTo(2.5, h * 0.62)
+      ..cubicTo(w * 0.28, h * 0.12, w * 0.48, h * 0.92, w - 2.5, h * 0.34);
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_BrushTypeWavePainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class _BrushStrokeGlyphPainter extends CustomPainter {
