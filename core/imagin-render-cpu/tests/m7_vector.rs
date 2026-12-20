@@ -948,9 +948,9 @@ fn grand_vecteur_transforme_est_rendu_sans_ecretage_local() {
     let doc = DocModel::from_layers(512, 384, &[layer], &ContentMap::new(), 1);
 
     let mut cache = imagin_render_cpu::CpuAssetCache::new();
-    let (assets, affines) = cache.prepare_with_affines(&doc);
+    let (assets, source_space) = cache.prepare_with_source_space(&doc);
     assert!(
-        affines.contains_key("v"),
+        source_space.contains("v"),
         "un tracé trop grand doit être pré-transformé dans l'espace source"
     );
     assert!(!assets["v"].is_unbounded());

@@ -43,7 +43,7 @@ pub const ROLE: &str = "rendu de référence déterministe";
 /// Version du contrat d'adaptateur.
 pub const ADAPTER_VERSION: u32 = 2;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use imagin_core::effects::{apply_effect_stack, has_active_effects};
@@ -170,7 +170,7 @@ pub struct CpuAssetCache {
     height: u32,
     keys: BTreeMap<NodeId, PreparedKey>,
     assets: BTreeMap<NodeId, Arc<TileGrid>>,
-    affines: BTreeMap<NodeId, Affine>,
+    source_space: BTreeSet<NodeId>,
     built: u64,
 }
 
@@ -200,48 +200,49 @@ impl CpuAssetCache {
     pub fn clear(&mut self) {
         self.keys.clear();
         self.assets.clear();
-        self.affines.clear();
+        self.source_space.clear();
     }
 
-    /// Transformations grille → repère local des assets pré-transformés
-    /// (vecteurs trop grands pour une grille locale non bornée).
-    pub fn content_affines(&self) -> &BTreeMap<NodeId, Affine> {
-        &self.affines
+    /// Calques dont l'asset est déjà rastérisé dans le repère source (leur
+    /// grille se lit directement via la vue du document, sans transformation
+    /// locale supplémentaire).
+    pub fn source_space_nodes(&self) -> &BTreeSet<NodeId> {
+        &self.source_space
     }
 
     /// Prépare les grilles finales (style + effets compris) des calques du
     /// document et retourne la carte `NodeId → grille`.
     pub fn prepare(&mut self, doc: &DocModel) -> &BTreeMap<NodeId, Arc<TileGrid>> {
-        self.prepare_with_affines(doc).0
+        self.prepare_with_source_space(doc).0
     }
 
-    /// Variante retournant aussi les transformations grille → local des
-    /// assets pré-transformés dans l'espace source.
-    pub fn prepare_with_affines(
+    /// Variante retournant aussi les calques dont l'asset est dans le repère
+    /// source (grands vecteurs pré-transformés).
+    pub fn prepare_with_source_space(
         &mut self,
         doc: &DocModel,
-    ) -> (&BTreeMap<NodeId, Arc<TileGrid>>, &BTreeMap<NodeId, Affine>) {
+    ) -> (&BTreeMap<NodeId, Arc<TileGrid>>, &BTreeSet<NodeId>) {
         if doc.source_width == 0 || doc.source_height == 0 {
             self.keys.clear();
             self.assets.clear();
-            self.affines.clear();
+            self.source_space.clear();
             self.width = doc.source_width;
             self.height = doc.source_height;
-            return (&self.assets, &self.affines);
+            return (&self.assets, &self.source_space);
         }
         if self.width != doc.source_width || self.height != doc.source_height {
             self.keys.clear();
             self.assets.clear();
-            self.affines.clear();
+            self.source_space.clear();
             self.width = doc.source_width;
             self.height = doc.source_height;
         }
         let old_assets = std::mem::take(&mut self.assets);
         let old_keys = std::mem::take(&mut self.keys);
-        let old_affines = std::mem::take(&mut self.affines);
+        let old_source_space = std::mem::take(&mut self.source_space);
         let mut assets = BTreeMap::new();
         let mut keys = BTreeMap::new();
-        let mut affines = BTreeMap::new();
+        let mut source_space = BTreeSet::new();
         let mut built = 0u64;
         prepare_node(
             &doc.root,
@@ -249,17 +250,17 @@ impl CpuAssetCache {
             Affine::IDENTITY,
             &old_assets,
             &old_keys,
-            &old_affines,
+            &old_source_space,
             &mut assets,
             &mut keys,
-            &mut affines,
+            &mut source_space,
             &mut built,
         );
         self.assets = assets;
         self.keys = keys;
-        self.affines = affines;
+        self.source_space = source_space;
         self.built = self.built.saturating_add(built);
-        (&self.assets, &self.affines)
+        (&self.assets, &self.source_space)
     }
 }
 
@@ -270,10 +271,10 @@ fn prepare_node(
     parent_transform: Affine,
     old_assets: &BTreeMap<NodeId, Arc<TileGrid>>,
     old_keys: &BTreeMap<NodeId, PreparedKey>,
-    old_affines: &BTreeMap<NodeId, Affine>,
+    old_source_space: &BTreeSet<NodeId>,
     assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
     keys: &mut BTreeMap<NodeId, PreparedKey>,
-    affines: &mut BTreeMap<NodeId, Affine>,
+    source_space: &mut BTreeSet<NodeId>,
     built: &mut u64,
 ) {
     let active_effects = has_active_effects(&node.effects);
@@ -297,12 +298,7 @@ fn prepare_node(
     match node.kind {
         NodeKind::Vector => {
             if let Some(data) = &node.vector {
-                let mapping = vector_asset_mapping(
-                    data,
-                    node.mask.is_some(),
-                    active_effects,
-                    world_transform,
-                );
+                let mapping = vector_asset_mapping(data, node.mask.is_some(), world_transform);
                 let key = PreparedKey {
                     kind: PreparedKind::Vector {
                         data: data.clone(),
@@ -316,8 +312,8 @@ fn prepare_node(
                     if let Some(existing) = old_assets.get(&node.id) {
                         assets.insert(node.id.clone(), Arc::clone(existing));
                     }
-                    if let Some(affine) = old_affines.get(&node.id) {
-                        affines.insert(node.id.clone(), *affine);
+                    if old_source_space.contains(&node.id) {
+                        source_space.insert(node.id.clone());
                     }
                     keys.insert(node.id.clone(), key);
                 } else {
@@ -335,8 +331,8 @@ fn prepare_node(
                     };
                     let finished = finish_effects(styled);
                     if !finished.is_empty() {
-                        if let VectorAssetMapping::Baked(affine) = mapping {
-                            affines.insert(node.id.clone(), affine);
+                        if matches!(mapping, VectorAssetMapping::Baked(_)) {
+                            source_space.insert(node.id.clone());
                         }
                         assets.insert(node.id.clone(), finished);
                     }
@@ -453,10 +449,10 @@ fn prepare_node(
             world_transform,
             old_assets,
             old_keys,
-            old_affines,
+            old_source_space,
             assets,
             keys,
-            affines,
+            source_space,
             built,
         );
     }
@@ -534,33 +530,23 @@ pub(crate) enum VectorAssetMapping {
     /// appliquée à l'échantillonnage).
     Local,
     /// Grille rastérisée dans le repère source après application de la
-    /// transformation monde ; la valeur stockée est l'affine grille → local.
+    /// transformation monde du calque (`local -> source`).
     Baked(Affine),
 }
 
 /// Détermine si un calque vectoriel doit être pré-transformé dans l'espace
 /// source (tracé trop grand pour une grille locale non bornée) ou rester en
-/// repère local. Un masque ou des effets plein calque imposent le repère local.
+/// repère local. Un masque de calque impose le repère local (il est
+/// échantillonné dans les coordonnées locales du calque).
 pub(crate) fn vector_asset_mapping(
     data: &VectorData,
     has_mask: bool,
-    active_effects: bool,
     world_transform: Affine,
 ) -> VectorAssetMapping {
-    // Un masque de calque est échantillonné dans le repère local : on garde
-    // alors la grille locale. Sinon, un tracé trop grand pour le budget ou
-    // porteur d'effets (qui bornent la grille au document source) est
-    // rastérisé directement dans l'espace source.
-    if has_mask {
+    if has_mask || vector_bounds_within_budget(data.ink_bounds()) {
         return VectorAssetMapping::Local;
     }
-    if !active_effects && vector_bounds_within_budget(data.ink_bounds()) {
-        return VectorAssetMapping::Local;
-    }
-    match world_transform.inverse() {
-        Some(affine) => VectorAssetMapping::Baked(affine),
-        None => VectorAssetMapping::Local,
-    }
+    VectorAssetMapping::Baked(world_transform)
 }
 
 /// Rastérise un calque vectoriel dans une grille bornée au document après

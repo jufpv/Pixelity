@@ -97,7 +97,7 @@
 //! [`AdjustmentOp::apply_buffer_at`]: crate::adjustments::AdjustmentOp::apply_buffer_at
 //! [`crate::adjustments::AdjustmentOp`]: crate::adjustments::AdjustmentOp
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::blend::{composite, BlendMode};
@@ -280,13 +280,13 @@ pub fn compose_tile_prepared(
 
 /// Variante de [`compose_tile_prepared`] avec transformations grille → local
 /// par calque (assets vectoriels pré-transformés dans l'espace source).
-pub fn compose_tile_prepared_with_affines(
+pub fn compose_tile_prepared_with_source_space(
     doc: &DocModel,
     tile: TileId,
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
-    affines: &BTreeMap<NodeId, Affine>,
+    source_space: &BTreeSet<NodeId>,
 ) -> Option<Tile> {
-    compose_tile_inner(doc, tile, Some(assets), None, Some(affines))
+    compose_tile_inner(doc, tile, Some(assets), None, Some(source_space))
 }
 
 /// Source paresseuse de tuiles de calques portant des effets non destructifs.
@@ -319,14 +319,20 @@ pub fn compose_tile_with_effect_source(
 
 /// Variante de [`compose_tile_with_effect_source`] avec transformations
 /// grille → local par calque (assets vectoriels pré-transformés).
-pub fn compose_tile_with_effect_source_and_affines(
+pub fn compose_tile_with_effect_source_and_source_space(
     doc: &DocModel,
     tile: TileId,
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
-    affines: &BTreeMap<NodeId, Affine>,
+    source_space: &BTreeSet<NodeId>,
     effect_source: &dyn EffectTileSource,
 ) -> Option<Tile> {
-    compose_tile_inner(doc, tile, Some(assets), Some(effect_source), Some(affines))
+    compose_tile_inner(
+        doc,
+        tile,
+        Some(assets),
+        Some(effect_source),
+        Some(source_space),
+    )
 }
 
 fn compose_tile_inner(
@@ -334,7 +340,7 @@ fn compose_tile_inner(
     tile: TileId,
     assets: Option<&BTreeMap<NodeId, Arc<TileGrid>>>,
     effect_source: Option<&dyn EffectTileSource>,
-    affines: Option<&BTreeMap<NodeId, Affine>>,
+    source_space: Option<&BTreeSet<NodeId>>,
 ) -> Option<Tile> {
     let mut buffer = vec![LinRgba::TRANSPARENT; TILE_PIXELS];
     let canvas = Rect::from_size(doc.width, doc.height);
@@ -354,7 +360,7 @@ fn compose_tile_inner(
         any_source: false,
         assets,
         effect_source,
-        affines,
+        source_space,
     };
     composite_children(
         &doc.root.children,
@@ -485,7 +491,7 @@ struct TileContext<'a> {
     any_source: bool,
     assets: Option<&'a BTreeMap<NodeId, Arc<TileGrid>>>,
     effect_source: Option<&'a dyn EffectTileSource>,
-    affines: Option<&'a BTreeMap<NodeId, Affine>>,
+    source_space: Option<&'a BTreeSet<NodeId>>,
 }
 
 /// Accès uniforme aux tuiles d'un calque : grille préparée ordinaire ou
@@ -822,7 +828,7 @@ fn composite_adjustment_with_halo(
         any_source: false,
         assets: ctx.assets,
         effect_source: ctx.effect_source,
-        affines: ctx.affines,
+        source_space: ctx.source_space,
     };
     composite_children(
         lower,
@@ -984,17 +990,16 @@ fn composite_node(
             let view_integer = view.is_integer_translation();
             // Sortie → contenu : inverse de la transformation cumulée du
             // calque (groupes compris), composée après la vue du document.
-            // Pour un asset vectoriel pré-transformé dans l'espace source,
-            // `content_affine` ramène les coordonnées de grille dans le repère
-            // local du calque.
-            let content_affine = ctx
-                .affines
-                .and_then(|affines| affines.get(&node.id))
-                .copied()
-                .unwrap_or(Affine::IDENTITY);
-            let content_affine_identity = content_affine.is_identity();
-            let content_transform = total_transform * content_affine;
-            let content_inverse = content_transform.inverse().unwrap_or(Affine::IDENTITY);
+            // Pour un asset vectoriel déjà rastérisé dans le repère source, la
+            // grille se lit directement avec la vue du document.
+            let source_space = ctx
+                .source_space
+                .is_some_and(|nodes| nodes.contains(&node.id));
+            let content_inverse = if source_space {
+                Affine::IDENTITY
+            } else {
+                total_transform.inverse().unwrap_or(Affine::IDENTITY)
+            };
             let combined = content_inverse * view;
             let combined_identity = combined.is_identity();
             let exact = combined.is_integer_translation();
@@ -1017,7 +1022,7 @@ fn composite_node(
             if view_identity
                 && combined_identity
                 && (parent.is_none() || parent_transform.is_identity())
-                && (mask.is_none() || content_affine_identity)
+                && (mask.is_none() || !source_space)
             {
                 if srgb_profile {
                     composite_raster_fast::<true>(

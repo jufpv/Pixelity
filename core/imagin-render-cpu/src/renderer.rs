@@ -7,7 +7,7 @@
 //! partagée entre tuiles : les résultats sont collectés dans l'ordre des
 //! identifiants de tuile avant d'entrer dans le cache.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -15,7 +15,7 @@ use imagin_app::ports::{Frame, PortResult, RenderRequest, Renderer};
 use imagin_core::effects::{
     apply_effect_stack, apply_effect_tile, effect_halo, has_active_effects, is_known_effect,
 };
-use imagin_core::render::{compose_tile_with_effect_source_and_affines, EffectTileSource};
+use imagin_core::render::{compose_tile_with_effect_source_and_source_space, EffectTileSource};
 use imagin_core::{
     Affine, ControlStore, ControlValue, DirtyRegion, DocModel, EffectInstance, LayerNode,
     LayerStyle, NodeId, NodeKind, Rect, TextData, Tile, TileGrid, TileId, VectorData, Viewport,
@@ -295,8 +295,8 @@ pub struct CpuRenderer {
     /// Contenus préparés (vecteurs, texte, calques stylés) pour les calques
     /// dont les données source n'ont pas changé.
     assets: BTreeMap<NodeId, Arc<TileGrid>>,
-    /// Transformations grille → local des assets vectoriels pré-transformés.
-    affines: BTreeMap<NodeId, Affine>,
+    /// Calques dont l'asset vectoriel est déjà rastérisé dans le repère source.
+    source_space: BTreeSet<NodeId>,
     asset_keys: BTreeMap<NodeId, AssetKey>,
     /// Caches par tuile des effets évalués paresseusement avec halo.
     effect_layers: BTreeMap<NodeId, Arc<EffectLayer>>,
@@ -322,7 +322,7 @@ impl CpuRenderer {
             dirty: DirtyRegion::new(),
             stats: RenderStats::default(),
             assets: BTreeMap::new(),
-            affines: BTreeMap::new(),
+            source_space: BTreeSet::new(),
             asset_keys: BTreeMap::new(),
             effect_layers: BTreeMap::new(),
             last_frame: None,
@@ -357,7 +357,7 @@ impl CpuRenderer {
         self.dirty.clear();
         self.stats = RenderStats::default();
         self.assets.clear();
-        self.affines.clear();
+        self.source_space.clear();
         self.asset_keys.clear();
         self.effect_layers.clear();
         self.last_frame = None;
@@ -373,13 +373,13 @@ impl CpuRenderer {
     fn prepare_assets(&mut self, doc: &DocModel) {
         if doc.source_width == 0 || doc.source_height == 0 {
             self.assets.clear();
-            self.affines.clear();
+            self.source_space.clear();
             self.asset_keys.clear();
             self.effect_layers.clear();
             return;
         }
         let old_assets = std::mem::take(&mut self.assets);
-        let old_affines = std::mem::take(&mut self.affines);
+        let old_source_space = std::mem::take(&mut self.source_space);
         let old_keys = std::mem::take(&mut self.asset_keys);
         let old_effect_layers = std::mem::take(&mut self.effect_layers);
         collect_assets(
@@ -387,11 +387,11 @@ impl CpuRenderer {
             doc,
             Affine::IDENTITY,
             &old_assets,
-            &old_affines,
+            &old_source_space,
             &old_keys,
             &old_effect_layers,
             &mut self.assets,
-            &mut self.affines,
+            &mut self.source_space,
             &mut self.asset_keys,
             &mut self.effect_layers,
         );
@@ -429,7 +429,7 @@ impl CpuRenderer {
         }
         let composed: Vec<(TileId, Option<Tile>)> = {
             let assets = &self.assets;
-            let affines = &self.affines;
+            let source_space = &self.source_space;
             let effects = EffectTileProvider {
                 layers: &self.effect_layers,
             };
@@ -437,8 +437,12 @@ impl CpuRenderer {
                 .map(|id| {
                     (
                         id,
-                        compose_tile_with_effect_source_and_affines(
-                            doc, id, assets, affines, &effects,
+                        compose_tile_with_effect_source_and_source_space(
+                            doc,
+                            id,
+                            assets,
+                            source_space,
+                            &effects,
                         )
                         .filter(|tile| !tile.is_empty()),
                     )
@@ -745,7 +749,7 @@ impl Renderer for CpuRenderer {
         let chunk_rows = TILE_SIZE as usize * row_bytes;
         {
             let assets = &self.assets;
-            let affines = &self.affines;
+            let source_space = &self.source_space;
             let effects = EffectTileProvider {
                 layers: &self.effect_layers,
             };
@@ -761,8 +765,12 @@ impl Renderer for CpuRenderer {
                     let usable_height = (height - y0).min(TILE_SIZE);
                     for column in 0..columns {
                         let id = TileId::new(column, tile_y);
-                        let Some(tile) = compose_tile_with_effect_source_and_affines(
-                            doc, id, assets, affines, &effects,
+                        let Some(tile) = compose_tile_with_effect_source_and_source_space(
+                            doc,
+                            id,
+                            assets,
+                            source_space,
+                            &effects,
                         ) else {
                             empty.fetch_add(1, Ordering::Relaxed);
                             continue;
@@ -809,19 +817,19 @@ fn reuse_asset(
     node: &LayerNode,
     key: &AssetKey,
     old_assets: &BTreeMap<NodeId, Arc<TileGrid>>,
-    old_affines: &BTreeMap<NodeId, Affine>,
+    old_source_space: &BTreeSet<NodeId>,
     old_keys: &BTreeMap<NodeId, AssetKey>,
     old_effect_layers: &BTreeMap<NodeId, Arc<EffectLayer>>,
     assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
-    affines: &mut BTreeMap<NodeId, Affine>,
+    source_space: &mut BTreeSet<NodeId>,
     keys: &mut BTreeMap<NodeId, AssetKey>,
     effect_layers: &mut BTreeMap<NodeId, Arc<EffectLayer>>,
 ) -> bool {
     if old_keys.get(&node.id) == Some(key) {
         if let Some(existing) = old_assets.get(&node.id) {
             assets.insert(node.id.clone(), Arc::clone(existing));
-            if let Some(affine) = old_affines.get(&node.id) {
-                affines.insert(node.id.clone(), *affine);
+            if old_source_space.contains(&node.id) {
+                source_space.insert(node.id.clone());
             }
             keys.insert(node.id.clone(), key.clone());
             if let Some(layer) = old_effect_layers.get(&node.id) {
@@ -876,11 +884,11 @@ fn collect_assets(
     doc: &DocModel,
     parent_transform: Affine,
     old_assets: &BTreeMap<NodeId, Arc<TileGrid>>,
-    old_affines: &BTreeMap<NodeId, Affine>,
+    old_source_space: &BTreeSet<NodeId>,
     old_keys: &BTreeMap<NodeId, AssetKey>,
     old_effect_layers: &BTreeMap<NodeId, Arc<EffectLayer>>,
     assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
-    affines: &mut BTreeMap<NodeId, Affine>,
+    source_space: &mut BTreeSet<NodeId>,
     keys: &mut BTreeMap<NodeId, AssetKey>,
     effect_layers: &mut BTreeMap<NodeId, Arc<EffectLayer>>,
 ) {
@@ -899,12 +907,7 @@ fn collect_assets(
     match node.kind {
         NodeKind::Vector => {
             if let Some(data) = &node.vector {
-                let mapping = vector_asset_mapping(
-                    data,
-                    node.mask.is_some(),
-                    active_effects,
-                    world_transform,
-                );
+                let mapping = vector_asset_mapping(data, node.mask.is_some(), world_transform);
                 let key = AssetKey {
                     kind: AssetKind::Vector {
                         data: data.clone(),
@@ -918,11 +921,11 @@ fn collect_assets(
                     node,
                     &key,
                     old_assets,
-                    old_affines,
+                    old_source_space,
                     old_keys,
                     old_effect_layers,
                     assets,
-                    affines,
+                    source_space,
                     keys,
                     effect_layers,
                 ) {
@@ -946,8 +949,8 @@ fn collect_assets(
                         }
                         None => Arc::new(grid),
                     };
-                    if let VectorAssetMapping::Baked(affine) = mapping {
-                        affines.insert(node.id.clone(), affine);
+                    if matches!(mapping, VectorAssetMapping::Baked(_)) {
+                        source_space.insert(node.id.clone());
                     }
                     store_styled(
                         node,
@@ -985,11 +988,11 @@ fn collect_assets(
                     node,
                     &key,
                     old_assets,
-                    old_affines,
+                    old_source_space,
                     old_keys,
                     old_effect_layers,
                     assets,
-                    affines,
+                    source_space,
                     keys,
                     effect_layers,
                 ) {
@@ -1068,11 +1071,11 @@ fn collect_assets(
                     node,
                     &key,
                     old_assets,
-                    old_affines,
+                    old_source_space,
                     old_keys,
                     old_effect_layers,
                     assets,
-                    affines,
+                    source_space,
                     keys,
                     effect_layers,
                 ) {
@@ -1110,11 +1113,11 @@ fn collect_assets(
             doc,
             world_transform,
             old_assets,
-            old_affines,
+            old_source_space,
             old_keys,
             old_effect_layers,
             assets,
-            affines,
+            source_space,
             keys,
             effect_layers,
         );

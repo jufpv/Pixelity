@@ -1285,8 +1285,8 @@ impl GpuRenderer {
             document.height,
         );
         let canonical_plan = if inspection.needs_asset_cache {
-            let (assets, affines) = self.asset_cache.prepare_with_affines(document);
-            collect_plan(document, &canonical_viewport, assets, Some(affines))
+            let (assets, source_space) = self.asset_cache.prepare_with_source_space(document);
+            collect_plan(document, &canonical_viewport, assets, Some(source_space))
         } else {
             // Aucun nœud ne produit d'asset préparé : la carte vide donne
             // exactement le même plan que `asset_cache.prepare`, sans allouer
@@ -3923,8 +3923,8 @@ fn collect_document_plan(
     asset_cache: &mut CpuAssetCache,
 ) -> Result<(Vec<RenderNode>, usize), GpuError> {
     if node_uses_assets(&document.root) {
-        let (assets, affines) = asset_cache.prepare_with_affines(document);
-        collect_plan(document, viewport, assets, Some(affines))
+        let (assets, source_space) = asset_cache.prepare_with_source_space(document);
+        collect_plan(document, viewport, assets, Some(source_space))
     } else {
         let assets = std::collections::BTreeMap::new();
         collect_plan(document, viewport, &assets, None)
@@ -3935,7 +3935,7 @@ fn collect_plan(
     document: &DocModel,
     viewport: &Viewport,
     assets: &std::collections::BTreeMap<NodeId, Arc<TileGrid>>,
-    affines: Option<&std::collections::BTreeMap<NodeId, Affine>>,
+    source_space: Option<&std::collections::BTreeSet<NodeId>>,
 ) -> Result<(Vec<RenderNode>, usize), GpuError> {
     if document.profile != ColorProfile::Srgb {
         return Err(GpuError::UnsupportedProfile {
@@ -3960,7 +3960,7 @@ fn collect_plan(
         out_to_source,
         clip_source: !document.view.is_identity(),
         assets,
-        affines,
+        source_space,
     };
     let mut nodes = Vec::new();
     // Ordre de composition : bas de pile d'abord (les enfants sont listés du
@@ -3978,7 +3978,7 @@ struct CollectContext<'a> {
     out_to_source: Affine,
     clip_source: bool,
     assets: &'a std::collections::BTreeMap<NodeId, Arc<TileGrid>>,
-    affines: Option<&'a std::collections::BTreeMap<NodeId, Affine>>,
+    source_space: Option<&'a std::collections::BTreeSet<NodeId>>,
 }
 
 fn collect_node(
@@ -4081,16 +4081,18 @@ fn collect_node(
             } else {
                 node.blend
             };
-            let content_affine = context
-                .affines
-                .and_then(|affines| affines.get(&node.id))
-                .copied()
-                .unwrap_or(Affine::IDENTITY);
+            let source_space = context
+                .source_space
+                .is_some_and(|nodes| nodes.contains(&node.id));
             let local_inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
             let combined_local = local_inverse * context.document.view;
-            let content_inverse = (total_transform * content_affine)
-                .inverse()
-                .unwrap_or(Affine::IDENTITY);
+            // Un asset déjà rastérisé dans le repère source se lit directement
+            // avec la vue du document (aucune transformation locale appliquée).
+            let content_inverse = if source_space {
+                Affine::IDENTITY
+            } else {
+                local_inverse
+            };
             let combined = content_inverse * context.document.view;
             let exact = combined.is_integer_translation()
                 && (node.mask.is_none() || combined_local.is_integer_translation());

@@ -4254,17 +4254,16 @@ impl SessionState {
     }
 
     fn layer_center(&self, id: &str) -> Option<(f32, f32)> {
-        let index = self.layer_index(id)?;
-        let local = self.layer_bounds_at(&self.layers, index);
-        let local = if local.is_empty() {
+        self.layer_index(id)?;
+        let bounds = self.layer_world_bounds(id);
+        let bounds = if bounds.is_empty() {
             Rect::from_size(self.source_width, self.source_height)
         } else {
-            local
+            bounds
         };
-        // Centre de l'emprise transformée du calque (vecteurs et textes
-        // compris) : le miroir et la rotation s'effectuent autour de la forme
-        // elle-même, pas du canevas source.
-        let bounds = self.layer_world_transform(id).transform_rect(local);
+        // Centre de l'emprise monde du calque (contenu, transformations des
+        // descendants et transformations parentes compris) : le miroir et la
+        // rotation s'effectuent autour de la forme visible, pas du canevas.
         Some((
             bounds.x as f32 + bounds.width as f32 / 2.0,
             bounds.y as f32 + bounds.height as f32 / 2.0,
