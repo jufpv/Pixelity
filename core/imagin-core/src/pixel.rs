@@ -880,9 +880,11 @@ impl PixelResolver {
     /// Combine deux grilles raster dans un même repère local par l'opération
     /// booléenne `op` sur leurs couvertures alpha.
     ///
-    /// La base `A` conserve sa grille (bornée ou non) et fournit la couleur
-    /// RGB dans les zones où elle est opaque ; l'opérande `B` complète la
-    /// couleur dans les zones où la base est transparente. La couverture
+    /// La base `A` (calque du dessous) conserve son type de grille. La couleur
+    /// RGB du résultat préserve l'ordre visuel initial : l'opérande `B`
+    /// (calque du dessus) est composé par-dessus `A` (source-over), y compris
+    /// dans les zones de recouvrement ; pour une Soustraction, seules les
+    /// parties restantes de `A` sont conservées avec sa couleur. La couverture
     /// résulte de `max(A,B)` (Union), `A×(1−B)` (Soustraction), `A×B`
     /// (Intersection) ou `|A−B|` (Exclusion).
     pub fn combine_boolean_grids(base: &TileGrid, operand: &TileGrid, op: BooleanOp) -> TileGrid {
@@ -917,10 +919,11 @@ impl PixelResolver {
                 if alpha == 0 {
                     continue;
                 }
-                let (r, g, blue) = if a.a > 0 {
+                let (r, g, blue) = if op == BooleanOp::Subtract {
                     (a.r, a.g, a.b)
                 } else {
-                    (b.r, b.g, b.b)
+                    let visual = blend_pixel(a, b);
+                    (visual.r, visual.g, visual.b)
                 };
                 out.set(x, y, Rgba8::new(r, g, blue, alpha));
             }

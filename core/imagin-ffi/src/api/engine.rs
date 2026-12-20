@@ -5071,6 +5071,50 @@ mod tests {
     }
 
     #[test]
+    fn booleen_vecteur_au_dessus_pixel_opaque_union_garde_le_vecteur_au_dessus() {
+        let handle = create_cpu_session().expect("session CPU");
+        small_document(&handle, "Ordre visuel", 64, 64);
+        let png = transparent_png(64, 64, 0, 0, 64, 64);
+        handle
+            .import_layer(png, "fond.png".to_string())
+            .expect("pixel dessous");
+        let base_id = handle.snapshot().selected_layer.unwrap();
+        let mut rect = m7_vector_dto();
+        rect.shape = Some(ShapeGeometryDto {
+            kind: "rectangle".to_string(),
+            x: 4.0,
+            y: 4.0,
+            width: 24.0,
+            height: 24.0,
+            corner_radius: 0.0,
+            sides: 5,
+            inner_ratio: 0.5,
+        });
+        rect.path = VectorPathDto { subpaths: Vec::new() };
+        rect.fill = Some(FillDto {
+            kind: "solid".to_string(),
+            color_argb: Some(0xFFFF0000),
+            start: None,
+            end: None,
+            center: None,
+            radius: 0.0,
+            stops: Vec::new(),
+        });
+        rect.stroke = None;
+        handle
+            .add_vector_layer(rect, Some("Dessus".to_string()))
+            .expect("vecteur dessus");
+        let vector_id = handle.snapshot().selected_layer.unwrap();
+        handle
+            .boolean_vector_layers(base_id.clone(), vector_id, "union".to_string())
+            .expect("union");
+        let frame = handle.request_viewport(viewport_full(64)).expect("frame");
+        assert_eq!(rgba_at(&frame, 64, 12, 12), [255, 0, 0, 255]);
+        assert_eq!(rgba_at(&frame, 64, 60, 60), [20, 80, 240, 255]);
+        handle.shutdown();
+    }
+
+    #[test]
     fn booleen_pixel_au_dessus_vecteur_en_dessous_soustraction_coupe_le_vecteur() {
         let handle = create_cpu_session().expect("session CPU");
         small_document(&handle, "Découpe", 64, 64);

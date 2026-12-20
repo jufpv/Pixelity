@@ -1,5 +1,6 @@
 //! Opérations booléennes raster et silhouettes alpha (M7 étendu Pixel).
 
+use imagin_core::raster::blend_pixel;
 use imagin_core::{Affine, BooleanOp, PixelResolver, Rgba8, TileGrid};
 
 fn grid_with_rect(
@@ -29,7 +30,11 @@ fn combine_boolean_grids_applique_les_quatre_operations_sur_alpha_et_couleur_bas
 
     let union = PixelResolver::combine_boolean_grids(&base, &operand, BooleanOp::Union);
     assert_eq!(union.get(0, 0), red);
-    assert_eq!(union.get(1, 1), red, "zone commune : couleur du dessous");
+    assert_eq!(
+        union.get(1, 1),
+        Rgba8::new(0, 0, 255, 255),
+        "zone commune : le calque du dessus reste visuellement au-dessus"
+    );
     assert_eq!(union.get(2, 2), blue, "zone propre à l'opérande");
     assert_eq!(union.get(3, 3).a, 0);
 
@@ -39,7 +44,7 @@ fn combine_boolean_grids_applique_les_quatre_operations_sur_alpha_et_couleur_bas
     assert_eq!(subtract.get(2, 2).a, 0);
 
     let intersect = PixelResolver::combine_boolean_grids(&base, &operand, BooleanOp::Intersect);
-    assert_eq!(intersect.get(1, 1), red);
+    assert_eq!(intersect.get(1, 1), Rgba8::new(0, 0, 255, 255));
     assert_eq!(intersect.get(0, 0).a, 0);
     assert_eq!(intersect.get(2, 2).a, 0);
 
@@ -56,15 +61,16 @@ fn combine_boolean_grids_alpha_fractionnaire_et_exclusion() {
     let mut operand = TileGrid::new(1, 1);
     operand.set(0, 0, Rgba8::new(10, 20, 200, 200));
 
+    let visual = blend_pixel(base.get(0, 0), operand.get(0, 0));
     let exclude = PixelResolver::combine_boolean_grids(&base, &operand, BooleanOp::Exclude);
     let pixel = exclude.get(0, 0);
     assert_eq!(pixel.a, 72);
-    assert_eq!((pixel.r, pixel.g, pixel.b), (200, 10, 20));
+    assert_eq!((pixel.r, pixel.g, pixel.b), (visual.r, visual.g, visual.b));
 
     let intersect = PixelResolver::combine_boolean_grids(&base, &operand, BooleanOp::Intersect);
     let pixel = intersect.get(0, 0);
     assert_eq!(pixel.a, 100);
-    assert_eq!((pixel.r, pixel.g, pixel.b), (200, 10, 20));
+    assert_eq!((pixel.r, pixel.g, pixel.b), (visual.r, visual.g, visual.b));
 
     let subtract = PixelResolver::combine_boolean_grids(&base, &operand, BooleanOp::Subtract);
     let pixel = subtract.get(0, 0);
