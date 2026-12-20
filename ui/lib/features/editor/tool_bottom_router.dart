@@ -183,10 +183,6 @@ Widget? buildBottomToolPill(
         key: const ValueKey('bottom-pill-draw'),
         child: BottomDrawControls(session: session),
       ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-draw-options'),
-        child: BottomDrawOptionsControls(session: session),
-      ),
     ]);
   }
   if (tool.id == 'lightBrush') {

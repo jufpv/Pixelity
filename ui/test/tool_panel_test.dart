@@ -1153,12 +1153,8 @@ void main() {
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsNWidgets(3));
-      for (final key in const [
-        'bottom-pill-draw-mode',
-        'bottom-pill-draw',
-        'bottom-pill-draw-options',
-      ]) {
+      expect(find.byType(BottomPill), findsNWidgets(2));
+      for (final key in const ['bottom-pill-draw-mode', 'bottom-pill-draw']) {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
       expect(
@@ -1206,15 +1202,11 @@ void main() {
         );
       }
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('bottom-pill-draw-options')),
-          matching: find.byKey(
-            const ValueKey('control-choice-tool:draw-blend'),
-          ),
-        ),
-        findsOneWidget,
+        find.byKey(const ValueKey('bottom-pill-draw-options')),
+        findsNothing,
       );
       for (final hidden in const [
+        'control-choice-tool:draw-blend',
         'control-slider-tool:draw-flow',
         'control-slider-tool:draw-smoothing',
         'control-slider-tool:draw-spacing',
@@ -1222,7 +1214,15 @@ void main() {
         expect(find.byKey(ValueKey(hidden)), findsNothing, reason: hidden);
       }
       expect(
+        find.byKey(const ValueKey('control-slider-tool:draw-strength')),
+        findsNothing,
+      );
+      expect(
         find.byKey(const ValueKey('control-slider-tool:draw-pressure')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('control-toggle-tool:draw-restore')),
         findsNothing,
       );
       expect(
@@ -1333,24 +1333,6 @@ void main() {
       await tester.tap(sizeTrigger);
       await tester.pumpAndSettle();
       expect(find.byType(PillSlider), findsNothing);
-
-      // Mode de fusion : pilule de choix à droite du bouton.
-      final blendTrigger = find.byKey(
-        const ValueKey('control-choice-tool:draw-blend'),
-      );
-      await tester.tap(blendTrigger);
-      await tester.pumpAndSettle();
-      final blendPill = find.byKey(const ValueKey('draw-blend-pill'));
-      expect(blendPill, findsOneWidget);
-      expect(tester.getRect(blendPill).left, greaterThanOrEqualTo(8 - 0.5));
-      expect(find.byKey(const ValueKey('draw-blend-Normal')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('draw-blend-Superposition')));
-      await tester.pumpAndSettle();
-      final blend = brushTool.options.firstWhere(
-        (option) => option.id == 'blend',
-      );
-      expect(session.choiceValue('tool:draw', blend), 'Superposition');
-      expect(find.byKey(const ValueKey('draw-blend-pill')), findsNothing);
 
       // Couleur du pinceau : sélecteur de couleur dédié.
       await tester.tap(

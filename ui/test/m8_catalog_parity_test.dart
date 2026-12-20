@@ -222,7 +222,13 @@ void main() {
         expectSlider('draw', 'flow', 0, 1, 0.8);
         expectSlider('draw', 'smoothing', 0, 1, 0.2);
         expectSlider('draw', 'spacing', 0.01, 1, 0.08);
-        expectSlider('draw', 'strength', 0, 1, 0.5);
+        expect(
+          draw.options.any((option) => option.id == 'blend'),
+          isFalse,
+          reason: 'la Peinture du Dessin reste uniquement en fusion Normal',
+        );
+        expect(draw.options.any((option) => option.id == 'pressure'), isFalse);
+        expect(draw.options.any((option) => option.id == 'restore'), isFalse);
       }
 
       // RTC-07

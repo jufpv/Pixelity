@@ -12,7 +12,7 @@
 | SRC-01 | G:smudge — https://support.apple.com/guide/pixelmator-pro/pix42f1fe0a7/mac | 2026-12-15 | Guide v5.0 : outil d'estompe qui étale et mélange les pixels le long du geste, avec taille, force et peinture avec la couleur d'avant-plan (reformulé). |
 | SRC-02 | G:reshape — https://support.apple.com/guide/pixelmator-pro/pixab55580d5/mac | 2026-12-15 | Guide v5.0 : déformation locale de formes/calques par pinceaux de déplacement, contraction/expansion et rotation (reformulé). |
 | SRC-03 | G:warp — https://support.apple.com/guide/pixelmator-pro/md49514rvgv2/mac | 2026-12-15 | Guide v5.0 : outil de déformation (warp) par pinceau avec taille, force et sens de déformation (pousser, tirer, contracter, expanser, tourner) (reformulé). |
-| SRC-04 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Outil fusionné `draw` (« Dessin », raccourci B, groupe Peinture) : mode `Peinture`/`Estompe`/`Gomme` et réglages partagés `size` 1..500 px (défaut 40), `hardness` 0..1 (défaut 0,7), `color`, `opacity`, `flow`, `pressure`, `strength` 0..1 (défaut 0,5), `smoothing`, `spacing`, `blend`, `restore`. Outil `warp` (« Déformation », raccourci F, groupe Retouche) : `size` 10..500 px (défaut 150), `strength` 0..1 (défaut 0,5), `mode` « Sens » choix `Pousser`/`Tirer`/`Contracter`/`Expanser`/`Tourner` (défaut `Pousser`). |
+| SRC-04 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Outil fusionné `draw` (« Dessin », raccourci B, groupe Peinture) : mode `Peinture`/`Estompe`/`Gomme` et réglages partagés `size` 1..500 px (défaut 40), `hardness` 0..1 (défaut 0,7), `color`, `opacity` 0..1 (défaut 1), `flow` 0..1 (défaut 0,8), `smoothing` 0..1 (défaut 0,2), `spacing` 0,01..1 (défaut 0,08). Fusion toujours `Normal` pour la Peinture. Sans force pour l'Estompe, ni pression/restauration pour la Gomme. Outil `warp` (« Déformation », raccourci F, groupe Retouche) : `size` 10..500 px (défaut 150), `strength` 0..1 (défaut 0,5), `mode` « Sens » choix `Pousser`/`Tirer`/`Contracter`/`Expanser`/`Tourner` (défaut `Pousser`). |
 | SRC-05 | `docs/FEATURES.md` §7 (RTC-05, RTC-07), `docs/PLAN.md` §5 (M8), `docs/ARCHITECTURE.md` §3.1, §3.3 | 2026-12-15 | Estompe et warp sont V2, retouche classique déterministe sans ML ; historique par geste (ADR-0017), moteur de pinceau/transactions (ADR-0020), tuiles 256² et composition linéaire prémultipliée. |
 | SRC-06 | `core/imagin-core/src/retouch.rs`, ADR-0033, ADR-0017, ADR-0020 | 2026-12-15 | Socle `imagin-core::retouch` en cours ; décision M8 : opérations classiques CPU pures, réversibles par snapshot COW, une entrée d'historique par geste, aucun modèle IA. |
 | SRC-07 | Concepts publics d'estompe par tampon porté, de champ de déplacement et d'échantillonnage bilinéaire inverse | 2026-12-15 | Outils classiques de peinture/déformation ; formules et champs définis par nous, aucune implémentation tierce copiée. |
@@ -52,7 +52,7 @@ corriger une silhouette ou un détail, sans outil vectoriel ni modèle IA.
 
 | Outil | Contrôles | Plage | Défaut | Remarque |
 |---|---|---|---|---|
-| `draw` mode `Estompe` (RTC-05) | `size`, `hardness`, `strength`, `smoothing`, `spacing`, `pressure` | 1..500 px ; 0..1 ; 0..1 ; 0..1 ; 0,01..1 ; 0..1 | 40 px ; 0,7 ; 0,5 ; 0,2 ; 0,08 ; 0,6 | Peint avec la couleur d'avant-plan partagée `color` en étalant/ramenant les pixels ; mêmes réglages que les modes Peinture et Gomme. |
+| `draw` mode `Estompe` (RTC-05) | `size`, `hardness`, `opacity`, `flow`, `smoothing`, `spacing` | 1..500 px ; 0..1 ; 0..1 ; 0..1 ; 0..1 ; 0,01..1 | 40 px ; 0,7 ; 1 ; 0,8 ; 0,2 ; 0,08 | Peint avec la couleur d'avant-plan partagée `color` en étalant/ramenant les pixels ; aucune force dédiée, intensité issue des variables communes `opacity × flow`. |
 | `warp` (RTC-07) | `size`, `strength`, `mode` | 10..500 px ; 0..1 ; `Pousser`/`Tirer`/`Contracter`/`Expanser`/`Tourner` | 150 px ; 0,5 ; `Pousser` | Sens de déformation appliqué par chaque stamp. |
 
 ### Paramètres internes (définis par nous)
@@ -61,7 +61,7 @@ corriger une silhouette ou un détail, sans outil vectoriel ni modèle IA.
 |---|---|---|---|---|
 | Espacement des stamps | flottant | 0,02..0,25 | 0,10 | Fraction de `size` ; pas constant sur la polyligne (même règle pour smudge et warp). |
 | Profil radial | flottant | fixe | doux | `w(d) = (1 − smoothstep(0,1,d/R))^2`, `R = size/2` ; nul à `d ≥ R`. |
-| Taux de prélèvement de l'estompe | flottant | fixe | `0,25·strength` | Part de la couleur échantillonnée intégrée au tampon porté à chaque stamp. |
+| Taux de prélèvement de l'estompe | flottant | fixe | `0,25·(opacité·flux)` | Part de la couleur échantillonnée intégrée au tampon porté à chaque stamp. |
 | Facteur radial max (contracter/expanser) | flottant | fixe | 0,5 | Déplacement radial relatif maximal au centre à `strength = 1`. |
 | Angle max (tourner) | flottant | fixe | 90° | Rotation maximale au centre à `strength = 1` ; signe dérivé du sens du geste (voir algorithme). |
 | Itérations de mapping inverse | entier | 1..4 | 2 | Point fixe pour le warp ; borné pour un coût constant. |
@@ -85,16 +85,16 @@ tuiles 256² intersectant l'empreinte sont invalidées.
    - lire `S = échantillon_bilinéaire(tampon_courant, c)` (le tampon évolue au fil du trait,
      ce qui produit l'étalement) ;
    - mettre à jour le tampon porté : `T ← lerp(T, S, κ)` avec
-     `κ = 0,25·strength` (mélange prémultiplié, écrêté `[0,1]` par canal) ;
+     `κ = 0,25·(opacité·flux)` (mélange prémultiplié, écrêté `[0,1]` par canal) ;
    - pour chaque pixel `p` du disque de rayon `R` autour de `c` (∩ sélection), la couverture
-     `k = strength·w(‖p−c‖/R)` (bornée `[0,1]`) dépose le tampon porté :
+     `k = (opacité·flux)·w(‖p−c‖/R)` (bornée `[0,1]`) dépose le tampon porté :
      `dst(p) ← lerp(dst(p), T, k)` en prémultiplié ; la couleur droite et l'alpha suivent le
      mélange prémultiplié (avec `T` opaque, l'alpha augmente localement, ce qui correspond à
      peindre avec la couleur d'avant-plan).
    - Les stamps sont appliqués séquentiellement : le résultat dépend de l'ordre du geste, pas
      de la vitesse de lecture des événements (le pas de stamp est fixe).
 3. **Fin de trait.** Écrire les tuiles touchées, pousser une seule entrée d'historique avec le
-   snapshot COW avant/après, libérer `T`. `strength = 0` ou `size` nul → no-op exact sans
+   snapshot COW avant/après, libérer `T`. `opacité·flux = 0` ou `size` nul → no-op exact sans
    mutation.
 
 ### RTC-07 — Déformation locale (`warp` / `reshape`)

@@ -209,17 +209,6 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Popup Mode de fusion du pinceau.
-      await tester.tap(
-        find.byKey(const ValueKey('control-choice-tool:draw-blend')),
-      );
-      await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('draw-blend-pill')));
-      await tester.tap(
-        find.byKey(const ValueKey('control-choice-tool:draw-blend')),
-      );
-      await tester.pumpAndSettle();
-
       // Popup curseur de taille en mode Gomme (outil Dessin fusionné).
       session.setChoice('tool:draw', 'mode', 'Gomme');
       await tester.pumpAndSettle();

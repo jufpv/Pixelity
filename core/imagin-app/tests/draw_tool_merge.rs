@@ -97,7 +97,6 @@ fn dessin_partage_taille_et_durete_entre_peinture_et_gomme() {
     set_number(&mut state, "tool:draw", "opacity", 1.0);
     set_number(&mut state, "tool:draw", "flow", 1.0);
     set_number(&mut state, "tool:draw", "smoothing", 0.0);
-    set_number(&mut state, "tool:draw", "pressure", 0.0);
 
     // Mode par défaut : Peinture.
     stroke(&mut state, &[(20.0, 32.0), (44.0, 32.0)]);
@@ -156,8 +155,8 @@ fn dessin_partage_les_reglages_avec_le_mode_estompe() {
     set_number(&mut state, "tool:draw", "flow", 1.0);
     set_number(&mut state, "tool:draw", "smoothing", 0.0);
     set_number(&mut state, "tool:draw", "spacing", 0.08);
-    set_number(&mut state, "tool:draw", "strength", 1.0);
-    set_number(&mut state, "tool:draw", "pressure", 0.0);
+    // Ancienne force héritée sans effet : l'Estompe suit opacité × flux.
+    set_number(&mut state, "tool:draw", "strength", 0.0);
 
     // Peinture d'une bande pour donner de la matière à l'Estompe.
     stroke(&mut state, &[(16.0, 32.0), (48.0, 32.0)]);
@@ -197,10 +196,16 @@ fn dessin_partage_les_reglages_avec_le_mode_estompe() {
         snapshot
             .controls
             .iter()
-            .find_map(
-                |c| (c.owner_id == "tool:draw" && c.control_id == "strength")
-                    .then_some(c.value.clone())
-            ),
+            .find_map(|c| (c.owner_id == "tool:draw" && c.control_id == "opacity")
+                .then_some(c.value.clone())),
+        Some(imagin_core::ControlValue::Number(1.0))
+    );
+    assert_eq!(
+        snapshot
+            .controls
+            .iter()
+            .find_map(|c| (c.owner_id == "tool:draw" && c.control_id == "flow")
+                .then_some(c.value.clone())),
         Some(imagin_core::ControlValue::Number(1.0))
     );
 }

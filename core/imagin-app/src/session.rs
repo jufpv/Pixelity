@@ -2920,21 +2920,10 @@ impl SessionState {
         let opacity = number("opacity", 1.0).clamp(0.0, 1.0);
         let flow = number("flow", if legacy_erase { 1.0 } else { 0.8 }).clamp(0.0, 1.0);
         let spacing = number("spacing", 0.08).clamp(0.01, 2.0);
-        let pressure_sensitivity = if erase {
-            number("pressure", 0.6).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
+        // La sensibilité à la pression n'est plus gérée par la Gomme ni le
+        // pinceau : le trait reste insensible à la pression du stylet.
+        let pressure_sensitivity = 0.0;
         let smoothing = number("smoothing", if legacy_erase { 0.1 } else { 0.2 }).clamp(0.0, 1.0);
-        let blend_label = if erase {
-            "Normal".to_string()
-        } else {
-            self.controls
-                .choice(owner, "blend")
-                .or_else(|| self.controls.choice("tool:draw", "blend"))
-                .unwrap_or("Normal")
-                .to_string()
-        };
         BrushSettings {
             size,
             hardness,
@@ -2944,7 +2933,8 @@ impl SessionState {
             pressure_sensitivity,
             smoothing,
             tilt_sensitivity: 0.0,
-            blend: BlendMode::from_label_or_normal(&blend_label),
+            // La Peinture reste toujours en mode de fusion Normal.
+            blend: BlendMode::Normal,
             erase,
         }
     }
@@ -3096,7 +3086,16 @@ impl SessionState {
             RetouchKind::Sharpen | RetouchKind::Soften | RetouchKind::Saturate => 0.4,
             _ => 0.5,
         };
-        let strength = number("strength", strength_default).clamp(0.0, 1.0);
+        let strength = if is_draw && kind == RetouchKind::Smudge {
+            // L'Estompe de Dessin n'a pas de force dédiée : elle réutilise les
+            // variables communes opacité et flux (ce dernier étant porté par
+            // le type de pinceau).
+            let opacity = number("opacity", 1.0).clamp(0.0, 1.0);
+            let flow = number("flow", 0.8).clamp(0.0, 1.0);
+            opacity * flow
+        } else {
+            number("strength", strength_default).clamp(0.0, 1.0)
+        };
         let exposure = number("exposure", 0.3).clamp(0.0, 1.0);
         let range = self
             .controls
@@ -3109,7 +3108,11 @@ impl SessionState {
         } else {
             number("spacing", 0.10).clamp(0.02, 0.25)
         };
-        let pressure_sensitivity = number("pressure", 0.6).clamp(0.0, 1.0);
+        let pressure_sensitivity = if is_draw {
+            0.0
+        } else {
+            number("pressure", 0.6).clamp(0.0, 1.0)
+        };
         let aligned = number("aligned", 1.0) > 0.5;
         let sample_all = number("sampleAll", 0.0) > 0.5;
         let warp_mode = self
