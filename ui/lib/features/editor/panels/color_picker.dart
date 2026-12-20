@@ -58,6 +58,12 @@ class ColorPickerGradient {
 /// Ouvre le sélecteur de couleur global dans une petite fenêtre flottante
 /// déplaçable, sans fond assombri.
 ///
+/// Un seul sélecteur peut être ouvert à la fois : un nouvel appel alors qu'une
+/// fenêtre est déjà ouverte la rafraîchit en place (titre, couleur initiale,
+/// mode, callbacks) sans empiler une seconde fenêtre. Le futur de l'appel
+/// précédent est alors terminé, et celui du nouvel appel se termine à la
+/// fermeture effective de la fenêtre.
+///
 /// La couleur appartient à l'appelant (réglage `tool:<id>/color`, remplissage,
 /// contour, style…) : le composant ne lit ni ne modifie aucune couleur
 /// globale. Le mode dégradé (linéaire, radial ou angulaire) est signalé via
@@ -75,48 +81,123 @@ Future<void> showColorPicker(
   Future<ColorPickerScreenSnapshot?> Function()? screenCapture,
 }) {
   final overlay = Overlay.of(context, rootOverlay: true);
-  final completer = Completer<void>();
+  final config = _ColorPickerConfig(
+    sessionId: ++_colorPickerSessionSeq,
+    title: title,
+    initialColor: initialColor,
+    onChanged: onChanged,
+    allowGradient: allowGradient,
+    initialGradient: initialGradient,
+    onGradientChanged: onGradientChanged,
+    onEyedropperSamplingChanged: onEyedropperSamplingChanged,
+    onSelectedGradientStopChanged: onSelectedGradientStopChanged,
+    screenCapture: screenCapture,
+  );
+  final existing = _activeColorPicker;
+  if (existing != null &&
+      !existing.removed &&
+      identical(existing.overlay, overlay) &&
+      !existing.closing) {
+    existing.refresh(config);
+    return existing.completer.future;
+  }
+  // Un sélecteur en cours de fermeture ou rattaché à un autre overlay ne doit
+  // pas survivre : on le retire immédiatement avant d'insérer le nouveau.
+  existing?.remove();
+  final session = _ColorPickerSession(overlay: overlay, initial: config);
+  _activeColorPicker = session;
   late final OverlayEntry entry;
-  var removed = false;
+  entry = OverlayEntry(
+    builder: (_) =>
+        _ColorPickerOverlay(session: session, onDismissed: session.remove),
+  );
+  session.entry = entry;
+  overlay.insert(entry);
+  return session.completer.future;
+}
 
-  void removeEntry() {
+/// Configuration d'une session du sélecteur de couleur (rafraîchie à chaud
+/// lorsqu'un nouvel appel arrive sur la fenêtre déjà ouverte).
+class _ColorPickerConfig {
+  const _ColorPickerConfig({
+    required this.sessionId,
+    required this.title,
+    required this.initialColor,
+    required this.onChanged,
+    required this.allowGradient,
+    required this.initialGradient,
+    required this.onGradientChanged,
+    required this.onEyedropperSamplingChanged,
+    required this.onSelectedGradientStopChanged,
+    required this.screenCapture,
+  });
+
+  final int sessionId;
+  final String title;
+  final int initialColor;
+  final ValueChanged<int> onChanged;
+  final bool allowGradient;
+  final ColorPickerGradient? initialGradient;
+  final ValueChanged<ColorPickerGradient>? onGradientChanged;
+  final ValueChanged<bool>? onEyedropperSamplingChanged;
+  final ValueChanged<int>? onSelectedGradientStopChanged;
+  final Future<ColorPickerScreenSnapshot?> Function()? screenCapture;
+}
+
+class _ColorPickerSession {
+  _ColorPickerSession({
+    required this.overlay,
+    required _ColorPickerConfig initial,
+  }) : config = ValueNotifier<_ColorPickerConfig>(initial);
+
+  final OverlayState overlay;
+  final ValueNotifier<_ColorPickerConfig> config;
+  late final OverlayEntry entry;
+  Completer<void> completer = Completer<void>();
+  bool removed = false;
+  bool closing = false;
+
+  void refresh(_ColorPickerConfig next) {
+    // L'ancien appelant voit sa session se terminer, mais la fenêtre reste
+    // ouverte et affiche la nouvelle configuration sans clignoter.
+    if (!completer.isCompleted) completer.complete();
+    completer = Completer<void>();
+    config.value = next;
+  }
+
+  void closeRequested() {
+    closing = true;
+  }
+
+  void remove() {
     if (removed) return;
     removed = true;
+    closing = false;
     entry.remove();
+    if (identical(_activeColorPicker, this)) _activeColorPicker = null;
     if (!completer.isCompleted) completer.complete();
   }
 
-  entry = OverlayEntry(
-    builder: (_) => _ColorPickerOverlay(
-      onDismissed: removeEntry,
-      child: Builder(
-        builder: (overlayContext) => _FloatingColorPickerWindow(
-          title: title,
-          initialColor: initialColor,
-          onChanged: onChanged,
-          allowGradient: allowGradient,
-          initialGradient: initialGradient,
-          onGradientChanged: onGradientChanged,
-          onEyedropperSamplingChanged: onEyedropperSamplingChanged,
-          onSelectedGradientStopChanged: onSelectedGradientStopChanged,
-          screenCapture: screenCapture,
-          onClose: () => _ColorPickerOverlay.maybeClose(overlayContext),
-        ),
-      ),
-    ),
-  );
-  overlay.insert(entry);
-  return completer.future;
+  void disposeByTree() {
+    if (removed) return;
+    removed = true;
+    closing = false;
+    if (identical(_activeColorPicker, this)) _activeColorPicker = null;
+    if (!completer.isCompleted) completer.complete();
+  }
 }
+
+_ColorPickerSession? _activeColorPicker;
+int _colorPickerSessionSeq = 0;
 
 /// Enveloppe animée non modale du sélecteur : contrairement à une boîte de
 /// dialogue, elle n'insère aucun voile bloquant. Hors de la carte, les
 /// événements pointeur traversent vers le canevas et les contrôles de
 /// l'éditeur restent interactifs.
 class _ColorPickerOverlay extends StatefulWidget {
-  const _ColorPickerOverlay({required this.child, required this.onDismissed});
+  const _ColorPickerOverlay({required this.session, required this.onDismissed});
 
-  final Widget child;
+  final _ColorPickerSession session;
   final VoidCallback onDismissed;
 
   static _ColorPickerOverlayState? _of(BuildContext context) =>
@@ -151,6 +232,7 @@ class _ColorPickerOverlayState extends State<_ColorPickerOverlay>
   void close() {
     if (_closing) return;
     _closing = true;
+    widget.session.closeRequested();
     _controller.reverse().whenComplete(() {
       widget.onDismissed();
     });
@@ -158,6 +240,7 @@ class _ColorPickerOverlayState extends State<_ColorPickerOverlay>
 
   @override
   void dispose() {
+    widget.session.disposeByTree();
     _controller.dispose();
     super.dispose();
   }
@@ -168,7 +251,22 @@ class _ColorPickerOverlayState extends State<_ColorPickerOverlay>
       opacity: _curve,
       child: ScaleTransition(
         scale: Tween<double>(begin: 0.96, end: 1.0).animate(_curve),
-        child: widget.child,
+        child: ValueListenableBuilder<_ColorPickerConfig>(
+          valueListenable: widget.session.config,
+          builder: (overlayContext, config, _) => _FloatingColorPickerWindow(
+            sessionId: config.sessionId,
+            title: config.title,
+            initialColor: config.initialColor,
+            onChanged: config.onChanged,
+            allowGradient: config.allowGradient,
+            initialGradient: config.initialGradient,
+            onGradientChanged: config.onGradientChanged,
+            onEyedropperSamplingChanged: config.onEyedropperSamplingChanged,
+            onSelectedGradientStopChanged: config.onSelectedGradientStopChanged,
+            screenCapture: config.screenCapture,
+            onClose: () => _ColorPickerOverlay.maybeClose(overlayContext),
+          ),
+        ),
       ),
     );
   }
@@ -178,6 +276,7 @@ class _ColorPickerOverlayState extends State<_ColorPickerOverlay>
 /// l'ouverture puis suit le glissement de son en-tête, borné à l'écran.
 class _FloatingColorPickerWindow extends StatefulWidget {
   const _FloatingColorPickerWindow({
+    required this.sessionId,
     required this.title,
     required this.initialColor,
     required this.onChanged,
@@ -190,6 +289,7 @@ class _FloatingColorPickerWindow extends StatefulWidget {
     this.screenCapture,
   });
 
+  final int sessionId;
   final String title;
   final int initialColor;
   final ValueChanged<int> onChanged;
@@ -215,6 +315,24 @@ class _FloatingColorPickerWindowState
   Offset _sampleGlobal = Offset.zero;
   ColorPickerScreenSnapshot? _snapshot;
   int? _sampledColor;
+
+  @override
+  void didUpdateWidget(_FloatingColorPickerWindow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sessionId == widget.sessionId) return;
+    // Rafraîchissement sur la même fenêtre : la pipette en cours appartient à
+    // l'ancienne session et doit être annulée proprement.
+    if (_sampling) {
+      _sampling = false;
+      _samplingSession++;
+      _snapshot?.dispose();
+      _snapshot = null;
+      _sampledColor = null;
+      final previousCallback = oldWidget.onEyedropperSamplingChanged;
+      scheduleMicrotask(() => previousCallback?.call(false));
+    }
+    _eyedropperColor.value = null;
+  }
 
   @override
   void dispose() {
@@ -339,6 +457,7 @@ class _FloatingColorPickerWindowState
               ),
             ),
       child: ColorPicker(
+        key: ValueKey('color-picker-content-${widget.sessionId}'),
         title: widget.title,
         initialColor: widget.initialColor,
         onChanged: widget.onChanged,

@@ -70,6 +70,87 @@ void main() {
   });
 
   testWidgets(
+    'deux ouvertures successives rafraîchissent une seule fenêtre de couleur',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(430, 900);
+      addTearDown(tester.view.reset);
+
+      int? pickedA;
+      int? pickedB;
+      var firstDone = 0;
+      var secondDone = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Row(
+                children: [
+                  ElevatedButton(
+                    key: const ValueKey('open-color-a'),
+                    onPressed: () => showColorPicker(
+                      context,
+                      title: 'Couleur A',
+                      initialColor: 0xFFF2E6D8,
+                      onChanged: (color) => pickedA = color,
+                    ).whenComplete(() => firstDone++),
+                    child: const Text('A'),
+                  ),
+                  ElevatedButton(
+                    key: const ValueKey('open-color-b'),
+                    onPressed: () => showColorPicker(
+                      context,
+                      title: 'Couleur B',
+                      initialColor: 0xFF3366CC,
+                      onChanged: (color) => pickedB = color,
+                    ).whenComplete(() => secondDone++),
+                    child: const Text('B'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('open-color-a')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('color-picker-sheet')), findsOneWidget);
+      expect(find.text('Couleur A'), findsOneWidget);
+
+      // Un second appel remplace le contenu de la fenêtre ouverte au lieu
+      // d'empiler une deuxième feuille.
+      await tester.tap(find.byKey(const ValueKey('open-color-b')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('color-picker-sheet')), findsOneWidget);
+      expect(find.text('Couleur B'), findsOneWidget);
+      expect(find.text('Couleur A'), findsNothing);
+      expect(firstDone, 1);
+      expect(secondDone, 0);
+
+      // Les callbacks sont ceux de la nouvelle session.
+      await tester.tap(
+        find.byKey(const ValueKey('color-picker-swatch-${0xFFE4572E}')),
+      );
+      await tester.pumpAndSettle();
+      expect(pickedB, 0xFFE4572E);
+      expect(pickedA, isNull);
+
+      // Un nouvel appel sur la même fenêtre ne crée toujours qu'une feuille.
+      await tester.tap(find.byKey(const ValueKey('open-color-b')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('color-picker-sheet')), findsOneWidget);
+      expect(secondDone, 1);
+
+      await tester.tap(find.byTooltip('Fermer'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('color-picker-sheet')), findsNothing);
+      expect(secondDone, 2);
+    },
+  );
+
+  testWidgets(
     'fenêtre couleur ouverte : les interactions derrière ne sont pas bloquées',
     (tester) async {
       tester.view.devicePixelRatio = 1;
