@@ -112,12 +112,6 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector>
 
   @override
   Widget build(BuildContext context) {
-    final activePreset = catalog.brushes
-        .where(
-          (brush) => brushPresetMatches(widget.session, _ownerId, brush),
-        )
-        .map((brush) => brush.name)
-        .firstOrNull;
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: _popup,
@@ -130,17 +124,10 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector>
             width: PillButton.width,
             child: PillButton(
               key: const ValueKey('brush-type-selector'),
-              icon: Icons.brush,
+              icon: Icons.gesture,
               tooltip: 'Type de pinceau',
               active: _open,
               onTap: _toggle,
-              iconBuilder: (_) => Icon(
-                activePreset == null
-                    ? Icons.brush_outlined
-                    : Icons.brush,
-                size: 18,
-                color: _open ? Colors.black : Colors.white,
-              ),
             ),
           ),
         ),
@@ -202,7 +189,9 @@ class _BrushTypeOption extends StatelessWidget {
                       style: TextStyle(
                         fontFamily: UiFont.family,
                         fontSize: 11.5,
-                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
                         color: selected ? Colors.white : Pal.text,
                       ),
                     ),

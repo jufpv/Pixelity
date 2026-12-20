@@ -1226,6 +1226,11 @@ void main() {
       expect(selector, findsOneWidget);
       expect(find.byTooltip('Type de pinceau'), findsOneWidget);
       expect(
+        find.descendant(of: selector, matching: find.byIcon(Icons.gesture)),
+        findsOneWidget,
+        reason: 'le type de pinceau utilise l\'ondulation symbolique',
+      );
+      expect(
         find.byKey(const ValueKey('brush-preset-Douce ronde')),
         findsNothing,
       );
