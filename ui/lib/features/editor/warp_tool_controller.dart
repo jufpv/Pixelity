@@ -16,9 +16,7 @@ class WarpToolController extends ChangeNotifier {
   WarpToolMode _mode = WarpToolMode.grid;
   int _resetToken = 0;
 
-  WarpToolMode get mode => _mode;
   bool get isGrid => _mode == WarpToolMode.grid;
-  bool get isBrush => _mode == WarpToolMode.brush;
 
   /// Incrémenté quand le canevas doit relire la grille depuis le calque.
   int get resetToken => _resetToken;

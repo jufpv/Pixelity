@@ -55,7 +55,7 @@ Widget Function(Color)? _toolIconBuilder(String toolId) {
 /// complémentaire (hors pilule principale Main / Sélection de calque, qui vit
 /// en tête de cette colonne). Masquée sur un calque sans outils (réglage seul
 /// ou aucune sélection).
-bool hasToolRailPills(ImaginSession session) {
+bool _hasToolRailPills(ImaginSession session) {
   final selectedIds = session.selectedLayerIds;
   final selectedKinds = <LayerKind>{
     for (final layer in session.layers)
@@ -163,7 +163,6 @@ class ToolRail extends StatelessWidget {
       'fill',
       'erase',
     ];
-    const drawingToolIds = <String>{};
     // Ordre imposé de la pilule vectorielle : Forme, Plume, Édition de tracé.
     const vectorToolOrder = ['shape', 'pen', 'nodes'];
     final toolsById = {for (final tool in catalog.tools) tool.id: tool};
@@ -215,7 +214,6 @@ class ToolRail extends StatelessWidget {
             !catalog.hiddenRailToolIds.contains(tool.id))
           tool,
     ];
-    final drawingGroups = <String, List<ToolSpec>>{};
     final photoGroups = <String, List<ToolSpec>>{};
     final vectorGroups = <String, List<ToolSpec>>{
       if (orderedVectorTools.isNotEmpty) 'Vecteur': orderedVectorTools,
@@ -229,9 +227,7 @@ class ToolRail extends StatelessWidget {
       if (catalog.hiddenRailToolIds.contains(tool.id)) continue;
       if (pinnedDrawingToolIds.contains(tool.id)) continue;
       if (_isVectorTool(tool)) continue;
-      final groups = _isTextTool(tool)
-          ? textGroups
-          : (drawingToolIds.contains(tool.id) ? drawingGroups : photoGroups);
+      final groups = _isTextTool(tool) ? textGroups : photoGroups;
       groups.putIfAbsent(tool.group, () => []).add(tool);
     }
 
@@ -330,7 +326,7 @@ class ToolRail extends StatelessWidget {
         asSwitch: true,
       ),
     );
-    final showPills = hasToolRailPills(session);
+    final showPills = _hasToolRailPills(session);
     if (showPills && topTools.isNotEmpty) {
       addPill(
         toolList(
@@ -388,7 +384,7 @@ class ToolRail extends StatelessWidget {
       addPill(
         toolList(
           key: const ValueKey('rail-pill-drawing-tools'),
-          groups: drawingGroups,
+          groups: const {},
           leading: [for (final tool in pinnedDrawingTools) toolButton(tool)],
         ),
       );

@@ -5,8 +5,6 @@ import 'flexible_pill_column.dart';
 import 'panels/layers_panel.dart';
 import 'tool_rail.dart';
 
-const double _sidebarShadowOverflow = pillColumnShadowOverflow;
-
 /// Barre verticale des pilules d'outils complémentaires à droite de
 /// l'écran (Disposition, sélection, texte, vectoriel, dessin, Déformation puis
 /// photo/retouche). La pilule principale Main / Sélection de calque vit en
@@ -64,7 +62,7 @@ class LayersSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final expandedWidth = constraints.maxWidth + _sidebarShadowOverflow * 2;
+        final expandedWidth = constraints.maxWidth + pillColumnShadowOverflow * 2;
         // La zone de scroll ne prend que la hauteur réelle des calques tant
         // qu'ils tiennent dans l'espace disponible : les zones vides au-dessus
         // et au-dessous laissent passer les gestes vers le canevas. Elle ne

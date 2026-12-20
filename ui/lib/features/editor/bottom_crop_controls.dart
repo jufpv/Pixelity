@@ -4,6 +4,7 @@ import '../../core/l10n.dart';
 import '../../core/pill.dart';
 import '../../core/theme.dart';
 import '../../domain/catalog.dart';
+import '../../domain/controls.dart';
 import '../../domain/session.dart';
 import 'bottom_pill_layout.dart';
 
@@ -24,7 +25,7 @@ class BottomCropControls extends StatelessWidget {
     final strings = AppStrings.of(context);
     final validateLabel = strings.t('cropValidate');
     final tool = toolById('crop') ?? session.activeTool;
-    final ratio = tool.options.where((o) => o.id == 'ratio').firstOrNull;
+    final ratio = controlById(tool.options, 'ratio');
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {

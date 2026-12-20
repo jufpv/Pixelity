@@ -130,11 +130,9 @@ class _EffectsPanelState extends State<EffectsPanel> {
 
   /// Revient au navigateur en gardant champ et filtres synchronisés.
   void _backToBrowser() {
-    _searchController.clear();
     setState(() {
       _open = null;
-      _category = 'Toutes';
-      _query = '';
+      _resetBrowserFilters();
     });
   }
 

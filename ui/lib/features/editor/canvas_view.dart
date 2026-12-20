@@ -993,7 +993,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     final count = _penDraft.length;
     controller.sync(
       pointCount: count,
-      onClose: count >= 2 ? () => _finishPen(session, closed: true) : null,
       onFinish: count > 0 ? () => _finishPen(session, closed: false) : null,
     );
   }

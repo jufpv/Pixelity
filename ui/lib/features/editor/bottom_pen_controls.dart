@@ -17,39 +17,15 @@ import 'panels/color_picker.dart';
 /// bas affiche un unique bouton Valider, toujours présent.
 class PenDraftController extends ChangeNotifier {
   int _pointCount = 0;
-  VoidCallback? _onClose;
   VoidCallback? _onFinish;
 
-  /// Nombre de points actuellement posés dans l'ébauche.
-  int get pointCount => _pointCount;
-
-  /// Vrai si une ébauche est en cours.
-  bool get hasDraft => _pointCount > 0;
-
-  /// Vrai si le tracé peut être fermé (au moins deux points).
-  bool get canClose => _pointCount >= 2;
-
-  /// Vrai si l'ébauche peut être validée (au moins deux points).
-  bool get canValidate => _pointCount >= 2;
-
-  /// Action de fermeture du tracé, nulle si indisponible.
-  VoidCallback? get onClose => canClose ? _onClose : null;
-
-  /// Action de fin du tracé, nulle sans ébauche.
-  VoidCallback? get onFinish => hasDraft ? _onFinish : null;
-
   /// Action du bouton unique Valider, nulle tant que le tracé est trop court.
-  VoidCallback? get onValidate => canValidate ? _onFinish : null;
+  VoidCallback? get onValidate => _pointCount >= 2 ? _onFinish : null;
 
   /// Met à jour l'état publié par le canevas.
-  void sync({
-    required int pointCount,
-    VoidCallback? onClose,
-    VoidCallback? onFinish,
-  }) {
+  void sync({required int pointCount, VoidCallback? onFinish}) {
     final changed = _pointCount != pointCount;
     _pointCount = pointCount;
-    _onClose = onClose;
     _onFinish = onFinish;
     if (changed) notifyListeners();
   }
@@ -58,18 +34,6 @@ class PenDraftController extends ChangeNotifier {
   void clear() {
     sync(pointCount: 0);
   }
-}
-
-ControlSpec? _penControl(String toolId, String id) =>
-    controlById(toolById(toolId)?.options ?? const [], id);
-
-Color _penPreviewColor(ImaginSession session, String ownerId, String toolId) {
-  final strokeControl = _penControl(toolId, 'stroke');
-  final strokeArgb = strokeControl == null
-      ? defaultToolColor
-      : session.numberValue(ownerId, strokeControl).toInt();
-  final color = Color(strokeArgb);
-  return color.a == 0 ? Colors.white : color;
 }
 
 /// Première pilule de l'outil Plume : Remplissage, Contour puis Épaisseur.
@@ -129,8 +93,12 @@ class BottomPenControls extends StatelessWidget {
               keyPrefix: 'pen',
               previewControlId: 'strokeWidth',
               previewKey: 'pen-stroke-width-preview',
-              previewColor: (session) =>
-                  _penPreviewColor(session, ownerId, toolId),
+              previewColor: (session) => previewColorForControl(
+                session,
+                ownerId: ownerId,
+                toolId: toolId,
+                controlId: 'stroke',
+              ),
             ),
         ],
       ),
@@ -195,46 +163,12 @@ class _PenColorButton extends StatelessWidget {
       icon: stroke ? Icons.border_color : Icons.format_color_fill,
       tooltip: control.label,
       active: false,
-      iconBuilder: (_) => _PenColorSwatch(argb: argb, stroke: stroke),
+      iconBuilder: (_) => PillColorSwatch(argb: argb, stroke: stroke),
       onTap: () => showColorPicker(
         context,
         title: control.label,
         initialColor: pickerInitial,
         onChanged: (value) => session.setNumber(ownerId, control.id, value),
-      ),
-    );
-  }
-}
-
-class _PenColorSwatch extends StatelessWidget {
-  const _PenColorSwatch({required this.argb, required this.stroke});
-
-  final int argb;
-  final bool stroke;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = Color(argb);
-    if (stroke) {
-      return Container(
-        width: 19,
-        height: 19,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: color.a == 0 ? Pal.textFaint : color,
-            width: 3,
-          ),
-        ),
-      );
-    }
-    return Container(
-      width: 19,
-      height: 19,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white70, width: 1.5),
       ),
     );
   }

@@ -10,9 +10,9 @@ import '../../domain/export_rules.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 
-Future<String?> showExportSheet(BuildContext context, ImaginSession session) {
+Future<void> showExportSheet(BuildContext context, ImaginSession session) {
   final strings = AppStrings.forLanguage(session.language);
-  return showModalBottomSheet<String>(
+  return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -299,7 +299,7 @@ class _ExportSheetState extends State<ExportSheet> {
                     : strings.format('exportSubmit', {'estimate': _estimate}),
                 icon: Icons.file_download_outlined,
                 expanded: true,
-                onPressed: _busy ? null : _export,
+                onPressed: _busy ? null : _saveToDevice,
               ),
             ),
           ],
@@ -346,10 +346,6 @@ class _ExportSheetState extends State<ExportSheet> {
     });
     return failure == null ? artifact : null;
   }
-
-  /// Le bouton principal « Exporter » produit le fichier puis ouvre le
-  /// sélecteur de destination système (`ACTION_CREATE_DOCUMENT`).
-  Future<void> _export() => _saveToDevice();
 
   Future<void> _saveToDevice() async {
     final artifact = await _produce();

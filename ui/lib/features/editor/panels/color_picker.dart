@@ -1947,14 +1947,12 @@ class ColorField extends StatelessWidget {
     required this.onChanged,
     this.label,
     this.prefix,
-    this.showSwatches = true,
   });
 
   final int colorArgb;
   final ValueChanged<int> onChanged;
   final String? label;
   final String? prefix;
-  final bool showSwatches;
 
   @override
   Widget build(BuildContext context) {
@@ -2018,26 +2016,24 @@ class ColorField extends StatelessWidget {
               ),
             ),
           ),
-          if (showSwatches) ...[
-            const SizedBox(height: Gaps.xs),
-            Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: [
-                for (final c in colors)
-                  _ColorSwatchButton(
-                    key: prefix == null
-                        ? null
-                        : ValueKey('$prefix-${c.toARGB32()}'),
-                    color: c,
-                    selected: c.toARGB32() == current,
-                    size: 40,
-                    swatchSize: 28,
-                    onTap: () => onChanged(0xFF000000 | c.toARGB32()),
-                  ),
-              ],
-            ),
-          ],
+          const SizedBox(height: Gaps.xs),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final c in colors)
+                _ColorSwatchButton(
+                  key: prefix == null
+                      ? null
+                      : ValueKey('$prefix-${c.toARGB32()}'),
+                  color: c,
+                  selected: c.toARGB32() == current,
+                  size: 40,
+                  swatchSize: 28,
+                  onTap: () => onChanged(0xFF000000 | c.toARGB32()),
+                ),
+            ],
+          ),
         ],
       ),
     );

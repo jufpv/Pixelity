@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart';
+import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'panels/color_picker.dart';
@@ -10,7 +11,7 @@ import 'panels/color_picker.dart';
 /// Convertit le dégradé du sélecteur de couleur en spécification de
 /// remplissage de l'outil Forme. Le cœur vectoriel rastérise les dégradés
 /// linéaires et radiaux : le mode angulaire est approximé en radial.
-ShapeFillGradientData? shapeFillGradientFromPicker(
+ShapeFillGradientData? _shapeFillGradientFromPicker(
   ColorPickerGradient? gradient,
 ) {
   if (gradient == null ||
@@ -34,7 +35,7 @@ ShapeFillGradientData? shapeFillGradientFromPicker(
 
 /// Convertit un remplissage de forme en dégradé compréhensible par le
 /// sélecteur de couleur.
-ColorPickerGradient? pickerGradientFromShapeFill(ShapeFillGradientData? spec) {
+ColorPickerGradient? _pickerGradientFromShapeFill(ShapeFillGradientData? spec) {
   if (spec == null || spec.stops.length < 2) return null;
   final sorted = [...spec.stops]..sort((a, b) => a.offset.compareTo(b.offset));
   return ColorPickerGradient(
@@ -71,15 +72,10 @@ Gradient? shapeFillPreviewGradient(ShapeFillGradientData? spec) {
 }
 
 int _shapeControlFallbackColor(ImaginSession session, String controlId) {
-  final tool = toolById('shape');
-  if (tool != null) {
-    for (final control in tool.options) {
-      if (control.id == controlId) {
-        return session.numberValue('tool:shape', control).toInt();
-      }
-    }
-  }
-  return 0xFFF2E6D8;
+  final control = controlById(toolById('shape')?.options ?? const [], controlId);
+  return control == null
+      ? defaultToolColor
+      : session.numberValue('tool:shape', control).toInt();
 }
 
 void _showShapeGradientPicker(
@@ -92,7 +88,7 @@ void _showShapeGradientPicker(
   required ValueChanged<int> onSolid,
   required ValueChanged<ShapeFillGradientData> onGradient,
 }) {
-  final gradient = pickerGradientFromShapeFill(spec);
+  final gradient = _pickerGradientFromShapeFill(spec);
   var popupOpen = true;
   var sampling = false;
   var gradientActive = gradient != null;
@@ -126,7 +122,7 @@ void _showShapeGradientPicker(
       onGradientChanged: (picked) {
         gradientActive = picked.mode != ColorPickerMode.solid;
         syncOverlay();
-        final next = shapeFillGradientFromPicker(picked);
+        final next = _shapeFillGradientFromPicker(picked);
         if (next != null) onGradient(next);
       },
     ).whenComplete(() {

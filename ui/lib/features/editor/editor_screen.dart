@@ -186,7 +186,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final toolId = s.activeToolId;
     final hasBottomPill =
         usesBottomToolPill(toolId, migrated: widget.migratedBottomPillTools) &&
-        (s.activeTool.options.isNotEmpty || toolId == catalog.booleanToolId);
+        _toolHasOptions(toolId);
     final layersLayout = s.layers
         .map(
           (l) =>
@@ -207,11 +207,15 @@ class _EditorScreenState extends State<EditorScreen> {
     ].join('\u0002');
   }
 
+  bool _toolHasOptions(String id) {
+    final tool = catalog.toolById(id);
+    return (tool?.options.isNotEmpty ?? false) || id == catalog.booleanToolId;
+  }
+
   bool _toolShowsOptions(String id) {
     if (id == 'hand') return false;
-    final tool = catalog.toolById(id);
     return usesBottomToolPill(id, migrated: widget.migratedBottomPillTools) &&
-        ((tool?.options.isNotEmpty ?? false) || id == catalog.booleanToolId);
+        _toolHasOptions(id);
   }
 
   void _onSessionChanged() {
@@ -396,10 +400,6 @@ class _EditorScreenState extends State<EditorScreen> {
       undoPillLeft - 6.0 - filePillLeft,
     );
     final showFileDetails = filePillAvailableWidth >= _filePillMinExpandedWidth;
-    final activeUsesBottomPill = usesBottomToolPill(
-      session.activeToolId,
-      migrated: widget.migratedBottomPillTools,
-    );
     // Zone de calques à gauche : sa largeur s'adapte aux lignes de calques,
     // sans dépasser l'espace utile de l'écran.
     final availableLayersWidth = math.max(
@@ -417,9 +417,11 @@ class _EditorScreenState extends State<EditorScreen> {
       availableLayersWidth,
     );
     final hasBottomPill =
-        activeUsesBottomPill &&
-        (session.activeTool.options.isNotEmpty ||
-            session.activeToolId == catalog.booleanToolId);
+        usesBottomToolPill(
+          session.activeToolId,
+          migrated: widget.migratedBottomPillTools,
+        ) &&
+        _toolHasOptions(session.activeToolId);
     final Widget? bottomPill = hasBottomPill
         ? ListenableBuilder(
             listenable: session,
@@ -443,7 +445,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final requestedPanelWidth = (media.size.width * 0.70).clamp(240.0, 340.0);
     final panel = _panel == 'Plus'
         ? null
-        : (activeUsesBottomPill && _panel == _toolPanel ? null : _panel);
+        : (hasBottomPill && _panel == _toolPanel ? null : _panel);
     final showLayersPanel = session.activeToolId == catalog.layerSelectToolId;
     // Les calques occupent la gauche : un panneau ouvert passe à droite pour
     // rester visible sans les recouvrir, et s'arrête avant le dock d'outils.
@@ -674,7 +676,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 child: ListenableBuilder(
                   listenable: session,
                   builder: (context, _) =>
-                      _panelWidget(screenContext, panel, l10n),
+                      _panelWidget(panel),
                 ),
               ),
             ),
@@ -812,14 +814,10 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _onToolSelected(String id) {
-    final resolvedId = id;
-    if (usesBottomToolPill(
-      resolvedId,
-      migrated: widget.migratedBottomPillTools,
-    )) {
+    if (usesBottomToolPill(id, migrated: widget.migratedBottomPillTools)) {
       // Un second appui sur le Rognage quitte l'outil, valide le cadre en
       // cours et réaffiche la barre d'outils.
-      if (resolvedId == 'crop' && session.activeToolId == resolvedId) {
+      if (id == 'crop' && session.activeToolId == id) {
         _requestCropValidation();
         setState(() {
           _panel = null;
@@ -827,22 +825,18 @@ class _EditorScreenState extends State<EditorScreen> {
         });
         return;
       }
-      session.selectTool(resolvedId);
-      final tool = catalog.toolById(resolvedId);
-      final hasOptions =
-          (tool?.options.isNotEmpty ?? false) ||
-          resolvedId == catalog.booleanToolId;
+      session.selectTool(id);
       setState(() {
         _panel = null;
-        _optionsExpanded = resolvedId != 'hand' && hasOptions;
+        _optionsExpanded = id != 'hand' && _toolHasOptions(id);
       });
       return;
     }
-    final opensPanel = catalog.toolById(resolvedId)?.opensPanel ?? true;
+    final opensPanel = catalog.toolById(id)?.opensPanel ?? true;
     // Outil sans panneau (la Main) : il devient actif et referme tout volet
     // éventuellement ouvert, sans rien afficher à la place.
     if (!opensPanel) {
-      session.selectTool(resolvedId);
+      session.selectTool(id);
       setState(() {
         _panel = null;
         _optionsExpanded = false;
@@ -853,14 +847,14 @@ class _EditorScreenState extends State<EditorScreen> {
     // affichés à gauche : ils passent alors à droite. Un seul panneau à la
     // fois : un autre panneau ouvert est remplacé.
     const panelOnLeft = true;
-    final sameTool = session.activeToolId == resolvedId;
+    final sameTool = session.activeToolId == id;
     final showingToolPanel =
         _panel == _toolPanel && _panelOnLeft == panelOnLeft;
     if (sameTool && showingToolPanel) {
       setState(() => _panel = null);
       return;
     }
-    session.selectTool(resolvedId);
+    session.selectTool(id);
     setState(() {
       _panel = _toolPanel;
       _panelOnLeft = panelOnLeft;
@@ -883,7 +877,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _closePanel() => setState(() => _panel = null);
 
-  Widget _panelWidget(BuildContext context, String id, AppStrings l10n) {
+  Widget _panelWidget(String id) {
     final close = _closePanel;
     return switch (id) {
       'Réglages' => AdjustmentsPanel(session: session, onClose: close),
@@ -892,7 +886,6 @@ class _EditorScreenState extends State<EditorScreen> {
       'Historique' => HistoryPanel(session: session, onClose: close),
       'Texte' => TextPanel(session: session, onClose: close),
       'Styles' => StylePanel(session: session, onClose: close),
-      _toolPanel => ToolSettingsPanel(session: session, onClose: close),
       _ => ToolSettingsPanel(session: session, onClose: close),
     };
   }
@@ -929,12 +922,7 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  Future<void> _export(BuildContext context) async {
-    final result = await showExportSheet(context, session);
-    if (result != null && context.mounted) {
-      showToast(context, result);
-    }
-  }
+  Future<void> _export(BuildContext context) => showExportSheet(context, session);
 
   /// Sérialise le document au format natif et ouvre l'enregistrement natif.
   Future<void> _saveNative(BuildContext context) async {

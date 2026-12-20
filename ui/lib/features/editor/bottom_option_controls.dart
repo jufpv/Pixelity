@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/pill.dart';
 import '../../core/pill_popup.dart';
 import '../../core/pill_slider.dart';
+import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
@@ -13,6 +14,79 @@ import 'panels/color_picker.dart';
 ControlSpec? _toolControl(String ownerId, String id) {
   if (!ownerId.startsWith('tool:')) return null;
   return controlById(toolById(ownerId.substring(5))?.options ?? const [], id);
+}
+
+/// Couleur d'aperçu d'épaisseur d'un outil, dérivée de son contrôle couleur
+/// actif (blanc si la couleur est transparente).
+Color previewColorForControl(
+  ImaginSession session, {
+  required String ownerId,
+  required String toolId,
+  required String controlId,
+}) {
+  final control = controlById(
+    toolById(toolId)?.options ?? const [],
+    controlId,
+  );
+  final argb = control == null
+      ? defaultToolColor
+      : session.numberValue(ownerId, control).toInt();
+  final color = Color(argb);
+  return color.a == 0 ? Colors.white : color;
+}
+
+/// Pastille de couleur 19 × 19 : remplissage plein ou anneau de contour,
+/// avec dégradé optionnel pour les couleurs de l'outil Forme.
+class PillColorSwatch extends StatelessWidget {
+  const PillColorSwatch({
+    super.key,
+    required this.argb,
+    this.stroke = false,
+    this.gradient,
+  });
+
+  final int argb;
+  final bool stroke;
+  final Gradient? gradient;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(argb);
+    if (stroke) {
+      if (gradient != null) {
+        return Container(
+          width: 19,
+          height: 19,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: gradient,
+            border: Border.all(color: Colors.white, width: 2.5),
+          ),
+        );
+      }
+      return Container(
+        width: 19,
+        height: 19,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: color.a == 0 ? Pal.textFaint : color,
+            width: 3,
+          ),
+        ),
+      );
+    }
+    return Container(
+      width: 19,
+      height: 19,
+      decoration: BoxDecoration(
+        color: gradient == null ? color : null,
+        gradient: gradient,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white70, width: 1.5),
+      ),
+    );
+  }
 }
 
 /// Bouton de couleur 40 × 40 d'une option d'outil dans une pilule du bas.
@@ -43,15 +117,7 @@ class BottomOptionColorButton extends StatelessWidget {
             icon: icon,
             tooltip: control.label,
             active: false,
-            iconBuilder: (_) => Container(
-              width: 19,
-              height: 19,
-              decoration: BoxDecoration(
-                color: Color(argb),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white70, width: 1.5),
-              ),
-            ),
+            iconBuilder: (_) => PillColorSwatch(argb: argb),
             onTap: () => showColorPicker(
               context,
               title: control.label,
@@ -285,18 +351,16 @@ class BottomOptionToggleButtons extends StatelessWidget {
             if (_toolControl(ownerId, id) case final control?)
               SizedBox(
                 width: PillButton.width,
-                child: Builder(
-                  builder: (context) {
-                    final enabled = session.numberValue(ownerId, control) > 0;
-                    return PillButton(
-                      key: ValueKey('control-toggle-$ownerId-$id'),
-                      icon: icons[id] ?? Icons.tune,
-                      tooltip: control.label,
-                      active: enabled,
-                      onTap: () =>
-                          session.setNumber(ownerId, id, enabled ? 0 : 1),
-                    );
-                  },
+                child: PillButton(
+                  key: ValueKey('control-toggle-$ownerId-$id'),
+                  icon: icons[id] ?? Icons.tune,
+                  tooltip: control.label,
+                  active: session.numberValue(ownerId, control) > 0,
+                  onTap: () => session.setNumber(
+                    ownerId,
+                    id,
+                    session.numberValue(ownerId, control) > 0 ? 0 : 1,
+                  ),
                 ),
               ),
         ],

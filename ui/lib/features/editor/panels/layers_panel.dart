@@ -31,14 +31,12 @@ class LayersPanel extends StatefulWidget {
   const LayersPanel({
     super.key,
     required this.session,
-    this.onClose,
     this.onAddLayer,
     this.shrinkWrap = false,
     this.thumbnailDebounce = const Duration(milliseconds: 200),
   });
 
   final ImaginSession session;
-  final VoidCallback? onClose;
 
   /// Ouvre le choix du type de calque depuis le bouton « + » en tête de liste.
   final VoidCallback? onAddLayer;

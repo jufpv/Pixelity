@@ -50,9 +50,6 @@ class BottomToolPill extends StatelessWidget {
     this.children,
     this.axis = Axis.horizontal,
     this.maxWidth = 920,
-    this.columnWidth = pillColumnWidth,
-    this.leftObstruction = 0,
-    this.rightObstruction = 0,
   }) : assert(pills != null || children != null);
 
   /// Orientation de la pile de pilules : horizontale historique ou verticale
@@ -66,15 +63,6 @@ class BottomToolPill extends StatelessWidget {
   final List<Widget>? children;
 
   final double maxWidth;
-
-  /// Largeur cible de la colonne flexible des pilules.
-  final double columnWidth;
-
-  /// Largeur supplémentaire à réserver à gauche (rail d'outils).
-  final double leftObstruction;
-
-  /// Largeur supplémentaire à réserver à droite (panneau Calques).
-  final double rightObstruction;
 
   ScrollConfiguration _noOverscroll(BuildContext context, Widget child) {
     return ScrollConfiguration(
@@ -217,9 +205,9 @@ class BottomToolPill extends StatelessWidget {
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        Gaps.m + safeLeft + leftObstruction,
+        Gaps.m + safeLeft,
         0,
-        Gaps.m + safeRight + rightObstruction,
+        Gaps.m + safeRight,
         Gaps.m + navBottom,
       ),
       child: Align(

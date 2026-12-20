@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/boolean_icons.dart';
 import '../../core/pill.dart';
-import '../../core/theme.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/models.dart';
@@ -126,7 +125,7 @@ class _ShapeColorButton extends StatelessWidget {
       icon: stroke ? Icons.border_color : Icons.format_color_fill,
       tooltip: control.label,
       active: false,
-      iconBuilder: (_) => _ShapePaintSwatch(
+      iconBuilder: (_) => PillColorSwatch(
         argb: argb,
         stroke: stroke,
         gradient: previewGradient,
@@ -144,66 +143,6 @@ class _ShapeColorButton extends StatelessWidget {
       },
     );
   }
-}
-
-class _ShapePaintSwatch extends StatelessWidget {
-  const _ShapePaintSwatch({
-    required this.argb,
-    required this.stroke,
-    this.gradient,
-  });
-
-  final int argb;
-  final bool stroke;
-  final Gradient? gradient;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = Color(argb);
-    if (stroke) {
-      if (gradient != null) {
-        return Container(
-          width: 19,
-          height: 19,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: gradient,
-            border: Border.all(color: Colors.white, width: 2.5),
-          ),
-        );
-      }
-      return Container(
-        width: 19,
-        height: 19,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: color.a == 0 ? Pal.textFaint : color,
-            width: 3,
-          ),
-        ),
-      );
-    }
-    return Container(
-      width: 19,
-      height: 19,
-      decoration: BoxDecoration(
-        color: gradient == null ? color : null,
-        gradient: gradient,
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white70, width: 1.5),
-      ),
-    );
-  }
-}
-
-Color _shapePreviewColor(ImaginSession session) {
-  final strokeColorControl = _shapeControl('stroke');
-  final strokeArgb = strokeColorControl == null
-      ? defaultToolColor
-      : session.numberValue(_shapeOwnerId, strokeColorControl).toInt();
-  final color = Color(strokeArgb);
-  return color.a == 0 ? Colors.white : color;
 }
 
 /// Pilule « Valeurs » : boutons d'icônes pour l'épaisseur du trait et
@@ -227,7 +166,12 @@ class BottomShapeValuesControls extends StatelessWidget {
       keyPrefix: 'shape',
       previewControlId: 'strokeWidth',
       previewKey: 'shape-stroke-width-preview',
-      previewColor: _shapePreviewColor,
+      previewColor: (session) => previewColorForControl(
+        session,
+        ownerId: _shapeOwnerId,
+        toolId: 'shape',
+        controlId: 'stroke',
+      ),
     );
   }
 }

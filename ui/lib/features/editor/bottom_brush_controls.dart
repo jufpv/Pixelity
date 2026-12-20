@@ -28,7 +28,6 @@ const Map<String, IconData> _brushControlIcons = {
   'smoothing': Icons.gesture,
   'spacing': Icons.drag_indicator,
   'tilt': Icons.edit,
-  'blend': Icons.merge_type,
 };
 
 /// Première pilule de l'outil Pinceau : type de pinceau, couleur et mode de
@@ -188,16 +187,6 @@ class _BrushBlendSelectorState extends State<_BrushBlendSelector>
   }
 }
 
-/// Aperçu coloré de taille de trait du Pinceau, d'après sa couleur active.
-Color _brushPreviewColor(ImaginSession session) {
-  final colorControl = _brushControl('color');
-  final argb = colorControl == null
-      ? defaultToolColor
-      : session.numberValue(_brushOwnerId, colorControl).toInt();
-  final color = Color(argb);
-  return color.a == 0 ? Colors.white : color;
-}
-
 /// Boutons de réglages numériques du Pinceau. Chaque bouton ouvre la pilule
 /// réutilisable [PillSlider] sous lui.
 class BottomBrushSlidersControls extends StatelessWidget {
@@ -220,7 +209,12 @@ class BottomBrushSlidersControls extends StatelessWidget {
       keyPrefix: 'brush',
       previewControlId: 'size',
       previewKey: 'brush-size-preview',
-      previewColor: _brushPreviewColor,
+      previewColor: (session) => previewColorForControl(
+        session,
+        ownerId: _brushOwnerId,
+        toolId: 'brush',
+        controlId: 'color',
+      ),
     );
   }
 }

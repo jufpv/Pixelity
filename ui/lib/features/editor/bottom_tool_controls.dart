@@ -233,19 +233,16 @@ class BottomToggleControl extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onChanged,
-    this.icon,
   });
 
   final String label;
   final bool value;
   final ValueChanged<bool> onChanged;
-  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
     return _BottomChip(
       label: label,
-      icon: icon,
       active: value,
       onTap: () => onChanged(!value),
     );
@@ -336,16 +333,12 @@ class BottomActionControl extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.icon = Icons.play_circle_outline,
-    this.iconBuilder,
-    this.enabled = true,
     this.iconOnly = false,
   });
 
   final String label;
   final VoidCallback onTap;
   final IconData icon;
-  final Widget Function(Color color)? iconBuilder;
-  final bool enabled;
   final bool iconOnly;
 
   @override
@@ -353,10 +346,9 @@ class BottomActionControl extends StatelessWidget {
     return _BottomChip(
       label: label,
       icon: icon,
-      iconBuilder: iconBuilder,
       iconOnly: iconOnly,
       active: false,
-      onTap: enabled ? onTap : null,
+      onTap: onTap,
     );
   }
 }
@@ -445,7 +437,6 @@ class _BottomChip extends StatelessWidget {
     required this.active,
     required this.onTap,
     this.icon,
-    this.iconBuilder,
     this.iconOnly = false,
   });
 
@@ -453,7 +444,6 @@ class _BottomChip extends StatelessWidget {
   final bool active;
   final VoidCallback? onTap;
   final IconData? icon;
-  final Widget Function(Color color)? iconBuilder;
   final bool iconOnly;
 
   @override
@@ -461,9 +451,9 @@ class _BottomChip extends StatelessWidget {
     final foreground = active
         ? Colors.black
         : (onTap == null ? Pal.textFaint : Colors.white);
-    final iconWidget = iconBuilder != null
-        ? iconBuilder!(foreground)
-        : (icon != null ? Icon(icon, size: 15, color: foreground) : null);
+    final iconWidget = icon != null
+        ? Icon(icon, size: 15, color: foreground)
+        : null;
     final chip = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
       child: Material(
