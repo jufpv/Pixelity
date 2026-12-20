@@ -207,10 +207,8 @@ class _EditorScreenState extends State<EditorScreen> {
     ].join('\u0002');
   }
 
-  bool _toolHasOptions(String id) {
-    final tool = catalog.toolById(id);
-    return (tool?.options.isNotEmpty ?? false) || id == catalog.booleanToolId;
-  }
+  bool _toolHasOptions(String id) =>
+      catalog.toolById(id)?.options.isNotEmpty ?? false;
 
   bool _toolShowsOptions(String id) {
     if (id == 'hand') return false;

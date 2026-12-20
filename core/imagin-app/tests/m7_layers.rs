@@ -655,12 +655,12 @@ fn operations_booleennes_base_autre_historique_et_undo() {
     assert_eq!(missing.code, "layer_not_found");
     let not_vector = state
         .apply(SessionCommand::BooleanVectorLayers {
-            base_id: "l-bg".to_string(),
+            base_id: "l-title".to_string(),
             other_id: "l-1".to_string(),
             operation: "union".to_string(),
         })
-        .expect_err("calque non vectoriel");
-    assert_eq!(not_vector.code, "not_vector_layer");
+        .expect_err("calque non vectoriel ni pixel");
+    assert_eq!(not_vector.code, "not_boolean_layer");
     assert_eq!(state.render_revision(), revision);
     assert_eq!(state.snapshot().history.len(), history_len);
     assert_eq!(state.snapshot().layers.len(), 6);

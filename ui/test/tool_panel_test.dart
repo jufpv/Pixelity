@@ -1378,26 +1378,24 @@ void main() {
       );
       expect(find.byKey(const ValueKey('vector-boolean-union')), findsNothing);
 
-      // Fermer les options de Forme réaffiche la barre d'outils où la pilule
-      // Booléens est seule, puis l'ouvrir affiche sa colonne d'options dédiée.
+      // Fermer les options de Forme réaffiche la barre d'outils sans outil
+      // Booléens dédié : les 4 opérations vivent dans Sélection de calque.
       await tester.tap(
         find.byKey(const ValueKey('bottom-options-close-button')),
       );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('rail-pill-boolean-tools')),
-        findsOneWidget,
+        findsNothing,
       );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('rail-pill-boolean-tools')),
-          matching: find.byKey(const ValueKey('rail-tool-boolean')),
-        ),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const ValueKey('rail-tool-boolean')));
+      expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
       await tester.pumpAndSettle();
-      expect(session.activeToolId, 'boolean');
+      expect(session.activeToolId, 'layerSelect');
+      expect(
+        find.byKey(const ValueKey('bottom-pill-booleans')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('vector-boolean-union')),
         findsOneWidget,
@@ -1837,7 +1835,6 @@ void main() {
         'rail-pill-crop-tools',
         'rail-pill-text-tools',
         'rail-pill-vector-tools',
-        'rail-pill-boolean-tools',
         'rail-pill-drawing-tools',
         'rail-pill-warp-tools',
         'rail-pill-photo-tools',
@@ -1887,7 +1884,7 @@ void main() {
         findsNothing,
       );
 
-      // Calque vectoriel : pilule vectorielle + pilule Booléens dédiée ;
+      // Calque vectoriel : pilule vectorielle sans bouton Booléens dédié ;
       // dessin et sélection pixel disparaissent.
       session.addLayer(kind: LayerKind.vector, name: 'Forme');
       final vectorId = session.selectedLayer!.id;
@@ -1898,22 +1895,9 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('rail-pill-boolean-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('rail-pill-boolean-tools')),
-          matching: find.byKey(const ValueKey('rail-tool-boolean')),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('rail-pill-vector-tools')),
-          matching: find.byKey(const ValueKey('rail-tool-boolean')),
-        ),
         findsNothing,
       );
+      expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
       expect(
         find.byKey(const ValueKey('rail-pill-drawing-tools')),
         findsNothing,

@@ -107,10 +107,6 @@ const Map<String, String> legacySelectionTools = {
 /// Outil de sélection de calques par clic ou lasso rectangulaire.
 const String layerSelectToolId = 'layerSelect';
 
-/// Outil d'opérations booléennes entre calques vectoriels (union,
-/// soustraction, intersection, exclusion).
-const String booleanToolId = 'boolean';
-
 /// Première pilule principale : Main puis Sélection de calque.
 const List<String> primaryLayerToolIds = ['hand', layerSelectToolId];
 
@@ -942,12 +938,6 @@ const List<ToolSpec> tools = [
         defaultChoice: 'Libre',
       ),
     ],
-  ),
-  ToolSpec(
-    id: booleanToolId,
-    name: 'Booléens',
-    group: 'Sélection',
-    icon: Icons.join_full,
   ),
   ToolSpec(
     id: 'fill',

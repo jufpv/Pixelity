@@ -352,27 +352,29 @@ void showVectorToast(BuildContext context, String message) {
     );
 }
 
-/// Applique une opération booléenne entre le calque vectoriel sélectionné
-/// (calque du dessus) et le calque vectoriel immédiatement en dessous dans la
-/// pile.
+/// Vrai si le calque peut participer à une opération booléenne (Vecteur ou
+/// Pixel).
+bool _isBooleanLayer(ImaginLayer layer) =>
+    layer.kind == LayerKind.raster ||
+    (layer.kind == LayerKind.vector && layer.vector != null);
+
+/// Applique une opération booléenne entre le calque sélectionné (calque du
+/// dessus) et le calque compatible (Vecteur ou Pixel) immédiatement en dessous
+/// dans la pile.
 ///
 /// L'ordre de la pile est significatif : le calque du dessous est la base qui
 /// reçoit le résultat, et le calque du dessus sert d'opérande (c'est lui qui
 /// découpe la base pour une soustraction).
 bool applyBooleanOperation(ImaginSession session, String operation) {
   final selected = session.selectedLayer;
-  if (selected == null ||
-      selected.kind != LayerKind.vector ||
-      selected.vector == null) {
-    return false;
-  }
+  if (selected == null || !_isBooleanLayer(selected)) return false;
   final layers = session.layers;
   final index = layers.indexWhere((l) => l.id == selected.id);
   if (index < 0) return false;
   ImaginLayer? below;
   for (var i = index + 1; i < layers.length; i++) {
     final candidate = layers[i];
-    if (candidate.kind == LayerKind.vector && candidate.vector != null) {
+    if (_isBooleanLayer(candidate)) {
       below = candidate;
       break;
     }

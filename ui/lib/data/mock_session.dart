@@ -1630,7 +1630,7 @@ class MockSession extends ImaginSession {
         layer.locked) {
       _warpLayerId = null;
       _warpChanged = false;
-        return;
+      return;
     }
     if (_warpLayerId == layerId) return;
     if (_warpLayerId != null) commitLayerWarp();
@@ -1826,14 +1826,18 @@ class MockSession extends ImaginSession {
     );
   }
 
-  static VectorPointData _inversePoint(VectorPointData p, LayerTransform world) {
+  static VectorPointData _inversePoint(
+    VectorPointData p,
+    LayerTransform world,
+  ) {
     final inv = world.inversePoint(Offset(p.x, p.y));
-    return inv == null
-        ? p
-        : VectorPointData(inv.dx, inv.dy);
+    return inv == null ? p : VectorPointData(inv.dx, inv.dy);
   }
 
-  static VectorPathData _pathInverse(VectorPathData path, LayerTransform world) {
+  static VectorPathData _pathInverse(
+    VectorPathData path,
+    LayerTransform world,
+  ) {
     if (world.a == 1 &&
         world.b == 0 &&
         world.c == 0 &&
@@ -1890,9 +1894,7 @@ class MockSession extends ImaginSession {
         ? const VectorPointData(0, 0)
         : _inversePoint(fill.center!, world);
     final det = world.a * world.d - world.b * world.c;
-    final scale = det.abs() < 1e-9
-        ? 1.0
-        : 1.0 / math.sqrt(det.abs());
+    final scale = det.abs() < 1e-9 ? 1.0 : 1.0 / math.sqrt(det.abs());
     return FillData.radial(
       center: center,
       radius: fill.radius * scale,
@@ -1937,9 +1939,7 @@ class MockSession extends ImaginSession {
       VectorData(
         shape: null,
         path: combined,
-        fill: fill == null
-            ? existing.fill
-            : _fillInverse(fill, world),
+        fill: fill == null ? existing.fill : _fillInverse(fill, world),
         stroke: nextStroke,
         fillRule: existing.fillRule,
       ),
@@ -2101,7 +2101,8 @@ class MockSession extends ImaginSession {
       return;
     }
     final updatedSubpaths = List<SubpathData>.of(subpaths);
-    final nodes = List<PathNodeData>.of(subpaths[subpath].nodes)..removeAt(node);
+    final nodes = List<PathNodeData>.of(subpaths[subpath].nodes)
+      ..removeAt(node);
     updatedSubpaths[subpath] = SubpathData(
       nodes: nodes,
       closed: subpaths[subpath].closed,
@@ -2152,9 +2153,7 @@ class MockSession extends ImaginSession {
       return;
     }
     final sp = subpaths[subpath];
-    final next = node + 1 < sp.nodes.length
-        ? node + 1
-        : (sp.closed ? 0 : -1);
+    final next = node + 1 < sp.nodes.length ? node + 1 : (sp.closed ? 0 : -1);
     if (next < 0) return;
     final mid = _segmentMidpoint(sp.nodes[node], sp.nodes[next]);
     final nodes = List<PathNodeData>.of(sp.nodes)
@@ -2196,8 +2195,7 @@ class MockSession extends ImaginSession {
       final existingOut = current.outHandle;
       final existingIn = current.inHandle;
       if (existingOut != null || existingIn != null) {
-        out = existingOut ??
-            VectorPointData(-(existingIn!.x), -(existingIn.y));
+        out = existingOut ?? VectorPointData(-(existingIn!.x), -(existingIn.y));
         inn = VectorPointData(-out.x, -out.y);
       } else {
         VectorPointData? prev;
@@ -2259,33 +2257,77 @@ class MockSession extends ImaginSession {
 
   @override
   void booleanVectorLayers(String baseId, String otherId, String operation) {
-    final base = _layer(baseId);
-    final other = _layer(otherId);
-    if (base == null || other == null || baseId == otherId) return;
-    final baseData = base.vector ?? const VectorData();
-    final otherData = other.vector ?? const VectorData();
-    final subpaths = <SubpathData>[];
-    switch (operation) {
-      case 'subtract':
-        subpaths.addAll(baseData.path.subpaths);
-      case 'intersect':
-        subpaths.addAll(baseData.path.subpaths);
-      case 'exclude':
-        subpaths
-          ..addAll(baseData.path.subpaths)
-          ..addAll(otherData.path.subpaths);
-      default:
-        subpaths
-          ..addAll(baseData.path.subpaths)
-          ..addAll(otherData.path.subpaths);
+    final baseIndex = _layers.indexWhere((l) => l.id == baseId);
+    final otherIndex = _layers.indexWhere((l) => l.id == otherId);
+    if (baseIndex < 0 || otherIndex < 0 || baseId == otherId) return;
+    final base = _layers[baseIndex];
+    final other = _layers[otherIndex];
+    final baseIsVector = base.kind == LayerKind.vector;
+    final otherIsVector = other.kind == LayerKind.vector;
+    final baseIsRaster = base.kind == LayerKind.raster;
+    final otherIsRaster = other.kind == LayerKind.raster;
+    if ((!baseIsVector && !baseIsRaster) ||
+        (!otherIsVector && !otherIsRaster)) {
+      return;
     }
-    base.vector = baseData.copyWith(
-      clearShape: true,
-      path: VectorPathData(subpaths),
-      fillRule: 'nonzero',
-    );
-    _applyVectorBounds(base);
-    _layers.remove(other);
+    if (baseIsVector && otherIsVector) {
+      final baseData = base.vector ?? const VectorData();
+      final otherData = other.vector ?? const VectorData();
+      final subpaths = <SubpathData>[];
+      switch (operation) {
+        case 'subtract':
+          subpaths.addAll(baseData.path.subpaths);
+        case 'intersect':
+          subpaths.addAll(baseData.path.subpaths);
+        case 'exclude':
+          subpaths
+            ..addAll(baseData.path.subpaths)
+            ..addAll(otherData.path.subpaths);
+        default:
+          subpaths
+            ..addAll(baseData.path.subpaths)
+            ..addAll(otherData.path.subpaths);
+      }
+      base.vector = baseData.copyWith(
+        clearShape: true,
+        path: VectorPathData(subpaths),
+        fillRule: 'nonzero',
+      );
+      _applyVectorBounds(base);
+    } else if (baseIsVector && !otherIsVector) {
+      // Pixel au-dessus / Vecteur en dessous : la soustraction garde le
+      // vecteur, les autres opérations le transforment en calque pixel.
+      if (operation != 'subtract') {
+        final doc = _document;
+        _layers[baseIndex] = ImaginLayer(
+          id: base.id,
+          name: base.name,
+          kind: LayerKind.raster,
+          opacity: base.opacity,
+          blend: base.blend,
+          visible: base.visible,
+          locked: base.locked,
+          hasMask: base.hasMask,
+          depth: base.depth,
+          subtitle: doc == null
+              ? base.subtitle
+              : '${doc.width} × ${doc.height} px',
+          expanded: base.expanded,
+          transform: base.transform,
+          styles: base.styles,
+          effects: base.effects,
+          boundsX: base.boundsX,
+          boundsY: base.boundsY,
+          width: base.width,
+          height: base.height,
+        );
+      }
+    }
+    // Vecteur au-dessus / Pixel en dessous ou Pixel/Pixel : le calque du
+    // dessous conserve son type et reçoit le résultat (pas de pixels simulés
+    // dans le double de test).
+    final baseName = base.name;
+    _layers.removeWhere((l) => l.id == otherId);
     _selectedLayerId = baseId;
     final label = switch (operation) {
       'subtract' => 'Soustraction',
@@ -2293,7 +2335,7 @@ class MockSession extends ImaginSession {
       'exclude' => 'Exclusion',
       _ => 'Union',
     };
-    pushHistory('$label — ${base.name}', Icons.join_full);
+    pushHistory('$label — $baseName', Icons.join_full);
     notifyListeners();
   }
 

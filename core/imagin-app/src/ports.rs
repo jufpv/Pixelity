@@ -6,7 +6,10 @@
 
 use std::any::Any;
 
-use imagin_core::{BooleanOp, DocModel, Document, FillRule, Rect, TextData, VectorPath, Viewport};
+use imagin_core::{
+    BooleanOp, DocModel, Document, FillRule, Rect, TextData, TileGrid, VectorData, VectorPath,
+    Viewport,
+};
 
 use crate::archive::SessionArchive;
 use crate::session::SessionError;
@@ -249,6 +252,20 @@ pub trait GeometryKernel: Send + Sync {
         text: &TextData,
         path_target: Option<&VectorPath>,
     ) -> PortResult<VectorPath>;
+
+    /// Rastérise un calque vectoriel (remplissage et contour) dans une grille
+    /// de tuiles aux dimensions du document, en repère local du calque.
+    fn rasterize_vector(
+        &self,
+        _data: &VectorData,
+        _width: u32,
+        _height: u32,
+    ) -> PortResult<TileGrid> {
+        Err(SessionError::new(
+            "geometry_unavailable",
+            "Rastérisation vectorielle indisponible sans adaptateur géométrique.",
+        ))
+    }
 }
 
 /// Implémentation par défaut : aucune opération géométrique avancée.

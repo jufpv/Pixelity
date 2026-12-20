@@ -363,27 +363,26 @@ void main() {
     },
   );
 
-  testWidgets(
-    'outil Forme : initialise un calque vectoriel vide sélectionné',
-    (tester) async {
-      final session = await _pumpCanvas(tester);
-      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
-      final layerId = session.selectedLayer!.id;
-      expect(session.selectedLayer!.vector, isNull);
-      session.selectTool('shape');
-      await tester.pump();
+  testWidgets('outil Forme : initialise un calque vectoriel vide sélectionné', (
+    tester,
+  ) async {
+    final session = await _pumpCanvas(tester);
+    session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+    final layerId = session.selectedLayer!.id;
+    expect(session.selectedLayer!.vector, isNull);
+    session.selectTool('shape');
+    await tester.pump();
 
-      await _dragDoc(tester, const Offset(20, 20), const Offset(60, 50));
-      await tester.pump();
+    await _dragDoc(tester, const Offset(20, 20), const Offset(60, 50));
+    await tester.pump();
 
-      final layer = session.layers.firstWhere((l) => l.id == layerId);
-      expect(layer.vector, isNotNull);
-      expect(layer.vector!.shape, isNull);
-      expect(layer.vector!.path.subpaths, hasLength(1));
-      expect(layer.vector!.fill, isNotNull);
-      expect(session.calls, contains('appendShape:$layerId:rectangle'));
-    },
-  );
+    final layer = session.layers.firstWhere((l) => l.id == layerId);
+    expect(layer.vector, isNotNull);
+    expect(layer.vector!.shape, isNull);
+    expect(layer.vector!.path.subpaths, hasLength(1));
+    expect(layer.vector!.fill, isNotNull);
+    expect(session.calls, contains('appendShape:$layerId:rectangle'));
+  });
 
   testWidgets('outil Plume : trois taps puis Terminer crée un tracé ouvert', (
     tester,
@@ -831,8 +830,6 @@ void main() {
       final baseId = session.selectedLayer!.id;
       expect(session.layers.indexWhere((l) => l.id == baseId), 0);
       expect(session.layers.indexWhere((l) => l.id == belowId), 1);
-      session.selectTool('boolean');
-      await tester.pump();
 
       await tester.pumpWidget(
         MaterialApp(

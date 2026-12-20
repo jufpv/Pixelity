@@ -222,7 +222,6 @@ class ToolRail extends StatelessWidget {
     for (final tool in catalog.tools) {
       if (catalog.isPrimaryTool(tool.id)) continue;
       if (catalog.topRightToolIds.contains(tool.id)) continue;
-      if (tool.id == catalog.booleanToolId) continue;
       if (tool.id == 'warp') continue;
       if (catalog.hiddenRailToolIds.contains(tool.id)) continue;
       if (pinnedDrawingToolIds.contains(tool.id)) continue;
@@ -360,16 +359,6 @@ class ToolRail extends StatelessWidget {
           groups: vectorGroups,
         ),
       );
-      final booleanTool = toolsById[catalog.booleanToolId];
-      if (booleanTool != null) {
-        addPill(
-          toolList(
-            key: const ValueKey('rail-pill-boolean-tools'),
-            groups: const {},
-            leading: [toolButton(booleanTool)],
-          ),
-        );
-      }
     }
     if (showPills && showRasterTools) {
       // Sélection de pixels et Sélection par couleur : réservées au calque

@@ -222,6 +222,15 @@ impl GeometryKernel for RenderCpuGeometryKernel {
         )
         .map_err(|error| imagin_app::SessionError::new(error.code, error.message))
     }
+
+    fn rasterize_vector(
+        &self,
+        data: &VectorData,
+        width: u32,
+        height: u32,
+    ) -> imagin_app::ports::PortResult<imagin_core::TileGrid> {
+        Ok(imagin_render_cpu::rasterize_vector_grid(data, width, height))
+    }
 }
 
 /// Crée une session Rust à l'état de démonstration de M1.
@@ -4618,10 +4627,14 @@ mod tests {
             .boolean_vector_layers(id.clone(), "l-404".to_string(), "union".to_string())
             .expect_err("calque absent");
         assert_eq!(error.code, "layer_not_found");
+        handle
+            .add_layer(LayerKindDto::Group, "Groupe".to_string())
+            .expect("groupe");
+        let group_id = handle.snapshot().selected_layer.unwrap();
         let error = handle
-            .boolean_vector_layers("l-1".to_string(), id.clone(), "union".to_string())
-            .expect_err("calque non vectoriel");
-        assert_eq!(error.code, "not_vector_layer");
+            .boolean_vector_layers(group_id, id.clone(), "union".to_string())
+            .expect_err("calque non vectoriel ni pixel");
+        assert_eq!(error.code, "not_boolean_layer");
         // Un calque `Vector` créé par `AddLayer` n'a pas de données vectorielles.
         handle
             .add_layer(LayerKindDto::Vector, "Vide".to_string())
@@ -4921,6 +4934,249 @@ mod tests {
         assert!((max_x - 40.0).abs() < 0.5, "max_x={max_x}");
         assert!(min_y.abs() < 0.5, "min_y={min_y}");
         assert!((max_y - 40.0).abs() < 0.5, "max_y={max_y}");
+        handle.shutdown();
+    }
+
+    fn rgba_at(frame: &FrameDto, width: u32, x: u32, y: u32) -> [u8; 4] {
+        let offset = ((y * width + x) * 4) as usize;
+        [
+            frame.pixels[offset],
+            frame.pixels[offset + 1],
+            frame.pixels[offset + 2],
+            frame.pixels[offset + 3],
+        ]
+    }
+
+    fn transparent_png(width: u32, height: u32, x0: u32, y0: u32, x1: u32, y1: u32) -> Vec<u8> {
+        let mut pixels = vec![0u8; (width * height * 4) as usize];
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let offset = ((y * width + x) * 4) as usize;
+                pixels[offset] = 20;
+                pixels[offset + 1] = 80;
+                pixels[offset + 2] = 240;
+                pixels[offset + 3] = 255;
+            }
+        }
+        imagin_io::encode_image(
+            width,
+            height,
+            &pixels,
+            &imagin_io::EncodeOptions {
+                format: imagin_io::ImageFormat::Png,
+                ..imagin_io::EncodeOptions::default()
+            },
+        )
+        .expect("PNG")
+    }
+
+    fn viewport_full(size: u32) -> ViewportRequestDto {
+        ViewportRequestDto {
+            x: 0.0,
+            y: 0.0,
+            width: size as f64,
+            height: size as f64,
+            out_width: size,
+            out_height: size,
+        }
+    }
+
+    #[test]
+    fn booleen_entre_deux_calques_pixel_applique_les_quatre_operations() {
+        let cases = [
+            ("union", ([0, 0, 0, 255], [0, 0, 0, 255], [0, 0, 0, 255])),
+            ("subtract", ([0, 0, 0, 255], [0, 0, 0, 0], [0, 0, 0, 0])),
+            ("intersect", ([0, 0, 0, 0], [0, 0, 0, 255], [0, 0, 0, 0])),
+            ("exclude", ([0, 0, 0, 255], [0, 0, 0, 0], [0, 0, 0, 255])),
+        ];
+        for (operation, expected) in cases {
+            let handle = create_cpu_session().expect("session CPU");
+            small_document(&handle, "Pixels", 64, 64);
+            let png_base = transparent_png(64, 64, 8, 8, 40, 40);
+            handle
+                .import_layer(png_base, "base.png".to_string())
+                .expect("base pixel");
+            let base_id = handle.snapshot().selected_layer.unwrap();
+            let png_top = transparent_png(64, 64, 24, 24, 56, 56);
+            handle
+                .import_layer(png_top, "haut.png".to_string())
+                .expect("haut pixel");
+            let other_id = handle.snapshot().selected_layer.unwrap();
+            handle
+                .boolean_vector_layers(base_id.clone(), other_id.clone(), operation.to_string())
+                .expect("booléen pixels");
+            let snapshot = handle.snapshot();
+            assert!(snapshot.layers.iter().all(|l| l.id != other_id));
+            let base = snapshot.layers.iter().find(|l| l.id == base_id).unwrap();
+            assert_eq!(base.kind, LayerKindDto::Raster);
+            let frame = handle.request_viewport(viewport_full(64)).expect("frame");
+            let a = rgba_at(&frame, 64, 12, 12);
+            let overlap = rgba_at(&frame, 64, 30, 30);
+            let b = rgba_at(&frame, 64, 50, 50);
+            assert_eq!((a[3], overlap[3], b[3]), (expected.0[3], expected.1[3], expected.2[3]), "{operation}");
+            if operation == "union" {
+                assert_eq!((a[0], a[1], a[2]), (20, 80, 240));
+            }
+            handle.shutdown();
+        }
+    }
+
+    #[test]
+    fn booleen_vecteur_au_dessus_pixel_en_dessous_union_trame_le_vecteur() {
+        let handle = create_cpu_session().expect("session CPU");
+        small_document(&handle, "Mixte", 64, 64);
+        let base_id = handle.snapshot().layers[0].id.clone();
+        let mut rect = m7_vector_dto();
+        rect.shape = Some(ShapeGeometryDto {
+            kind: "rectangle".to_string(),
+            x: 4.0,
+            y: 4.0,
+            width: 24.0,
+            height: 24.0,
+            corner_radius: 0.0,
+            sides: 5,
+            inner_ratio: 0.5,
+        });
+        rect.path = VectorPathDto { subpaths: Vec::new() };
+        rect.fill = Some(FillDto {
+            kind: "solid".to_string(),
+            color_argb: Some(0xFFFF0000),
+            start: None,
+            end: None,
+            center: None,
+            radius: 0.0,
+            stops: Vec::new(),
+        });
+        rect.stroke = None;
+        handle
+            .add_vector_layer(rect, Some("Rouge".to_string()))
+            .expect("vecteur");
+        let other_id = handle.snapshot().selected_layer.unwrap();
+        handle
+            .boolean_vector_layers(base_id.clone(), other_id.clone(), "union".to_string())
+            .expect("union");
+        let snapshot = handle.snapshot();
+        assert!(snapshot.layers.iter().all(|l| l.id != other_id));
+        let base = snapshot
+            .layers
+            .iter()
+            .find(|l| l.id == base_id)
+            .unwrap();
+        assert_eq!(base.kind, LayerKindDto::Raster);
+        assert_eq!(snapshot.selected_layer.as_deref(), Some(base_id.as_str()));
+        let frame = handle.request_viewport(viewport_full(64)).expect("frame");
+        assert_eq!(rgba_at(&frame, 64, 12, 12), [255, 0, 0, 255]);
+        assert_eq!(rgba_at(&frame, 64, 48, 48)[3], 0);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn booleen_pixel_au_dessus_vecteur_en_dessous_soustraction_coupe_le_vecteur() {
+        let handle = create_cpu_session().expect("session CPU");
+        small_document(&handle, "Découpe", 64, 64);
+        let mut rect = m7_vector_dto();
+        rect.shape = Some(ShapeGeometryDto {
+            kind: "rectangle".to_string(),
+            x: 4.0,
+            y: 4.0,
+            width: 40.0,
+            height: 40.0,
+            corner_radius: 0.0,
+            sides: 5,
+            inner_ratio: 0.5,
+        });
+        rect.path = VectorPathDto { subpaths: Vec::new() };
+        rect.fill = Some(FillDto {
+            kind: "solid".to_string(),
+            color_argb: Some(0xFFFF0000),
+            start: None,
+            end: None,
+            center: None,
+            radius: 0.0,
+            stops: Vec::new(),
+        });
+        rect.stroke = None;
+        handle
+            .add_vector_layer(rect, Some("Base".to_string()))
+            .expect("vecteur");
+        let base_id = handle.snapshot().selected_layer.unwrap();
+        let png = transparent_png(64, 64, 24, 24, 40, 40);
+        handle
+            .import_layer(png, "masque.png".to_string())
+            .expect("pixel");
+        let pixel_id = handle.snapshot().selected_layer.unwrap();
+        handle
+            .boolean_vector_layers(base_id.clone(), pixel_id.clone(), "subtract".to_string())
+            .expect("soustraction");
+        let snapshot = handle.snapshot();
+        assert!(snapshot.layers.iter().all(|l| l.id != pixel_id));
+        let base = snapshot
+            .layers
+            .iter()
+            .find(|l| l.id == base_id)
+            .unwrap();
+        assert_eq!(base.kind, LayerKindDto::Vector);
+        assert!(base.vector.is_some());
+        let frame = handle.request_viewport(viewport_full(64)).expect("frame");
+        assert_eq!(rgba_at(&frame, 64, 8, 8), [255, 0, 0, 255]);
+        assert_eq!(
+            rgba_at(&frame, 64, 28, 28)[3],
+            0,
+            "la silhouette alpha du pixel découpe le vecteur"
+        );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn booleen_pixel_au_dessus_vecteur_en_dessous_union_devient_pixel() {
+        let handle = create_cpu_session().expect("session CPU");
+        small_document(&handle, "Union pixel", 64, 64);
+        let mut rect = m7_vector_dto();
+        rect.shape = Some(ShapeGeometryDto {
+            kind: "rectangle".to_string(),
+            x: 4.0,
+            y: 4.0,
+            width: 24.0,
+            height: 24.0,
+            corner_radius: 0.0,
+            sides: 5,
+            inner_ratio: 0.5,
+        });
+        rect.path = VectorPathDto { subpaths: Vec::new() };
+        rect.fill = Some(FillDto {
+            kind: "solid".to_string(),
+            color_argb: Some(0xFFFF0000),
+            start: None,
+            end: None,
+            center: None,
+            radius: 0.0,
+            stops: Vec::new(),
+        });
+        rect.stroke = None;
+        handle
+            .add_vector_layer(rect, Some("Base".to_string()))
+            .expect("vecteur");
+        let base_id = handle.snapshot().selected_layer.unwrap();
+        let png = transparent_png(64, 64, 40, 40, 56, 56);
+        handle
+            .import_layer(png, "ajout.png".to_string())
+            .expect("pixel");
+        let pixel_id = handle.snapshot().selected_layer.unwrap();
+        handle
+            .boolean_vector_layers(base_id.clone(), pixel_id.clone(), "union".to_string())
+            .expect("union");
+        let snapshot = handle.snapshot();
+        assert!(snapshot.layers.iter().all(|l| l.id != pixel_id));
+        let base = snapshot
+            .layers
+            .iter()
+            .find(|l| l.id == base_id)
+            .unwrap();
+        assert_eq!(base.kind, LayerKindDto::Raster);
+        assert!(base.vector.is_none());
+        let frame = handle.request_viewport(viewport_full(64)).expect("frame");
+        assert_eq!(rgba_at(&frame, 64, 8, 8), [255, 0, 0, 255]);
+        assert_eq!(rgba_at(&frame, 64, 48, 48), [20, 80, 240, 255]);
         handle.shutdown();
     }
 

@@ -5874,8 +5874,43 @@ impl SessionState {
         if base_id == other_id {
             return Ok(());
         }
-        let base_index = self.validate_vector_layer(base_id)?;
-        let other_index = self.validate_vector_layer(other_id)?;
+        let base_index = self.layer_index(base_id).ok_or_else(|| {
+            Self::vector_error("layer_not_found", format!("Calque introuvable : {base_id}"))
+        })?;
+        let other_index = self.layer_index(other_id).ok_or_else(|| {
+            Self::vector_error(
+                "layer_not_found",
+                format!("Calque introuvable : {other_id}"),
+            )
+        })?;
+        let base_kind = self.layers[base_index].kind;
+        let other_kind = self.layers[other_index].kind;
+        if !matches!(base_kind, LayerKind::Vector | LayerKind::Raster)
+            || !matches!(other_kind, LayerKind::Vector | LayerKind::Raster)
+        {
+            return Err(Self::vector_error(
+                "not_boolean_layer",
+                "Les opérations booléennes nécessitent des calques vectoriels ou pixel.",
+            ));
+        }
+        if base_kind == LayerKind::Vector && self.layers[base_index].vector.is_none() {
+            return Err(Self::vector_error(
+                "missing_vector_data",
+                format!(
+                    "Le calque vectoriel « {} » ne contient aucune donnée vectorielle.",
+                    self.layers[base_index].name
+                ),
+            ));
+        }
+        if other_kind == LayerKind::Vector && self.layers[other_index].vector.is_none() {
+            return Err(Self::vector_error(
+                "missing_vector_data",
+                format!(
+                    "Le calque vectoriel « {} » ne contient aucune donnée vectorielle.",
+                    self.layers[other_index].name
+                ),
+            ));
+        }
         let base_frame = layer_frame_in(&self.layers, base_id).ok_or_else(|| {
             Self::vector_error("layer_not_found", format!("Calque introuvable : {base_id}"))
         })?;
@@ -5885,57 +5920,158 @@ impl SessionState {
                 format!("Calque introuvable : {other_id}"),
             )
         })?;
-        if base_frame.from_document().is_none() {
-            return Err(Self::vector_error(
+        let base_from_doc = base_frame.from_document().ok_or_else(|| {
+            Self::vector_error(
                 "non_invertible_transform",
                 format!("Transformation du calque « {base_id} » non inversible."),
-            ));
-        }
+            )
+        })?;
         if other_frame.from_document().is_none() {
             return Err(Self::vector_error(
                 "non_invertible_transform",
                 format!("Transformation du calque « {other_id} » non inversible."),
             ));
         }
-        let base_data = self.layers[base_index].vector.as_ref().expect("validé");
-        let other_data = self.layers[other_index].vector.as_ref().expect("validé");
-        let subject = base_frame.path_to_document(base_data.effective_path().as_ref());
-        let clip = other_frame.path_to_document(other_data.effective_path().as_ref());
-        let result_document = self.geometry.0.boolean_paths(
-            &subject,
-            base_data.fill_rule,
-            &clip,
-            other_data.fill_rule,
-            op,
-        )?;
-        let Some(result) = base_frame
-            .from_document()
-            .map(|inverse| result_document.transformed(inverse))
-        else {
-            return Err(Self::vector_error(
-                "non_invertible_transform",
-                format!("Transformation du calque « {base_id} » non inversible."),
-            ));
-        };
+        let base_name = self.layers[base_index].name.clone();
         let old_bounds = self
             .layer_world_bounds(base_id)
             .union(&self.layer_world_bounds(other_id));
-        let mut updated = self.layers[base_index].vector.clone().expect("validé");
-        updated.shape = None;
-        updated.path = result;
-        updated.fill_rule = FillRule::NonZero;
-        let base_name = self.layers[base_index].name.clone();
-        self.layers[base_index].vector = Some(updated);
-        self.update_vector_subtitle(base_index);
+
+        if base_kind == LayerKind::Vector && other_kind == LayerKind::Vector {
+            let base_data = self.layers[base_index]
+                .vector
+                .clone()
+                .expect("validé ci-dessus");
+            let other_data = self.layers[other_index]
+                .vector
+                .clone()
+                .expect("validé ci-dessus");
+            let subject = base_frame.path_to_document(base_data.effective_path().as_ref());
+            let clip = other_frame.path_to_document(other_data.effective_path().as_ref());
+            let result_document = self.geometry.0.boolean_paths(
+                &subject,
+                base_data.fill_rule,
+                &clip,
+                other_data.fill_rule,
+                op,
+            )?;
+            let Some(result) = base_frame
+                .from_document()
+                .map(|inverse| result_document.transformed(inverse))
+            else {
+                return Err(Self::vector_error(
+                    "non_invertible_transform",
+                    format!("Transformation du calque « {base_id} » non inversible."),
+                ));
+            };
+            let mut updated = base_data;
+            updated.shape = None;
+            updated.path = result;
+            updated.fill_rule = FillRule::NonZero;
+            self.layers[base_index].vector = Some(updated);
+            self.update_vector_subtitle(base_index);
+        } else {
+            let other_to_base = base_from_doc * other_frame.to_document();
+            let operand = if other_kind == LayerKind::Raster {
+                let source = self
+                    .content
+                    .tiles(other_id)
+                    .map(|grid| grid.as_ref().clone())
+                    .unwrap_or_else(TileGrid::new_unbounded);
+                PixelResolver::transform_raster_grid(&source, other_to_base)
+            } else {
+                let data = self.layers[other_index]
+                    .vector
+                    .clone()
+                    .expect("validé ci-dessus");
+                let local = self.geometry.0.rasterize_vector(
+                    &data,
+                    self.source_width,
+                    self.source_height,
+                )?;
+                PixelResolver::transform_raster_grid(&local, other_to_base)
+            };
+            match base_kind {
+                LayerKind::Raster => {
+                    let base_grid = self
+                        .content
+                        .tiles(base_id)
+                        .map(|grid| grid.as_ref().clone())
+                        .unwrap_or_else(|| {
+                            TileGrid::new(self.source_width, self.source_height)
+                        })
+                        .into_unbounded();
+                    let result = PixelResolver::combine_boolean_grids(&base_grid, &operand, op);
+                    self.content
+                        .set_raster(base_id.to_string(), Arc::new(result));
+                }
+                LayerKind::Vector if op == BooleanOp::Subtract => {
+                    let data = self.layers[base_index]
+                        .vector
+                        .clone()
+                        .expect("validé ci-dessus");
+                    let silhouette = VectorPath {
+                        subpaths: PixelResolver::alpha_outline(&operand)
+                            .into_iter()
+                            .filter(|contour| contour.len() >= 3)
+                            .map(|contour| Subpath {
+                                nodes: contour
+                                    .into_iter()
+                                    .map(PathNode::corner)
+                                    .collect(),
+                                closed: true,
+                            })
+                            .collect(),
+                    };
+                    let base_path = data.effective_path();
+                    let result = self.geometry.0.boolean_paths(
+                        &base_path,
+                        data.fill_rule,
+                        &silhouette,
+                        FillRule::EvenOdd,
+                        op,
+                    )?;
+                    let mut updated = data;
+                    updated.shape = None;
+                    updated.path = result;
+                    updated.fill_rule = FillRule::NonZero;
+                    self.layers[base_index].vector = Some(updated);
+                    self.update_vector_subtitle(base_index);
+                }
+                LayerKind::Vector => {
+                    let data = self.layers[base_index]
+                        .vector
+                        .clone()
+                        .expect("validé ci-dessus");
+                    let base_grid = self
+                        .geometry
+                        .0
+                        .rasterize_vector(&data, self.source_width, self.source_height)?
+                        .into_unbounded();
+                    let result = PixelResolver::combine_boolean_grids(&base_grid, &operand, op);
+                    self.content
+                        .set_raster(base_id.to_string(), Arc::new(result));
+                    let layer = &mut self.layers[base_index];
+                    layer.kind = LayerKind::Raster;
+                    layer.vector = None;
+                    layer.subtitle = Some(format!(
+                        "{} × {} px",
+                        self.source_width, self.source_height
+                    ));
+                }
+                _ => unreachable!("types validés ci-dessus"),
+            }
+        }
+
         self.layers.remove(other_index);
         self.content.clear_layer(other_id);
         self.mask_clips.remove(other_id);
         self.selected_layer = Some(base_id.to_string());
-        let label = match operation {
-            "subtract" => "Soustraction",
-            "intersect" => "Intersection",
-            "exclude" => "Exclusion",
-            _ => "Union",
+        let label = match op {
+            BooleanOp::Subtract => "Soustraction",
+            BooleanOp::Intersect => "Intersection",
+            BooleanOp::Exclude => "Exclusion",
+            BooleanOp::Union => "Union",
         };
         let new_bounds = self.layer_world_bounds(base_id);
         let region = old_bounds.union(&new_bounds);

@@ -25,7 +25,7 @@ use rayon::prelude::*;
 use crate::cache::{TileCache, DEFAULT_CACHE_BUDGET};
 use crate::styles::{apply_styles_to_grid, style_halo};
 use crate::text::{rasterize_text_tile, text_bounds, FontRegistry};
-use crate::vector::rasterize_vector_tile;
+use crate::rasterize_vector_grid;
 
 /// Compteurs de diagnostic du renderer.
 ///
@@ -1053,32 +1053,6 @@ fn collect_assets(
             effect_layers,
         );
     }
-}
-
-/// Rastérise un calque vectoriel en `TileGrid` sur les tuiles touchant ses
-/// bornes élargies par le contour.
-fn rasterize_vector_grid(data: &VectorData, width: u32, height: u32) -> TileGrid {
-    let mut grid = TileGrid::new(width, height);
-    if width == 0 || height == 0 {
-        return grid;
-    }
-    let bounds = data.ink_bounds().clip(width, height);
-    if bounds.is_empty() {
-        return grid;
-    }
-    let first_x = bounds.x.div_euclid(TILE_SIZE as i32).max(0) as u32;
-    let first_y = bounds.y.div_euclid(TILE_SIZE as i32).max(0) as u32;
-    let last_x = (bounds.right() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
-    let last_y = (bounds.bottom() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
-    for tile_y in first_y..=last_y {
-        for tile_x in first_x..=last_x {
-            let id = TileId::new(tile_x, tile_y);
-            if let Some(tile) = rasterize_vector_tile(data, id, width, height) {
-                grid.set_tile(id, Arc::new(tile));
-            }
-        }
-    }
-    grid
 }
 
 /// Bilan d'un [`CpuRenderer::missing_tiles`].

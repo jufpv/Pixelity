@@ -397,7 +397,7 @@ fn prepare_node(
 }
 
 /// Rastérise un calque vectoriel sur les tuiles touchant ses bornes élargies.
-fn rasterize_vector_grid(data: &VectorData, width: u32, height: u32) -> TileGrid {
+pub fn rasterize_vector_grid(data: &VectorData, width: u32, height: u32) -> TileGrid {
     let mut grid = TileGrid::new(width, height);
     if width == 0 || height == 0 {
         return grid;

@@ -378,7 +378,6 @@ void main() {
         'select',
         'nodes',
         'shape',
-        'boolean',
         'pen',
         'brush',
         'fill',

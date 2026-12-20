@@ -27,7 +27,6 @@ const Set<String> kMigratedBottomPillTools = <String>{
   'hand',
   'crop',
   'arrange',
-  'boolean',
   'nodes',
   'select',
   'wand',
@@ -73,14 +72,6 @@ Widget? buildBottomToolPill(
   BottomToolPill zone(List<Widget> pills) =>
       BottomToolPill(pills: pills, axis: axis);
 
-  if (tool.id == catalog.booleanToolId) {
-    return zone([
-      BottomPill(
-        key: const ValueKey('bottom-pill-booleans'),
-        child: BottomShapeBooleanControls(session: session),
-      ),
-    ]);
-  }
   if (tool.id == catalog.layerSelectToolId) {
     return zone([
       BottomPill(
@@ -100,6 +91,10 @@ Widget? buildBottomToolPill(
           key: const ValueKey('bottom-pill-layer-edit'),
           child: BottomLayerSelectEditControls(session: session),
         ),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-booleans'),
+        child: BottomShapeBooleanControls(session: session),
       ),
     ]);
   }

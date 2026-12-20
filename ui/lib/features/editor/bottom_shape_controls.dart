@@ -176,9 +176,9 @@ class BottomShapeValuesControls extends StatelessWidget {
   }
 }
 
-/// Pilule « Opérations booléennes » de l'outil Booléens : union, soustraction,
-/// intersection et exclusion entre le calque vectoriel actif et le calque
-/// situé en dessous.
+/// Pilule « Opérations booléennes » de l'outil Sélection de calque : union,
+/// soustraction, intersection et exclusion entre le calque actif (Vecteur ou
+/// Pixel) et le calque compatible situé en dessous.
 class BottomShapeBooleanControls extends StatelessWidget {
   const BottomShapeBooleanControls({super.key, required this.session});
 
@@ -195,12 +195,13 @@ class BottomShapeBooleanControls extends StatelessWidget {
     final ok = applyBooleanOperation(session, operation);
     if (ok) return;
     final selected = session.selectedLayer;
-    final message =
-        selected == null ||
-            selected.kind != LayerKind.vector ||
-            selected.vector == null
-        ? 'Sélectionnez un calque vectoriel'
-        : 'Aucun calque vectoriel en dessous dans la pile';
+    final validSelection =
+        selected != null &&
+        (selected.kind == LayerKind.raster ||
+            (selected.kind == LayerKind.vector && selected.vector != null));
+    final message = !validSelection
+        ? 'Sélectionnez un calque vectoriel ou pixel'
+        : 'Aucun calque vectoriel ou pixel en dessous dans la pile';
     showVectorToast(context, message);
   }
 

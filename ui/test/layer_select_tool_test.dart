@@ -210,7 +210,7 @@ void main() {
       find.byKey(const ValueKey('bottom-pill-layer-select')),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);
+    expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('control-choice-tool:layerSelect-mode')),
       findsOneWidget,
@@ -567,4 +567,42 @@ void main() {
     session.selectTool('layerSelect');
     expect(session.choiceValue('tool:layerSelect', mode), 'Nouveau');
   });
+
+  testWidgets(
+    'Sélection de calque applique une opération booléenne entre deux calques pixel',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.addLayer(kind: LayerKind.raster, name: 'Bas');
+      final baseId = session.selectedLayer!.id;
+      final baseName = session.selectedLayer!.name;
+      session.addLayer(kind: LayerKind.raster, name: 'Haut');
+      final topId = session.selectedLayer!.id;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
+      await tester.pumpAndSettle();
+
+      final union = find.byKey(const ValueKey('vector-boolean-union'));
+      await tester.ensureVisible(union);
+      await tester.pumpAndSettle();
+      await tester.tap(union);
+      await tester.pumpAndSettle();
+
+      expect(session.layers.any((l) => l.id == topId), isFalse);
+      final base = session.layers.firstWhere((l) => l.id == baseId);
+      expect(base.kind, LayerKind.raster);
+      expect(session.selectedLayer?.id, baseId);
+      expect(session.history.last.label, 'Union — $baseName');
+    },
+  );
 }

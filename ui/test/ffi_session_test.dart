@@ -2329,7 +2329,16 @@ void main() {
       await session.flush();
       error = session.lastError;
       expect(error, isA<ffi.ImaginError>());
-      expect((error! as ffi.ImaginError).code, 'not_vector_layer');
+      expect((error! as ffi.ImaginError).code, 'layer_not_found');
+
+      session.addTextLayer(_sampleText());
+      await session.flush();
+      final textId = session.selectedLayer!.id;
+      session.booleanVectorLayers('l-1', textId, 'union');
+      await session.flush();
+      error = session.lastError;
+      expect(error, isA<ffi.ImaginError>());
+      expect((error! as ffi.ImaginError).code, 'not_boolean_layer');
     });
     test(
       'cropLayers rogne le calque sélectionné sans redimensionner le document',

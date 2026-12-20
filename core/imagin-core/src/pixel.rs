@@ -33,6 +33,7 @@ use crate::retouch::{CloneSource, RetouchSettings, RetouchStroke};
 use crate::selection;
 use crate::tile::{Tile, TileGrid, TileId, TILE_SIZE};
 use crate::tree::DocModel;
+use crate::vector::{BooleanOp, Vec2};
 
 /// Requête de création d'un trait pinceau/gomme.
 #[derive(Clone, Debug)]
@@ -815,5 +816,146 @@ impl PixelResolver {
         options: SuperResolutionOptions,
     ) -> Result<TileGrid, SuperResolutionError> {
         super_resolution_grid(grid, width, height, options)
+    }
+}
+
+impl PixelResolver {
+    /// Transforme une grille raster (pixels RGBA droits) dans un autre repère
+    /// local en échantillonnant au plus proche voisin.
+    ///
+    /// `transform` exprime les coordonnées source vers le repère cible. La
+    /// grille résultat est non bornée et ne contient que les pixels opaques
+    /// ou partiellement opaques de la source transformée.
+    pub fn transform_raster_grid(source: &TileGrid, transform: Affine) -> TileGrid {
+        if transform.is_identity() {
+            return source.clone();
+        }
+        let bounds = source.content_rect();
+        if bounds.is_empty() {
+            return TileGrid::new_unbounded();
+        }
+        let Some(inverse) = transform.inverse() else {
+            return TileGrid::new_unbounded();
+        };
+        let corners = [
+            (bounds.x as f32, bounds.y as f32),
+            (bounds.right() as f32, bounds.y as f32),
+            (bounds.x as f32, bounds.bottom() as f32),
+            (bounds.right() as f32, bounds.bottom() as f32),
+        ];
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        for (x, y) in corners {
+            let (tx, ty) = transform.apply(x, y);
+            if !tx.is_finite() || !ty.is_finite() {
+                return TileGrid::new_unbounded();
+            }
+            min_x = min_x.min(tx);
+            min_y = min_y.min(ty);
+            max_x = max_x.max(tx);
+            max_y = max_y.max(ty);
+        }
+        let x0 = min_x.floor() as i32;
+        let y0 = min_y.floor() as i32;
+        let x1 = max_x.ceil() as i32;
+        let y1 = max_y.ceil() as i32;
+        let mut out = TileGrid::new_unbounded();
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let (sx, sy) = inverse.apply(x as f32 + 0.5, y as f32 + 0.5);
+                if !sx.is_finite() || !sy.is_finite() {
+                    continue;
+                }
+                let color = source.get(sx.floor() as i32, sy.floor() as i32);
+                if color.a > 0 {
+                    out.set(x, y, color);
+                }
+            }
+        }
+        out
+    }
+
+    /// Combine deux grilles raster dans un même repère local par l'opération
+    /// booléenne `op` sur leurs couvertures alpha.
+    ///
+    /// La base `A` conserve sa grille (bornée ou non) et fournit la couleur
+    /// RGB dans les zones où elle est opaque ; l'opérande `B` complète la
+    /// couleur dans les zones où la base est transparente. La couverture
+    /// résulte de `max(A,B)` (Union), `A×(1−B)` (Soustraction), `A×B`
+    /// (Intersection) ou `|A−B|` (Exclusion).
+    pub fn combine_boolean_grids(base: &TileGrid, operand: &TileGrid, op: BooleanOp) -> TileGrid {
+        let mut out = if base.is_unbounded() {
+            TileGrid::new_unbounded()
+        } else {
+            TileGrid::new(base.width(), base.height())
+        };
+        let mut bounds = base.content_rect().union(&operand.content_rect());
+        if bounds.is_empty() {
+            return out;
+        }
+        if !base.is_unbounded() {
+            bounds = bounds.clip(base.width(), base.height());
+        }
+        if bounds.is_empty() {
+            return out;
+        }
+        let mul = |a: u8, b: u8| -> u8 {
+            ((u16::from(a) * u16::from(b) + 127) / 255) as u8
+        };
+        for y in bounds.y..bounds.bottom() {
+            for x in bounds.x..bounds.right() {
+                let a = base.get(x, y);
+                let b = operand.get(x, y);
+                let alpha = match op {
+                    BooleanOp::Union => a.a.max(b.a),
+                    BooleanOp::Subtract => mul(a.a, 255 - b.a),
+                    BooleanOp::Intersect => mul(a.a, b.a),
+                    BooleanOp::Exclude => a.a.abs_diff(b.a),
+                };
+                if alpha == 0 {
+                    continue;
+                }
+                let (r, g, blue) = if a.a > 0 {
+                    (a.r, a.g, a.b)
+                } else {
+                    (b.r, b.g, b.b)
+                };
+                out.set(x, y, Rgba8::new(r, g, blue, alpha));
+            }
+        }
+        out
+    }
+
+    /// Contours vectoriels (repère de la grille) de la silhouette alpha d'une
+    /// grille raster, seuil `alpha >= 128`, trous compris.
+    pub fn alpha_outline(grid: &TileGrid) -> Vec<Vec<Vec2>> {
+        let bounds = grid.content_rect();
+        if bounds.is_empty() || bounds.width <= 0 || bounds.height <= 0 {
+            return Vec::new();
+        }
+        let mut mask = TileGrid::new(bounds.width as u32, bounds.height as u32);
+        for y in 0..bounds.height {
+            for x in 0..bounds.width {
+                let color = grid.get(bounds.x + x, bounds.y + y);
+                if color.a >= 128 {
+                    mask.set(x, y, Rgba8::new(255, 255, 255, 255));
+                }
+            }
+        }
+        let contours = selection::outline_in_bounds(
+            &mask,
+            Rect::from_size(bounds.width as u32, bounds.height as u32),
+        );
+        contours
+            .into_iter()
+            .map(|contour| {
+                contour
+                    .into_iter()
+                    .map(|point| Vec2::new(point.x + bounds.x as f32, point.y + bounds.y as f32))
+                    .collect()
+            })
+            .collect()
     }
 }
