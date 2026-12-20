@@ -3067,7 +3067,6 @@ impl SessionState {
         let smoothing = number("smoothing", 0.2).clamp(0.0, 1.0);
         let spacing = number("spacing", 0.10).clamp(0.02, 0.25);
         let pressure_sensitivity = number("pressure", 0.6).clamp(0.0, 1.0);
-        let finger = number("finger", 1.0) > 0.5;
         let aligned = number("aligned", 1.0) > 0.5;
         let sample_all = number("sampleAll", 0.0) > 0.5;
         let warp_mode = self
@@ -3090,7 +3089,6 @@ impl SessionState {
             smoothing,
             spacing,
             pressure_sensitivity,
-            finger,
             aligned,
             sample_all,
             repair_mode,

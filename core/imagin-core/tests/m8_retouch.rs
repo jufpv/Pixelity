@@ -38,7 +38,6 @@ fn settings(kind: RetouchKind) -> RetouchSettings {
         smoothing: 0.0,
         spacing: 1.0,
         pressure_sensitivity: 0.0,
-        finger: false,
         aligned: true,
         sample_all: false,
         repair_mode: "Réparation".to_string(),
@@ -116,7 +115,6 @@ fn defaults_et_reglages_sanitises() {
     assert_eq!(defaults.smoothing, 0.2);
     assert_eq!(defaults.spacing, 0.10);
     assert_eq!(defaults.pressure_sensitivity, 0.6);
-    assert!(!defaults.finger);
     assert_eq!(defaults.warp_mode, "Pousser");
 
     // Réglages non finis ou hors bornes : le moteur reste déterministe et
@@ -391,13 +389,6 @@ fn smudge_etale_la_couleur_le_long_du_trait() {
     assert_eq!(target.get(0, 0), base.get(0, 0));
     assert_eq!(dragged.a, 255);
 
-    // Option doigt : résultat légèrement différent, déterministe.
-    let finger_base = textured_base(64, 64);
-    let mut finger = s.clone();
-    finger.finger = true;
-    let (plain_textured, _) = apply(&finger_base, s, &points, None);
-    let (with_finger, _) = apply(&finger_base, finger, &points, None);
-    assert_ne!(with_finger, plain_textured);
 
     // Force nulle : no-op.
     let mut zero = settings(RetouchKind::Smudge);
@@ -846,27 +837,12 @@ fn brosses_formules_lineaires_et_masques_tonaux() {
 #[test]
 fn smudge_tampon_porte_alpha_et_couleur_avant_plan() {
     let transparent = TileGrid::new(48, 48);
-    // finger = false sur calque transparent : reste transparent (no-op).
+    // L'estompe dépose toujours la couleur d'avant-plan, même sur transparent.
     let mut s = settings(RetouchKind::Smudge);
     s.size = 10.0;
-    s.finger = false;
-    let points = [sample(10.0, 24.0), sample(30.0, 24.0)];
-    let (target, dirty) = apply_with_color(
-        &transparent,
-        s.clone(),
-        Rgba8::new(255, 0, 0, 255),
-        &points,
-        None,
-    );
-    assert_eq!(target, transparent);
-    assert!(dirty.is_empty());
-
-    // finger = true dépose la couleur d'avant-plan, y compris sur transparent.
-    let mut finger = s.clone();
-    finger.finger = true;
     let (painted, dirty) = apply_with_color(
         &transparent,
-        finger,
+        s,
         Rgba8::new(255, 0, 0, 255),
         &[sample(12.0, 24.0)],
         None,
@@ -879,7 +855,7 @@ fn smudge_tampon_porte_alpha_et_couleur_avant_plan() {
         "couleur avant-plan rouge attendue : {center:?}"
     );
 
-    // finger = false étale aussi l'alpha du calque courant vers le transparent.
+    // L'alpha du calque courant est aussi étalé vers le transparent.
     let band = TileGrid::from_fn(64, 64, |x, _| {
         if x < 32 {
             Rgba8::new(220, 30, 30, 255)
@@ -1451,9 +1427,6 @@ fn apercu_vivant_retouche_resultat_final_identique_sans_tuiles_vides() {
         s.spacing = 0.25;
         s.smoothing = 0.12;
         s.pressure_sensitivity = 0.4;
-        if kind == RetouchKind::Smudge {
-            s.finger = true;
-        }
         let make = |live: bool| {
             let mut target = base.clone();
             let mut stroke = RetouchStroke::new(320, 96, s.clone(), Rgba8::rgb(40, 180, 220), None)

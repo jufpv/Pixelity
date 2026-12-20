@@ -616,12 +616,6 @@ const List<ToolSpec> tools = [
         step: 0.01,
         unit: '%',
       ),
-      ControlSpec(
-        id: 'finger',
-        label: 'Peindre avec les doigts',
-        kind: ControlKind.toggle,
-        defaultValue: 1,
-      ),
     ],
   ),
   ToolSpec(

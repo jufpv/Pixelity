@@ -1472,17 +1472,7 @@ fn outils_retouche_identifiants_et_controles_catalogue_specs_et_coeur() {
                 continue;
             }
             if let (Some(exp), Some(act)) = (control.default_number, actual) {
-                if control.id == "finger" {
-                    let act = if act > 0.5 { 1.0 } else { 0.0 };
-                    if !approx(act, exp) {
-                        errors.push(format!(
-                            "session/{tool}({}) défaut {} vs catalogue {}",
-                            control.id,
-                            fmt_num(act),
-                            fmt_num(exp)
-                        ));
-                    }
-                } else if !approx(act, exp) {
+                if !approx(act, exp) {
                     errors.push(format!(
                         "session/{tool}({}) défaut {} vs catalogue {}",
                         control.id,

@@ -43,17 +43,20 @@ void main() {
       final tool = catalog.toolById('smudge')!;
       final sizeSpec = tool.options.firstWhere((o) => o.id == 'size');
       final strengthSpec = tool.options.firstWhere((o) => o.id == 'strength');
-      final fingerSpec = tool.options.firstWhere((o) => o.id == 'finger');
+      expect(tool.options.any((o) => o.id == 'finger'), isFalse);
 
       for (final key in const [
         'control-slider-tool:smudge-size',
         'control-slider-tool:smudge-strength',
-        'control-toggle-tool:smudge-finger',
       ]) {
         final finder = find.byKey(ValueKey(key));
         expect(finder, findsOneWidget, reason: key);
         expect(tester.getSize(finder), const Size(40, 40), reason: key);
       }
+      expect(
+        find.byKey(const ValueKey('control-toggle-tool:smudge-finger')),
+        findsNothing,
+      );
       expect(find.byType(PillSlider), findsNothing);
 
       // Curseur de taille au-dessus du bouton.
@@ -61,9 +64,7 @@ void main() {
         find.byKey(const ValueKey('control-slider-tool:smudge-size')),
       );
       await tester.pumpAndSettle();
-      final sizePill = find.byKey(
-        const ValueKey('smudge-value-slider-size'),
-      );
+      final sizePill = find.byKey(const ValueKey('smudge-value-slider-size'));
       expect(sizePill, findsOneWidget);
       expect(find.byType(PillSlider), findsOneWidget);
       final sizeSlider = find.descendant(
@@ -90,10 +91,7 @@ void main() {
       expect(strengthPill, findsOneWidget);
       tester
           .widget<Slider>(
-            find.descendant(
-              of: strengthPill,
-              matching: find.byType(Slider),
-            ),
+            find.descendant(of: strengthPill, matching: find.byType(Slider)),
           )
           .onChanged!(0.8);
       await tester.pumpAndSettle();
@@ -106,15 +104,6 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(PillSlider), findsNothing);
-
-      // Bascule « doigt ».
-      final finger = find.byKey(
-        const ValueKey('control-toggle-tool:smudge-finger'),
-      );
-      expect(session.numberValue('tool:smudge', fingerSpec), 1);
-      await tester.tap(finger);
-      await tester.pump();
-      expect(session.numberValue('tool:smudge', fingerSpec), 0);
     },
   );
 }

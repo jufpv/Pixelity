@@ -22,9 +22,9 @@
 //! - **Netteté / adoucissement** : flou gaussien local (`σ = clamp(size/12,
 //!   0.6, 4)`) calculé dans la base immuable ; la netteté applique un détail
 //!   borné par les min/max locaux 3×3, l'adoucissement remplace vers le flou.
-//! - **Étalement** : tampon porté prémultiplié persistant entre les touches ;
-//!   `finger` initialise/mélange avec la couleur d'avant-plan, sinon prélève
-//!   le calque courant par échantillonnage bilinéaire.
+//! - **Étalement** : tampon porté prémultiplié persistant entre les touches,
+//!   initialisé avec la couleur d'avant-plan puis mélangé au prélèvement
+//!   bilinéaire courant du calque.
 //! - **Déformation** : champ de déplacement accumulé en mémoire pendant le
 //!   trait (aucune écriture intermédiaire), puis appliqué une seule fois en
 //!   fin de geste par mapping inverse à point fixe et échantillonnage
@@ -140,8 +140,6 @@ pub struct RetouchSettings {
     pub spacing: f32,
     /// Influence de la pression `[0, 1]` sur la taille et le dépôt.
     pub pressure_sensitivity: f32,
-    /// Option « doigt » de l'étalement : ajoute une légère moyenne locale.
-    pub finger: bool,
     /// Clone aligné sur le décalage source entre les traits.
     pub aligned: bool,
     /// Échantillonner tous les calques visibles pour le clone/la réparation.
@@ -165,7 +163,6 @@ impl Default for RetouchSettings {
             smoothing: 0.2,
             spacing: 0.10,
             pressure_sensitivity: 0.6,
-            finger: false,
             aligned: true,
             sample_all: false,
             repair_mode: "Réparation".to_string(),
@@ -371,7 +368,7 @@ impl RetouchStroke {
     /// les modifications (`0` = interdit, couverture proportionnelle). Les
     /// réglages sont bornés aux domaines documentés ; l'accumulation du trait
     /// reste interne à l'instance. `color` est la couleur d'avant-plan,
-    /// utilisée par l'estompe lorsque `finger = true`.
+    /// utilisée pour initialiser le tampon de l'estompe.
     pub fn new(
         width: u32,
         height: u32,
@@ -884,7 +881,6 @@ impl RetouchStroke {
         let strength = self.settings.strength;
         let exposure = self.settings.exposure;
         let pressure_sensitivity = self.settings.pressure_sensitivity;
-        let finger = self.settings.finger;
         let range = self.range;
         let warp_mode = self.warp_mode;
         let sample_all = self.settings.sample_all;
@@ -952,7 +948,6 @@ impl RetouchStroke {
                 target,
                 position,
                 strength,
-                finger,
             )
         });
         let ctx = RetouchPixelContext {
@@ -1128,7 +1123,6 @@ impl RetouchStroke {
         let strength = self.settings.strength;
         let exposure = self.settings.exposure;
         let pressure_sensitivity = self.settings.pressure_sensitivity;
-        let finger = self.settings.finger;
         let range = self.range;
         let warp_mode = self.warp_mode;
         let width = self.width;
@@ -1213,7 +1207,6 @@ impl RetouchStroke {
                 target,
                 position,
                 strength,
-                finger,
             );
             self.smudge_buffer = Some(updated);
             Some(updated)
@@ -2300,17 +2293,10 @@ fn next_smudge_buffer(
     target: &TileGrid,
     position: (f32, f32),
     strength: f32,
-    finger: bool,
 ) -> LinRgba {
     let sampled = sample_grid_linear(target, position.0, position.1, true);
-    let kappa = if finger { 0.25 } else { 0.5 } * strength;
-    let initial = previous.unwrap_or_else(|| {
-        if finger {
-            color.to_linear_premultiplied()
-        } else {
-            sampled
-        }
-    });
+    let kappa = 0.25 * strength;
+    let initial = previous.unwrap_or_else(|| color.to_linear_premultiplied());
     initial.lerp(sampled, kappa.clamp(0.0, 1.0))
 }
 

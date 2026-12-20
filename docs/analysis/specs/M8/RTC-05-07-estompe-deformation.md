@@ -9,10 +9,10 @@
 
 | Réf | Lien | Consulté le | Ce qui a été observé |
 |---|---|---|---|
-| SRC-01 | G:smudge — https://support.apple.com/guide/pixelmator-pro/pix42f1fe0a7/mac | 2026-12-15 | Guide v5.0 : outil d'estompe qui étale et mélange les pixels le long du geste, avec taille, force et option de peinture avec la couleur des doigts/avant-plan (reformulé). |
+| SRC-01 | G:smudge — https://support.apple.com/guide/pixelmator-pro/pix42f1fe0a7/mac | 2026-12-15 | Guide v5.0 : outil d'estompe qui étale et mélange les pixels le long du geste, avec taille, force et peinture avec la couleur d'avant-plan (reformulé). |
 | SRC-02 | G:reshape — https://support.apple.com/guide/pixelmator-pro/pixab55580d5/mac | 2026-12-15 | Guide v5.0 : déformation locale de formes/calques par pinceaux de déplacement, contraction/expansion et rotation (reformulé). |
 | SRC-03 | G:warp — https://support.apple.com/guide/pixelmator-pro/md49514rvgv2/mac | 2026-12-15 | Guide v5.0 : outil de déformation (warp) par pinceau avec taille, force et sens de déformation (pousser, tirer, contracter, expanser, tourner) (reformulé). |
-| SRC-04 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Outil `smudge` (« Estompe », raccourci R, groupe Retouche) : `size` 1..300 px (défaut 50), `strength` 0..1 (défaut 0,5), `finger` « Peindre avec les doigts » bascule (défaut 1). Outil `warp` (« Déformation », raccourci R, groupe Retouche) : `size` 10..500 px (défaut 150), `strength` 0..1 (défaut 0,5), `mode` « Sens » choix `Pousser`/`Tirer`/`Contracter`/`Expanser`/`Tourner` (défaut `Pousser`). |
+| SRC-04 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Outil `smudge` (« Estompe », raccourci R, groupe Retouche) : `size` 1..300 px (défaut 50), `strength` 0..1 (défaut 0,5). Outil `warp` (« Déformation », raccourci R, groupe Retouche) : `size` 10..500 px (défaut 150), `strength` 0..1 (défaut 0,5), `mode` « Sens » choix `Pousser`/`Tirer`/`Contracter`/`Expanser`/`Tourner` (défaut `Pousser`). |
 | SRC-05 | `docs/FEATURES.md` §7 (RTC-05, RTC-07), `docs/PLAN.md` §5 (M8), `docs/ARCHITECTURE.md` §3.1, §3.3 | 2026-12-15 | Estompe et warp sont V2, retouche classique déterministe sans ML ; historique par geste (ADR-0017), moteur de pinceau/transactions (ADR-0020), tuiles 256² et composition linéaire prémultipliée. |
 | SRC-06 | `core/imagin-core/src/retouch.rs`, ADR-0033, ADR-0017, ADR-0020 | 2026-12-15 | Socle `imagin-core::retouch` en cours ; décision M8 : opérations classiques CPU pures, réversibles par snapshot COW, une entrée d'historique par geste, aucun modèle IA. |
 | SRC-07 | Concepts publics d'estompe par tampon porté, de champ de déplacement et d'échantillonnage bilinéaire inverse | 2026-12-15 | Outils classiques de peinture/déformation ; formules et champs définis par nous, aucune implémentation tierce copiée. |
@@ -28,8 +28,8 @@ corriger une silhouette ou un détail, sans outil vectoriel ni modèle IA.
 ## Comportement attendu
 
 - Entrées : calque raster actif (ou calque portant le contenu), geste tactile en coordonnées
-  document, paramètres du catalogue, sélection active éventuelle ; pour l'estompe avec
-  `finger = 1`, couleur d'avant-plan courante `Rgba8` de l'application. Un calque verrouillé,
+  document, paramètres du catalogue, sélection active éventuelle ; pour l'estompe,
+  couleur d'avant-plan courante `Rgba8` de l'application. Un calque verrouillé,
   absent ou non raster est refusé sans mutation.
 - Sorties : pixels du calque actif modifiés dans l'empreinte du geste (∩ sélection) pour
   l'estompe ; pour le warp, contenu rééchantillonné dans la zone affectée (union des stamps)
@@ -52,7 +52,7 @@ corriger une silhouette ou un détail, sans outil vectoriel ni modèle IA.
 
 | Outil | Contrôles | Plage | Défaut | Remarque |
 |---|---|---|---|---|
-| `smudge` (RTC-05) | `size`, `strength`, `finger` | 1..300 px ; 0..1 ; 0/1 | 50 px ; 0,5 ; 1 | `finger = 1` : peint avec la couleur d'avant-plan en étalant/ramenant les pixels ; `finger = 0` : prélève et étale les couleurs de l'image. |
+| `smudge` (RTC-05) | `size`, `strength` | 1..300 px ; 0..1 | 50 px ; 0,5 | Peint avec la couleur d'avant-plan en étalant/ramenant les pixels. |
 | `warp` (RTC-07) | `size`, `strength`, `mode` | 10..500 px ; 0..1 ; `Pousser`/`Tirer`/`Contracter`/`Expanser`/`Tourner` | 150 px ; 0,5 ; `Pousser` | Sens de déformation appliqué par chaque stamp. |
 
 ### Paramètres internes (définis par nous)
@@ -61,7 +61,7 @@ corriger une silhouette ou un détail, sans outil vectoriel ni modèle IA.
 |---|---|---|---|---|
 | Espacement des stamps | flottant | 0,02..0,25 | 0,10 | Fraction de `size` ; pas constant sur la polyligne (même règle pour smudge et warp). |
 | Profil radial | flottant | fixe | doux | `w(d) = (1 − smoothstep(0,1,d/R))^2`, `R = size/2` ; nul à `d ≥ R`. |
-| Taux de prélèvement de l'estompe | flottant | fixe | `0,5·strength` (`finger=0`) / `0,25·strength` (`finger=1`) | Part de la couleur échantillonnée intégrée au tampon porté à chaque stamp. |
+| Taux de prélèvement de l'estompe | flottant | fixe | `0,25·strength` | Part de la couleur échantillonnée intégrée au tampon porté à chaque stamp. |
 | Facteur radial max (contracter/expanser) | flottant | fixe | 0,5 | Déplacement radial relatif maximal au centre à `strength = 1`. |
 | Angle max (tourner) | flottant | fixe | 90° | Rotation maximale au centre à `strength = 1` ; signe dérivé du sens du geste (voir algorithme). |
 | Itérations de mapping inverse | entier | 1..4 | 2 | Point fixe pour le warp ; borné pour un coût constant. |
@@ -76,25 +76,21 @@ tuiles 256² intersectant l'empreinte sont invalidées.
 
 ### RTC-05 — Estompe (`smudge`)
 
-1. **Initialisation.** Au premier stamp centré en `c_0`, prélever la couleur du tampon de
-   travail (calque actif ou composite selon la sémantique retenue, par défaut calque actif) en
-   `c_0` par échantillonnage bilinéaire prémultiplié. Si `finger = 1`, initialiser le tampon
-   porté `T` avec la couleur d'avant-plan courante `(r, g, b, a)` (convertie en linéaire
-   prémultiplié ; alpha = alpha de la couleur d'avant-plan, généralement 1) ; sinon
-   `T = échantillon(c_0)`. `T` est conservé entre les stamps du même trait.
+1. **Initialisation.** Au premier stamp centré en `c_0`, initialiser le tampon porté `T`
+   avec la couleur d'avant-plan courante `(r, g, b, a)` (convertie en linéaire prémultiplié ;
+   alpha = alpha de la couleur d'avant-plan, généralement 1). `T` est conservé entre les
+   stamps du même trait.
 2. **Stamp.** Pour chaque stamp centré en `c` (stamp suivant de la polyligne, y compris les
    stamps intermédiaires à pas constant pour un geste rapide) :
    - lire `S = échantillon_bilinéaire(tampon_courant, c)` (le tampon évolue au fil du trait,
      ce qui produit l'étalement) ;
    - mettre à jour le tampon porté : `T ← lerp(T, S, κ)` avec
-     `κ = 0,5·strength` si `finger = 0`, `κ = 0,25·strength` si `finger = 1` (mélange
-     prémultiplié, écrêté `[0,1]` par canal) ;
+     `κ = 0,25·strength` (mélange prémultiplié, écrêté `[0,1]` par canal) ;
    - pour chaque pixel `p` du disque de rayon `R` autour de `c` (∩ sélection), la couverture
      `k = strength·w(‖p−c‖/R)` (bornée `[0,1]`) dépose le tampon porté :
      `dst(p) ← lerp(dst(p), T, k)` en prémultiplié ; la couleur droite et l'alpha suivent le
-     mélange prémultiplié (si `finger = 1` et `T` opaque, l'alpha augmente localement, ce qui
-     correspond à peindre avec la couleur d'avant-plan ; si `finger = 0`, l'alpha est mélangé
-     de la même manière que les couleurs).
+     mélange prémultiplié (avec `T` opaque, l'alpha augmente localement, ce qui correspond à
+     peindre avec la couleur d'avant-plan).
    - Les stamps sont appliqués séquentiellement : le résultat dépend de l'ordre du geste, pas
      de la vitesse de lecture des événements (le pas de stamp est fixe).
 3. **Fin de trait.** Écrire les tuiles touchées, pousser une seule entrée d'historique avec le
@@ -147,9 +143,8 @@ tuiles 256² intersectant l'empreinte sont invalidées.
   (un stamp radial/tangentiel centré produit une déformation locale), `Pousser`/`Tirer` sont
   des no-op exacts.
 - `strength = 0` ou `size` nul : identité exacte, aucune écriture de tuile.
-- Pixel transparent : smudge mélange l'alpha en prémultiplié ; `finger = 1` avec avant-plan
-  opaque peut rendre un pixel opaque localement (comportement attendu de peinture) ;
-  `finger = 0` sur calque transparent reste transparent (prélèvement nul).
+- Pixel transparent : smudge mélange l'alpha en prémultiplié ; avec un avant-plan opaque,
+  il peut rendre un pixel opaque localement (comportement attendu de peinture).
 - Bord du document : warp peut faire sortir du contenu (pixels destination écrêtés à la zone
   du document, source hors bornes = transparent) ; aucun accès hors tableau, pas de panique.
 - Champ de déplacement non inversible localement (forte contraction/rotation) : le mapping
@@ -171,15 +166,14 @@ tuiles 256² intersectant l'empreinte sont invalidées.
       **Vérifié** : `determinisme_et_base_immuable_pour_tous_les_outils` et
       `cadre_pointeur_et_couverture_maximale_sans_double_effet` (comparaison tracé direct vs
       subdivisé pour les 9 outils, dont smudge et warp) ; aucun aléa dans le module.
-- [ ] Smudge `finger = 0` : sur une mire à bandes verticales, un trait horizontal étale les
-      couleurs dans le sens du geste (la couleur rencontrée se propage au-delà de la bande),
-      avec continuité et sans bord net ; `finger = 1` dépose la couleur d'avant-plan choisie
-      le long du trait, avec bord doux ; `strength` croissant augmente l'étalement de façon
-      monotone ; alpha correct sur calque transparent.
+- [ ] Smudge : sur une mire à bandes verticales, un trait horizontal étale les couleurs
+      dans le sens du geste avec continuité et sans bord net ; dépôt de la couleur d'avant-plan
+      choisie le long du trait, avec bord doux ; `strength` croissant augmente l'étalement de
+      façon monotone ; alpha correct sur calque transparent.
       **Partiel** : étalement rouge→bleu testé (`smudge_etale_la_couleur_le_long_du_trait`),
-      tabliers alpha/avant-plan transparent et bords hors rayon testés ; `finger = 1`
-      initialise le tampon à l'avant-plan puis le mélange au prélèvement (`κ = 0,25·strength`),
-      pas de dépôt pur ; monotonie de `strength` non mesurée.
+      tabliers alpha/avant-plan transparent et bords hors rayon testés ; le tampon est initialisé
+      à l'avant-plan puis mélangé au prélèvement (`κ = 0,25·strength`), pas de dépôt pur ;
+      monotonie de `strength` non mesurée.
 - [ ] Warp : sur une grille synthétique, `Pousser` déplace les lignes dans le sens du geste,
       `Tirer` dans le sens opposé, `Contracter` rapproche les points du centre (aire locale
       réduite), `Expanser` les écarte, `Tourner` fait tourner la grille autour du centre dans
@@ -212,11 +206,10 @@ tuiles 256² intersectant l'empreinte sont invalidées.
 
 ## Écarts constatés lors de l'audit (2026-12-16, base `bc51d9a`)
 
-- **Smudge** : `finger = true` initialise le tampon porté avec la couleur d'avant-plan puis le
-  met à jour par `T ← lerp(T, S, 0,25·strength)` ; le dépôt utilise
+- **Smudge** : initialise le tampon porté avec la couleur d'avant-plan puis le met à jour par
+  `T ← lerp(T, S, 0,25·strength)` ; le dépôt utilise
   `strength·couverture·sélection·pressure_scale` en mélange prémultiplié. Ce n'est pas un
-  dépôt pur de couleur d'avant-plan ; `finger = false` prélève le calque cible courant et
-  étale aussi l'alpha (tests transparent/bande).
+  dépôt pur de couleur d'avant-plan ; l'alpha est étalé (tests transparent/bande).
 - **Warp** : conforme au principe du champ accumulé puis appliqué une fois au `finish`
   (2 itérations de mapping inverse, bilinéaire prémultiplié, hors bornes transparent), 5 modes
   testés ; le profil passe par `falloff` avec `hardness` (défaut session 0,5) et
@@ -239,8 +232,8 @@ tuiles 256² intersectant l'empreinte sont invalidées.
   pendant le glissement au-delà d'un aperçu/indicateur) afin d'obtenir un résultat stable,
   réversible et indépendant de la vitesse ; un aperçu léger ou un re-rendu par frame pourra
   être ajouté sans changer le résultat final.
-- La sémantique exacte de `finger` et des modes `Pousser`/`Tirer` est précisée ci-dessus ;
-  elle peut différer par des détails de direction ou d'intensité de la référence.
+- La sémantique exacte des modes `Pousser`/`Tirer` est précisée ci-dessus ; elle peut
+  différer par des détails de direction ou d'intensité de la référence.
 - Le warp est une transformation locale raster (non vectorielle) ; il ne déforme pas les
   formes vectorielles ni le texte (non rasterisés) et n'ajoute pas de maillage persistant :
   le résultat est écrit dans les pixels du calque, réversible par undo.
@@ -249,9 +242,9 @@ tuiles 256² intersectant l'empreinte sont invalidées.
 
 ## Adaptations Android
 
-- Options dans le volet du pinceau (panneau unique à droite, ADR-0014) : taille, force,
-  bascule `finger` ou « Sens » (5 segments tactiles) avec cibles ≥ 48 dp ; appui = stamp,
-  glissement = trait ; un appui long sur le canevas n'est pas requis.
+- Options dans le volet du pinceau (panneau unique à droite, ADR-0014) : taille, force ou
+  « Sens » (5 segments tactiles) avec cibles ≥ 48 dp ; appui = stamp, glissement = trait ;
+  un appui long sur le canevas n'est pas requis.
 - Pour le warp, un indicateur discret signale la fin d'application en cas de traitement > 200 ms ;
   le champ est calculé sur le thread de travail Rust, l'UI reste réactive ; undo immédiat.
   TalkBack annonce le mode de déformation et la force ; mode tablette identique.

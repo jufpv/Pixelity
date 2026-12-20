@@ -209,7 +209,6 @@ void main() {
       // RTC-05 / RTC-07
       expectSlider('smudge', 'size', 1, 300, 50);
       expectSlider('smudge', 'strength', 0, 1, 0.5);
-      expectToggle('smudge', 'finger', 1);
       expectSlider('warp', 'size', 10, 500, 150);
       expectSlider('warp', 'strength', 0, 1, 0.5);
       expectChoice('warp', 'mode', [

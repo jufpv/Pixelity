@@ -338,7 +338,6 @@ fn retouch_settings(kind: RetouchKind) -> RetouchSettings {
             kind,
             size: 50.0,
             strength: 0.5,
-            finger: true,
             ..base
         },
         RetouchKind::Warp => RetouchSettings {

@@ -112,7 +112,7 @@ class BottomEraseAdvancedControls extends StatelessWidget {
   }
 }
 
-/// Pilule de l'outil Estompe : taille, force et mode « doigt ».
+/// Pilule de l'outil Estompe : taille et force.
 class BottomSmudgeControls extends StatelessWidget {
   const BottomSmudgeControls({super.key, required this.session});
 
@@ -120,25 +120,15 @@ class BottomSmudgeControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BottomPillLayout(
-      children: [
-        BottomOptionSliderButtons(
-          session: session,
-          ownerId: _smudgeOwnerId,
-          controlIds: const ['size', 'strength'],
-          icons: const {
-            'size': Icons.line_weight,
-            'strength': Icons.water_drop_outlined,
-          },
-          keyPrefix: 'smudge',
-        ),
-        BottomOptionToggleButtons(
-          session: session,
-          ownerId: _smudgeOwnerId,
-          controlIds: const ['finger'],
-          icons: const {'finger': Icons.touch_app_outlined},
-        ),
-      ],
+    return BottomOptionSliderButtons(
+      session: session,
+      ownerId: _smudgeOwnerId,
+      controlIds: const ['size', 'strength'],
+      icons: const {
+        'size': Icons.line_weight,
+        'strength': Icons.water_drop_outlined,
+      },
+      keyPrefix: 'smudge',
     );
   }
 }
