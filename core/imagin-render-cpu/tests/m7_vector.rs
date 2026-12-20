@@ -877,3 +877,154 @@ fn vecteur_etendu_hors_document_reste_rendu_apres_translation() {
     assert_eq!(frame_pixel(&frame, 5, 5), orange);
     assert_eq!(frame_pixel(&frame, 250, 250), orange);
 }
+
+#[test]
+fn grand_vecteur_transforme_est_rendu_sans_ecretage_local() {
+    let color = Rgba8::rgb(218, 98, 64);
+    let nodes = vec![
+        PathNode {
+            point: Vec2::new(20000.0, 9000.0),
+            in_handle: Some(Vec2::new(-3000.0, 0.0)),
+            out_handle: Some(Vec2::new(3000.0, 0.0)),
+            smooth: true,
+        },
+        PathNode {
+            point: Vec2::new(24500.0, 13500.0),
+            in_handle: Some(Vec2::new(0.0, -3000.0)),
+            out_handle: Some(Vec2::new(0.0, 3000.0)),
+            smooth: true,
+        },
+        PathNode {
+            point: Vec2::new(20000.0, 18000.0),
+            in_handle: Some(Vec2::new(3000.0, 0.0)),
+            out_handle: Some(Vec2::new(-3000.0, 0.0)),
+            smooth: true,
+        },
+        PathNode {
+            point: Vec2::new(15500.0, 13500.0),
+            in_handle: Some(Vec2::new(0.0, 3000.0)),
+            out_handle: Some(Vec2::new(0.0, -3000.0)),
+            smooth: true,
+        },
+    ];
+    let path = VectorPath {
+        subpaths: vec![Subpath {
+            nodes,
+            closed: true,
+        }],
+    };
+    let data = VectorData {
+        shape: None,
+        path: path.clone(),
+        fill: Some(Fill::LinearGradient {
+            start: Vec2::new(15500.0, 13500.0),
+            end: Vec2::new(24500.0, 13500.0),
+            stops: vec![
+                GradientStop { offset: 0.0, color },
+                GradientStop {
+                    offset: 1.0,
+                    color: Rgba8::rgb(40, 120, 220),
+                },
+            ],
+        }),
+        stroke: Some(PathStroke {
+            color: Rgba8::rgb(250, 245, 230),
+            width: 600.0,
+            cap: LineCap::Round,
+            join: LineJoin::Round,
+            dash: Vec::new(),
+            gradient: None,
+        }),
+        fill_rule: FillRule::NonZero,
+    };
+    // Échelle 0.03, miroir, rotation et grand tracé local (> 512 tuiles) :
+    // l'asset doit être pré-transformé dans l'espace source et rester complet.
+    let world = Affine::translation(256.0, 192.0)
+        * Affine::rotation(0.6)
+        * Affine::scale_xy(-0.02, 0.02)
+        * Affine::translation(-20000.0, -13500.0);
+    let mut layer = Layer::new("v", "Vecteur", LayerKind::Vector).with_vector(data.clone());
+    layer.transform = world;
+    let doc = DocModel::from_layers(512, 384, &[layer], &ContentMap::new(), 1);
+
+    let mut cache = imagin_render_cpu::CpuAssetCache::new();
+    let (assets, affines) = cache.prepare_with_affines(&doc);
+    assert!(
+        affines.contains_key("v"),
+        "un tracé trop grand doit être pré-transformé dans l'espace source"
+    );
+    assert!(!assets["v"].is_unbounded());
+
+    let request = RenderRequest {
+        viewport: Viewport::fit(512, 384, 512, 384),
+        dirty: Vec::new(),
+    };
+    let mut renderer = CpuRenderer::new();
+    let transformed = renderer.render_viewport(&doc, &request).expect("rendu");
+
+    // Référence : le même tracé transformé dans le repère source, sans
+    // transformation de calque.
+    let path_world = path.transformed(world);
+    let fill_world = Fill::LinearGradient {
+        start: {
+            let (x, y) = world.apply(15500.0, 13500.0);
+            Vec2::new(x, y)
+        },
+        end: {
+            let (x, y) = world.apply(24500.0, 13500.0);
+            Vec2::new(x, y)
+        },
+        stops: match &data.fill {
+            Some(Fill::LinearGradient { stops, .. }) => stops.clone(),
+            _ => unreachable!(),
+        },
+    };
+    let world_data = VectorData {
+        shape: None,
+        path: path_world,
+        fill: Some(fill_world),
+        stroke: Some(PathStroke {
+            color: Rgba8::rgb(250, 245, 230),
+            width: 12.0,
+            cap: LineCap::Round,
+            join: LineJoin::Round,
+            dash: Vec::new(),
+            gradient: None,
+        }),
+        fill_rule: FillRule::NonZero,
+    };
+    let layer_world = Layer::new("v", "Vecteur", LayerKind::Vector).with_vector(world_data);
+    let doc_world = DocModel::from_layers(512, 384, &[layer_world], &ContentMap::new(), 1);
+    let mut reference_renderer = CpuRenderer::new();
+    let reference = reference_renderer
+        .render_viewport(&doc_world, &request)
+        .expect("référence");
+
+    let mut filled = 0usize;
+    let mut differing = 0usize;
+    for (a, b) in transformed
+        .pixels
+        .chunks_exact(4)
+        .zip(reference.pixels.chunks_exact(4))
+    {
+        if a[3] > 128 {
+            filled += 1;
+        }
+        if a.iter()
+            .zip(b.iter())
+            .any(|(left, right)| (*left as i32 - *right as i32).abs() > 40)
+        {
+            differing += 1;
+        }
+    }
+    assert!(filled > 20_000, "forme attendue visible : {filled} pixels");
+    assert!(
+        differing * 20 < filled,
+        "le rendu pré-transformé doit coïncider avec la référence ({differing} écarts pour {filled} pixels)"
+    );
+    assert_eq!(
+        frame_pixel(&transformed, 256, 192),
+        frame_pixel(&reference, 256, 192)
+    );
+    assert_eq!(frame_pixel(&transformed, 256, 192).a, 255);
+}

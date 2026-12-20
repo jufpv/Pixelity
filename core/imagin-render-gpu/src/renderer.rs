@@ -1285,14 +1285,14 @@ impl GpuRenderer {
             document.height,
         );
         let canonical_plan = if inspection.needs_asset_cache {
-            let assets = self.asset_cache.prepare(document);
-            collect_plan(document, &canonical_viewport, assets)
+            let (assets, affines) = self.asset_cache.prepare_with_affines(document);
+            collect_plan(document, &canonical_viewport, assets, Some(affines))
         } else {
             // Aucun nœud ne produit d'asset préparé : la carte vide donne
             // exactement le même plan que `asset_cache.prepare`, sans allouer
             // ni cloner les clés du cache CPU.
             let assets = std::collections::BTreeMap::new();
-            collect_plan(document, &canonical_viewport, &assets)
+            collect_plan(document, &canonical_viewport, &assets, None)
         };
         let (nodes, draw_count) = match canonical_plan {
             Ok(plan) => plan,
@@ -3923,11 +3923,11 @@ fn collect_document_plan(
     asset_cache: &mut CpuAssetCache,
 ) -> Result<(Vec<RenderNode>, usize), GpuError> {
     if node_uses_assets(&document.root) {
-        let assets = asset_cache.prepare(document);
-        collect_plan(document, viewport, assets)
+        let (assets, affines) = asset_cache.prepare_with_affines(document);
+        collect_plan(document, viewport, assets, Some(affines))
     } else {
         let assets = std::collections::BTreeMap::new();
-        collect_plan(document, viewport, &assets)
+        collect_plan(document, viewport, &assets, None)
     }
 }
 
@@ -3935,6 +3935,7 @@ fn collect_plan(
     document: &DocModel,
     viewport: &Viewport,
     assets: &std::collections::BTreeMap<NodeId, Arc<TileGrid>>,
+    affines: Option<&std::collections::BTreeMap<NodeId, Affine>>,
 ) -> Result<(Vec<RenderNode>, usize), GpuError> {
     if document.profile != ColorProfile::Srgb {
         return Err(GpuError::UnsupportedProfile {
@@ -3959,6 +3960,7 @@ fn collect_plan(
         out_to_source,
         clip_source: !document.view.is_identity(),
         assets,
+        affines,
     };
     let mut nodes = Vec::new();
     // Ordre de composition : bas de pile d'abord (les enfants sont listés du
@@ -3976,6 +3978,7 @@ struct CollectContext<'a> {
     out_to_source: Affine,
     clip_source: bool,
     assets: &'a std::collections::BTreeMap<NodeId, Arc<TileGrid>>,
+    affines: Option<&'a std::collections::BTreeMap<NodeId, Affine>>,
 }
 
 fn collect_node(
@@ -4078,9 +4081,19 @@ fn collect_node(
             } else {
                 node.blend
             };
-            let inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
-            let combined = inverse * context.document.view;
-            let exact = combined.is_integer_translation();
+            let content_affine = context
+                .affines
+                .and_then(|affines| affines.get(&node.id))
+                .copied()
+                .unwrap_or(Affine::IDENTITY);
+            let local_inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
+            let combined_local = local_inverse * context.document.view;
+            let content_inverse = (total_transform * content_affine)
+                .inverse()
+                .unwrap_or(Affine::IDENTITY);
+            let combined = content_inverse * context.document.view;
+            let exact = combined.is_integer_translation()
+                && (node.mask.is_none() || combined_local.is_integer_translation());
             let mut out_to_content = output_affine(combined, context.viewport);
             let (content_origin_x, content_origin_y) = content.texture_origin();
             out_to_content.e -= content_origin_x as f32;
@@ -4091,7 +4104,7 @@ fn collect_node(
             let (mask_width, mask_height) = node.mask.as_ref().map_or((0.0, 0.0), |mask| {
                 (mask.width() as f32, mask.height() as f32)
             });
-            let mask_to_local = output_affine(combined, context.viewport);
+            let mask_to_local = output_affine(combined_local, context.viewport);
             let uniforms = LayerUniforms {
                 content_row_x: [out_to_content.a, out_to_content.c, out_to_content.e, 0.0],
                 content_row_y: [out_to_content.b, out_to_content.d, out_to_content.f, 0.0],
@@ -4745,7 +4758,7 @@ mod tests {
         doc.root.children.push(child);
         let viewport = Viewport::fit(8, 8, 8, 8);
         let assets = std::collections::BTreeMap::new();
-        let (nodes, count) = collect_plan(&doc, &viewport, &assets).expect("plan");
+        let (nodes, count) = collect_plan(&doc, &viewport, &assets, None).expect("plan");
         assert_eq!(count, 1);
         assert_eq!(nodes.len(), 1);
     }

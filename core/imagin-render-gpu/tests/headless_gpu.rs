@@ -1584,6 +1584,55 @@ fn vecteur_etendu_hors_document_rendu_gpu_et_parite_cpu() {
     }
 }
 
+#[test]
+fn grand_vecteur_transforme_espace_source_gpu_parite() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let orange = Rgba8::rgb(212, 97, 60);
+    let vector = solid_vector(rect_path(2000.0, 1000.0, 12000.0, 9000.0), orange);
+    let mut layer = Layer::new("v", "Grand vecteur", LayerKind::Vector).with_vector(vector);
+    layer.transform = Affine::translation(256.0, 192.0)
+        * Affine::rotation(0.7)
+        * Affine::scale_xy(-0.02, 0.02)
+        * Affine::translation(-8000.0, -5500.0);
+    let doc = DocModel::from_layers(512, 384, &[layer], &ContentMap::new(), 1);
+    let request = RenderRequest {
+        viewport: Viewport::fit(512, 384, 512, 384),
+        dirty: Vec::new(),
+    };
+    let gpu = renderer
+        .render_viewport(&doc, &request)
+        .expect("viewport GPU");
+    assert_eq!(frame_pixel(&gpu, 256, 192), orange);
+    assert_eq!(frame_pixel(&gpu, 195, 140), orange);
+    assert_eq!(frame_pixel(&gpu, 40, 40), Rgba8::TRANSPARENT);
+    let mut cpu = CpuRenderer::new();
+    let expected = cpu.render_viewport(&doc, &request).expect("viewport CPU");
+    let mut filled = 0usize;
+    let mut differing = 0usize;
+    for (a, b) in gpu
+        .pixels
+        .chunks_exact(4)
+        .zip(expected.pixels.chunks_exact(4))
+    {
+        if a[3] > 128 {
+            filled += 1;
+        }
+        if a.iter()
+            .zip(b.iter())
+            .any(|(left, right)| (*left as i32 - *right as i32).abs() > 40)
+        {
+            differing += 1;
+        }
+    }
+    assert!(filled > 20_000, "forme attendue visible : {filled} pixels");
+    assert!(
+        differing * 20 < filled,
+        "parité GPU/CPU du grand vecteur pré-transformé : {differing} écarts pour {filled} pixels"
+    );
+}
+
 fn hsv_to_rgb(hue: f32, saturation: f32, value: f32) -> (f32, f32, f32) {
     let h = hue.rem_euclid(360.0) / 60.0;
     let c = value * saturation;

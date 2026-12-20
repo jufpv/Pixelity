@@ -34,7 +34,7 @@ pub use text::{
 };
 pub use vector::{
     boolean_operation, boolean_operation_with_fill_rules, merge_subpaths_with_fill_rule,
-    rasterize_vector_tile, rasterize_vector_tile_unbounded,
+    rasterize_vector_tile, rasterize_vector_tile_transformed, rasterize_vector_tile_unbounded,
 };
 
 /// Rôle de l'adaptateur, utile aux tests d'architecture et aux diagnostics.
@@ -48,8 +48,8 @@ use std::sync::Arc;
 
 use imagin_core::effects::{apply_effect_stack, has_active_effects};
 use imagin_core::{
-    ControlStore, ControlValue, DocModel, EffectInstance, LayerNode, LayerStyle, NodeId, NodeKind,
-    Rect, TextData, TileGrid, TileId, VectorData, TILE_SIZE,
+    Affine, ControlStore, ControlValue, DocModel, EffectInstance, LayerNode, LayerStyle, NodeId,
+    NodeKind, Rect, TextData, TileGrid, TileId, VectorData, TILE_SIZE,
 };
 
 /// Clé d'un asset préparé pour un calque (source + style + effets).
@@ -65,6 +65,7 @@ enum PreparedKind {
     Vector {
         data: VectorData,
         styles: Option<LayerStyle>,
+        mapping: VectorAssetMapping,
     },
     Text {
         text: TextData,
@@ -81,12 +82,17 @@ impl PartialEq for PreparedKind {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (
-                PreparedKind::Vector { data, styles },
+                PreparedKind::Vector {
+                    data,
+                    styles,
+                    mapping,
+                },
                 PreparedKind::Vector {
                     data: other_data,
                     styles: other_styles,
+                    mapping: other_mapping,
                 },
-            ) => data == other_data && styles == other_styles,
+            ) => data == other_data && styles == other_styles && mapping == other_mapping,
             (
                 PreparedKind::Text { text, styles, path },
                 PreparedKind::Text {
@@ -164,6 +170,7 @@ pub struct CpuAssetCache {
     height: u32,
     keys: BTreeMap<NodeId, PreparedKey>,
     assets: BTreeMap<NodeId, Arc<TileGrid>>,
+    affines: BTreeMap<NodeId, Affine>,
     built: u64,
 }
 
@@ -193,42 +200,66 @@ impl CpuAssetCache {
     pub fn clear(&mut self) {
         self.keys.clear();
         self.assets.clear();
+        self.affines.clear();
+    }
+
+    /// Transformations grille → repère local des assets pré-transformés
+    /// (vecteurs trop grands pour une grille locale non bornée).
+    pub fn content_affines(&self) -> &BTreeMap<NodeId, Affine> {
+        &self.affines
     }
 
     /// Prépare les grilles finales (style + effets compris) des calques du
     /// document et retourne la carte `NodeId → grille`.
     pub fn prepare(&mut self, doc: &DocModel) -> &BTreeMap<NodeId, Arc<TileGrid>> {
+        self.prepare_with_affines(doc).0
+    }
+
+    /// Variante retournant aussi les transformations grille → local des
+    /// assets pré-transformés dans l'espace source.
+    pub fn prepare_with_affines(
+        &mut self,
+        doc: &DocModel,
+    ) -> (&BTreeMap<NodeId, Arc<TileGrid>>, &BTreeMap<NodeId, Affine>) {
         if doc.source_width == 0 || doc.source_height == 0 {
             self.keys.clear();
             self.assets.clear();
+            self.affines.clear();
             self.width = doc.source_width;
             self.height = doc.source_height;
-            return &self.assets;
+            return (&self.assets, &self.affines);
         }
         if self.width != doc.source_width || self.height != doc.source_height {
             self.keys.clear();
             self.assets.clear();
+            self.affines.clear();
             self.width = doc.source_width;
             self.height = doc.source_height;
         }
         let old_assets = std::mem::take(&mut self.assets);
         let old_keys = std::mem::take(&mut self.keys);
+        let old_affines = std::mem::take(&mut self.affines);
         let mut assets = BTreeMap::new();
         let mut keys = BTreeMap::new();
+        let mut affines = BTreeMap::new();
         let mut built = 0u64;
         prepare_node(
             &doc.root,
             doc,
+            Affine::IDENTITY,
             &old_assets,
             &old_keys,
+            &old_affines,
             &mut assets,
             &mut keys,
+            &mut affines,
             &mut built,
         );
         self.assets = assets;
         self.keys = keys;
+        self.affines = affines;
         self.built = self.built.saturating_add(built);
-        &self.assets
+        (&self.assets, &self.affines)
     }
 }
 
@@ -236,13 +267,17 @@ impl CpuAssetCache {
 fn prepare_node(
     node: &LayerNode,
     doc: &DocModel,
+    parent_transform: Affine,
     old_assets: &BTreeMap<NodeId, Arc<TileGrid>>,
     old_keys: &BTreeMap<NodeId, PreparedKey>,
+    old_affines: &BTreeMap<NodeId, Affine>,
     assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
     keys: &mut BTreeMap<NodeId, PreparedKey>,
+    affines: &mut BTreeMap<NodeId, Affine>,
     built: &mut u64,
 ) {
     let active_effects = has_active_effects(&node.effects);
+    let world_transform = parent_transform * node.transform;
     let effect_controls = prepared_effect_controls(&node.effects, &doc.effect_controls);
     let width = doc.source_width;
     let height = doc.source_height;
@@ -262,10 +297,17 @@ fn prepare_node(
     match node.kind {
         NodeKind::Vector => {
             if let Some(data) = &node.vector {
+                let mapping = vector_asset_mapping(
+                    data,
+                    node.mask.is_some(),
+                    active_effects,
+                    world_transform,
+                );
                 let key = PreparedKey {
                     kind: PreparedKind::Vector {
                         data: data.clone(),
                         styles: node.styles.clone(),
+                        mapping,
                     },
                     effects: node.effects.clone(),
                     effect_controls,
@@ -274,15 +316,28 @@ fn prepare_node(
                     if let Some(existing) = old_assets.get(&node.id) {
                         assets.insert(node.id.clone(), Arc::clone(existing));
                     }
+                    if let Some(affine) = old_affines.get(&node.id) {
+                        affines.insert(node.id.clone(), *affine);
+                    }
                     keys.insert(node.id.clone(), key);
                 } else {
-                    let grid = rasterize_vector_asset(data, width, height, !active_effects);
+                    let grid = match mapping {
+                        VectorAssetMapping::Local => {
+                            rasterize_vector_asset(data, width, height, !active_effects)
+                        }
+                        VectorAssetMapping::Baked(_) => {
+                            rasterize_vector_grid_transformed(data, world_transform, width, height)
+                        }
+                    };
                     let styled = match &node.styles {
                         Some(style) => apply_styles_to_grid(&grid, style, width, height),
                         None => Arc::new(grid),
                     };
                     let finished = finish_effects(styled);
                     if !finished.is_empty() {
+                        if let VectorAssetMapping::Baked(affine) = mapping {
+                            affines.insert(node.id.clone(), affine);
+                        }
                         assets.insert(node.id.clone(), finished);
                     }
                     keys.insert(node.id.clone(), key);
@@ -392,7 +447,18 @@ fn prepare_node(
         NodeKind::Group | NodeKind::Adjustment => {}
     }
     for child in &node.children {
-        prepare_node(child, doc, old_assets, old_keys, assets, keys, built);
+        prepare_node(
+            child,
+            doc,
+            world_transform,
+            old_assets,
+            old_keys,
+            old_affines,
+            assets,
+            keys,
+            affines,
+            built,
+        );
     }
 }
 
@@ -454,6 +520,88 @@ pub fn rasterize_vector_content(data: &VectorData) -> TileGrid {
         for tile_x in first_x..=last_x {
             let id = TileId::from_signed(tile_x, tile_y);
             if let Some(tile) = rasterize_vector_tile_unbounded(data, id) {
+                grid.set_tile(id, Arc::new(tile));
+            }
+        }
+    }
+    grid
+}
+
+/// Choix de repère de la grille d'un calque vectoriel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum VectorAssetMapping {
+    /// Grille non bornée dans le repère local du calque (transformation
+    /// appliquée à l'échantillonnage).
+    Local,
+    /// Grille rastérisée dans le repère source après application de la
+    /// transformation monde ; la valeur stockée est l'affine grille → local.
+    Baked(Affine),
+}
+
+/// Détermine si un calque vectoriel doit être pré-transformé dans l'espace
+/// source (tracé trop grand pour une grille locale non bornée) ou rester en
+/// repère local. Un masque ou des effets plein calque imposent le repère local.
+pub(crate) fn vector_asset_mapping(
+    data: &VectorData,
+    has_mask: bool,
+    active_effects: bool,
+    world_transform: Affine,
+) -> VectorAssetMapping {
+    // Un masque de calque est échantillonné dans le repère local : on garde
+    // alors la grille locale. Sinon, un tracé trop grand pour le budget ou
+    // porteur d'effets (qui bornent la grille au document source) est
+    // rastérisé directement dans l'espace source.
+    if has_mask {
+        return VectorAssetMapping::Local;
+    }
+    if !active_effects && vector_bounds_within_budget(data.ink_bounds()) {
+        return VectorAssetMapping::Local;
+    }
+    match world_transform.inverse() {
+        Some(affine) => VectorAssetMapping::Baked(affine),
+        None => VectorAssetMapping::Local,
+    }
+}
+
+/// Rastérise un calque vectoriel dans une grille bornée au document après
+/// application de `transform` (local → source). Le tracé, les dégradés et le
+/// contour sont transformés par tiny-skia avant écrêtage : aucune limite de
+/// taille locale n'est imposée au tracé.
+pub fn rasterize_vector_grid_transformed(
+    data: &VectorData,
+    transform: Affine,
+    width: u32,
+    height: u32,
+) -> TileGrid {
+    let mut grid = TileGrid::new(width, height);
+    if width == 0 || height == 0 {
+        return grid;
+    }
+    let local_bounds = data.ink_bounds();
+    if local_bounds.is_empty() {
+        return grid;
+    }
+    let transformed = transform.transform_rect(local_bounds);
+    let padded = Rect::new(
+        transformed.x.saturating_sub(2),
+        transformed.y.saturating_sub(2),
+        transformed.width.saturating_add(4),
+        transformed.height.saturating_add(4),
+    );
+    let clipped = padded.clip(width, height);
+    if clipped.is_empty() {
+        return grid;
+    }
+    let first_x = clipped.x.div_euclid(TILE_SIZE as i32).max(0) as u32;
+    let first_y = clipped.y.div_euclid(TILE_SIZE as i32).max(0) as u32;
+    let last_x = (clipped.right() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
+    let last_y = (clipped.bottom() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
+    for tile_y in first_y..=last_y {
+        for tile_x in first_x..=last_x {
+            let id = TileId::new(tile_x, tile_y);
+            if let Some(tile) =
+                rasterize_vector_tile_transformed(data, id, width, height, transform)
+            {
                 grid.set_tile(id, Arc::new(tile));
             }
         }

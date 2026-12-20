@@ -3111,21 +3111,6 @@ class _CanvasPaneState extends State<CanvasPane> {
         : List<Offset>.of(_freePenDraft);
     final nodeEditing = session.activeToolId == 'nodes';
     final nodeVector = nodeEditing ? _selectedVector(session) : null;
-    final editedVectorLayerId = nodeEditing ? selectedLayer?.id : null;
-    final vectorOverflow = <_VectorOverflowLayer>[
-      for (final layer in session.layers.reversed)
-        if (layer.kind == LayerKind.vector &&
-            layer.visible &&
-            layer.opacity > 0 &&
-            layer.vector != null &&
-            ((layer.vector!.fill != null || layer.vector!.stroke != null)))
-          _VectorOverflowLayer(
-            layerId: layer.id,
-            data: layer.vector!,
-            transform: layerWorldTransform(session.layers, layer.id),
-            opacity: layer.opacity,
-          ),
-    ];
     final legacySelection = !session.usesRustCore;
     final selection = session.selection;
     // N'instancie l'overlay que s'il a réellement quelque chose à peindre : à
@@ -3146,8 +3131,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         shapeDraft != null ||
         (penDraftNodes != null && penDraftNodes.isNotEmpty) ||
         (freePenDraft != null && freePenDraft.length >= 2) ||
-        (nodeEditing && nodeVector != null) ||
-        vectorOverflow.isNotEmpty;
+        (nodeEditing && nodeVector != null);
     final Widget? overlay = overlayNeeded
         ? IgnorePointer(
             child: RepaintBoundary(
@@ -3186,8 +3170,6 @@ class _CanvasPaneState extends State<CanvasPane> {
                   nodeTransform: selectedLayer == null
                       ? LayerTransform.identity
                       : layerWorldTransform(session.layers, selectedLayer.id),
-                  editedVectorLayerId: editedVectorLayerId,
-                  vectorOverflow: vectorOverflow,
                   showNodeHandles: _optionBool(session, 'showHandles', true),
                   selectedNode: selectedNodeRef.value,
                   nodeDragOverride: _nodeDragOverride,
@@ -5020,22 +5002,6 @@ class _ArtworkPainter extends CustomPainter {
   bool shouldRepaint(_ArtworkPainter old) => old.seed != seed;
 }
 
-/// Calque vectoriel visible dont le débordement hors document est peint par
-/// l'overlay Flutter (le compositeur cœur borne ses tuiles au canevas).
-class _VectorOverflowLayer {
-  const _VectorOverflowLayer({
-    required this.layerId,
-    required this.data,
-    required this.transform,
-    required this.opacity,
-  });
-
-  final String layerId;
-  final VectorData data;
-  final LayerTransform transform;
-  final double opacity;
-}
-
 class _OverlayPainter extends CustomPainter {
   _OverlayPainter({
     required this.showGrid,
@@ -5062,8 +5028,6 @@ class _OverlayPainter extends CustomPainter {
     this.nodeEditing = false,
     this.nodeVector,
     this.nodeTransform = LayerTransform.identity,
-    this.editedVectorLayerId,
-    this.vectorOverflow = const [],
     this.showNodeHandles = true,
     this.selectedNode,
     this.nodeDragOverride,
@@ -5095,8 +5059,6 @@ class _OverlayPainter extends CustomPainter {
   final bool nodeEditing;
   final VectorData? nodeVector;
   final LayerTransform nodeTransform;
-  final String? editedVectorLayerId;
-  final List<_VectorOverflowLayer> vectorOverflow;
   final bool showNodeHandles;
   final NodeRef? selectedNode;
   final _NodeDragOverride? nodeDragOverride;
@@ -5116,10 +5078,6 @@ class _OverlayPainter extends CustomPainter {
       rect.height * sy,
     );
     Offset mapPoint(Offset point) => Offset(point.dx * sx, point.dy * sy);
-
-    if (vectorOverflow.isNotEmpty) {
-      _paintVectorOverflow(canvas, size, sx, sy);
-    }
 
     if (showGrid) {
       final grid = Paint()
@@ -5750,230 +5708,6 @@ class _OverlayPainter extends CustomPainter {
     }
   }
 
-  Path _overflowPath(VectorData data, _NodeDragOverride? override) {
-    if (data.path.subpaths.isEmpty && data.shape != null) {
-      return buildShapePath(data.shape!);
-    }
-    PathNodeData resolveNode(PathNodeData node, NodeRef ref) {
-      if (override == null || override.ref != ref) return node;
-      if (override.kind == _NodeHitKind.anchor) {
-        return PathNodeData(
-          point: VectorPointData(override.local.dx, override.local.dy),
-          inHandle: node.inHandle,
-          outHandle: node.outHandle,
-          smooth: node.smooth,
-        );
-      }
-      final dx = override.local.dx - node.point.x;
-      final dy = override.local.dy - node.point.y;
-      if (override.kind == _NodeHitKind.outHandle) {
-        return PathNodeData(
-          point: node.point,
-          inHandle: node.smooth ? VectorPointData(-dx, -dy) : node.inHandle,
-          outHandle: VectorPointData(dx, dy),
-          smooth: node.smooth,
-        );
-      }
-      return PathNodeData(
-        point: node.point,
-        inHandle: VectorPointData(dx, dy),
-        outHandle: node.smooth ? VectorPointData(-dx, -dy) : node.outHandle,
-        smooth: node.smooth,
-      );
-    }
-
-    final path = Path();
-    void appendSegment(PathNodeData from, PathNodeData to) {
-      final p0x = from.point.x;
-      final p0y = from.point.y;
-      final p3x = to.point.x;
-      final p3y = to.point.y;
-      if (from.outHandle == null && to.inHandle == null) {
-        path.lineTo(p3x, p3y);
-        return;
-      }
-      final c1x = p0x + (from.outHandle?.x ?? 0);
-      final c1y = p0y + (from.outHandle?.y ?? 0);
-      final c2x = p3x + (to.inHandle?.x ?? 0);
-      final c2y = p3y + (to.inHandle?.y ?? 0);
-      path.cubicTo(c1x, c1y, c2x, c2y, p3x, p3y);
-    }
-
-    for (var si = 0; si < data.path.subpaths.length; si++) {
-      final subpath = data.path.subpaths[si];
-      if (subpath.nodes.isEmpty) continue;
-      final resolved = [
-        for (var ni = 0; ni < subpath.nodes.length; ni++)
-          resolveNode(subpath.nodes[ni], NodeRef(si, ni)),
-      ];
-      path.moveTo(resolved.first.point.x, resolved.first.point.y);
-      for (var ni = 1; ni < resolved.length; ni++) {
-        appendSegment(resolved[ni - 1], resolved[ni]);
-      }
-      if (subpath.closed && resolved.length > 1) {
-        appendSegment(resolved.last, resolved.first);
-        path.close();
-      }
-    }
-    return path;
-  }
-
-  Color _withOpacity(int argb, double opacity) {
-    final color = Color(argb);
-    return color.withValues(alpha: (color.a * opacity).clamp(0.0, 1.0));
-  }
-
-  Paint? _vectorPaint(FillData fill, double opacity, {required bool stroke}) {
-    if (fill.kind == 'solid') {
-      return Paint()
-        ..style = stroke ? PaintingStyle.stroke : PaintingStyle.fill
-        ..color = _withOpacity(fill.colorArgb, opacity);
-    }
-    if (fill.stops.isEmpty) return null;
-    final colors = [
-      for (final stop in fill.stops) _withOpacity(stop.colorArgb, opacity),
-    ];
-    final stops = [for (final stop in fill.stops) stop.offset.clamp(0.0, 1.0)];
-    ui.Shader? shader;
-    if (fill.kind == 'radial' && fill.center != null && fill.radius > 0) {
-      shader = ui.Gradient.radial(
-        Offset(fill.center!.x, fill.center!.y),
-        fill.radius,
-        colors,
-        stops,
-      );
-    } else if (fill.kind == 'linear' &&
-        fill.start != null &&
-        fill.end != null) {
-      shader = ui.Gradient.linear(
-        Offset(fill.start!.x, fill.start!.y),
-        Offset(fill.end!.x, fill.end!.y),
-        colors,
-        stops,
-      );
-    }
-    if (shader == null) {
-      return Paint()
-        ..style = stroke ? PaintingStyle.stroke : PaintingStyle.fill
-        ..color = colors.first;
-    }
-    return Paint()
-      ..style = stroke ? PaintingStyle.stroke : PaintingStyle.fill
-      ..shader = shader;
-  }
-
-  void _paintVectorData(
-    Canvas canvas,
-    Path path,
-    VectorData data,
-    double opacity,
-  ) {
-    final fill = data.fill;
-    if (fill != null) {
-      final paint = _vectorPaint(fill, opacity, stroke: false);
-      if (paint != null) {
-        path.fillType = data.fillRule == 'evenodd'
-            ? PathFillType.evenOdd
-            : PathFillType.nonZero;
-        canvas.drawPath(path, paint);
-      }
-    }
-    final stroke = data.stroke;
-    if (stroke == null || stroke.width <= 0) return;
-    final paint = stroke.gradient != null
-        ? _vectorPaint(stroke.gradient!, opacity, stroke: true)
-        : (Paint()
-            ..style = PaintingStyle.stroke
-            ..color = _withOpacity(stroke.colorArgb, opacity));
-    if (paint == null) return;
-    paint
-      ..strokeWidth = stroke.width
-      ..strokeCap = switch (stroke.cap) {
-        'round' => StrokeCap.round,
-        'square' => StrokeCap.square,
-        _ => StrokeCap.butt,
-      }
-      ..strokeJoin = switch (stroke.join) {
-        'round' => StrokeJoin.round,
-        'bevel' => StrokeJoin.bevel,
-        _ => StrokeJoin.miter,
-      };
-    if (stroke.dash.isEmpty) {
-      canvas.drawPath(path, paint);
-      return;
-    }
-    final pattern = [
-      for (final value in stroke.dash)
-        if (value.isFinite && value > 0) value,
-    ];
-    if (pattern.isEmpty) {
-      canvas.drawPath(path, paint);
-      return;
-    }
-    for (final metric in path.computeMetrics()) {
-      final total = metric.length;
-      if (total <= 0) continue;
-      var distance = 0.0;
-      var index = 0;
-      while (distance < total) {
-        final length = pattern[index % pattern.length];
-        if (length <= 0) {
-          index++;
-          continue;
-        }
-        final end = math.min(distance + length, total);
-        if (index.isEven) {
-          canvas.drawPath(metric.extractPath(distance, end), paint);
-        }
-        distance = end;
-        index++;
-      }
-    }
-  }
-
-  void _paintVectorOverflow(Canvas canvas, Size size, double sx, double sy) {
-    final outside = Path.combine(
-      PathOperation.difference,
-      Path()..addRect(const Rect.fromLTRB(-1e6, -1e6, 1e6, 1e6)),
-      Path()..addRect(Offset.zero & size),
-    );
-    canvas.save();
-    canvas.clipPath(outside);
-    for (final layer in vectorOverflow) {
-      final path = _overflowPath(
-        layer.data,
-        layer.layerId == editedVectorLayerId ? nodeDragOverride : null,
-      );
-      if (path.getBounds().isEmpty) continue;
-      final t = layer.transform;
-      canvas.save();
-      canvas.scale(sx, sy);
-      canvas.transform(
-        Float64List.fromList([
-          t.a,
-          t.b,
-          0,
-          0,
-          t.c,
-          t.d,
-          0,
-          0,
-          0,
-          0,
-          1,
-          0,
-          t.e,
-          t.f,
-          0,
-          1,
-        ]),
-      );
-      _paintVectorData(canvas, path, layer.data, layer.opacity.clamp(0.0, 1.0));
-      canvas.restore();
-    }
-    canvas.restore();
-  }
-
   void _drawDashed(
     Canvas canvas,
     Rect rect,
@@ -6051,8 +5785,6 @@ class _OverlayPainter extends CustomPainter {
       old.nodeEditing != nodeEditing ||
       !identical(old.nodeVector, nodeVector) ||
       old.nodeTransform != nodeTransform ||
-      old.editedVectorLayerId != editedVectorLayerId ||
-      old.vectorOverflow != vectorOverflow ||
       old.showNodeHandles != showNodeHandles ||
       old.selectedNode != selectedNode ||
       old.nodeDragOverride != nodeDragOverride ||

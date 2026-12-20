@@ -246,7 +246,7 @@ fn collect_effect_assets(
 /// Les effets de calque sont appliqués en prépass (voir [`prepare_effect_assets`]).
 pub fn compose_tile(doc: &DocModel, tile: TileId) -> Option<Tile> {
     let prepared = prepare_effect_assets(doc, None);
-    compose_tile_inner(doc, tile, Some(&prepared), None)
+    compose_tile_inner(doc, tile, Some(&prepared), None, None)
 }
 
 /// Compose une tuile du document avec des contenus préparés par l'adaptateur
@@ -262,7 +262,7 @@ pub fn compose_tile_with_assets(
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
 ) -> Option<Tile> {
     let prepared = prepare_effect_assets(doc, Some(assets));
-    compose_tile_inner(doc, tile, Some(&prepared), None)
+    compose_tile_inner(doc, tile, Some(&prepared), None, None)
 }
 
 /// Compose une tuile à partir de grilles **déjà préparées** (effets compris).
@@ -275,7 +275,18 @@ pub fn compose_tile_prepared(
     tile: TileId,
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
 ) -> Option<Tile> {
-    compose_tile_inner(doc, tile, Some(assets), None)
+    compose_tile_inner(doc, tile, Some(assets), None, None)
+}
+
+/// Variante de [`compose_tile_prepared`] avec transformations grille → local
+/// par calque (assets vectoriels pré-transformés dans l'espace source).
+pub fn compose_tile_prepared_with_affines(
+    doc: &DocModel,
+    tile: TileId,
+    assets: &BTreeMap<NodeId, Arc<TileGrid>>,
+    affines: &BTreeMap<NodeId, Affine>,
+) -> Option<Tile> {
+    compose_tile_inner(doc, tile, Some(assets), None, Some(affines))
 }
 
 /// Source paresseuse de tuiles de calques portant des effets non destructifs.
@@ -303,7 +314,19 @@ pub fn compose_tile_with_effect_source(
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
     effect_source: &dyn EffectTileSource,
 ) -> Option<Tile> {
-    compose_tile_inner(doc, tile, Some(assets), Some(effect_source))
+    compose_tile_inner(doc, tile, Some(assets), Some(effect_source), None)
+}
+
+/// Variante de [`compose_tile_with_effect_source`] avec transformations
+/// grille → local par calque (assets vectoriels pré-transformés).
+pub fn compose_tile_with_effect_source_and_affines(
+    doc: &DocModel,
+    tile: TileId,
+    assets: &BTreeMap<NodeId, Arc<TileGrid>>,
+    affines: &BTreeMap<NodeId, Affine>,
+    effect_source: &dyn EffectTileSource,
+) -> Option<Tile> {
+    compose_tile_inner(doc, tile, Some(assets), Some(effect_source), Some(affines))
 }
 
 fn compose_tile_inner(
@@ -311,6 +334,7 @@ fn compose_tile_inner(
     tile: TileId,
     assets: Option<&BTreeMap<NodeId, Arc<TileGrid>>>,
     effect_source: Option<&dyn EffectTileSource>,
+    affines: Option<&BTreeMap<NodeId, Affine>>,
 ) -> Option<Tile> {
     let mut buffer = vec![LinRgba::TRANSPARENT; TILE_PIXELS];
     let canvas = Rect::from_size(doc.width, doc.height);
@@ -330,6 +354,7 @@ fn compose_tile_inner(
         any_source: false,
         assets,
         effect_source,
+        affines,
     };
     composite_children(
         &doc.root.children,
@@ -391,7 +416,7 @@ pub fn compose_document_prepared(
     for row in 0..rows {
         for column in 0..columns {
             let id = TileId::new(column, row);
-            let Some(tile) = compose_tile_inner(doc, id, Some(assets), None) else {
+            let Some(tile) = compose_tile_inner(doc, id, Some(assets), None, None) else {
                 continue;
             };
             let x0 = column * TILE_SIZE;
@@ -460,6 +485,7 @@ struct TileContext<'a> {
     any_source: bool,
     assets: Option<&'a BTreeMap<NodeId, Arc<TileGrid>>>,
     effect_source: Option<&'a dyn EffectTileSource>,
+    affines: Option<&'a BTreeMap<NodeId, Affine>>,
 }
 
 /// Accès uniforme aux tuiles d'un calque : grille préparée ordinaire ou
@@ -796,6 +822,7 @@ fn composite_adjustment_with_halo(
         any_source: false,
         assets: ctx.assets,
         effect_source: ctx.effect_source,
+        affines: ctx.affines,
     };
     composite_children(
         lower,
@@ -957,10 +984,18 @@ fn composite_node(
             let view_integer = view.is_integer_translation();
             // Sortie → contenu : inverse de la transformation cumulée du
             // calque (groupes compris), composée après la vue du document.
-            // Une translation entière combinée conserve l'échantillonnage
-            // exact de M3.
-            let inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
-            let combined = inverse * view;
+            // Pour un asset vectoriel pré-transformé dans l'espace source,
+            // `content_affine` ramène les coordonnées de grille dans le repère
+            // local du calque.
+            let content_affine = ctx
+                .affines
+                .and_then(|affines| affines.get(&node.id))
+                .copied()
+                .unwrap_or(Affine::IDENTITY);
+            let content_affine_identity = content_affine.is_identity();
+            let content_transform = total_transform * content_affine;
+            let content_inverse = content_transform.inverse().unwrap_or(Affine::IDENTITY);
+            let combined = content_inverse * view;
             let combined_identity = combined.is_identity();
             let exact = combined.is_integer_translation();
             let grid_unbounded = tiles.is_unbounded();
@@ -982,6 +1017,7 @@ fn composite_node(
             if view_identity
                 && combined_identity
                 && (parent.is_none() || parent_transform.is_identity())
+                && (mask.is_none() || content_affine_identity)
             {
                 if srgb_profile {
                     composite_raster_fast::<true>(

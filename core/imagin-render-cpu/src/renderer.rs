@@ -15,17 +15,21 @@ use imagin_app::ports::{Frame, PortResult, RenderRequest, Renderer};
 use imagin_core::effects::{
     apply_effect_stack, apply_effect_tile, effect_halo, has_active_effects, is_known_effect,
 };
-use imagin_core::render::{compose_tile_with_effect_source, EffectTileSource};
+use imagin_core::render::{compose_tile_with_effect_source_and_affines, EffectTileSource};
 use imagin_core::{
-    ControlStore, ControlValue, DirtyRegion, DocModel, EffectInstance, LayerNode, LayerStyle,
-    NodeId, NodeKind, Rect, TextData, Tile, TileGrid, TileId, VectorData, Viewport, TILE_SIZE,
+    Affine, ControlStore, ControlValue, DirtyRegion, DocModel, EffectInstance, LayerNode,
+    LayerStyle, NodeId, NodeKind, Rect, TextData, Tile, TileGrid, TileId, VectorData, Viewport,
+    TILE_SIZE,
 };
 use rayon::prelude::*;
 
 use crate::cache::{TileCache, DEFAULT_CACHE_BUDGET};
-use crate::rasterize_vector_asset;
 use crate::styles::{apply_styles_to_grid, style_halo};
 use crate::text::{rasterize_text_tile, text_bounds, FontRegistry};
+use crate::{
+    rasterize_vector_asset, rasterize_vector_grid_transformed, vector_asset_mapping,
+    VectorAssetMapping,
+};
 
 /// Compteurs de diagnostic du renderer.
 ///
@@ -70,6 +74,7 @@ enum AssetKind {
     Vector {
         data: VectorData,
         styles: Option<LayerStyle>,
+        mapping: VectorAssetMapping,
     },
     Text {
         text: TextData,
@@ -89,12 +94,17 @@ impl PartialEq for AssetKey {
         }
         match (&self.kind, &other.kind) {
             (
-                AssetKind::Vector { data, styles },
+                AssetKind::Vector {
+                    data,
+                    styles,
+                    mapping,
+                },
                 AssetKind::Vector {
                     data: other_data,
                     styles: other_styles,
+                    mapping: other_mapping,
                 },
-            ) => data == other_data && styles == other_styles,
+            ) => data == other_data && styles == other_styles && mapping == other_mapping,
             (
                 AssetKind::Text { text, styles, path },
                 AssetKind::Text {
@@ -285,6 +295,8 @@ pub struct CpuRenderer {
     /// Contenus préparés (vecteurs, texte, calques stylés) pour les calques
     /// dont les données source n'ont pas changé.
     assets: BTreeMap<NodeId, Arc<TileGrid>>,
+    /// Transformations grille → local des assets vectoriels pré-transformés.
+    affines: BTreeMap<NodeId, Affine>,
     asset_keys: BTreeMap<NodeId, AssetKey>,
     /// Caches par tuile des effets évalués paresseusement avec halo.
     effect_layers: BTreeMap<NodeId, Arc<EffectLayer>>,
@@ -310,6 +322,7 @@ impl CpuRenderer {
             dirty: DirtyRegion::new(),
             stats: RenderStats::default(),
             assets: BTreeMap::new(),
+            affines: BTreeMap::new(),
             asset_keys: BTreeMap::new(),
             effect_layers: BTreeMap::new(),
             last_frame: None,
@@ -344,6 +357,7 @@ impl CpuRenderer {
         self.dirty.clear();
         self.stats = RenderStats::default();
         self.assets.clear();
+        self.affines.clear();
         self.asset_keys.clear();
         self.effect_layers.clear();
         self.last_frame = None;
@@ -359,20 +373,25 @@ impl CpuRenderer {
     fn prepare_assets(&mut self, doc: &DocModel) {
         if doc.source_width == 0 || doc.source_height == 0 {
             self.assets.clear();
+            self.affines.clear();
             self.asset_keys.clear();
             self.effect_layers.clear();
             return;
         }
         let old_assets = std::mem::take(&mut self.assets);
+        let old_affines = std::mem::take(&mut self.affines);
         let old_keys = std::mem::take(&mut self.asset_keys);
         let old_effect_layers = std::mem::take(&mut self.effect_layers);
         collect_assets(
             &doc.root,
             doc,
+            Affine::IDENTITY,
             &old_assets,
+            &old_affines,
             &old_keys,
             &old_effect_layers,
             &mut self.assets,
+            &mut self.affines,
             &mut self.asset_keys,
             &mut self.effect_layers,
         );
@@ -410,6 +429,7 @@ impl CpuRenderer {
         }
         let composed: Vec<(TileId, Option<Tile>)> = {
             let assets = &self.assets;
+            let affines = &self.affines;
             let effects = EffectTileProvider {
                 layers: &self.effect_layers,
             };
@@ -417,8 +437,10 @@ impl CpuRenderer {
                 .map(|id| {
                     (
                         id,
-                        compose_tile_with_effect_source(doc, id, assets, &effects)
-                            .filter(|tile| !tile.is_empty()),
+                        compose_tile_with_effect_source_and_affines(
+                            doc, id, assets, affines, &effects,
+                        )
+                        .filter(|tile| !tile.is_empty()),
                     )
                 })
                 .collect()
@@ -723,6 +745,7 @@ impl Renderer for CpuRenderer {
         let chunk_rows = TILE_SIZE as usize * row_bytes;
         {
             let assets = &self.assets;
+            let affines = &self.affines;
             let effects = EffectTileProvider {
                 layers: &self.effect_layers,
             };
@@ -738,8 +761,9 @@ impl Renderer for CpuRenderer {
                     let usable_height = (height - y0).min(TILE_SIZE);
                     for column in 0..columns {
                         let id = TileId::new(column, tile_y);
-                        let Some(tile) = compose_tile_with_effect_source(doc, id, assets, &effects)
-                        else {
+                        let Some(tile) = compose_tile_with_effect_source_and_affines(
+                            doc, id, assets, affines, &effects,
+                        ) else {
                             empty.fetch_add(1, Ordering::Relaxed);
                             continue;
                         };
@@ -785,15 +809,20 @@ fn reuse_asset(
     node: &LayerNode,
     key: &AssetKey,
     old_assets: &BTreeMap<NodeId, Arc<TileGrid>>,
+    old_affines: &BTreeMap<NodeId, Affine>,
     old_keys: &BTreeMap<NodeId, AssetKey>,
     old_effect_layers: &BTreeMap<NodeId, Arc<EffectLayer>>,
     assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
+    affines: &mut BTreeMap<NodeId, Affine>,
     keys: &mut BTreeMap<NodeId, AssetKey>,
     effect_layers: &mut BTreeMap<NodeId, Arc<EffectLayer>>,
 ) -> bool {
     if old_keys.get(&node.id) == Some(key) {
         if let Some(existing) = old_assets.get(&node.id) {
             assets.insert(node.id.clone(), Arc::clone(existing));
+            if let Some(affine) = old_affines.get(&node.id) {
+                affines.insert(node.id.clone(), *affine);
+            }
             keys.insert(node.id.clone(), key.clone());
             if let Some(layer) = old_effect_layers.get(&node.id) {
                 effect_layers.insert(node.id.clone(), Arc::clone(layer));
@@ -841,17 +870,22 @@ fn store_styled(
 /// dans `effect_layers` ; les autres piles d'effets restent prétraitées en
 /// plein calque et mises en cache dans `assets`.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn collect_assets(
     node: &LayerNode,
     doc: &DocModel,
+    parent_transform: Affine,
     old_assets: &BTreeMap<NodeId, Arc<TileGrid>>,
+    old_affines: &BTreeMap<NodeId, Affine>,
     old_keys: &BTreeMap<NodeId, AssetKey>,
     old_effect_layers: &BTreeMap<NodeId, Arc<EffectLayer>>,
     assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
+    affines: &mut BTreeMap<NodeId, Affine>,
     keys: &mut BTreeMap<NodeId, AssetKey>,
     effect_layers: &mut BTreeMap<NodeId, Arc<EffectLayer>>,
 ) {
     let active_effects = has_active_effects(&node.effects);
+    let world_transform = parent_transform * node.transform;
     let effect_controls = effect_controls_for(&node.effects, &doc.effect_controls);
     let effects_signature = node.effects.clone();
     let tiled = active_effects
@@ -865,10 +899,17 @@ fn collect_assets(
     match node.kind {
         NodeKind::Vector => {
             if let Some(data) = &node.vector {
+                let mapping = vector_asset_mapping(
+                    data,
+                    node.mask.is_some(),
+                    active_effects,
+                    world_transform,
+                );
                 let key = AssetKey {
                     kind: AssetKind::Vector {
                         data: data.clone(),
                         styles: node.styles.clone(),
+                        mapping,
                     },
                     effects: effects_signature,
                     effect_controls: effect_controls.clone(),
@@ -877,24 +918,37 @@ fn collect_assets(
                     node,
                     &key,
                     old_assets,
+                    old_affines,
                     old_keys,
                     old_effect_layers,
                     assets,
+                    affines,
                     keys,
                     effect_layers,
                 ) {
-                    let grid = rasterize_vector_asset(
-                        data,
-                        doc.source_width,
-                        doc.source_height,
-                        !active_effects,
-                    );
+                    let grid = match mapping {
+                        VectorAssetMapping::Local => rasterize_vector_asset(
+                            data,
+                            doc.source_width,
+                            doc.source_height,
+                            !active_effects,
+                        ),
+                        VectorAssetMapping::Baked(_) => rasterize_vector_grid_transformed(
+                            data,
+                            world_transform,
+                            doc.source_width,
+                            doc.source_height,
+                        ),
+                    };
                     let styled = match &node.styles {
                         Some(style) => {
                             apply_styles_to_grid(&grid, style, doc.source_width, doc.source_height)
                         }
                         None => Arc::new(grid),
                     };
+                    if let VectorAssetMapping::Baked(affine) = mapping {
+                        affines.insert(node.id.clone(), affine);
+                    }
                     store_styled(
                         node,
                         doc,
@@ -931,9 +985,11 @@ fn collect_assets(
                     node,
                     &key,
                     old_assets,
+                    old_affines,
                     old_keys,
                     old_effect_layers,
                     assets,
+                    affines,
                     keys,
                     effect_layers,
                 ) {
@@ -1012,9 +1068,11 @@ fn collect_assets(
                     node,
                     &key,
                     old_assets,
+                    old_affines,
                     old_keys,
                     old_effect_layers,
                     assets,
+                    affines,
                     keys,
                     effect_layers,
                 ) {
@@ -1050,10 +1108,13 @@ fn collect_assets(
         collect_assets(
             child,
             doc,
+            world_transform,
             old_assets,
+            old_affines,
             old_keys,
             old_effect_layers,
             assets,
+            affines,
             keys,
             effect_layers,
         );

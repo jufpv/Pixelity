@@ -7,8 +7,9 @@ use i_overlay::core::fill_rule::FillRule as OverlayFillRule;
 use i_overlay::core::overlay_rule::OverlayRule;
 use i_overlay::float::overlay::FloatOverlay;
 use imagin_core::{
-    BooleanOp, Fill, FillRule, GradientStop, LineCap as VectorLineCap, LineJoin as VectorLineJoin,
-    PathNode, PathStroke, Rgba8, Subpath, Tile, TileId, Vec2, VectorData, VectorPath, TILE_SIZE,
+    Affine, BooleanOp, Fill, FillRule, GradientStop, LineCap as VectorLineCap,
+    LineJoin as VectorLineJoin, PathNode, PathStroke, Rgba8, Subpath, Tile, TileId, Vec2,
+    VectorData, VectorPath, TILE_SIZE,
 };
 use tiny_skia::{
     Color, FillRule as TinyFillRule, LineCap, LineJoin, LinearGradient, Paint, Path, PathBuilder,
@@ -567,4 +568,75 @@ pub fn rasterize_vector_tile(
 pub fn rasterize_vector_tile_unbounded(data: &VectorData, tile: TileId) -> Option<Tile> {
     let pixmap = render_vector_pixmap(data, tile)?;
     pixmap_to_tile(&pixmap, tile, None)
+}
+
+/// Transforme un `Affine` (convention du domaine) en transformation
+/// tiny-skia, avec la translation de tuile déjà retirée.
+fn tiny_transform(affine: Affine, tile: TileId) -> Transform {
+    let (origin_x, origin_y) = tile_origin(tile);
+    Transform::from_row(
+        affine.a,
+        affine.b,
+        affine.c,
+        affine.d,
+        affine.e - origin_x as f32,
+        affine.f - origin_y as f32,
+    )
+}
+
+/// Rastérise une tuile d'un calque vectoriel après application de la
+/// transformation `affine` (local → document/source) : le tracé, le
+/// remplissage (dégradés compris) et le contour sont transformés par
+/// tiny-skia avant écrêtage au document.
+pub fn rasterize_vector_tile_transformed(
+    data: &VectorData,
+    tile: TileId,
+    doc_width: u32,
+    doc_height: u32,
+    affine: Affine,
+) -> Option<Tile> {
+    if doc_width == 0
+        || doc_height == 0
+        || tile.signed_x() < 0
+        || tile.signed_y() < 0
+        || tile.x >= doc_width.div_ceil(TILE_SIZE)
+        || tile.y >= doc_height.div_ceil(TILE_SIZE)
+    {
+        return None;
+    }
+    if data.fill.is_none() && data.stroke.is_none() {
+        return None;
+    }
+    let resolved = data.effective_path();
+    let path = build_tiny_path(resolved.as_ref())?;
+    let mut pixmap = Pixmap::new(TILE_SIZE, TILE_SIZE)?;
+    let transform = tiny_transform(affine, tile);
+    if let Some(fill) = &data.fill {
+        if let Some(paint) = build_paint(fill) {
+            let rule = match data.fill_rule {
+                FillRule::NonZero => TinyFillRule::Winding,
+                FillRule::EvenOdd => TinyFillRule::EvenOdd,
+            };
+            pixmap.fill_path(&path, &paint, rule, transform, None);
+        }
+    }
+    if let Some(stroke_data) = &data.stroke {
+        if let Some(stroke) = build_stroke(stroke_data) {
+            let mut paint = stroke_data
+                .gradient
+                .as_ref()
+                .and_then(build_paint)
+                .unwrap_or_else(|| {
+                    let mut solid = Paint {
+                        anti_alias: true,
+                        ..Paint::default()
+                    };
+                    solid.set_color(tiny_color(stroke_data.color));
+                    solid
+                });
+            paint.anti_alias = true;
+            pixmap.stroke_path(&path, &paint, &stroke, transform, None);
+        }
+    }
+    pixmap_to_tile(&pixmap, tile, Some((doc_width, doc_height)))
 }

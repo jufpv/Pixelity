@@ -93,7 +93,7 @@ void main() {
   });
 
   testWidgets(
-    'le débordement d\'un tracé vectoriel reste visible hors document',
+    'le débordement d\'un tracé vectoriel est masqué hors du document',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(400, 400);
@@ -145,24 +145,28 @@ void main() {
           format: ui.ImageByteFormat.rawStraightRgba,
         );
         final bytes = data!.buffer.asUint8List();
-        // Le document occupe x=28..372 ; le tracé déborde jusqu'à x≈400.
-        var foundFill = false;
-        for (var y = 150; y < 230 && !foundFill; y++) {
+        bool isOrange(int x, int y) {
+          final offset = (y * 400 + x) * 4;
+          final r = bytes[offset];
+          final g = bytes[offset + 1];
+          final b = bytes[offset + 2];
+          return r > 180 && g < 130 && b < 100 && bytes[offset + 3] == 255;
+        }
+
+        // Le document occupe x=28..372 : rien ne doit dépasser du cadre.
+        var foundOutside = false;
+        for (var y = 90; y < 240 && !foundOutside; y++) {
           for (var x = 374; x < 400; x++) {
-            final offset = (y * 400 + x) * 4;
-            final r = bytes[offset];
-            final g = bytes[offset + 1];
-            final b = bytes[offset + 2];
-            if (r > 180 && g < 130 && b < 100 && bytes[offset + 3] == 255) {
-              foundFill = true;
+            if (isOrange(x, y)) {
+              foundOutside = true;
               break;
             }
           }
         }
         expect(
-          foundFill,
-          isTrue,
-          reason: 'le remplissage vectoriel doit dépasser du cadre du document',
+          foundOutside,
+          isFalse,
+          reason: 'le remplissage vectoriel ne doit pas dépasser du document',
         );
         image.dispose();
       });

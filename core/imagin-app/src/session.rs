@@ -4254,19 +4254,17 @@ impl SessionState {
     }
 
     fn layer_center(&self, id: &str) -> Option<(f32, f32)> {
-        let layer = self.layers.iter().find(|layer| layer.id == id)?;
-        let local = match self.content.tiles(id) {
-            Some(tiles) => {
-                let rect = tiles.content_rect();
-                if rect.is_empty() {
-                    Rect::from_size(self.source_width, self.source_height)
-                } else {
-                    rect
-                }
-            }
-            None => Rect::from_size(self.source_width, self.source_height),
+        let index = self.layer_index(id)?;
+        let local = self.layer_bounds_at(&self.layers, index);
+        let local = if local.is_empty() {
+            Rect::from_size(self.source_width, self.source_height)
+        } else {
+            local
         };
-        let bounds = layer.transform.transform_rect(local);
+        // Centre de l'emprise transformée du calque (vecteurs et textes
+        // compris) : le miroir et la rotation s'effectuent autour de la forme
+        // elle-même, pas du canevas source.
+        let bounds = self.layer_world_transform(id).transform_rect(local);
         Some((
             bounds.x as f32 + bounds.width as f32 / 2.0,
             bounds.y as f32 + bounds.height as f32 / 2.0,
@@ -8241,5 +8239,74 @@ mod tests {
             frame_pixel(&state, 40, 20),
             Rgba8::new(0x20, 0x40, 0x80, 255)
         );
+    }
+}
+
+#[cfg(test)]
+mod extra_regression_tests {
+    use super::*;
+
+    #[test]
+    fn miroir_et_rotation_pivotent_autour_de_la_forme_vectorielle() {
+        let mut state = SessionState::seeded();
+        state
+            .apply(SessionCommand::CreateDocument(NewDocumentSpec {
+                name: "Pivot".into(),
+                width: 400,
+                height: 300,
+                resolution: 72.0,
+                color_space: "sRGB".into(),
+                bit_depth: 8,
+                background: "Transparent".into(),
+            }))
+            .unwrap();
+        let path = VectorPath {
+            subpaths: vec![Subpath {
+                nodes: vec![
+                    PathNode::corner(Vec2::new(20.0, 30.0)),
+                    PathNode::corner(Vec2::new(60.0, 30.0)),
+                    PathNode::corner(Vec2::new(60.0, 90.0)),
+                    PathNode::corner(Vec2::new(20.0, 90.0)),
+                ],
+                closed: true,
+            }],
+        };
+        state
+            .apply(SessionCommand::AddVectorLayer {
+                data: VectorData {
+                    shape: None,
+                    path,
+                    fill: Some(Fill::Solid(Rgba8::new(220, 40, 30, 255))),
+                    stroke: None,
+                    fill_rule: FillRule::NonZero,
+                },
+                name: Some("Forme".into()),
+            })
+            .unwrap();
+        let id = state.selected_layer.clone().expect("sélection");
+        let before = state.layer_world_bounds(&id);
+        state
+            .apply(SessionCommand::FlipLayer {
+                id: id.clone(),
+                horizontal: true,
+            })
+            .unwrap();
+        let after = state.layer_world_bounds(&id);
+        assert_eq!(
+            (before.x, before.y, before.width, before.height),
+            (after.x, after.y, after.width, after.height),
+            "le miroir doit conserver l'emprise de la forme"
+        );
+        state
+            .apply(SessionCommand::RotateLayer {
+                id: id.clone(),
+                degrees: 90.0,
+            })
+            .unwrap();
+        let rotated = state.layer_world_bounds(&id);
+        let center_x = rotated.x as f32 + rotated.width as f32 / 2.0;
+        let center_y = rotated.y as f32 + rotated.height as f32 / 2.0;
+        assert!((center_x - 40.0).abs() <= 1.0, "centre x = {center_x}");
+        assert!((center_y - 60.0).abs() <= 1.0, "centre y = {center_y}");
     }
 }
