@@ -10,7 +10,7 @@ void main() {
     return session.numberValue(owner, control);
   }
 
-  test('applyBrushPreset écrit les cinq valeurs et correspond au preset', () {
+  test('applyBrushPreset écrit les six valeurs et correspond au preset', () {
     final session = MockSession();
     addTearDown(session.dispose);
     final owner = catalog.toolOwnerId('draw');
@@ -22,6 +22,10 @@ void main() {
     expect(valueOf(session, owner, 'hardness'), closeTo(brush.hardness, 0.001));
     expect(valueOf(session, owner, 'opacity'), closeTo(brush.opacity, 0.001));
     expect(valueOf(session, owner, 'flow'), closeTo(brush.flow, 0.001));
+    expect(
+      valueOf(session, owner, 'smoothing'),
+      closeTo(brush.smoothing, 0.001),
+    );
     expect(valueOf(session, owner, 'spacing'), closeTo(brush.spacing, 0.001));
     expect(brushPresetMatches(session, owner, brush), isTrue);
   });

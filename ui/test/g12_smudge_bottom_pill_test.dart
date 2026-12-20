@@ -37,13 +37,13 @@ void main() {
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byType(BottomPill), findsNWidgets(3));
-      expect(find.byKey(const ValueKey('bottom-pill-draw')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('bottom-pill-draw-dynamics')),
+        find.byKey(const ValueKey('bottom-pill-draw-mode')),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('bottom-pill-draw')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('bottom-pill-draw-stroke')),
+        find.byKey(const ValueKey('bottom-pill-draw-options')),
         findsOneWidget,
       );
 
@@ -72,6 +72,13 @@ void main() {
         find.byKey(const ValueKey('control-choice-tool:draw-blend')),
         findsNothing,
       );
+      for (final hidden in const [
+        'control-slider-tool:draw-flow',
+        'control-slider-tool:draw-smoothing',
+        'control-slider-tool:draw-spacing',
+      ]) {
+        expect(find.byKey(ValueKey(hidden)), findsNothing, reason: hidden);
+      }
       expect(find.byType(PillSlider), findsNothing);
 
       // Curseur de taille partagé.

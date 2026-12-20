@@ -989,6 +989,7 @@ class BrushSpec {
     this.hardness = 0.7,
     this.opacity = 1,
     this.flow = 0.8,
+    this.smoothing = 0.2,
     this.spacing = 0.08,
   });
 
@@ -998,6 +999,7 @@ class BrushSpec {
   final double hardness;
   final double opacity;
   final double flow;
+  final double smoothing;
   final double spacing;
 }
 

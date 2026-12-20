@@ -1155,9 +1155,9 @@ void main() {
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byType(BottomPill), findsNWidgets(3));
       for (final key in const [
+        'bottom-pill-draw-mode',
         'bottom-pill-draw',
-        'bottom-pill-draw-dynamics',
-        'bottom-pill-draw-stroke',
+        'bottom-pill-draw-options',
       ]) {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
@@ -1177,18 +1177,49 @@ void main() {
           )
           .toDouble();
 
-      // Contrôles présents dans les pilules du bas.
-      for (final key in const [
-        'control-color-tool:draw-color',
-        'control-choice-tool:draw-blend',
-        'control-slider-tool:draw-size',
-        'control-slider-tool:draw-hardness',
-        'control-slider-tool:draw-opacity',
+      // Contrôles présents dans les pilules du bas : le switch est seul dans
+      // sa pilule, les réglages principaux sont regroupés dans l'ordre
+      // type de pinceau / taille / opacité / dureté / couleur.
+      expect(find.byKey(const ValueKey('draw-mode-switch')), findsOneWidget);
+      for (final mode in const ['Peinture', 'Estompe', 'Gomme']) {
+        expect(find.byKey(ValueKey('draw-mode-$mode')), findsOneWidget);
+      }
+      final mainPill = find.byKey(const ValueKey('bottom-pill-draw'));
+      final orderedMain = [
+        find.byKey(const ValueKey('brush-type-selector')),
+        find.byKey(const ValueKey('control-slider-tool:draw-size')),
+        find.byKey(const ValueKey('control-slider-tool:draw-opacity')),
+        find.byKey(const ValueKey('control-slider-tool:draw-hardness')),
+        find.byKey(const ValueKey('control-color-tool:draw-color')),
+      ];
+      for (final finder in orderedMain) {
+        expect(
+          find.descendant(of: mainPill, matching: finder),
+          findsOneWidget,
+          reason: '$finder dans la pilule des réglages',
+        );
+      }
+      for (var i = 1; i < orderedMain.length; i++) {
+        expect(
+          tester.getCenter(orderedMain[i - 1]).dy,
+          lessThan(tester.getCenter(orderedMain[i]).dy),
+        );
+      }
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('bottom-pill-draw-options')),
+          matching: find.byKey(
+            const ValueKey('control-choice-tool:draw-blend'),
+          ),
+        ),
+        findsOneWidget,
+      );
+      for (final hidden in const [
         'control-slider-tool:draw-flow',
         'control-slider-tool:draw-smoothing',
         'control-slider-tool:draw-spacing',
       ]) {
-        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+        expect(find.byKey(ValueKey(hidden)), findsNothing, reason: hidden);
       }
       expect(
         find.byKey(const ValueKey('control-slider-tool:draw-pressure')),
@@ -1198,10 +1229,6 @@ void main() {
         find.byKey(const ValueKey('control-slider-tool:draw-tilt')),
         findsNothing,
       );
-      expect(find.byKey(const ValueKey('draw-mode-switch')), findsOneWidget);
-      for (final mode in const ['Peinture', 'Estompe', 'Gomme']) {
-        expect(find.byKey(ValueKey('draw-mode-$mode')), findsOneWidget);
-      }
       expect(find.byType(PillSlider), findsNothing);
 
       // Type de pinceau : la pilule de préréglages s'ouvre sous le bouton.
@@ -1273,6 +1300,7 @@ void main() {
       expect(value('hardness'), closeTo(0.1, 0.001));
       expect(value('opacity'), 1);
       expect(value('flow'), closeTo(0.8, 0.001));
+      expect(value('smoothing'), closeTo(0.2, 0.001));
       expect(value('spacing'), closeTo(0.08, 0.001));
 
       // Les réglages numériques ouvrent une pilule PillSlider à droite.

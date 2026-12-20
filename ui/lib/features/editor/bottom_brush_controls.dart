@@ -33,15 +33,14 @@ const Map<String, IconData> _drawControlIcons = {
   'size': Icons.line_weight,
   'hardness': Icons.blur_on,
   'opacity': Icons.opacity,
-  'flow': Icons.water_drop_outlined,
   'pressure': Icons.speed,
   'strength': Icons.water_drop_outlined,
-  'smoothing': Icons.gesture,
-  'spacing': Icons.drag_indicator,
 };
 
-/// Première pilule de l'outil Dessin : mode (Peinture, Estompe, Gomme),
-/// type de pinceau, couleur et mode de fusion.
+/// Pilule des réglages principaux de l'outil Dessin, dans l'ordre : type de
+/// pinceau, taille, opacité, dureté puis couleur. Flux, stabilisation et
+/// espacement restent stockés dans la session mais sont portés par le type
+/// de pinceau choisi et masqués ici.
 class BottomDrawControls extends StatelessWidget {
   const BottomDrawControls({super.key, required this.session});
 
@@ -50,27 +49,21 @@ class BottomDrawControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = _drawControl('color');
-    final blend = _drawControl('blend');
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        final mode = _drawMode(session);
-        return BottomPillLayout(
-          children: [
-            BottomDrawModeSwitch(session: session),
-            BrushTypeSelector(session: session),
-            if (color != null)
-              BottomOptionColorButton(
-                session: session,
-                ownerId: _drawOwnerId,
-                control: color,
-                icon: Icons.brush,
-              ),
-            if (blend != null && mode == 'Peinture')
-              _DrawBlendSelector(control: blend, session: session),
-          ],
-        );
-      },
+    return BottomPillLayout(
+      children: [
+        BrushTypeSelector(session: session),
+        BottomDrawSlidersControls(
+          session: session,
+          controlIds: const ['size', 'opacity', 'hardness'],
+        ),
+        if (color != null)
+          BottomOptionColorButton(
+            session: session,
+            ownerId: _drawOwnerId,
+            control: color,
+            icon: Icons.brush,
+          ),
+      ],
     );
   }
 }
@@ -297,11 +290,10 @@ class BottomDrawSlidersControls extends StatelessWidget {
   }
 }
 
-/// Troisième pilule de l'outil Dessin : stabilisation, espacement et réglages
-/// propres au mode actif (force de l'Estompe, pression et restauration de la
-/// Gomme).
-class BottomDrawStrokeControls extends StatelessWidget {
-  const BottomDrawStrokeControls({super.key, required this.session});
+/// Pilule des options propres au mode actif : mode de fusion pour la
+/// Peinture, force pour l'Estompe, pression et restauration pour la Gomme.
+class BottomDrawOptionsControls extends StatelessWidget {
+  const BottomDrawOptionsControls({super.key, required this.session});
 
   final ImaginSession session;
 
@@ -311,28 +303,34 @@ class BottomDrawStrokeControls extends StatelessWidget {
       listenable: session,
       builder: (context, _) {
         final mode = _drawMode(session);
-        final sliderIds = [
-          'smoothing',
-          'spacing',
-          if (mode == 'Estompe') 'strength',
-          if (mode == 'Gomme') 'pressure',
-        ];
+        final blend = _drawControl('blend');
         return BottomPillLayout(
           children: [
-            BottomOptionSliderButtons(
-              session: session,
-              ownerId: _drawOwnerId,
-              controlIds: sliderIds,
-              icons: _drawControlIcons,
-              keyPrefix: 'draw',
-            ),
-            if (mode == 'Gomme')
+            if (mode == 'Peinture' && blend != null)
+              _DrawBlendSelector(control: blend, session: session),
+            if (mode == 'Estompe')
+              BottomOptionSliderButtons(
+                session: session,
+                ownerId: _drawOwnerId,
+                controlIds: const ['strength'],
+                icons: _drawControlIcons,
+                keyPrefix: 'draw',
+              ),
+            if (mode == 'Gomme') ...[
+              BottomOptionSliderButtons(
+                session: session,
+                ownerId: _drawOwnerId,
+                controlIds: const ['pressure'],
+                icons: _drawControlIcons,
+                keyPrefix: 'draw',
+              ),
               BottomOptionToggleButtons(
                 session: session,
                 ownerId: _drawOwnerId,
                 controlIds: const ['restore'],
                 icons: const {'restore': Icons.restore},
               ),
+            ],
           ],
         );
       },

@@ -176,19 +176,16 @@ Widget? buildBottomToolPill(
   if (tool.id == 'draw') {
     return zone([
       BottomPill(
+        key: const ValueKey('bottom-pill-draw-mode'),
+        child: BottomDrawModeSwitch(session: session),
+      ),
+      BottomPill(
         key: const ValueKey('bottom-pill-draw'),
         child: BottomDrawControls(session: session),
       ),
       BottomPill(
-        key: const ValueKey('bottom-pill-draw-dynamics'),
-        child: BottomDrawSlidersControls(
-          session: session,
-          controlIds: const ['size', 'hardness', 'opacity', 'flow'],
-        ),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-draw-stroke'),
-        child: BottomDrawStrokeControls(session: session),
+        key: const ValueKey('bottom-pill-draw-options'),
+        child: BottomDrawOptionsControls(session: session),
       ),
     ]);
   }
