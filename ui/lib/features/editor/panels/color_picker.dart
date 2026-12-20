@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/floating_card.dart';
+import '../../../core/floating_panel_transition.dart';
 import '../../../core/floating_window.dart';
 import '../../../core/format.dart';
 import '../../../core/screen_sampler.dart';
@@ -200,72 +201,38 @@ class _ColorPickerOverlay extends StatefulWidget {
   final _ColorPickerSession session;
   final VoidCallback onDismissed;
 
-  static _ColorPickerOverlayState? _of(BuildContext context) =>
-      context.findAncestorStateOfType<_ColorPickerOverlayState>();
-
-  static void maybeClose(BuildContext context) => _of(context)?.close();
-
   @override
   State<_ColorPickerOverlay> createState() => _ColorPickerOverlayState();
 }
 
-class _ColorPickerOverlayState extends State<_ColorPickerOverlay>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _curve;
-  bool _closing = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 160),
-    )..forward();
-    _curve = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
-    );
-  }
-
-  void close() {
-    if (_closing) return;
-    _closing = true;
-    widget.session.closeRequested();
-    _controller.reverse().whenComplete(() {
-      widget.onDismissed();
-    });
-  }
-
+class _ColorPickerOverlayState extends State<_ColorPickerOverlay> {
   @override
   void dispose() {
     widget.session.disposeByTree();
-    _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: _curve,
-      child: ScaleTransition(
-        scale: Tween<double>(begin: 0.96, end: 1.0).animate(_curve),
-        child: ValueListenableBuilder<_ColorPickerConfig>(
-          valueListenable: widget.session.config,
-          builder: (overlayContext, config, _) => _FloatingColorPickerWindow(
-            sessionId: config.sessionId,
-            title: config.title,
-            initialColor: config.initialColor,
-            onChanged: config.onChanged,
-            allowGradient: config.allowGradient,
-            initialGradient: config.initialGradient,
-            onGradientChanged: config.onGradientChanged,
-            onEyedropperSamplingChanged: config.onEyedropperSamplingChanged,
-            onSelectedGradientStopChanged: config.onSelectedGradientStopChanged,
-            screenCapture: config.screenCapture,
-            onClose: () => _ColorPickerOverlay.maybeClose(overlayContext),
-          ),
+    return FloatingPanelTransition(
+      onDismissed: widget.onDismissed,
+      child: ValueListenableBuilder<_ColorPickerConfig>(
+        valueListenable: widget.session.config,
+        builder: (overlayContext, config, _) => _FloatingColorPickerWindow(
+          sessionId: config.sessionId,
+          title: config.title,
+          initialColor: config.initialColor,
+          onChanged: config.onChanged,
+          allowGradient: config.allowGradient,
+          initialGradient: config.initialGradient,
+          onGradientChanged: config.onGradientChanged,
+          onEyedropperSamplingChanged: config.onEyedropperSamplingChanged,
+          onSelectedGradientStopChanged: config.onSelectedGradientStopChanged,
+          screenCapture: config.screenCapture,
+          onClose: () {
+            widget.session.closeRequested();
+            FloatingPanelTransition.maybeClose(overlayContext);
+          },
         ),
       ),
     );

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/floating_card.dart';
+import '../../core/floating_panel_transition.dart';
 import '../../core/floating_window.dart';
 import '../../core/pill.dart';
 import '../../core/theme.dart';
@@ -32,21 +33,40 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector> {
   static const String _ownerId = 'tool:draw';
 
   final OverlayPortalController _portal = OverlayPortalController();
+  final GlobalKey<FloatingPanelTransitionState> _transitionKey = GlobalKey();
   bool _open = false;
+  bool _closing = false;
 
   void _toggle() {
     if (_open && _portal.isShowing) {
       _close();
       return;
     }
-    setState(() => _open = true);
+    setState(() {
+      _open = true;
+      _closing = false;
+    });
     _portal.show();
   }
 
   void _close() {
-    if (!_open && !_portal.isShowing) return;
+    if (_closing || (!_open && !_portal.isShowing)) return;
+    final transition = _transitionKey.currentState;
+    if (_portal.isShowing && transition != null) {
+      _closing = true;
+      transition.close();
+      return;
+    }
+    _finishClose();
+  }
+
+  void _finishClose() {
+    if (!mounted) return;
     _portal.hide();
-    if (mounted) setState(() => _open = false);
+    setState(() {
+      _open = false;
+      _closing = false;
+    });
   }
 
   void _select(BrushSpec brush) {
@@ -56,15 +76,19 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector> {
 
   Widget _popup(BuildContext overlayContext) {
     if (!_open) return const SizedBox.shrink();
-    return FloatingWindow(
-      windowKey: const ValueKey('brush-type-sheet'),
-      surfaceBuilder: (context, child) => child,
-      child: ListenableBuilder(
-        listenable: widget.session,
-        builder: (context, _) => _BrushTypePanel(
-          session: widget.session,
-          onClose: _close,
-          onSelected: _select,
+    return FloatingPanelTransition(
+      key: _transitionKey,
+      onDismissed: _finishClose,
+      child: FloatingWindow(
+        windowKey: const ValueKey('brush-type-sheet'),
+        surfaceBuilder: (context, child) => child,
+        child: ListenableBuilder(
+          listenable: widget.session,
+          builder: (context, _) => _BrushTypePanel(
+            session: widget.session,
+            onClose: _close,
+            onSelected: _select,
+          ),
         ),
       ),
     );

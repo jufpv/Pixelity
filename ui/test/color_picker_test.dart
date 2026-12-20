@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imagin/core/floating_panel_transition.dart';
 import 'package:imagin/core/screen_sampler.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
@@ -1098,6 +1099,62 @@ void main() {
       'rgba(255,0,0,1.00)',
     );
   });
+
+  testWidgets(
+    'le sélecteur de couleur ouvre et ferme avec la transition flottante commune',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(430, 900);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: ElevatedButton(
+                  key: const ValueKey('open-color'),
+                  onPressed: () => showColorPicker(
+                    context,
+                    title: 'Couleurs',
+                    initialColor: 0xFFF2E6D8,
+                    onChanged: (_) {},
+                  ),
+                  child: const Text('Choisir'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('open-color')));
+      await tester.pump();
+
+      final fade = find.byKey(const ValueKey('floating-panel-fade'));
+      expect(find.byType(FloatingPanelTransition), findsOneWidget);
+      expect(tester.widget<FadeTransition>(fade).opacity.value, 0);
+
+      await tester.pump(const Duration(milliseconds: 80));
+      final mid = tester.widget<FadeTransition>(fade).opacity.value;
+      expect(mid, greaterThan(0));
+      expect(mid, lessThan(1));
+
+      await tester.pumpAndSettle();
+      expect(tester.widget<FadeTransition>(fade).opacity.value, 1);
+
+      await tester.tap(find.byTooltip('Fermer'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final closing = tester.widget<FadeTransition>(fade).opacity.value;
+      expect(closing, greaterThan(0));
+      expect(closing, lessThan(1));
+
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('color-picker-sheet')), findsNothing);
+      expect(find.byType(FloatingPanelTransition), findsNothing);
+    },
+  );
 
   test('les couleurs sont définies par outil dans le magasin de contrôles', () {
     final session = MockSession();

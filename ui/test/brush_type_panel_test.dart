@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/core/floating_card.dart';
+import 'package:imagin/core/floating_panel_transition.dart';
 import 'package:imagin/core/floating_window.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/core/widgets.dart';
@@ -96,6 +97,40 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('brush-type-close')));
       await tester.pumpAndSettle();
       expect(sheet, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Type de pinceau ouvre et ferme avec la transition flottante commune',
+    (tester) async {
+      await _pumpDrawEditor(tester);
+      await tester.tap(find.byKey(const ValueKey('brush-type-selector')));
+      await tester.pump();
+
+      final transition = find.byType(FloatingPanelTransition);
+      final fade = find.byKey(const ValueKey('floating-panel-fade'));
+      expect(transition, findsOneWidget);
+      expect(fade, findsOneWidget);
+      expect(tester.widget<FadeTransition>(fade).opacity.value, 0);
+
+      await tester.pump(const Duration(milliseconds: 80));
+      final mid = tester.widget<FadeTransition>(fade).opacity.value;
+      expect(mid, greaterThan(0));
+      expect(mid, lessThan(1));
+
+      await tester.pumpAndSettle();
+      expect(tester.widget<FadeTransition>(fade).opacity.value, 1);
+
+      await tester.tap(find.byKey(const ValueKey('brush-type-close')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final closing = tester.widget<FadeTransition>(fade).opacity.value;
+      expect(closing, greaterThan(0));
+      expect(closing, lessThan(1));
+
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('brush-type-sheet')), findsNothing);
+      expect(transition, findsNothing);
     },
   );
 }
