@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/choice_pill.dart';
 import '../../../core/session_listenable.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
@@ -26,14 +25,6 @@ const Map<String, int> _weightLabels = <String, int>{
 };
 
 final List<ControlSpec> _textTypographyControls = [
-  ControlSpec(
-    id: 'weight',
-    label: 'Graisse',
-    kind: ControlKind.choice,
-    options: _weightLabels.keys.toList(growable: false),
-    defaultChoice: 'Regular 400',
-    hideLabel: false,
-  ),
   const ControlSpec(
     id: 'align',
     label: 'Alignement',
@@ -97,68 +88,7 @@ class TextPanel extends StatefulWidget {
 }
 
 class _TextPanelState extends State<TextPanel> {
-  final TextEditingController _controller = TextEditingController();
-  final TextEditingController _fontSearchController = TextEditingController();
-  final FocusNode _focusNode = FocusNode();
-  String? _syncedLayerId;
-  String? _lastSentContent;
-  String _fontQuery = '';
-
   PixelitySession get _session => widget.session;
-
-  @override
-  void initState() {
-    super.initState();
-    _syncFromSession();
-    widget.controller?.addListener(_onEditRequested);
-    if (widget.controller?.consumeContentEdit() ?? false) {
-      _scheduleFocus();
-    }
-  }
-
-  @override
-  void didUpdateWidget(TextPanel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller?.removeListener(_onEditRequested);
-      widget.controller?.addListener(_onEditRequested);
-      if (widget.controller?.consumeContentEdit() ?? false) {
-        _scheduleFocus();
-      }
-    }
-    if (oldWidget.session != widget.session) {
-      _syncedLayerId = null;
-      _syncFromSession();
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.controller?.removeListener(_onEditRequested);
-    _fontSearchController.dispose();
-    _controller.dispose();
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  void _onEditRequested() {
-    if (widget.controller?.consumeContentEdit() ?? false) {
-      _scheduleFocus();
-    }
-  }
-
-  void _scheduleFocus() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _syncFromSession();
-      final text = _controller.text;
-      _controller.selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: text.length,
-      );
-      _focusNode.requestFocus();
-    });
-  }
 
   PixelityLayer? get _selected {
     final layer = _session.selectedLayer;
@@ -167,35 +97,6 @@ class _TextPanelState extends State<TextPanel> {
   }
 
   TextData _dataOf(PixelityLayer layer) => layer.text ?? const TextData();
-
-  void _syncFromSession() {
-    final layer = _selected;
-    if (layer == null) {
-      _syncedLayerId = null;
-      return;
-    }
-    final data = _dataOf(layer);
-    if (layer.id != _syncedLayerId) {
-      _syncedLayerId = layer.id;
-      _lastSentContent = data.content;
-      if (_controller.text != data.content) {
-        _controller.value = TextEditingValue(
-          text: data.content,
-          selection: TextSelection.collapsed(offset: data.content.length),
-        );
-      }
-      return;
-    }
-    // Changement externe (annuler, conversion, autre panneau) : on resynchronise
-    // sans écraser la frappe en cours (déjà renvoyée via _lastSentContent).
-    if (_controller.text != data.content && data.content != _lastSentContent) {
-      _controller.value = TextEditingValue(
-        text: data.content,
-        selection: TextSelection.collapsed(offset: data.content.length),
-      );
-    }
-    _lastSentContent = data.content;
-  }
 
   void _update(TextData data) {
     final layer = _selected;
@@ -212,7 +113,6 @@ class _TextPanelState extends State<TextPanel> {
   void _addText() {
     _session.addTextLayer(const TextData(x: 40, y: 80));
     showToast(context, 'Calque texte ajouté');
-    _scheduleFocus();
   }
 
   String _signature(PixelitySession session) {
@@ -234,7 +134,6 @@ class _TextPanelState extends State<TextPanel> {
     return SessionListenableBuilder(
       session: _session,
       signature: _signature,
-      onSessionChanged: (_) => _syncFromSession(),
       builder: _buildContent,
     );
   }
@@ -264,13 +163,6 @@ class _TextPanelState extends State<TextPanel> {
         _ => 0,
       },
       choiceValue: (id) => switch (id) {
-        'weight' =>
-          _weightLabels.entries
-              .firstWhere(
-                (entry) => entry.value == data.fontWeight,
-                orElse: () => const MapEntry('Regular 400', 400),
-              )
-              .key,
         'align' =>
           catalog.textAlignValues.entries
               .firstWhere(
@@ -291,12 +183,7 @@ class _TextPanelState extends State<TextPanel> {
         }
       },
       setChoice: (id, value) {
-        if (id == 'weight') {
-          final weight = _weightLabels[value];
-          if (weight != null) {
-            _updateWith((d) => d.copyWith(fontWeight: weight));
-          }
-        } else if (id == 'align') {
+        if (id == 'align') {
           final align = catalog.textAlignValues[value];
           if (align != null) {
             _updateWith((d) => d.copyWith(align: align));
@@ -328,92 +215,27 @@ class _TextPanelState extends State<TextPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: Gaps.s),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-            child: TextField(
-              key: const ValueKey('text-content-field'),
-              controller: _controller,
-              focusNode: _focusNode,
-              onChanged: (value) {
-                _lastSentContent = value;
-                _updateWith((d) => d.copyWith(content: value));
-              },
-              minLines: 3,
-              maxLines: null,
-              style: const TextStyle(fontSize: 13),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: 'Votre texte…',
-                hintStyle: const TextStyle(fontSize: 13, color: Pal.textFaint),
-                filled: true,
-                fillColor: Pal.surfaceAlt,
-                contentPadding: const EdgeInsets.all(Gaps.s + 2),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Radii.s),
-                  borderSide: const BorderSide(color: Pal.border),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Radii.s),
-                  borderSide: const BorderSide(color: Pal.border),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Radii.s),
-                  borderSide: const BorderSide(color: Pal.accent),
-                ),
-              ),
-            ),
-          ),
           const SectionTitle('Typographie'),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gaps.m, 0, Gaps.m, Gaps.xs),
-            child: TextField(
-              key: const ValueKey('text-font-search'),
-              controller: _fontSearchController,
-              onChanged: (value) => setState(() => _fontQuery = value),
-              style: const TextStyle(fontSize: 12),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: 'Rechercher une police',
-                hintStyle: const TextStyle(fontSize: 12, color: Pal.textFaint),
-                prefixIcon: const Icon(
-                  Icons.search,
-                  size: 16,
-                  color: Pal.textFaint,
-                ),
-                filled: true,
-                fillColor: Pal.surfaceAlt,
-                contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Radii.s),
-                  borderSide: const BorderSide(color: Pal.border),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Radii.s),
-                  borderSide: const BorderSide(color: Pal.border),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Radii.s),
-                  borderSide: const BorderSide(color: Pal.accent),
-                ),
-              ),
-            ),
+          _TextSelectDropdown(
+            fieldKey: const ValueKey('text-font-choice'),
+            dropdownKey: const ValueKey('text-font-dropdown'),
+            label: 'Police',
+            value: data.fontFamily,
+            options: kTextFontFamilies,
+            onChanged: (v) => _updateWith((d) => d.copyWith(fontFamily: v)),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-            child: ChoicePillWrap(
-              key: const ValueKey('text-font-choice'),
-              options: [
-                for (final family in kTextFontFamilies)
-                  if (_fontQuery.trim().isEmpty ||
-                      family.toLowerCase().contains(
-                        _fontQuery.trim().toLowerCase(),
-                      ))
-                    family,
-              ],
-              value: data.fontFamily,
-              fontSize: 10.5,
-              onChanged: (v) => _updateWith((d) => d.copyWith(fontFamily: v)),
-            ),
+          _TextSelectDropdown(
+            fieldKey: const ValueKey('text-weight-choice'),
+            dropdownKey: const ValueKey('text-weight-dropdown'),
+            label: 'Graisse',
+            value: _weightLabelFor(data.fontWeight),
+            options: _weightLabels.keys.toList(growable: false),
+            onChanged: (v) {
+              final weight = _weightLabels[v];
+              if (weight != null) {
+                _updateWith((d) => d.copyWith(fontWeight: weight));
+              }
+            },
           ),
           ModelControlList(
             controls: _textTypographyControls,
@@ -463,6 +285,97 @@ class _TextPanelState extends State<TextPanel> {
                 _session.convertTextToVector(layer.id);
                 showToast(context, 'Texte converti en contour vectoriel');
               },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _weightLabelFor(int weight) => _weightLabels.entries
+    .firstWhere(
+      (entry) => entry.value == weight,
+      orElse: () => const MapEntry('Regular 400', 400),
+    )
+    .key;
+
+class _TextSelectDropdown extends StatelessWidget {
+  const _TextSelectDropdown({
+    required this.fieldKey,
+    required this.dropdownKey,
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final Key fieldKey;
+  final Key dropdownKey;
+  final String label;
+  final String value;
+  final List<String> options;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = options.contains(value) ? value : options.first;
+    return Padding(
+      key: fieldKey,
+      padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.xs, Gaps.m, Gaps.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 11, color: Pal.textDim)),
+          const SizedBox(height: 6),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: Pal.surfaceAlt,
+              borderRadius: BorderRadius.circular(Radii.s),
+              border: Border.all(color: Pal.border),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gaps.s),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  key: dropdownKey,
+                  value: selected,
+                  isExpanded: true,
+                  isDense: true,
+                  dropdownColor: Pal.surfaceHigh,
+                  borderRadius: BorderRadius.circular(Radii.s),
+                  menuMaxHeight: 480,
+                  icon: const Icon(
+                    Icons.expand_more,
+                    size: 18,
+                    color: Pal.textDim,
+                  ),
+                  style: const TextStyle(
+                    fontFamily: UiFont.family,
+                    fontSize: 12,
+                    color: Pal.text,
+                  ),
+                  items: [
+                    for (final option in options)
+                      DropdownMenuItem<String>(
+                        value: option,
+                        child: Text(
+                          option,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontFamily: UiFont.family,
+                            fontSize: 12,
+                            color: Pal.text,
+                          ),
+                        ),
+                      ),
+                  ],
+                  onChanged: (next) {
+                    if (next != null) onChanged(next);
+                  },
+                ),
+              ),
             ),
           ),
         ],

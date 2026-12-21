@@ -97,18 +97,10 @@ void main() {
 
     expect(find.byType(TextPanel), findsOneWidget);
     expect(find.text('Plus d\'options'), findsOneWidget);
-    final field = find.byKey(const ValueKey('text-content-field'));
-    expect(field, findsOneWidget);
-    await tester.enterText(field, 'Bonjour');
-    await tester.pump();
-    expect(session.selectedLayer!.text!.content, 'Bonjour');
-    expect(session.history.last.label, contains('Modifier le texte'));
-
-    // La frappe suivante ne réinitialise pas le champ.
-    await tester.enterText(field, 'Bonjour le monde');
-    await tester.pump();
-    expect(session.selectedLayer!.text!.content, 'Bonjour le monde');
-    expect(find.text('Bonjour le monde'), findsOneWidget);
+    // Le texte s'édite uniquement dans le canevas : pas de zone de texte ici.
+    expect(find.byKey(const ValueKey('text-content-field')), findsNothing);
+    expect(find.byKey(const ValueKey('text-font-dropdown')), findsOneWidget);
+    expect(find.byKey(const ValueKey('text-weight-dropdown')), findsOneWidget);
   });
 
   testWidgets(
@@ -127,28 +119,28 @@ void main() {
       expect(find.byKey(const ValueKey('text-line-height')), findsNothing);
       expect(find.byKey(const ValueKey('text-color-open')), findsNothing);
       expect(find.text('Couleur'), findsNothing);
+      expect(find.byKey(const ValueKey('text-content-field')), findsNothing);
+      expect(find.byKey(const ValueKey('text-font-search')), findsNothing);
+      expect(find.byType(DropdownButton<String>), findsNWidgets(2));
 
-      // Contenu
-      final field = find.byKey(const ValueKey('text-content-field'));
-      await tester.enterText(field, 'Titre');
-      await tester.pump();
-      expect(session.selectedLayer!.text!.content, 'Titre');
-
-      // Recherche de police
-      final fontSearch = find.byKey(const ValueKey('text-font-search'));
-      await tester.enterText(fontSearch, 'jetbrains');
-      await tester.pump();
-      expect(find.text('JetBrains Mono'), findsOneWidget);
-      expect(find.text('Roboto'), findsNothing);
-      await tester.enterText(fontSearch, '');
-      await tester.pump();
-
-      // Police
-      await _tapVisible(tester, find.text('Roboto'));
+      // Police : menu déroulant.
+      final fontDropdown = find.byKey(const ValueKey('text-font-dropdown'));
+      expect(fontDropdown, findsOneWidget);
+      await tester.tap(fontDropdown);
+      await tester.pumpAndSettle();
+      expect(find.text('Roboto'), findsOneWidget);
+      await tester.tap(find.text('Roboto').last);
+      await tester.pumpAndSettle();
       expect(session.selectedLayer!.text!.fontFamily, 'Roboto');
 
-      // Graisse
-      await _tapVisible(tester, find.text('Bold 700'));
+      // Graisse : menu déroulant.
+      final weightDropdown = find.byKey(const ValueKey('text-weight-dropdown'));
+      expect(weightDropdown, findsOneWidget);
+      await tester.tap(weightDropdown);
+      await tester.pumpAndSettle();
+      expect(find.text('Bold 700'), findsOneWidget);
+      await tester.tap(find.text('Bold 700').last);
+      await tester.pumpAndSettle();
       expect(session.selectedLayer!.text!.fontWeight, 700);
 
       // Alignement

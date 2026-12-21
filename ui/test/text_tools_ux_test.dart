@@ -130,7 +130,12 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Plus d\'options'), findsOneWidget);
-      expect(find.byKey(const ValueKey('text-content-field')), findsOneWidget);
+      expect(find.byKey(const ValueKey('text-content-field')), findsNothing);
+      expect(find.byKey(const ValueKey('text-font-dropdown')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('text-weight-dropdown')),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('photo-panel-close-Texte')));
       await tester.pumpAndSettle();
       expect(find.byType(TextPanel), findsNothing);
@@ -227,12 +232,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(TextPanel), findsOneWidget);
       expect(find.text('Plus d\'options'), findsOneWidget);
-      final field = find.byKey(const ValueKey('text-content-field'));
-      final editable = tester.widget<EditableText>(
-        find.descendant(of: field, matching: find.byType(EditableText)),
+      expect(find.byKey(const ValueKey('text-content-field')), findsNothing);
+      expect(find.byKey(const ValueKey('text-font-dropdown')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('text-weight-dropdown')),
+        findsOneWidget,
       );
-      expect(editable.focusNode.hasFocus, isFalse);
-      expect(editable.controller.text, 'Titre');
     },
   );
 }
