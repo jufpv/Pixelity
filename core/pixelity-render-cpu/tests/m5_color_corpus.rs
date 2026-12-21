@@ -9,7 +9,7 @@
 //!   opérateurs `hsl`, `vibrance`, `colorBalance` et `colorReplace` sont
 //!   comparés à une réimplémentation `f64` écrite dans ce fichier, sans appel
 //!   au moteur (`pixelity_core::adjustments`). Pour les six premiers il s'agit
-//!   des formules simples et documentées par le PLAN §7.1 (gain `2^EV`,
+//!   des formules simples et documentées dans `docs/PERFORMANCE.md` (gain `2^EV`,
 //!   mapping de niveaux, courbe en S linéaire, luminance Rec. 709, matrice de
 //!   canaux, inversion sRGB). Pour les quatre suivants, il s'agit d'une
 //!   seconde implémentation des formules internes définies par le moteur

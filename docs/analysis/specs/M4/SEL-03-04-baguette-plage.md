@@ -5,15 +5,6 @@
 - Cible : V1
 - Jalon : M4
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:selections-intro — https://support.apple.com/guide/pixelmator-pro/pix320ebf970/mac | 2026-12-14 | Guide v5.0 : sélection par similarité de couleur avec tolérance, option de contiguïté et échantillonnage des calques (reformulé). |
-| SRC-02 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Descripteurs `wand` et `colorSelect` : libellés, plages, pas et défauts. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Sélectionner rapidement une zone de couleur homogène (baguette magique à partir d'un point
@@ -111,7 +102,7 @@ Défini par nous, déterministe, sans dépendance à l'interface.
 
 ## Critères d'acceptation
 
-- [ ] Golden : masques **pixel-exact** au sens de `docs/PLAN.md` §7.1 (classe géométrie/masques)
+- [ ] Golden : masques **pixel-exact** au sens de seuils perceptuels documentés (classe géométrie/masques)
       pour la baguette (contiguë et non contiguë, tous seuils) et la sélection par couleur.
 - [ ] `tolerance = 0` et `tolerance = 100` respectent les bornes ci-dessus.
 - [ ] La contiguïté est strictement 4-connexe : un pixel diagonal non retenu ne fuit pas.
@@ -133,7 +124,7 @@ Défini par nous, déterministe, sans dépendance à l'interface.
   mode de combinaison exposé dans le catalogue actuel ; le cœur accepte les quatre modes et un
   paramètre `sample_all` sans contrôle UI dédié.
 - Le contour progressif de la baguette est un flou gaussien séparable appliqué au masque
-  binaire, alors que la référence peut utiliser un adoucissement de bord différent.
+  binaire, alors que le comportement spécifié peut utiliser un adoucissement de bord différent.
 - Pas de prévisualisation plein document à chaque déplacement de curseur : le recalcul n'est
   déclenché qu'à la validation (ou avec anti-rebond côté UI), pour tenir le budget tactile.
 

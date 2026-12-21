@@ -5,16 +5,6 @@
 - Cible : MVP
 - Jalon : M5
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:white-balance — https://support.apple.com/guide/pixelmator-pro/white-balance/mac | 2026-12-14 | Guide v5.0 : correction de la balance des blancs par température de couleur et teinte vert-magenta, avec pipette de gris et correction automatique (reformulé). |
-| SRC-02 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Descripteur `whiteBalance` : Température 2000..11000 K (défaut 6500, pas 10), Teinte −100..100 (défaut 0, pas 1), actions « Définir le point gris » et « Balance automatique ». |
-| SRC-03 | `docs/FEATURES.md` §4 (ADJ-01) | 2026-12-14 | Priorité MVP, note « pipette de gris » ; la source publique est G:white-balance. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Corriger une dominante colorée d'éclairage pour retrouver des blancs et des gris neutres,
@@ -142,7 +132,7 @@ leur comportement précis est spécifié ci-dessous.
 - [ ] Aucune modification des pixels source ; l'alpha est strictement conservé ; undo/redo
       restaurent exactement paramètres et rendu.
 - [ ] Preview et rendu final identiques ; Flutter n'applique aucun gain.
-- [ ] Performance : application d'une passe sur 12 MP ≤ budget réglage §6 (≤ 300 ms) ;
+- [ ] Performance : application d'une passe sur 12 MP ≤ budget réglage section 6 (≤ 300 ms) ;
       curseur en preview ≥ 30 fps sur le viewport visible ; actions `grayPoint`/`auto` bornées
       en temps (grille déterministe, échantillonnage borné).
 - [ ] Aucun libellé de marque dans l'interface.
@@ -150,7 +140,7 @@ leur comportement précis est spécifié ci-dessous.
 ## Différences assumées
 
 - Le modèle de température/teinte (trajectoire du corps noir CIE 1960, déplacement de teinte
-  de ±0,05 en `v`, normalisation de luminance) est **défini par nous** : la référence ne publie
+  de ±0,05 en `v`, normalisation de luminance) est **défini par nous** : le comportement spécifié ne publie
   pas ses formules exactes, seule la sémantique des contrôles est documentée.
 - Les actions `grayPoint` et `auto` sont définies par nous : recherche déterministe sur la
   grille des paramètres du catalogue pour le point gris, méthode « monde gris » avec exclusion
@@ -179,4 +169,4 @@ leur comportement précis est spécifié ci-dessous.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Opérateur température/teinte validé ; actions `grayPoint`/`auto` non câblées | `core/pixelity-core/tests/adjustments.rs` (`descripteurs_et_defauts_du_catalogue`, `defauts_neutres_et_non_neutres`, `balance_des_blancs_chaud_froid_et_teinte`, `alpha_transparence_et_pixels_transparents`) ; couverture des 18 réglages et neutralité dans `core/pixelity-render-cpu/tests/m5_color_corpus.rs` ; golden `m5_exposure_wb` (balance des blancs chaud/teinte) ; UI `ui/test/m5_adjustments_test.dart` (18 tuiles, panneau Réglages). Limite : les lignes d'action `grayPoint`/`auto` appellent `runToolAction`, qui ne traite pas les propriétaires `adj:`/`draft:` — aucun effet moteur en M5 ; pas de référence analytique ΔE00 dédiée pour `whiteBalance` (formule livrée simplifiée à gains linéaires chaud/froid et teinte, voir `docs/M5.md` §6). |
+| 2026-12-14 | M5 | Opérateur température/teinte validé ; actions `grayPoint`/`auto` non câblées | `core/pixelity-core/tests/adjustments.rs` (`descripteurs_et_defauts_du_catalogue`, `defauts_neutres_et_non_neutres`, `balance_des_blancs_chaud_froid_et_teinte`, `alpha_transparence_et_pixels_transparents`) ; couverture des 18 réglages et neutralité dans `core/pixelity-render-cpu/tests/m5_color_corpus.rs` ; golden `m5_exposure_wb` (balance des blancs chaud/teinte) ; UI `ui/test/m5_adjustments_test.dart` (18 tuiles, panneau Réglages). Limite : les lignes d'action `grayPoint`/`auto` appellent `runToolAction`, qui ne traite pas les externes `adj:`/`draft:` — aucun effet moteur en M5 ; pas de référence analytique ΔE00 dédiée pour `whiteBalance` (formule livrée simplifiée à gains linéaires chaud/froid et teinte, voir `docs/M5.md` section 6). |

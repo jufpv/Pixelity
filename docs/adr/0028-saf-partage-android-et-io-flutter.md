@@ -7,7 +7,7 @@
 
 ## Contexte
 
-`docs/PLAN.md` §5 (M6) demande l'ouverture et l'enregistrement des documents
+`docs/M6.md` demande l'ouverture et l'enregistrement des documents
 sur Android via **SAF** et le **`ShareSheet`**, ainsi que la persistance du
 répertoire d'autosave. `docs/FEATURES.md` porte `DOC-02` (ouvrir une image ou
 un document via SAF/contenu partagé), `DOC-03` (enregistrer au format natif
@@ -195,12 +195,11 @@ contrat restant inchangé.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M6), §6 (budget APK et mémoire)
-- `docs/ARCHITECTURE.md` §5, §6, §8.2, §9
+- `docs/M6.md`, section 6 (budget APK et mémoire)
+- `docs/ARCHITECTURE.md`, section 6, §8.2, §9
 - `docs/ANDROID.md` (application `fr.dynatech.pixelity`, `minSdk 24`)
 - `docs/FEATURES.md` `DOC-02`, `DOC-03`, `DOC-04`, `DOC-18`, `PLT-01`
 - `ui/lib/domain/session.dart`, `ui/lib/data/ffi_session.dart`,
   `ui/lib/data/mock_session.dart`
 - ADR-0001 (pont Rust ↔ Flutter), ADR-0025 (codecs et export réel), ADR-0026
   (`.imgn`), ADR-0027 (WAL et reprise)
-- `docs/clean-room/JOURNAL-M6.md`

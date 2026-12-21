@@ -49,6 +49,6 @@ disparaissent au profit des frames.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M1), §11 (D1–D4)
-- `docs/ARCHITECTURE.md` §6 (contrat FFI), §9 (Flutter)
+- `docs/M1.md`, §11 (D1–D4)
+- `docs/ARCHITECTURE.md` section 6 (contrat FFI), §9 (Flutter)
 - `ui/lib/domain/session.dart`

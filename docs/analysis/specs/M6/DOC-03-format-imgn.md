@@ -5,20 +5,6 @@
 - Cible : MVP
 - Jalon : M6
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:save-close — https://support.apple.com/guide/pixelmator-pro/save-close/mac | 2026-12-14 | Guide v5.0 : enregistrement du document au format natif avec ses calques et son état d'édition (reformulé). |
-| SRC-02 | G:open-document — https://support.apple.com/guide/pixelmator-pro/open-document/mac | 2026-12-14 | Guide v5.0 : réouverture d'un document natif en restaurant calques, réglages et propriétés (reformulé). |
-| SRC-03 | G:sidecar — https://support.apple.com/guide/pixelmator-pro/sidecar/mac | 2026-12-14 | Guide v5.0 : fichiers sidecar associés au modèle de stockage macOS de la référence ; non repris, un `.imgn` est autonome (reformulé). |
-| SRC-04 | `docs/ARCHITECTURE.md` §8.1, `docs/PLAN.md` §8 (ADR-0004), `docs/adr/0004-*.md` | 2026-12-14 | Décision : conteneur ZIP versionné `.imgn` avec manifeste JSON lisible et schéma `MAJOR.MINOR`, écriture atomique fichier temporaire + `fsync` + `rename`, refus d'un `MAJOR` inconnu. |
-| SRC-05 | `core/pixelity-app/src/archive.rs`, `core/pixelity-io/src/imgn.rs`, `core/pixelity-io/src/lib.rs` | 2026-12-14 | `SessionArchive` complet (document, calques, sélection, contenu, réglages, contrôles, dimensions source, recadrage, sélection, avant-plan, `preview_bypass`), `IMGN_SCHEMA_VERSION = "1.0"`, `write_archive`/`read_archive`/`write_archive_file`/`read_archive_file`, `IoError`. |
-| SRC-06 | `core/pixelity-core/src/{tree.rs,layer.rs,controls.rs,crop.rs,tile.rs,geom.rs}`, `ui/lib/domain/session.dart` | 2026-12-14 | Structures sérialisées : `Layer` (dont `transform: Affine`, `adjustment_instance`, `has_mask`, `depth`), `AppliedAdjustment`, `ControlStore` (`Number`/`Choice`), `CropSpec`, `TileGrid` 256² RGBA8 creux, `Affine { a, b, c, d, e, f }`, `Rgba8`. |
-| SRC-07 | `docs/FEATURES.md` §1 (DOC-03), `docs/PLAN.md` §5 (M6) | 2026-12-14 | Format natif `.imgn` (conteneur ZIP versionné), aller-retour sans perte, historique non sérialisé, polices/texte/vecteur en M7. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Conserver dans un unique fichier `.imgn` autonome, lisible par outillage standard et versionné,
@@ -156,7 +142,7 @@ Exemple minimal lisible (un calque raster, un réglage, un contrôle) :
 
 ## Algorithme / format de référence
 
-Défini par nous, sans parenté avec un format propriétaire ; seuls ZIP (DEFLATE) et JSON
+Défini par nous, sans parenté avec un format externe ; seuls ZIP (DEFLATE) et JSON
 (standards publics) sont utilisés.
 
 1. **Écriture en mémoire (`write_archive`)** :
@@ -266,20 +252,19 @@ Défini par nous, sans parenté avec un format propriétaire ; seuls ZIP (DEFLAT
 - [ ] Ouverture `.imgn` 12 MP < 1,5 s sur appareil cible et écriture atomique disque
   mesurées sur appareil : non mesuré (hôte en mémoire : lecture 27,17 ms ; écriture 190,96 ms).
 - [ ] Historique undo/redo restauré : non livré (exclu du schéma 1.0).
-- [x] Aucun format ni structure propriétaire ; aucun libellé de marque.
+- [x] Aucun format ni structure externe ; aucun libellé de marque.
 
 ## Différences assumées
 
 - `.imgn` est un **ZIP autonome** (DEFLATE déterministe à horodatage fixe) avec manifeste
-  JSON et tuiles `.imgnr` brutes de 262 144 octets, défini par nous, sans parenté avec `.pxd`
-  ni sidecar (DOC-09 HORS). `ARCHITECTURE.md` §8.1 est aligné sur ce format réel.
+  JSON et tuiles `.imgnr` brutes de 262 144 octets, défini par nous, autonome et sans sidecar (DOC-09 HORS). `ARCHITECTURE.md` §8.1 est aligné sur ce format réel.
 - Le manifeste M6 ne contient ni `thumb.png`, ni `history.jsonl`, ni `paths/`,
   `fonts/manifest.json` : texte/vecteur/polices relèvent de M7, la reprise après crash est
   portée par le WAL séparé (DOC-04) et l'historique undo n'est pas sérialisé.
 - Limites réelles : **pas d'historique undo restauré**, tuiles 8 bits seulement, `write_archive_file`
   non mesuré par `io_bench`, SAF non atomique et non testé sur appareil réel, `.imgn` sans
   vignette, WAL complet coûteux par commande, import 12 MP via `TileGrid::from_fn`, copie
-  presse-papiers V1. Aucun libellé ni structure de la référence.
+  presse-papiers V1. Aucun libellé ni structure du comportement spécifié.
 
 ## Adaptations Android
 

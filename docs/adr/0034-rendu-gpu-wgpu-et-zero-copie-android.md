@@ -1,19 +1,18 @@
 # ADR-0034 — Rendu GPU `wgpu` du viewport et chemin zéro-copie Android
 
-- **Statut** : proposé
+- **Statut** : accepté (implémenté en M9 ; complété par l'ADR-0035 pour l'exception JNI/NDK)
 - **Date** : 2026-12-16
 - **Décideurs** : architecture cœur, rendu GPU, plateforme Android, UI Flutter
 - **Jalon** : M9 (prépare M10)
 
 ## Contexte
 
-`docs/PLAN.md` §5 (M9) demande le **rendu GPU (wgpu/Vulkan) et le chemin zéro-copie** pour la
-v1 Android ; M10 réutilisera le même backend `wgpu` avec **Metal** pour macOS. `docs/PLAN.md`
-§2 (ADR-0002) et `docs/ARCHITECTURE.md` §7.1 posent déjà l'invariant : le **rendu CPU
-déterministe est la vérité** (goldens, export, appareils sans GPU utile) et le **GPU ne sert
-qu'au viewport interactif**. `docs/ARCHITECTURE.md` §7.2 place le transport zéro-copie en
-« M8 » alors que le PLAN le fixe en M9 ; le présent ADR retient **M9** comme jalon de
-livraison et considère la mention M8 comme un libellé anticipé.
+Le jalon M9 demande le **rendu GPU (wgpu/Vulkan) et le chemin zéro-copie** pour la
+v1 Android ; M10 réutilisera le même backend `wgpu` avec **Metal** pour macOS.
+`docs/ARCHITECTURE.md` §2 (ADR-0002) et les seuils perceptuels documentés posent déjà
+l'invariant : le **rendu CPU déterministe est la vérité** (goldens, export, appareils sans
+GPU utile) et le **GPU ne sert qu'au viewport interactif**. Le présent ADR retient **M9**
+comme jalon de livraison du transport zéro-copie.
 
 État réel du dépôt avant ce lot :
 
@@ -33,8 +32,9 @@ livraison et considère la mention M8 comme un libellé anticipé.
   `ImageReader` ni surface native n'est branché ; Flutter n'affiche le canevas que sous forme
   d'`ui.Image` décodée.
 - Sécurité : le workspace déclare `unsafe_code = "forbid"` dans `[workspace.lints.rust]` et
-  chaque crate porte `#![forbid(unsafe_code)]` (vérifié par CI et par le test d'architecture).
-- Budgets (`docs/PLAN.md` §6) : pan/zoom 12 MP **60 fps, ≤ 8 ms côté Rust**, trait de pinceau
+  chaque crate porte `#![forbid(unsafe_code)]` (vérifié par CI et par le test d'architecture) ;
+  l'implémentation du pont Android ajoute l'exception ciblée de l'ADR-0035.
+- Budgets (`docs/PERFORMANCE.md`) : pan/zoom 12 MP **60 fps, ≤ 8 ms côté Rust**, trait de pinceau
   input-to-photon ≤ 50 ms, slider ≥ 30 fps, mémoire document 24 MP / 8 calques ≤ 1,5 Go, APK
   arm64 ≤ 45 Mo (mesure M2 : 20 Mo release arm64).
 
@@ -42,14 +42,14 @@ Contraintes structurantes :
 
 - **pas de seconde vérité** : aucune composition de calques en Dart, aucun export/golden produit
   par le GPU ; le viewport GPU doit converger avec le CPU sous le seuil perceptuel ;
-- **parité mesurable** : `docs/ARCHITECTURE.md` §7.1 impose un test CPU vs GPU sur 20 documents
+- **parité mesurable** : seuils perceptuels documentés impose un test CPU vs GPU sur 20 documents
   avec **ΔE00 ≤ 1,0**, sinon l'opérateur fautif est désactivé sur GPU ;
 - **repli intégral** : sur appareil sans GPU exploitable, driver défaillant, perte de device ou
   surface indisponible, l'application doit continuer à afficher le viewport par le chemin CPU
   existant, sans crash ni perte de document ;
-- **sécurité mémoire** : `#![forbid(unsafe_code)]` reste la règle absolue des crates du
-  workspace ; aucun `unsafe`, pointeur brut JNI/NDK ou appel Vulkan/GLES direct n'est introduit
-  dans notre code ;
+- **sécurité mémoire** : `#![forbid(unsafe_code)]` reste la règle des crates du workspace ;
+  seul le module Android `android_surface.rs` porte l'exception ciblée de l'ADR-0035, sans
+  appel Vulkan/GLES direct ;
 - **budget APK et plateforme** : dépendances `wgpu`/`bytemuck` maîtrisées, licences
   permissives, pas de greffon Flutter tiers imposant une seconde pile graphique ;
 - **non-régression UI** : `MockSession`, les tests Flutter sans canal natif et le développement
@@ -75,8 +75,7 @@ les tests golden, l'export, l'histogramme et les appareils sans GPU. Sur Android
 GPU est présenté **sans lire les pixels côté CPU** via `TextureRegistry` de Flutter et une
 `Surface` native ; le transport `FrameDto` existant reste le **repli** et le chemin des
 plateformes non encore branchées. L'interopérabilité Vulkan externe /
-`AHardwareBuffer` / GLES directe est **hors périmètre M9** (réévaluée en M10) et aucun
-`unsafe` n'est ajouté au workspace.
+`AHardwareBuffer` / GLES directe est **hors périmètre M9** (réévaluée en M10).
 
 ### 1. Périmètre : viewport GPU vs CPU vérité/export
 
@@ -248,27 +247,26 @@ FFI/Dart : zéro `FrameDto`, zéro `ui.Image`, zéro conversion prémultipliée 
 | `VK_ANDROID_external_memory_android_hardware_buffer` (Vulkan externe) | reporté M10 | permettrait d'éviter la swapchain, mais import/export de mémoire externe et handles `wgpu::hal` exigent `unsafe` et des tests pilotes lourds, incompatible avec la règle actuelle |
 | `AHardwareBuffer` / GLES `EGLImage`/`OES` | reporté M10 | même obstacle `unsafe`/interop GL ; alternative si la swapchain s'avère trop coûteuse sur appareil |
 
-**Contrainte `#![forbid(unsafe_code)]`** : aucun crate du workspace ne contient d'`unsafe`,
-y compris `pixelity-ffi`, `pixelity-render-gpu` et le pont Android. Le passage de la surface
-repose sur des API sûres de dépendances auditées (`wgpu`, `raw-window-handle`, `ndk`,
-`bytemuck`) ; le code Kotlin/Android porte les appels plateforme et ne fait aucun calcul de
-pixels. Si une étape incontournable (par exemple récupérer `ANativeWindow*` depuis un
-`Surface` JNI) n'expose pas d'API sûre exploitable, le lot zero-copy est **bloqué** et le
-chemin CPU `FrameDto` reste le repli livré ; introduire de l'`unsafe` exigerait un nouvel ADR
-explicite et une revue humaine, jamais un contournement silencieux.
+**Contrainte `#![forbid(unsafe_code)]`** : `pixelity-core`, `pixelity-app`,
+`pixelity-render-cpu`, `pixelity-render-gpu` et le reste du workspace interdisent `unsafe`.
+La récupération du handle `ANativeWindow*` depuis la `Surface` Android étant impossible via une
+API sûre, l'unique exception est confinée à `core/pixelity-ffi/src/android_surface.rs` par
+l'ADR-0035 (module Android uniquement, encapsulé dans un type propriétaire dont le `Drop`
+libère la référence NDK). Le code Kotlin/Android porte les appels plateforme et ne fait aucun
+calcul de pixels ; `wgpu::Surface` reste créée via les API sûres de `wgpu`.
 
 ### 7. Tests de parité et portes de validation
 
 - **Harnais de parité** : rendu CPU de référence (`compose_document` à l'échelle 1:1 et
   `CpuRenderer::render_viewport` avec le même contrat d'échantillonnage) vs rendu GPU hors
-  écran lu en RGBA8 sRGB, sur le corpus de **20 documents** de `docs/PLAN.md` §7.1 (12
+  écran lu en RGBA8 sRGB, sur le corpus de **20 documents** de seuils perceptuels documentés (12
   synthétiques : dégradés, mires, aplats, texte, alpha, hautes fréquences ; 8 photos libres
   quand disponibles) et des recettes couvrant : 27 modes de fusion, groupes isolés/traversants,
   masques durs/doux, transformations (identité, translation entière/fractionnaire, échelle,
   rotation, miroir), recadrage/redressement, 18 réglages et calques de réglage, 31 effets
   (par opérateur allowlist), profils sRGB/P3/Adobe, texte/vecteurs/styles.
 - **Seuils** : `pixelity_core::metrics::compare` sur la sortie 8 bits ; **ΔE00 moyen ≤ 1,0**
-  et max ≤ 3,0 (aligné sur `docs/PLAN.md` §7.1 pour la couleur ; seuils plus stricts par
+  et max ≤ 3,0 (aligné sur seuils perceptuels documentés pour la couleur ; seuils plus stricts par
   classe le cas échéant), SSIM ≥ 0,995 pour les réglages/effets et vérification géométrique
   (pixel-exact ou tolérance de couverture documentée) pour géométrie/masques/vecteurs. Un
   opérateur qui échoue est retiré de l'allowlist runtime : le GPU est désactivé pour lui.
@@ -276,13 +274,14 @@ explicite et une revue humaine, jamais un contournement silencieux.
   explicite et journalisé si aucun adaptateur en environnement de développement, mais porte
   obligatoire sur la machine de référence et sur tablette Android avant activation d'un
   opérateur) ; benchmarks pan/zoom/slider/trait ; stabilité 8 h ; budget mémoire ; taille
-  APK ; test d'architecture vérifiant l'absence d'`unsafe` et l'isolement des dépendances
-  GPU hors de `pixelity-core`.
+  APK ; test d'architecture vérifiant l'isolement des dépendances GPU hors de
+  `pixelity-core` et le confinement de l'exception `unsafe` Android.
 
 ### 8. Limites M9 / M10
 
-- **M9** : viewport Android GPU + zéro-copie via `TextureRegistry`/`Surface`, repli CPU,
-  parité par opérateur, budgets §6, aucune extension au-delà des assets CPU existants. Pas de
+- **M9** : viewport Android GPU + zéro-copie via `TextureRegistry`/`Surface`, repli CPU sur
+  hôte, parité par opérateur, budgets de `docs/PERFORMANCE.md`, aucune extension au-delà des
+  assets CPU existants. Pas de
   GPU pour l'export, les goldens, l'histogramme, la retouche, l'IA (M11), ni pour le
   multi-documents. Pas d'interopérabilité Vulkan externe/`AHardwareBuffer`/GLES directe ;
   pas de compute obligatoire ; pas de nouvelle fonctionnalité produit.
@@ -300,14 +299,14 @@ explicite et une revue humaine, jamais un contournement silencieux.
     directement le budget 60 fps / ≤ 8 ms côté Rust ;
   - socle `wgpu` unique pour Android (Vulkan/GLES) et macOS (Metal, M10) ;
   - parité et repli sont des mécanismes de produit (allowlist, modes), pas des promesses ;
-  - aucun `unsafe` ajouté, surface d'audit maîtrisée.
+  - exception `unsafe` unique et confinée (ADR-0035), surface d'audit maîtrisée.
 - **Négatives / dette assumée** :
   - `wgpu`/`bytemuck` augmentent le poids et le temps de compilation de l'APK (à mesurer vs
     budget 45 Mo) ;
   - double implémentation à maintenir pour les opérateurs allowlistés, avec en plus la
     correction préalable du contrat halo `tile_halo`/`apply_buffer_at` de M8 ;
-  - le contrat FFI devra évoluer (probablement **0.8.0**) pour les événements de surface et
-    de mode viewport ; Dart régénéré via FRB ;
+  - le contrat FFI a évolué en **0.7.0** (surface viewport, diagnostic) ; Dart régénéré
+    via FRB ;
   - l'allowlist initiale sera partielle : certains effets/réglages resteront en repli CPU
     jusqu'à validation, donc la promesse « tout GPU » n'est pas prise pour M9 ;
   - l'interopérabilité externe (sans swapchain) reste une dette M10 si les mesures la
@@ -321,22 +320,21 @@ explicite et une revue humaine, jamais un contournement silencieux.
 
 ## Réversibilité
 
-Coût **faible à moyen** pour revenir au tout-CPU : la politique `cpu` et le repli par frame
-existent dès M9 ; retirer l'overlay `Texture` et l'allowlist GPU suffit à retrouver le chemin
+Coût **faible à moyen** pour revenir au tout-CPU sur hôte : la politique `cpu` et le repli
+par frame existent dès M9 ; retirer l'overlay `Texture` et le chemin GPU suffit à retrouver
 `requestViewport`/`FrameDto` sans toucher au format `.imgn`, au cœur ni aux goldens. Le
 backend `wgpu` peut être remplacé par un autre adaptateur derrière le même port sans modifier
-le domaine. Conditions de révision : impossibilité d'obtenir une API sûre pour la surface
-Android sans `unsafe`, coût mémoire/APK de `wgpu` incompatible avec le budget, parité
-impossible à tenir sur un opérateur critique, ou mesures montrant que l'interopérabilité
-externe est indispensable (nouvel ADR requis).
+le domaine. Conditions de révision : coût mémoire/APK de `wgpu` incompatible avec le budget,
+parité impossible à tenir sur un opérateur critique, ou mesures montrant que
+l'interopérabilité externe est indispensable (nouvel ADR requis).
 
 ## Références
 
-- `docs/PLAN.md` §2 (ADR-0002), §5 (M9/M10), §6 (budgets), §7.1 (seuils de comparaison)
-- `docs/ARCHITECTURE.md` §1–§2 (crates, frontières), §6 (contrat FFI), §7 (rendu CPU/GPU,
+- `docs/ARCHITECTURE.md` §1–§2 (crates, frontières), section 6 (contrat FFI), §7 (rendu CPU/GPU,
   transport des frames), §9–§11
+- `docs/PERFORMANCE.md` (budgets et cibles)
 - `docs/GPU.md` — spécification technique du backend `wgpu` et du chemin zéro-copie
-- `docs/M9.md` — rapport d'état initial et plan de validation M9
+- `docs/M9.md`, `docs/M9-GPU.md` — état M9 et intégration GPU
 - ADR-0001 (pont FFI), ADR-0002 (rendu CPU/GPU), ADR-0003/0022 (couleur linéaire),
   ADR-0007 (tuiles/cache), ADR-0017 (historique COW), ADR-0018 (modèle de rendu),
   ADR-0019 (sélections/masques), ADR-0021 (recadrage/transformations), ADR-0023/0024

@@ -490,7 +490,7 @@ pub struct ExternalSurfaceDescriptor {
 /// Port de présentation zéro-copie du viewport (M9, Android d'abord).
 ///
 /// L'implémentation complète (JNI/NDK + wgpu Vulkan externe) n'est pas
-/// testable sur hôte : seuls le squelette Kotlin/Dart et les capacités de
+/// testable sur hôte : le plugin Kotlin/Dart et les capacités de
 /// diagnostic sont livrés ici. Le CPU reste la vérité export/document.
 pub trait ZeroCopySurface: Send {
     /// Décrit la surface enregistrée et ses capacités.

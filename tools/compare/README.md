@@ -112,4 +112,4 @@ node --test tools/gen_parity.test.mjs tools/compare/image_diff.test.mjs tools/co
 
 - `image_diff.test.mjs` : PNG aller-retour, images identiques, pixel modifié + diff PNG, alpha/dimensions, CLI `--json`/`--diff`/seuils/codes retour.
 - `recipe_runner.test.mjs` : MockSession 30 undo/redo, recette réelle sur mock et sur session Rust compilée, commande + variable + imageDiff, échec d'attente, CLI `--dry-run`/smoke.
-- `../gen_parity.test.mjs` : compteurs, budgets §6, parcours, mode `--check` et dérive.
+- `../gen_parity.test.mjs` : compteurs, budgets de performance, parcours, mode `--check` et dérive.

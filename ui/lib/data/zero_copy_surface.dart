@@ -70,7 +70,7 @@ class ZeroCopySurfaceCapabilities {
 /// sûre ([ZeroCopyCanvasSurface]) : `null` si le canal natif est absent ou si
 /// le producteur/le pont JNI est indisponible ; hors mode strict, il conserve
 /// alors le transport CPU/readback (en mode strict, l'erreur est bloquante).
-/// Ce port isole le squelette et permet un double de test ou un repli propre.
+/// Ce port isole la surface native et permet un double de test ou un repli propre.
 abstract class ZeroCopySurfaceHost {
   /// Vrai si la plateforme expose le canal natif zéro-copie.
   Future<bool> isSupported();

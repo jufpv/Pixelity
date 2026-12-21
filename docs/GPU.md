@@ -1,19 +1,20 @@
 # Spécification technique — backend GPU `wgpu` et zéro-copie Android
 
-- **Statut** : spécification M9 (compagnon d'ADR-0034), aucune implémentation n'est encore
-  livrée à la date du 2026-12-16.
+- **Statut** : implémenté en M9 et intégré sur `main` (feature Cargo `gpu` active par défaut,
+  contrat FFI `0.7.0`, zéro-copie strict Android câblé et validé sur Fold 8).
 - **Décision de rattachement** :
-  [`ADR-0034`](adr/0034-rendu-gpu-wgpu-et-zero-copie-android.md) — option B retenue.
-- **Rapport de jalon** : [`M9.md`](M9.md).
+  [`ADR-0034`](adr/0034-rendu-gpu-wgpu-et-zero-copie-android.md) — option B retenue —
+  et [`ADR-0035`](adr/0035-exception-unsafe-surface-android.md) (exception JNI/NDK confinée).
+- **Rapports** : [`M9.md`](M9.md), [`M9-GPU.md`](M9-GPU.md),
+  [`PERFORMANCE.md`](PERFORMANCE.md).
 - **Invariant directeur** : CPU déterministe = vérité (`pixelity-core` /
   `pixelity-render-cpu`) ; GPU = **viewport interactif uniquement**. Export, `.imgn`,
   histogramme, vignettes et goldens ne passent jamais par le GPU.
 
 Ce document décrit le contrat technique du crate `pixelity-render-gpu`, le pipeline de passes,
 les formats de textures, la synchronisation et les caches, la sélection runtime/le repli CPU,
-le transport zéro-copie Android et le protocole de validation de parité. Il ne modifie aucun
-code ; les noms de types/méthodes proposés sont des cibles d'implémentation à figer lors du
-lot M9 correspondant.
+le transport zéro-copie Android et le protocole de validation de parité. Les noms de types et
+méthodes décrivent l'implémentation livrée.
 
 ---
 
@@ -28,8 +29,8 @@ lot M9 correspondant.
 └───────────────▲──────────────────────────────┬───────────────────┘
                 │ SessionEvent / mode viewport  │ commandes typées
 ┌───────────────┴─────────────── pixelity-ffi ────▼───────────────────┐
-│ contrat 0.7.0 → 0.8.0 (proposé) : requestViewport (repli CPU),    │
-│ attachGpuSurface / resizeGpuViewport / detachGpuSurface + events   │
+│ contrat 0.7.0 : requestViewport (hôte/tests), presentViewport,     │
+│ attachViewportSurface / resizeViewportSurface / detachViewportSurface│
 └───────────────▲──────────────────────────────┬───────────────────┘
                 │ instantanés immuables        │ demande de frame
 ┌───────────────┴────── pixelity-app ─────────────▼───────────────────┐
@@ -57,7 +58,9 @@ Règles de dépendance inchangées (`docs/ARCHITECTURE.md` §1) :
   `wgpu` + `bytemuck` ; **aucune** dépendance JNI/Android dans ce crate (isolé par un port de
   surface).
 - `pixelity-ffi` : seul à parler à Dart ; reçoit les événements de surface de Kotlin via le
-  pont et les transmet au port viewport sans règle métier.
+  pont et les transmet au port viewport sans règle métier. Le module
+  `android_surface.rs` (compilé uniquement pour Android) porte l'unique exception `unsafe`
+  du workspace, confinée à la conversion `Surface` → `ANativeWindow*` (ADR-0035).
 - `ui/android` : Kotlin possède `TextureRegistry`, les surfaces et le cycle de vie Android ;
   il ne compose ni ne calcule de pixels.
 
@@ -112,10 +115,9 @@ Règles de dépendance inchangées (`docs/ARCHITECTURE.md` §1) :
 - **Contrat viewport partagé** : l'échantillonnage du viewport (fenêtre document → pixels
   écran, échelle continue, mipmaps éventuels) est défini une seule fois et implémenté dans
   `pixelity-render-cpu` (référence) et `pixelity-render-gpu` à l'identique. Le chemin identité
-  1:1 reste exact (aucun golden M3/M4/M5 modifié). Le rééchantillonnage actuel au plus proche
-  voisin du CPU est remplacé, lors du lot viewport, par le contrat bilinéaire + mipmaps
-  validé ensemble sur le corpus, ou conservé à l'identique sur les deux chemins si le lot
-  n'est pas encore fait.
+  1:1 reste exact (aucun golden M3/M4/M5 modifié). Le contrat d'échantillonnage du viewport est partagé entre
+  `CpuRenderer` et `GpuRenderer` ; les optimisations du canevas résident (tuiles sales,
+  mipmaps, chemin caméra seule) restent alignées sur les tests de parité.
 
 ---
 
@@ -167,11 +169,9 @@ passe finale : vue document (crop/redressement) + fenêtre viewport → encode s
   ponctuels M5 et les effets/M8 compatibles avec une implémentation par fragment. Les
   opérateurs spatiaux (flous, clarté, netteté, débruitage, débanding, super-résolution,
   distorsions) nécessitent un halo correct.
-- **Prérequis CPU M8** : `core/pixelity-core/src/render.rs` doit brancher le contrat
-  `AdjustmentOp::tile_halo()` + `apply_buffer_at(origin)` (limite documentée dans
-  `docs/M8.md` §4.1) avant de valider la parité des réglages spatiaux multi-tuiles. Sans
-  cela, la référence CPU a des coutures et le test de parité GPU échouerait ou masquerait un
-  défaut.
+- **Contrat halo CPU** : `core/pixelity-core/src/render.rs` branche `AdjustmentOp::tile_halo()`
+  et `apply_buffer_at(origin)` ; le prépass d'effets est tuilé avec `effect_halo`. Les tests
+  multi-tuiles (`m8_adjustment_halo.rs`, `m8_effects.rs`) valident cette référence CPU.
 - Les effets à algorithme itératif/global (ex. `bokeh`, `oil`, remappages) peuvent rester
   hors allowlist M9 et provoquer un repli CPU ; le choix est piloté par les mesures et la
   parité, pas par une obligation de couverture GPU complète.
@@ -238,26 +238,27 @@ passe finale : vue document (crop/redressement) + fenêtre viewport → encode s
 ### 4.4 Cycle de vie de la surface (Android)
 
 ```
-Kotlin (TextureRegistry)                Rust (FFI → worker GPU)
-────────────────────────                ────────────────────────
-createSurfaceProducer/ST  ──► id text. attachGpuSurface(textureId, gen)
-Surface available         ──►           create wgpu::Surface (safe)
-surfaceChanged(w,h,gen)   ──►           configure(w,h, DP)
-render loop / présent     ◄─►           acquire/submit/present (Fifo)
-surfaceDestroyed(gen)     ──►           drop surface, ignore gen périmée
-texture released / app bg ──►           détachement propre, arrêt présentations
+Kotlin (ZeroCopyTexturePlugin)         Rust (FFI → worker GPU)
+─────────────────────────────          ────────────────────────
+SurfaceProducer + Surface ──► JNI      android_surface.rs : ANativeWindow*
+nativeRegisterSurface ──────►          handle raw-window-handle sûr
+attach_viewport_surface ────►          create/configure wgpu::Surface
+resize / surfaceChanged ────►          resize_viewport_surface + reconfigure
+presentViewport ────────────►          acquire/submit/present (Fifo/vsync)
+surfaceDestroyed ───────────►          détache wgpu::Surface, ignore génération périmée
+release / détachement moteur ─►        nativeUnregisterSurface, libère le producteur
 ```
 
 - La taille de surface est en **pixels physiques** ; Dart/Flutter fournit la taille logique
   et le `devicePixelRatio` ; aucun étirement implicite de pixels.
-- Les événements sont strictement ordonnés par `(textureId, génération)` ; un événement
-  d'ancienne génération est ignoré. Le worker ne conserve aucune référence de surface après
-  `destroy`.
-- `SurfaceLost`/`Outdated` : reconfiguration au prochain rendu, sans recréer device ni
-  perdre le document. `DeviceLost` : une recréation de device/surface est tentée ; en cas
-  d'échec, bascule définitive en mode CPU et émission d'un événement de mode.
-- Le passage en arrière-plan/veille libère ou suspend la présentation ; le retour recrée la
-  surface avec la génération suivante.
+- Les événements sont strictement ordonnés par surface et génération ; le worker ne conserve
+  aucune référence de surface après destruction.
+- `SurfaceLost`/`Outdated` : reconfiguration au prochain rendu, sans recréer le device ni
+  perdre le document. Sur Android strict, une erreur GPU ou de surface est remontée en
+  `PixelityError` typée et affichée par l'écran bloquant ; aucun repli CPU/readback
+  silencieux.
+- Le passage en arrière-plan/veille suit les callbacks `SurfaceProducer` ; le retour recrée
+  la surface et la réattache avec la génération suivante.
 - Aucune permission Android nouvelle n'est requise.
 
 ---
@@ -266,62 +267,60 @@ texture released / app bg ──►           détachement propre, arrêt prése
 
 ### 5.1 Politique et probe
 
-Politique de session : `ViewportPolicy { Auto, CpuOnly, GpuOnlyDiag }` (`Auto` par défaut,
-`CpuOnly` pour tests/dépannage/arrêt d'urgence). En `Auto` :
+Politique de session : `PIXELITY_RENDERER=auto|cpu|gpu` (défaut `auto`) et
+`PIXELITY_DISABLE_GPU` sur hôte. `RendererConfig` combine la feature compilée (`gpu` active
+par défaut), la plateforme et la préférence ; la sélection est résolue à la création de
+session.
 
-1. **Probe** au premier attachement/rendu : énumération des adaptateurs `wgpu` (Android :
-   Vulkan prioritaire, puis GLES ; macOS M10 : Metal ; hôte de dev : backend disponible),
-   vérification des capacités minimales :
-   - `Rgba16Float` rendable en attachment et filtrable (ou repli shader documenté si non
-     filtrable — non retenu M9 : adaptateur inapte) ;
-   - `max_texture_size ≥ 4096`, limites de taille d'attachement/échantillons suffisantes ;
-   - support du format de surface (`Bgra8UnormSrgb`/`Rgba8UnormSrgb`) et modes de
-     présentation (Fifo au minimum) ;
-   - allocation d'un device/queue et compilation des pipelines WGSL de base réussie.
-2. **Allowlist** : vérifie que tous les opérateurs nécessaires à la frame sont couverts par
-   l'allowlist GPU validée (mêmes données que les tests de parité). Sinon → frame CPU.
-3. **Sélection** : si probe + allowlist OK, le worker GPU rend et présente ; sinon le
-   chemin CPU existant (`requestViewport` → `FrameDto` → Dart) est utilisé sans changement
-   de contrat.
+1. **Probe** : `GpuRenderer::new()` énumère les adaptateurs `wgpu` (Android : Vulkan
+   prioritaire, puis GLES ; hôte : backend disponible), vérifie les capacités minimales
+   (`Rgba16Float` rendable/filtrable, `max_texture_size`, format de surface et modes de
+   présentation) et crée le device/queue.
+2. **Sélection** : si le probe réussit, le worker GPU rend le viewport ; sinon, sur hôte, le
+   chemin CPU (`requestViewport` → `FrameDto` → Dart) prend le relais avec un diagnostic
+   `fallback_active=true`. Sur Android, le démarrage strict refuse la session et affiche un
+   écran bloquant.
+3. **Couverture** : les opérateurs non couverts sur GPU (profils non sRGB, réglages spatiaux,
+   masque racine) forcent un repli CPU par frame sur hôte ; sur Android strict, ils remontent
+   une erreur typée avec bouton Réessayer, sans repli readback.
 
 ### 5.2 Matrice de repli
 
-| Situation | Action | Conséquence |
+| Situation | Hôte / desktop | Android strict |
 |---|---|---|
-| Pas d'adaptateur / features manquantes / probe en échec | mode CPU pour la session | viewport via `FrameDto`, aucune erreur visible |
-| Surface non attachée (avant `surfaceCreated`, après `surfaceDestroyed`) | pas de rendu GPU, attente de surface valide | événement d'état ; le canevas garde la dernière frame CPU/GPU ou un état vide géré par Dart |
-| Opérateur hors allowlist / profil non couvert | rendu de la **frame entière** par CPU | pas de mélange GPU/CPU dans une frame ; bascule au niveau frame/document |
-| `SurfaceLost` / `Outdated` / timeout d'acquisition | reconfigurer / réessayer à la frame suivante | transitoire, pas de repli définitif |
-| `OutOfMemory` GPU | purger caches, retenter une fois, sinon repli CPU | pas de crash, state documentaire intact |
-| `DeviceLost` | tenter recréation device/surface une fois, sinon repli CPU définitif | bascule propre, événement de mode |
-| Erreur de validation / pipeline | désactiver le GPU pour la session, journaliser | les tests CI attrapent avant livraison ; aucun crash utilisateur |
-| `GpuOnlyDiag` demandé (diagnostic/tests) | pas de repli silencieux | l'échec est remonté explicitement pour les tests |
+| Pas d'adaptateur / features manquantes / probe en échec | CPU pour la session, diagnostic `fallback_reason` | écran bloquant « Démarrage impossible » |
+| Feature `gpu` absente ou plateforme non supportée | CPU, diagnostic `gpu_feature_disabled` / `gpu_platform_unsupported` | refusé par `evaluateStrictGpuReadiness` |
+| Surface non attachée / `surface_not_attached` | `ViewportPresentDto { presented:false }` → `requestViewport` | erreur typée / erreur de canevas `_DirectViewportError` |
+| Opérateur ou profil non couvert | frame entière rendue par CPU | erreur typée, bouton Réessayer |
+| `SurfaceLost` / `Outdated` / timeout d'acquisition | reconfigurer / réessayer | reconfiguration ou erreur de présentation |
+| `OutOfMemory` GPU | purger caches, retenter une fois, sinon repli CPU | erreur typée, réessayer |
+| `DeviceLost` | recréation tentée une fois, sinon repli CPU définitif | erreur typée, réessayer |
+| Erreur de validation / pipeline | désactiver GPU pour la session, journaliser | erreur typée / écran bloquant |
 
-En mode CPU, les optimisations et contrats existants (frame partielle `region`, debounce
-90 ms, plafonds 2048/1024 px, `premultiplyRgba`) restent exactement ceux d'aujourd'hui.
+En mode CPU hôte, les contrats existants (frame partielle `region`, debounce 90 ms, plafonds
+2048/1024/512 px, `premultiplyRgba`) restent inchangés.
 
 ---
 
-## 6. Contrat FFI / Dart (proposition 0.8.0)
+## 6. Contrat FFI / Dart (0.7.0)
 
-Le contrat 0.7.0 et ses méthodes existantes ne changent pas. Ajouts proposés, sans pixels
-dans la charge utile du mode GPU :
+Le contrat **0.7.0** expose, en plus des méthodes M4–M7 :
 
 | Direction | Élément | Rôle |
 |---|---|---|
-| Kotlin → Rust (via FRB/handle) | `attach_gpu_surface(texture_id, generation, width_px, height_px)` | attache une surface à la session ; déclenche probe/config |
-| Kotlin → Rust | `resize_gpu_surface(texture_id, generation, width_px, height_px)` | met à jour la configuration (pixels physiques) |
-| Kotlin → Rust | `detach_gpu_surface(texture_id, generation)` | libère la surface, arrête les présentations |
-| Rust → Dart | `GpuViewportStateDto { mode, texture_id?, width, height, revision, error? }` | état de mode (cpu/gpu), prêt, repli, diagnostic |
-| Dart → Rust | `setViewportPolicy(policy)` (optionnel/diagnostic) | `auto`/`cpu` |
-| Existant conservé | `request_viewport(ViewportRequestDto) → FrameDto` | repli CPU inchangé ; utilisé si mode CPU |
-| Existant conservé | événements de session, snapshot, export… | inchangés |
+| Kotlin → Rust (JNI) | `nativeRegisterSurface` / `nativeResizeSurface` / `nativeUnregisterSurface` | enregistre/met à jour/libère la `Surface` Android auprès de `android_surface.rs` |
+| Dart → Rust | `attachViewportSurface(surfaceId, width, height) -> bool` | attache la surface native au viewport GPU |
+| Dart → Rust | `resizeViewportSurface(width, height) -> bool` | reconfigure la surface (rotation/resize) |
+| Dart → Rust | `detachViewportSurface() -> ()` | libère la surface, arrête les présentations |
+| Dart → Rust | `presentViewport(ViewportRequestDto) -> ViewportPresentDto` | compose et présente directement sans pixels ; renvoie `{ presented, width, height, revision, generation, fallbackReason? }` |
+| Dart → Rust (sync) | `rendererDiagnostics() -> RendererDiagnosticsDto` | backend actif, préférence, repli, adaptateur, capacités |
+| Existant conservé | `requestViewport(ViewportRequestDto) -> FrameDto` | hôte/tests et repli CPU hôte |
+| Existant conservé | snapshot, événements, export | inchangés (snapshot enrichi de `renderer`) |
 
-Côté Dart, `FfiSession` expose l'état de viewport ; `CanvasView` affiche la texture
-(`Texture(textureId)` dans la même géométrie que le canevas) quand le mode GPU est prêt, et
-retombe sur le rendu `ui.Image` actuel sinon. Les gestes (pan/zoom, pinceau, sélection)
-continuent d'émettre les mêmes commandes/requêtes de viewport ; le hit-testing reste délégué
-au cœur. `MockSession` n'implémente pas le mode GPU et garde son comportement actuel.
+Côté Dart, `FfiSession` expose l'état de viewport ; `CanvasPane` crée la surface via
+`PlatformZeroCopySurface`, affiche `Texture(textureId)` en mode direct et n'utilise
+`requestViewport`/`ui.Image` que hors mode strict (hôte, tests, `MockSession`). `MockSession`
+reste CPU explicite.
 
 ---
 
@@ -329,20 +328,19 @@ au cœur. `MockSession` n'implémente pas le mode GPU et garde son comportement 
 
 | Option | Fonctionnement | Avantages | Limites | Statut M9 |
 |---|---|---|---|---|
-| `TextureRegistry` + `SurfaceProducer`/`SurfaceTexture` → `Surface` → `wgpu::Surface` | Kotlin fournit une `Surface` native, Rust rend/présente dans la swapchain | zéro-copie Rust→Flutter ; Flutter gère le compositeur et le cycle de vie ; compatible Vulkan/GLES via `wgpu` | dépend de la capacité de créer une surface depuis un handle de fenêtre avec API sûre ; swapchain = copie interne GPU minime | **retenu** |
+| `TextureRegistry` + `SurfaceProducer`/`SurfaceTexture` → `Surface` → `wgpu::Surface` | Kotlin fournit une `Surface` native, Rust rend/présente dans la swapchain | zéro-copie Rust→Flutter ; Flutter gère le compositeur et le cycle de vie ; compatible Vulkan/GLES via `wgpu` | dépend de la capacité de créer une surface depuis un handle de fenêtre avec API sûre ; swapchain = copie interne GPU minime | **implémenté** |
 | `ImageReader` + `AHardwareBuffer` (piloté Kotlin) | Kotlin crée un `ImageReader`, Flutter consomme des images ; Rust rendrait dans la surface/fenêtre associée | contrôle du nombre de buffers et de la cadence | exposition directe des buffers à Rust = interop mémoire externe ou copie CPU ; complexité de synchronisation | non retenu (Flutter `SurfaceProducer` peut s'en servir en interne) |
 | Vulkan externe (`VK_ANDROID_external_memory_android_hardware_buffer`) | Rust rend hors écran dans une texture importée/exportée AHardwareBuffer, partagée avec Flutter/GLES | évite la swapchain, contrôle mémoire fin | `wgpu::hal`/handles externes = `unsafe` dans notre code ; support pilote/API hétérogène ; tests lourds | reporté M10, ADR sécurité requis |
 | `AHardwareBuffer` + GLES (`EGLImageKHR`, `GL_TEXTURE_EXTERNAL_OES`) | Partage de textures via EGL entre rendu et compositeur | mature sur appareils anciens | interop GL/EGL native = `unsafe`/JNI ; coexistence avec `wgpu` Vulkan | reporté M10 |
-| Repli `FrameDto` → `ui.Image` | copie Rust→Dart→Flutter actuelle | fonctionne partout, aucune dépendance | copie et conversion par frame | **repli garanti** |
+| Repli `FrameDto` → `ui.Image` | copie Rust→Dart→Flutter actuelle | fonctionne partout, aucune dépendance | copie et conversion par frame | **repli hôte/tests** |
 
-**Règle de sécurité appliquée au chemin retenu** : Kotlin manipule les objets Android
-(`TextureRegistry`, `SurfaceProducer`, `SurfaceTexture`, `Surface`) ; Rust ne reçoit qu'un
-handle de fenêtre/surface par une API sûre d'une dépendance auditée et crée la
-`wgpu::Surface` via les API sûres de `wgpu`. Aucun `unsafe` n'est autorisé dans les crates du
-workspace. Si la récupération du handle natif nécessite un `unsafe` dans notre code, le lot
-zéro-copie ne fusionne pas en l'état : le repli `FrameDto` reste livré et un ADR dédié doit
-trancher (par exemple exception étroite auditée ou absence d'alternative). Le test
-d'architecture et `cargo deny`/`clippy` verrouillent `unsafe_code = "forbid"`.
+**Règle de sécurité appliquée** : Kotlin manipule les objets Android (`TextureRegistry`,
+`SurfaceProducer`, `Surface`) ; `android_surface.rs` convertit la `Surface` en
+`ANativeWindow*` et expose un handle `raw-window-handle` sûr ; `pixelity-render-gpu` crée la
+`wgpu::Surface` via ses API sûres. Le workspace conserve `unsafe_code = "forbid"` partout
+sauf l'exception ciblée et documentée par l'ADR-0035 dans `android_surface.rs` (compilé
+uniquement sur Android) ; le test d'architecture, `cargo clippy` et `cargo deny` vérifient
+cette frontière.
 
 ---
 
@@ -358,10 +356,9 @@ d'architecture et `cargo deny`/`clippy` verrouillent `unsafe_code = "forbid"`.
 - **Métrique** : `pixelity_core::metrics::compare(reference, candidate)` (SSIM, ΔE00 moyen/p95/
   max, PSNR) sur pixels RGBA8 de mêmes dimensions. Aucune métrique n'est réimplémentée côté
   test.
-- **Corpus** : les 20 documents de `docs/PLAN.md` §7.1 (12 synthétiques + 8 photos libres
-  lorsqu'elles sont disponibles ; à défaut, corpus synthétiques versionnés et
-  reproductibles, avec mention explicite de couverture) ; tailles petites/moyennes et
-  12 MP / multi-tuiles (au moins les scénarios seuils), profils sRGB/P3/Adobe.
+- **Corpus** : 20 documents (12 synthétiques + 8 photos libres lorsqu'elles sont disponibles ;
+  à défaut, corpus synthétiques versionnés et reproductibles, avec mention explicite de
+  couverture) ; tailles petites/moyennes et 12 MP / multi-tuiles, profils sRGB/P3/Adobe.
 
 ### 8.2 Matrice d'opérateurs à couvrir
 
@@ -369,10 +366,10 @@ d'architecture et `cargo deny`/`clippy` verrouillent `unsafe_code = "forbid"`.
 |---|---|---|
 | Géométrie, transformations, recadrage | identité, translation entière/fractionnaire, échelle, rotation, miroir, bord de document | pixel-exact ou tolérance géométrique documentée ; ΔE00 max contrôlé |
 | Masques, groupes, opacités | masque dur/doux, groupe isolé/traversant, imbrication, alpha=0 | ΔE00 moyen ≤ 1,0 ; max ≤ 3,0 ; alpha vérifié |
-| Modes de fusion (27) | mires colorées + alpha partiel + transparence | ΔE00 moyen ≤ 1,0 ; max ≤ 3,0 (seuils par classe PLAN §7.1) |
+| Modes de fusion (27) | mires colorées + alpha partiel + transparence | ΔE00 moyen ≤ 1,0 ; max ≤ 3,0 |
 | Profils couleur | sRGB, Display P3, Adobe RGB, écrêtage hors gamut | ΔE00 moyen ≤ 1,0 ; max ≤ 3,0 |
 | Réglages M5 (18) | chaque opérateur, masque/opacité, `preview_bypass`, spatial avec halo | SSIM ≥ 0,995, ΔE00 moyen ≤ 1,0, max ≤ 3,0 |
-| Effets M8 (31) | par effet actif, pile ordonnée, désactivation, halo/multi-tuiles | SSIM ≥ 0,990, ΔE00 moyen ≤ 1,5, max ≤ 4,0 (classe effets PLAN §7.1) ; défaut M9 : retirer de l'allowlist si non tenu |
+| Effets M8 (31) | par effet actif, pile ordonnée, désactivation, halo/multi-tuiles | SSIM ≥ 0,990, ΔE00 moyen ≤ 1,5, max ≤ 4,0 ; retirer de l'allowlist/du chemin GPU si non tenu |
 | Texte/vecteurs/styles | assets CPU réutilisés, transformations, masques | contrôles géométriques + ΔE00 seuils |
 | Viewport | pan/zoom, 1:1, sous-échantillonnage, hors document, DPR fractionnaire | même contrat d'échantillonnage des deux côtés ; ΔE00 moyen ≤ 1,0 |
 | Stabilité | deux rendus successifs, révisions, undo/redo, resize | pas de fuite/état résiduel ; différence nulle à entrées égales |
@@ -392,7 +389,7 @@ d'architecture et `cargo deny`/`clippy` verrouillent `unsafe_code = "forbid"`.
 
 ## 9. Performance et instrumentation
 
-Cibles `docs/PLAN.md` §6 (Android API 31+ tablette 2023+) :
+Cibles canoniques : [`docs/PERFORMANCE.md`](PERFORMANCE.md) (Android API 31+, tablette 2023+).
 
 | Scénario | Cible | Mesure M9 |
 |---|---|---|
@@ -403,21 +400,22 @@ Cibles `docs/PLAN.md` §6 (Android API 31+ tablette 2023+) :
 | APK arm64 | ≤ 45 Mo | taille APK release après ajout `wgpu`/`bytemuck` |
 | Stabilité | 0 crash sur 8 h | session instrumentée multi-scénarios, cycle vie surface/arrière-plan/rotation |
 
-Compteurs de diagnostic à exposer (sans pixels) : mode actif (CPU/GPU), backend/adaptateur,
-révision présentée, durée de rendu/encode/présent, octets de tuiles téléversés, octets de
-caches, évictions, repli et raison. Les benchmarks desktop restent dans
-`docs/benchmarks/` (M9 à produire) et les mesures appareil sont consignées dans le rapport
-M9 ; aucune mesure n'est revendiquée sans exécution réelle.
+Compteurs de diagnostic exposés (sans pixels) : mode actif (CPU/GPU), backend/adaptateur,
+préférence, tentative GPU, repli et raison, capacités. Les benchmarks hôte sont dans
+`docs/benchmarks/` (`M9-performance.md`, `M9-gpu-drag.md`) et les mesures Fold 8 dans
+`docs/benchmarks/FOLD8.md` ; aucune mesure n'est revendiquée sans exécution réelle.
 
 ---
 
 ## 10. Sécurité et hygiène
 
-- `#![forbid(unsafe_code)]` dans tous les crates du workspace ; `unsafe_code = "forbid"` dans
-  les lints du workspace ; aucun `unsafe` dans `pixelity-render-gpu`, `pixelity-ffi` ni le pont
-  Android ; test d'architecture + `cargo clippy -- -D warnings` + `cargo deny` en CI.
-- Aucun appel direct JNI/NDK/Vulkan/GLES dans notre code ; surface native uniquement via API
-  sûre d'une dépendance auditée, sinon repli CPU (pas d'exception silencieuse).
+- `unsafe_code = "forbid"` dans les lints du workspace ; `#![forbid(unsafe_code)]` dans tous
+  les crates sauf l'exception ciblée `core/pixelity-ffi/src/android_surface.rs` (compilé
+  uniquement sur Android, ADR-0035) ; aucun `unsafe` dans `pixelity-render-gpu`,
+  `pixelity-app`, `pixelity-render-cpu`, `pixelity-core` ni le reste de `pixelity-ffi` ; test
+  d'architecture + `cargo clippy -- -D warnings` + `cargo deny` en CI.
+- Aucun appel direct JNI/NDK/Vulkan/GLES hors de `android_surface.rs` ; la surface native
+  passe par ce module borné et `pixelity-render-gpu` reste sûr.
 - Shaders WGSL embarqués à la compilation, pas de chargement dynamique, pas de réseau, pas
   d'évaluation de code ; `wgpu` valide pipelines et bind groups.
 - Bornes de ressources vérifiées avant allocation (dimensions document/viewport, budget de
@@ -432,19 +430,19 @@ M9 ; aucune mesure n'est revendiquée sans exécution réelle.
 
 ---
 
-## 11. Limites M9 / M10 et ordre d'implémentation proposé
+## 11. Limites M9 / M10 et état d'implémentation
 
 ### Limites M9
 
 - GPU limité au **viewport** ; export/goldens/histogrammes/retouche/ML restent CPU.
-- Allowlist initiale partielle : les opérateurs non validés (et profils/effets globaux) font
-  un repli CPU par frame.
-- Zéro-copie Android via `TextureRegistry`/`Surface` (Vulkan/GLES) uniquement ; pas
-  d'interopérabilité externe Vulkan/AHardwareBuffer/GLES directe.
-- Pas de compute obligatoire, pas de rendu GPU multi-documents, pas de macOS (M10), pas de
-  jeu de fonctionnalités produit supplémentaire.
-- Pas de garantie 60 fps sur appareil sans les mesures réelles ; les seuils §6 restent la
-  cible de clôture M9.
+- Couverture GPU partielle : profils non sRGB, réglages spatiaux et masque racine forcent un
+  repli CPU par frame sur hôte ou une erreur typée sur Android ; la parité ΔE00 stricte sur
+  20 documents reste à clôturer.
+- Zéro-copie Android via `TextureRegistry`/`SurfaceProducer`/`Surface` et `wgpu::Surface`
+  uniquement ; pas d'interopérabilité externe Vulkan/AHardwareBuffer/GLES directe.
+- Pas de compute obligatoire, pas de rendu GPU multi-documents, pas de macOS (M10).
+- Mesures Android restantes : cold start applicatif, taille APK arm64, scénario 24 MP /
+  8 calques, input-to-photon Perfetto et stabilité 8 h.
 
 ### M10
 
@@ -453,16 +451,15 @@ M9 ; aucune mesure n'est revendiquée sans exécution réelle.
 - Étude de l'interopérabilité mémoire externe (Vulkan externe/AHardwareBuffer/GLES) seulement
   si les mesures M9 le justifient, avec ADR sécurité dédié.
 
-### Ordre d'implémentation conseillé
+### Éléments livrés
 
-1. Port de viewport/politique dans `pixelity-app` + squelette `pixelity-render-gpu` (device
-   probe, cible hors écran, encodage sRGB) sans toucher au chemin visible.
-2. Harnais de parité headless et allowlist initiale (géométrie, masques, groupes, blends,
-   réglages ponctuels) ; corriger le contrat halo CPU M8 si nécessaire.
-3. Pipeline complet des passes + caches/tuiles + tests multi-tuiles ; intégration du port
-   viewport en mode GPU hors écran (readback de développement) et mesures hôte.
-4. Plugin Kotlin `TextureRegistry`/`SurfaceProducer` + protocole FFI 0.8.0 + `Surface wgpu`
-   zéro-copie ; cycle de vie, arrière-plan, resize, repli CPU ; tests Flutter avec canal
-   mocké.
-5. Mesures appareil Android (pan/zoom, trait, slider, mémoire, APK, 8 h), rédaction
-   `docs/benchmarks/M9-*`, mise à jour `PARITY.md`/`M9.md` et clôture des portes.
+1. Moteur `wgpu` (`pixelity-render-gpu`) : device/probe, formats linéaires prémultipliés,
+   passes calques/masques/groupes/réglages/effets, surface Android.
+2. Intégration FFI `0.7.0` : sélection runtime, diagnostic, `requestViewport` optimisé
+   (prémultiplié, patchs), `presentViewport` et surface directe.
+3. Zéro-copie strict Android : plugin Kotlin `SurfaceProducer`, pont JNI/NDK confiné,
+   `CanvasPane` direct sans readback, écran bloquant de démarrage, validation Fold 8.
+4. Optimisations de fluidité : canevas résident tuilé/mipmappé, composition directe avec
+   checkpoints, caches fond/suffixe, transport patch et coalescing latest-wins.
+5. Mesures et outillage : campagne hôte M9, benchmark GPU drag, Fold 8, portes
+   `m9_gate.py`/`gpu_drag_gate.py`.

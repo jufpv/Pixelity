@@ -1,23 +1,9 @@
 # RTC-03 / RTC-04 / RTC-06 — Brosses de retouche : éclaircir/assombrir, netteté/adoucir, saturation
 
-- Statut : spécifié — implémentation vérifiée localement, avec écarts de profil (audit 2026-12-16, base bc51d9a)
+- Statut : implémenté — outil UI/session/cœur et campagne hôte M9 sous 2 s
 - Domaine : retouche
 - Cible : V1
 - Jalon : M8
-
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:lighten-darken — https://support.apple.com/guide/pixelmator-pro/pix0cc72b2fc/mac | 2026-12-15 | Guide v5.0 : pinceaux d'éclaircissement et d'assombrissement local, avec exposition réglable et plage tonale ciblée (ombres, tons moyens, hautes lumières) (reformulé). |
-| SRC-02 | G:sharpen-soften — https://support.apple.com/guide/pixelmator-pro/pix55d4027d6/mac | 2026-12-15 | Guide v5.0 : pinceaux de netteté et d'adoucissement locaux avec force réglable (reformulé). |
-| SRC-03 | G:saturation-brush — https://support.apple.com/guide/pixelmator-pro/pix818ea49a1/mac | 2026-12-15 | Guide v5.0 : pinceau de saturation/désaturation local avec force réglable (reformulé). |
-| SRC-04 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Outils `dodge` (« Éclaircir », raccourci O) et `burn` (« Assombrir », raccourci O) : `size` 1..300 px (défaut 60), `exposure` 0..1 (défaut 0,3), `range` choix `Tons moyens`/`Ombres`/`Hautes lumières` (défaut `Tons moyens`). Outils `sharpenBrush` (« Netteté »), `softenBrush` (« Adoucir »), `saturate` (« Saturer », raccourci R) : `size` 1..300 px (défauts 50/50/60), `strength` 0..1 (défaut 0,4). Tous groupe Retouche. |
-| SRC-05 | `docs/FEATURES.md` §7 (RTC-03, RTC-04, RTC-06), `docs/PLAN.md` §5 (M8), `docs/ARCHITECTURE.md` §3.1, §3.3 | 2026-12-15 | Retouche locale par pinceaux classiques, déterministes, sans ML ; non destructif par défaut, historique par geste (ADR-0017), moteur de pinceau pur et transactions (ADR-0020). |
-| SRC-06 | `core/pixelity-core/src/retouch.rs`, `core/pixelity-core/src/paint.rs`, ADR-0020, ADR-0033 | 2026-12-15 | Socle M8 `pixelity-core::retouch` (en cours) ; modèle de stamp/geste et accumulation par trait existant ; décision ADR-0033 : opérations classiques CPU pures, réversibilité COW. |
-| SRC-07 | Formules publiques usuelles des pinceaux de retouche (exposition, masque de plage tonale, masque flou, chroma) | 2026-12-15 | Concepts publics d'exposition en espace linéaire, de flou gaussien séparable et de décomposition luminance/chrominance ; formules retenues définies par nous. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
 
 ## Intention
 
@@ -233,7 +219,7 @@ Commun à toutes les brosses (défini par nous, déterministe) :
 - Retour visuel immédiat par frame de geste (les tuiles touchées sont recalculées sur le thread
   de travail Rust, coalescence par frame) ; vibration optionnelle au changement de plage ;
   TalkBack annonce outil, plage tonale et valeur ; mode tablette/landscape inchangé.
-- Aucun geste propriétaire : appui = stamp, glissement = trait, double-tap sur l'outil = réglages.
+- Aucun geste externe : appui = stamp, glissement = trait, double-tap sur l'outil = réglages.
 
 ## Vérification
 
@@ -241,3 +227,4 @@ Commun à toutes les brosses (défini par nous, déterministe) :
 |---|---|---|---|
 | 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-03-04-06-brosses-retouche.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/pixelity-core/src/retouch.rs` (socle M8). |
 | 2026-12-16 | Audit après fusion (`bc51d9a`) | Formules/identité/alpha/saturation/historique/verrouillage vérifiés ; profil hardness+pression ; perf de ces brosses non mesurée | `m8_retouch.rs` 26 verts, `pixelity-app/tests/m8_retouch.rs` 4 verts, Flutter retouche 11 verts ; voir `docs/M8.md` §3, §4.2, §4.6. |
+| 2026-12-16 | M9 | Brosses mesurées en campagne hôte 12 MP (trait 2 000 px), toutes ≤ 2 s | `core/pixelity-bench/m9/baseline.json` : `dodge` 19,02 ms, `burn` 18,62 ms, `sharpen` 89,85 ms, `soften` 76,42 ms, `saturate` 15,53 ms ; voir `docs/PERFORMANCE.md`. |

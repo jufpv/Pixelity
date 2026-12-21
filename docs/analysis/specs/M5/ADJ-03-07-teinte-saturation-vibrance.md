@@ -5,17 +5,6 @@
 - Cible : MVP (ADJ-03) / V1 (ADJ-07)
 - Jalon : M5
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:hue-saturation — https://support.apple.com/guide/pixelmator-pro/hue-saturation/mac | 2026-12-14 | Guide v5.0 : réglage de teinte, saturation et luminance par bandes de couleur, vibrance avec protection des tons de peau (reformulé). |
-| SRC-02 | G:color-grade — https://support.apple.com/guide/pixelmator-pro/color-grade/mac | 2026-12-14 | Guide v5.0 : étalonnage par roues lift/gamma/gain appliquées aux ombres, tons moyens et hautes lumières, avec préservation de la luminosité (reformulé). |
-| SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Descripteurs `hsl` (8 bandes, teinte −180..180°, saturation/luminance −1..1, chevauchement 0..1 défaut 0,5), `vibrance` (vibrance/saturation −1..1, protection des tons de peau défaut 1), `colorBalance` (plage Ombres/Tons moyens/Hautes lumières, teinte 0..360° défaut 180°, intensité 0..1 défaut 0, préservation de la luminosité défaut 1). |
-| SRC-04 | `docs/FEATURES.md` §4 (ADJ-03, ADJ-07) | 2026-12-14 | ADJ-03 « par bandes » (MVP) ; ADJ-07 lift/gamma/gain (V1). |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Ajuster sélectivement les teintes présentes dans l'image (huit familles de couleurs avec
@@ -162,7 +151,7 @@ les trois opérateurs, le pixel est dé-prémultiplié (`c = rgb / a`), traité,
 
 - Les conversions et espaces (OKLab/OKLCh), les centres et largeurs des bandes, la
   normalisation des poids, le modèle de vibrance et l'heuristique de protection des peaux
-  sont **définis par nous** : la référence documente les familles de couleurs et les contrôles,
+  sont **définis par nous** : le comportement spécifié documente les familles de couleurs et les contrôles,
   pas ces formules.
 - Le catalogue expose une seule paire teinte/intensité par plage d'étalonnage (roues
   simplifiées en coordonnées polaires) ; le cœur stocke un triplet par plage et applique les
@@ -190,4 +179,4 @@ les trois opérateurs, le pixel est dé-prémultiplié (`c = rgb / a`), traité,
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Validé (tests unitaires, corpus analytique, goldens) | `core/pixelity-core/tests/adjustments.rs` (`teinte_saturation_luminance`, `vibrance_et_protection_des_peaux`, `etalonnage_et_melangeur_de_canaux`, `alpha_transparence_et_pixels_transparents`) ; corpus `core/pixelity-render-cpu/tests/m5_color_corpus.rs` : effets directionnels HSL/vibrance/étalonnage et références analytiques `hsl` SSIM 1,000000 ΔE00 0,0001/0,4573, `vibrance` 0,999998 0,0142/0,7803, `colorBalance` 1,000000 0,0006/0,5159 ; goldens `m5_hsl_vibrance`, `m5_color_balance_mixer` ; UI (18 réglages, courbes, avant/après). Limite : implémentation HSL/vibrance en sRGB encodé et étalonnage linéaire simplifié par rapport aux formules OKLab de la fiche (voir `docs/M5.md` §6). |
+| 2026-12-14 | M5 | Validé (tests unitaires, corpus analytique, goldens) | `core/pixelity-core/tests/adjustments.rs` (`teinte_saturation_luminance`, `vibrance_et_protection_des_peaux`, `etalonnage_et_melangeur_de_canaux`, `alpha_transparence_et_pixels_transparents`) ; corpus `core/pixelity-render-cpu/tests/m5_color_corpus.rs` : effets directionnels HSL/vibrance/étalonnage et références analytiques `hsl` SSIM 1,000000 ΔE00 0,0001/0,4573, `vibrance` 0,999998 0,0142/0,7803, `colorBalance` 1,000000 0,0006/0,5159 ; goldens `m5_hsl_vibrance`, `m5_color_balance_mixer` ; UI (18 réglages, courbes, avant/après). Limite : implémentation HSL/vibrance en sRGB encodé et étalonnage linéaire simplifié par rapport aux formules OKLab de la fiche (voir `docs/M5.md` section 6). |

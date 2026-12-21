@@ -4,7 +4,7 @@
 - **Machine** : Apple M4, 10 cœurs (4 performance + 6 efficacité), macOS 27.0.1
 - **Profil** : `--release` (`lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`)
 - **Outil** : `cargo run -p pixelity-render-cpu --release --example compose_bench`
-- **Budget** : `docs/PLAN.md` §6 — **composition 8 calques 12 MP ≤ 120 ms**
+- **Budget** : `docs/PERFORMANCE.md` — **composition 8 calques 12 MP ≤ 120 ms**
 
 ## Scénario
 
@@ -64,5 +64,5 @@ Mesures complémentaires (même machine) :
 ## Références
 
 - `pixelity-render-cpu/examples/compose_bench.rs`
-- `docs/PLAN.md` §6, §7.3
+- `docs/PERFORMANCE.md`
 - ADR-0007 (tuiles, cache, dirty-rect)

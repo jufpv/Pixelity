@@ -11,7 +11,7 @@
 //! Les gestes continus (glissement d'un curseur, trait de pinceau) passent par
 //! `begin_gesture` / `update_gesture` / `end_gesture` : toutes les mises à jour
 //! d'un même geste remplacent l'entrée courante au lieu d'empiler une entrée
-//! par échantillon. C'est la coalescence exigée par `docs/PLAN.md` §5 (M3).
+//! par échantillon. C'est la coalescence exigée par le jalon M3.
 //!
 //! Les étiquettes et l'index reproduisent exactement la sémantique de la pile
 //! de M1 (`History`) : troncature de la branche future, profondeur minimale de

@@ -1,26 +1,9 @@
 # EFF-01 à EFF-11 — Effets non destructifs et pile d'effets
 
-- Statut : spécifié — implémenté et intégré Rust+FFI+Dart+UI (pile non destructive, presets UI) ; limites ciblées (audit 2026-12-16, base bc51d9a)
+- Statut : implémenté — pile non destructive Rust+FFI+Dart+UI, prépass d'effets tuilé avec `effect_halo` (M9)
 - Domaine : effets
 - Cible : V1 (EFF-01, EFF-03, EFF-09, EFF-11) / V2 (EFF-02, EFF-04 à EFF-08, EFF-10)
 - Jalon : M8
-
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:blur — https://support.apple.com/guide/pixelmator-pro/pix29c8be33c/mac | 2026-12-15 | Guide v5.0 : catégorie flous (gaussien, mouvement, radial, zoom, bokeh, objectif), réglages de rayon, angle, distance, diaphragme, qualité (reformulé). |
-| SRC-02 | G:distortion — https://support.apple.com/guide/pixelmator-pro/pixrw43z36ln/mac | 2026-12-15 | Guide v5.0 : distorsions (bosselage, contraction/expansion, tourbillon, verre, ondulation, déplacement) par déformation de l'image (reformulé). |
-| SRC-03 | G:sharpen-effect — https://support.apple.com/guide/pixelmator-pro/pix6g0vn51xp/mac | 2026-12-15 | Guide v5.0 : effets de netteté : masque de netteté et accentuation des bords (reformulé). |
-| SRC-04 | G:effect-categories — https://support.apple.com/guide/pixelmator-pro/pix502jmg4lg/mac | 2026-12-15 | Guide v5.0 : catégories d'effets (couleur, tuilage, stylisation, demi-teintes, générateurs) et paramètres associés (reformulé). |
-| SRC-05 | G:effects — https://support.apple.com/guide/pixelmator-pro/pix6zmny4xl5/mac | 2026-12-15 | Guide v5.0 : application d'effets non destructifs et empilement/combinaison d'effets sur un calque (reformulé). |
-| SRC-06 | G:fill — https://support.apple.com/guide/pixelmator-pro/pix38ba7f0c9/mac | 2026-12-15 | Guide v5.0 : remplissage par couleur, dégradé ou motif (reformulé). |
-| SRC-07 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | **31 descripteurs d'effets** répartis en 9 catégories (Flou (`gaussian`, `motion`, `radial`, `zoom`, `bokeh`, `lens`), Distorsion (`bump`, `pinch`, `twirl`, `glass`, `ripple`, `displace`), Netteté (`unsharp`, `edges`), Couleur (`vintage`, `crossProcess`, `bleach`, `sepia`), Tuilage (`tile`, `kaleidoscope`, `offset`), Stylisation (`posterize`, `comic`, `oil`, `crystallize`), Demi-teintes (`halftoneDots`, `halftoneLines`), Générateurs (`clouds`, `noise`), Autres (`vignette`, `glow`). Contrôles, plages et défauts exacts détaillés ci-dessous. Le catalogue expose aussi les réglages `denoise`, `deband`, `sharpen`, `colorMatch`, `superResolution` (traités dans les fiches RTC/AIM M8) et l'outil `fill`/`gradient` (M4/PNT-05). |
-| SRC-08 | `docs/FEATURES.md` §6 (EFF-01 à EFF-11), `docs/PLAN.md` §5 (M8), `docs/ARCHITECTURE.md` §3.1, §3.2, §7.3 | 2026-12-15 | Effets et empilement non destructif : propriétés/calques, jamais pixels écrasés sans rastérisation explicite ; rendu CPU déterministe (vérité), tuiles 256², cache par révision, pipeline linéaire prémultiplié, alpha préservé. |
-| SRC-09 | `core/pixelity-core/src/effects.rs`, `core/pixelity-core/src/lib.rs`, ADR-0033, ADR-0023, ADR-0029 | 2026-12-15 | Socle pur `pixelity-core::effects` prévu M8 (en cours) ; ADR-0033 : effets classiques déterministes CPU dans le cœur + assets par tuiles, sans ML ; ADR-0023 (pipeline des réglages non destructifs) et ADR-0029 (caches d'assets par révision) fournissent le modèle d'intégration. |
-| SRC-10 | Concepts publics : flou gaussien séparable, flou de mouvement/radial/zoom par agrégation d'échantillons, noyau bokeh polygonal, champ de déplacement inverse, bruit de valeur/fBm, tramage ordonné/demi-teintes, postérisation, filtres Kuwahara/Voronoi, TPDF | 2026-12-15 | Concepts classiques publics de traitement d'image ; toutes les formules, normalisations, bornes et paramètres internes sont définis par nous, aucune implémentation ni preset tiers copié. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
 
 ## Intention
 
@@ -145,12 +128,12 @@ selon le cas) dans le même repère document. Le centre normalisé est `(cx·w, 
   non destructif ; côté effets, aucun identifiant `fill` n'est ajouté au catalogue M8. Un
   remplissage est stocké comme contenu déclaratif (couleur unie, dégradé linéaire/radial/
   angulaire/réfléchi avec arrêts, ou motif = pavé déterministe généré par nos soins ou image
-  fournie par l'utilisateur). Le motif par défaut n'est jamais extrait d'une application tierce.
+  fournie par l'utilisateur). Le motif par défaut est généré par nos soins.
 - **EFF-10 Presets d'effets** : presets **définis par nous** (jeux de paramètres d'un ou
   plusieurs effets, par exemple « Flou doux », « Vieux papier », « Contraste noir et blanc »),
   stockés comme données déclaratives (identifiant stable, ordre d'effets, contrôles) ; appliquer
   un preset crée des instances d'effets modifiables (aucun écrasement) en une entrée
-  d'historique « Preset — <nom> ». Aucun preset propriétaire n'est copié ou embarqué.
+  d'historique « Preset — <nom> ». Aucun preset externe n'est copié ou embarqué.
 - **EFF-11 Empilement non destructif** : liste ordonnée d'instances d'effets par calque (et/ou
   calque d'effet dédié). Évaluation en composition :
   1. partir du contenu du calque (raster/vectoriel/texte rastérisé) en linéaire prémultiplié ;
@@ -248,22 +231,22 @@ selon le cas) dans le même repère document. Le centre normalisé est `(cx·w, 
   avec noyaux bornés) ; preview ≥ 30 fps sur viewport visible pour un slider (tuiles visibles
   uniquement) ; aucun calcul d'image en Flutter ; buffer mémoire borné (pas d'explosion pour
   rayon 200 px ou pile longue).
-  **Partiel** : hôte Apple M4, 12 MP, défauts, 5 passes : `gaussian` 375,8 ms, `bokeh`
-  **959,5 ms** (marge 52 %, contre ≈ 2 029 ms avant), `twirl` 104,7 ms, `oil` 324,3 ms (marge
-  84 %). **Reste** : preview 30 fps et Android non mesurés, rayons extrêmes/piles longues non
-  mesurés, rendu prépass plein buffer (RSS ≈ 646 Mio `gaussian`, ≈ 463 Mio `bokeh`/`twirl`/
-  `oil`) malgré l'API tuilée disponible non branchée dans le renderer.
+  **Vérifié sur hôte M9** : campagne consolidée 12 MP, 31/31 effets ≤ 2 s (`bokeh` 968,05 ms
+  max, `motion` 852,45 ms, `zoom` 713,15 ms, `gaussian` 347,50 ms, `oil` 324,70 ms). Le
+  prépass d'effets est tuilé avec `effect_halo` dans le renderer pour les opérateurs locaux ;
+  les remappages globaux (`tile`/`kaleidoscope`/`offset`) restent en plein buffer. **Reste** :
+  preview 30 fps et Android non mesurés, rayons extrêmes/piles longues non mesurés.
 - [ ] `displace` sans carte = identité ; avec carte = déplacement conforme au signe/échelle ;
   `clouds`/`noise` sans seed explicite respectent la graine fixe par instance ; `lens`/`oil`
   (présents au catalogue au-delà des 29 effets de la liste initiale) sont couverts.
   **Partiel vérifié** : `displace` sans carte = identité documentée ; `clouds.seed` et `noise`
   par instance testés ; `lens`/`oil` implémentés et testés. **Reste** : aucun chemin de carte
   pour `displace` (identité uniquement, pas de test avec carte).
-- [x] Aucun preset, asset, motif ou libellé propriétaire ; presets propres définis par nous ;
+- [x] Aucun preset, asset, motif ou libellé externe ; presets propres définis par nous ;
   aucun modèle/ONNX ; tests UI widget des panneaux d'effets verts, `flutter analyze` sans
   avertissement.
   **Vérifié** : 8 presets propres mono-effet dans `ui/lib/domain/catalog.dart` (validés par
-  `m8_effects_stack_test.dart`), aucun asset/modèle/ONNX/propriétaire, tests UI Effets verts
+  `m8_effects_stack_test.dart`), aucun asset/modèle/ONNX/externe, tests UI Effets verts
   (10 + 9 tests), `flutter analyze` sans problème. **Limite** : presets mono-effet appliqués
   au brouillon de contrôles (pas multi-effets ni d'entrée « Preset — <nom> »).
 
@@ -306,12 +289,12 @@ selon le cas) dans le même repère document. Le centre normalisé est `(cx·w, 
   `catalog.dart` en plus des 29 nommés dans la commande de mise à jour) sont spécifiés et
   implémentés comme noyaux classiques déterministes dans le cœur pur/adaptateur CPU ; les
   formules, seuils, échantillonnages, normalisations et graines sont **définis par nous**.
-  La référence publique documente les catégories et contrôles, pas les équations.
+  Les catégories et contrôles sont définis ci-dessus ; les équations sont définies par nous.
 - Plusieurs effets sont des **approximations classiques** (flou de mouvement/radial/zoom par
   nombre borné d'échantillons, bokeh par noyau polygonal, verre par bruit de valeur haché,
   huile par Kuwahara simplifié, cristallisation par Voronoï sur grille, bande dessinée par
   postérisation + contours, tramage par grille tournée) : le rendu peut différer par des
-  détails esthétiques de la référence ; les compromis précision/performance sont assumés et
+  détails esthétiques du comportement spécifié ; les compromis précision/performance sont assumés et
   couverts par nos goldens.
 - Les effets sont appliqués en linéaire prémultiplié pour les flous/distorsions/couleur ; les
   opérations de quantification (postérisation, tramage) s'effectuent en sRGB encodé car elles
@@ -341,3 +324,4 @@ selon le cas) dans le même repère document. Le centre normalisé est `(cx·w, 
 |---|---|---|---|
 | 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/EFF-01-11-effets.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/pixelity-core/src/effects.rs` (socle M8 en cours), `ui/lib/domain/catalog.dart` (31 descripteurs). |
 | 2026-12-16 | Audit après fusion (`bc51d9a`) | Moteur/API tuilée, pile Rust+FFI+Dart+UI, archive/WAL et cache renderer vérifiés ; formules alignées ; bokeh 959,5 ms / oil 324,3 ms | `m8_effects.rs` 36, `m8_effects_stack.rs` (core 4 + app 6), `pixelity-io/m8_effects.rs` 3, `render-cpu/m8_effects.rs` 3, Flutter `m8_effects_stack_test.dart` 9 + `m8_effects_panel_test.dart` 10 + parité 3, `cargo test --workspace` 697 verts, `flutter test` 247 verts, `flutter analyze` vert ; limites : prépass plein buffer non branché sur `apply_effect_tiled`, presets mono-effet, `displace` sans carte, pas de golden PNG. Voir `docs/M8.md` §3–§4. |
+| 2026-12-16 | M9 | Prépass d'effets tuilé avec `effect_halo` branché dans le renderer ; campagne hôte 31/31 effets ≤ 2 s | `pixelity-render-cpu/tests/m8_effects.rs`, `core/pixelity-bench/m9/baseline.json` (`bokeh` 968,05 ms max) ; voir `docs/PERFORMANCE.md`. |

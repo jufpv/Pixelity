@@ -5,7 +5,7 @@
 - **Profil** : `--release` (`lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`)
 - **Outil** :
   - `cargo run -p pixelity-io --release --example io_bench`
-- **Budgets** : `docs/PLAN.md` §6 — ouverture 12 MP JPEG (affichage
+- **Budgets** : `docs/PERFORMANCE.md` — ouverture 12 MP JPEG (affichage
   complet) **≤ 1,5 s** et export JPEG qualité 90, 12 MP **≤ 800 ms**.
 - **Portée de la mesure** : moteur hôte (crate `pixelity-io`), sans tablette
   Android réelle ni latence FFI/Flutter. Les chiffres Android restent à relever
@@ -266,7 +266,7 @@ cd ..
 
 ## Références
 
-- `docs/PLAN.md` §6 (budgets), §7.3 (comparaison de performance)
+- `docs/PERFORMANCE.md`
 - `docs/benchmarks/M5-couleur.md`
 - `core/pixelity-io/examples/io_bench.rs`
 - `core/pixelity-io/src/{codec.rs,imgn.rs,wal.rs}`

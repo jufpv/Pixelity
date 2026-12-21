@@ -133,7 +133,7 @@ Contraintes :
   - `pixelity-ffi` : commandes et DTO, `API_VERSION` 0.4.1 ;
   - Flutter : aperçu local du cadre/grille/poignées, gestes un doigt / deux doigts ;
   - tests : non-régression des 12 goldens M3, nouveaux goldens recadrage/transformation/masque,
-    tests d'annulation exacte, comparaison à la référence selon §7.1.
+    tests d'annulation exacte, comparaison à la vérité CPU selon les seuils de parité.
 
 ## Réversibilité
 
@@ -147,11 +147,10 @@ performance imposant un rendu GPU du viewport transformé.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M4), §6 (budget), §7.1 (seuils)
+- `docs/M4.md`, budget de performance, seuils de parité
 - `docs/FEATURES.md` CRV-01, CRV-07, LYR-16, UI-03
 - `docs/analysis/specs/M4/CRV-01-recadrage-redressement.md`
 - `docs/analysis/specs/M4/CRV-07-LYR-16-transformation-libre.md`
 - `docs/analysis/specs/M4/UI-03-PLT-03-gestes-stylet.md`
-- `docs/M3.md` §6.3 (goldens), §7 (limites)
+- `docs/M3.md` section 6.3 (goldens), §7 (limites)
 - ADR-0003 (modèle couleur), ADR-0007 (tuiles), ADR-0017 (historique), ADR-0018 (modèle de rendu)
-- `docs/clean-room/JOURNAL-M4.md`

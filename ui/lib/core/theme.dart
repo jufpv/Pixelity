@@ -2,8 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// Jetons de design de Pixelity.
 ///
-/// Palette et typographie propres au projet : aucun mimétisme visuel avec
-/// l'application de référence (voir docs/clean-room/PROTOCOL.md).
+/// Palette et typographie propres à Pixelity.
 abstract final class Pal {
   static const bg = Color(0xFF0D0F14);
   static const surface = Color(0xFF15171F);

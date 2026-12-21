@@ -9,7 +9,7 @@
 //! Une tuile stocke des [`Rgba8`] **sRGB non prémultipliés**, ligne par ligne,
 //! toujours à sa taille pleine (les tuiles de bord sont complétées de
 //! transparent). Ce format compact (256 Kio par tuile) tient dans le budget
-//! mémoire de `docs/PLAN.md` §6 ; la conversion linéaire a lieu au moment de la
+//! mémoire de `docs/PERFORMANCE.md` ; la conversion linéaire a lieu au moment de la
 //! composition.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};

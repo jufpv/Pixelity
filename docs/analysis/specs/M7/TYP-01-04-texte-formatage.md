@@ -5,23 +5,6 @@
 - Cible : V1
 - Jalon : M7
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:text-basic — https://support.apple.com/guide/pixelmator-pro/pix41ee61ea3/mac | 2026-12-14 | Guide v5.0 : création d'un calque texte par un appui sur le canevas, saisie de contenu multiligne, édition du texte du calque sélectionné dans un panneau dédié (reformulé). |
-| SRC-02 | G:text-characters — https://support.apple.com/guide/pixelmator-pro/pix2919203b3/mac | 2026-12-14 | Guide v5.0 : réglages de police, corps, graisse, interlettrage, interligne, ligatures et options de glyphes (reformulé). |
-| SRC-03 | G:fonts — https://support.apple.com/guide/pixelmator-pro/pix53569f10f/mac | 2026-12-14 | Guide v5.0 : choix de la famille de police parmi une bibliothèque installée, recherche et application au texte sélectionné (reformulé). |
-| SRC-04 | G:text-align — https://support.apple.com/guide/pixelmator-pro/pixdb383380b/mac | 2026-12-14 | Guide v5.0 : alignement gauche, centré, droite et justifié, et espacement du texte (reformulé). |
-| SRC-05 | G:text-color — https://support.apple.com/guide/pixelmator-pro/pix48c86f324/mac | 2026-12-14 | Guide v5.0 : choix de la couleur du texte via le sélecteur de couleur (reformulé). |
-| SRC-06 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Outil `text` : `font` (choix `Inter`, `Source Serif`, `JetBrains Mono`, `Playfair Display`, `Archivo`), `size` 6..400 px (défaut 48), `weight` [Light, Regular, Medium, Semibold, Bold, Black], `tracking` −0,1..0,5 em (défaut 0, pas 0,001), `lineHeight` 0,8..2,4 em (défaut 1,2, pas 0,01), `align` [Gauche, Centré, Droite, Justifié]. |
-| SRC-07 | `core/pixelity-core/src/text.rs`, `core/pixelity-core/src/layer.rs` | 2026-12-14 | `TextData { content, font_family, font_size, font_weight, color, align, tracking, line_height, ligatures, position, max_width, path_layer_id, path_offset, path_flip, path_spacing }`, `TextAlign`, `LayerKind::Text`, `Layer.text: Option<TextData>`. |
-| SRC-08 | `core/pixelity-render-cpu/src/text.rs`, `core/pixelity-render-cpu/Cargo.toml` | 2026-12-14 | Contrat `FontRegistry::bundled()/from_dir()/family_names()`, `rasterize_text_tile(&TextData, Option<&VectorPath>, TileId, doc_width, doc_height, &FontRegistry) -> Option<Tile>`, `text_to_path`, `text_bounds`, `bundled_font_count`, `TextError` ; dépendances `cosmic-text = "0.19"`, `swash = "0.2"`. |
-| SRC-09 | `ui/lib/domain/models.dart`, `ui/lib/domain/session.dart`, `ui/lib/data/mock_session.dart` | 2026-12-14 | Miroir Dart `TextData` (défauts : contenu « Texte », Inter, 48 px, graisse 400, blanc, gauche, tracking 0, interligne 1,2, ligatures vraies, x/y 0, maxWidth, paramètres de tracé) ; `addTextLayer`, `updateTextLayer` ; historique « Texte — <police> » / « Modifier le texte — <nom> ». |
-| SRC-10 | `docs/ARCHITECTURE.md` §3.1, §7.3, §8.1, §9 ; `docs/PLAN.md` §5 (M7), §6 ; `docs/FEATURES.md` §9 (TYP-01..04) | 2026-12-14 | Façonnage `cosmic-text` + rasterisation `swash`, polices OFL embarquées + port `FontProvider`, rendu CPU référence, DoD M7 : rendu texte à ±1 px sur 20 polices libres, panneaux flottants, cibles ≥ 48 dp. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Ajouter et mettre en forme du texte éditable dans un document : saisir un contenu multiligne
@@ -96,7 +79,7 @@ fidèle, non destructif et modifiable à tout moment.
 | 20 | Bebas Neue | Sans-serif capitales condensée | 400 |
 
 Chaque famille est embarquée sous licence **SIL Open Font License 1.1** avec son fichier de
-licence ; aucune police propriétaire, aucune extraction de police système ou de la référence.
+licence ; aucune police externe, aucune extraction de police système ou du comportement spécifié.
 Les fichiers sont intégrés à l'application (assets Rust du crate de rendu) et le registre
 `FontRegistry::bundled()` retourne exactement ces 20 noms ; `bundled_font_count()` retourne
 le nombre de familles embarquées effectivement chargées (20). La graisse demandée est
@@ -269,12 +252,12 @@ positionnement, qui sont notre spécification testable.
       embarquées × chaînes de test (latin, accents français, chiffres, ligatures `fi`/`fl`,
       multiligne, alignements gauche/centré/droite/justifié, tracking/interligne variés) :
       la boîte englobante du bloc, la ligne de base et l'origine de chaque glyphe façonnées
-      par notre chaîne diffèrent de la référence de façonnage `cosmic-text`/`swash` (ou des
+      par notre chaîne diffèrent du comportement spécifié de façonnage `cosmic-text`/`swash` (ou des
       métriques du fichier de police) de **≤ 1 px**, et le rendu rasterisé par tuiles est
       identique bit-à-bit entre composition complète et découpage 256² (goldens pixel).
 - [ ] Les 20 familles OFL listées sont effectivement embarquées (`bundled_font_count() == 20`,
       `family_names()` contient exactement les 20 noms), chacune avec licence OFL 1.1
-      présente ; aucune police propriétaire ni système n'est chargée pour le rendu par défaut.
+      présente ; aucune police externe ni système n'est chargée pour le rendu par défaut.
 - [ ] Contenu multiligne : `\n` crée une nouvelle ligne à `line_height × font_size` ; les
       quatre alignements sont conformes (centré/droite calculés sur la largeur du bloc ou
       `max_width` ; justifié distribue les espaces des lignes non finales uniquement, sans
@@ -317,7 +300,7 @@ positionnement, qui sont notre spécification testable.
 - Le positionnement du bloc utilise le coin haut-gauche de la première **ligne de base** à
   `(position.x, position.y)` (conforme au commentaire du contrat `TextData`) ; la hauteur
   de ligne est `line_height × font_size` de ligne de base à ligne de base. Ces conventions
-  sont définies par nous, la référence ne publiant pas ses formules.
+  sont définies par nous, le comportement spécifié ne publiant pas ses formules.
 - Le façonnage est délégué à `cosmic-text 0.19` et la rasterisation à `swash 0.2`, versions
   épinglées pour la reproductibilité ; pas de hinting, pas de subpixel RGB, couverture alpha
   lissée en niveaux de gris, rendu identique écran/export. Le GPU réutilisera les glyphes en

@@ -5,21 +5,6 @@
 - Cible : MVP (DOC-02, DOC-03) / V1 (DOC-15) / V2 (formats expérimentaux, RAW)
 - Jalon : M6
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:open-document — https://support.apple.com/guide/pixelmator-pro/open-document/mac | 2026-12-14 | Guide v5.0 : ouverture d'une image ou d'un document depuis le stockage ou une source partagée (reformulé). |
-| SRC-02 | G:save-close — https://support.apple.com/guide/pixelmator-pro/save-close/mac | 2026-12-14 | Guide v5.0 : enregistrement au format natif et export vers des formats d'image courants (reformulé). |
-| SRC-03 | G:media-formats — https://support.apple.com/guide/pixelmator-pro/media-formats/mac | 2026-12-14 | Guide v5.0 : formats d'image pris en charge à l'ouverture et à l'export, formats étendus réservés à des usages avancés (reformulé). |
-| SRC-04 | G:color-management — https://support.apple.com/guide/pixelmator-pro/color-management/mac | 2026-12-14 | Guide v5.0 : profil colorimétrique attaché au document et conservation des couleurs à l'ouverture et à l'export (reformulé). |
-| SRC-05 | `core/pixelity-io/src/codec.rs`, `core/pixelity-io/src/lib.rs` | 2026-12-14 | Contrat public : `ImageFormat` (PNG, JPEG, WebP, TIFF, HEIC), `ImageMetadata`, `DecodedImage`, `EncodeOptions`, `detect_format`, `decode_image`, `metadata`, `encode_image`, `IoError { code, message }`. |
-| SRC-06 | `core/pixelity-color/src/lib.rs` | 2026-12-14 | Adaptateur `lcms2` : `icc_bytes` pour les 5 profils du catalogue, `transform_rgba8` / `convert_rgba8` (intention relative, alpha et pixels transparents préservés), profil Gray traité par conversion pure. |
-| SRC-07 | `docs/ARCHITECTURE.md` §4 et §8.2, `docs/PLAN.md` §5 (M6) et §6, `docs/FEATURES.md` §1 (DOC-02, DOC-03, DOC-12, DOC-13, DOC-14) | 2026-12-14 | Périmètre M6 : import JPEG/PNG/WebP/TIFF/HEIC avec EXIF, orientation et ICC ; export réel ; ouverture 12 MP ≤ 1,5 s ; export 12 MP ≤ 800 ms ; PSD/PDF/SVG et RAW différés. |
-| SRC-08 | `core/pixelity-core/src/export.rs`, `core/pixelity-core/src/document.rs`, `ui/lib/domain/session.dart` | 2026-12-14 | `ExportSettings { format, quality, scale, profile, keep_metadata, transparent }`, plages et échelle, `ExportArtifact { bytes, fileName, mimeType, message, width, height }`, `Document { name, width, height, resolution, color_space, bit_depth }`. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Ouvrir une photo ou une image courante (JPEG, PNG, WebP, TIFF, HEIC) dans un document
@@ -60,7 +45,7 @@ altérer la session en cours.
 | PSD | `38 42 50 53` | `.psd` | `image/vnd.adobe.photoshop` | erreur `unsupported_format` | erreur `unsupported_format` | DOC-12/13, V2. |
 | PDF | `%PDF-` | `.pdf` | `application/pdf` | erreur `unsupported_format` | erreur `unsupported_format` | DOC-14, V2. |
 | SVG | XML / balise `<svg` | `.svg` | `image/svg+xml` | erreur `unsupported_format` | erreur `unsupported_format` | DOC-14, V2. |
-| RAW (DNG, CR2, NEF, ARW…) | marqueurs TIFF/RAW ou boîte propriétaire | — | — | erreur `unsupported_format` | — | DOC-10, adaptateur optionnel V2, hors M6. |
+| RAW (DNG, CR2, NEF, ARW…) | marqueurs TIFF/RAW ou boîte externe | — | — | erreur `unsupported_format` | — | DOC-10, adaptateur optionnel V2, hors M6. |
 
 ## Paramètres
 
@@ -106,14 +91,14 @@ altérer la session en cours.
 ## Algorithme de référence
 
 Défini par nous à partir des standards publics (PNG, JPEG/JFIF, WebP, TIFF/EXIF, ISO BMFF/HEIF,
-ICC) et du contrat `pixelity-io` ; aucune structure propriétaire n'est reprise.
+ICC) et du contrat `pixelity-io` ; aucune structure externe n'est reprise.
 
 1. **Détection par signature** : `detect_format(bytes)` inspecte les octets magiques listés
    ci-dessus. L'extension du nom et le type MIME fourni par le sélecteur ne servent jamais à
    choisir le décodeur (ils ne servent qu'au nom d'affichage et au dialogue SAF). Une signature
    inconnue, vide ou tronquée renvoie `unsupported_format`. Un TIFF porteur de marqueurs RAW
    (DNG `DNGVersion` 50706, signature `CR` à l'offset 8 pour CR2, ORF/RW2/RAF ou boîte RAW
-   propriétaire) est refusé en `unsupported_format` et n'est jamais décodé comme TIFF standard
+   externe) est refusé en `unsupported_format` et n'est jamais décodé comme TIFF standard
    en M6 (voir DOC-10).
 2. **Décodage** : chaque décodeur produit une grille RGBA8 non prémultipliée, ligne par ligne.
    - PNG : lecture des canaux, palette et transparence `tRNS` converties en alpha ; niveaux de
@@ -292,7 +277,7 @@ ICC) et du contrat `pixelity-io` ; aucune structure propriétaire n'est reprise.
   sont pas testés sur appareil réel (APK debug compilé seulement) ; la copie presse-papiers
   reste un placeholder V1 ; `.imgn` ne conserve pas d'historique undo.
 - Les estimations de taille, la mise en page et les libellés de la feuille d'export sont
-  propres à Pixelity ; aucun format ou nom de preset n'est repris de la référence.
+  propres à Pixelity ; aucun format ou nom de preset n'est repris du comportement spécifié.
 - TIFF est encodé sans perte en 8 bits ; le choix exact du codec de compression sans perte
   interne est un détail d'implémentation testé par aller-retour pixel-exact.
 

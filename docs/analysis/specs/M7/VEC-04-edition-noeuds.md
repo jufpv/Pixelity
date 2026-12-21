@@ -5,20 +5,6 @@
 - Cible : V1
 - Jalon : M7
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:edit-paths — https://support.apple.com/guide/pixelmator-pro/pix96f612bcc/mac | 2026-12-14 | Guide v5.0 : sélection de nœuds, déplacement des points d'ancrage et des poignées, conversion entre points angulaires et lisses, ajout et suppression de nœuds, affichage des poignées (reformulé). |
-| SRC-02 | G:pen — https://support.apple.com/guide/pixelmator-pro/pix772c60322/mac | 2026-12-14 | Guide v5.0 : les tracés de la plume sont constitués de nœuds éditables avec poignées entrantes et sortantes (reformulé). |
-| SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Outil `nodes` (« Édition de tracés », groupe Vecteur, raccourci A) : `showHandles` « Afficher les poignées » (interrupteur, défaut 1), `rubberBand` « Sélection élastique » (interrupteur, défaut 0). |
-| SRC-04 | `core/pixelity-core/src/vector.rs` | 2026-12-14 | Contrat `VectorPath::move_node(subpath, index, delta)`, `insert_node`, `remove_node`, `toggle_smooth`, `hit_test_fill(point, rule)`, `sample_at(t)`, `PathNode { point, in_handle, out_handle, smooth }`, `PathNode::smooth`. Poignées relative à l'ancre. |
-| SRC-05 | `ui/lib/domain/models.dart`, `ui/lib/domain/session.dart`, `ui/lib/data/mock_session.dart` | 2026-12-14 | Miroir Dart `PathNodeData`, `SubpathData`, `VectorPathData` ; contrat `updateVectorLayer(id, VectorData)` ; historique « Modifier le tracé — <nom> » (icône `timeline`). |
-| SRC-06 | `docs/ARCHITECTURE.md` §3.2, §3.3, §7.2, §9 ; `docs/PLAN.md` §5 (M7), §6 | 2026-12-14 | Historique par instantanés COW avec gestes coalescés (`begin_gesture`/`update_gesture`), hit-testing des poignées délégué au cœur, overlays locaux Flutter, canevas 60 fps, cibles ≥ 48 dp. |
-| SRC-07 | `docs/FEATURES.md` §9 (VEC-04) | 2026-12-14 | Édition de tracés (nœuds, poignées), cible V1, DoD M7 : édition de nœuds à 60 fps. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Modifier finement un tracé vectoriel existant (issu d'une forme convertie, de la Plume, de la
@@ -277,13 +263,13 @@ splitting de Bézier et de contrainte des poignées sont notre conception.
 
 - Les rayons de hit-test généreux (16 dp écran, zone tactile ≥ 48 dp), le double-tap
   d'insertion et la bascule lisse/angulaire par double-tap/bouton sont des adaptations
-  tactiles définies par nous ; la référence repose sur des clics souris et raccourcis clavier
+  tactiles définies par nous ; le comportement spécifié repose sur des clics souris et raccourcis clavier
   plus fins.
 - Le nœud lisse impose par défaut des poignées symétriques (`h_opp = −h`) ; une action
   « poignées indépendantes » permet de conserver la colinéarité avec des longueurs
   distinctes, et « casser la tangente » convertit en angulaire sans effacer les poignées.
   Ces variantes sont propres à notre outil.
-- La conversion lisse → angulaire supprime les poignées (coin net) ; la référence peut
+- La conversion lisse → angulaire supprime les poignées (coin net) ; le comportement spécifié peut
   conserver les courbes dans certains cas, mais le comportement retenu est plus prévisible et
   testable.
 - L'insertion de nœud scinde exactement la courbe (de Casteljau) au lieu d'ajouter un simple

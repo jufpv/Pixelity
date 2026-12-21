@@ -5,15 +5,6 @@
 - Cible : MVP
 - Jalon : M4
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:brushes — https://support.apple.com/guide/pixelmator-pro/pixdcaa7cd75/mac | 2026-12-14 | Guide v5.0 : outil gomme avec taille, dureté, opacité et restauration de pixels (reformulé). |
-| SRC-02 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Descripteur `erase` : taille 1..500 px défaut 60, dureté 0..1 défaut 0,6, opacité 0..1 défaut 1, bascule « Restaurer les pixels » défaut 0 ; presets « Gomme douce » et « Gomme nette ». |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Effacer (réduire l'alpha) localement sur le calque actif avec une trace continue, réactive à la
@@ -88,13 +79,13 @@ changent la composition sur la base et l'écriture :
 
 - [ ] Golden interne : sortie du moteur **pixel-exacte** sur mires alpha (couverture 0, 128,
       255), dureté, flux, opacité, pression, inclinaison et sélection.
-- [ ] Comparaison perceptuelle à l'application de référence : classe **Retouche** de
-      `docs/PLAN.md` §7.1 — SSIM ≥ 0,970, ΔE00 moyen ≤ 2,5, max ≤ 6,0.
+- [ ] Critères perceptuels : classe **Retouche** de
+      seuils perceptuels documentés — SSIM ≥ 0,970, ΔE00 moyen ≤ 2,5, max ≤ 6,0.
 - [ ] La couleur RGB non prémultipliée des pixels partiellement effacés est préservée ; seul
       l'alpha change (pixel à alpha 0 devenant transparent).
 - [ ] Un seul niveau d'annulation par geste ; annulation/rétablissement exacts.
 - [ ] Zones sales bornées aux touches ; aucune tuile hors zone invalidée.
-- [ ] Performance : trait 2048² à 60 fps, input-to-photon ≤ 50 ms (`docs/PLAN.md` §6, DoD M4) ;
+- [ ] Performance : trait 2048² à 60 fps, input-to-photon ≤ 50 ms (`docs/PERFORMANCE.md`, DoD M4) ;
       entrées 120 Hz consommées sans retard.
 - [ ] Preview et rendu final identiques ; aucun pixel calculé dans Flutter.
 - [ ] Aucun libellé de marque dans l'interface.
@@ -107,7 +98,7 @@ changent la composition sur la base et l'écriture :
   nécessiterait une copie de référence dédiée, hors décision M4.
 - La gomme par couleur (PNT-06) est hors M4.
 - L'accumulation et le profil radial sont partagés avec le pinceau et définis par nous ; pas
-  de reprise d'un algorithme ou d'une ressource propriétaire.
+  de reprise d'un algorithme ou d'une ressource externe.
 - La gomme n'altère pas les canaux RGB stockés ; le rendu linéaire prémultiplié applique la
   réduction d'alpha au moment de la composition.
 
@@ -125,4 +116,4 @@ changent la composition sur la base et l'écriture :
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M4 | Fiche rédigée (spécifié) | Revue croisée avec `ui/lib/domain/catalog.dart`, `docs/FEATURES.md`, `docs/PLAN.md` §5–§7 et `docs/adr/0020-moteur-pinceau-transactions.md` ; implémentation et goldens/benchmarks M4 attendus. |
+| 2026-12-14 | M4 | Fiche rédigée (spécifié) | Revue croisée avec `ui/lib/domain/catalog.dart`, `docs/FEATURES.md`, `docs/PERFORMANCE.md` et `docs/adr/0020-moteur-pinceau-transactions.md` ; implémentation et goldens/benchmarks M4 attendus. |

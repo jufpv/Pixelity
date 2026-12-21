@@ -5,21 +5,6 @@
 - Cible : MVP
 - Jalon : M6
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:open-document — https://support.apple.com/guide/pixelmator-pro/open-document/mac | 2026-12-14 | Guide v5.0 : ouverture d'un document ou d'une image depuis le stockage de l'appareil ou une source partagée (reformulé). |
-| SRC-02 | G:save-close — https://support.apple.com/guide/pixelmator-pro/save-close/mac | 2026-12-14 | Guide v5.0 : enregistrement du document vers un emplacement choisi par l'utilisateur (reformulé). |
-| SRC-03 | G:quick-export — https://support.apple.com/guide/pixelmator-pro/quick-export/mac | 2026-12-14 | Guide v5.0 : export rapide et envoi vers une autre application ou un service de partage (reformulé). |
-| SRC-04 | G:media-formats — https://support.apple.com/guide/pixelmator-pro/media-formats/mac | 2026-12-14 | Guide v5.0 : types de fichiers image et documents associés aux exports (reformulé). |
-| SRC-05 | `docs/FEATURES.md` §1 (DOC-18) et §13 (PLT-01) | 2026-12-14 | DOC-18 partager (feuille de partage, MVP) ; PLT-01 stockage Android (SAF) et partage (source O, MVP). |
-| SRC-06 | `docs/PLAN.md` §5 (M6), `docs/ARCHITECTURE.md` §5, §8.2 | 2026-12-14 | M6 : partage Android (SAF, `ShareSheet`), import/export via stockage système. |
-| SRC-07 | Android Developers — Storage Access Framework et FileProvider (documentation publique) | 2026-12-14 | `ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`, `ContentResolver.openInputStream` / `openOutputStream`, `OpenableColumns.DISPLAY_NAME`, `FileProvider.getUriForFile`, `ACTION_SEND` avec `FLAG_GRANT_READ_URI_PERMISSION`, aucune permission de stockage requise pour SAF. |
-| SRC-08 | `ui/android/app/src/main/AndroidManifest.xml`, `ui/android/app/src/main/kotlin/fr/dynatech/pixelity/MainActivity.kt`, `ui/lib/domain/session.dart` | 2026-12-14 | Manifeste sans permission de stockage ; `MainActivity` expose désormais le canal `fr.dynatech.pixelity/io` (`getStorageDir`, `pickDocument`, `saveDocument`, `shareDocument`) et le `FileProvider` ; contrat Dart `configureStorage(String directory)`, `openDocumentBytes`, `saveNativeDocument`, `exportDocumentFile`. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Permettre sur Android d'ouvrir un fichier image ou `.imgn` depuis le sélecteur système, de
@@ -102,7 +87,7 @@ Le comportement hors Android reste proprement dégradé (erreur typée ou repli)
 ## Algorithme / format de référence
 
 Défini par nous autour des API publiques Android (SAF, ContentResolver, FileProvider,
-ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
+ACTION_SEND) ; aucune bibliothèque ni composant externe.
 
 1. **Initialisation (`getStorageDir` + `configureStorage`)** :
    - au démarrage de la session, Flutter appelle `getStorageDir()` ; Android renvoie
@@ -240,14 +225,14 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
       l'interface affiche « annulé » ; tests Flutter sur double de canal.
 - [ ] Performance SAF réelle sur appareil non mesurée (moteur hôte : ouverture 29,12 ms,
       export JPEG 12 MP 186,08 ms ; copie SAF et `fsync` non instrumentés).
-- [x] Aucune dépendance propriétaire, aucun libellé de marque, aucune copie de l'interface
-      de la référence.
+- [x] Aucune dépendance externe, aucun libellé de marque, aucune copie de l'interface
+      du comportement spécifié.
 
 ## Différences assumées
 
-- La référence macOS utilise son propre modèle de documents/partage ; nous adoptons
-  exclusivement les mécanismes Android standards (SAF et `ShareSheet` système) et un canal
-  MethodChannel propre (`fr.dynatech.pixelity/io`), sans équivalent Apple.
+- Le modèle de documents et de partage adopte exclusivement les mécanismes Android standards
+  (SAF et `ShareSheet` système) et un canal MethodChannel propre
+  (`fr.dynatech.pixelity/io`).
 - Aucune permission de stockage large n'est demandée : l'application ne liste jamais le
   stockage de l'appareil ; seul le sélecteur système accorde l'accès aux fichiers choisis.
   Le répertoire de travail et l'autosave restent dans le stockage privé de l'application.
@@ -272,7 +257,7 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
   `unsupported_platform` ; les implémentations macOS (panneaux, drag & drop, partage natif)
   sont prévues en M10 (PLT-06).
 - Le MIME `application/x-imgn` est notre choix propre pour le format natif ; aucun type
-  propriétaire de la référence n'est utilisé.
+  externe du comportement spécifié n'est utilisé.
 
 ## Adaptations Android
 

@@ -5,15 +5,6 @@
 - Cible : MVP
 - Jalon : M4
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:crop-straighten — https://support.apple.com/guide/pixelmator-pro/pixb0ea7e75d/mac | 2026-12-14 | Guide v5.0 : recadrage avec proportions prédéfinies, redressement angulaire, grille de composition et option d'effacement hors zone (reformulé). |
-| SRC-02 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Descripteur `crop` : proportions, redressement −45..45° pas 0,1°, grille Tiers/Diagonale/Aucune, bascule « Supprimer les pixels hors zone » défaut 1. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Recadrer le document et corriger son inclinaison (redressement) sans détruire les pixels
@@ -121,11 +112,11 @@ Défini par nous dans `pixelity_core::crop`.
 ## Critères d'acceptation
 
 - [ ] Golden : recadrage aligné avec `x`, `y` entiers et `angle = 0` **pixel-exact** (classe
-      géométrie/masques de `docs/PLAN.md` §7.1).
+      géométrie/masques de seuils perceptuels documentés).
 - [ ] Rotation à 90° multiples : **pixel-exacte** (échantillonnage bilinéaire aux centres,
       poids 0/1).
 - [ ] Redressement avec angle quelconque : golden interne déterministe **pixel-exact** (notre
-      échantillonnage bilinéaire de référence) ; comparaison à l'application de référence :
+      échantillonnage bilinéaire de référence) ; critères perceptuels :
       classe **Effets** (SSIM ≥ 0,990, ΔE00 moyen ≤ 1,5, max ≤ 4,0) si le noyau de
       rééchantillonnage diffère.
 - [ ] Le contenu source reste intact : `clearCrop` et deux annulations/ rétablissements
@@ -137,7 +128,7 @@ Défini par nous dans `pixelity_core::crop`.
 - [ ] Aperçu local et résultat validé cohérents (cadre, angle, grille) ; aucun pixel de document
       calculé dans Flutter.
 - [ ] Performance : rendu d'un recadrage proportionnel aux pixels de sortie ; pas de budget
-      §6 dédié, cache et viewport conformes au budget pan/zoom 60 fps.
+      section 6 dédié, cache et viewport conformes au budget pan/zoom 60 fps.
 - [ ] Aucun libellé de marque dans l'interface.
 
 ## Différences assumées
@@ -147,7 +138,7 @@ Défini par nous dans `pixelity_core::crop`.
   export/rastérisation. Le contrôle conserve sa sémantique de présentation ; la différence
   observable (extension ultérieure du canevas, CRV-04/05) sera traitée par ces outils.
 - Rééchantillonnage bilinéaire en linéaire prémultiplié, défini par nous ; pas de Lanczos ni de
-  noyau reproduisant la référence en M4 (CRV-06 est un autre jalon).
+  noyau reproduisant le comportement spécifié en M4 (CRV-06 est un autre jalon).
 - Pas de recadrage automatique (AIM-05) ni de redressement automatique en M4.
 - Les proportions prédéfinies contraignent le cadre dans l'UI ; le cœur borne la fenêtre aux
   dimensions de la source.
@@ -167,4 +158,4 @@ Défini par nous dans `pixelity_core::crop`.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M4 | Fiche rédigée (spécifié) | Revue croisée avec `ui/lib/domain/catalog.dart`, `docs/FEATURES.md`, `docs/PLAN.md` §5–§7 et `docs/adr/0021-recadrage-vue-et-transformations.md` ; implémentation et goldens M4 attendus. |
+| 2026-12-14 | M4 | Fiche rédigée (spécifié) | Revue croisée avec `ui/lib/domain/catalog.dart`, `docs/FEATURES.md`, `docs/PERFORMANCE.md` et `docs/adr/0021-recadrage-vue-et-transformations.md` ; implémentation et goldens M4 attendus. |

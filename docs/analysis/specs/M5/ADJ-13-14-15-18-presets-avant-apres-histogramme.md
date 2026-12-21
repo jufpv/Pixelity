@@ -5,18 +5,6 @@
 - Cible : V1
 - Jalon : M5
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:adjustment-presets — https://support.apple.com/guide/pixelmator-pro/adjustment-presets/mac | 2026-12-14 | Guide v5.0 : enregistrement et réutilisation de réglages favoris sous forme de presets (reformulé). |
-| SRC-02 | G:histograms — https://support.apple.com/guide/pixelmator-pro/histograms/mac | 2026-12-14 | Guide v5.0 : histogramme des canaux rouge, vert, bleu et de la luminance, mis à jour à la demande (reformulé). |
-| SRC-03 | `docs/FEATURES.md` §4 (ADJ-13, ADJ-14, ADJ-15, ADJ-18) | 2026-12-14 | ADJ-13 presets propres (G:adjustment-presets) ; ADJ-14 copier/coller des réglages (source O) ; ADJ-15 comparaison avant/après (source O) ; ADJ-18 histogramme (G:histograms). |
-| SRC-04 | `ui/lib/domain/session.dart` et `core/pixelity-core/src/histogram.rs` | 2026-12-14 | Contrat M5 : `previewBypass` / `setPreviewBypass(bool)`, `computeHistogram()` asynchrone, `Histogram` à 256 classes R/V/B/luminance, pixels transparents ignorés. |
-| SRC-05 | `docs/PLAN.md` §5 (M5) et §6 (budget) | 2026-12-14 | Périmètre M5 : presets, avant/après, histogrammes ; sliders en preview ≥ 30 fps. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Capitaliser sur des réglages validés en les enregistrant comme presets personnels, les
@@ -26,7 +14,7 @@ lire la distribution des tonalités et des couleurs sans altérer le document.
 ## Comportement attendu
 
 - Entrées : pile de réglages/calques de réglage, valeurs de contrôles (`ControlStore`,
-  propriétaires `adj:<instance>`), calque actif, sélection éventuelle, flag d'aperçu
+  externes `adj:<instance>`), calque actif, sélection éventuelle, flag d'aperçu
   `previewBypass`, demande d'histogramme.
 - Sorties : liste de presets propres et application en une commande ; presse-papiers interne
   de réglages typé ; rendu de viewport contourné ou normal ; `HistogramData` à 4 tableaux de
@@ -83,14 +71,14 @@ partir des pixels.
 1. **Presets propres (`ADJ-13`)** : la session maintient une liste ordonnée de presets
    appartenant à l'utilisateur (`version`, `id`, `name`, `items`). « Enregistrer le preset »
    capture depuis le calque actif (calque de réglage unique ou pile de réglages sélectionnée)
-   les `adjustment_id` et les dérogations de `ControlStore` de leurs propriétaires
+   les `adjustment_id` et les dérogations de `ControlStore` de leurs externes
    `adj:<instance>` ; les valeurs non dérogées restent implicites (défauts du descripteur).
    Les 6 presets du catalogue UI sont des presets propres définis par nous ; aucun preset de
-   la référence ni asset tiers n'est livré. « Appliquer un preset » insère au-dessus du
+   le comportement spécifié ni asset tiers n'est livré. « Appliquer un preset » insère au-dessus du
    calque cible (ou en tête de pile si aucun calque cible) une
    instance et un calque de réglage par élément, dans l'ordre du preset, avec de nouveaux
    identifiants `adj-N` / `l-M` et les dérogations recopiées sous leurs nouveaux
-   propriétaires ; l'opération est une **unique entrée d'historique** « Preset — <nom> ».
+   externes ; l'opération est une **unique entrée d'historique** « Preset — <nom> ».
    Renommer/supprimer un preset modifie la liste (sans toucher aux calques déjà créés) ;
    appliquer un preset ne supprime jamais les réglages existants. Un presse-papiers ou fichier
    externe de presets n'est pas importé en M5 (persistance M6).
@@ -110,7 +98,7 @@ partir des pixels.
    - l'opération est une unique entrée d'historique « Coller les réglages ». Un presse-papiers
      vide ou un identifiant d'ajustement inconnu ne modifie rien (erreur/ignorance typée sans
      entrée). Coller deux fois produit deux jeux d'instances distinctes (aucun partage de
-     propriétaire de contrôles).
+     externe de contrôles).
 3. **Comparaison avant/après (`ADJ-15`)** : le booléen de session `previewBypass` (état de
    vue) est pris en compte lors de la construction du `DocModel` de viewport : si vrai, la
    liste des opérateurs de réglage résolus est vide (tous les calques de réglage et instances
@@ -167,7 +155,7 @@ partir des pixels.
       d'historique réversible ; aucun preset fourni par défaut ; rename/delete sans effet sur
       les calques.
 - [ ] Copier/coller : la copie ne modifie ni calque ni historique ; le collage crée de
-      nouveaux propriétaires `adj:<instance>` sans partage ; collage sur même type de réglage
+      nouveaux externes `adj:<instance>` sans partage ; collage sur même type de réglage
       remplace exactement les contrôles ; undo restaure l'état antérieur octet pour octet
       (hors identifiants internes non observables).
 - [ ] Avant/après : `previewBypass = true` produit exactement le rendu du document sans aucun
@@ -189,9 +177,9 @@ partir des pixels.
 ## Différences assumées
 
 - Les presets sont **propres à l'application et à l'utilisateur** : 6 presets du catalogue
-  définis par nous et des presets personnalisés en mémoire UI ; aucun preset de la référence,
-  aucun import/export externe en M5 (la persistance est prévue en M6). La référence propose
-  des presets intégrés tiers et un partage Mac↔iPad ; c'est hors périmètre clean-room.
+  définis par nous et des presets personnalisés en mémoire UI ; aucun preset importé et aucun
+  import/export externe en M5 (la persistance est prévue en M6). Le partage de presets entre
+  appareils est hors périmètre en M5.
 - ADJ-14 et ADJ-15 ont pour source `O` (hors documentation publique) : leurs comportements
   (presse-papiers typé interne, remplacement/création selon le calque cible, contournement
   global de tous les réglages par `previewBypass`, appui maintenu ou bascule) sont **définis

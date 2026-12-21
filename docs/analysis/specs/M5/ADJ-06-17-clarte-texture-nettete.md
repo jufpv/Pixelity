@@ -5,17 +5,6 @@
 - Cible : V1
 - Jalon : M5
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:clarity-texture — https://support.apple.com/guide/pixelmator-pro/clarity-texture/mac | 2026-12-14 | Guide v5.0 : réglages locaux de clarté (micro-contraste des tons moyens) et de texture (détail fin), applicables à une plage tonale (reformulé). |
-| SRC-02 | G:sharpen — https://support.apple.com/guide/pixelmator-pro/sharpen/mac | 2026-12-14 | Guide v5.0 : netteté par quantification d'intensité, rayon, seuil et réduction des halos (reformulé). |
-| SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | `clarity` : clarté −1..1, texture −1..1, plage Tons moyens/Ombres/Hautes lumières/Tout. `sharpen` : intensité 0..2 défaut 0,4 pas 0,01 ; rayon 0,2..50 px défaut 1,2 pas 0,1 ; seuil 0..1 défaut 0,05 ; bascule Réduire les halos défaut 1. |
-| SRC-04 | `docs/FEATURES.md` §4 (ADJ-06, ADJ-17) | 2026-12-14 | ADJ-06 clarté et texture sélectives (V1) ; ADJ-17 netteté (V1). |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Renforcer ou adoucir le relief local d'une image (clarté sur les zones médianes, texture sur
@@ -148,7 +137,7 @@ d'entrée est dé-prémultiplié (`c = rgb / a`), la luminance linéaire Rec. 70
 - [ ] Netteté : seuil respecté (détail sous le seuil non amplifié), `halo = 1` réduit le
       dépassement maximal par rapport à `halo = 0` sur une mire à fort contraste.
 - [ ] Alpha inchangé ; undo/redo exacts ; preview/final identiques ; aucun filtre en Flutter.
-- [ ] Performance : budget §6 `PLAN.md` (application 12 MP ≤ 300 ms pour les paramètres par
+- [ ] Performance : budget de performance `docs/ARCHITECTURE.md` (application 12 MP ≤ 300 ms pour les paramètres par
       défaut ; rayon 50 px documenté dans le benchmark, sans dépassement mémoire) ; preview
       ≥ 30 fps sur viewport visible via cache/dirty-rect.
 - [ ] Aucun libellé de marque dans l'interface.
@@ -156,7 +145,7 @@ d'entrée est dé-prémultiplié (`c = rgb / a`), la luminance linéaire Rec. 70
 ## Différences assumées
 
 - Les rayons de clarté (12 px) et de texture (2 px), les pondérations de plage, la zone morte
-  et le limiteur de halo `tanh` sont **définis par nous** : la référence ne publie pas ses
+  et le limiteur de halo `tanh` sont **définis par nous** : le comportement spécifié ne publie pas ses
   noyaux ni ses seuils internes.
 - La netteté est calculée sur la luminance encodée sRGB (domaine perceptuel) puis reportée
   sur les canaux linéaires par le rapport de luminance, alors que clarté/texture opèrent sur
@@ -182,4 +171,4 @@ d'entrée est dé-prémultiplié (`c = rgb / a`), la luminance linéaire Rec. 70
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Validé sur corpus synthétique et goldens ; limite spatiale documentée et mesurée | `core/pixelity-core/tests/adjustments.rs` (`operations_spatiales_deterministes_et_bornees`, `operations_spatiales_ont_un_effet_visible`, `defauts_neutres_et_non_neutres`, `alpha_transparence_et_pixels_transparents`) ; corpus `core/pixelity-render-cpu/tests/m5_color_corpus.rs` (`les_18_reglages_sur_le_corpus`, `operations_spatiales_limite_de_tuile_documentee` : 1 952 pixels de bord diffèrent de l'image entière sur `clarity` 300², intérieur des tuiles à ±1) ; golden `m5_detail_clarity_sharpen` (320² traversant x/y = 256, limite de tuile incluse) ; non couverts par `adjustment_bench` (scénario ponctuel). Limite : implémentation par flous boîte séparables par tuile à bords clampés (pas de marge de voisinage ni gaussien `ceil(3σ)`), voir `docs/M5.md` §6. |
+| 2026-12-14 | M5 | Validé sur corpus synthétique et goldens ; limite spatiale documentée et mesurée | `core/pixelity-core/tests/adjustments.rs` (`operations_spatiales_deterministes_et_bornees`, `operations_spatiales_ont_un_effet_visible`, `defauts_neutres_et_non_neutres`, `alpha_transparence_et_pixels_transparents`) ; corpus `core/pixelity-render-cpu/tests/m5_color_corpus.rs` (`les_18_reglages_sur_le_corpus`, `operations_spatiales_limite_de_tuile_documentee` : 1 952 pixels de bord diffèrent de l'image entière sur `clarity` 300², intérieur des tuiles à ±1) ; golden `m5_detail_clarity_sharpen` (320² traversant x/y = 256, limite de tuile incluse) ; non couverts par `adjustment_bench` (scénario ponctuel). Limite : implémentation par flous boîte séparables par tuile à bords clampés (pas de marge de voisinage ni gaussien `ceil(3σ)`), voir `docs/M5.md` section 6. |

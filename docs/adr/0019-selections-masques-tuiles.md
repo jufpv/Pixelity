@@ -18,10 +18,10 @@ M3 a laissé deux dettes documentées (`docs/M3.md` §7) :
 - les tuiles d'un calque supprimé restent référencées dans `ContentMap`, et l'élagage par
   refcount arrive avec l'édition pixel.
 
-Contraintes : document jusqu'à 24 MP, budget mémoire 1,5 Go (`docs/PLAN.md` §6), historique
+Contraintes : document jusqu'à 24 MP, budget mémoire 1,5 Go (`docs/PERFORMANCE.md`), historique
 par instantanés COW (ADR-0017), contenu raster et masques déjà stockés en `TileGrid` RGBA8
 sRGB 8 bits avec canal alpha, composition lisant le canal rouge du masque (ADR-0018),
-déterminisme et goldens pixel-exacts pour la classe géométrie/masques/vecteurs (§7.1), API
+déterminisme et goldens pixel-exacts pour la classe géométrie/masques/vecteurs (seuils de parité), API
 FFI à faire évoluer en 0.4.1.
 
 ## Options
@@ -85,7 +85,7 @@ source :
 - Négatives / dette assumée :
   - couverture quantifiée sur 8 bits (pas de sélection 16 bits en M4) ;
   - le contour progressif/morphologie sur disque exact sont définis par nous et peuvent différer
-    de la référence ;
+    de référence ;
   - la sélection entre dans l'historique au même titre que les calques : chaque commande de
     sélection ajoute une entrée et un instantané, ce qui épaissit légèrement la pile lors de
     sélections répétées (bornée par la profondeur et le budget mémoire d'ADR-0017) ;
@@ -98,7 +98,7 @@ source :
   - `pixelity-ffi` : commandes typées, DTO d'instantané, `API_VERSION` 0.4.1 ;
   - Flutter : overlay par cadre, aperçu local, panneau contextuel ;
   - tests : goldens pixel-exacts de sélection/masques, tests de non-fuite à la suppression et
-    de duplication avec masque ; budget mémoire §6.
+    de duplication avec masque ; budget mémoire section 6.
 
 ## Réversibilité
 
@@ -112,11 +112,10 @@ sélection active non historisée.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M4), §6 (budget), §7.1 (seuils)
+- `docs/M4.md`, budget de performance, seuils de parité
 - `docs/FEATURES.md` SEL-01 à SEL-07, LYR-04, LYR-07
 - `docs/analysis/specs/M4/SEL-01-02-selections-geometriques.md`
 - `docs/analysis/specs/M4/SEL-03-04-baguette-plage.md`
 - `docs/analysis/specs/M4/SEL-07-modifier-selection.md`
 - `docs/analysis/specs/M4/UI-03-PLT-03-gestes-stylet.md`
 - ADR-0007 (tuiles, cache, dirty-rect), ADR-0017 (historique COW), ADR-0018 (modèle de rendu dérivé)
-- `docs/clean-room/JOURNAL-M4.md`

@@ -47,13 +47,13 @@ Règles de dépendance (vérifiées en CI par `cargo-deny` + un test d'architect
 |---|---|---|
 | `pixelity-core` | Document, calques, tuiles, blending, historique, géométrie, sélections, pinceau/gomme, recadrage, transformations, **profils couleur purs, réglages, histogramme**, pipeline de rendu (description) | aucune (éventuellement `glam`, `smallvec`) |
 | `pixelity-app` | Cas d'usage (open, edit, export), ports (dont `DocumentJournal`), `SessionArchive` (M6), `SessionActor`, undo/redo transactionnel, recettes, commandes M5/M6 (`OpenArchive`, journal, réglages avec contrôles, avant/après, profil, histogramme) | `core`, `thiserror` |
-| `pixelity-render-cpu` | Rendu de référence déterministe, rasterisation vectorielle, texte, effets, 24 goldens (12 M3 + 4 M4 + 8 M5), benchmarks composition/trait/réglages | `tiny-skia`, `cosmic-text`, `swash`, `lyon`, `rayon` |
-| `pixelity-render-gpu` | Viewport temps réel, composition par passes | `wgpu`, `bytemuck` |
+| `pixelity-render-cpu` | Rendu de référence déterministe, rasterisation vectorielle, texte, styles, effets, 24 goldens (12 M3 + 4 M4 + 8 M5), benchmarks composition/trait/réglages | `tiny-skia`, `cosmic-text`, `swash`, `lyon`, `rayon` |
+| `pixelity-render-gpu` | Viewport temps réel `wgpu` (calques, masques, groupes, 27 modes de fusion, réglages ponctuels, effets/texte/vecteur/styles), surface Android, diagnostics et repli hôte | `wgpu`, `bytemuck` |
 | `pixelity-io` | **Codecs réels** PNG/JPEG/WebP/TIFF (`image = 0.25.8`), HEIC en lecture (`heif-oxide`), EXIF/orientation/DPI/ICC, conteneur `.imgn` 1.0 (ZIP/DEFLATE déterministe, `.imgnr`), WAL `WalJournal` (M6) | `image`, `heif-oxide`, `kamadak-exif`, `zip = 9.9`, `crc32fast`, `serde`, `serde_json` |
 | `pixelity-color` | **Profils ICC, conversions RGBA8 via `lcms2`, validation ΔE00** (M5) ; LUT 3D différée (non livrée en M6) | `lcms2` |
 | `pixelity-ml` | Super-résolution, débruitage, segmentation (M11 facultative) | `ort` (ONNX Runtime Mobile), *feature-gated* |
-| `pixelity-ffi` | API Dart (contrat **0.6.0**), DTO, mapping d'erreurs, frames, histogramme, **export réel, `.imgn`, ouverture d'octets, stockage/reprise WAL** (M6) | `flutter_rust_bridge`, `pixelity-io`, `pixelity-color` |
-| `pixelity-bench` | Mesures de latence reproductibles (std) ; criterion et goldens en M3/M9 | aucune (std) |
+| `pixelity-ffi` | API Dart (contrat **0.7.0**), DTO, mapping d'erreurs, frames, histogramme, export réel, `.imgn`, ouverture d'octets, stockage/reprise WAL, **sélection GPU, diagnostic renderer, présentation directe zéro-copie Android** (feature `gpu` active par défaut) | `flutter_rust_bridge`, `pixelity-io`, `pixelity-color`, `pixelity-render-gpu` (optionnel, défaut) |
+| `pixelity-bench` | Mesures de latence reproductibles (std) ; campagnes M9 (`pixelity-bench/m9`, `gpu_drag`) | aucune (std) |
 
 ---
 
@@ -406,14 +406,16 @@ Future<SessionHandle> createSession();
   `invalid_history_index`, `session_closed`…). Aucun `panic!` ne doit traverser la frontière :
   FRB convertit les panics en erreurs via `catch_unwind`, ce qui exige de **conserver
   `panic = "unwind"` en release** (le profil de build ne force pas `abort`).
-- **Versionnage** : `api_version()` (constante **`0.6.0`**) et garde-fou au démarrage ; refus
+- **Versionnage** : `api_version()` (constante **`0.7.0`**) et garde-fou au démarrage ; refus
   explicite si le Dart généré et la bibliothèque native divergent.
-- **Frames (M3)** : `requestViewport(ViewportRequestDto) → FrameDto`.
+- **Frames (M3, étendu M9)** : `requestViewport(ViewportRequestDto) → FrameDto`.
   `ViewportRequestDto { x, y, width, height, out_width, out_height }` exprime la
-  fenêtre en pixels du document ; `FrameDto { width, height, pixels (RGBA8
-  droit), revision, generation, dirty }` renvoie une image bornée par la taille
-  de l'écran. Une copie par frame est assumée ; le chemin zéro-copie
-  (`SurfaceTexture`/`wgpu`) est étudié en M8.
+  fenêtre en pixels du document ; `FrameDto { width, height, pixels, premultiplied,
+  region?, revision, generation, dirty }` renvoie une image bornée par la taille
+  de l'écran. Sur hôte/tests, une frame complète ou un patch `region` (< 50 % de la
+  frame) est renvoyé ; le chemin GPU est prémultiplié côté Rust. Sur Android strict,
+  le viewport passe par `presentViewport` et une surface native zéro-copie (voir §7.2),
+  jamais par `requestViewport`.
 - **Outils M4** : commandes typées `selectRectangle/selectEllipse/selectLasso/
   selectPolygon/magicWand/colorRangeSelect/invertSelection/featherSelection/
   growSelection/shrinkSelection/clearSelection/maskFromSelection`,
@@ -437,6 +439,14 @@ Future<SessionHandle> createSession();
     `ControlChoiceDto` sont des DTO plats. Les bindings Dart de
     `ui/lib/src/rust/**` sont régénérés par `flutter_rust_bridge_codegen` et
     reproductibles.
+- **M7 (contrat 0.7.0)** : commandes vecteur/texte/styles et booléennes décrites dans ADR-0029 à ADR-0032 ; bindings Dart régénérés.
+- **M9 (contrat 0.7.0, additif)** : `attachViewportSurface(surfaceId, width, height)`,
+  `resizeViewportSurface(width, height)`, `detachViewportSurface()`,
+  `presentViewport(ViewportRequestDto) → ViewportPresentDto` (signal léger sans pixels) et
+  `rendererDiagnostics() → RendererDiagnosticsDto` (sync) ; `SessionSnapshotDto` ajoute
+  `renderer`. `requestViewport` reste disponible pour l'hôte et les tests. Le plugin Kotlin
+  `ZeroCopyTexturePlugin` enregistre la `Surface` auprès du pont JNI
+  (`nativeRegisterSurface`/`nativeResizeSurface`/`nativeUnregisterSurface`).
 - **I/O et persistance M6 (contrat 0.6.0)** :
   - `exportDocumentBytes(ExportSettingsDto) → ExportFileDto { bytes, file_name,
     mime_type, message, width, height }` : export réel PNG/JPEG/WebP lossless/TIFF ;
@@ -478,10 +488,16 @@ Test de cohérence : à chaque jalon, un test compare CPU vs GPU sur 20 document
 
 ### 7.2 Transport des frames vers Flutter
 
-- **MVP** : Rust écrit des tuiles RGBA dans un buffer ; Dart crée un `ui.Image` via
-  `ImmutableBuffer.fromUint8List` + `ImageDescriptor.raw` (une copie, tuiles sales uniquement).
-- **M8** : chemin zéro-copie — `SurfaceTexture`/`ImageReader` + `wgpu` (Vulkan externe) exposé par
-  `TextureRegistry` ; repli sur `AHardwareBuffer`/GLES si non supporté.
+- **Hôte / tests** : `requestViewport` renvoie `FrameDto` ; Dart crée un `ui.Image` via
+  `ImmutableBuffer.fromUint8List` + `ImageDescriptor.raw`. Les patches `region` limitent la
+  copie aux zones sales et les frames GPU sont déjà prémultipliées.
+- **Android strict (M9)** : présentation directe zéro-copie — `MainActivity` enregistre
+  `ZeroCopyTexturePlugin` (`TextureRegistry.SurfaceProducer`), la `Surface` est convertie en
+  `ANativeWindow*` par `android_surface.rs` (unique exception `unsafe`, ADR-0035) et attachée
+  à une `wgpu::Surface` dans `pixelity-render-gpu`. Dart affiche `Texture(textureId)` et appelle
+  `presentViewport` sans copier de pixels ; aucun repli `requestViewport`/`decodeImageFromPixels`
+  n'existe sur Android. Si GPU ou surface manquent, le démarrage ou le canevas affiche une
+  erreur bloquante explicite.
 - Le canevas Flutter ne fait **jamais** de composition de calques lui-même ; il affiche et gère les
   gestes (hit-testing délégué au cœur pour les poignées).
 
@@ -540,7 +556,7 @@ Rendu texte CPU = référence ; le GPU réutilise les glyphes en atlas.
 
 Conteneur ZIP déterministe (`zip = 9.9`, compression **DEFLATE** sur toutes les
 entrées, horodatage fixe `1980-01-01 00:00:00`), manifeste JSON lisible, sans
-aucune parenté avec `.pxd` :
+propre à Pixelity :
 
 ```
 manifest.json                     # schema_version "1.0", canvas/document, source, calques,
@@ -741,7 +757,7 @@ lib/
 | ADR | Décision |
 |---|---|
 | 0001 | Pont : `flutter_rust_bridge` v2 |
-| 0002 | Rendu : CPU déterministe = vérité, GPU = viewport (M8) |
+| 0002 | Rendu : CPU déterministe = vérité, GPU = viewport interactif |
 | 0003 | Couleur : linéaire f32 prémultiplié, ICC `lcms2`, P3 si l'écran le permet |
 | 0004 | Persistance : conteneur ZIP `.imgn`, manifeste versionné |
 | 0005 | ML (M11 facultative) : ONNX Runtime Mobile, modèles optionnels, licence permissive |
@@ -759,6 +775,10 @@ lib/
 | 0026 | Format `.imgn` : ZIP DEFLATE déterministe schema 1.0, manifeste JSON, tuiles brutes `.imgnr`, écriture atomique (M6) |
 | 0027 | Autosave WAL : port `DocumentJournal`, trames `.imgn` CRC32 (`IMGWAL1\n`, 24 o), reprise tolérante (M6) |
 | 0028 | Android SAF/partage via `MethodChannel fr.dynatech.pixelity/io`, `FileProvider`, échange d'octets Flutter (M6) |
+| 0029–0032 | Vecteur, texte `cosmic-text`/`swash`, styles de calque, édition de nœuds (M7) |
+| 0033 | Retouche classique déterministe, effets CPU purs, ML optionnel (M8) |
+| 0034 | Rendu GPU `wgpu` du viewport et chemin zéro-copie Android (M9) |
+| 0035 | Exception `unsafe` confinée à `android_surface.rs` pour la surface Android (M9) |
 
 Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, conséquences, réversibilité.
 
@@ -777,7 +797,7 @@ Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, cons
 | Composition | `pixelity-render-cpu` tests | 27 modes, groupes, masques, tuiles, viewport |
 | Performance | `compose_bench`, `stroke_bench`, `adjustment_bench`, `io_bench` (release) | 8 calques 12 MP < 120 ms ; trait 2048² < 8,33 ms/échantillon (120 Hz) ; slider preview 26,91 ms < 33,33 ms ; réglage 12 MP 208,99 ms ≤ 300 ms ; M6 hôte : décodage JPEG 12 MP 29,12 ms ≤ 1 500 ms (+ tuiles 41,23 ms), export JPEG 12 MP 186,08 ms ≤ 800 ms, `.imgn` 12 MP écriture 190,96 ms / lecture 27,17 ms (2,88 Mo, 192 tuiles exactes) |
 | Architecture | test dédié | règles de dépendance entre crates (dont `lcms2` confiné à `pixelity-color`) |
-| FFI | `flutter test` + intégration Dart | contrat 0.6.0, erreurs, streams, réglages M5, export réel, `.imgn`, import d'octets, stockage/reprise WAL (39 tests Rust, 24 Dart) |
+| FFI | `flutter test` + intégration Dart | contrat 0.7.0, erreurs, streams, réglages M5, export réel, `.imgn`, import d'octets, stockage/reprise WAL, diagnostic GPU et surface zéro-copie |
 | UI | goldens Flutter + tests d'interaction | écrans, gestes |
-| Performance | `criterion`, Perfetto | budgets §6 |
+| Performance | `criterion`, Perfetto | budgets de performance |
 | Robustesse | `cargo fuzz` | décodeurs d'images, parseur `.imgn` (prévu ; tests de corruption/entrées tronquées déjà couverts en M6) |

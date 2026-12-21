@@ -146,7 +146,7 @@ rust_builder/              intégration Gradle (cargokit) de core/pixelity-ffi
 - Les panneaux sont générés depuis les descripteurs ; ajouter un réglage = ajouter un descripteur
   (côté Rust et catalogue Dart), et un preset/copier-coller ne crée qu'une
   commande `applyAdjustmentWithControls`.
-- Thème et iconographie originaux (clean-room), aucun asset de l'application de référence.
+- Thème et iconographie propres à Pixelity, aucun asset tiers.
 
 ## Commandes
 

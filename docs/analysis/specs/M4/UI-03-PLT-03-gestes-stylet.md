@@ -5,17 +5,6 @@
 - Cible : UI-03 MVP ; PLT-03 V1
 - Jalon : M4
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:tools — https://support.apple.com/guide/pixelmator-pro/pixe9d86732d/mac | 2026-12-14 | Guide v5.0 : outils de sélection, peinture, recadrage et transformation présentés avec leurs options contextuelles (reformulé). |
-| SRC-02 | G:toolbar — https://support.apple.com/guide/pixelmator-pro/pixbb01478cd/mac | 2026-12-14 | Guide v5.0 : barre d'outils contextuelle dont les contrôles dépendent de l'outil actif (reformulé). |
-| SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Descripteurs des outils M4 (`selectRect`, `selectEllipse`, `lasso`, `polygon`, `wand`, `colorSelect`, `brush`, `erase`, `crop`, `arrange`) et de leurs contrôles. |
-| SRC-04 | `docs/FEATURES.md` PLT-03 (source O) | 2026-12-14 | Besoin fonctionnel : stylet Android (pression, inclinaison, latence), S-Pen et USI ; aucune capture propriétaire utilisée. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Fournir une interface tactile et stylet complète pour les outils M4 : le panneau contextuel
@@ -55,7 +44,7 @@ dans les fiches de capacités :
 
 | Nom | Type | Plage | Défaut | Remarque |
 |---|---|---|---|---|
-| Cible tactile minimale | dp | ≥ 48 | 48 | Boutons, poignées, curseurs (`docs/PLAN.md` §4.6). |
+| Cible tactile minimale | dp | ≥ 48 | 48 | Boutons, poignées, curseurs (cibles tactiles documentées). |
 | Seuil de glissement avant outil | px écran | 2 | 2 | Évite un micro-déplacement involontaire ; le palier devient un appui simple. |
 | Annulation par second doigt | règle | activée | activée | Un second doigt pendant un geste outil annule le geste outil et démarre pan/zoom. |
 | Cadence d'envoi des échantillons pinceau | Hz | ≤ 120 | 120 | Lots coalescés par trame côté UI, ordre conservé. |
@@ -119,14 +108,14 @@ dans les fiches de capacités :
 ## Critères d'acceptation
 
 - [ ] Tous les outils M4 ont un point d'entrée UI atteignable en ≤ 3 gestes et un panneau
-      contextuel généré par descripteurs (`docs/PLAN.md` §7.2).
+      contextuel généré par descripteurs (architecture UI documentée).
 - [ ] `flutter analyze` sans avertissement ; tests de widgets et de gestes verts.
 - [ ] Un seul doigt applique l'outil actif ; deux doigts pan/zoom ; un second doigt annule
       proprement le geste outil en cours.
 - [ ] Aucun pixel de calque n'est calculé dans Flutter : seuls les overlays d'aperçu sont
       locaux ; le résultat final provient des commandes Rust.
 - [ ] Pression et inclinaison stylet transmises à 120 Hz sans perte d'ordre ; trait continu à
-      120 Hz et input-to-photon ≤ 50 ms sur appareil cible (`docs/PLAN.md` §6, DoD M4).
+      120 Hz et input-to-photon ≤ 50 ms sur appareil cible (`docs/PERFORMANCE.md`, DoD M4).
 - [ ] Cibles tactiles ≥ 48 dp ; libellés sans vocabulaire de marque ; thème sombre par défaut.
 - [ ] Snapshot enrichi consommé par l'UI : bornes de sélection, couleur de premier plan,
       transformations des calques, recadrage et dimensions effectives.
@@ -145,7 +134,7 @@ dans les fiches de capacités :
   des poignées et contrôles, pas par un geste de pincement sur le calque.
 - Le curseur pinceau est un indicateur local simple (cercle/ellipse), sans aperçu de couleur
   ou de texture avancé.
-- Aucune dépendance à Apple Pencil, à la pression Force Touch ou à des API Apple spécifiques ;
+- Aucune dépendance à stylet actif, à la pression pression ou à des API externes spécifiques ;
   seules les capacités pointeur Android S-Pen/USI sont utilisées.
 
 ## Adaptations Android
@@ -161,4 +150,4 @@ dans les fiches de capacités :
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M4 | Fiche rédigée (spécifié) | Revue croisée avec `ui/lib/domain/catalog.dart`, `docs/FEATURES.md` (UI-03, PLT-03), `docs/PLAN.md` §5–§7 et `docs/adr/0019-selections-masques-tuiles.md`, `docs/adr/0020-moteur-pinceau-transactions.md`, `docs/adr/0021-recadrage-vue-et-transformations.md` ; implémentation et tests M4 attendus. |
+| 2026-12-14 | M4 | Fiche rédigée (spécifié) | Revue croisée avec `ui/lib/domain/catalog.dart`, `docs/FEATURES.md` (UI-03, PLT-03), `docs/PERFORMANCE.md` et `docs/adr/0019-selections-masques-tuiles.md`, `docs/adr/0020-moteur-pinceau-transactions.md`, `docs/adr/0021-recadrage-vue-et-transformations.md` ; implémentation et tests M4 attendus. |

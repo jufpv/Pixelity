@@ -11,7 +11,7 @@
 # Exemples :
 #   ./tools/android_metrics.sh --apk dist/pixelity-0.8.63+114-arm64-v8a-release.apk
 #   ./tools/android_metrics.sh --serial emulator-5554 --runs 5 --out dist/android-metrics
-#   ./tools/android_metrics.sh --gate --apk ...   # échoue si un budget §6 mesuré est dépassé
+#   ./tools/android_metrics.sh --gate --apk ...   # échoue si un budget de performance mesuré est dépassé
 #
 # Prérequis : adb dans le PATH ou ANDROID_HOME/ANDROID_SDK_ROOT/ADB défini,
 # application installée (`adb install -r <apk>`). Les valeurs `--gate` sont
@@ -31,7 +31,7 @@ Usage : tools/android_metrics.sh [options]
   --runs <n>                Lancements à froid (défaut : 5)
   --perfetto-seconds <n>    Durée de la trace Perfetto en s ; 0 désactive (défaut : 5)
   --out <dir>               Répertoire de sortie (défaut : dist/android-metrics)
-  --gate                    Code retour 1 si un budget PLAN §6 mesuré est dépassé
+  --gate                    Code retour 1 si un budget de performance mesuré est dépassé
   -h, --help                Cette aide
 EOF
 }

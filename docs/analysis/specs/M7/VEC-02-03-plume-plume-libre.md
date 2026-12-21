@@ -5,21 +5,6 @@
 - Cible : VEC-02 V1 ; VEC-03 V2
 - Jalon : M7
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:pen — https://support.apple.com/guide/pixelmator-pro/pix772c60322/mac | 2026-12-14 | Guide v5.0 : outil Plume créant des points angulaires par clic et des points lisses par glissement avec poignées, fermeture du tracé sur le premier point ou terminaison ouverte, modes Forme/Tracé/Pixels, réglages de remplissage et de contour (reformulé). |
-| SRC-02 | G:freeform-pen — https://support.apple.com/guide/pixelmator-pro/pix6d86d460f/mac | 2026-12-14 | Guide v5.0 : plume libre suivant le geste pour créer une forme ou un tracé lissé, curseur de lissage et modes de sortie (reformulé). |
-| SRC-03 | G:edit-paths — https://support.apple.com/guide/pixelmator-pro/pix96f612bcc/mac | 2026-12-14 | Guide v5.0 : les tracés créés par la plume peuvent être édités ensuite au niveau des nœuds et poignées (reformulé). |
-| SRC-04 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Outils `pen` (« Plume », raccourci P) et `freePen` (« Plume libre », raccourci P). Options `pen` : `mode` [Forme, Tracé, Pixels], `fill` couleur, `stroke` couleur, `strokeWidth` 0..100 px (défaut 0). Options `freePen` : `smoothing` « Lissage » 0..1 (défaut 0,5, pas 0,01), `mode` [Forme, Tracé, Pixels]. |
-| SRC-05 | `core/pixelity-core/src/vector.rs` | 2026-12-14 | Types `Vec2`, `PathNode { point, in_handle, out_handle, smooth }`, `PathNode::corner`, `PathNode::smooth`, `Subpath { nodes, closed }`, `VectorPath`, `Fill`, `PathStroke`, `VectorData`. Poignées stockées **relatives** à l'ancre. |
-| SRC-06 | `ui/lib/domain/models.dart`, `ui/lib/domain/session.dart`, `ui/lib/data/mock_session.dart` | 2026-12-14 | Miroir Dart `PathNodeData`, `SubpathData`, `VectorPathData`, `VectorData`, `addVectorLayer`, `updateVectorLayer` ; entrée d'historique « Modifier le tracé — <nom> » / « Forme — <nom> ». |
-| SRC-07 | `core/pixelity-render-cpu/src/vector.rs`, `core/pixelity-core/src/paint.rs`, `docs/ARCHITECTURE.md` §3.3, §7.3, `docs/PLAN.md` §5 (M7), §6 | 2026-12-14 | Rastérisation vectorielle et mode Pixels (pipeline pinceau/tuiles M4) ; 60 fps pour les gestes, `cosmic-text`/`swash`/`lyon`/`tiny-skia` pour texte et vecteur. |
-| SRC-08 | `docs/FEATURES.md` §9 (VEC-02, VEC-03) | 2026-12-14 | Plume (points angulaires et lisses) V1 ; plume libre V2 ; bibliothèque et comportements propres, aucune capture propriétaire. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Dessiner à main levée des tracés vectoriels propres : la Plume pose des nœuds angulaires ou

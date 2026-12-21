@@ -7,7 +7,7 @@
 
 ## Contexte
 
-`docs/PLAN.md` §5 (M3) demande un « historique par commandes réversibles,
+`docs/M3.md` demande un « historique par commandes réversibles,
 coalescence des gestes, undo/redo journalisé » et une pile « bornée par la
 mémoire (pas par le nombre) ». La session M2 ne conservait qu'une liste
 d'étiquettes et un index : annuler ne restaurait rien.
@@ -75,6 +75,6 @@ opérateur par opérateur si un profil mémoire l'exige.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M3), §10
+- `docs/M3.md`, §10
 - `docs/ARCHITECTURE.md` §3.2
 - ADR-0007 (tuiles et COW)

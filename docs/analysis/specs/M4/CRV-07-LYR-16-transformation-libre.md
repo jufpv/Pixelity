@@ -5,16 +5,6 @@
 - Cible : MVP (LYR-16) / V1 (CRV-07)
 - Jalon : M4
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:transform — https://support.apple.com/guide/pixelmator-pro/pix57476609d/mac | 2026-12-14 | Guide v5.0 : transformation libre d'un calque ou d'une sélection (déplacement, échelle, rotation, miroir), avec interpolation (reformulé). |
-| SRC-02 | G:resize-rotate-flip — https://support.apple.com/guide/pixelmator-pro/pix9810872af/mac | 2026-12-14 | Guide v5.0 : redimensionner, tourner et retourner un calque ou une image (reformulé). |
-| SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Outil `arrange` : actions Miroir horizontal / Miroir vertical, bascules Repères intelligents (défaut 1) et Échelle proportionnelle (défaut 1). |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Déplacer, redimensionner, tourner et retourner un calque entier sans détruire ses pixels :
@@ -147,10 +137,10 @@ Défini par nous dans `pixelity_core` (géométrie `Affine`, rendu, recadrage) e
 - [ ] Matrice singulière : repli sur l'identité au rendu, aucune panique ni NaN.
 - [ ] Snapshot enrichi : chaque calque expose sa transformation ; Flutter l'utilise pour les
       poignées sans recalculer de pixels de calque.
-- [ ] Comparaison à l'application de référence : géométrie/position exacte ; pour les pixels
-      interpolés (rotation, échelle non entière), classe **Effets** de `docs/PLAN.md` §7.1
+- [ ] Critères de comparaison : géométrie/position exacte ; pour les pixels
+      interpolés (rotation, échelle non entière), classe **Effets** de seuils perceptuels documentés
       (SSIM ≥ 0,990, ΔE00 moyen ≤ 1,5, max ≤ 4,0) en raison de différences de noyau assumées.
-- [ ] Performance : pas de budget §6 dédié ; seul le viewport est composé à 60 fps, zones
+- [ ] Performance : pas de budget de performance dédié ; seul le viewport est composé à 60 fps, zones
       sales bornées à la boîte transformée.
 - [ ] Aucun libellé de marque dans l'interface.
 
@@ -181,4 +171,4 @@ Défini par nous dans `pixelity_core` (géométrie `Affine`, rendu, recadrage) e
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M4 | Fiche rédigée (spécifié) | Revue croisée avec `ui/lib/domain/catalog.dart`, `docs/FEATURES.md`, `docs/M3.md` (goldens), `docs/PLAN.md` §5–§7 et `docs/adr/0021-recadrage-vue-et-transformations.md` ; implémentation et goldens M4 attendus. |
+| 2026-12-14 | M4 | Fiche rédigée (spécifié) | Revue croisée avec `ui/lib/domain/catalog.dart`, `docs/FEATURES.md`, `docs/M3.md` (goldens), `docs/PERFORMANCE.md` et `docs/adr/0021-recadrage-vue-et-transformations.md` ; implémentation et goldens M4 attendus. |

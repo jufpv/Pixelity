@@ -11,10 +11,17 @@
 - **Profil** : `--release` (`lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`)
 - **Outil** : `core/pixelity-core/examples/m8_bench.rs`
   - `cargo run -p pixelity-core --release --example m8_bench -- --only effet/ --passes 5`
-- **Budgets** : `docs/PLAN.md` §6 et ADR-0033 — opérations M8 **≤ 2 s sur 12 MP**
+- **Budgets** : `docs/PERFORMANCE.md` et ADR-0033 — opérations M8 **≤ 2 s sur 12 MP**
   (appareil cible tablette Android ; mesure hôte ci-dessous, sans FFI/Flutter).
 - **Portée** : moteur pur `pixelity-core` en CPU séquentiel, sans GPU. Les chiffres
   Android réels restent à relever (voir §5).
+
+> **Mise à jour M9** : la campagne consolidée `docs/benchmarks/M9-performance.md`
+> et `core/pixelity-bench/m9/baseline.json` fait foi. Toutes les opérations M8
+> (31/31 effets, 11/11 retouche, 8/8 auto, 3/3 réglages spatiaux) sont sous 2 s
+> sur hôte Apple M4, avec 0 dépassement enforced. Les chiffres historiques de
+> ce document datent de la campagne M8 et sont conservés pour traçabilité ;
+> `retouche/repair` y apparaissait à 3 591 ms avant optimisation M9 (1 016,86 ms).
 
 ## 1. Mire et protocole
 
@@ -89,7 +96,7 @@ minimale de **52,0 %** pour `bokeh`.
 | Cas | min (ms) | **médiane (ms)** | p95 (ms) | max (ms) | Marge | Budget 2 000 ms |
 |---|---:|---:|---:|---:|---:|---|
 | `retouche/clone` | 25,73 | **26,84** | 27,33 | 27,33 | 98,7 % | OK |
-| `retouche/repair` | 3 590,38 | **3 591,12** | 3 597,83 | 3 597,83 | **−79,6 %** | **DÉPASSEMENT** |
+| `retouche/repair` (historique M8 ; 1 016,86 ms en M9) | 3 590,38 | **3 591,12** | 3 597,83 | 3 597,83 | **−79,6 %** | **DÉPASSEMENT historique** |
 | `retouche/smudge` | 18,52 | **19,10** | 19,13 | 19,13 | 99,0 % | OK |
 | `retouche/warp` | 59,43 | **59,44** | 59,50 | 59,50 | 97,0 % | OK |
 | `auto/denoise_grid` | 432,69 | **437,34** | 443,07 | 443,07 | 78,1 % | OK |
@@ -187,7 +194,7 @@ hôte sont inclus dans le RSS.
 
 - **Mesure hôte, pas tablette Android** : Apple M4 + macOS, CPU séquentiel
   sans FFI/Flutter, sans GPU et sans pression mémoire Android. Les budgets
-  PLAN/ADR sont fixés pour une tablette Android 2023+ ; les chiffres ci-dessus
+  Les cibles ADR-0033 sont fixées pour une tablette Android 2023+ ; les chiffres ci-dessus
   sont une borne optimiste.
 - **Mire synthétique** : image opaque unique et déterministe. Une photo réelle
   4032 × 3024 (12,19 MP) ajouterait ≈ 1,6 % de pixels ; la structure de tuiles
@@ -201,12 +208,11 @@ hôte sont inclus dans le RSS.
   seuls ×2 `Nearest`/`Bilinear` sont mesurés ici ; `super_resolution_grid`
   (Lanczos-3 + renforcement, garde-fous) et `upscale_lanczos` ne sont pas mesurés.
 - **Retouche** : scénario = un trait horizontal de 2 000 px de long sur une
-  seule zone ; la régression observée sur `retouche/repair` (3 591 ms) pendant la
-  campagne complète est antérieure à la stabilisation du commit `bc51d9a` et
-  doit être re-mesurée/optimisée (hors périmètre de cette finalisation effets).
-- **Mémoire** : le rendu plein buffer des effets alloue des tampons pleine
-  image `f32` (≈ 646 Mio pour `gaussian` à 12 MP) ; le rendu tuilé avec halo
-  est disponible dans `effects.rs` pour borner cette empreinte côté rendu.
+  seule zone ; la régression historique de `retouche/repair` (3 591 ms) a été
+  résorbée en M9 (1 016,86 ms ; `sharpen` 89,85 ms ; `soften` 76,42 ms).
+- **Mémoire** : le prépass d'effets est tuilé avec `effect_halo` dans le
+  renderer depuis M9 pour les opérateurs locaux ; les remappages globaux
+  restent en plein buffer.
 - **Parallélisme** : aucun cas n'utilise `rayon`/threads ; les temps actuels
   sont mono-thread. Une parallélisation déterministe par tuiles/lignes reste
   une piste pour `bokeh`, `oil`, `denoise_grid` et `gaussian`.
@@ -241,7 +247,7 @@ cargo test -p pixelity-core --test m8_effects --test m8_catalog_parity
 
 ## Références
 
-- `docs/PLAN.md` §6 (budgets), §7.3 (comparaison de performance)
+- `docs/PERFORMANCE.md`
 - `docs/adr/0033-retouche-classique-m8-et-effets.md`
 - `docs/analysis/specs/M8/EFF-01-11-effets.md`
 - `docs/benchmarks/M5-couleur.md`, `docs/benchmarks/M6-io.md`

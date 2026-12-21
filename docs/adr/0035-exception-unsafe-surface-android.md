@@ -50,7 +50,8 @@ et `ANativeWindow_release` pour obtenir et conserver le handle natif.
   `unsafe` au reste du cœur graphique.
 - L'audit de sécurité se limite à un fichier Android court et documenté ; toute
   extension hors de ce fichier exige un nouvel ADR.
-- Le chemin CPU/readback reste le repli si le pont JNI ou la surface est indisponible.
+- Sur hôte/tests, le chemin CPU/readback reste le repli si le pont JNI ou la surface est
+  indisponible ; sur Android strict, l'échec est explicite (erreur typée/écran bloquant).
 
 ## Références
 

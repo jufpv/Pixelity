@@ -9,8 +9,7 @@ import 'theme.dart';
 
 /// Surface flottante : flou d'arrière-plan, teinte sombre, liseré clair et ombre.
 ///
-/// Reprend le principe des panneaux flottants de l'application de référence :
-/// le canevas reste visible et réactif derrière les panneaux.
+/// Panneaux flottants : le canevas reste visible et réactif derrière les panneaux.
 /// Coût : un `BackdropFilter` par panneau ouvert; il est retiré quand le
 /// panneau est fermé (voir docs/adr/0009-panneaux-flottants.md). Les surfaces
 /// regroupées (`grouped: true`, utilisé par les pilules) partagent la capture

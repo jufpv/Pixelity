@@ -7,12 +7,12 @@
 
 ## Contexte
 
-`docs/PLAN.md` §5 (M6) et l'ADR-0004 de cadrage retiennent un « conteneur ZIP +
-manifeste JSON versionné (`.imgn`), jamais `.pxd` ». `docs/ARCHITECTURE.md`
+`docs/M6.md` et l'ADR-0004 de cadrage retiennent un « conteneur ZIP +
+manifeste JSON versionné (`.imgn`) ». `docs/ARCHITECTURE.md`
 §8.1 esquisse l'organisation `manifest.json`, `layers/<id>/tiles.json`,
 tuiles compressées et éventuel `history.jsonl`. `docs/FEATURES.md` porte
-`DOC-03` (enregistrer / enregistrer sous au format natif) et exclut toute
-parenté avec `.pxd` (`DOC-09` sidecar hors périmètre).
+`DOC-03` (enregistrer / enregistrer sous au format natif) et exclut les
+sidecars (`DOC-09` hors périmètre).
 
 Le contrat de base M6 existe déjà : `pixelity-app::SessionArchive` (champs
 `schema_version`, `document`, `layers`, `selected_layer`, `content`,
@@ -37,8 +37,8 @@ Contraintes :
   document tronqué après un crash ou une erreur d'E/S ;
 - graphe de dépendances permissif (`zip`, `serde`, `serde_json`, `sha2`
   éventuellement en contrôle d'intégrité), pas de `unsafe` dans `pixelity-io` ;
-- le format `.imgn` ne doit rien emprunter au format `.pxd` (aucune lecture,
-  écriture, structure ou vocabulaire).
+- le format `.imgn` est défini intégralement par le présent ADR (aucune
+  lecture, écriture, structure ou vocabulaire externe).
 
 ## Options
 
@@ -47,7 +47,7 @@ Contraintes :
 | A — Tuiles WebP lossless dans ZIP (esquisse ARCHITECTURE §8.1) | fichiers plus compacts, format standard lisible | dépendance d'encodage/décodage WebP supplémentaire, aller-retour WebP lossless à surveiller (alpha/prémultiplication), plus lent qu'une copie brute sur 12 MP, ambiguïté 8/16 bits | moyen (fidélité et coût) |
 | B — Tuiles brutes `.imgnr` RGBA8 dans ZIP avec déflate | copie exacte octet pour octet, aucune dépendance d'encodeur image, très simple et déterministe, déflate compresse bien les zones transparentes et répétitives, diagnostic immédiat | fichiers plus volumineux sur photos très détaillées qu'un lossless image, I/O disque plus lourdes | faible |
 | C — Format binaire unique maison (en-tête + blocs) | contrôle total, pas de surcharge ZIP | outillage externe nul, parseur et écriture à écrire/faire, risques de bugs de sérialisation, incompatible avec l'ADR-0004 | élevé |
-| D — Format propriétaire `.pxd` ou imitation | aucune | interdit par le protocole clean-room et le plan | inacceptable |
+| D — Format binaire propriétaire tiers ou imitation | aucune | dépendance externe, incompatible avec l'ADR-0004 | inacceptable |
 
 ## Décision
 
@@ -123,8 +123,8 @@ selection/<tx>_<ty>.imgnr     # tuiles de couverture de sélection
   une session repart avec un historique neuf (entrée d'ouverture) ; les
   commandes annulables ne sont pas sérialisées. Aucun `history.jsonl` n'est
   écrit ni lu en M6.
-- **Aucune parenté `.pxd`** : le format ne lit, n'écrit et n'imite aucun champ
-  du format propriétaire ; il est défini intégralement par le présent ADR et
+- **Aucune dépendance externe** : le format ne lit, n'écrit et n'imite aucun champ
+  de format tiers ; il est défini intégralement par le présent ADR et
   le code de `pixelity-io::imgn`.
 
 ### Écriture atomique et lecture
@@ -152,7 +152,7 @@ selection/<tx>_<ty>.imgnr     # tuiles de couverture de sélection
   - écriture atomique qui préserve le fichier précédent en cas de crash ou
     d'erreur disque ;
   - versionnement clair et refus déterministe des archives de `MAJOR` inconnu ;
-  - aucun lien avec `.pxd`, conforme au protocole clean-room.
+  - format autonome propre à Pixelity, sans dépendance à un format tiers.
 - Négatives / dette assumée :
   - taille des `.imgn` supérieure à une compression WebP lossless sur les
     photos très détaillées ; le déflate ZIP reste correct sur les zones
@@ -174,7 +174,7 @@ selection/<tx>_<ty>.imgnr     # tuiles de couverture de sélection
 - Impacts : `pixelity-app` (`SessionArchive`), `pixelity-io` (`imgn.rs`,
   dépendances `zip`, `serde`, `serde_json`), `pixelity-ffi` (export/ouverture
   `.imgn`), tests de round-trip, de version, d'atomicité et de corruption,
-  budgets d'ouverture/export (PLAN §6), licence (`zip` MIT, `serde`/
+  budgets d'ouverture/export (budgets de performance), licence (`zip` MIT, `serde`/
   `serde_json` MIT/Apache-2.0, compatibles `deny.toml`).
 
 ## Réversibilité
@@ -201,11 +201,10 @@ non-régression d'aller-retour.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M6), §6, §8 (ADR fondateur 0004)
+- `docs/M6.md`, section 6, §8 (ADR fondateur 0004)
 - `docs/ARCHITECTURE.md` §3.1 (tuiles et `ContentMap`), §8.1
 - `docs/FEATURES.md` `DOC-03`, `DOC-09`, `DOC-12` à `DOC-14`
 - `core/pixelity-app/src/archive.rs`, `core/pixelity-io/src/imgn.rs`,
   `core/pixelity-core/src/tile.rs`
 - ADR-0007 (tuiles 256² et COW), ADR-0017 (historique non sérialisé en M5),
   ADR-0022 (profil du document), ADR-0025 (codecs), ADR-0027 (WAL et reprise)
-- `docs/clean-room/JOURNAL-M6.md`

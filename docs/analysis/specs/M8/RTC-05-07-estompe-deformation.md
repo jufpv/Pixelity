@@ -1,23 +1,9 @@
 # RTC-05 / RTC-07 — Estompe (smudge) et déformation locale (warp / reshape)
 
-- Statut : spécifié — implémentation vérifiée localement, avec écarts de profil/sémantique (audit 2026-12-16, base bc51d9a)
+- Statut : implémenté — outil UI/session/cœur et campagne hôte M9 sous 2 s
 - Domaine : retouche
 - Cible : V2
 - Jalon : M8
-
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:smudge — https://support.apple.com/guide/pixelmator-pro/pix42f1fe0a7/mac | 2026-12-15 | Guide v5.0 : outil d'estompe qui étale et mélange les pixels le long du geste, avec taille, force et peinture avec la couleur d'avant-plan (reformulé). |
-| SRC-02 | G:reshape — https://support.apple.com/guide/pixelmator-pro/pixab55580d5/mac | 2026-12-15 | Guide v5.0 : déformation locale de formes/calques par pinceaux de déplacement, contraction/expansion et rotation (reformulé). |
-| SRC-03 | G:warp — https://support.apple.com/guide/pixelmator-pro/md49514rvgv2/mac | 2026-12-15 | Guide v5.0 : outil de déformation (warp) par pinceau avec taille, force et sens de déformation (pousser, tirer, contracter, expanser, tourner) (reformulé). |
-| SRC-04 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Outil fusionné `draw` (« Dessin », raccourci B, groupe Peinture) : mode `Peinture`/`Estompe`/`Gomme` et réglages partagés `size` 1..500 px (défaut 40), `hardness` 0..1 (défaut 0,7), `color`, `opacity` 0..1 (défaut 1), `flow` 0..1 (défaut 0,8), `smoothing` 0..1 (défaut 0,2), `spacing` 0,01..1 (défaut 0,08). Fusion toujours `Normal` pour la Peinture. Sans force pour l'Estompe, ni pression/restauration pour la Gomme. Outil `warp` (« Déformation », raccourci F, groupe Retouche) : `size` 10..500 px (défaut 150), `strength` 0..1 (défaut 0,5), `mode` « Sens » choix `Pousser`/`Tirer`/`Contracter`/`Expanser`/`Tourner` (défaut `Pousser`). |
-| SRC-05 | `docs/FEATURES.md` §7 (RTC-05, RTC-07), `docs/PLAN.md` §5 (M8), `docs/ARCHITECTURE.md` §3.1, §3.3 | 2026-12-15 | Estompe et warp sont V2, retouche classique déterministe sans ML ; historique par geste (ADR-0017), moteur de pinceau/transactions (ADR-0020), tuiles 256² et composition linéaire prémultipliée. |
-| SRC-06 | `core/pixelity-core/src/retouch.rs`, ADR-0033, ADR-0017, ADR-0020 | 2026-12-15 | Socle `pixelity-core::retouch` en cours ; décision M8 : opérations classiques CPU pures, réversibles par snapshot COW, une entrée d'historique par geste, aucun modèle IA. |
-| SRC-07 | Concepts publics d'estompe par tampon porté, de champ de déplacement et d'échantillonnage bilinéaire inverse | 2026-12-15 | Outils classiques de peinture/déformation ; formules et champs définis par nous, aucune implémentation tierce copiée. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
 
 ## Intention
 
@@ -233,7 +219,7 @@ tuiles 256² intersectant l'empreinte sont invalidées.
   réversible et indépendant de la vitesse ; un aperçu léger ou un re-rendu par frame pourra
   être ajouté sans changer le résultat final.
 - La sémantique exacte des modes `Pousser`/`Tirer` est précisée ci-dessus ; elle peut
-  différer par des détails de direction ou d'intensité de la référence.
+  différer par des détails de direction ou d'intensité du comportement spécifié.
 - Le warp est une transformation locale raster (non vectorielle) ; il ne déforme pas les
   formes vectorielles ni le texte (non rasterisés) et n'ajoute pas de maillage persistant :
   le résultat est écrit dans les pixels du calque, réversible par undo.
@@ -248,7 +234,7 @@ tuiles 256² intersectant l'empreinte sont invalidées.
 - Pour le warp, un indicateur discret signale la fin d'application en cas de traitement > 200 ms ;
   le champ est calculé sur le thread de travail Rust, l'UI reste réactive ; undo immédiat.
   TalkBack annonce le mode de déformation et la force ; mode tablette identique.
-- Aucun geste propriétaire ni libellé de marque.
+- Aucun geste externe ni libellé de marque.
 
 ## Vérification
 
@@ -256,3 +242,4 @@ tuiles 256² intersectant l'empreinte sont invalidées.
 |---|---|---|---|
 | 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-05-07-estompe-deformation.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/pixelity-core/src/retouch.rs` (socle M8). |
 | 2026-12-16 | Audit après fusion (`bc51d9a`) | Déterminisme/modes warp/alpha/historique vérifiés ; benchmark hôte smudge 19,1 ms / warp 59,4 ms (trait 2 000 px, 12 MP) ; Tourner/frame/Android non mesurés | `m8_retouch.rs` 26 verts, `pixelity-app/tests/m8_retouch.rs` 4 verts, Flutter retouche 11 verts, `docs/benchmarks/M8-cpu.md` ; voir `docs/M8.md` §3, §4.2, §4.6. |
+| 2026-12-16 | M9 | Campagne hôte consolidée : `smudge` 18,99 ms, `warp` 60,34 ms (≤ 2 s) ; halo/effets tuilés branchés dans le renderer | `core/pixelity-bench/m9/baseline.json`, `docs/PERFORMANCE.md`. |

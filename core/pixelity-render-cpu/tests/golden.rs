@@ -51,7 +51,7 @@
 //! semi-transparente. Un calque Traversant se comporte comme Normal, comme
 //! documenté par `pixelity_core::blend`.
 //!
-//! ## Seuils (`docs/PLAN.md` §7.1)
+//! ## Seuils (`docs/PERFORMANCE.md`)
 //!
 //! - géométrie, aplats, alpha et masques : **pixel-exact** ;
 //! - modes de fusion et effets : **SSIM ≥ 0,995**, **ΔE00 moyen ≤ 1,0**,

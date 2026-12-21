@@ -7,7 +7,7 @@
 
 ## Contexte
 
-`docs/PLAN.md` §5 (M7) demande les formes, la plume, la plume libre, l'édition
+`docs/M7.md` demande les formes, la plume, la plume libre, l'édition
 de nœuds, les opérations booléennes et le texte sur tracé ; le DoD impose un
 rendu déterministe et une édition de nœuds à 60 fps. `docs/FEATURES.md` porte
 `VEC-01` (formes prêtes à l'emploi, bibliothèque propre), `VEC-02` (plume),
@@ -44,15 +44,15 @@ Contraintes :
   la portée des groupes exactement comme pour un calque raster (ADR-0018,
   ADR-0021) ;
 - **déterminisme** : le rendu CPU est la vérité des goldens et de l'export
-  (`docs/ARCHITECTURE.md` §7.1) ; le parallélisme par tuile ne doit jamais
+  (seuils perceptuels documentés) ; le parallélisme par tuile ne doit jamais
   changer les valeurs, et une même révision doit produire les mêmes pixels ;
 - **performance** : édition de nœuds à 60 fps et composition 8 calques 12 MP
-  ≤ 120 ms (`docs/PLAN.md` §6) ; rastériser un tracé à chaque lecture de tuile
+  ≤ 120 ms (`docs/PERFORMANCE.md`) ; rastériser un tracé à chaque lecture de tuile
   serait trop coûteux ;
 - **budget binaire Android** : pas de moteur SVG complet ni de dépendance
   native ; `tiny-skia` (Rust pur) + `lyon` + `i_overlay` sont permissifs et
   validés par `cargo deny` ;
-- **clean-room** : les formes, la structure de tracé et les formats sont
+- **indépendance** : les formes, la structure de tracé et les formats sont
   définis par nos soins à partir de standards publics (Bézier, SVG/Canvas pour
   les concepts de remplissage/contour) ; aucune extraction d'asset ou de code
   propriétaire.
@@ -207,7 +207,7 @@ et `lyon`.
 - Négatives / dette assumée :
   - **pas de GPU en M7** : le rendu vectoriel/texte interactif reste sur le
     chemin CPU ; le chemin GPU de M9 devra réutiliser les mêmes assets ou
-    reproduire la tessellation (`docs/ARCHITECTURE.md` §7.1) ;
+    reproduire la tessellation (seuils perceptuels documentés) ;
   - **bords de tuiles** : un contour, un dégradé ou un tracé qui déborde
     d'une tuile est calculé par tuile avec un recouvrement suffisant pour ne
     pas créer de couture ; une primitive dont l'extension dépasse le halo
@@ -269,8 +269,8 @@ interne de composition, sans migration de données.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M7), §6 (budgets), §7.1 (seuils géométrie), §10
-- `docs/ARCHITECTURE.md` §3 (domaine pur), §7.1–§7.3 (rendu CPU/GPU, texte,
+- `docs/M7.md`, budget de performance, seuils de parité (géométrie), §10
+- `docs/ARCHITECTURE.md` §3 (domaine pur), seuils et rendu (rendu CPU/GPU, texte,
   vecteurs), §11
 - `docs/FEATURES.md` `VEC-01` à `VEC-06`, `LYR-08`
 - `core/pixelity-core/src/vector.rs`, `core/pixelity-core/src/layer.rs`,
@@ -284,4 +284,3 @@ interne de composition, sans migration de données.
 - ADR-0002 (rendu CPU/GPU), ADR-0007 (tuiles et cache), ADR-0018 (modèle de
   rendu dérivé), ADR-0021 (transformations), ADR-0030 (texte), ADR-0031
   (styles de calque), ADR-0032 (édition de nœuds et booléennes)
-- `docs/clean-room/JOURNAL-M7.md`

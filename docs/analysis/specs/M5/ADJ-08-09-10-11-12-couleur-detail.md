@@ -5,20 +5,6 @@
 - Cible : V2 (ADJ-08, ADJ-10, ADJ-12) / V1 (ADJ-09, ADJ-11)
 - Jalon : M5
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:channel-mixer — https://support.apple.com/guide/pixelmator-pro/channel-mixer/mac | 2026-12-14 | Guide v5.0 : mélangeur de canaux avec pondération R/V/B pour chaque canal de sortie et option monochrome (reformulé). |
-| SRC-02 | G:monochrome — https://support.apple.com/guide/pixelmator-pro/monochrome/mac | 2026-12-14 | Guide v5.0 : conversion noir et blanc avec pondérations par canal et virage coloré dosable (reformulé). |
-| SRC-03 | G:remove-replace-color — https://support.apple.com/guide/pixelmator-pro/remove-replace-color/mac | 2026-12-14 | Guide v5.0 : remplacement d'une couleur cible par une couleur de remplacement avec tolérance et adoucissement (reformulé). |
-| SRC-04 | G:invert — https://support.apple.com/guide/pixelmator-pro/invert/mac | 2026-12-14 | Guide v5.0 : inversion par canal (RVB, R, V, B, Alpha), mode de fusion et opacité (reformulé). |
-| SRC-05 | G:lut — https://support.apple.com/guide/pixelmator-pro/lut/mac | 2026-12-14 | Guide v5.0 : application de tables de correspondance 3D aux formats `.cube` et `.3dl`, intensité et interpolation (reformulé). |
-| SRC-06 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Descripteurs `channelMixer`, `monochrome`, `colorReplace`, `invert`, `lut` et leurs plages/défauts exacts. |
-| SRC-07 | `docs/FEATURES.md` §4 (ADJ-08..ADJ-12) | 2026-12-14 | Périmètres et priorités ; notes `.cube`, `.3dl` pour ADJ-12. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Disposer des réglages colorimétriques avancés d'une image : recombiner les canaux, produire un
@@ -215,7 +201,7 @@ en linéaire sRGB D65, borné `[0, 1]` par canal, puis re-prémultiplié ; `a = 
    **neutre documenté** : aucune modification de pixels, aucune modification des dimensions
    du document (`factor`, `denoise`, `face`, `engine` sont conservés en l'état). `Serveur`
    n'effectue aucun appel réseau et se comporte comme une identité ; `Local (recommandé)` de
-   même. L'implémentation ML/rééchantillonnage est prévue pour M8 (`PLAN.md` §5) et fera
+   même. L'implémentation ML/rééchantillonnage est prévue pour M8 (`docs/ARCHITECTURE.md` §5) et fera
    l'objet d'une extension de cette fiche.
 10. **Neutralité et historique** : chaque opérateur à ses paramètres neutres ne modifie aucun
     pixel ; les glissements de curseur sont coalescés en une entrée d'historique. Les
@@ -274,7 +260,7 @@ en linéaire sRGB D65, borné `[0, 1]` par canal, puis re-prémultiplié ; `a = 
 - [ ] Alpha inchangé (sauf inversion Alpha) ; undo/redo exacts ; preview/final identiques ;
       aucun calcul de pixels en Flutter.
 - [ ] Performance : 12 MP ≤ 300 ms par opérateur simple ; LUT évaluée par table/index sans
-      allocation par pixel ; `denoise`/`deband` respectent le budget réglage §6.
+      allocation par pixel ; `denoise`/`deband` respectent le budget réglage section 6.
 - [ ] Aucun libellé de marque dans l'interface.
 
 ## Différences assumées
@@ -291,7 +277,7 @@ en linéaire sRGB D65, borné `[0, 1]` par canal, puis re-prémultiplié ; `a = 
 - `colorMatch` est en M5 une identité documentée sans source ; le comportement statistique
   décrit dans l'algorithme est l'orientation retenue pour la suite.
 - `denoise`/`deband` proposent des opérateurs déterministes classiques en M5 (bilatéral,
-  gaussien + tramage Bayer) et non des modèles Apple ; `IA locale` n'est pas une invocation de
+  gaussien + tramage Bayer) et non des modèles externes ; `IA locale` n'est pas une invocation de
   modèle en M5.
 - Les contrôles de type couleur du catalogue (`target`, `replacement`, `tone`) portent une
   valeur ARGB par défaut `0` pour les deux premiers (noir des deux côtés ⇒ identité) et

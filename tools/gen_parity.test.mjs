@@ -10,7 +10,7 @@ import {
   BEGIN_MARKER,
   END_MARKER,
   parseFeatures,
-  parsePlanBudgets,
+  parsePerformanceBudgets,
   buildParity,
   checkParity,
   writeParity,
@@ -29,8 +29,8 @@ test("parseFeatures compte les 146 lignes et 141 hors HORS", () => {
   assert.equal(features.byId.get("PLT-06").priority, "V2");
 });
 
-test("parsePlanBudgets extrait les 10 lignes du PLAN §6", () => {
-  const budgets = parsePlanBudgets(DEFAULT_ROOT);
+test("parsePerformanceBudgets extrait les 10 lignes de PERFORMANCE.md", () => {
+  const budgets = parsePerformanceBudgets(DEFAULT_ROOT);
   assert.equal(budgets.length, 10);
   const scenarios = budgets.map((b) => b.scenario).join("\n");
   for (const expected of [
@@ -59,14 +59,14 @@ test("le rapport généré est complet, daté, compté et démarqué", () => {
   assert.match(report, /\*\*146\*\* lignes : 25 MVP, 70 V1, 46 V2, 5 HORS ; \*\*141\*\* fonctions hors HORS/);
   assert.match(report, /\*\*48 \/ 141\*\*/);
   assert.match(report, /M9 — Parité, performance, finition/);
-  assert.match(report, /feature Cargo `gpu` \*\*opt-in\*\*|Feature Cargo `gpu` opt-in/);
+  assert.match(report, /Feature Cargo `gpu` active par défaut/);
   assert.match(report, /halo/i);
   assert.match(report, /effets? tuil/i);
   assert.match(report, /repair/i);
   assert.match(report, /Accessibilité/i);
   assert.match(report, /FR\/EN/);
   assert.match(report, /Android/);
-  for (const scenario of parsePlanBudgets(DEFAULT_ROOT)) {
+  for (const scenario of parsePerformanceBudgets(DEFAULT_ROOT)) {
     assert.ok(report.includes(scenario.scenario.replace(/\|/g, "\\|")), `budget manquant : ${scenario.scenario}`);
   }
   assert.match(report, /10 \/ 10 rendues/);
@@ -125,27 +125,27 @@ test("les compteurs sont calculés depuis un dépôt fixture (pas codés en dur)
         "",
         "## 1. Domaine A",
         "",
-        "| ID | Fonction | Source | Cible | Prio | Notes |",
-        "|---|---|---|---|---|---|",
-        "| AAA-01 | Un | O | Android | MVP | |",
-        "| AAA-02 | Deux | O | Android | V1 | |",
-        "| AAA-03 | Trois | O | — | HORS | |",
+        "| ID | Fonction | Cible | Prio | Notes |",
+        "|---|---|---|---|---|",
+        "| AAA-01 | Un | Android | MVP | |",
+        "| AAA-02 | Deux | Android | V1 | |",
+        "| AAA-03 | Trois | — | HORS | |",
         "",
         "## 2. Domaine B",
         "",
-        "| ID | Fonction | Source | Cible | Prio | Notes |",
-        "|---|---|---|---|---|---|",
-        "| BBB-01 | Quatre | O | Android | V2 | |",
+        "| ID | Fonction | Cible | Prio | Notes |",
+        "|---|---|---|---|---|",
+        "| BBB-01 | Quatre | Android | V2 | |",
         "",
       ].join("\n"),
       "utf8",
     );
     writeFileSync(
-      path.join(tmp, "docs", "PLAN.md"),
+      path.join(tmp, "docs", "PERFORMANCE.md"),
       [
-        "# Plan",
+        "# Performance",
         "",
-        "## 6. Budget de performance",
+        "## Budgets de performance",
         "",
         "| Scénario | Cible |",
         "|---|---|",

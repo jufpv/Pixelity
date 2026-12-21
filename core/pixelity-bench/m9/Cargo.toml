@@ -1,6 +1,6 @@
 [package]
 name = "pixelity-m9-bench"
-description = "Pixelity — campagne hôte reproductible M9 : budgets PLAN §6 et opérations M8 restantes."
+description = "Pixelity — campagne hôte reproductible M9 : budgets de performance et opérations M8 restantes."
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"

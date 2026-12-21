@@ -1,7 +1,7 @@
 # Captures d'écran
 
 Rendus de **notre** interface, produits par notre code via les tests golden. Ils documentent
-l'état de l'UI et peuvent être versionnés (aucun asset de l'application de référence).
+l'état de l'UI et peuvent être versionnés (aucun asset tiers).
 
 Regénération :
 

@@ -7,9 +7,9 @@
 
 ## Contexte
 
-`docs/PLAN.md` §5 (M5) demande un « espace de travail linéaire, profils ICC (sRGB, Display P3,
+`docs/M5.md` demande un « espace de travail linéaire, profils ICC (sRGB, Display P3,
 Adobe RGB), conversion via `lcms2` » et fixe comme critère de porte un ΔE00 moyen ≤ 1,0 et
-maximal ≤ 3,0 sur le corpus (§7.1). `docs/FEATURES.md` ajoute `CLR-01` (profils ICC),
+maximal ≤ 3,0 sur le corpus (seuils de parité). `docs/FEATURES.md` ajoute `CLR-01` (profils ICC),
 `CLR-02` (changement de profil), `CLR-03` (profondeur 8/16 bits, interne `f32`), `CLR-04`
 (espace de travail linéaire) et `DOC-01` (profil à la création du document). Le catalogue UI
 expose cinq profils : `sRGB`, `Display P3`, `Adobe RGB`, `ProPhoto RGB` et `Niveaux de gris`.
@@ -27,7 +27,7 @@ Contraintes :
   une bibliothèque C ni effectuer d'allocation par pixel ;
 - les tuiles et goldens M3/M4 sRGB doivent rester pixel-exacts : le chemin sRGB existant
   (tables `u8 → f32` et `f32 → u8`) ne doit pas dériver ;
-- `lcms2` est la référence ICC imposée par le plan et l'ADR-0003 ; il doit rester cantonné à
+- `lcms2` est la référence ICC retenue par l'ADR-0003 ; il doit rester cantonné à
   l'adaptateur `pixelity-color`, derrière le port `ColorEngine` de `pixelity-app` ;
 - le changement de profil doit être non destructif et réversible par l'historique (ADR-0017) ;
 - l'affichage et l'export par défaut produisent une frame sRGB 8 bits ; les valeurs hors gamut
@@ -99,7 +99,7 @@ profils ICC, convertir des images et valider les conversions.
     jamais appelée par `compose_tile` ;
   - **référence de validation** : les tests comparent les conversions pures de
     `pixelity-core::color` aux transformées `lcms2` sur des mires synthétiques (primaire, gris,
-    dégradés, couleurs saturées, alpha) et sur le corpus de 20 documents (§7.1). Le seuil
+    dégradés, couleurs saturées, alpha) et sur le corpus de 20 documents (seuils de parité). Le seuil
     retenu est **ΔE00 moyen ≤ 1,0 et maximal ≤ 3,0** ; un dépassement fait échouer le test de
     porte et ouvre un ticket avec la recette minimale.
 - `pixelity-core` ne connaît ni `lcms2` ni les octets ICC : toute dépendance ICC reste dans
@@ -129,7 +129,7 @@ profils ICC, convertir des images et valider les conversions.
   - un seul espace de travail linéaire sRGB D65 pour la composition, les réglages et les
     goldens, indépendant du profil de stockage ;
   - `lcms2` fournit les profils ICC réels et une référence indépendante pour tenir le seuil
-    ΔE00 du plan ;
+    ΔE00 retenu ;
   - changement de profil réversible, sans perte ni recopie de tuiles ;
   - aucun golden M3/M4 modifié grâce au chemin sRGB exact conservé.
 - Négatives / dette assumée :
@@ -173,7 +173,7 @@ la métadonnée `color_space` comme simple libellé, sans migration de données.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M5), §6 (budget), §7.1 (seuils ΔE00)
+- `docs/M5.md`, section 6 (budget), seuils de parité (ΔE00)
 - `docs/ARCHITECTURE.md` §1 (règles de dépendance), §3.1, §4 (port `ColorEngine`), §7
 - `docs/FEATURES.md` `CLR-01`, `CLR-02`, `CLR-03`, `CLR-04`, `DOC-01`
 - `ui/lib/domain/catalog.dart` (`colorProfiles`)
@@ -181,4 +181,3 @@ la métadonnée `color_space` comme simple libellé, sans migration de données.
 - ADR-0003 (modèle couleur), ADR-0007 (tuiles et COW), ADR-0017 (historique),
   ADR-0018 (modèle de rendu dérivé), ADR-0021 (vue affine), ADR-0023 (réglages),
   ADR-0024 (aperçu temps réel)
-- `docs/clean-room/JOURNAL-M5.md`

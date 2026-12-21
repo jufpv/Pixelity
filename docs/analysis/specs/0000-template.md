@@ -11,13 +11,6 @@
 - Cible : MVP / V1 / V2
 - Jalon : M?
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:<slug> | AAAA-MM-JJ | <état, libellé, plage> |
-| SRC-0x | app | AAAA-MM-JJ | capture `reference/...` (hors dépôt, sha256 court) |
-
 ## Intention
 
 Ce que l'utilisateur cherche à accomplir, en une ou deux phrases. Pas de description d'UI.
@@ -53,7 +46,7 @@ comportement aux bornes. Préciser ce qui est **défini par nous** faute d'infor
 
 ## Différences assumées
 
-Ce qui diverge volontairement de la référence (plateforme, ergonomie tactile, périmètre),
+Ce qui diverge volontairement du comportement spécifié (plateforme, ergonomie tactile, périmètre),
 et pourquoi.
 
 ## Adaptations Android

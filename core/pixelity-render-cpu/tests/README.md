@@ -46,7 +46,7 @@ se comporte comme « Normal ».
 
 Tous passent par `AdjustmentOp::resolve` + `ControlStore` et
 `DocModel::from_layers_with_render`, et sont comparés en tolérance
-`Tolerance::PERCEPTUAL` (seuils §7.1 ci-dessous). Chaque scénario vérifie des
+`Tolerance::PERCEPTUAL` (seuils ci-dessous). Chaque scénario vérifie des
 garde-fous avant de comparer/écrire le PNG : nombre minimal de couleurs
 distinctes et nombre minimal de pixels modifiés par rapport au document sans
 réglage.
@@ -88,7 +88,7 @@ partielle) avec neuf tests :
 2. **Références analytiques f64 indépendantes** pour `exposure`, `levels`,
    `curves`, `monochrome`, `channelMixer`, `invert`, auxquels s'ajoutent
    `hsl`, `vibrance`, `colorBalance`, `colorReplace` : comparaison par
-   `compare_images`, seuils colorimétriques §7.1 (SSIM ≥ 0,995, ΔE00 moyen
+   `compare_images`, seuils colorimétriques (SSIM ≥ 0,995, ΔE00 moyen
    ≤ 1,0, max ≤ 3,0). Les formules sont réimplémentées en f64 dans le test,
    sans appel au moteur ; pour les quatre opérateurs couleur, il s'agit d'une
    seconde implémentation de formules internes maison (pas d'une référence
@@ -106,7 +106,7 @@ partielle) avec neuf tests :
 5. **Profils Display P3 / Adobe RGB** : `doc.profile` est pris en compte par
    `compose_document`, les pixels colorés diffèrent de l'interprétation sRGB,
    les gris restent neutres, et la sortie correspond à la référence analytique
-   f64 (SSIM/ΔE00 §7.1).
+   f64 (SSIM/ΔE00).
 6. **Scénario canonique** : courbe en S (`curves` + `strength`) sur calque de
    réglage masqué → pixel-exact identique hors masque, tous les pixels couverts
    changent.
@@ -115,14 +115,14 @@ partielle) avec neuf tests :
    neutralisations explicites aussi vérifiées pour `invert`, `sharpen`,
    `denoise`, `deband`.
 
-## Seuils (`docs/PLAN.md` §7.1)
+## Seuils (`docs/PERFORMANCE.md`)
 
 - géométrie, aplats, alpha, masques et groupes : **pixel-exact** ;
 - réglages colorimétriques, profils et effets ponctuels : **SSIM ≥ 0,995**,
   **ΔE00 moyen ≤ 1,0**, **ΔE00 max ≤ 3,0** (`Tolerance::PERCEPTUAL`) ;
 - dans `golden.rs`, même les scénarios M5 (`clarity`/`sharpen` compris)
-  utilisent `Tolerance::PERCEPTUAL`, plus strict que la classe « effets » du
-  PLAN (0,990 / 1,5 / 4,0).
+  utilisent `Tolerance::PERCEPTUAL`, plus strict que la classe « effets »
+  (0,990 / 1,5 / 4,0).
 
 ## Régénération des goldens
 

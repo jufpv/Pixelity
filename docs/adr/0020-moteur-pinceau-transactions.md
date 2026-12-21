@@ -15,9 +15,9 @@ sélection active.
 
 Contraintes :
 
-- DoD M4 : trait continu à 120 Hz, input-to-photon ≤ 50 ms ; budget §6 : pinceau 2048² à
+- DoD M4 : trait continu à 120 Hz, input-to-photon ≤ 50 ms ; budget de performance : pinceau 2048² à
   60 fps, commande < 16 ms ;
-- une seule entrée d'historique par geste (`docs/PLAN.md` §5 M4, ADR-0017) ;
+- une seule entrée d'historique par geste (`docs/ARCHITECTURE.md` M4, ADR-0017) ;
 - déterminisme et pureté du cœur (`pixelity_core` sans OS, sans horloge, sans GPU) pour les
   goldens et la testabilité ;
 - mémoire bornée : ne pas dupliquer une image 12 MP par trait ou par touche ;
@@ -109,7 +109,7 @@ Contraintes :
   - `pixelity-ffi` : commandes de trait, snapshot enrichi, `API_VERSION` 0.4.1 ;
   - Flutter : curseur local, gestes un doigt / deux doigts, panneau contextuel existant ;
   - tests : goldens internes pixel-exacts, test d'indépendance des lots, test de lecture
-    sélection, bench 2048² et suivi input-to-photon sur appareil (`docs/PLAN.md` §6).
+    sélection, bench 2048² et suivi input-to-photon sur appareil (`docs/PERFORMANCE.md`).
 
 ## Réversibilité
 
@@ -122,10 +122,9 @@ mélange strictement par touche, ou d'un chemin GPU d'aperçu en M9.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M4), §6 (budget), §7.1 (seuils)
+- `docs/M4.md`, budget de performance, seuils de parité
 - `docs/FEATURES.md` PNT-01, PNT-02, PLT-03, UI-03
 - `docs/analysis/specs/M4/PNT-01-pinceau.md` (formules et plages détaillées)
 - `docs/analysis/specs/M4/PNT-02-gomme.md`
 - `docs/analysis/specs/M4/UI-03-PLT-03-gestes-stylet.md`
 - ADR-0007 (tuiles), ADR-0017 (historique), ADR-0019 (sélections et masques)
-- `docs/clean-room/JOURNAL-M4.md`

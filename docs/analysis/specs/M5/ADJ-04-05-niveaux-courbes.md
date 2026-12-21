@@ -5,17 +5,6 @@
 - Cible : V1 (ADJ-04) / MVP (ADJ-05)
 - Jalon : M5
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:levels — https://support.apple.com/guide/pixelmator-pro/levels/mac | 2026-12-14 | Guide v5.0 : niveaux par canal (entrée noire/blanche, gamma, sortie noire/blanche), canal composite ou couleur individuel (reformulé). |
-| SRC-02 | G:curves — https://support.apple.com/guide/pixelmator-pro/curves/mac | 2026-12-14 | Guide v5.0 : courbes tonales par canal RVB/R/V/B, points de contrôle, points noir/blanc, modes d'interpolation et lissage (reformulé). |
-| SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Descripteurs `levels` (canal RVBA/Rouge/Vert/Bleu ; `inBlack` 0..1 défaut 0 pas 0,003 ; `gamma` 0,1..4 défaut 1 pas 0,01 ; `inWhite` 0..1 défaut 1 ; `outBlack` 0..1 défaut 0 ; `outWhite` 0..1 défaut 1) et `curves` (canal RVB/Rouge/Vert/Bleu ; `blackPoint` 0..1 défaut 0 ; `whitePoint` 0..1 défaut 1 ; interpolation Monotone/Catmull-Rom/Linéaire ; action Lisser). |
-| SRC-04 | `docs/FEATURES.md` §4 (ADJ-04, ADJ-05) | 2026-12-14 | Priorités : niveaux V1, courbes MVP, note « spline monotone ». |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Corriger la répartition des tons et des couleurs d'une image avec deux outils
@@ -168,9 +157,9 @@ Défini par nous. Les deux opérateurs évaluent leurs courbes dans le **domaine
   catalogue Flutter (`ui/lib/domain/catalog.dart`) et le panneau de réglages sous le libellé
   « Courbe en S », et utilisé par le parcours canonique et les presets.
 - L'action « Lisser » remplace les points par une moyenne pondérée puis une interpolation
-  monotone ; la référence peut avoir un lissage spline différent.
+  monotone ; le comportement spécifié peut avoir un lissage spline différent.
 - La courbe `blackPoint`/`whitePoint` fixe les ordonnées des extrémités de courbe ; leur
-  sémantique exacte dans la référence n'est pas publiée.
+  sémantique exacte dans le comportement spécifié n'est pas publiée.
 - La courbe monotone utilise PCHIP/Fritsch–Carlson ; Catmull-Rom est une Hermite cubique
   bornée à `[0,1]`. Aucune autre famille de splines n'est proposée en M5.
 - Le mode RVBA des niveaux inclut l'alpha ; le catalogue ne propose pas de canal Alpha isolé.
@@ -190,4 +179,4 @@ Défini par nous. Les deux opérateurs évaluent leurs courbes dans le **domaine
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Validé (niveaux et courbes ; action Lisser non câblée) | `core/pixelity-core/tests/adjustments.rs` (`niveaux_mapping_borne_et_par_canal`, `courbes_eval_et_courbe_en_s`, `descripteurs_et_defauts_du_catalogue`, `defauts_neutres_et_non_neutres`) ; corpus `core/pixelity-render-cpu/tests/m5_color_corpus.rs` : références analytiques `levels` SSIM 0,999999 ΔE00 moyen 0,0030 max 0,8835 et `curves` SSIM 1,000000 ΔE00 0,0000/0,0000 ; scénario canonique `scenario_canonique_courbe_en_s_sur_calque_masque` ; goldens `m5_levels_curves`, `m5_adjustment_mask_opacity` ; UI `ui/test/m5_adjustments_test.dart` (« courbes : contrôle Courbe en S, éditeur graphique et réinitialisation ») ; benchmark `adjustment_bench` (calque `curves`, 26,91 ms / 208,99 ms, `docs/benchmarks/M5-couleur.md`). Notes : `levels` préserve l'alpha dans tous les modes (RVBA agit sur R/V/B ; seule l'inversion `invert` canal Alpha modifie l'alpha) ; l'action `smooth` (Lisser) est présentée mais non câblée ; l'éditeur est un graphe d'aperçu de la courbe en S et des points noir/blanc, sans édition de points internes ; formules simplifiées (courbe en S par points + interpolation) par rapport à l'algorithme détaillé de la fiche (voir `docs/M5.md` §6). |
+| 2026-12-14 | M5 | Validé (niveaux et courbes ; action Lisser non câblée) | `core/pixelity-core/tests/adjustments.rs` (`niveaux_mapping_borne_et_par_canal`, `courbes_eval_et_courbe_en_s`, `descripteurs_et_defauts_du_catalogue`, `defauts_neutres_et_non_neutres`) ; corpus `core/pixelity-render-cpu/tests/m5_color_corpus.rs` : références analytiques `levels` SSIM 0,999999 ΔE00 moyen 0,0030 max 0,8835 et `curves` SSIM 1,000000 ΔE00 0,0000/0,0000 ; scénario canonique `scenario_canonique_courbe_en_s_sur_calque_masque` ; goldens `m5_levels_curves`, `m5_adjustment_mask_opacity` ; UI `ui/test/m5_adjustments_test.dart` (« courbes : contrôle Courbe en S, éditeur graphique et réinitialisation ») ; benchmark `adjustment_bench` (calque `curves`, 26,91 ms / 208,99 ms, `docs/benchmarks/M5-couleur.md`). Notes : `levels` préserve l'alpha dans tous les modes (RVBA agit sur R/V/B ; seule l'inversion `invert` canal Alpha modifie l'alpha) ; l'action `smooth` (Lisser) est présentée mais non câblée ; l'éditeur est un graphe d'aperçu de la courbe en S et des points noir/blanc, sans édition de points internes ; formules simplifiées (courbe en S par points + interpolation) par rapport à l'algorithme détaillé de la fiche (voir `docs/M5.md` section 6). |

@@ -9,7 +9,7 @@
 
 Le document doit accueillir des images de 12 à 24 mégapixels, avec plusieurs
 calques, sur une tablette Android dont le budget mémoire est de 1,5 Go
-(`docs/PLAN.md` §6). Composer l'image entière à chaque trait, à chaque curseur
+(`docs/PERFORMANCE.md`). Composer l'image entière à chaque trait, à chaque curseur
 ou à chaque frame de pan/zoom est incompatible avec le budget de 16 ms par
 commande et avec les 60 fps du viewport.
 
@@ -68,6 +68,6 @@ optimisations : les désactiver ne change aucun résultat.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M3), §6 (budget), §10 (risques)
+- `docs/M3.md`, section 6 (budget), §10 (risques)
 - `docs/ARCHITECTURE.md` §3.1, §7
 - ADR-0003 (modèle couleur), ADR-0017 (historique), ADR-0018 (modèle de rendu)

@@ -1,4 +1,4 @@
-//! Campagne hôte reproductible M9 : budgets `docs/PLAN.md` §6 et opérations
+//! Campagne hôte reproductible M9 : budgets `docs/PERFORMANCE.md` et opérations
 //! M8 restantes, sur mires synthétiques déterministes.
 //!
 //! ```sh
@@ -51,7 +51,7 @@ const DEFAULT_WARMUP: usize = 1;
 const DEFAULT_PREVIEW_TICKS: usize = 20;
 const DEFAULT_FRAMES: usize = 60;
 
-// Budgets docs/PLAN.md §6 (hôte : borne optimiste, cible réelle Android).
+// Budgets docs/PERFORMANCE.md (hôte : borne optimiste, cible réelle Android).
 const OPEN_BUDGET_MS: f64 = 1500.0;
 const PANZOOM_BUDGET_MS: f64 = 8.0;
 const COMPOSITION_BUDGET_MS: f64 = 120.0;
@@ -59,7 +59,7 @@ const PREVIEW_BUDGET_MS: f64 = 1000.0 / 30.0;
 const ADJUSTMENT_FULL_BUDGET_MS: f64 = 300.0;
 const BRUSH_BUDGET_MS: f64 = 1000.0 / 120.0;
 const EXPORT_BUDGET_MS: f64 = 800.0;
-// Critère DoD M8 (hors PLAN §6 mais mesuré ici).
+// Critère DoD M8 (mesuré ici en complément des budgets de performance).
 const M8_BUDGET_MS: f64 = 2000.0;
 
 struct Args {
@@ -121,7 +121,7 @@ impl Args {
     }
 
     fn usage() -> &'static str {
-        "m9_bench — campagne hôte M9 (budgets PLAN §6 + opérations M8 restantes)
+        "m9_bench — campagne hôte M9 (budgets de performance + opérations M8 restantes)
 
 Usage : m9_bench [OPTIONS]
 

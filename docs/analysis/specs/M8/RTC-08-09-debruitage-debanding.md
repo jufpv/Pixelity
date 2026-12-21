@@ -1,22 +1,9 @@
 # RTC-08 / RTC-09 — Débruitage et débanding (classiques déterministes)
 
-- Statut : spécifié — opérateurs M5 réécrits conformes et testés isolément ; contrat halo non branché dans render.rs (audit 2026-12-16, base bc51d9a)
+- Statut : implémenté — opérateurs M5 réécrits conformes, contrat halo branché dans `render.rs` et testé multi-tuiles (M9)
 - Domaine : retouche
 - Cible : V1 (RTC-08) / V2 (RTC-09)
 - Jalon : M8
-
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:denoise — https://support.apple.com/guide/pixelmator-pro/pixb11dfe403/mac | 2026-12-15 | Guide v5.0 : réduction du bruit de luminance et de couleur, préservation des détails réglable, choix du moteur (rapide/qualité/IA locale) (reformulé). |
-| SRC-02 | G:deband — https://support.apple.com/guide/pixelmator-pro/pix8742a8b3c/mac | 2026-12-15 | Guide v5.0 : réduction des effets de bandes dans les dégradés, avec intensité et préservation des détails (reformulé). |
-| SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Réglages `denoise` (« Débruitage », catégorie Détail) : `luminance` 0..1 (défaut 0,2), `chroma` 0..1 (défaut 0,3), `detail` 0..1 (défaut 0,7), `engine` choix `Rapide`/`Qualité`/`IA locale`. `deband` (« Débanding », catégorie Détail) : `strength` 0..1 (défaut 0,5), `preserveDetail` 0..1 (défaut 0,6). |
-| SRC-04 | `docs/FEATURES.md` §7 (RTC-08, RTC-09), `docs/PLAN.md` §5 (M8), `docs/ARCHITECTURE.md` §3.1, §3.2, §7.3 | 2026-12-15 | RTC-08 : débruitage classique déterministe en M8, IA locale optionnelle en M11 ; RTC-09 débanding V2 ; réglages non destructifs (calques de réglage/pile d'effets), alpha préservé, traitement par tuiles. |
-| SRC-05 | `core/pixelity-core/src/adjustments.rs` (M5), ADR-0023, ADR-0033 | 2026-12-15 | Descripteurs M5 déjà alignés sur le catalogue : `denoise` (filtre bilatéral local en luminance/opposants, moteurs `Rapide` rayon 1, `Qualité`/`IA locale` rayon 2, `IA locale` faute de modèle = repli classique) et `deband` (bruit triangulaire déterministe haché, pondéré par l'inverse du gradient) ; ADR-0033 confirme le repli classique M8 et l'absence de dépendance ML obligatoire. |
-| SRC-06 | Documentation publique des filtres bilatéraux et du tramage TPDF déterministe | 2026-12-15 | Concepts publics de filtre bilatéral (domaine spatial × domaine de plage), de préservation de contours et de tramage triangulaire ; formules retenues définies par nous. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
 
 ## Intention
 
@@ -223,7 +210,7 @@ composition.
       portent sur les anciennes fonctions utilitaires de `auto_retouch.rs`, **pas** sur les
       opérateurs M5 réécrits (`adjustments.rs`) qui ne sont pas mesurés en 12 MP ; preview
       30 fps et Android non mesurés ; aucun calcul d'image en Dart.
-- [x] Aucun libellé de marque ; aucun asset/modèle propriétaire.
+- [x] Aucun libellé de marque ; aucun asset/modèle externe.
       **Vérifié** : aucune dépendance ML/modèle/asset ajouté ; tests sur mires synthétiques.
 
 ## Écarts constatés lors de l'audit (2026-12-16, base `bc51d9a`)
@@ -248,11 +235,10 @@ composition.
   1 pour deband, 16/2 pour clarity, rayon borné 1..32 pour sharpen, 2 pour superResolution ;
   `apply_buffer_at(buffer, w, h, origin_x, origin_y)` est testé manuellement sur `deband`
   (tuile intérieure 16×12 + halo 1, origine (7,5), égalité exacte au plein buffer).
-- **Limite critique non branchée** : `render.rs` (calques `NodeKind::Adjustment`) appelle
-  encore `op.apply_buffer(&mut adjusted, TILE_SIZE, TILE_SIZE)` sur chaque tuile locale, sans
-  étendre de `tile_halo()` ni appeler `apply_buffer_at`. Les tests `m8_adjustments` ne passent
-  pas par le renderer. En rendu multi-tuiles, les calques de réglage spatiaux peuvent donc
-  produire des coutures et un tramage `deband` répété par tuile.
+- **Halo branché en M9** : `render.rs` (calques `NodeKind::Adjustment`) construit un tampon
+  étendu de `tile_halo()` autour de la tuile, appelle `apply_buffer_at` avec l'origine
+  document et recadre sur la tuile. Le test multi-tuiles `m8_adjustment_halo.rs` valide
+  l'absence de coutures et le tramage global.
 - **Utilitaires historiques conservés** : `auto_retouch::denoise_grid` (bilatéral RVB 3×3) et
   `deband_grid` (boîte 5×5 + tramage triangulaire) restent présents et testés
   (`m8_auto_retouch.rs`), et sont les seuls mesurés par `m8_bench` (`auto/denoise_grid`,
@@ -295,3 +281,4 @@ composition.
 |---|---|---|---|
 | 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-08-09-debruitage-debanding.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/pixelity-core/src/adjustments.rs` (opérateurs M5 existants à aligner/valider en M8), `core/pixelity-core/src/retouch.rs` (socle M8). |
 | 2026-12-16 | Audit après fusion (`bc51d9a`) | Opérateurs M5 réécrits conformes (denoise bilatéral Rapide/Qualité/IA locale, deband Sobel+TPDF global, superResolution non neutre) ; contrat halo testé manuellement mais non branché dans render.rs | `m8_adjustments.rs` 10 verts, `adjustments.rs` 24 verts, `m8_auto_retouch.rs` 16 verts ; limites : rendu multi-tuiles des calques de réglage sans halo/origine, utilitaires legacy encore mesurés par le benchmark, pas de golden PNG. Voir `docs/M8.md` §3, §4.1, §4.5, §4.6. |
+| 2026-12-16 | M9 | Halo `tile_halo`/`apply_buffer_at` branché dans `render.rs` et validateur multi-tuiles ; campagne hôte consolidée sous 2 s | `m8_adjustment_halo.rs`, `m8_effects.rs`, `core/pixelity-bench/m9/baseline.json` (`denoise_quality` 1 355,44 ms, `deband` 708,52 ms, `super_resolution_spatial` 1 191,47 ms) ; voir `docs/PERFORMANCE.md`. |

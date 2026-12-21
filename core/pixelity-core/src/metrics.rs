@@ -1,6 +1,6 @@
 //! Métriques de comparaison d'images : SSIM, ΔE00 et PSNR.
 //!
-//! Utilisées par les goldens de M3 (`docs/PLAN.md` §7.1). Le calcul est pur,
+//! Utilisées par les goldens de M3 (`docs/PERFORMANCE.md`). Le calcul est pur,
 //! déterministe et sans dépendance : les seuils de parité peuvent être vérifiés
 //! en CI sur n'importe quelle plateforme.
 //!

@@ -7,7 +7,7 @@
 
 ## Contexte
 
-`docs/PLAN.md` §5 définit M8 comme la **retouche assistée classique** : réparation/clone
+`docs/ARCHITECTURE.md` définit M8 comme la **retouche assistée classique** : réparation/clone
 (PatchMatch), brosses lumière/ombre/netteté/adoucissement/saturation, estompe, warp,
 débruitage/débandage, redressement/recadrage automatiques, détourage et super-résolution par
 **algorithmes classiques déterministes, sans modèle IA**. L'intégration de modèles IA locaux
@@ -38,7 +38,7 @@ Contraintes :
 - **budget mobile** : APK ≤ 45 Mo, opérations M8 < 2 s sur 12 MP sur appareil cible, pas de
   dépendance native lourde ni de modèle obligatoire ; `pixelity-ml` reste un crate socle
   feature-gated sans `ort` requis au build M8 (aucune dépendance ONNX ajoutée) ;
-- **clean-room** : documentation publique et concepts algorithmiques publics uniquement ;
+- **indépendance** : documentation publique et concepts algorithmiques publics uniquement ;
   aucune extraction de ressource, preset, modèle ou implémentation tierce copiée ; formules et
   seuils définis par nous et testés sur nos propres mires ;
 - **ouverture M11** : les actions M8 doivent pouvoir déléguer plus tard à un modèle local
@@ -48,8 +48,8 @@ Contraintes :
 
 | Option | Avantages | Inconvénients | Risque |
 |---|---|---|---|
-| A — Algorithmes classiques déterministes en Rust pur (`pixelity-core`) + tuiles/assets CPU, ML absent du chemin M8 | zéro dépendance ML, APK maîtrisé, résultats reproductibles et testables, clean-room simple, repli officiel pour M11 | qualité inférieure aux modèles sur cas sémantiques difficiles (cheveux, fonds complexes, super-résolution de détail), effort d'implémentation des noyaux | faible à moyen |
-| B — Modèles ONNX intégrés dès M8 | qualité potentielle supérieure sur détourage/débruitage | poids APK/modèles, licences, téléchargements, déterminisme matériel plus délicat, dépendance obligatoire contraire au PLAN et au DoD M8 | élevé |
+| A — Algorithmes classiques déterministes en Rust pur (`pixelity-core`) + tuiles/assets CPU, ML absent du chemin M8 | zéro dépendance ML, APK maîtrisé, résultats reproductibles et testables, indépendance simple, repli officiel pour M11 | qualité inférieure aux modèles sur cas sémantiques difficiles (cheveux, fonds complexes, super-résolution de détail), effort d'implémentation des noyaux | faible à moyen |
+| B — Modèles ONNX intégrés dès M8 | qualité potentielle supérieure sur détourage/débruitage | poids APK/modèles, licences, téléchargements, déterminisme matériel plus délicat, dépendance obligatoire contraire au périmètre M8 | élevé |
 | C — Bibliothèque native externe (OpenCV/ImageMagick) | opérateurs prêts | dépendance native lourde, licences/portabilité Android, déterminisme inter-plateformes à vérifier, frontière domaine polluée | élevé |
 | D — Hybride avec ML obligatoire et secours classique partiel | meilleure qualité immédiate | viole « aucune dépendance ML obligatoire » M8, complexité build/CI, goldens non reproductibles sans modèles | élevé |
 | E — Effets en Dart/Flutter ou shaders GPU uniquement | prototypage rapide | seconde source de vérité, pas de pixels en Dart (ARCHITECTURE), divergence preview/export, GPU non prévu avant M9 | élevé |
@@ -165,7 +165,7 @@ intégral** sur les opérateurs classiques M8.
     au budget < 2 s / 12 MP et aux mesures sur appareil cible ;
   - la qualité et les performances effectives restent à prouver par les benchmarks et goldens
     M8 (implémentation en cours) ; aucune revendication de parité pixel à pixel avec la
-    référence n'est faite sur ces opérateurs (seuils PLAN §7.1 : retouche SSIM ≥ 0,970,
+    référence n'est faite sur ces opérateurs (seuils seuils de parité : retouche SSIM ≥ 0,970,
     ΔE00 moyen ≤ 2,5, max ≤ 6,0 pour les classes comparables).
 - **Impacts** : `core/pixelity-core/src/{retouch.rs,auto_retouch.rs,effects.rs,adjustments.rs,lib.rs}`,
   `core/pixelity-core/src/{paint.rs,history}` (gestes), `core/pixelity-render-cpu` (assets/tuiles,
@@ -197,10 +197,10 @@ COW et le format déclaratif garantissent qu'aucune donnée utilisateur n'est pe
 
 ## Références
 
-- `docs/PLAN.md` §5 (M8, M11), §6 (budgets), §7.1–§7.4
+- `docs/M8.md`, `docs/M11.md`, section 6 (budgets), seuils et parcours
 - `docs/ARCHITECTURE.md` §1–§3 (cœur pur, tuiles, non destructif, réglages), §7 (rendu CPU,
   viewport GPU en M9)
-- `docs/FEATURES.md` §6 (`EFF-01` à `EFF-11`), §7 (`RTC-01` à `RTC-10`), §11 (`AIM-01` à `AIM-05`)
+- `docs/FEATURES.md` section 6 (`EFF-01` à `EFF-11`), §7 (`RTC-01` à `RTC-10`), §11 (`AIM-01` à `AIM-05`)
 - `ui/lib/domain/catalog.dart` (outils de retouche, 31 effets, réglages, recadrage)
 - `docs/analysis/specs/M8/` : `RTC-01-02-reparation-clone.md`,
   `RTC-03-04-06-brosses-retouche.md`, `RTC-05-07-estompe-deformation.md`,
@@ -211,4 +211,3 @@ COW et le format déclaratif garantissent qu'aucune donnée utilisateur n'est pe
   destructif), ADR-0023 (réglages non destructifs), ADR-0029 (assets par révision),
   ADR-0005 (ML optionnel M11, ligne d'index)
 - `core/pixelity-core/src/{retouch.rs,auto_retouch.rs,effects.rs,adjustments.rs}`
-- `docs/clean-room/JOURNAL-M8.md`, `docs/clean-room/PROTOCOL.md`

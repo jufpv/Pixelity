@@ -7,7 +7,7 @@
 
 ## Contexte
 
-`docs/PLAN.md` §5 (M7) demande le façonnage (`cosmic-text`/`swash`), les
+`docs/M7.md` demande le façonnage (`cosmic-text`/`swash`), les
 styles, l'alignement, les ligatures et la conversion en contour, avec un DoD
 « rendu texte à ±1 px sur 20 polices libres ». `docs/ARCHITECTURE.md` §7.3
 fixe déjà l'intention (`cosmic-text` pour le façonnage/BiDi, `swash` pour la
@@ -47,7 +47,7 @@ Contraintes :
   modèle `TextData` est le seul contrat partagé avec l'UI et le format natif ;
 - **licences** : les polices embarquées doivent être sous **SIL Open Font
   License (OFL-1.1)** avec leur texte de licence, jamais extraites de
-  l'application de référence (protocole clean-room, `PROTOCOL.md` §5) ;
+  une application tierce (règles de licence) ;
   aucune police système n'est requise pour un rendu reproductible (tests,
   Android, macOS, CI) ;
 - **déterminisme et parité** : le façonnage et la rasterisation CPU sont la
@@ -62,7 +62,7 @@ Contraintes :
 - **budget binaire** : rester sous 45 Mo d'APK arm64 ; les 20 polices
   embarquent des fichiers statiques raisonnables, sans moteur de mise en page
   externe ni HarfBuzz natif ;
-- **clean-room** : le corpus de 20 polices est constitué de polices libres
+- **indépendance** : le corpus de 20 polices est constitué de polices libres
   téléchargées depuis leurs dépôts officiels avec licence conservée ; aucune
   police ou capture propriétaire.
 
@@ -234,7 +234,7 @@ dans `core/pixelity-render-cpu/assets/fonts` avec leurs licences.
   contrôlé, plusieurs tailles/graisses et les modes d'alignement ; les
   goldens PNG correspondants sont committés dans `core/tests/golden/` (ou
   répertoire équivalent) et comparés pixel à pixel (classe géométrie/texte du
-  PLAN §7.1) ou par seuil strict — uniquement des contenus que nous
+  seuils de parité) ou par seuil strict — uniquement des contenus que nous
   détenons (texte synthétique, polices OFL). Aucune image ou police
   propriétaire n'entre dans le corpus.
 
@@ -317,8 +317,8 @@ et licences OFL tant qu'elles restent embarquées.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M7), §6 (budgets), §7.1 (seuils géométrie/texte), §10
-- `docs/ARCHITECTURE.md` §3 (domaine pur), §7.1–§7.3 (rendu texte/vectoriel),
+- `docs/M7.md`, budget de performance, seuils de parité (géométrie/texte), §10
+- `docs/ARCHITECTURE.md` §3 (domaine pur), seuils et rendu (rendu texte/vectoriel),
   §11
 - `docs/FEATURES.md` `TYP-01` à `TYP-06`, `VEC-06`
 - `core/pixelity-core/src/text.rs`, `core/pixelity-core/src/layer.rs`,
@@ -329,5 +329,3 @@ et licences OFL tant qu'elles restent embarquées.
 - ADR-0006 (décision de cadrage « Texte : `cosmic-text` + `swash` »),
   ADR-0002 (rendu CPU/GPU), ADR-0007 (tuiles), ADR-0029 (modèle vectoriel et
   assets), ADR-0031 (styles de calque)
-- `docs/clean-room/PROTOCOL.md` §5 (licences OFL des polices embarquées),
-  `docs/clean-room/JOURNAL-M7.md`

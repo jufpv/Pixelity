@@ -5,22 +5,6 @@
 - Cible : MVP (DOC-01, DOC-02, DOC-03) / V1 (DOC-19)
 - Jalon : M6
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:create-new-document — https://support.apple.com/guide/pixelmator-pro/create-new-document/mac | 2026-12-14 | Guide v5.0 : création d'un document avec dimensions, résolution, profil colorimétrique et fond (reformulé). |
-| SRC-02 | G:open-document — https://support.apple.com/guide/pixelmator-pro/open-document/mac | 2026-12-14 | Guide v5.0 : ouverture d'une image ou d'un document existant depuis le sélecteur de fichiers (reformulé). |
-| SRC-03 | G:save-close — https://support.apple.com/guide/pixelmator-pro/save-close/mac | 2026-12-14 | Guide v5.0 : enregistrement explicite du document et fermeture (reformulé). |
-| SRC-04 | G:quick-export — https://support.apple.com/guide/pixelmator-pro/quick-export/mac | 2026-12-14 | Guide v5.0 : accès rapide à l'export et au partage depuis l'éditeur (reformulé). |
-| SRC-05 | G:settings — https://support.apple.com/guide/pixelmator-pro/settings/mac | 2026-12-14 | Guide v5.0 : préférences de sauvegarde automatique et de stockage (reformulé). |
-| SRC-06 | `docs/FEATURES.md` §1 (DOC-01, DOC-02, DOC-03, DOC-04, DOC-18, DOC-19) | 2026-12-14 | DOC-01 nouveau document (MVP) ; DOC-02 ouvrir une image ou un document (MVP) ; DOC-03 enregistrer `.imgn` (MVP) ; DOC-04 autosave (V1) ; DOC-19 copier/coller images et calques (V1, source O). |
-| SRC-07 | `ui/lib/features/documents/documents_screen.dart`, `ui/lib/features/editor/export_sheet.dart`, `ui/lib/features/settings/settings_screen.dart` | 2026-12-14 | Écran Documents M1 : carte « Nouveau document », bouton « Importer » (encore branché sur la création M1), grille de récents, Accès Préférences ; feuille d'export ; réglages « Sauvegarde automatique » et « Dossier de travail ». |
-| SRC-08 | `ui/lib/domain/session.dart` | 2026-12-14 | Contrat M6 : `exportDocumentFile`, `saveNativeDocument() -> Uint8List?`, `openDocumentBytes(Uint8List, {name}) -> Future<bool>`, `configureStorage(String directory)`, `recoverAutosave() -> Future<bool>`, `autosave`, `autosaveSeconds` ; `MockSession` et `FfiSession` implémentés (M6). |
-| SRC-09 | `ui/android/app/src/main/kotlin/fr/dynatech/pixelity/MainActivity.kt`, `ui/android/app/src/main/AndroidManifest.xml`, `docs/PLAN.md` §5 (M6) | 2026-12-14 | `MainActivity` expose le canal `fr.dynatech.pixelity/io` (SAF, partage `FileProvider`), aucune permission stockage ; jalon M6 : SAF, ShareSheet, WAL, `.imgn`. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Donner un parcours complet et fiable depuis l'écran Documents : créer un document neuf,
@@ -279,7 +263,7 @@ Défini par nous ; les écrans existants de M1 sont conservés et complétés, s
 - Les entrées de la liste de récents de M1 restent des données de démonstration en M6 ; la
   persistance des récents et des vignettes n'est pas dans le périmètre de ce jalon.
 - Les libellés, la structure et les parcours sont propres à Pixelity (Material 3 tactile) et ne
-  reprennent ni textes ni écrans de la référence.
+  reprennent ni textes ni écrans du comportement spécifié.
 
 ## Adaptations Android
 

@@ -7,9 +7,9 @@
 
 ## Contexte
 
-`docs/PLAN.md` §5 (M6) demande le « décodage JPEG/PNG/WebP/TIFF/HEIC, EXIF,
+`docs/M6.md` demande le « décodage JPEG/PNG/WebP/TIFF/HEIC, EXIF,
 orientation, ICC ; RAW optionnel » et un export réel (budget : ouverture 12 MP
-≤ 1,5 s, export JPEG qualité 90 12 MP ≤ 800 ms, §6). `docs/FEATURES.md` porte
+≤ 1,5 s, export JPEG qualité 90 12 MP ≤ 800 ms, section 6). `docs/FEATURES.md` porte
 `DOC-02` (ouverture d'image ou de document), `DOC-03` (enregistrement), `DOC-10`
 (RAW, cible V2, adaptateur optionnel) et `DOC-12` à `DOC-14` (PSD, SVG/PDF, V2).
 
@@ -119,7 +119,7 @@ la politique de licence du projet.
 - **Formats non supportés en M6** : l'export HEIC, PSD, PDF et SVG — comme tout
   format hors de l'énumération `ImageFormat` — retourne une erreur typée
   `unsupported_format` sans panique ni sortie partielle. Ces formats restent
-  dans le périmètre cible du plan (`DOC-12` à `DOC-14`, V2) mais ne sont pas
+  dans le périmètre cible (`DOC-12` à `DOC-14`, V2) mais ne sont pas
   implémentés en M6 ; l'interface peut les proposer, l'échec est explicite et
   affichable.
 - **RAW** est différé à M8/V2 (`DOC-10`) : aucun adaptateur RAW n'est embarqué
@@ -159,7 +159,7 @@ la politique de licence du projet.
 - Impacts : `pixelity-io` (`codec.rs`, dépendances épinglées, tests unitaires et
   d'intégration), `pixelity-ffi` (exposition des erreurs et des métadonnées lors
   de l'ouverture), `pixelity-app` (ouverture d'image vers document, export réel),
-  budget §6 (ouverture 12 MP ≤ 1,5 s, export JPEG 12 MP ≤ 800 ms), licence
+  budget de performance (ouverture 12 MP ≤ 1,5 s, export JPEG 12 MP ≤ 800 ms), licence
   (`image` MIT/Apache-2.0, `heif-oxide` MIT/Apache-2.0, `kamadak-exif`
   BSD-2-Clause, compatibles `deny.toml`).
 - Tests : détection par magie et erreurs `unsupported_format`/`invalid_image`,
@@ -194,11 +194,10 @@ d'erreur, sans migration de données.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M6), §6 (budgets), §10 (risques RAW)
+- `docs/M6.md`, section 6 (budgets), §10 (risques RAW)
 - `docs/ARCHITECTURE.md` §2, §4, §8.2
 - `docs/FEATURES.md` `DOC-02`, `DOC-03`, `DOC-10`, `DOC-12` à `DOC-15`,
   `DOC-18`
 - `core/pixelity-io/src/codec.rs`, `core/pixelity-io/Cargo.toml`
 - ADR-0004 (format natif), ADR-0022 (profils ICC M5), ADR-0026 (format
   `.imgn`), ADR-0027 (WAL), ADR-0028 (SAF et partage Android)
-- `docs/clean-room/JOURNAL-M6.md`

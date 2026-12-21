@@ -5,19 +5,6 @@
 - Cible : V2
 - Jalon : M7
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:combine-shapes — https://support.apple.com/guide/pixelmator-pro/pixfd33bcf51/mac | 2026-12-14 | Guide v5.0 : combinaison de formes vectorielles par union, soustraction, intersection et exclusion ; le résultat remplace la forme de base et l'autre forme est retirée de la pile (reformulé). |
-| SRC-02 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Aucun outil dédié dans le catalogue M4/M7 : les actions booléennes sont des actions de panneau/barre contextuelle (définies dans UI-VEC-outils-m7) ; libellés français attendus : Union, Soustraction, Intersection, Exclusion (alignés sur `BooleanOp::as_str`). |
-| SRC-03 | `core/pixelity-core/src/vector.rs` | 2026-12-14 | Contrat `BooleanOp { Union, Subtract, Intersect, Exclude }` avec `as_str`/`parse` (« union », « subtract », « intersect », « exclude »), `VectorPath::flatten(tolerance)`, `VectorData { shape, path, fill, stroke, fill_rule }`, `FillRule { NonZero, EvenOdd }`. |
-| SRC-04 | `core/pixelity-render-cpu/src/vector.rs`, `core/pixelity-render-cpu/Cargo.toml` | 2026-12-14 | Contrat `boolean_operation(base: &VectorPath, other: &VectorPath, op: BooleanOp) -> VectorPath` : « les Bézier sont aplatis avec une tolérance fixe raisonnable, l'opération est résolue sur les polygones puis reconvertie en tracé ». Dépendances `i_overlay = "9.3"`, `lyon = "1.0"`, `tiny-skia = "0.12"`. |
-| SRC-05 | `ui/lib/domain/models.dart`, `ui/lib/domain/session.dart`, `ui/lib/data/mock_session.dart` | 2026-12-14 | Contrat Dart `booleanVectorLayers(baseId, otherId, operation)` : le calque `baseId` reçoit le résultat, `otherId` est retiré ; `MockSession` simule par concaténation de sous-tracés (comportement provisoire à remplacer par le moteur) ; historique `Union/Soustraction/Intersection/Exclusion — <nom>` (icône `join_full`). |
-| SRC-06 | `docs/FEATURES.md` §9 (VEC-05), `docs/PLAN.md` §5 (M7), `docs/ARCHITECTURE.md` §3.1, §7.3 | 2026-12-14 | Opérations booléennes V2 ; algèbre de polygones par `i_overlay` ; `lyon` pour la tessellation ; non destructif par défaut (le résultat reste un calque vectoriel éditable). |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Combiner deux calques vectoriels pour obtenir une nouvelle géométrie (réunion, découpe,
@@ -72,7 +59,7 @@ base et en retirant l'autre calque, avec un résultat éditable en nœuds et ann
 
 ## Algorithme de référence
 
-Défini par nous autour de la bibliothèque publique `i_overlay` (9.3) ; la référence
+Défini par nous autour de la bibliothèque publique `i_overlay` (9.3) ; le comportement spécifié
 documente les quatre opérations et le remplacement de la forme de base, pas la chaîne
 d'algorithmes.
 
@@ -238,7 +225,7 @@ d'algorithmes.
   remplissage sont combinées ; un trait large sur un des opérandes n'élargit pas le résultat.
   Les opérandes ouverts sont implicitement fermés pour le calcul d'aire.
 - Le style de calque (LYR-08) et le masque de `other` sont perdus avec lui (récupérables par
-  undo) tandis que ceux de `base` sont conservés ; la référence peut avoir une politique
+  undo) tandis que ceux de `base` sont conservés ; le comportement spécifié peut avoir une politique
   différente de fusion des styles, non documentée précisément.
 - En cas de résultat vide, on conserve le calque de base avec un tracé vide au lieu de
   supprimer le calque, afin de garder un point d'ancrage pour undo et l'édition.

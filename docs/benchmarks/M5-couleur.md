@@ -5,7 +5,7 @@
 - **Profil** : `--release` (`lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`)
 - **Outil** :
   - `cargo run -p pixelity-render-cpu --release --example adjustment_bench`
-- **Budgets** : `docs/PLAN.md` §6 — slider de réglage en preview écran
+- **Budgets** : `docs/PERFORMANCE.md` — slider de réglage en preview écran
   **≥ 30 fps** (≤ 33,33 ms par tick) et application d'un réglage pleine
   résolution 12 MP **≤ 300 ms**.
 
@@ -122,7 +122,7 @@ dégradés). Exécution du 2026-12-14 :
 | ProPhotoRgb (pure vs lcms2) | 0,004 | 0,000 | 0,618 |
 | sRGB → P3 → sRGB (aller-retour) | 0,058 | 0,298 | 0,630 |
 
-Tous restent sous les seuils `docs/PLAN.md` §6 (moyen ≤ 1,0, max ≤ 3,0). Les
+Tous restent sous les seuils `docs/PERFORMANCE.md` (moyen ≤ 1,0, max ≤ 3,0). Les
 goldens de rendu M5 sont produits sur la branche dédiée et ne sont pas
 modifiés par ce travail.
 
@@ -167,7 +167,7 @@ cd ..
 
 ## Références
 
-- `docs/PLAN.md` §6 (budgets), §7.1 (seuils ΔE00)
+- `docs/PERFORMANCE.md`, seuils de parité (ΔE00)
 - `docs/M4.md`, `docs/benchmarks/M4-outils.md`
 - `core/pixelity-render-cpu/examples/adjustment_bench.rs`
 - `core/pixelity-core/src/adjustments.rs` (commit `504f41e`)

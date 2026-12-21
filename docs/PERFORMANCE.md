@@ -2,8 +2,7 @@
 
 - **Date** : 2026-12-16
 - **Base** : `main`, performance livrée dans `0.8.71+122` (intégration des 6 lots + composition directe surface)
-- **Références de cadrage** : [`docs/PLAN.md`](PLAN.md) §5 (M9), §6 (budgets), §7.3 ;
-  [`docs/GPU.md`](GPU.md), [`docs/M9-GPU.md`](M9-GPU.md),
+- **Références** : [`docs/GPU.md`](GPU.md), [`docs/M9-GPU.md`](M9-GPU.md),
   [`docs/ANDROID.md`](ANDROID.md), [`docs/adr/0034-rendu-gpu-wgpu-et-zero-copie-android.md`](adr/0034-rendu-gpu-wgpu-et-zero-copie-android.md)
 - **Rapports de mesures existants** :
   [`docs/benchmarks/M2-latence.md`](benchmarks/M2-latence.md),
@@ -262,12 +261,12 @@ protocole : [`docs/benchmarks/FOLD8.md`](benchmarks/FOLD8.md).
 Toutes les valeurs ci-dessous sont des mesures **hôte Apple M4**, sauf mention contraire.
 Elles ne sont pas des mesures Fold 8.
 
-### 3.1 Budgets PLAN §6 — campagne consolidée M9
+### 3.1 Budgets de performance — campagne consolidée M9
 
 Source : [`docs/benchmarks/M9-performance.md`](benchmarks/M9-performance.md) et
 `core/pixelity-bench/m9/baseline.json` (profil release, fixtures synthétiques 12 MP).
 
-| Scénario | Statistique | Valeur hôte | Budget §6 | Marge | Statut hôte |
+| Scénario | Statistique | Valeur hôte | Budget | Marge | Statut hôte |
 |---|---:|---:|---:|---:|---|
 | Ouverture 12 MP JPEG (affichage complet) | médiane | **58,21 ms** | 1 500 ms | 96,1 % | ✅ |
 | Pan 12 MP cache chaud | p95 | **0,509 ms** | 8 ms (Rust) | 93,6 % | ✅ |
@@ -301,22 +300,22 @@ plus fine (19 %) et devra être réévaluée avec le bruit d'un appareil Android
 | M6 — décodage + 192 tuiles | médiane | 41,23 ms | information | `M6-io.md` |
 | M6 — export JPEG q0,9 12 MP | médiane | 186,08 ms | ≤ 800 ms | `M6-io.md` |
 
-### 3.3 M8 restant — points hors budget hôte
+### 3.3 M8 restant — opérations hôte toutes sous budget
 
-La campagne consolidée M9 inclut les opérations M8 restantes (budget DoD M8 ≤ 2 000 ms
-sur 12 MP) :
+La campagne consolidée M9 inclut les opérations M8 restantes (budget ≤ 2 000 ms sur 12 MP) :
 
-- 31/31 effets sous 2 s (le plus coûteux : `bokeh` 968,05 ms, `motion` 852,45 ms,
-  `gaussian` 347,50 ms) ;
-- 9/11 cas de retouche sous 2 s ; **dépassements connus** : `sharpen` 4 386,84 ms,
-  `soften` 4 205,18 ms ;
-- 7/8 actions automatiques sous 2 s ; **dépassement connu** :
-  `super_resolution_x2` 3 552,08 ms (sortie 48 MP) ;
+- 31/31 effets sous 2 s (les plus coûteux : `bokeh` 968,05 ms, `motion` 852,45 ms,
+  `zoom` 713,15 ms) ;
+- 11/11 cas de retouche sous 2 s (les plus coûteux : `repair_object` 1 329,61 ms,
+  `repair_heal` 1 176,94 ms, `repair` 1 016,86 ms ; `sharpen` 89,85 ms et
+  `soften` 76,42 ms) ;
+- 8/8 actions automatiques sous 2 s (la plus coûteuse : `super_resolution_x2` 553,78 ms,
+  puis `background_mask` 392,71 ms et `denoise_grid` 369,57 ms) ;
 - 3/3 opérateurs de réglage spatiaux M8 sous 2 s (`denoise_quality` 1 355,44 ms,
-  `deband` 708,52 ms, `super_resolution_spatial` 1 191,47 ms).
+  `super_resolution_spatial` 1 191,47 ms, `deband` 708,52 ms).
 
-Ces écarts sont suivis par `tools/m9_gate.py --scope all` (3 échecs de budget assumés) et
-ne bloquent pas la porte `--scope m9`.
+`tools/m9_gate.py --scope all` constate **0 dépassement enforced** sur les 63 métriques
+budgétées ; la porte `--scope m9` reste verte.
 
 ### 3.4 Fluidité des déplacements de calques — GPU vs CPU
 
@@ -372,8 +371,8 @@ notifications) et non des benchmarks de temps Android.
 ## 4. Plan de performance restant (workstreams)
 
 Chaque workstream a un objectif mesurable, l'état actuel, les actions attendues et des
-critères d'acceptation. Les seuils « proposés » complètent les budgets PLAN §6 sans les
-remplacer.
+critères d'acceptation. Les seuils « proposés » complètent les budgets de performance sans
+les remplacer.
 
 ### 4.1 Surface Android zéro-copie
 
@@ -421,7 +420,7 @@ remplacer.
   4. mutualiser les cibles intermédiaires (pool borné) et mesurer la pression mémoire sur
      le scénario 24 MP / 8 calques.
 - **Critères d'acceptation** :
-  - pan/zoom 12 MP : 60 fps, ≤ 8 ms côté Rust (PLAN §6), 0 recomposition de tuile pour
+  - pan/zoom 12 MP : 60 fps, ≤ 8 ms côté Rust (budget de performance), 0 recomposition de tuile pour
     une frame de pan/zoom en cache chaud ;
   - zoom arrière : aucune scintillation/aliasing nouveau hors parité validée, coût par
     frame borné par les tuiles visibles du niveau courant ;
@@ -473,7 +472,7 @@ remplacer.
   - pendant un drag : 0 notification UI (canal live seul) ; frame de travail ≤ 512 px ;
     frame complète restaurée au relâchement ;
   - cible 60 Hz : p95 frame time ≤ 16,67 ms ; cible 120 Hz pour l'entrée : budget
-    échantillon ≤ 8,33 ms ; **input-to-photon ≤ 50 ms** (aligné sur le pinceau, PLAN §6) ;
+    échantillon ≤ 8,33 ms ; **input-to-photon ≤ 50 ms** (aligné sur le pinceau) ;
   - slider preview ≥ 30 fps (≤ 33,33 ms/tick) ;
   - janky frames et missed vsync mesurés sur Fold 8 via `dumpsys gfxinfo`/Perfetto, sans
     dégradation > 10 % entre campagnes.
@@ -504,7 +503,7 @@ remplacer.
 
 - Portes hôte : `./tools/check.sh` (fmt, clippy, tests Rust/Flutter, analyze, FFI),
   `./tools/check.sh --bench` (budgets composition/pinceau/réglages/E/S),
-  `python3 tools/m9_bench.py` + `python3 tools/m9_gate.py --scope m9` (budgets §6 et
+  `python3 tools/m9_bench.py` + `python3 tools/m9_gate.py --scope m9` (budgets de performance et
   régression > 10 %), `python3 tools/gpu_drag_gate.py` (drag GPU).
 - Portes nouvelles : `cargo test -p pixelity-render-gpu --test perf_drag_cache_counters`,
   `flutter test test/performance_regression_test.dart`.
@@ -741,22 +740,31 @@ frames — il valide stabilité/crash/ANR.
 
 ---
 
-## 6. Budgets et cibles d'acceptation
+## Budgets de performance
 
-### 6.1 Budgets PLAN §6 (appareil cible, tablette Android 2023+, API 31+)
+Appareil cible : tablette Android 2023+, API 31+.
 
 | Scénario | Cible |
 |---|---:|
 | Ouverture 12 MP JPEG (affichage complet) | ≤ 1,5 s |
 | Pan/zoom document 12 MP | 60 fps, ≤ 8 ms côté Rust |
-| Trait de pinceau 2048² | 60 fps (M4 : 120 Hz), input-to-photon ≤ 50 ms |
-| Slider de réglage (preview écran) | ≥ 30 fps (≤ 33,33 ms) |
+| Trait de pinceau 2048² | 60 fps, input-to-photon ≤ 50 ms |
+| Slider de réglage (preview écran) | ≥ 30 fps |
 | Application d'un réglage pleine résolution 12 MP | ≤ 300 ms |
 | Composition 8 calques 12 MP | ≤ 120 ms |
 | Export JPEG qualité 90, 12 MP | ≤ 800 ms |
 | Mémoire, document 24 MP / 8 calques | ≤ 1,5 Go |
 | Taille APK (arm64 seul) | ≤ 45 Mo |
 | Cold start | ≤ 1,2 s |
+
+---
+
+## 6. Cibles d'acceptation et garde-fous
+
+### 6.1 Stabilité cible
+
+| Élément | Cible |
+|---|---:|
 | Stabilité M9 | 0 crash / 0 ANR sur 8 h |
 
 ### 6.2 Budgets et garde-fous du pipeline interactif (hôte + appareil)
@@ -773,7 +781,7 @@ frames — il valide stabilité/crash/ANR.
 | Drag GPU hôte | p95 ≤ 16,67 ms (60 fps), gain vs CPU ≥ 1× | `tools/gpu_drag_gate.py` |
 | Régressions hôte | échec si dépassement budget ou régression > 10 % vs baseline | `tools/m9_gate.py` |
 | Frame time Android (proposé) | p95 ≤ 16,67 ms à 60 Hz ; budget échantillon entrée ≤ 8,33 ms à 120 Hz | `dumpsys gfxinfo`, Perfetto |
-| Input-to-photon (proposé / pinceau PLAN §6) | ≤ 50 ms | Perfetto + marqueurs (à instrumenter) |
+| Input-to-photon (proposé / pinceau) | ≤ 50 ms | Perfetto + marqueurs (à instrumenter) |
 | Jank (proposé) | janky frames et missed vsync en baisse/non régression > 10 % entre campagnes | `dumpsys gfxinfo`, Perfetto |
 | Mémoire caches | cache GPU par défaut 256 Mio ; mémoire document ≤ 1,5 Go | code + `dumpsys meminfo` |
 | Stabilité | 0 crash / 0 ANR sur 8 h | `tools/android_soak.sh` |
@@ -826,8 +834,7 @@ sans bibliothèque FFI, les tests FFI de `performance_regression_test.dart` sont
 
 ## 8. Références
 
-- [`docs/PLAN.md`](PLAN.md) §5–§7.4 — jalons, budgets §6, comparaison §7.3
-- [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) §6–§7 — contrat FFI, rendu, transport
+- [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) — contrat FFI, rendu, transport
 - [`docs/GPU.md`](GPU.md), [`docs/M9-GPU.md`](M9-GPU.md), [`docs/adr/0034-rendu-gpu-wgpu-et-zero-copie-android.md`](adr/0034-rendu-gpu-wgpu-et-zero-copie-android.md)
 - [`docs/benchmarks/M2-latence.md`](benchmarks/M2-latence.md),
   [`M3-composition.md`](benchmarks/M3-composition.md),

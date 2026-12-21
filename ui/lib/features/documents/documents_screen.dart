@@ -474,7 +474,7 @@ class _HeroContent extends StatelessWidget {
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
             child: Text(
-              '$cleanRoomNotice ${strings.t(session.usesRustCore ? 'footerRustCore' : 'footerLocalSession')}',
+              '$projectNotice ${strings.t(session.usesRustCore ? 'footerRustCore' : 'footerLocalSession')}',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontFamily: UiFont.family,

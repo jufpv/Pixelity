@@ -5,18 +5,6 @@
 - Cible : V1
 - Jalon : M5
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:apply-adjustment — https://support.apple.com/guide/pixelmator-pro/apply-adjustment/mac | 2026-12-14 | Guide v5.0 : application d'un réglage sous forme de calque non destructif agissant sur les calques situés en dessous, avec visibilité, opacité, masque et possibilité de le désactiver ou de le supprimer (reformulé). |
-| SRC-02 | G:layers-intro — https://support.apple.com/guide/pixelmator-pro/layers-intro/mac | 2026-12-14 | Guide v5.0 : pile de calques ordonnée du haut vers le bas et composition des calques (reformulé). |
-| SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Liste `adjustments` : 18 descripteurs (`exposure`, `whiteBalance`, `levels`, `curves`, `clarity`, `hsl`, `vibrance`, `colorBalance`, `channelMixer`, `monochrome`, `colorReplace`, `invert`, `lut`, `sharpen`, `denoise`, `deband`, `colorMatch`, `superResolution`) avec identifiants, noms, catégories et contrôles. |
-| SRC-04 | `core/pixelity-core/src/layer.rs`, `tree.rs`, `core/pixelity-app/src/session.rs`, `docs/adr/0017-historique-instantanes-cow.md` | 2026-12-14 | `LayerKind::Adjustment`, `Layer.adjustment_instance`, `LayerNode.adjustment`, `AppliedAdjustment::owner_id` (`adj:<instance>`), insertion en tête, lien calque ↔ instance, historique par instantanés COW. |
-| SRC-05 | `docs/FEATURES.md` §2 (LYR-10) et `docs/PLAN.md` §5 (M5) | 2026-12-14 | Priorité V1 ; M5 : les 18 réglages de l'interface, calques de réglage, presets, avant/après. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Appliquer un ou plusieurs réglages à une image sans écraser les pixels : chaque réglage vit
@@ -62,7 +50,7 @@ reste modifiable, masquable, désactivable, réordonnable et réversible.
 | Nom | Type | Plage | Défaut | Remarque |
 |---|---|---|---|---|
 | `adjustment_id` | chaîne | id du catalogue | — | Ex. `exposure`, `whiteBalance`, `curves`, `sharpen` ; détermine l'opérateur. |
-| `owner_id` | chaîne | `adj:<instance_id>` | — | Propriétaire des dérogations dans `ControlStore` ; veille à ne pas confondre instance (`adj-1`) et propriétaire (`adj:adj-1`). |
+| `owner_id` | chaîne | `adj:<instance_id>` | — | Propriétaire des dérogations dans `ControlStore` ; veille à ne pas confondre instance (`adj-1`) et externe (`adj:adj-1`). |
 | Valeur de contrôle | nombre / choix | plage du descripteur | défaut du descripteur | Toute valeur absente retombe sur le défaut du catalogue. |
 
 ## Algorithme de référence
@@ -82,10 +70,10 @@ Défini par nous dans l'arbre de rendu et la session ; compatible avec le modèl
    une instance (`adjustment_instance`), et chaque instance possède exactement un calque lié
    dans la vue aplatie. Les valeurs modifiées par l'UI sont écrites dans `ControlStore` sous
    `owner_id = "adj:" + instance_id`, `control_id` du descripteur (`exposure`, `temperature`,
-   `band`, `interpolation`…). La résolution d'un opérateur lit les dérogations du propriétaire
+   `band`, `interpolation`…). La résolution d'un opérateur lit les dérogations du externe
    puis complète avec les défauts du catalogue ; une valeur de type incorrect ou non finie est
    ignorée/ramenée au défaut sans panique. La suppression de l'instance réinitialise le
-   propriétaire (`reset_owner`) pour purger ses clés ; la suppression du calque lié supprime
+   externe (`reset_owner`) pour purger ses clés ; la suppression du calque lié supprime
    l'instance correspondante.
 3. **Activation effective** : un calque de réglage est actif pour le rendu si et seulement si
    `visible = true`, `enabled = true` (instance), `opacity > 0`, et `previewBypass = false`.
@@ -152,7 +140,7 @@ Défini par nous dans l'arbre de rendu et la session ; compatible avec le modèl
   `B` est transparent, `op(B)` reste transparent ; aucun pixel n'est inventé.
 - Calque de réglage au-dessus de tout : il s'applique à tous les calques inférieurs, y compris
   les autres calques de réglage.
-- Plusieurs instances du même réglage (ex. deux `Exposure`) : identifiants et propriétaires
+- Plusieurs instances du même réglage (ex. deux `Exposure`) : identifiants et externes
   distincts (`adj:adj-1`, `adj:adj-2`), ordre de pile respecté, suppression de l'une ne
   touche pas l'autre (link par `adjustment_instance`).
 - Opacité 0, masque entièrement noir, calque masqué ou instance désactivée : rendu identique
@@ -191,13 +179,13 @@ Défini par nous dans l'arbre de rendu et la session ; compatible avec le modèl
 - [ ] Désactivation (`enabled = false`) et masquage (`visible = false`) produisent un rendu
       identique au contournement ; `previewBypass` contourne tous les réglages sans entrée
       d'historique et sans changer la révision de document.
-- [ ] Lien calque ↔ instance : appliquer crée `adj-N` et `l-M` liés et propriétaire
+- [ ] Lien calque ↔ instance : appliquer crée `adj-N` et `l-M` liés et externe
       `adj:adj-N` ; supprimer purge les contrôles et le calque ; deux instances identiques
       restent indépendantes ; undo/redo restaurent exactement calques, instances et contrôles.
 - [ ] Preview et rendu final identiques (même `DocModel`, mêmes opérateurs) ; aucun calcul de
       pixels de réglage en Flutter.
 - [ ] Performance : application d'un réglage 12 MP ≤ 300 ms ; empilement de plusieurs calques
-      de réglage dans le budget de composition/viewport §6 ; sliders en preview ≥ 30 fps via
+      de réglage dans le budget de composition/viewport section 6 ; sliders en preview ≥ 30 fps via
       invalidation des zones sales et cache.
 - [ ] Aucun libellé de marque dans l'interface.
 
@@ -205,9 +193,9 @@ Défini par nous dans l'arbre de rendu et la session ; compatible avec le modèl
 
 - La sémantique précise du calque de réglage est **définie par nous** : il transforme le fond
   accumulé sous lui dans sa portée de groupe, ne crée pas de pixels sur du vide, et combine
-  son résultat avec le fond via opacité, masque et mode de fusion (formules M3). La référence
-  documente un calque non destructif agissant sur les calques inférieurs sans publier son
-  modèle de composition exact.
+  son résultat avec le fond via opacité, masque et mode de fusion (formules M3). Le calque
+  non destructif agit sur les calques inférieurs ; son modèle de composition exact est défini
+  ci-dessus.
 - Un calque de réglage porteur d'un mode de fusion non Normal mélange le résultat réglé sur le
   fond ; `Traversant` est réservé aux groupes et assimilé à `Normal` pour un réglage.
 - En M5, les calques de réglage sont des nœuds de la pile (pas de sous-calque « clipped »
@@ -217,7 +205,7 @@ Défini par nous dans l'arbre de rendu et la session ; compatible avec le modèl
   source/modèle (`lut` sans fichier, `colorMatch` sans source, `superResolution` sans modèle
   ML) ; leur calque de réglage existe et reste réversible même s'il ne modifie aucun pixel.
 - Les entrées d'historique et les métadonnées de réglage ne reprennent aucun libellé ni
-  structure propriétaire ; les noms affichés proviennent du catalogue interne.
+  structure externe ; les noms affichés proviennent du catalogue interne.
 
 ## Adaptations Android
 

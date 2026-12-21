@@ -5,17 +5,6 @@
 - Cible : MVP
 - Jalon : M4
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:geometric-selections — https://support.apple.com/guide/pixelmator-pro/pix92eae1855/mac | 2026-12-14 | Guide v5.0 : sélections rectangulaire et elliptique, modes de combinaison, contour progressif et lissage des bords (reformulé). |
-| SRC-02 | G:select-by-drawing — https://support.apple.com/guide/pixelmator-pro/pix5b65e22a7/mac | 2026-12-14 | Guide v5.0 : lasso libre et lasso polygonal par ajout de sommets, fermeture du contour (reformulé). |
-| SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Descripteurs `selectRect`, `selectEllipse`, `lasso`, `polygon` : libellés, modes, plages, pas et défauts. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche ; les paramètres
-d'interface proviennent du catalogue UI local, pas d'une capture propriétaire.
-
 ## Intention
 
 Isoler une zone rectangulaire, elliptique ou de forme libre (lasso ou polygone) pour limiter les
@@ -114,7 +103,7 @@ un contour pixel par pixel.
 
 ## Critères d'acceptation
 
-- [ ] Golden : géométrie et masques **pixel-exact** au sens de `docs/PLAN.md` §7.1 (SSIM et
+- [ ] Golden : géométrie et masques **pixel-exact** au sens de seuils perceptuels documentés (SSIM et
       ΔE00 non applicables) pour rectangle, ellipse, lasso et polygone sans flou ni lissage.
 - [ ] Déterminisme : même entrée pointeur → même masque octet pour octet, indépendamment de
       l'ordre des tuiles.
@@ -136,7 +125,7 @@ un contour pixel par pixel.
   lasso et polygone ; le cœur le supporte et le catalogue pourra être complété sans changement
   de contrat.
 - Le lissage du lasso est une suite de passes de Chaikin fermées, définie par nous, et non une
-  spline reproduisant exactement le comportement de la référence.
+  spline reproduisant exactement le comportement du comportement spécifié.
 - Le lasso polygonal reste un outil tactile : double-toucher, toucher du premier sommet ou
   validation explicite pour fermer, sans contrainte de raccourci clavier.
 - Le rectangle est calé sur la grille entière des pixels (pas d'anticrénelage visible) pour un
@@ -151,7 +140,7 @@ un contour pixel par pixel.
 - Un doigt (ou stylet) dessine la forme ; **deux doigts** annulent le geste en cours et
   basculent en pan/zoom du canevas. Un second doigt pendant un glissement de sélection annule
   la sélection provisoire sans créer d'entrée.
-- Poignées et boutons de validation du polygone : cible ≥ 48 dp (`docs/PLAN.md` §4.6), retour
+- Poignées et boutons de validation du polygone : cible ≥ 48 dp (cibles tactiles documentées), retour
   haptique léger optionnel à la validation.
 - Aperçu local de la forme dans Flutter pendant le geste ; la commande typée n'est envoyée
   qu'au relâchement (ou à la validation du polygone).

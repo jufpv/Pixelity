@@ -6,11 +6,11 @@
  *   - docs/FEATURES.md              : inventaire, sections, priorités, HORS ;
  *   - tools/parity_status.json      : annotations de validation M4–M7, parcours,
  *                                     commentaires par domaine, faits/limites M9 ;
- *   - docs/PLAN.md §6               : les 10 budgets de performance ;
+ *   - docs/PERFORMANCE.md           : les 10 budgets de performance ;
  *   - core/pixelity-bench/m9/baseline.json : campagne hôte M9 (mesures/statuts) ;
  *   - docs/M9.md                    : statut courant du jalon ;
- *   - annotations de tests / sources locales (wgpu, feature gpu opt-in, halo,
- *     effets tuilés, tests Rust/Flutter, goldens) : tableau de preuves.
+ *   - annotations de tests / sources locales (wgpu, feature gpu active par défaut,
+ *     halo, effets tuilés, tests Rust/Flutter, goldens) : tableau de preuves.
  *
  * Usage :
  *   node tools/gen_parity.mjs             # réécrit docs/PARITY.md
@@ -75,13 +75,12 @@ export function parseFeatures(root = DEFAULT_ROOT) {
     }
     if (!current) continue;
     const columns = splitRow(line);
-    if (!columns || columns.length < 6) continue;
+    if (!columns || columns.length < 5) continue;
     if (!/^[A-Z]{2,3}-\d{2}$/.test(columns[0])) continue;
-    const [id, label, source, target, priority, ...rest] = columns;
+    const [id, label, target, priority, ...rest] = columns;
     const row = {
       id,
       label,
-      source,
       target,
       priority,
       notes: rest.join(" | "),
@@ -126,18 +125,18 @@ export function parseFeatures(root = DEFAULT_ROOT) {
   };
 }
 
-/** Parse le tableau des budgets de docs/PLAN.md §6. */
-export function parsePlanBudgets(root = DEFAULT_ROOT) {
-  const file = path.join(root, "docs", "PLAN.md");
+/** Parse le tableau canonique des budgets de docs/PERFORMANCE.md. */
+export function parsePerformanceBudgets(root = DEFAULT_ROOT) {
+  const file = path.join(root, "docs", "PERFORMANCE.md");
   const lines = readText(file).split(/\r?\n/);
   let start = -1;
   for (let i = 0; i < lines.length; i += 1) {
-    if (/^##\s+6\.\s+Budget de performance/.test(lines[i])) {
+    if (/^##\s+Budgets de performance\b/.test(lines[i])) {
       start = i + 1;
       break;
     }
   }
-  if (start < 0) throw new Error("PLAN.md : section §6 « Budget de performance » introuvable");
+  if (start < 0) throw new Error("PERFORMANCE.md : section « Budgets de performance » introuvable");
   const budgets = [];
   for (let i = start; i < lines.length; i += 1) {
     const line = lines[i];
@@ -147,7 +146,7 @@ export function parsePlanBudgets(root = DEFAULT_ROOT) {
     if (columns[0] === "Scénario" || /^-+$/.test(columns[0].replace(/\s/g, ""))) continue;
     budgets.push({ scenario: columns[0], target: columns[1] });
   }
-  if (budgets.length === 0) throw new Error("PLAN.md : aucun budget §6 extrait");
+  if (budgets.length === 0) throw new Error("PERFORMANCE.md : aucun budget extrait");
   return budgets;
 }
 
@@ -254,8 +253,8 @@ function collectLocalEvidence(root, baseline, status) {
       "core/pixelity-render-gpu/Cargo.toml",
     ],
     [
-      "Feature Cargo `gpu` opt-in (`default = []`, `gpu = [\"dep:pixelity-render-gpu\"]`)",
-      /^default\s*=\s*\[\s*\]/m.test(ffiCargo) && /^gpu\s*=\s*\[[^\]]*pixelity-render-gpu/m.test(ffiCargo),
+      "Feature Cargo `gpu` active par défaut (`default = [\"gpu\"]`, `gpu = [\"dep:pixelity-render-gpu\"]`)",
+      /^default\s*=\s*\[\s*\"gpu\"/m.test(ffiCargo) && /^gpu\s*=\s*\[[^\]]*pixelity-render-gpu/m.test(ffiCargo),
       "core/pixelity-ffi/Cargo.toml",
     ],
     [
@@ -288,7 +287,7 @@ function collectLocalEvidence(root, baseline, status) {
       "ui/test/m9_*_test.dart",
     ],
     [
-      "Campagne hôte M9 présente (budgets §6 mesurés sur hôte)",
+      "Campagne hôte M9 présente (budgets PERFORMANCE.md mesurés sur hôte)",
       Boolean(baseline && Array.isArray(baseline.scenarios)),
       "core/pixelity-bench/m9/baseline.json",
     ],
@@ -433,7 +432,7 @@ function describeBudgetRow(budget, metrics, host) {
 /** Construit le contenu complet de docs/PARITY.md. */
 export function buildParity(root = DEFAULT_ROOT) {
   const features = parseFeatures(root);
-  const budgets = parsePlanBudgets(root);
+  const budgets = parsePerformanceBudgets(root);
   const statusFile = path.join(root, "tools", "parity_status.json");
   const status = readJson(statusFile);
   const baselineFile = path.join(root, "core", "pixelity-bench", "m9", "baseline.json");
@@ -544,7 +543,7 @@ export function buildParity(root = DEFAULT_ROOT) {
   out.push("");
   out.push(BEGIN_MARKER);
   out.push(
-    "> Fichier **généré** par `tools/gen_parity.mjs` à partir de `docs/FEATURES.md`, `tools/parity_status.json`, `docs/PLAN.md` §6, `docs/M9.md`, `core/pixelity-bench/m9/baseline.json` et des annotations de tests/sources locales.",
+    "> Fichier **généré** par `tools/gen_parity.mjs` à partir de `docs/FEATURES.md`, `tools/parity_status.json`, `docs/PERFORMANCE.md`, `docs/M9.md`, `core/pixelity-bench/m9/baseline.json` et des annotations de tests/sources locales.",
   );
   out.push(
     "> Ne pas éditer à la main : lancer `node tools/gen_parity.mjs` puis vérifier la synchronisation avec `node tools/gen_parity.mjs --check`.",
@@ -616,13 +615,13 @@ export function buildParity(root = DEFAULT_ROOT) {
   if ((status.goldens?.notes ?? []).length > 0) out.pop();
   out.push("");
 
-  out.push("## Budgets §6 (`docs/PLAN.md`) — complets");
+  out.push("## Budgets de performance (`docs/PERFORMANCE.md`) — complets");
   out.push("");
   out.push(
-    `Les **${budgets.length}** lignes du budget §6 sont reprises ci-dessous dans l'ordre de \`docs/PLAN.md\` (${budgetRows.length} / ${budgets.length} rendues).`,
+    `Les **${budgets.length}** lignes du budget de performance sont reprises ci-dessous dans l'ordre de \`docs/PERFORMANCE.md\` (${budgetRows.length} / ${budgets.length} rendues).`,
   );
   out.push("");
-  out.push("| Scénario (PLAN §6) | Cible | Mesuré hôte | Statut hôte | Statut Android |");
+  out.push("| Scénario | Cible | Mesuré hôte | Statut hôte | Statut Android |");
   out.push("|---|---|---|---|---|");
   out.push(...budgetRows);
   out.push("");

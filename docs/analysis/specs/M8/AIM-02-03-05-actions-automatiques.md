@@ -5,22 +5,6 @@
 - Cible : V1 (AIM-02, AIM-03, AIM-05) / V2 (AIM-01)
 - Jalon : M8 (M11 : modèles locaux optionnels derrière port)
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:super-resolution — https://support.apple.com/guide/pixelmator-pro/pix1d6f0eac3/mac | 2026-12-15 | Guide v5.0 : agrandissement par facteur (1,5× à 4×), réduction de bruit, amélioration des visages et choix de moteur (reformulé). |
-| SRC-02 | G:remove-background — https://support.apple.com/guide/pixelmator-pro/pix9c48d501c/mac | 2026-12-15 | Guide v5.0 : suppression automatique de l'arrière-plan d'un calque, produisant un masque modifiable par la suite (reformulé). |
-| SRC-03 | G:auto-enhance — https://support.apple.com/guide/pixelmator-pro/pix72e5d7b09/mac | 2026-12-15 | Guide v5.0 : amélioration automatique de la couleur/luminosité de l'image (reformulé). |
-| SRC-04 | G:auto-crop — https://support.apple.com/guide/pixelmator-pro/pixc21dd3a40/mac | 2026-12-15 | Guide v5.0 : recadrage et redressement automatiques, notamment détection d'horizon/inclinaison (reformulé). |
-| SRC-05 | G:crop-straighten — https://support.apple.com/guide/pixelmator-pro/pixb0ea7e75d/mac | 2026-12-15 | Guide v5.0 : recadrage non destructif et redressement par rotation/réglage d'angle (reformulé). |
-| SRC-06 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Réglage `superResolution` : `factor` choix `×1,5`/`×2`/`×3`/`×4`, `denoise` bascule (défaut 1), `face` bascule (défaut 1), `engine` choix `Local (recommandé)`/`Serveur`. Outil `crop` : `ratio`, `straighten` −45..45° (pas 0,1°), `cropOverlay`, `deleteOutside`, `resetCrop`. |
-| SRC-07 | `docs/FEATURES.md` §11 (AIM-01, AIM-02, AIM-03, AIM-05), `docs/PLAN.md` §5 (M8, M11), `docs/ARCHITECTURE.md` §2, §3.1, §7.3 | 2026-12-15 | M8 : super-résolution, détourage, amélioration et recadrage/redressement automatiques par algorithmes **classiques déterministes sans modèle IA** ; M11 : modèles locaux ONNX optionnels derrière le port `pixelity-ml`, repli intégral sur les algorithmes classiques M8. |
-| SRC-08 | `core/pixelity-core/src/auto_retouch.rs`, `core/pixelity-core/src/adjustments.rs` (M5), ADR-0021, ADR-0033 | 2026-12-15 | Socle pur `pixelity-core::auto_retouch` (en cours) ; recadrage non destructif par spécification affine (ADR-0021) ; réglages M5 `whiteBalance`/`exposure`/`levels`/`curves`/`vibrance` disponibles pour appliquer l'amélioration auto sans écraser les pixels ; `superResolution` M5 était une identité documentée sans modèle ; ADR-0033 fixe la stratégie classique + port M11 optionnel. |
-| SRC-09 | Concepts publics : interpolation de Lanczos, modèles de couleur de fond + segmentation par propagation/geodesic, balance des blancs gray-world, détection d'horizon par gradients/Hough, statistiques de percentiles | 2026-12-15 | Concepts classiques publics ; formules, seuils et architecture retenus définis par nous, aucune implémentation tierce ni modèle pré-entraîné copié. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Automatiser les opérations d'image courantes — agrandir une image, isoler un sujet, corriger
@@ -192,7 +176,7 @@ Aucune horloge, aucun RNG global, aucun réseau. Les algorithmes sont regroupés
    Déterminisme : mêmes pixels d'entrée → mêmes paramètres et même rendu. Performance :
    statistiques ≤ 100 ms sur 12 MP (échantillonnage), application ≤ 300 ms (budget M5).
 6. **M11.** Un modèle optionnel pourra proposer des paramètres (ou une correction locale) via
-   le port `pixelity-ml` ; en son absence, l'algorithme ci-dessus reste la référence et le
+   le port `pixelity-ml` ; en son absence, l'algorithme ci-dessus reste le comportement spécifié et le
    repli.
 
 ### AIM-05 — Recadrage et redressement automatiques
@@ -406,7 +390,7 @@ Aucune horloge, aucun RNG global, aucun réseau. Les algorithmes sont regroupés
   possible si l'utilisateur quitte/annule ; preview basse résolution pour AIM-02/AIM-05 puis
   résultat final identique aux formules ; retour haptique léger en fin d'action optionnel ;
   TalkBack annonce l'action, le résultat (ex. angle détecté, dimensions) et l'état du masque.
-- Mode tablette/landscape : panneaux et dialogues adaptés ; aucun geste propriétaire ; aucune
+- Mode tablette/landscape : panneaux et dialogues adaptés ; aucun geste externe ; aucune
   connexion réseau pour ces actions.
 
 ## Vérification
@@ -415,3 +399,4 @@ Aucune horloge, aucun RNG global, aucun réseau. Les algorithmes sont regroupés
 |---|---|---|---|
 | 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/AIM-02-03-05-actions-automatiques.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/pixelity-core/src/auto_retouch.rs` (socle M8), `core/pixelity-core/src/adjustments.rs` (opérateurs M5 réutilisés), ADR-0021 (crop non destructif). |
 | 2026-12-16 | Audit après fusion (`bc51d9a`) | AIM-01/02/03/05 intégrés session/FFI/Dart/UI, non destructifs et annulables ; limites classiques, pas de golden/12 MP/Android | `m8_auto_retouch.rs` 16 verts, `pixelity-app/tests/m8_auto_actions.rs` 9 verts, FFI 1 test M8 actions, Flutter `m8_auto_actions_test.dart` 6 verts (dont FFI Dart), benchmark hôte `background_mask` 472,3 ms ; voir `docs/M8.md` §3, §4.4, §4.6. |
+| 2026-12-16 | M9 | Campagne hôte consolidée 12 MP : 8/8 actions automatiques ≤ 2 s (`super_resolution_x2` 553,78 ms, `background_mask` 392,71 ms) | `core/pixelity-bench/m9/baseline.json`, `docs/PERFORMANCE.md`. |

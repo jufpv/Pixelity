@@ -5,20 +5,6 @@
 - Cible : V1
 - Jalon : M6
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:export-web — https://support.apple.com/guide/pixelmator-pro/export-web/mac | 2026-12-14 | Guide v5.0 : export optimisé pour le web avec choix du format, de la qualité, du dimensionnement et des métadonnées (reformulé). |
-| SRC-02 | G:quick-export — https://support.apple.com/guide/pixelmator-pro/quick-export/mac | 2026-12-14 | Guide v5.0 : export rapide vers un fichier ou partage vers une autre application (reformulé). |
-| SRC-03 | G:save-close — https://support.apple.com/guide/pixelmator-pro/save-close/mac | 2026-12-14 | Guide v5.0 : distinction entre enregistrement natif et export vers un format d'image (reformulé). |
-| SRC-04 | G:color-management — https://support.apple.com/guide/pixelmator-pro/color-management/mac | 2026-12-14 | Guide v5.0 : profil de sortie et conservation des couleurs à l'export (reformulé). |
-| SRC-05 | `ui/lib/features/editor/export_sheet.dart`, `ui/lib/domain/catalog.dart`, `ui/lib/domain/session.dart` | 2026-12-14 | Feuille d'export M1 : formats `exportFormats` (png, jpeg, webp, tiff réels ; heic, psd, pdf, svg expérimentaux), presets `exportPresets` (Original, Web 2× 3840, Web 1× 1920, Vignette 640, Carré 1080), curseurs qualité/échelle, profil, métadonnées, transparence, estimations, actions destination ; contrat `ExportSettings`, `ExportArtifact`, `exportDocumentFile`. |
-| SRC-06 | `core/pixelity-core/src/export.rs`, `docs/FEATURES.md` §1 (DOC-15, DOC-18), `docs/PLAN.md` §5 (M6) et §6 | 2026-12-14 | `ExportSettings` (format, quality 0..1, scale 0,01..4, profile, keep_metadata, transparent), `ExportResult::simulate` (arrondi des dimensions), budget export JPEG qualité 90 12 MP ≤ 800 ms. |
-| SRC-07 | `ui/lib/features/documents/documents_screen.dart`, `docs/ARCHITECTURE.md` §9 | 2026-12-14 | Feuille modale basse (86 % de hauteur), composants `ChoicePill`, `SliderRow`, `ChoiceRow`, `ToggleRow`, `ActionRow`, `PrimaryButton` ; cibles tactiles Material 3. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Produire rapidement un fichier prêt pour le web (taille maîtrisée, qualité réglable, format
@@ -165,7 +151,7 @@ PNG/JPEG/WebP/TIFF/ICC.
      `_busy` bloqué.
 7. **Performance** : l'export réel doit tenir le budget M6 : composition + rééchantillonnage +
    conversion éventuelle + encodage d'un document 12 MP en JPEG qualité 90 en **≤ 800 ms**
-   sur l'appareil cible (PLAN §6) ; WebP 12 MP dans le même budget cible ; les formats sans
+   sur l'appareil cible (budgets de performance) ; WebP 12 MP dans le même budget cible ; les formats sans
    perte PNG/TIFF visent le même ordre de grandeur et sont mesurés et consignés. La feuille
    n'effectue aucun calcul de pixels côté Dart.
 
@@ -263,7 +249,7 @@ PNG/JPEG/WebP/TIFF/ICC.
   uniquement (186,08 ms pour JPEG q0,9).
 - L'export d'image n'est pas un enregistrement du document `.imgn` : il ne modifie ni le
   document, ni son nom, ni le WAL.
-- Aucune reprise de l'interface ou des libellés de boîte d'export de la référence ; la
+- Aucune reprise de l'interface ou des libellés de boîte d'export du comportement spécifié ; la
   présentation reprend les composants Material 3 existants de Pixelity.
 
 ## Adaptations Android

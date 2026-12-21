@@ -26,7 +26,7 @@
    - cœur seul (`pixelity-bench`, sans Dart) ;
    - pont complet (`FfiSession`/`SessionHandle` dans un test Flutter, marshalling FRB et flux
      d'événements inclus) ;
-   - appareil Android : **non instrumenté en M2** (voir §6).
+   - appareil Android : **non instrumenté en M2** (voir section 6).
 7. **Exclusions** : cold start, premier chargement de la bibliothèque, pauses GC/JIT non
    représentatives — signalées quand observées (elles expliquent le p99 du pont).
 
@@ -106,12 +106,12 @@ plus de 50× sous le seuil.
 - **Marge** : p95 complet à 0,18 ms contre un seuil de 16 ms, en build **debug** ; le profil
   release ne peut que réduire ce coût.
 - **Conclusion vs seuil** : ✅ budget de commande M2 tenu avec une large marge. Le risque de
-  latence du pont identifié au PLAN §10 est levé pour les commandes de session ; il reste à
+  la latence du pont est maîtrisée pour les commandes de session ; il reste à
   mesurer le rendu et les frames en M3/M9.
 
 ## 8. Références
 
-- [`docs/M2.md`](../M2.md) §6 — budget et méthode
-- [`docs/PLAN.md`](../PLAN.md) §6 — budget de performance global
+- [`docs/M2.md`](../M2.md) section 6 — budget et méthode
+- [`docs/PERFORMANCE.md`](../PERFORMANCE.md) section 6 — budget de performance global
 - [`docs/adr/0016-acteur-de-session.md`](../adr/0016-acteur-de-session.md) — acteur et coalescing
 - `core/pixelity-bench/` — outil de mesure

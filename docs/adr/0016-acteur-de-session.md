@@ -76,7 +76,7 @@ Paramètres concrets :
     multi-documents (M10).
 - Impacts : `pixelity-app` (acteur, état, commandes), `pixelity-ffi` (le handle possède l'acteur et
   branche l'émission sur le stream Dart), `pixelity-bench` (mesure `dispatch`), budget de latence
-  §6 de `PLAN.md`.
+  section 6 de `PERFORMANCE.md`.
 
 ## Réversibilité
 
@@ -91,4 +91,4 @@ imposé par le rendu.
 - `core/pixelity-app/src/actor.rs`, `core/pixelity-app/src/session.rs`
 - `core/pixelity-bench/src/lib.rs` (mesure de latence)
 - `docs/adr/0001-pont-rust-flutter.md`
-- `docs/ARCHITECTURE.md` §5, `docs/PLAN.md` §6
+- `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE.md` section 6

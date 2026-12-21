@@ -7,7 +7,7 @@
 
 ## Contexte
 
-`docs/PLAN.md` §5 (M5) demande « les réglages de l'interface, calques de réglage, presets,
+`docs/M5.md` demande « les réglages de l'interface, calques de réglage, presets,
 avant/après » et le catalogue UI (`ui/lib/domain/catalog.dart`) expose **18 réglages** :
 `exposure`, `whiteBalance`, `levels`, `curves`, `clarity`, `hsl`, `vibrance`, `colorBalance`,
 `channelMixer`, `monochrome`, `colorReplace`, `invert`, `lut`, `sharpen`, `denoise`, `deband`,
@@ -161,10 +161,10 @@ linéaire bornée. Les conversions teinte/saturation/luminance sont calculées s
     troncature aux bords de tuiles 256² ; les grands rayons de netteté (jusqu'à 50 px) sont
     approximés localement ;
   - les formules sont définies par nous faute de spécification publique exacte : leur écart
-    perceptuel avec la référence doit rester dans les seuils ΔE00/SSIM du §7.1 ;
+    perceptuel avec la référence doit rester dans les seuils ΔE00/SSIM du seuils de parité ;
   - les calques de réglage invalident tout le canevas au moindre changement de contrôle
     (ADR-0024), car un réglage peut affecter tous les pixels ;
-  - 18 réglages couverts contre 24 annoncés par le plan : l'écart de comptage est assumé et à
+  - 18 réglages couverts contre 24 annoncés initialement : l'écart de comptage est assumé et à
     refléter dans la parité ;
   - `lut`, `colorMatch` et `superResolution` ne produisent aucun effet visible sans données ou
     modèle ; le chargement LUT/ML arrive avec M6/M8 ;
@@ -204,11 +204,10 @@ l'ordre dans la pile.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M5), §6 (budget), §7.1 (seuils)
+- `docs/M5.md`, budget de performance, seuils de parité
 - `docs/FEATURES.md` `ADJ-01` à `ADJ-18`, `LYR-10`, `AIM-01`, `AIM-04`
 - `ui/lib/domain/catalog.dart` (18 `AdjustmentSpec`, plages, défauts, pas, libellés)
 - `docs/analysis/specs/M5/` (fiches `ADJ-01` à `ADJ-18`, `LYR-10`)
 - ADR-0003 (modèle couleur), ADR-0007 (tuiles), ADR-0017 (historique),
   ADR-0018 (modèle de rendu dérivé), ADR-0020 (pinceau pur), ADR-0022 (couleur et profils),
   ADR-0024 (aperçu temps réel, avant/après, histogramme, presets)
-- `docs/clean-room/JOURNAL-M5.md`

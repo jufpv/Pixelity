@@ -5,16 +5,6 @@
 - Cible : MVP
 - Jalon : M4
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:brushes — https://support.apple.com/guide/pixelmator-pro/pixdcaa7cd75/mac | 2026-12-14 | Guide v5.0 : pinceau avec taille, dureté, opacité, flux, mode de fusion et réponse au stylet (pression, inclinaison) (reformulé). |
-| SRC-02 | G:brush-settings — https://support.apple.com/guide/pixelmator-pro/pixde4369e5e/mac | 2026-12-14 | Guide v5.0 : réglages de pinceau et espacement des touches (reformulé). |
-| SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Descripteur `brush` (taille 1..500 px défaut 40, dureté 0,7, opacité 1, flux 0,8, pression 0,6, stabilisation 0,2, mode de fusion) et presets `BrushSpec` (espacement 0,02 à 0,3). |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Peindre librement au doigt, à la souris ou au stylet sur le calque actif, avec un rendu de trace
@@ -144,8 +134,8 @@ et d'alpha s'effectuent en `f32` linéaire prémultiplié ; le stockage reste en
 - [ ] Golden interne : sortie du moteur **pixel-exacte** (notre propre sortie de référence,
       mires synthétiques : pression, inclinaison, dureté, flux, opacité, stabilisation,
       sélection).
-- [ ] Comparaison perceptuelle à l'application de référence : classe **Retouche** de
-      `docs/PLAN.md` §7.1 — SSIM ≥ 0,970, ΔE00 moyen ≤ 2,5, max ≤ 6,0 (différences de profil
+- [ ] Critères perceptuels : classe **Retouche** de
+      seuils perceptuels documentés — SSIM ≥ 0,970, ΔE00 moyen ≤ 2,5, max ≤ 6,0 (différences de profil
       assumées).
 - [ ] Un seul niveau d'annulation par geste ; annulation et rétablissement restaurent les
       pixels exactement, sans copie de tuiles non touchées.
@@ -154,7 +144,7 @@ et d'alpha s'effectuent en `f32` linéaire prémultiplié ; le stockage reste en
 - [ ] Zones sales bornées aux touches : aucune tuile hors boîte englobante du trait n'est
       invalidée.
 - [ ] Performance : trait de pinceau 2048² à 60 fps et input-to-photon ≤ 50 ms
-      (`docs/PLAN.md` §6, DoD M4) ; échantillons d'entrée à 120 Hz consommés sans accumulation
+      (`docs/PERFORMANCE.md`, DoD M4) ; échantillons d'entrée à 120 Hz consommés sans accumulation
       de retard.
 - [ ] Preview et rendu final identiques ; Flutter n'effectue aucun calcul de pixels de calque.
 - [ ] Aucun libellé de marque dans l'interface ; libellés issus du catalogue UI.
@@ -166,7 +156,7 @@ et d'alpha s'effectuent en `f32` linéaire prémultiplié ; le stockage reste en
   presets `BrushSpec`) ; les plages sont documentées ci-dessus pour le futur panneau de
   réglages avancés.
 - La bibliothèque de pinceaux est propre (presets du catalogue local), sans reprise de
-  ressources ou de formes propriétaires.
+  ressources ou de formes externes.
 - Le rendu est un profil radial `smoothstep` et une ellipse orientée par l'inclinaison, définis
   par nous ; il ne reproduit pas un moteur de brosse texturé ou dynamique de marque.
 - Le mode `Traversant` est réservé aux groupes ; le constructeur de réglages du pinceau le
@@ -193,4 +183,4 @@ et d'alpha s'effectuent en `f32` linéaire prémultiplié ; le stockage reste en
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M4 | Fiche rédigée (spécifié) | Revue croisée avec `ui/lib/domain/catalog.dart`, `docs/FEATURES.md`, `docs/PLAN.md` §5–§7 et `docs/adr/0020-moteur-pinceau-transactions.md` ; implémentation et goldens/benchmarks M4 attendus. |
+| 2026-12-14 | M4 | Fiche rédigée (spécifié) | Revue croisée avec `ui/lib/domain/catalog.dart`, `docs/FEATURES.md`, `docs/PERFORMANCE.md` et `docs/adr/0020-moteur-pinceau-transactions.md` ; implémentation et goldens/benchmarks M4 attendus. |

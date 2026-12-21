@@ -5,20 +5,6 @@
 - Cible : V2
 - Jalon : M6 (contrat de refus) / V2 (adaptateur optionnel)
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:raw — https://support.apple.com/guide/pixelmator-pro/raw/mac | 2026-12-14 | Guide v5.0 : ouverture et développement d'images RAW avec réglages de développement dédiés (reformulé). |
-| SRC-02 | G:media-formats — https://support.apple.com/guide/pixelmator-pro/media-formats/mac | 2026-12-14 | Guide v5.0 : formats d'image pris en charge, dont les formats RAW d'appareils photo (reformulé). |
-| SRC-03 | `docs/FEATURES.md` §1 (DOC-10) | 2026-12-14 | DOC-10 RAW (large couverture), source `G:raw`, cible Android, priorité V2, note « adaptateur optionnel, pas 750 formats ». |
-| SRC-04 | `docs/PLAN.md` §1.2 (non-objectifs), §5 (M6/V2), §10 (risques) | 2026-12-14 | Non-objectif : catalogue de 750 RAW ; risque RAW multimodal : adaptateur `rawler`/LibRaw isolé derrière un port, hors chemin critique. |
-| SRC-05 | `docs/ARCHITECTURE.md` §2, §4, §8.2 | 2026-12-14 | `pixelity-io` « codecs/RAW », import RAW optionnel via adaptateur `rawler`, hors chemin critique, codecs système si besoin. |
-| SRC-06 | `core/pixelity-io/src/codec.rs`, `core/pixelity-io/src/lib.rs` | 2026-12-14 | Contrat M6 : `ImageFormat` ne contient pas de variante RAW ; `detect_format`/`decode_image` renvoient `unsupported_format` pour tout format non pris en charge ; `IoError` stable. |
-| SRC-07 | `docs/FEATURES.md` §1 (DOC-02, DOC-12, DOC-14), `docs/PLAN.md` §5 (M6) | 2026-12-14 | M6 : décodage JPEG/PNG/WebP/TIFF/HEIC uniquement ; RAW optionnel hors M6, non activé dans le chemin critique. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Préparer l'ouverture future d'images RAW d'appareils photo sans mettre en péril le cœur de
@@ -42,7 +28,7 @@ standards. En M6, toute tentative d'import RAW échoue proprement avec une erreu
   document éditable comme les autres formats ; M6 ne touche à rien.
 - Interaction avec : import/export images (DOC-02/03), profils ICC (CLR-01/04), feuille
   d'export (DOC-15), format `.imgn` (DOC-03), interface Documents (DOC-01/02/19), budget
-  mémoire/APK (PLAN §6).
+  mémoire/APK (budgets de performance).
 
 ## Paramètres
 
@@ -52,7 +38,7 @@ standards. En M6, toute tentative d'import RAW échoue proprement avec une erreu
 |---|---|---|---|---|
 | Formats décodés | liste | JPEG, PNG, WebP, TIFF, HEIC | — | RAW absent de `ImageFormat` ; aucune dépendance RAW dans le build M6. |
 | Erreur | code typé | `unsupported_format` | — | Retournée par `decode_image`/`detect_format` et remontée par la session sans panique. |
-| Signature RAW reconnue | détection | TIFF/RAW ou boîte propriétaire | — | Refus explicite plutôt qu'un décodage TIFF erroné (ex. DNG/CR2/ORF/RW2/RAF). |
+| Signature RAW reconnue | détection | TIFF/RAW ou boîte externe | — | Refus explicite plutôt qu'un décodage TIFF erroné (ex. DNG/CR2/ORF/RW2/RAF). |
 
 ### V2 (contrat futur, non actif en M6)
 
@@ -64,7 +50,7 @@ standards. En M6, toute tentative d'import RAW échoue proprement avec une erreu
 | `exposure_ev` | réel | −5..+5 | 0 | 0,1 | EV | Exposition de développement initiale (bornée). |
 | `supported_extensions` | liste | sous-ensemble documenté | — | — | — | DNG + quelques boîtiers majeurs, pas 750 formats ; liste publiée et testée. |
 | Taille max source | octets | ≤ 512 Mio | — | — | — | Cohérent avec la limite d'import SAF. |
-| Budget APK | octets | module optionnel hors APK de base | — | — | — | Ne doit pas faire dépasser 45 Mo à l'APK arm64 de base (PLAN §6). |
+| Budget APK | octets | module optionnel hors APK de base | — | — | — | Ne doit pas faire dépasser 45 Mo à l'APK arm64 de base (budgets de performance). |
 
 ## Algorithme / format de référence
 
@@ -73,7 +59,7 @@ constructeurs documentés) et une bibliothèque Rust permissive (`rawler`) isol�
 
 1. **Détection (M6)** :
    - `detect_format(bytes)` reconnaît par signature les formats standards de DOC-02/03. Les
-     conteneurs RAW à base TIFF/ISO BMFF ou propriétaires sont identifiés comme RAW par leurs
+     conteneurs RAW à base TIFF/ISO BMFF ou externes sont identifiés comme RAW par leurs
      marqueurs publics (par exemple DNG `DNGVersion` 50706, CR2 `CR` à l'offset 8, ORF `IIRO`/
      `IIRS`, RW2 `IIU\0`, RAF `FUJIFILMCCD-RAW`, signatures BMFF `crx ` pour CR3, etc.) ou à
      défaut refusés comme inconnus ;
@@ -114,7 +100,7 @@ constructeurs documentés) et une bibliothèque Rust permissive (`rawler`) isol�
    - il peut être activé par feature de compilation ou module téléchargé séparément (décision
      à arbitrer en V2) ; dans tous les cas, la licence de `rawler` et de ses dépendances est
      vérifiée par `cargo deny` et compatible avec la distribution de l'application ;
-   - aucun RAW n'est requis pour les 12 parcours canoniques M6/V1 ; les budgets §6 de M6 ne
+   - aucun RAW n'est requis pour les 12 parcours canoniques M6/V1 ; les budgets de performance de M6 ne
      dépendent pas de l'adaptateur RAW.
 
 ## Cas limites
@@ -167,7 +153,7 @@ constructeurs documentés) et une bibliothèque Rust permissive (`rawler`) isol�
 - [ ] Au moins le format DNG et trois familles de boîtiers majeures (par exemple CR2/CR3,
       NEF, ARW) décodés sur un corpus public de RAW sous licence libre ; liste de boîtiers
       publiée dans la fiche/README.
-- [ ] Fidélité de développement : sur le corpus RAW, comparaison au développement de référence
+- [ ] Fidélité de développement : sur le corpus RAW, validation par rapport aux références attendues
       public/aperçu constructeur avec SSIM ≥ 0,95 et ΔE00 moyen ≤ 3,0 / max ≤ 8,0 (seuils à
       affiner à l'implémentation V2), orientation EXIF 1..8 correcte, aucune image substituée
       silencieusement par une vignette.
@@ -179,18 +165,17 @@ constructeurs documentés) et une bibliothèque Rust permissive (`rawler`) isol�
       annoncé et mesuré (objectif indicatif ≤ 2 s pour l'aperçu/ouverture, ≤ 5 s pour le
       développement complet), sans jamais allonger le chemin critique des formats standards.
 - [ ] Coût maîtrisé : module optionnel hors APK de base ou feature désactivée par défaut,
-      licence permissive vérifiée par `cargo deny`, aucun impact sur les budgets §6 de base.
+      licence permissive vérifiée par `cargo deny`, aucun impact sur les budgets de performance de base.
 
 ## Différences assumées
 
-- La référence annonce une large couverture RAW ; nous ne visons **pas** 750 formats :
+- La couverture RAW visée est volontairement limitée : nous ne visons **pas** 750 formats ;
   adaptateur optionnel `rawler` derrière un port, sous-ensemble documenté de boîtiers en V2,
-  hors chemin critique, conformément à `docs/PLAN.md` §1.2/§10 et à la note DOC-10.
+  hors chemin critique, conformément à `docs/PERFORMANCE.md` §1.2/§10 et à la note DOC-10.
 - En M6, RAW n'est pas activé : le format est refusé avec l'erreur typée `unsupported_format`
   (choix de périmètre explicite, pas de prise en charge partielle ni de faux décodage via
   l'aperçu embarqué ou le décodeur TIFF).
-- Aucune reprise du moteur RAW système Apple ni de son interface de développement ; le
-  développement V2 utilisera uniquement des bibliothèques Rust permissives et des
+- Le développement V2 utilisera uniquement des bibliothèques Rust permissives et des
   spécifications publiques, avec un pipeline couleur propre aligné sur M5.
 - Le développement RAW V2 ne remplace pas les réglages non destructifs : il produit un
   document éditable standard (calque raster) auquel s'appliquent les outils M4/M5/M6.

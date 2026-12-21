@@ -316,7 +316,7 @@ class _AboutCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const BadgeTag('CLEAN ROOM', color: Pal.good),
+              const BadgeTag('PIXELITY', color: Pal.good),
             ],
           ),
           const SizedBox(height: Gaps.m),

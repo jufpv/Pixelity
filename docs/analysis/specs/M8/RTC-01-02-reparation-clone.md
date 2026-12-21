@@ -1,22 +1,9 @@
 # RTC-01 / RTC-02 — Réparation et tampon de clonage
 
-- Statut : spécifié — cœur PatchMatch/clone étendu vérifié ; transmission session/UI source-aligned-sampleAll incomplète (audit 2026-12-16, base bc51d9a)
+- Statut : implémenté — cœur PatchMatch/clone étendu, source/aligned/sampleAll transmis par `session.rs` et testés de bout en bout (M9)
 - Domaine : retouche
 - Cible : V1
 - Jalon : M8
-
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:repair — https://support.apple.com/guide/pixelmator-pro/pixc5f9d789e/mac | 2026-12-15 | Guide v5.0 : outil de réparation avec modes de retouche/suppression d'objet et correcteur ; réparation par échantillonnage du voisinage, tampon de clonage avec source choisie par l'utilisateur, alignement et échantillonnage des calques (reformulé). |
-| SRC-02 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Outil `repair` (« Réparation », groupe Retouche, raccourci J) : `size` 1..300 px (défaut 48), `mode` choix `Objet`/`Réparation`/`Correcteur`, `sampleAll` bascule (défaut 0). Outil `clone` (« Tampon de clonage », groupe Peinture, raccourci S) : `size` 1..300 px (défaut 50), `hardness` 0..1 (défaut 0,5), `aligned` bascule (défaut 1), `sampleAll` bascule (défaut 0). |
-| SRC-03 | `docs/FEATURES.md` §7 (RTC-01, RTC-02), `docs/PLAN.md` §5 (M8), `docs/ARCHITECTURE.md` §3.1, §3.3 | 2026-12-15 | RTC-01 réparation d'objet (V1, approche PatchMatch) ; RTC-02 clonage aligné/non aligné (V1) ; retouche classique déterministe sans ML en M8 ; non destructif par défaut, historique COW et gestes coalescés (ADR-0017, ADR-0020). |
-| SRC-04 | `core/pixelity-core/src/retouch.rs`, `core/pixelity-core/src/lib.rs` | 2026-12-15 | Module pur `pixelity-core::retouch` prévu pour les opérateurs de retouche M8 (socle en cours d'implémentation) ; aucune dépendance à l'OS, au temps, au GPU ou à une bibliothèque ML. |
-| SRC-05 | ADR-0033, ADR-0017, ADR-0020, ADR-0019 | 2026-12-15 | Décision M8 : algorithmes classiques déterministes CPU dans le cœur pur + assets par tuiles ; opérations de retouche réversibles par instantané COW, une entrée d'historique par geste ; sélection/masque en tuiles. |
-| SRC-06 | Documentation publique de l'algorithme PatchMatch (Barnes et al., 2009) et des filtres bilatéraux/guidés | 2026-12-15 | Concepts publics de recherche de plus proches voisins par propagation et recherche aléatoire contrôlée, vote de patchs, correction de couleur par diffusion de bord ; aucune implémentation tierce copiée. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
 
 ## Intention
 
@@ -213,10 +200,10 @@ tuiles concernées. Toutes les égalités de score sont départagées par l'ordr
       (`CloneSource::Delta`/`Point`, vecteur constant, `aligned=true` conservé sur nouveaux
       gestes de la même instance, `aligned=false` ré-ancré, source hors document sans effet),
       `clone_et_reparation_sample_all_lisent_le_composite_sans_le_modifier` (composite lu en
-      lecture seule) et tests alpha/hardness. **Reste** : `session.rs` ne transmet ni
-      `.with_clone_source(...)` ni `.with_sample_source(...)` et recrée `RetouchStroke` à chaque
-      geste : source explicite, `aligned` inter-gestes et `sampleAll` ne sont pas effectifs
-      depuis l'UI/FFI ; pas de sélection de source UI ; pas de test session associé.
+      lecture seule) et tests alpha/hardness. M9 : `session.rs` transmet `sourceX`/`sourceY`,
+      `aligned` et `sampleAll` (instance conservée pour `aligned`, grille composite fournie
+      pour `sampleAll`), avec tests session/FFI de bout en bout. **Reste** : pas de contrôle
+      UI dédié de sélection de source (décalage automatique par défaut) ; pas de golden PNG.
 - [ ] Pixels hors masque/empreinte inchangés (comparaison exacte) ; seules les tuiles touchées
       sont invalidées ; une seule entrée d'historique par trait/réparation ; undo/redo exacts ;
       refus sur calque verrouillé.
@@ -227,13 +214,12 @@ tuiles concernées. Toutes les égalités de score sont départagées par l'ordr
       cible (hors décodage/encodage), clone d'un trait ≤ 16 ms de mise à jour par frame de
       gesture et < 2 s pour un trait complet 12 MP ; budget ROI respecté sans dépassement
       mémoire.
-      **Non tenu dans la campagne** : `retouche/repair` **3 591 ms** médiane (> 2 000 ms) pour un
-      trait de 2 000 px sur 12 MP (campagne du 2026-12-16 pendant la réécriture de
-      `retouch.rs`), `clone` 26,8 ms (OK) ; garde ROI 16 MP testée (`reparation_sans_candidat_
-      conserve_les_pixels_et_garde_16mp`). **Reste** : optimiser PatchMatch, mesurer zone
-      256×256, frame ≤ 16 ms, appareil Android ; confirmer le chiffre sur le commit stable.
+      **Tenu sur hôte M9** : campagne consolidée 12 MP, trait de 2 000 px : `repair` 1 016,86 ms,
+      `repair_object` 1 329,61 ms, `repair_heal` 1 176,94 ms, `clone` 26,64 ms — tous ≤ 2 s ;
+      garde ROI 16 MP testée (`reparation_sans_candidat_conserve_les_pixels_et_garde_16mp`).
+      **Reste** : mesurer zone 256×256, frame ≤ 16 ms et appareil Android.
 - [x] Aucune dépendance ML/ONNX dans le chemin de build ou d'exécution M8 ; aucun golden ni
-      asset propriétaire ; libellés génériques sans marque.
+      asset externe ; libellés génériques sans marque.
       **Vérifié** : aucune dépendance ML ajoutée, mires synthétiques uniquement, libellés
       génériques alignés sur le catalogue.
 
@@ -245,8 +231,9 @@ tuiles concernées. Toutes les égalités de score sont départagées par l'ordr
   fréquence et diffusion harmonique, garde ROI `REPAIR_MAX_PIXELS = 16 MP`, aucun candidat =
   pixels d'origine conservés). Tests dédiés : dégradé sans résidu/couture, modes Objet/
   Correcteur, garde 16 MP/transparent/masque plein. `repair_mode` est transmis par
-  `session.rs`. **Limite** : performance 3 591 ms sur 12 MP dans la campagne (voir
-  `docs/benchmarks/M8-cpu.md`), seuils chiffrés de la fiche (2 %) non mesurés exactement.
+  `session.rs` avec `sourceX`/`sourceY`, `aligned` et `sampleAll`. Performance hôte M9 :
+  `repair` 1 016,86 ms, `repair_object` 1 329,61 ms, `repair_heal` 1 176,94 ms (≤ 2 s),
+  `clone` 26,64 ms ; seuils chiffrés de la fiche (2 %) non mesurés exactement.
 - **Clone** : cœur étendu avec `CloneSource::{Delta, Point}`, `with_clone_source`,
   `with_sample_source`, sémantique `aligned` vraie (conservation/ré-ancrage du décalage sur
   la même instance de `RetouchStroke`) et `sample_all` (clone et réparation lisent le
@@ -263,9 +250,8 @@ tuiles concernées. Toutes les égalités de score sont départagées par l'ordr
 
 ## Différences assumées
 
-- La référence s'appuie sur des modèles et des modes propriétaires ; M8 implémente une
-  **reconnaissance de patchs classique déterministe** (PatchMatch borné à une ROI) sans
-  apprentissage. La qualité est excellente sur textures homogènes/répétitives et plus limitée
+- M8 implémente une **reconnaissance de patchs classique déterministe** (PatchMatch borné à
+  une ROI) sans apprentissage. La qualité est excellente sur textures homogènes/répétitives et plus limitée
   sur les structures sémantiques complexes (visages, architecture fine) : c'est une limite
   assumée documentée, améliorable par M11 sans changer l'API.
 - Le correcteur M8 est une approximation classique (haute fréquence PatchMatch + basse
@@ -298,3 +284,4 @@ tuiles concernées. Toutes les égalités de score sont départagées par l'ordr
 |---|---|---|---|
 | 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-01-02-reparation-clone.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/pixelity-core/src/retouch.rs` (socle M8). |
 | 2026-12-16 | Audit après fusion (`bc51d9a`) | Cœur PatchMatch/clone source/aligned/sampleAll vérifié ; session non câblée pour source/aligned/sampleAll ; réparation > 2 s en campagne | `m8_retouch.rs` 26 verts, `pixelity-app/tests/m8_retouch.rs` 4 verts, Flutter retouche 11 verts ; `docs/benchmarks/M8-cpu.md` (repair 3 591 ms, clone 26,8 ms, smudge 19,1 ms, warp 59,4 ms) ; `docs/M8.md` §3–§4.2. |
+| 2026-12-16 | M9 | Source/aligned/sampleAll transmis par `session.rs` ; réparation optimisée et campagne hôte tous cas ≤ 2 s | `pixelity-app/src/session.rs`, `pixelity-app/tests/m8_retouch.rs` ; `core/pixelity-bench/m9/baseline.json` (`repair` 1 016,86 ms, `repair_object` 1 329,61 ms, `repair_heal` 1 176,94 ms, `clone` 26,64 ms) ; voir `docs/PERFORMANCE.md`. |

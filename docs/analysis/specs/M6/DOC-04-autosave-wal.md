@@ -5,20 +5,6 @@
 - Cible : V1
 - Jalon : M6
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:save-close — https://support.apple.com/guide/pixelmator-pro/save-close/mac | 2026-12-14 | Guide v5.0 : conservation des modifications en cours et enregistrement explicite du document (reformulé). |
-| SRC-02 | G:settings — https://support.apple.com/guide/pixelmator-pro/settings/mac | 2026-12-14 | Guide v5.0 : préférences de sauvegarde automatique et d'intervalle (reformulé ; comportement propre défini par nous). |
-| SRC-03 | `docs/FEATURES.md` §1 (DOC-04, source O) et §12 (UI-11) | 2026-12-14 | DOC-04 autosave et reprise après crash (source O, V1, journal WAL) ; UI-11 préférences. |
-| SRC-04 | `docs/ARCHITECTURE.md` §3.2, §5, §8.1, `docs/adr/0004-*.md` | 2026-12-14 | Journal de reprise après crash, port `DocumentJournal`, `record` appelé après chaque lot de commandes appliqué avec succès, stockage séparé du `.imgn`. |
-| SRC-05 | `core/pixelity-io/src/wal.rs`, `core/pixelity-app/src/ports.rs`, `core/pixelity-app/src/archive.rs` | 2026-12-14 | Contrat : `WalJournal { path }`, `new`, `path`, `append(generation, archive)`, `append_bytes(generation, payload)`, `recover_last() -> Option<(u64, Vec<u8>)>`, `recover_archive() -> Option<SessionArchive>`, `reset()`, implémentation `DocumentJournal::record`, `SessionArchive` complet. |
-| SRC-06 | `core/pixelity-app/src/session.rs`, `ui/lib/domain/session.dart`, `ui/lib/features/settings/settings_screen.dart` | 2026-12-14 | Préférences `autosave` (défaut vrai), `autosave_seconds` (défaut 60, curseur 15..300 s pas 15), contrat Dart `configureStorage(directory)` et `recoverAutosave()`, action « Dossier de travail » dans les réglages. |
-| SRC-07 | `core/pixelity-core/src/document.rs`, `ui/lib/features/settings/settings_screen.dart` | 2026-12-14 | Libellé UI « Sauvegarde automatique — Journal de reprise après fermeture brutale ». |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Ne jamais perdre le travail d'édition en cours si l'application est fermée brutalement ou si
@@ -72,7 +58,7 @@ Le journal peut être vidé par `reset`/`reset_autosave` (en M6 l'UI n'appelle p
 
 ## Algorithme / format de référence
 
-Défini par nous, sans lien avec un format propriétaire.
+Défini par nous, sans lien avec un format externe.
 
 1. **Format d'une trame** : enregistrement contigu little-endian :
    ```
@@ -207,12 +193,12 @@ Défini par nous, sans lien avec un format propriétaire.
 - [x] Tests : 4 tests `pixelity-io/tests/wal.rs`, reprise WAL via FFI et Dart.
 - [ ] Performance : reprise et coût d'écriture 12 MP sur appareil cible non mesurés ; coût
       hôte de l'archive complète documenté dans `docs/benchmarks/M6-io.md` §3 (≈ 191 ms/commande).
-- [x] Aucun libellé de marque ; aucune archive propriétaire.
+- [x] Aucun libellé de marque ; aucune archive externe.
 
 ## Différences assumées
 
 - Le WAL est un format propre à trames binaires (`IMGWAL1\n` + génération + longueur +
-  CRC32 + archive `.imgn`) ; aucun mécanisme de la référence n'est repris.
+  CRC32 + archive `.imgn`) ; aucun mécanisme du comportement spécifié n'est repris.
 - Chaque trame est un **instantané complet** de l'archive `.imgn`, pas un delta, et
   l'écriture a lieu **avant l'acquittement de chaque commande appliquée** (le seuil 60 s /
   50 commandes et `autosaveSeconds` ne sont appliqués ni ne pilotent le rythme en M6).

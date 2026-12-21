@@ -10,7 +10,7 @@
 M1 livrait des panneaux **docked** (calques à gauche, inspecteur à droite), hérités d'une
 disposition « bureau ». Or :
 
-1. la référence fonctionnelle place les panneaux **au-dessus du canevas**, en surfaces flottantes
+1. le principe d'interface retenu place les panneaux **au-dessus du canevas**, en surfaces flottantes
    translucides, ce qui garde l'image visible et le canevas plein cadre ;
 2. la cible est tactile : un canevas plein écran est plus naturel, et les panneaux doivent pouvoir
    se fermer pour libérer la surface ;
@@ -21,7 +21,7 @@ disposition « bureau ». Or :
 
 | Option | Avantages | Inconvénients |
 |---|---|---|
-| A — conserver les panneaux docked | simple, pas de flou, densité constante | réduit le canevas, s'éloigne de la référence |
+| A — conserver les panneaux docked | simple, pas de flou, densité constante | réduit le canevas, moins de place pour l'édition |
 | B — feuilles modales systématiques | mobile-friendly | masque le canevas, pas de travail en parallèle panneau/canevas |
 | C — panneaux flottants en verre | canevas plein cadre, plusieurs panneaux ouverts, vision de l'image au travers | coût du flou, contraste variable, plus de gestion d'état |
 
@@ -41,7 +41,7 @@ disposition « bureau ». Or :
 
 ## Conséquences
 
-- **Positives** : fidélité au principe de la référence, canevas utile sur toute la surface,
+- **Positives** : cohérence avec le principe retenu, canevas utile sur toute la surface,
   composants existants réutilisés sans réécriture, plusieurs panneaux ouverts simultanément.
 - **Négatives / dette** :
   - un `BackdropFilter` par panneau visible ; sur appareil faible, prévoir une option
@@ -62,6 +62,6 @@ revenir à des panneaux docked. Le contrat `PixelitySession` n'est pas concerné
 
 ## Références
 
-- `docs/PLAN.md` §5 (M1), §4.6
+- `docs/M1.md`, §4.6
 - `docs/ARCHITECTURE.md` §9 (Flutter)
 - `ui/lib/core/widgets.dart` (`GlassPanel`)

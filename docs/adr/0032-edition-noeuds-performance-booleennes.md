@@ -7,7 +7,7 @@
 
 ## Contexte
 
-`docs/PLAN.md` §5 (M7) demande la plume, la plume libre, l'édition de nœuds
+`docs/M7.md` demande la plume, la plume libre, l'édition de nœuds
 et les opérations booléennes ; le DoD impose une **édition de nœuds à 60 fps**
 et un rendu déterministe. `docs/FEATURES.md` porte `VEC-02` (plume, points
 angulaires et lisses), `VEC-03` (plume libre, V2), `VEC-04` (édition de
@@ -37,7 +37,7 @@ Les contrats M7 existent côté Dart :
 Contraintes :
 
 - **réactivité tactile** : le drag d'une ancre ou d'une poignée doit rester
-  fluide à 60 fps (≤ 16,6 ms par frame, budget input-to-photon du PLAN §6) ;
+  fluide à 60 fps (≤ 16,6 ms par frame, budget input-to-photon du budgets de performance) ;
   les commandes Rust ne doivent pas être envoyées à chaque événement pointeur
   sans coalescence, ni déclencher la recomposition de tout le document ;
 - **source de vérité unique** : l'état documentaire et l'historique vivent
@@ -53,7 +53,7 @@ Contraintes :
 - **pureté du domaine** : `pixelity-core` n'importe pas `i_overlay` (test
   d'architecture) ; la géométrie pure reste dans le cœur, l'opération
   booléenne dans l'adaptateur ;
-- **clean-room** : les opérations booléennes et l'édition de nœuds sont des
+- **indépendance** : les opérations booléennes et l'édition de nœuds sont des
   concepts fonctionnels publics ; utilisation de bibliothèques open source
   permissives (`i_overlay` MIT) validées par `cargo deny`.
 
@@ -288,7 +288,7 @@ n'est perdue.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M7), §6 (budgets 60 fps), §7.1–§7.4
+- `docs/M7.md`, section 6 (budgets 60 fps), seuils et parcours
 - `docs/ARCHITECTURE.md` §3.1 (COW/non destructif), §3.3 (outils et
   overlays), §7.2 (canevas Flutter), §9 (Flutter)
 - `docs/FEATURES.md` `VEC-02` à `VEC-06`
@@ -302,4 +302,3 @@ n'est perdue.
   coalescés), ADR-0017 (historique COW et gestes), ADR-0029 (modèle
   vectoriel, assets et rastérisation ciblée), ADR-0030 (texte),
   ADR-0031 (styles)
-- `docs/clean-room/JOURNAL-M7.md`

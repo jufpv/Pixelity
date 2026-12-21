@@ -7,7 +7,7 @@
 
 ## Contexte
 
-`docs/PLAN.md` §5 (M6) demande « autosave et reprise après crash (journal
+`docs/M6.md` demande « autosave et reprise après crash (journal
 WAL) ». `docs/FEATURES.md` porte `DOC-04` (autosave et reprise après crash,
 priorité V1) et `DOC-03` (enregistrement natif `.imgn`). L'architecture §8.1
 mentionne un journal séparé ; l'ADR-0017 avait déjà signalé que la pile
@@ -212,7 +212,7 @@ jetables et ne sont jamais la source de vérité d'un document enregistré.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M6), §6 (budgets), §10
+- `docs/M6.md`, section 6 (budgets), §10
 - `docs/ARCHITECTURE.md` §3.2 (historique JSONL différé), §4 (ports), §5
   (acteur et lots), §8.1 (autosave)
 - `docs/FEATURES.md` `DOC-03`, `DOC-04`, `DOC-07`
@@ -221,4 +221,3 @@ jetables et ne sont jamais la source de vérité d'un document enregistré.
   `core/pixelity-io/src/imgn.rs`
 - ADR-0016 (acteur et coalescing), ADR-0017 (instantanés COW), ADR-0026
   (format `.imgn`), ADR-0028 (stockage Android et FFI)
-- `docs/clean-room/JOURNAL-M6.md`

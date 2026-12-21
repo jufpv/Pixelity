@@ -8,7 +8,7 @@
 ## Contexte
 
 M5 doit rendre les réglages manipulables au doigt avec un retour immédiat (DoD : « sliders à
-30 fps en preview », `docs/PLAN.md` §5 et §6 cible « slider de réglage (preview écran) ≥ 30
+30 fps en preview », `docs/ARCHITECTURE.md` et section 6 cible « slider de réglage (preview écran) ≥ 30
 fps », « application d'un réglage pleine résolution 12 MP ≤ 300 ms »), offrir une comparaison
 avant/après (`ADJ-15`), un histogramme 256 classes (`ADJ-18`), des presets propres
 (`ADJ-13`) et le copier/coller de réglages (`ADJ-14`). Le catalogue UI décrit les contrôles,
@@ -82,7 +82,7 @@ Trois problèmes concrets apparaissent en M5 :
 - Côté Flutter, les demandes de frame déclenchées par un glissement de contrôle sont
   **anti-rebondies à ~16 ms** : une seule demande en vol, dernière valeur gagnante, la
   demande courante étant annulée/remplacée si un nouvel événement arrive ; ce délai vise
-  **≥ 30 fps** en preview (budget §6). L'anti-rebond pan/zoom de M3 (90 ms) et le cas geste de
+  **≥ 30 fps** en preview (budget de performance). L'anti-rebond pan/zoom de M3 (90 ms) et le cas geste de
   pinceau (8 ms) restent inchangés ; relâcher le curseur déclenche une dernière demande sans
   attendre le délai.
 - La preview viewport et le rendu final partagent le même moteur `pixelity-core::adjustments`
@@ -135,8 +135,7 @@ Trois problèmes concrets apparaissent en M5 :
 ### Presets, copier/coller et commande atomique
 
 - Les **presets** sont des jeux de valeurs de contrôles définis par nous, portés par les
-  descripteurs UI (`AdjustmentSpec`, catalogue interne) — aucun preset ni asset n'est repris
-  de l'application de référence. Un preset cible un `id` de réglage et fournit des nombres et
+  descripteurs UI (`AdjustmentSpec`, catalogue interne) — aucun preset ni asset externe n'est repris. Un preset cible un `id` de réglage et fournit des nombres et
   des choix ; les contrôles absents prennent les défauts du descripteur.
 - Le **copier** d'un réglage lit les contrôles du propriétaire `adj:<instance>` (valeurs
   explicites ou effectives résolues depuis le descripteur) et les place dans un presse-papiers
@@ -227,12 +226,11 @@ reprend l'invalidation et l'avant/après côté passes GPU.
 
 ## Références
 
-- `docs/PLAN.md` §5 (M5), §6 (budgets : slider ≥ 30 fps, 12 MP ≤ 300 ms), §7.1
+- `docs/M5.md`, section 6 (budgets : slider ≥ 30 fps, 12 MP ≤ 300 ms), seuils de parité
 - `docs/FEATURES.md` `ADJ-13`, `ADJ-14`, `ADJ-15`, `ADJ-18`, `UI-04`, `UI-06`
-- `docs/ARCHITECTURE.md` §5 (acteur, canal FIFO, anti-rebond), §6 (contrat FFI), §7, §9
+- `docs/ARCHITECTURE.md` (acteur, canal FIFO, anti-rebond), section 6 (contrat FFI), §7, §9
 - `ui/lib/domain/catalog.dart` (descripteurs, contrôles, défauts, presets propres)
 - `docs/analysis/specs/M5/` (fiches `ADJ-13` à `ADJ-15`, `ADJ-18`)
 - ADR-0001 (pont FFI), ADR-0007 (tuiles et cache), ADR-0016 (acteur de session),
   ADR-0017 (historique), ADR-0018 (modèle de rendu dérivé), ADR-0022 (couleur et profils),
   ADR-0023 (moteur de réglages)
-- `docs/clean-room/JOURNAL-M5.md`

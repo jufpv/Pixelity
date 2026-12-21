@@ -22,7 +22,7 @@ Contraintes :
 - Budget : latence de commande < 16 ms (aller-retour commande → instantané).
 - Écosystème M1 : pas de `freezed` ni de génération de modèles Dart existante.
 
-`docs/ARCHITECTURE.md` §6 esquissait une API à **une seule** méthode
+`docs/ARCHITECTURE.md` section 6 esquissait une API à **une seule** méthode
 `dispatch(PixelityCommand)` avec des événements génériques. Ce contrat n'a jamais été implémenté :
 `PixelitySession` a été figé en M1 sous forme de méthodes explicites (une par intention).
 
@@ -60,9 +60,9 @@ Paramètres concrets :
    Gradle compile la crate `pixelity-ffi` pour les ABI demandées, sans script manuel. Le script
    `tools/build_rust_android.sh` reste un outil de diagnostic hors Gradle.
 
-### Écart assumé avec `docs/ARCHITECTURE.md` §6
+### Écart assumé avec `docs/ARCHITECTURE.md` section 6
 
-Le §6 initial proposait `dispatch(PixelityCommand)` (un canal unique, switch de commandes côté
+Le section 6 initial proposait `dispatch(PixelityCommand)` (un canal unique, switch de commandes côté
 Rust). La décision retient **une méthode typée par intention**, en correspondance 1:1 avec
 `PixelitySession` :
 
@@ -74,8 +74,8 @@ Rust). La décision retient **une méthode typée par intention**, en correspond
   conversion localisées dans `pixelity-ffi`, au lieu d'un `match` central sur une enum large.
 - L'ordre des commandes reste garanti par l'acteur (canal FIFO), donc le modèle d'exécution
   décrit au §5 ne change pas.
-- `requestViewport` / `Frame` du §6 sont **reportés à M3** : M2 ne produit pas encore de pixels.
-  Le §6 d'`ARCHITECTURE.md` a été mis à jour pour refléter cette surface réelle.
+- `requestViewport` / `Frame` du section 6 sont **reportés à M3** : M2 ne produit pas encore de pixels.
+  Le section 6 d'`ARCHITECTURE.md` a été mis à jour pour refléter cette surface réelle.
 
 ## Conséquences
 
@@ -106,8 +106,8 @@ zéro-copie (le chemin M8 pourra contourner FRB pour les textures uniquement).
 
 ## Références
 
-- `docs/ARCHITECTURE.md` §5 (session et concurrence), §6 (contrat FFI)
+- `docs/ARCHITECTURE.md` (session et concurrence), section 6 (contrat FFI)
 - `docs/adr/0008-ui-first.md` (contrat `PixelitySession` gelé)
 - `docs/adr/0016-acteur-de-session.md` (propriétaire de l'état, coalescing)
-- `docs/PLAN.md` §5 (M2), §8 (CI)
+- `docs/M2.md`, §8 (CI)
 - `core/pixelity-ffi/`, `ui/lib/domain/session.dart`

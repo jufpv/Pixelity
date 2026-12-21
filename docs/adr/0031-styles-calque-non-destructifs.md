@@ -7,10 +7,10 @@
 
 ## Contexte
 
-`docs/PLAN.md` §5 (M7) demande les styles de calque : contour, ombres,
+`docs/M7.md` demande les styles de calque : contour, ombres,
 remplissage, dégradés. `docs/FEATURES.md` porte `LYR-08` (styles de calque —
 contour, ombres, remplissage, V1) et `LYR-09` (presets de style, V2, hors de
-cette décision). Le parcours canonique n° 5 (PLAN §7.4) combine calques,
+cette décision). Le parcours canonique n° 5 combine calques,
 ombre portée et mode de fusion ; le n° 9 combine fond dégradé, formes
 vectorielles et texte sur tracé.
 
@@ -49,7 +49,7 @@ Contraintes :
   flou flottante non épinglée ;
 - **budget binaire** : rester en Rust pur dans l'adaptateur (`rayon` pour le
   parallélisme), pas de crate de compositing lourde ;
-- **clean-room** : sémantique inspirée des concepts publics de styles de
+- **indépendance** : sémantique inspirée des concepts publics de styles de
   calque (contour, ombre externe, remplissage) sans reprendre de code,
   d'asset ou d'interface propriétaire.
 
@@ -265,9 +265,9 @@ d'origine sont intacts).
 
 ## Références
 
-- `docs/PLAN.md` §5 (M7), §6 (budgets), §7.1 (seuils effets), §7.4 (parcours
+- `docs/M7.md`, budget de performance, seuils de parité (effets), §7.4 (parcours
   5 et 9)
-- `docs/ARCHITECTURE.md` §3.1 (non destructif, modes de fusion), §7.1–§7.3
+- `docs/ARCHITECTURE.md` §3.1 (non destructif, modes de fusion), seuils et rendu
 - `docs/FEATURES.md` `LYR-08`, `LYR-09` (V2)
 - `core/pixelity-core/src/styles.rs`, `core/pixelity-core/src/vector.rs` (`Fill`),
   `core/pixelity-core/src/layer.rs`, `core/pixelity-core/src/tree.rs`
@@ -275,4 +275,3 @@ d'origine sont intacts).
   `DropShadowData`, `FillData`)
 - ADR-0002 (rendu CPU/GPU), ADR-0007 (tuiles), ADR-0018 (modèle de rendu),
   ADR-0029 (modèle vectoriel et assets CPU), ADR-0030 (texte)
-- `docs/clean-room/JOURNAL-M7.md`

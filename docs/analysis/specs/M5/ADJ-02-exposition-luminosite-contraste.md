@@ -5,16 +5,6 @@
 - Cible : MVP
 - Jalon : M5
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:exposure — https://support.apple.com/guide/pixelmator-pro/exposure/mac | 2026-12-14 | Guide v5.0 : réglage d'exposition en valeurs d'arrêt, luminosité, contraste, point noir et récupération des hautes lumières, avec option de préservation de la luminance (reformulé). |
-| SRC-02 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Descripteur `exposure` : Exposition −4..4 EV (défaut 0, pas 0,01), Luminosité −1..1 (défaut 0), Contraste −1..1 (défaut 0), Point noir −0,5..0,5 (défaut 0), Récupération 0..1 (défaut 0), bascule Préserver la luminance (défaut 1). |
-| SRC-03 | `docs/FEATURES.md` §4 (ADJ-02) | 2026-12-14 | Priorité MVP, source G:exposure. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Corriger l'exposition et le contraste d'une image tout en gardant le contrôle des noirs, des
@@ -133,13 +123,13 @@ jamais modifié.
   décrit les contrôles et leur intention, pas leurs formules internes.
 - Le mode `preserveLuminance` applique toute la chaîne tonale à la luminance Rec. 709 linéaire
   et reporte le rapport sur les canaux ; il ne prétend pas reproduire un algorithme de
-  préservation de teinte propriétaire.
+  préservation de teinte externe.
 - La récupération des hautes lumières est une compression douce des valeurs linéaires restant
   dans le tampon ; elle ne reconstruit pas des informations absentes des pixels source.
 - Le point noir est défini en linéaire, ce qui donne un écrasement plus progressif que dans
   un espace encodé ; choix cohérent avec l'invariant d'espace de travail CLR-04.
 - Les tests de comparaison M5 portent sur un corpus synthétique ; la validation photo complète
-  suit le calendrier de `PLAN.md` §7.
+  suit le calendrier de `docs/ARCHITECTURE.md` §7.
 
 ## Adaptations Android
 
@@ -155,4 +145,4 @@ jamais modifié.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Validé (tests unitaires, corpus analytique, golden, benchmark) | `core/pixelity-core/tests/adjustments.rs` (`exposition_double_le_lineaire_et_neutre_si_zero`, `exposition_contraste_point_noir_et_recuperation`, `defauts_neutres_et_non_neutres`) ; corpus `core/pixelity-render-cpu/tests/m5_color_corpus.rs` : référence analytique `exposure` SSIM 1,000000, ΔE00 moyen 0,0010, max 0,6873 ; golden `m5_exposure_wb` ; benchmark `adjustment_bench` (calque `exposure` + `curves` : 26,91 ms médiane preview, 208,99 ms 12 MP, `docs/benchmarks/M5-couleur.md`). Formules livrées : gain `2^EV`, point noir additif, luminosité additive `0,25·B`, contraste en sRGB encodé autour de 0,5, récupération `x/(1 + recovery·x⁴/4)` ; `preserveLuminance` conserve le rapport via la luminance Rec. 709 (variantes simplifiées, voir `docs/M5.md` §6). |
+| 2026-12-14 | M5 | Validé (tests unitaires, corpus analytique, golden, benchmark) | `core/pixelity-core/tests/adjustments.rs` (`exposition_double_le_lineaire_et_neutre_si_zero`, `exposition_contraste_point_noir_et_recuperation`, `defauts_neutres_et_non_neutres`) ; corpus `core/pixelity-render-cpu/tests/m5_color_corpus.rs` : référence analytique `exposure` SSIM 1,000000, ΔE00 moyen 0,0010, max 0,6873 ; golden `m5_exposure_wb` ; benchmark `adjustment_bench` (calque `exposure` + `curves` : 26,91 ms médiane preview, 208,99 ms 12 MP, `docs/benchmarks/M5-couleur.md`). Formules livrées : gain `2^EV`, point noir additif, luminosité additive `0,25·B`, contraste en sRGB encodé autour de 0,5, récupération `x/(1 + recovery·x⁴/4)` ; `preserveLuminance` conserve le rapport via la luminance Rec. 709 (variantes simplifiées, voir `docs/M5.md` section 6). |

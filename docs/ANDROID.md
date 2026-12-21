@@ -28,7 +28,7 @@ Le script [`tools/build_apk.sh`](../tools/build_apk.sh) retrouve ces chemins tou
 |---|---|
 | Keystore | `ui/android/app/upload-keystore.jks` (non versionné) |
 | Propriétés | `ui/android/key.properties` (non versionné, `chmod 600`) |
-| Alias | `pixelity` |
+| Alias | `imagin` |
 | Clé | RSA 4096, SHA384withRSA, validité 10 000 jours (jusqu'en 2054) |
 | DN | `CN=Pixelity, OU=Mobile, O=Pixelity, L=Paris, ST=Ile-de-France, C=FR` |
 | Empreinte cert. SHA-256 | `32:67:8c:42:1a:ee:db:d8:6d:e4:6d:0e:f8:e8:85:e3:3f:97:07:2f:ee:b1:f6:48:b5:30:ae:02:bd:93:00:35` |
@@ -41,7 +41,7 @@ est absent, le build retombe sur la clé de debug (CI sans secrets).
 # ui/android/key.properties — NE JAMAIS COMMITTER
 storePassword=…
 keyPassword=…
-keyAlias=pixelity
+keyAlias=imagin
 storeFile=app/upload-keystore.jks
 ```
 
@@ -97,14 +97,23 @@ Ou transfert manuel : autoriser l'installation depuis une source inconnue, ouvri
 - Pas encore de R8/minification (`isMinifyEnabled = false`) : à activer quand le code Kotlin/Dart
   sera stabilisé, en testant les réflexions des plugins.
 - Depuis M2, tout build Android compile `core/pixelity-ffi` via cargokit et embarque
-  `libpixelity_ffi.so` (arm64 + x64 en debug ; les ABI demandées en release). L'interface
-  s'appuie sur la session Rust, avec repli `MockSession` si la bibliothèque native manque.
+  `libpixelity_ffi.so` (arm64 + x64 en debug ; les ABI demandées en release). La feature
+  Cargo `gpu` est active par défaut (`default = ["gpu"]`) et le build embarque `wgpu`.
+  Sur Android, le mode est **strict GPU + zéro-copie** : `MainActivity` enregistre
+  `ZeroCopyTexturePlugin`, la surface est présentée directement par `wgpu::Surface` et
+  l'absence de GPU, de bibliothèque native ou de surface zéro-copie affiche un écran
+  bloquant explicite au démarrage ou dans le canevas, sans repli readback/CPU. L'extra
+  `pixelity_zero_copy=false` est ignoré et journalisé ; `--es pixelity_renderer cpu` est
+  refusé par le démarrage strict.
 - Vérification rapide de l'empaquetage : `unzip -l <apk> | grep libpixelity_ffi` doit lister
   `lib/arm64-v8a/libpixelity_ffi.so` (et `x86_64` en debug). Si absent, vérifier le correctif
   cargokit décrit dans `ui/rust_builder/README.md` (normalisation des noms à tiret).
 - La taille augmente avec le cœur Rust et les futurs adaptateurs ; mesure M2 : APK release
   arm64 seul de **20 Mo** (dont 716 Ko de `libpixelity_ffi.so`), sous le budget de 45 Mo du
-  PLAN §6. L'APK debug universel (arm64 + x86_64) mesure **166 Mo** (165 543 625 octets,
+  budgets de performance. L'APK debug universel (arm64 + x86_64) mesure **166 Mo** (165 543 625 octets,
   artefact du 2026-12-14) et n'est pas représentatif.
 - En cas d'installation refusée pour signature différente : désinstaller l'ancienne version de
   debug (`adb uninstall fr.dynatech.pixelity`) avant d'installer la release.
+- Vérification du renderer au démarrage : `adb logcat | grep PIXELITY_RENDERER` doit montrer
+  `backend=gpu`, `fallback=false` et `zero_copy=true` sur un appareil compatible ; le résumé
+  est aussi visible dans Préférences → À propos → Rendu.

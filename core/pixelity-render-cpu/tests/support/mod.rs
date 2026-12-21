@@ -9,7 +9,7 @@
 //! - la comparaison aux goldens de `tests/golden/*.png` : pixel-exacte pour la
 //!   géométrie, les aplats, l'alpha et les masques ; SSIM ≥ 0,995, ΔE00 moyen
 //!   ≤ 1,0 et max ≤ 3,0 pour les modes de fusion et les effets
-//!   (`docs/PLAN.md` §7.1) ;
+//!   (`docs/PERFORMANCE.md`) ;
 //! - le mode mise à jour `PIXELITY_UPDATE_GOLDENS=1` : l'image composée remplace
 //!   alors la référence au lieu d'être comparée ;
 //! - des messages d'échec détaillés (premier pixel divergent, nombre de pixels
@@ -53,7 +53,7 @@ impl Tolerance {
     /// Perceptuel : SSIM et ΔE00 bornés (voir les constantes ci-dessous).
     pub const PERCEPTUAL: Self = Self { exact: false };
 
-    /// SSIM minimal d'un scénario perceptuel (`docs/PLAN.md` §7.1).
+    /// SSIM minimal d'un scénario perceptuel (`docs/PERFORMANCE.md`).
     pub const SSIM_MIN: f64 = 0.995;
     /// ΔE00 moyen maximal.
     pub const DELTA_E_MEAN_MAX: f64 = 1.0;
@@ -243,7 +243,7 @@ fn assert_exact(name: &str, reference: &GoldenImage, candidate: &GoldenImage) {
     );
 }
 
-/// Seuils perceptuels de `docs/PLAN.md` §7.1.
+/// Seuils perceptuels de `docs/PERFORMANCE.md`.
 fn assert_perceptual(name: &str, reference: &GoldenImage, candidate: &GoldenImage) {
     let metrics = compare_images(&reference.pixels, &candidate.pixels)
         .expect("comparaison impossible : tampons de tailles différentes");

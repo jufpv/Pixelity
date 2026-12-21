@@ -11,7 +11,7 @@ L'ADR-0010 a livré un en-tête bord à bord (document + barre d'état) et une *
 flottante séparée** sous celui-ci. Deux défauts visuels :
 
 1. deux surfaces de verre empilées avec un intervalle, alors qu'elles forment une seule barre
-   d'outils dans la référence ;
+   d'outils dans l'interface ;
 2. les **coins inférieurs arrondis** de l'en-tête le faisaient lire comme une carte flottante,
    pas comme un bandeau de chrome.
 

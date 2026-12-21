@@ -1,7 +1,7 @@
 # Tableau de bord de parité
 
 <!-- BEGIN GENERATED PARITY -->
-> Fichier **généré** par `tools/gen_parity.mjs` à partir de `docs/FEATURES.md`, `tools/parity_status.json`, `docs/PLAN.md` §6, `docs/M9.md`, `core/pixelity-bench/m9/baseline.json` et des annotations de tests/sources locales.
+> Fichier **généré** par `tools/gen_parity.mjs` à partir de `docs/FEATURES.md`, `tools/parity_status.json`, `docs/PERFORMANCE.md`, `docs/M9.md`, `core/pixelity-bench/m9/baseline.json` et des annotations de tests/sources locales.
 > Ne pas éditer à la main : lancer `node tools/gen_parity.mjs` puis vérifier la synchronisation avec `node tools/gen_parity.mjs --check`.
 
 ## Jalon courant
@@ -10,8 +10,8 @@
 |---|---|
 | Jalon | M9 — Parité, performance, finition |
 | Date | 2026-12-16 |
-| Base | `main` HEAD `849b368` — main (branche M9 finale après fusion GPU/performance/robustesse) |
-| Statut | 🟡 **en cours** — P9/M9 avancé : moteur GPU `wgpu` actif par défaut avec couverture réelle (assets texte/vecteur/styles/effets, groupes isolés, 27 modes de fusion, réglages ponctuels par LUT), sélection/repli CPU, transport prémultiplié/partiel et coalescing des mouvements ; halo CPU/effets tuilés, retouche session/repair ≤ 2 s, tous les budgets M8 sous 2 s, accessibilité/FR-EN/layout, préférences persistées, robustesse import, outillage parité/recettes et campagne M9. Les mesures Android réelles, le soak 8 h, le zéro-copie effectif, la couverture GPU complète (profils non sRGB, réglages spatiaux, masque racine) et la parité 141/141/ΔE00 stricte restent ouverts. |
+| Base | `main` HEAD `c974fbe` — main (branche M9 finale après fusion GPU/performance/robustesse) |
+| Statut | 🟡 en cours — GPU `wgpu` actif par défaut (`default = ["gpu"]`) avec repli CPU sur hôte, mode strict Android GPU + zéro-copie câblé et validé sur Fold 8, budgets M8 sous 2 s, accessibilité/FR-EN/layout et outillage de parité ; mesures Android complètes (24 MP, APK, input-to-photon, soak 8 h) et parité 141/141/ΔE00 stricte encore ouvertes. |
 | Inventaire `FEATURES.md` | **146** lignes : 25 MVP, 70 V1, 46 V2, 5 HORS ; **141** fonctions hors HORS |
 | Fonctions avec point d'entrée UI | 141 / 141 (toutes les lignes hors HORS) |
 | Fonctions validées fonctionnellement | **48 / 141** — compteur calculé depuis `tools/parity_status.json` (M4 : 10 ; M5 : 19 ; M6 : 7 ; M7 : 12) ; aucune nouvelle validation complète M9 |
@@ -20,27 +20,27 @@
 
 ## État M9 et faits actuels
 
-**Statut M9** : 🟡 **en cours** — P9/M9 avancé : moteur GPU `wgpu` actif par défaut avec couverture réelle (assets texte/vecteur/styles/effets, groupes isolés, 27 modes de fusion, réglages ponctuels par LUT), sélection/repli CPU, transport prémultiplié/partiel et coalescing des mouvements ; halo CPU/effets tuilés, retouche session/repair ≤ 2 s, tous les budgets M8 sous 2 s, accessibilité/FR-EN/layout, préférences persistées, robustesse import, outillage parité/recettes et campagne M9. Les mesures Android réelles, le soak 8 h, le zéro-copie effectif, la couverture GPU complète (profils non sRGB, réglages spatiaux, masque racine) et la parité 141/141/ΔE00 stricte restent ouverts.
+**Statut M9** : 🟡 en cours — GPU `wgpu` actif par défaut (`default = ["gpu"]`) avec repli CPU sur hôte, mode strict Android GPU + zéro-copie câblé et validé sur Fold 8, budgets M8 sous 2 s, accessibilité/FR-EN/layout et outillage de parité ; mesures Android complètes (24 MP, APK, input-to-photon, soak 8 h) et parité 141/141/ΔE00 stricte encore ouvertes.
 
-- **GPU** : moteur `pixelity-render-gpu` (`wgpu`/`bytemuck`) actif par défaut (`default = ["gpu"]`) avec repli CPU automatique et diagnostic `RendererDiagnostics` ; couverture réelle par prépass statique des assets (texte/vecteur/styles/effets), groupes isolés, 27 modes de fusion WGSL, réglages ponctuels par LUT 3D (démo Painted Hills), transport FFI prémultiplié + patchs partiels et coalescing des mouvements ; `cargo ndk arm64-v8a --features gpu` compile ; limites : profils non sRGB, réglages spatiaux, masque racine, dirty-rect GPU et zéro-copie Android non branchée ; benchmark glisser hôte GPU p95 1,1–1,5 ms vs CPU 50–77 ms, seuil ΔE00 strict sur 20 documents non clôturé.
-- **Halo et effets tuilés** : contrat `tile_halo`/`apply_buffer_at` branché dans `render.rs` pour les réglages spatiaux (tests multi-tuiles `m8_adjustment_halo.rs`) ; prépass d'effets par tuile avec `effect_halo` dans le renderer (remappages globaux plein tampon), API tuilée testée sur 31 effets ≤ 1 niveau (`m8_effects.rs`).
-- **Retouche** : `repair` sous 2 s sur hôte 12 MP (1 016,86 ms Réparation, 1 329,61 ms Objet, 1 176,94 ms Correcteur) ; source de clone, `aligned` et `sampleAll` transmis depuis `session.rs` ; état des budgets M8 enforced (retouche/auto/effets) calculé dans la section Performance à partir de `baseline.json`.
+- **GPU** : moteur `pixelity-render-gpu` (`wgpu`/`bytemuck`) actif par défaut (`default = ["gpu"]`), contrat FFI `0.7.0` (`requestViewport`, `presentViewport`, `attachViewportSurface`/`resizeViewportSurface`/`detachViewportSurface`, `rendererDiagnostics`) ; repli CPU automatique sur hôte, mode strict Android GPU + zéro-copie (aucun repli readback/CPU, écran bloquant si indisponible) ; couverture réelle par prépass statique des assets (texte/vecteur/styles/effets), groupes isolés, 27 modes de fusion WGSL, réglages ponctuels par LUT 3D, canevas résident tuilé/mipmappé, composition directe avec checkpoints, transport prémultiplié + patches et coalescing ; validation Fold 8 `backend=gpu fallback=false zero_copy=true`, pinceau 106–115 fps, pan 114 fps, zoom 38–39 frames ; limites : profils non sRGB, réglages spatiaux, masque racine, parité ΔE00 stricte sur 20 documents non clôturée ; benchmark glisser hôte GPU p95 1,1–1,5 ms vs CPU 50–77 ms.
+- **Halo et effets tuilés** : contrat `tile_halo`/`apply_buffer_at` branché dans `render.rs` pour les réglages spatiaux (tests multi-tuiles `m8_adjustment_halo.rs`) ; prépass d'effets par tuile avec `effect_halo` dans le renderer (remappages globaux plein buffer), API tuilée testée sur 31 effets ≤ 1 niveau (`m8_effects.rs`).
+- **Retouche** : `repair` sous 2 s sur hôte 12 MP (1 016,86 ms Réparation, 1 329,61 ms Objet, 1 176,94 ms Correcteur) ; source de clone (`sourceX`/`sourceY`), `aligned` et `sampleAll` transmis depuis `session.rs` ; campagne hôte M9 : 11/11 retouche (`sharpen` 89,85 ms, `soften` 76,42 ms) et 8/8 auto sous 2 s, 0 dépassement enforced sur 63 métriques.
 - **Accessibilité / FR-EN / layout** : contraste AA et focus visible, cibles ≥ 48 dp avec sémantique et tooltips, raccourcis clavier, catalogue FR/EN avec bascule depuis les préférences, tests téléphone/paysage/tablette/safe area (`m9_accessibility_test.dart`, `m9_l10n_test.dart`, `m9_layout_test.dart`, `m9_smoke_test.dart`).
-- **Benchmarks hôte (Apple M4, 2026-12-16)** : budget §6 tenus sur hôte pour ouverture (58,21 ms), pan/zoom p95 (0,51/0,62 ms), slider (27,01 ms), réglage 12 MP (217,54 ms), composition 8 calques (89,14 ms), export JPEG (185,08 ms), mémoire 24 MP/8 calques (898,17 MiB pic RSS) et cold-ish (75,18 ms) ; 31/31 effets < 2 s ; état exact des budgets M8 et des dépassements calculé depuis `baseline.json` dans la section Performance ; aucune mesure appareil Android, APK ni stabilité 8 h.
-- **Limites Android / parité** : safe/data/partage Android à tester sur appareil réel, zéro-copie Android à l'état de squelette (non branché), input-to-photon pinceau et cold start applicatif non mesurés, Perfetto/gfxinfo/RSS Android absents, 0 crash sur 8 h non éprouvé, 48 / 141 fonctions validées fonctionnellement (aucune nouvelle validation complète M9).
+- **Benchmarks hôte (Apple M4, 2026-12-16)** : budgets de `docs/PERFORMANCE.md` tenus sur hôte pour ouverture (58,21 ms), pan/zoom p95 (0,51/0,62 ms), slider (27,01 ms), réglage 12 MP (217,54 ms), composition 8 calques (89,14 ms), export JPEG (185,08 ms), mémoire 24 MP/8 calques (898,17 MiB pic RSS) et cold-ish (75,18 ms) ; 31/31 effets et 11/11 retouche < 2 s ; Fold 8 : pinceau/pan/zoom/mode strict validés ; restent cold start applicatif, APK arm64, 24 MP, input-to-photon et soak 8 h.
+- **Limites Android / parité** : safe/data/partage Android à tester sur appareil réel ; zéro-copie strict branché et validé sur Fold 8 ; input-to-photon pinceau, cold start applicatif, taille APK ≤ 45 Mo, PSS 24 MP et 0 crash sur 8 h non mesurés ; 48 / 141 fonctions validées fonctionnellement (aucune nouvelle validation complète M9).
 
 ### Preuves locales détectées par le générateur
 
 | Preuve | Détectée | Source / détail |
 |---|---|---|
 | Dépendance `wgpu` dans `pixelity-render-gpu` | ✅ | core/pixelity-render-gpu/Cargo.toml |
-| Feature Cargo `gpu` opt-in (`default = []`, `gpu = ["dep:pixelity-render-gpu"]`) | ❌ | core/pixelity-ffi/Cargo.toml |
+| Feature Cargo `gpu` active par défaut (`default = ["gpu"]`, `gpu = ["dep:pixelity-render-gpu"]`) | ✅ | core/pixelity-ffi/Cargo.toml |
 | Contrat halo `tile_halo`/`apply_buffer_at` branché dans `render.rs` | ✅ | core/pixelity-core/src/render.rs |
 | Prépass d'effets tuilé avec `effect_halo` dans le renderer | ✅ | core/pixelity-render-cpu/src/renderer.rs |
 | Source clone, `aligned` et `sampleAll` transmis par `session.rs` | ✅ | core/pixelity-app/src/session.rs |
 | `repair` sous 2 s (≤ 2 000 ms) sur hôte 12 MP | ✅ | baseline.json : 1016,86 ms (budget 2000 ms) |
 | Tests accessibilité / FR-EN / layout présents | ✅ | ui/test/m9_*_test.dart |
-| Campagne hôte M9 présente (budgets §6 mesurés sur hôte) | ✅ | core/pixelity-bench/m9/baseline.json |
+| Campagne hôte M9 présente (budgets PERFORMANCE.md mesurés sur hôte) | ✅ | core/pixelity-bench/m9/baseline.json |
 | Mesures Android réelles présentes dans le dépôt | ❌ | aucun appareil/Perfetto/gfxinfo/APK arm64 mesuré (limite documentée) |
 | Parité complète 141 / 141 validée | ❌ | 48 / 141 validées fonctionnellement |
 
@@ -60,7 +60,7 @@
 | Recadrage, taille, orientation | 7 | 2 | 5 | 0 | CRV-01 non destructif, CRV-07 bilinéaire validés (LYR-16 compté dans Calques) ; CRV-06 redimensionnement document non livré (l'export M6 applique seulement une échelle de sortie). |
 | Intelligence / automatisation | 5 | 0 | 5 | 0 | M8/M9 intégré session/FFI/Dart/UI : AIM-01/02/03/05 (amélioration M5 non destructive, détourage masque annulable, recadrage affine non destructif, super-résolution Lanczos-3/undo/garde 100 MP/serveur refusé) ; 16 tests cœur, 9 session, 1 FFI, 6 Flutter. Limites : qualité classique sans ML, `face` no-op, pas de mesure Android/golden ; campagne hôte 12 MP : `super_resolution_x2` et opérateurs spatiaux M5 réécrits mesurés dans le tableau §Performance ; IA locale M11 facultative/V2 (3 HORS génératif). |
 | Interface et espace de travail | 14 | 0 | 14 | 0 | M9 : accessibilité (contraste AA, focus visible, cibles 48 dp, sémantique, raccourcis clavier Échap/Ctrl+Z), catalogue FR/EN et bascule de langue, layout téléphone/paysage/tablette/safe area testés Flutter (`m9_accessibility_test.dart`, `m9_l10n_test.dart`, `m9_layout_test.dart`, `m9_smoke_test.dart`) ; aucune nouvelle validation fonctionnelle complète comptée (les lignes UI restent majoritairement V1/V2). |
-| Plateforme | 7 | 1 | 6 | 0 | PLT-01 SAF/partage livré (canal `fr.dynatech.pixelity/io`, `FileProvider`, APK debug compilé, tests Flutter avec canal mocké) — **à tester sur appareil réel** ; PLT-05 presse-papiers V1 placeholder ; PLT-06 macOS V2/M10 ; autres V2/V1 ; M9 : zéro-copie Android = squelette Kotlin/Dart/Rust (`ZeroCopyTexturePlugin`, `zero_copy_surface.dart`, port `ZeroCopySurface`), non branché et non validé sur appareil. |
+| Plateforme | 7 | 1 | 6 | 0 | PLT-01 SAF/partage livré (canal `fr.dynatech.pixelity/io`, `FileProvider`, APK debug compilé, tests Flutter avec canal mocké) — à tester sur appareil réel ; PLT-05 presse-papiers V1 placeholder ; PLT-06 macOS reporté M10 ; autres V2/V1 ; M9 : zéro-copie Android strict GPU + zéro-copie branché (`ZeroCopyTexturePlugin`, `android_surface.rs`, `present_viewport`, `CanvasPane` direct) et validé sur Fold 8 (`backend=gpu fallback=false zero_copy=true`, 0 erreur JNI/zéro-copie). |
 
 > Synthèse recalculée : 141 visées hors HORS, 48 validées, 93 écarts ; 5 lignes HORS exclues. Les priorités restent un ordre d'implémentation (D1), pas un abandon.
 
@@ -87,11 +87,11 @@
 >
 > M9 n'ajoute aucun golden PNG : la couverture M9 passe par le moteur GPU headless (`headless_gpu.rs`, tests ignorés sans adaptateur), les tests de repli/diagnostic `pixelity-ffi`, les tests halo multi-tuiles, les tests Flutter accessibilité/FR-EN/layout/GPU et les tests de parité de session Rust. La parité CPU/GPU ΔE00 stricte sur 20 documents reste à clôturer.
 
-## Budgets §6 (`docs/PLAN.md`) — complets
+## Budgets de performance (`docs/PERFORMANCE.md`) — complets
 
-Les **10** lignes du budget §6 sont reprises ci-dessous dans l'ordre de `docs/PLAN.md` (10 / 10 rendues).
+Les **10** lignes du budget de performance sont reprises ci-dessous dans l'ordre de `docs/PERFORMANCE.md` (10 / 10 rendues).
 
-| Scénario (PLAN §6) | Cible | Mesuré hôte | Statut hôte | Statut Android |
+| Scénario | Cible | Mesuré hôte | Statut hôte | Statut Android |
 |---|---|---|---|---|
 | Ouverture 12 MP JPEG (affichage complet) | ≤ 1,5 s | affichage complet 58,21 ms médiane (p95 58,38 ms) | ✅ hôte | ⬜ non mesuré |
 | Pan/zoom document 12 MP | 60 fps, ≤ 8 ms côté Rust | pan p95 0,51 ms (méd. 0,47) ; zoom p95 0,62 ms (méd. 0,53) (cache chaud, 1600×900) | ✅ hôte (≤ 8 ms Rust ; 60 fps écran non mesuré) | ⬜ non mesuré |
@@ -209,46 +209,46 @@ Les **10** lignes du budget §6 sont reprises ci-dessous dans l'ordre de `docs/P
 - Validation SAF/`ShareSheet` sur appareil réel (hôte/APK debug compilé seulement) et import/export caméra/partage Android.
 - DOC-19 presse-papiers système (V1 placeholder), DOC-20 glisser-déposer non livré, PLT-06 macOS reporté M10.
 - WAL complet coûteux sans delta/compaction et préférences `autosave`/`autosaveSeconds` non pilotes ; EXIF/ICC non réinjectés à l'export (`keep_metadata` sans effet), WebP exporté sans perte uniquement, HEIC/PSD/PDF/SVG/RAW non exportés/importés (RAW V2), `.imgn` sans historique undo.
-- Mesures appareil Android et corpus photos réelles absents ; `input-to-photon ≤ 50 ms`, 60 fps Flutter, cold start applicatif, taille APK ≤ 45 Mo, mémoire/allocateur Android et stabilité 8 h non mesurés.
+- Mesures Android complètes absentes : cold start applicatif, `input-to-photon ≤ 50 ms`, 60 fps Flutter par scénario, taille APK ≤ 45 Mo, mémoire/PSS 24 MP / 8 calques, stabilité 8 h ; Fold 8 valide pinceau/pan/zoom/mode strict et PSS 1407,5 MiB.
 - Actions M5 pipette/auto/lissage/LUT fichier/colorMatch source non câblées ; finitions ADJ-16 (V2), CLR-03 (8/16 bits), CLR-05 grand gamut, LUT 3D et profils personnalisés (V2/M9).
 - M7 : styles de groupe non appliqués, presets texte/style V2 (`TYP-05`, `LYR-09`), booléennes polygonales (courbes aplaties), édition de nœuds non coalescée, aucun benchmark 60 fps ni golden/planche-contact M7 ni validation ±1 px famille par famille.
-- M8/M9 : `displace` sans carte, presets EFF-10 mono-effet sans entrée « Preset — <nom> », rastérisation raster seulement, rayons extrêmes/×1,5/×3/×4 non mesurés, pas de golden PNG M8/M9 ni mesure Android ; surveiller les budgets M8 dans `m9_gate.py --scope all` (état courant dans §Performance).
-- M9 GPU/finition : parité CPU/GPU ΔE00 stricte (SSIM/ΔE00, 20 documents, allowlist) non clôturée ; feature `gpu` active par défaut avec repli CPU mais couverture partielle (profils non sRGB, réglages spatiaux, masque racine) ; zéro-copie Android (SurfaceProducer/Surface/Vulkan externe) non branchée ; plateau 48/141 inchangé et 141/141 non atteint ; recette 30 undo/redo pixel-exacte et Android restant à valider.
+- M8/M9 : `displace` sans carte, presets EFF-10 mono-effet sans entrée « Preset — <nom> », rastérisation raster seulement, rayons extrêmes/×1,5/×3/×4 non mesurés, pas de golden PNG M8/M9.
+- M9 GPU/finition : parité CPU/GPU ΔE00 stricte (SSIM/ΔE00, 20 documents, allowlist) non clôturée ; couverture GPU partielle (profils non sRGB, réglages spatiaux, masque racine) ; plateau 48/141 inchangé et 141/141 non atteint ; recette 30 undo/redo pixel-exacte et Android restant à valider.
 - IA locale facultative (M11) ; grand gamut/16 bits ; LUT 3D et profils personnalisés (V2/M9).
 
 ## Limites M9 / M10
 
-- **M9** : GPU = viewport seul ; export/goldens/histogramme/retouche/ML restent CPU ; allowlist initiale partielle avec repli par frame ; zéro-copie Android via `TextureRegistry`/`SurfaceProducer`/`SurfaceTexture` + `wgpu::Surface` uniquement (squelette non validé) ; pas d'interopérabilité Vulkan externe/`AHardwareBuffer`/GLES directe ; pas de compute obligatoire ; pas de multi-documents ; pas de macOS ; pas de promesse « tout GPU ».
-- **Benchmarks** : chiffres hôte Apple M4 (release, mires synthétiques, mono-thread) = borne optimiste, pas preuve appareil ; résultats de `m9_gate.py` et dépassements enforced calculés dans la section Performance à partir de `baseline.json` ; référence dépendante de l'hôte.
-- **Android** : API 31+ cible, aucune tablette réelle mesurée ; `ZeroCopyTexturePlugin` a `ENABLE_ZERO_COPY_PRESENTATION = false` ; APK arm64/latence bout-en-bout/stabilité 8 h non instrumentés.
+- **M9** : GPU = viewport seul ; export/goldens/histogramme/retouche/ML restent CPU ; couverture GPU partielle (profils non sRGB, réglages spatiaux, masque racine) avec repli CPU par frame sur hôte ou erreur typée sur Android ; zéro-copie Android strict via `TextureRegistry.SurfaceProducer` → `Surface` → `ANativeWindow*` (JNI/NDK confiné dans `android_surface.rs`, ADR-0035) → `wgpu::Surface`, validé sur Fold 8 ; pas d'interopérabilité Vulkan externe/`AHardwareBuffer`/GLES directe ; pas de compute obligatoire ; pas de multi-documents ; pas de macOS ; pas de promesse « tout GPU ».
+- **Benchmarks** : chiffres hôte Apple M4 (release, mires synthétiques, mono-thread) = borne optimiste, pas preuve appareil ; résultats de `m9_gate.py` calculés dans `docs/PERFORMANCE.md` à partir de `baseline.json` (0 dépassement enforced) ; Fold 8 : pinceau/pan/zoom/mode strict validés, autres mesures Android restantes.
+- **Android** : API 31+ cible ; mode strict GPU + zéro-copie obligatoire (`pixelity_zero_copy=false` ignoré, `pixelity_renderer=cpu` refusé au démarrage), aucun repli readback/CPU ; APK arm64/latence bout-en-bout/stabilité 8 h non instrumentés.
 
 ## Historique des jalons (informations préservées)
 
-**M8 est intégré sur hôte (audit après fusion `bc51d9a`, 2026-12-16)** : sont livrés et testés — pile d'effets non destructive Rust+FFI+Dart+UI (31 effets linéaires prémultipliés, formules alignées, API tuilée avec halo testée sur 31 effets ≤ 1 niveau, `EffectInstance` sur calque, prépass avant opacité/masque/transformation/fusion, commandes ajout/édition/toggle/réordonnancement/suppression/rastérisation, contrôles `effect:<instance_id>`, historique/undo/redo/coalescence, duplication/suppression, `.imgn`/WAL, FFI + Dart + panneau Effets avec pile et presets EFF-10 mono-effet, cache d'assets renderer), actions automatiques AIM-01/02/03/05 intégrées session/FFI/Dart/UI (amélioration par réglages M5 non destructifs, détourage par masque doux annulable, recadrage/redressement affine non destructif, super-résolution Lanczos-3 avec garde 100 MP et serveur refusé), débruiter/débander/super-résolution réécrits (bilatéral Rapide/Qualité/IA locale, Sobel+TPDF global, `apply_super_resolution`, contrat `tile_halo`/`apply_buffer_at`), retouche cœur PatchMatch (7×7, modes Objet/Réparation/Correcteur, garde 16 MP) et clone source/aligned/sampleAll. Les limites M8 ciblées (halo non branché, source/aligned/sampleAll non transmis, repair 3 591 ms) ont été corrigées par la vague M9 ; la campagne hôte courante et ses éventuels dépassements restent la référence dans la section Performance (presets mono-effet, `displace` sans carte, pas de golden PNG/Android restent des limites). Tests M8 : 124 Rust ciblés (697 verts workspace) et 39 Flutter M8 (247 verts + 6 ignorés, `flutter analyze` vert).
+**M8 est intégré sur hôte (audit après fusion `bc51d9a`, 2026-12-16)** : sont livrés et testés — pile d'effets non destructive Rust+FFI+Dart+UI (31 effets linéaires prémultipliés, formules alignées, API tuilée avec halo testée sur 31 effets ≤ 1 niveau, `EffectInstance` sur calque, prépass avant opacité/masque/transformation/fusion, commandes ajout/édition/toggle/réordonnancement/suppression/rastérisation, contrôles `effect:<instance_id>`, historique/undo/redo/coalescence, duplication/suppression, `.imgn`/WAL, FFI + Dart + panneau Effets avec pile et presets EFF-10 mono-effet, cache d'assets renderer), actions automatiques AIM-01/02/03/05 intégrées session/FFI/Dart/UI (amélioration par réglages M5 non destructifs, détourage par masque doux annulable, recadrage/redressement affine non destructif, super-résolution Lanczos-3 avec garde 100 MP et serveur refusé), débruiter/débander/super-résolution réécrits (bilatéral Rapide/Qualité/IA locale, Sobel+TPDF global, `apply_super_resolution`, contrat `tile_halo`/`apply_buffer_at`), retouche cœur PatchMatch (7×7, modes Objet/Réparation/Correcteur, garde 16 MP) et clone source/aligned/sampleAll. Les limites M8 ciblées (halo non branché, source/aligned/sampleAll non transmis, repair 3 591 ms) ont été corrigées par la vague M9 ; la campagne hôte M9 courante (0 dépassement enforced) fait référence dans `docs/PERFORMANCE.md` (presets mono-effet, `displace` sans carte, pas de golden PNG/Android restent des limites). Tests M8 : 124 Rust ciblés (697 verts workspace) et 39 Flutter M8 (247 verts + 6 ignorés, `flutter analyze` vert).
 
-**M7 valide** le modèle vectoriel pur et sa rastérisation CPU (10 formes, plume, plume libre, édition de nœuds/poignées, opérations booléennes), le texte façonné par `cosmic-text`/`swash` avec 20 polices OFL embarquées (formatage, alignement, retour à la ligne, texte sur tracé, conversion en contour), les styles de calque non destructifs (contour, ombres portées, remplissage uni/dégradés) et l'extension additive du format `.imgn` 1.0 (VEC-01 à VEC-06, TYP-01 à TYP-04, TYP-06, LYR-08 ; pont FFI 0.7.0). Les presets de texte (`TYP-05`) et de style (`LYR-09`) restent V2, les styles de groupe ne sont pas appliqués, les booléennes produisent des tracés polygonaux, et le DoD « ±1 px sur 20 polices » / « édition de nœuds à 60 fps » n'est pas couvert par un benchmark, un golden ou une planche-contact dédiés. Voir `docs/M7.md` §5 et §6.
+**M7 valide** le modèle vectoriel pur et sa rastérisation CPU (10 formes, plume, plume libre, édition de nœuds/poignées, opérations booléennes), le texte façonné par `cosmic-text`/`swash` avec 20 polices OFL embarquées (formatage, alignement, retour à la ligne, texte sur tracé, conversion en contour), les styles de calque non destructifs (contour, ombres portées, remplissage uni/dégradés) et l'extension additive du format `.imgn` 1.0 (VEC-01 à VEC-06, TYP-01 à TYP-04, TYP-06, LYR-08 ; pont FFI 0.7.0). Les presets de texte (`TYP-05`) et de style (`LYR-09`) restent V2, les styles de groupe ne sont pas appliqués, les booléennes produisent des tracés polygonaux, et le DoD « ±1 px sur 20 polices » / « édition de nœuds à 60 fps » n'est pas couvert par un benchmark, un golden ou une planche-contact dédiés. Voir `docs/M7.md` sections 5 et 6.
 
-**M6 valide** l'import réel JPEG/PNG/WebP/TIFF/HEIC (EXIF, orientation, ICC), l'export réel PNG/JPEG/WebP lossless/TIFF, le format natif `.imgn` 1.0 sans perte, l'autosave WAL avec reprise, l'export réel/partage Android et la sauvegarde `.imgn` (DOC-01/02/03/04/15/18, PLT-01). Les parcours SAF et `ShareSheet` sont implémentés et l'APK debug compile, mais ne sont pas encore testés sur appareil réel ; le presse-papiers (DOC-19/PLT-05) reste un placeholder V1 et le glisser-déposer (DOC-20) n'est pas livré. Voir `docs/M6.md` §5 et §6.
+**M6 valide** l'import réel JPEG/PNG/WebP/TIFF/HEIC (EXIF, orientation, ICC), l'export réel PNG/JPEG/WebP lossless/TIFF, le format natif `.imgn` 1.0 sans perte, l'autosave WAL avec reprise, l'export réel/partage Android et la sauvegarde `.imgn` (DOC-01/02/03/04/15/18, PLT-01). Les parcours SAF et `ShareSheet` sont implémentés et l'APK debug compile, mais ne sont pas encore testés sur appareil réel ; le presse-papiers (DOC-19/PLT-05) reste un placeholder V1 et le glisser-déposer (DOC-20) n'est pas livré. Voir `docs/M6.md` sections 5 et 6.
 
 **Correction de comptage** : `FEATURES.md` contient **146** lignes (25 MVP, 70 V1, 46 V2, 5 HORS) ; la synthèse antérieure (118) et le tableau de bord M5 (29 / 118) étaient obsolètes. Le dénominateur retenu est **141** fonctions hors HORS ; la synthèse de `FEATURES.md` §14 est alignée sur ces chiffres.
 
 ## Vérification et outils
 
-- Annotations de tests Rust détectées dans `core/` (hors `target/`) : **745** `#[test]` ; tests Flutter détectés dans `ui/test/` : **288** (`test`/`testWidgets`).
+- Annotations de tests Rust détectées dans `core/` (hors `target/`) : **914** `#[test]` ; tests Flutter détectés dans `ui/test/` : **489** (`test`/`testWidgets`).
 - Goldens PNG versionnés : **24**.
 
 | Preuve ciblée M9/M8 | Fichier | Tests détectés |
 |---|---|---:|
-| Moteur GPU headless | `core/pixelity-render-gpu/tests/headless_gpu.rs` | 15 |
+| Moteur GPU headless | `core/pixelity-render-gpu/tests/headless_gpu.rs` | 24 |
 | Halo réglages multi-tuiles | `core/pixelity-render-cpu/tests/m8_adjustment_halo.rs` | 2 |
 | Effets tuilés / halo | `core/pixelity-render-cpu/tests/m8_effects.rs` | 5 |
 | Retouche session M8/M9 | `core/pixelity-app/tests/m8_retouch.rs` | 7 |
-| Repli / diagnostic GPU FFI | `core/pixelity-ffi/src/renderer.rs` | 9 |
+| Repli / diagnostic GPU FFI | `core/pixelity-ffi/src/renderer.rs` | 14 |
 
 | Tests Flutter M9 | Fichier | Tests détectés |
 |---|---:|---|
 | `ui/test/m9_accessibility_test.dart` | 5 |
-| `ui/test/m9_gpu_test.dart` | 5 |
+| `ui/test/m9_gpu_test.dart` | 6 |
 | `ui/test/m9_l10n_test.dart` | 4 |
 | `ui/test/m9_layout_test.dart` | 4 |
 | `ui/test/m9_placeholders_test.dart` | 9 |

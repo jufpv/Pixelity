@@ -6,7 +6,7 @@
 - **Outils** :
   - `cargo run -p pixelity-render-cpu --release --example stroke_bench`
   - `cargo run -p pixelity-render-cpu --release --example compose_bench`
-- **Budgets** : `docs/PLAN.md` §5 (M4) et §6 — trait continu à **120 Hz**,
+- **Budgets** : `docs/PERFORMANCE.md` — trait continu à **120 Hz**,
   **input-to-photon ≤ 50 ms** sur tablette Android ; composition 8 calques 12 MP ≤ 120 ms.
 
 ## 1. Trait de pinceau (moteur pur)
@@ -100,7 +100,7 @@ cargo test -p pixelity-render-cpu --test golden
 
 ## Références
 
-- `docs/PLAN.md` §5 (M4), §6 (budget), §7.3
+- `docs/PERFORMANCE.md` (budgets et mesures)
 - `docs/M4.md`, ADR-0007, ADR-0019, ADR-0020, ADR-0021
 - `core/pixelity-render-cpu/examples/stroke_bench.rs`,
   `core/pixelity-render-cpu/examples/compose_bench.rs`

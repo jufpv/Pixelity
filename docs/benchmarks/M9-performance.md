@@ -19,7 +19,7 @@
   - référence JSON : `core/pixelity-bench/m9/baseline.json`.
 - **Portée** : moteur hôte CPU uniquement (`pixelity-core`, `pixelity-render-cpu`,
   `pixelity-io`), sans tablette Android réelle, sans pont FFI/Flutter, sans GPU
-  `wgpu` et sans chemin zéro-copie. Les budgets `docs/PLAN.md` §6 sont fixés
+  `wgpu` et sans chemin zéro-copie. Les budgets de `docs/PERFORMANCE.md` sont fixés
   pour une tablette Android 2023+ : les chiffres ci-dessous sont une **borne
   optimiste hôte**.
 
@@ -54,7 +54,7 @@
   opaques/non vides, signature JPEG, changement effectif des pixels après
   réglage/retouche, rectangles sales et comptage des touches.
 
-## 2. Budgets M9 du PLAN §6 — résultats
+## 2. Budgets de performance — résultats
 
 Mesures retenues de `core/pixelity-bench/m9/baseline.json` (campagne complète du
 2026-12-16) :
@@ -150,7 +150,7 @@ Le plus coûteux est `bokeh` (968,0 ms, marge 51,6 %), suivi de `motion`
 produisent bien des grilles pleines non vides ; `displace` reste l'identité
 documentée sans carte.
 
-### 3.2 Retouche — 9/11 sous 2 s, `sharpen`/`soften` hors budget
+### 3.2 Retouche — 11/11 sous 2 s
 
 Scénario : trait horizontal de 2 000 px (251 échantillons pointeur) sur la mire
 12 MP ; **9 outils** et 3 modes de réparation.
@@ -165,8 +165,8 @@ Scénario : trait horizontal de 2 000 px (251 échantillons pointeur) sur la mir
 | `warp` (Pousser, 150 px) | 135 | 60,34 | 2 000 | 97,0 % | ✅ |
 | `dodge` | 401 | 19,02 | 2 000 | 99,0 % | ✅ |
 | `burn` | 401 | 18,62 | 2 000 | 99,1 % | ✅ |
-| `sharpen` | 401 | **4 386,84** | 2 000 | **−119,3 %** | ❌ |
-| `soften` | 401 | **4 205,18** | 2 000 | **−110,3 %** | ❌ |
+| `sharpen` | 401 | **89,85** | 2 000 | 95,5 % | ✅ |
+| `soften` | 401 | **76,42** | 2 000 | 96,2 % | ✅ |
 | `saturate` | 401 | 15,53 | 2 000 | 99,2 % | ✅ |
 
 - **Réparation** : la régression historique de `docs/benchmarks/M8-cpu.md`
@@ -177,15 +177,14 @@ Scénario : trait horizontal de 2 000 px (251 échantillons pointeur) sur la mir
   (Objet) et 1 176,94 ms (Correcteur), toutes sous 2 s. L'ancien chiffre
   provenait vraisemblablement d'un binaire release obsolète ou de l'état
   concurrent de `retouch.rs` lors de la campagne M8.
-- **Nouveaux dépassements** : `sharpen` et `soften` dépassent 2 s avec un long
-  trait de 2 000 px (≈ 4,2–4,4 s), à cause du flou/local gaussien recalculé
-  pour chaque pixel du rectangle sale à la fin du geste. Les 5 brosses
-  précédemment non mesurées sont désormais couvertes : `dodge`, `burn`,
-  `saturate` passent largement ; `sharpen` et `soften` restent à optimiser.
+- **Brosses** : les 5 brosses précédemment non mesurées sont couvertes ;
+  `sharpen` et `soften` ont été optimisés en M9 et mesurent respectivement
+  89,85 ms et 76,42 ms sur le même trait de 2 000 px ; `dodge`, `burn` et
+  `saturate` passent largement. Les 11/11 cas de retouche sont sous 2 s.
 - Les rectangles sales et les pixels modifiés sont vérifiés pour chaque cas
   (ex. `repair` : 97 299 / 98 208 pixels modifiés dans 2046 × 48).
 
-### 3.3 Actions automatiques — 7/8 sous 2 s
+### 3.3 Actions automatiques — 8/8 sous 2 s
 
 | Cas | Médiane (ms) | Marge | Statut | Détail |
 |---|---:|---:|---|---|
@@ -193,15 +192,15 @@ Scénario : trait horizontal de 2 000 px (251 échantillons pointeur) sur la mir
 | `detect_straighten_angle` | 113,61 | 94,3 % | ✅ | angle 0,000° sur mire |
 | `auto_crop_bounds` | 102,57 | 94,9 % | ✅ | bornes 2799 × 2100 |
 | `plan_auto_crop` | 101,58 | 94,9 % | ✅ | plan angle 0°, 2799 × 2100 |
-| `background_mask` | 475,77 | 76,2 % | ✅ | 91 tuiles (22,8 Mio) |
-| `denoise_grid` (legacy) | 453,66 | 77,3 % | ✅ | 192 tuiles |
-| `deband_grid` (legacy) | 209,52 | 89,5 % | ✅ | 192 tuiles |
-| `super_resolution_x2` (Lanczos-3 + débruitage) | **3 552,08** | **−77,6 %** | ❌ | sortie 8000 × 6000 (48 MP), 768 tuiles |
+| `background_mask` | 392,71 | 80,4 % | ✅ | 91 tuiles |
+| `denoise_grid` (legacy) | 369,57 | 81,5 % | ✅ | 192 tuiles |
+| `deband_grid` (legacy) | 119,91 | 94,0 % | ✅ | 192 tuiles |
+| `super_resolution_x2` (Lanczos-3 + débruitage) | **553,78** | **72,3 %** | ✅ | sortie 8000 × 6000 (48 MP), 768 tuiles |
 
-La super-résolution ×2 dépasse le budget de 2 s (3,55 s) et produit une grille
-de 48 MP (192 Mio de tuiles de sortie) ; c'était un point non mesuré identifié
-dans `docs/M8.md` §4.4. `super_resolution_grid_default` est ici le moteur
-classique complet, pas le réglage M5 en place.
+La super-résolution ×2 a été optimisée en M9 : 553,78 ms pour une grille de
+48 MP (192 Mio de tuiles de sortie), sous le budget de 2 s.
+`super_resolution_grid_default` est ici le moteur classique complet, pas le
+réglage M5 en place.
 
 ### 3.4 Opérateurs de réglage spatiaux M8 réécrits — 3/3 sous 2 s
 
@@ -232,26 +231,25 @@ ne mesurait que les utilitaires legacy `denoise_grid`/`deband_grid`.
 
 - `python3 tools/m9_gate.py --scope m9 ...` → **code 0**, 15 métriques M9
   vérifiées, 0 échec ;
-- `python3 tools/m9_gate.py --scope all ...` → **code 1**, 68 métriques
-  vérifiées, **3 échecs de budget uniquement** :
-  `m8/retouch/sharpen` (4 386,8 ms), `m8/retouch/soften` (4 205,2 ms),
-  `m8/auto/super_resolution_x2` (3 552,1 ms) ;
+- `python3 tools/m9_gate.py --scope all ...` → **code 0**, 68 métriques
+  vérifiées, **63 métriques budgétées/enforced, 0 dépassement** ;
 - test de régression : une copie du JSON avec `panzoom/pan` multiplié par 1,11
   déclenche bien `régression > 10 %` (code 1) ;
 - une seconde campagne complète fraîche a été comparée à la référence : écarts
-  M9 dans `[−0,8 %, +1,9 %]`, aucun échec de régression, mêmes 3 échecs de
-  budget M8 (les mesures sont stables sur cette machine).
+  M9 dans `[−0,8 %, +1,9 %]`, aucun échec de régression (les mesures sont
+  stables sur cette machine).
 
 ## 5. Limites et interprétation
 
 - **Aucune mesure Android réelle** : pas de Perfetto, `dumpsys gfxinfo`, SAF,
   `ShareSheet`, pression thermique/mémoire, ni de CPU de tablette 2023. Les
-  budgets PLAN §6 sont fixés pour Android ; les chiffres hôte (Apple M4) sont
+  budgets de performance sont fixés pour Android ; les chiffres hôte (Apple M4) sont
   une borne optimiste et ne valident pas la porte appareil.
-- **Pas de FFI/Flutter, pas de GPU** : `pixelity-render-gpu` reste un squelette ;
-  le backend `wgpu`/Vulkan et le chemin zéro-copie ne sont pas mesurés ici.
-  L'input-to-photon ≤ 50 ms du pinceau et le rendu des frames Flutter ne sont
-  pas couverts (seul le coût Rust par échantillon l'est).
+- **Campagne hôte CPU seule** : le backend GPU/zéro-copie n'est pas mesuré par
+  cette campagne ; la validation Fold 8 (pinceau/pan/zoom, mode strict) est
+  consignée dans `docs/benchmarks/FOLD8.md`. L'input-to-photon ≤ 50 ms du
+  pinceau et le rendu des frames Flutter ne sont pas couverts ici (seul le coût
+  Rust par échantillon l'est).
 - **Cold-ish ≠ cold start Android** : la mesure 75 ms ne couvre qu'un processus
   Rust neuf qui ouvre un JPEG 12 MP et rend une frame ; le démarrage réel de
   l'application Android (moteur Flutter, chargement des bibliothèques/plugins,
@@ -265,12 +263,11 @@ ne mesurait que les utilitaires legacy `denoise_grid`/`deband_grid`.
   et la frame ajustée 1600 × 1200 (pas une frame 24 MP pleine résolution ni un
   export 24 MP).
 - **Paramètres par défaut uniquement** : effets et réglages au catalogue, pas de
-  rayons extrêmes, piles longues ni super-résolution ×3/×4 ; la
-  super-résolution ×2 dépasse déjà 2 s.
+  rayons extrêmes, piles longues ni super-résolution ×3/×4.
 - **Retouche** : `repair` est mesuré avec un trait de 2 000 px (418 touches) et
-  passe sous 2 s ; `sharpen`/`soften` échouent sur ce même scénario. Les modes
-  `Objet`/`Correcteur` passent. Les mesures M8 restent mono-thread, sans halo
-  tuilé branché dans le renderer.
+  passe sous 2 s (1 016,86 ms) ; `sharpen` (89,85 ms) et `soften` (76,42 ms)
+  passent aussi, comme les modes `Objet`/`Correcteur`. Les mesures M8 restent
+  mono-thread ; le halo tuilé/effets tuilés est branché dans le renderer en M9.
 - **Référence dépendante de l'hôte** : `baseline.json` est étiqueté avec
   l'hôte (Darwin/arm64/Apple M4) ; sur une autre machine, régénérer la
   référence ou interpréter les deltas avec prudence (`m9_gate.py` avertit en
@@ -284,12 +281,12 @@ ne mesurait que les utilitaires legacy `denoise_grid`/`deband_grid`.
 cd /chemin/vers/Pixelity
 python3 tools/m9_bench.py --output core/pixelity-bench/m9/target/m9-results.json
 
-# Porte M9 (budgets PLAN §6 et régressions > 10 %) — passe sur les métriques M9
+# Porte M9 (budgets de performance et régressions > 10 %) — passe sur les métriques M9
 python3 tools/m9_gate.py --scope m9 \
   --baseline core/pixelity-bench/m9/baseline.json \
   --current core/pixelity-bench/m9/target/m9-results.json
 
-# Porte complète (M9 + M8 restantes) : sort en code 1 sur les 3 budgets M8 connus
+# Porte complète (M9 + M8 restantes) : 0 dépassement enforced
 python3 tools/m9_gate.py --scope all \
   --baseline core/pixelity-bench/m9/baseline.json \
   --current core/pixelity-bench/m9/target/m9-results.json
@@ -318,7 +315,8 @@ python3 -m py_compile tools/m9_bench.py tools/m9_gate.py
 
 ## 7. Références
 
-- `docs/PLAN.md` §6 (budgets), §7.3 (comparaison de performance)
+- `docs/PERFORMANCE.md` (budgets et mesures)
+- `docs/benchmarks/FOLD8.md` (validation matérielle Fold 8)
 - `docs/benchmarks/M8-cpu.md`, `docs/benchmarks/M5-couleur.md`,
   `docs/benchmarks/M6-io.md`
 - `docs/adr/0033-retouche-classique-m8-et-effets.md`

@@ -145,7 +145,7 @@ class AppStrings {
     'settingImportExportHint': 'Non disponible dans cette version',
     'settingImportExportUnavailable': 'L\'import / export de configuration n\'est pas disponible dans cette version.',
     'settingsAboutNotice':
-        'Pixelity est un projet indépendant, non affilié à Apple. '
+        'Pixelity est un éditeur d\'images par calques. '
         'Aucun code, asset ou format propriétaire n\'est utilisé.',
     'aboutEngineSummary': 'Moteur Rust · wgpu opt-in',
     'aboutDescription':

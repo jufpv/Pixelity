@@ -5,10 +5,11 @@
 - **Périmètre** : outillage d'intégration Flutter Android, scripts de mesure
   (`am start -W`, `dumpsys gfxinfo`, Perfetto, `dumpsys meminfo`, taille APK),
   soak 8 h (mode court CI 120 s) et job CI instrumenté tolérant.
-- **Statut des mesures Android** : ⬜ **non exécutées** dans ce lot. Aucun
-  appareil Android n'était connecté et l'émulateur n'a pas été lancé ici ;
-  toutes les valeurs Android de ce rapport sont donc **absentes**, pas
-  estimées. Ce qui a été vérifié sur hôte est distingué au §6.
+- **Statut des mesures Android** : ⬜ **non exécutées dans ce lot d'outillage** ;
+  les valeurs Android de ce rapport sont donc absentes, pas estimées. Une
+  campagne matérielle Fold 8 ultérieure (pinceau, pan, zoom, mode strict) est
+  consignée dans [`FOLD8.md`](FOLD8.md) et [`docs/PERFORMANCE.md`](../PERFORMANCE.md).
+  Ce qui a été vérifié sur hôte est distingué à la section 6.
 
 > Convention : ✅ = vérifié par exécution réelle dans ce lot ; 🟡 = outillé
 > mais non exécuté sur Android ; ⬜ = non mesuré / non exécuté.
@@ -20,7 +21,7 @@
 | `ui/integration_test/m9_android_test.dart` | Test d'intégration Flutter Android M9 (4 scénarios) |
 | `ui/pubspec.yaml` (+ `ui/pubspec.lock`) | Ajout de `integration_test` (SDK Flutter) en `dev_dependencies` |
 | `tools/android_integration.sh` | Exécute le test d'intégration sur appareil/émulateur connecté ; `--allow-skip` écrit un SKIP explicite |
-| `tools/android_metrics.sh` | Cold start `am start -W`, `dumpsys gfxinfo` (+ framestats), trace Perfetto optionnelle, `dumpsys meminfo`, taille APK, JSON + résumé ; `--gate` optionnel sur budgets §6 |
+| `tools/android_metrics.sh` | Cold start `am start -W`, `dumpsys gfxinfo` (+ framestats), trace Perfetto optionnelle, `dumpsys meminfo`, taille APK, JSON + résumé ; `--gate` optionnel sur budgets de performance |
 | `tools/android_soak.sh` | Soak monkey + logcat (`crash`/`events`), rotation périodique, critère 0 crash/ANR ; défaut 8 h, `--short` 120 s |
 | `tools/android_ci.sh` | Orchestration CI : démarre un AVD headless si besoin (KVM vérifié sur Linux), intégration, installation APK, métriques, soak court ; SKIP propre si émulateur indisponible |
 | `.github/workflows/ci.yml` | Vérifie la syntaxe des scripts dans le job `android` ; ajoute le job tolérant `android-instrumented` |
@@ -73,7 +74,7 @@ Ou via le script (gère l'absence d'appareil et journalise) :
 ```
 
 Options utiles : `--perfetto-seconds 0` pour désactiver Perfetto, `--gate` pour
-un code retour 1 si un budget §6 mesuré est dépassé (cold start médian
+un code retour 1 si un budget de performance mesuré est dépassé (cold start médian
 > 1 200 ms, APK > 45 Mo, PSS > 1 536 MiB). Sans `--gate`, le script mesure et
 rapporte sans bloquer.
 
@@ -174,9 +175,9 @@ Produit `soak-summary.json`, `summary.txt`, `soak.log`, `monkey.log`,
   - publie `dist/android-ci` en artefact (`android-instrumented-report`) même
     en cas d'échec ou de SKIP.
 
-## 5. Critères et budgets (`docs/PLAN.md` §6)
+## 5. Critères et budgets (`docs/PERFORMANCE.md`)
 
-| Scénario | Budget §6 | Outil de mesure | Statut dans ce lot |
+| Scénario | Budget de performance | Outil de mesure | Statut dans ce lot |
 |---|---:|---|---|
 | Cold start | ≤ 1,2 s | `tools/android_metrics.sh` (`am start -W` TotalTime, médiane) | ⬜ non exécuté |
 | Pan/zoom 12 MP | 60 fps, ≤ 8 ms côté Rust | `dumpsys gfxinfo` + Perfetto (indicateurs frames/jank) ; côté Rust : campagnes hôtes `docs/benchmarks/M9-performance.md` | ⬜ non exécuté sur Android |
@@ -223,8 +224,8 @@ Machine : Apple M4, macOS, Flutter 3.50.1 / Dart 3.14.0.
 - **Rotation** : simulée par changement de dimensions dans le test d'intégration
   et réelle via `adb settings put system user_rotation` dans le soak ; pas de
   test de rotation pendant une session d'intégration Android réelle dans ce lot.
-- **GPU / zéro-copie** : hors périmètre de cette instrumentation ; les scripts
-  mesurent l'application installée (repli CPU ou GPU selon le build), sans
-  assertion sur le backend actif.
+- **GPU / zéro-copie** : cette instrumentation ne pilote pas de scénario 12 MP
+  ni d'assertion backend ; la campagne `FOLD8.md` vérifie `backend=gpu`,
+  `fallback=false`, `zero_copy=true` et l'absence d'erreur JNI/zéro-copie.
 - **CI** : le job `android-instrumented` n'a pas tourné sur GitHub Actions ici ;
   seule la validité YAML et la syntaxe des scripts sont vérifiées localement.

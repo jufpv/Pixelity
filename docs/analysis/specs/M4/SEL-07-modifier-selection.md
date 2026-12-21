@@ -5,16 +5,6 @@
 - Cible : V1
 - Jalon : M4
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:modify-selections — https://support.apple.com/guide/pixelmator-pro/pix6e781ba66/mac | 2026-12-14 | Guide v5.0 : commandes de modification de sélection (inversion, contour progressif, dilatation/contraction, lissage) et sélection vers masque (reformulé). |
-| SRC-02 | G:selection-to-mask — https://support.apple.com/guide/pixelmator-pro/d75p183x6p5k/mac | 2026-12-14 | Guide v5.0 : conversion d'une sélection en masque de calque (reformulé). |
-| SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Contrôle `feather` partagé par les outils de sélection : plage 0..250 px, défaut 0, pas 1. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Ajuster une sélection existante sans redessiner : l'inverser, adoucir son bord, l'étendre ou la
@@ -103,7 +93,7 @@ intermédiaires puis quantifié au plus proche.
 ## Critères d'acceptation
 
 - [ ] Golden : inversion, contour progressif, dilatation et contraction **pixel-exact** au sens
-      de `docs/PLAN.md` §7.1 (classe géométrie/masques/vecteurs).
+      de seuils perceptuels documentés (classe géométrie/masques/vecteurs).
 - [ ] `feather = 0` et rayon `0` sont des identités strictes (aucune tuile clonée inutilement).
 - [ ] Inversion deux fois de suite redonne exactement la couverture initiale.
 - [ ] Dilatation puis contraction ne crée pas de pixel hors document ; contraction puis
@@ -125,7 +115,7 @@ intermédiaires puis quantifié au plus proche.
   approché séparable ; le résultat est déterministe et défini par nous. Les bords hors document
   sont neutres (0 en dilatation, 255 en contraction) pour préserver une sélection pleine.
 - Le contour progressif est un gaussien séparable avec `σ = rayon / 2` et bord hors document à
-  zéro ; la référence peut différer sur la forme exacte de la transition.
+  zéro ; le comportement spécifié peut différer sur la forme exacte de la transition.
 - Le lissage global de sélection n'est pas exposé comme commande distincte en M4 (voir
   paramètres) ; le contour progressif et le lissage de tracé du lasso couvrent le besoin
   d'adoucissement.

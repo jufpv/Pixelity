@@ -5,19 +5,6 @@
 - Cible : V1 (CLR-01, CLR-02) / MVP (CLR-04)
 - Jalon : M5
 
-## Sources
-
-| Réf | Lien | Consulté le | Ce qui a été observé |
-|---|---|---|---|
-| SRC-01 | G:color-management — https://support.apple.com/guide/pixelmator-pro/color-management/mac | 2026-12-14 | Guide v5.0 : gestion des profils colorimétriques d'un document, espace de travail colorimétrique et conservation des couleurs lors des conversions (reformulé). |
-| SRC-02 | G:change-profile — https://support.apple.com/guide/pixelmator-pro/change-profile/mac | 2026-12-14 | Guide v5.0 : changement du profil d'un document sans réécriture destructrice des calques (reformulé). |
-| SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Constante `colorProfiles` : `sRGB`, `Display P3`, `Adobe RGB`, `ProPhoto RGB`, `Niveaux de gris` ; profil seul porté par le document, sans réglage de conversion par calque. |
-| SRC-04 | `core/pixelity-core/src/color.rs`, `core/pixelity-core/src/tree.rs` | 2026-12-14 | Énumération `ColorProfile` (5 variantes), `DocModel.profile`, conversions pures `decode_rgb_to_linear_srgb` / `encode_rgb_from_linear_srgb`, tuiles RGBA8 non prémultipliées interprétées dans le profil du document. |
-| SRC-05 | Documentation publique Little CMS 2 — https://www.littlecms.com/ | 2026-12-14 | Bibliothèque `lcms2` : lecture de profils ICC, transformations colorimétriques, intentions de rendu, mise en cache des transformations. |
-| SRC-06 | `docs/FEATURES.md` §5 et `docs/PLAN.md` §5 (M5) | 2026-12-14 | Périmètre : profils sRGB / Display P3 / Adobe RGB, espace de travail linéaire, conversion ICC via `lcms2`, validation ΔE00 du corpus. |
-
-Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
-
 ## Intention
 
 Afficher et éditer un document dans un espace de calcul linéaire fiable, quel que soit le profil
@@ -114,7 +101,7 @@ profils ICC arbitraires est isolée dans l'adaptateur `pixelity_color` (crate `l
    neutres 0..255, dégradés de saturation, aplats alpha, damiers, patchs de peau et de ciel,
    au moins 12 documents), on compare pour chaque profil la sortie du moteur (aller-retour
    profil → linéaire sRGB → sRGB 8 bits, et conversion croisée par `lcms2` pour sRGB/Display P3/
-   Adobe RGB) à la référence CIELAB D65. La métrique est CIEDE2000 (`ΔE00`) calculée sur des
+   Adobe RGB) à le comportement spécifié CIELAB D65. La métrique est CIEDE2000 (`ΔE00`) calculée sur des
    paires sRGB 8 bits non prémultipliées, pixels totalement transparents exclus. Seuils :
    **moyenne ≤ 1,0** et **maximum ≤ 3,0**.
 7. **Changement de profil de document (`CLR-02`)** : `setDocumentProfile(libellé)` met à jour
@@ -163,7 +150,7 @@ profils ICC arbitraires est isolée dans l'adaptateur `pixelity_color` (crate `l
       libellé inconnu renvoie une erreur.
 - [ ] `pixelity-core` ne dépend pas de `lcms2` ; seul `pixelity-color` porte l'adaptateur ICC
       (test d'architecture).
-- [ ] Blancs/noirs de chaque profil : `ΔE00 ≤ 1,0` entre le décodage moteur et la référence
+- [ ] Blancs/noirs de chaque profil : `ΔE00 ≤ 1,0` entre le décodage moteur et le comportement spécifié
       CIELAB D65 ; gris restaurés dans les niveaux de gris.
 - [ ] Validation corpus synthétique : **ΔE00 moyen ≤ 1,0**, **maximum ≤ 3,0** pour chaque
       profil et pour les conversions croisées via `lcms2`.
@@ -173,7 +160,7 @@ profils ICC arbitraires est isolée dans l'adaptateur `pixelity_color` (crate `l
       profil sans entrée d'historique.
 - [ ] Preview et rendu final utilisent le même décodage/encodage ; Flutter ne calcule aucune
       conversion colorimétrique de pixels.
-- [ ] Performance : conversion de travail d'une frame de viewport ≤ budget pan/zoom §6 ;
+- [ ] Performance : conversion de travail d'une frame de viewport ≤ budget pan/zoom section 6 ;
       encodage d'un export 12 MP sans allocation superflue ; cache de transformations ICC
       borné.
 - [ ] Aucun libellé de marque dans l'interface.
@@ -193,8 +180,8 @@ profils ICC arbitraires est isolée dans l'adaptateur `pixelity_color` (crate `l
   l'interne reste `f32`, le stockage reste RGBA8.
 - La sortie grand gamut écran (CLR-05) est différée en V2 (Android 13+) ; en M5 l'affichage
   est encodé sRGB, même si l'écran possède un gamut plus large.
-- Le corpus ΔE00 M5 est synthétique et déterministe ; le corpus photo complet de `PLAN.md`
-  §7.1 sera complété à la validation de jalon.
+- Le corpus ΔE00 M5 est synthétique et déterministe ; le corpus photo complet de `docs/ARCHITECTURE.md`
+  seuils de parité sera complété à la validation de jalon.
 - `lcms2` n'est utilisé que comme adaptateur pour les profils ICC externes ; les cinq profils
   du catalogue sont implémentés par matrices/transferts purs dans `pixelity-core`.
 
