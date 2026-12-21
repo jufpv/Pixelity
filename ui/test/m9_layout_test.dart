@@ -86,13 +86,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      final panel = tester.getRect(
-        find.byKey(const ValueKey('editor-panel-left')),
+      final sheet = find.byKey(const ValueKey('photo-panel-sheet-Réglages'));
+      expect(sheet, findsOneWidget);
+      final card = tester.getRect(
+        find.byKey(const ValueKey('photo-panel-Réglages')),
       );
-      expect(panel.left, greaterThanOrEqualTo(44 + 8 - 0.5));
-      expect(panel.right, lessThanOrEqualTo(rail.left));
-      expect(panel.top, greaterThanOrEqualTo(24 + 48 + 8));
-      expect(panel.bottom, closeTo(390 - 20 - 8, 0.5));
+      expect(card.width, lessThanOrEqualTo(324));
+      expect(card.left, greaterThanOrEqualTo(44 + 8 - 0.5));
+      expect(card.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
+      expect(card.top, greaterThanOrEqualTo(24 - 0.5));
+      expect(card.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
 
       // Fermer les options réaffiche le rail d'outils.
       await tester.tap(

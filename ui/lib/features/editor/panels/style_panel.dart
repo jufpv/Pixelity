@@ -7,6 +7,7 @@ import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
+import '../floating_photo_card.dart';
 import 'color_picker.dart';
 
 const int _kDefaultStrokeColor = 0xFF7C5CFF;
@@ -28,10 +29,19 @@ const List<String> _fillModes = <String>[
 
 /// Panneau des styles non destructifs (contour, ombres, remplissage).
 class StylePanel extends StatefulWidget {
-  const StylePanel({super.key, required this.session, this.onClose});
+  const StylePanel({
+    super.key,
+    required this.session,
+    this.onClose,
+    this.floating = false,
+  });
 
   final ImaginSession session;
   final VoidCallback? onClose;
+
+  /// Rend le panneau sous forme de carte flottante (sans en-tête de panneau
+  /// latéral) pour être hébergé dans une `FloatingWindow`.
+  final bool floating;
 
   @override
   State<StylePanel> createState() => _StylePanelState();
@@ -78,7 +88,9 @@ class _StylePanelState extends State<StylePanel> {
       if (resetSelection) {
         _selectedShadow = 0;
       } else if (_selectedShadow >= _style.shadows.length) {
-        _selectedShadow = _style.shadows.isEmpty ? 0 : _style.shadows.length - 1;
+        _selectedShadow = _style.shadows.isEmpty
+            ? 0
+            : _style.shadows.length - 1;
       }
     }
   }
@@ -98,15 +110,33 @@ class _StylePanelState extends State<StylePanel> {
   }
 
   void _setStroke(StyleStrokeData? stroke) {
-    _apply(LayerStyleData(stroke: stroke, shadows: _style.shadows, fill: _style.fill));
+    _apply(
+      LayerStyleData(
+        stroke: stroke,
+        shadows: _style.shadows,
+        fill: _style.fill,
+      ),
+    );
   }
 
   void _setShadows(List<DropShadowData> shadows) {
-    _apply(LayerStyleData(stroke: _style.stroke, shadows: shadows, fill: _style.fill));
+    _apply(
+      LayerStyleData(
+        stroke: _style.stroke,
+        shadows: shadows,
+        fill: _style.fill,
+      ),
+    );
   }
 
   void _setFill(FillData? fill) {
-    _apply(LayerStyleData(stroke: _style.stroke, shadows: _style.shadows, fill: fill));
+    _apply(
+      LayerStyleData(
+        stroke: _style.stroke,
+        shadows: _style.shadows,
+        fill: fill,
+      ),
+    );
   }
 
   void _updateShadow(int index, DropShadowData shadow) {
@@ -177,10 +207,7 @@ class _StylePanelState extends State<StylePanel> {
     return FillData.linear(
       start: VectorPointData(50 - dx, 50 - dy),
       end: VectorPointData(50 + dx, 50 + dy),
-      stops: [
-        GradientStopData(0, startArgb),
-        GradientStopData(1, endArgb),
-      ],
+      stops: [GradientStopData(0, startArgb), GradientStopData(1, endArgb)],
     );
   }
 
@@ -194,33 +221,39 @@ class _StylePanelState extends State<StylePanel> {
     return FillData.radial(
       center: center,
       radius: radius,
-      stops: [
-        GradientStopData(0, startArgb),
-        GradientStopData(1, endArgb),
-      ],
+      stops: [GradientStopData(0, startArgb), GradientStopData(1, endArgb)],
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final layer = _layer;
+    final subtitle = layer == null ? 'Aucun calque sélectionné' : layer.name;
+    final content = layer == null
+        ? const EmptyState(
+            icon: Icons.auto_awesome,
+            title: 'Aucun calque sélectionné',
+            message: 'Sélectionnez un calque pour lui appliquer un contour, une ombre ou un remplissage.',
+          )
+        : _buildEditor(context);
+    if (widget.floating) {
+      return PhotoFloatingCard(
+        panelId: 'Styles',
+        title: 'Styles',
+        subtitle: subtitle,
+        onClose: widget.onClose,
+        child: content,
+      );
+    }
     return Column(
       children: [
         PanelHeader(
           title: 'Styles',
-          subtitle: layer == null ? 'Aucun calque sélectionné' : layer.name,
+          subtitle: subtitle,
           onClose: widget.onClose,
         ),
         const Divider(height: 1),
-        Expanded(
-          child: layer == null
-              ? const EmptyState(
-                  icon: Icons.auto_awesome,
-                  title: 'Aucun calque sélectionné',
-                  message: 'Sélectionnez un calque pour lui appliquer un contour, une ombre ou un remplissage.',
-                )
-              : _buildEditor(context),
-        ),
+        Expanded(child: content),
       ],
     );
   }
@@ -260,7 +293,10 @@ class _StylePanelState extends State<StylePanel> {
                 if (!style.isEmpty)
                   Text(
                     '${shadows.length} ombre${shadows.length > 1 ? 's' : ''}',
-                    style: const TextStyle(fontSize: 10.5, color: Pal.textFaint),
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      color: Pal.textFaint,
+                    ),
                   ),
               ],
             ),
@@ -317,11 +353,19 @@ class _StylePanelState extends State<StylePanel> {
               },
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.xs, Gaps.m, Gaps.xs),
+              padding: const EdgeInsets.fromLTRB(
+                Gaps.m,
+                Gaps.xs,
+                Gaps.m,
+                Gaps.xs,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Position', style: TextStyle(fontSize: 11, color: Pal.textDim)),
+                  const Text(
+                    'Position',
+                    style: TextStyle(fontSize: 11, color: Pal.textDim),
+                  ),
                   const SizedBox(height: 6),
                   ChoicePillWrap(
                     key: const ValueKey('style-stroke-position'),
@@ -393,7 +437,9 @@ class _StylePanelState extends State<StylePanel> {
                   case 'Couleur':
                     _setFill(FillData.solid(_startColor()));
                   case 'Dégradé linéaire':
-                    _setFill(_linearFill(_startColor(), _endColor(), _gradientAngle));
+                    _setFill(
+                      _linearFill(_startColor(), _endColor(), _gradientAngle),
+                    );
                   case 'Dégradé radial':
                     _setFill(
                       _radialFill(
@@ -637,7 +683,12 @@ class _StylePanelState extends State<StylePanel> {
           display: '${center.x.round()} %',
           defaultValue: 50,
           onChanged: (v) => _setFill(
-            _radialFill(VectorPointData(v.roundToDouble(), center.y), activeFill.radius, start, end),
+            _radialFill(
+              VectorPointData(v.roundToDouble(), center.y),
+              activeFill.radius,
+              start,
+              end,
+            ),
           ),
         ),
         SliderRow(
@@ -650,7 +701,12 @@ class _StylePanelState extends State<StylePanel> {
           display: '${center.y.round()} %',
           defaultValue: 50,
           onChanged: (v) => _setFill(
-            _radialFill(VectorPointData(center.x, v.roundToDouble()), activeFill.radius, start, end),
+            _radialFill(
+              VectorPointData(center.x, v.roundToDouble()),
+              activeFill.radius,
+              start,
+              end,
+            ),
           ),
         ),
         SliderRow(
@@ -662,9 +718,8 @@ class _StylePanelState extends State<StylePanel> {
           step: 1,
           display: '${activeFill.radius.round()} px',
           defaultValue: 50,
-          onChanged: (v) => _setFill(
-            _radialFill(center, v.roundToDouble(), start, end),
-          ),
+          onChanged: (v) =>
+              _setFill(_radialFill(center, v.roundToDouble(), start, end)),
         ),
       ]);
     }
@@ -701,7 +756,9 @@ class _ShadowRow extends StatelessWidget {
             color: selected ? Pal.accentSoft : Pal.surfaceAlt,
             borderRadius: BorderRadius.circular(Radii.s),
             border: Border.all(
-              color: selected ? Pal.accent.withValues(alpha: 0.55) : Pal.borderSoft,
+              color: selected
+                  ? Pal.accent.withValues(alpha: 0.55)
+                  : Pal.borderSoft,
             ),
           ),
           child: Row(
@@ -736,7 +793,10 @@ class _ShadowRow extends StatelessWidget {
                 tooltip: 'Supprimer l\'ombre',
                 color: Pal.textDim,
                 visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints.tightFor(width: 30, height: 28),
+                constraints: const BoxConstraints.tightFor(
+                  width: 30,
+                  height: 28,
+                ),
                 padding: EdgeInsets.zero,
               ),
             ],

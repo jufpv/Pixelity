@@ -67,14 +67,16 @@ void main() {
     expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
 
     // Photo est une option de l'outil Photo : le sélectionner masque les
-    // calques et libère la gauche pour le panneau.
+    // calques et ouvre son panneau dans la même fenêtre flottante que la
+    // couleur et le type de pinceau.
     await _openPhotoPanel(tester, 'Réglages');
     final panel = tester.getRect(
-      find.byKey(const ValueKey('editor-panel-left')),
+      find.byKey(const ValueKey('photo-panel-Réglages')),
     );
-    expect(panel.left, closeTo(8, 0.5));
+    expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
+    expect(panel.left, greaterThanOrEqualTo(8 - 0.5));
     expect(panel.right, lessThanOrEqualTo(rail.left));
-    expect(panel.top, greaterThanOrEqualTo(62));
+    expect(panel.top, greaterThanOrEqualTo(62 - 0.5));
     expect(panel.bottom, lessThanOrEqualTo(900 - 8 + 0.5));
   });
 
@@ -589,8 +591,14 @@ void main() {
     await _openPhotoPanel(tester, 'Réglages');
     expect(find.byType(AdjustmentsPanel), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    // Réglages vit dans les options de Photo : son panneau s'ouvre à gauche.
-    expect(tester.getCenter(find.byType(AdjustmentsPanel)).dx, lessThan(600));
+    // Réglages vit dans les options de Photo : son panneau s'ouvre dans la
+    // fenêtre flottante centrée.
+    expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('photo-panel-sheet-Réglages')),
+      findsOneWidget,
+    );
+    expect(tester.getCenter(find.byType(AdjustmentsPanel)).dx, closeTo(600, 2));
 
     // Fermer les options réaffiche le rail, puis un outil encore dans le
     // panneau latéral (Texte) ouvre son volet.
@@ -1488,31 +1496,37 @@ void main() {
     },
   );
 
-  testWidgets('le panneau Effets s\'ouvre à gauche depuis la pilule photo', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1200, 900);
-    addTearDown(tester.view.reset);
+  testWidgets(
+    'le panneau Effets s\'ouvre en fenêtre flottante depuis la pilule photo',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
 
-    final session = MockSession();
-    addTearDown(session.dispose);
-    session.selectLayer('l-bg');
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: EditorScreen(session: session),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    await _openPhotoPanel(tester, 'Effets');
-    expect(find.byType(EffectsPanel), findsOneWidget);
-    expect(find.byKey(const ValueKey('editor-panel-left')), findsOneWidget);
-    expect(tester.getCenter(find.byType(EffectsPanel)).dx, lessThan(600));
-    expect(find.byType(ToolSettingsPanel), findsNothing);
-  });
+      await _openPhotoPanel(tester, 'Effets');
+      expect(find.byType(EffectsPanel), findsOneWidget);
+      expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('photo-panel-sheet-Effets')),
+        findsOneWidget,
+      );
+      expect(find.byType(FloatingCard), findsOneWidget);
+      expect(tester.getCenter(find.byType(EffectsPanel)).dx, closeTo(600, 2));
+      expect(find.byType(ToolSettingsPanel), findsNothing);
+    },
+  );
 
   testWidgets('retour en pastille à gauche et document sous le header', (
     tester,

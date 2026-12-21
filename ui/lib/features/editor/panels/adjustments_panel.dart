@@ -7,16 +7,26 @@ import '../../../domain/adjustment_clipboard.dart';
 import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/controls.dart';
 import '../../../domain/session.dart';
+import '../floating_photo_card.dart';
 import 'category_icons.dart';
 import 'control_list.dart';
 import 'curve_editor.dart';
 import 'histogram_view.dart';
 
 class AdjustmentsPanel extends StatefulWidget {
-  const AdjustmentsPanel({super.key, required this.session, this.onClose});
+  const AdjustmentsPanel({
+    super.key,
+    required this.session,
+    this.onClose,
+    this.floating = false,
+  });
 
   final ImaginSession session;
   final VoidCallback? onClose;
+
+  /// Rend le panneau sous forme de carte flottante (sans en-tête de panneau
+  /// latéral) pour être hébergé dans une `FloatingWindow`.
+  final bool floating;
 
   @override
   State<AdjustmentsPanel> createState() => _AdjustmentsPanelState();
@@ -144,55 +154,86 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
     final session = widget.session;
     final open = _open;
     final applied = _findApplied(_openInstanceId);
-    final showDetail = open != null && (_openInstanceId == null || applied != null);
+    final showDetail =
+        open != null && (_openInstanceId == null || applied != null);
 
     if (showDetail) {
+      final subtitle = applied != null
+          ? '${open.category} · appliqué'
+          : '${open.category} · aperçu';
+      final actions = [
+        _PreviewBypassButton(session: session),
+        IconAction(
+          key: const ValueKey('adjustments-detail-back'),
+          icon: Icons.arrow_back,
+          tooltip: 'Retour',
+          onPressed: _closeDetail,
+        ),
+      ];
+      final content = _buildDetail(context, open, applied);
+      if (widget.floating) {
+        return PhotoFloatingCard(
+          panelId: 'Réglages',
+          title: open.name,
+          subtitle: subtitle,
+          actions: actions,
+          onClose: widget.onClose,
+          child: content,
+        );
+      }
       return Column(
         children: [
           PanelHeader(
             title: open.name,
-            subtitle: applied != null ? '${open.category} · appliqué' : '${open.category} · aperçu',
+            subtitle: subtitle,
             onClose: widget.onClose,
-            actions: [
-              _PreviewBypassButton(session: session),
-              IconAction(
-                key: const ValueKey('adjustments-detail-back'),
-                icon: Icons.arrow_back,
-                tooltip: 'Retour',
-                onPressed: _closeDetail,
-              ),
-            ],
+            actions: actions,
           ),
           const Divider(height: 1),
-          Expanded(
-            child: _buildDetail(context, open, applied),
-          ),
+          Expanded(child: content),
         ],
       );
     }
 
     final appliedCount = session.appliedAdjustments.length;
+    final subtitle =
+        '${catalog.adjustments.length} disponibles · $appliedCount ${appliedCount > 1 ? 'appliqués' : 'appliqué'}';
+    final content = _buildList(context);
+    if (widget.floating) {
+      return PhotoFloatingCard(
+        panelId: 'Réglages',
+        title: 'Réglages',
+        subtitle: subtitle,
+        onClose: widget.onClose,
+        child: content,
+      );
+    }
     return Column(
       children: [
         PanelHeader(
           title: 'Réglages',
-          subtitle:
-              '${catalog.adjustments.length} disponibles · $appliedCount ${appliedCount > 1 ? 'appliqués' : 'appliqué'}',
+          subtitle: subtitle,
           onClose: widget.onClose,
         ),
         const Divider(height: 1),
-        Expanded(child: _buildList(context)),
+        Expanded(child: content),
       ],
     );
   }
 
   Widget _buildList(BuildContext context) {
     final session = widget.session;
-    final categories = ['Toutes', ...{for (final a in catalog.adjustments) a.category}];
+    final categories = [
+      'Toutes',
+      ...{for (final a in catalog.adjustments) a.category},
+    ];
     final query = _query.trim().toLowerCase();
     final filtered = catalog.adjustments.where((a) {
       final byCategory = _category == 'Toutes' || a.category == _category;
-      final byQuery = query.isEmpty || a.name.toLowerCase().contains(query) || a.summary.toLowerCase().contains(query);
+      final byQuery =
+          query.isEmpty ||
+          a.name.toLowerCase().contains(query) ||
+          a.summary.toLowerCase().contains(query);
       return byCategory && byQuery;
     }).toList();
     final presets = [...catalog.adjustmentPresets, ..._customPresets];
@@ -240,8 +281,14 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('Comparaison avant / après', style: TextStyle(fontSize: 11.5, color: Pal.textDim)),
-                    Text('Masque temporairement les réglages appliqués', style: TextStyle(fontSize: 10.5, color: Pal.textFaint)),
+                    Text(
+                      'Comparaison avant / après',
+                      style: TextStyle(fontSize: 11.5, color: Pal.textDim),
+                    ),
+                    Text(
+                      'Masque temporairement les réglages appliqués',
+                      style: TextStyle(fontSize: 10.5, color: Pal.textFaint),
+                    ),
                   ],
                 ),
               ),
@@ -301,20 +348,34 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
             onTap: () => _openDraft(a),
           ),
         if (filtered.isEmpty)
-          const EmptyState(icon: Icons.search_off, title: 'Aucun réglage', message: 'Modifie la recherche ou la catégorie.'),
+          const EmptyState(
+            icon: Icons.search_off,
+            title: 'Aucun réglage',
+            message: 'Modifie la recherche ou la catégorie.',
+          ),
       ],
     );
   }
 
-  Widget _buildDetail(BuildContext context, AdjustmentSpec spec, AppliedAdjustment? applied) {
+  Widget _buildDetail(
+    BuildContext context,
+    AdjustmentSpec spec,
+    AppliedAdjustment? applied,
+  ) {
     final session = widget.session;
-    final owner = applied != null ? 'adj:${applied.instanceId}' : 'draft:${spec.id}';
-    final layerOwner = applied != null ? 'adjLayer:${applied.instanceId}' : 'draftLayer:${spec.id}';
+    final owner = applied != null
+        ? 'adj:${applied.instanceId}'
+        : 'draft:${spec.id}';
+    final layerOwner = applied != null
+        ? 'adjLayer:${applied.instanceId}'
+        : 'draftLayer:${spec.id}';
     final isCurves = spec.id == 'curves';
 
     double numberFor(String id, double fallback) {
       for (final control in spec.controls) {
-        if (control.id == id) return session.numberValue(owner, control).toDouble();
+        if (control.id == id) {
+          return session.numberValue(owner, control).toDouble();
+        }
       }
       return fallback;
     }
@@ -348,7 +409,11 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
                   whitePoint: numberFor('whitePoint', 1),
                   channel: choiceFor('channel', 'RVB'),
                 ),
-              ControlList(session: session, ownerId: owner, controls: spec.controls),
+              ControlList(
+                session: session,
+                ownerId: owner,
+                controls: spec.controls,
+              ),
               const SectionTitle('Actions du réglage'),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
@@ -436,7 +501,9 @@ class _PreviewBypassButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = session.previewBypass;
     return Tooltip(
-      message: active ? 'Afficher le rendu final' : 'Afficher l\'image avant réglages',
+      message: active
+          ? 'Afficher le rendu final'
+          : 'Afficher l\'image avant réglages',
       child: Semantics(
         button: true,
         toggled: active,
@@ -509,7 +576,10 @@ class _AppliedRow extends StatelessWidget {
             Expanded(
               child: Text(
                 applied.spec.name,
-                style: TextStyle(fontSize: 12, color: applied.enabled ? Pal.text : Pal.textFaint),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: applied.enabled ? Pal.text : Pal.textFaint,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -567,9 +637,23 @@ class _AdjustmentTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(spec.name, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                  Text(
+                    spec.name,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                   if (spec.summary.isNotEmpty)
-                    Text(spec.summary, style: const TextStyle(fontSize: 10.5, color: Pal.textFaint), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(
+                      spec.summary,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: Pal.textFaint,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                 ],
               ),
             ),

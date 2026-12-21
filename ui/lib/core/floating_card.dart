@@ -13,6 +13,8 @@ class FloatingCard extends StatelessWidget {
   const FloatingCard({
     super.key,
     required this.title,
+    this.subtitle,
+    this.actions = const [],
     required this.child,
     this.onClose,
     this.width,
@@ -26,6 +28,12 @@ class FloatingCard extends StatelessWidget {
 
   /// Titre affiché dans l'en-tête.
   final String title;
+
+  /// Sous-titre facultatif affiché sous le titre.
+  final String? subtitle;
+
+  /// Actions facultatives insérées dans l'en-tête avant la croix de fermeture.
+  final List<Widget> actions;
 
   /// Contenu de la carte, placé sous l'en-tête.
   final Widget child;
@@ -94,19 +102,40 @@ class FloatingCard extends StatelessWidget {
                       child: Row(
                         children: [
                           Expanded(
-                            child: Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontFamily: UiFont.family,
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w700,
-                                color: Pal.text,
-                                letterSpacing: -0.2,
-                              ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontFamily: UiFont.family,
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Pal.text,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                                if (subtitle != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 1),
+                                    child: Text(
+                                      subtitle!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontFamily: UiFont.family,
+                                        fontSize: 11,
+                                        color: Pal.textDim,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
+                          ...actions,
                           if (onClose != null)
                             _FloatingCardCloseButton(
                               key: closeButtonKey,

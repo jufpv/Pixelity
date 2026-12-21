@@ -24,6 +24,7 @@ import 'panels/history_panel.dart';
 import 'panels/layers_panel.dart';
 import 'panels/style_panel.dart';
 import 'panels/text_panel.dart';
+import 'photo_tool_window.dart';
 import 'sidebar_groups.dart';
 import 'bottom_pen_controls.dart';
 import 'bottom_tool_pill.dart';
@@ -61,6 +62,16 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Identifiant interne du volet de détails de l'outil actif (pas de bouton
   /// dédié dans le rail : il s'ouvre en cliquant sur l'outil lui-même).
   static const String _toolPanel = 'Outil';
+
+  /// Panneaux Photo affichés dans une fenêtre flottante (même composant que
+  /// le sélecteur de couleur et le type de pinceau), pas dans le panneau
+  /// latéral.
+  static const Set<String> _photoFloatingPanels = {
+    'Effets',
+    'Styles',
+    'Automatique',
+    'Réglages',
+  };
 
   /// Panneau actif et son côté : les panneaux s'ouvrent à gauche, sauf
   /// lorsque les calques sont affichés à gauche (outil Sélection de calque
@@ -449,6 +460,8 @@ class _EditorScreenState extends State<EditorScreen> {
                   (hasBottomPill || !_toolHasOptions(session.activeToolId))
               ? null
               : _panel);
+    final floatingPhotoPanel =
+        panel != null && _photoFloatingPanels.contains(panel);
     final showLayersPanel = session.activeToolId == catalog.layerSelectToolId;
     // Les calques occupent la gauche : un panneau ouvert passe à droite pour
     // rester visible sans les recouvrir, et s'arrête avant le dock d'outils.
@@ -663,7 +676,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 onAddLayer: _addLayerWithTypeChoice,
               ),
             ),
-          if (panel != null)
+          if (panel != null && !floatingPhotoPanel)
             Positioned(
               key: ValueKey(
                 panelOnLeft ? 'editor-panel-left' : 'editor-panel-right',
@@ -733,6 +746,15 @@ class _EditorScreenState extends State<EditorScreen> {
                     ),
             ),
           ),
+          if (floatingPhotoPanel)
+            Positioned.fill(
+              child: PhotoToolWindow(
+                key: ValueKey('photo-tool-window-$panel'),
+                panelId: panel,
+                session: session,
+                onClosed: _closePanel,
+              ),
+            ),
           if (_panel == 'Plus')
             Positioned.fill(
               child: FloatingWindow(

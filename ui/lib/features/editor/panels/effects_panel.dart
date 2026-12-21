@@ -7,6 +7,7 @@ import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/controls.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
+import '../floating_photo_card.dart';
 import 'category_icons.dart';
 import 'control_list.dart';
 
@@ -81,10 +82,19 @@ String _fold(String value) {
 }
 
 class EffectsPanel extends StatefulWidget {
-  const EffectsPanel({super.key, required this.session, this.onClose});
+  const EffectsPanel({
+    super.key,
+    required this.session,
+    this.onClose,
+    this.floating = false,
+  });
 
   final ImaginSession session;
   final VoidCallback? onClose;
+
+  /// Rend le panneau sous forme de carte flottante (sans en-tête de panneau
+  /// latéral) pour être hébergé dans une `FloatingWindow`.
+  final bool floating;
 
   @override
   State<EffectsPanel> createState() => _EffectsPanelState();
@@ -138,36 +148,57 @@ class _EffectsPanelState extends State<EffectsPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final title = _open?.name ?? 'Effets';
+    final subtitle = _open == null
+        ? '${catalog.effects.length} effets · ${catalog.effects.map((e) => e.category).toSet().length} catégories'
+        : _open!.category;
+    final actions = <Widget>[
+      if (_open != null)
+        IconAction(
+          icon: Icons.arrow_back,
+          tooltip: 'Retour',
+          onPressed: _backToBrowser,
+        ),
+    ];
+    final content = _open == null
+        ? _buildBrowser(context)
+        : _buildDetail(context, _open!);
+    if (widget.floating) {
+      return PhotoFloatingCard(
+        panelId: 'Effets',
+        title: title,
+        subtitle: subtitle,
+        actions: actions,
+        onClose: widget.onClose,
+        child: content,
+      );
+    }
     return Column(
       children: [
-        if (_open == null)
-          PanelHeader(
-            title: 'Effets',
-            subtitle: '${catalog.effects.length} effets · ${catalog.effects.map((e) => e.category).toSet().length} catégories',
-            onClose: widget.onClose,
-          )
-        else
-          PanelHeader(
-            title: _open!.name,
-            subtitle: _open!.category,
-            onClose: widget.onClose,
-            actions: [
-              IconAction(icon: Icons.arrow_back, tooltip: 'Retour', onPressed: _backToBrowser),
-            ],
-          ),
+        PanelHeader(
+          title: title,
+          subtitle: subtitle,
+          onClose: widget.onClose,
+          actions: actions,
+        ),
         const Divider(height: 1),
-        Expanded(child: _open == null ? _buildBrowser(context) : _buildDetail(context, _open!)),
+        Expanded(child: content),
       ],
     );
   }
 
   Widget _buildBrowser(BuildContext context) {
-    final categories = ['Toutes', ...{for (final e in catalog.effects) e.category}];
+    final categories = [
+      'Toutes',
+      ...{for (final e in catalog.effects) e.category},
+    ];
     final q = _fold(_query.trim());
     final filtered = catalog.effects
-        .where((e) =>
-            (_category == 'Toutes' || e.category == _category) &&
-            (q.isEmpty || _fold(e.name).contains(q)))
+        .where(
+          (e) =>
+              (_category == 'Toutes' || e.category == _category) &&
+              (q.isEmpty || _fold(e.name).contains(q)),
+        )
         .toList();
 
     return Column(
@@ -186,7 +217,11 @@ class _EffectsPanelState extends State<EffectsPanel> {
               isDense: true,
               hintText: 'Rechercher un effet',
               hintStyle: const TextStyle(fontSize: 12.5, color: Pal.textFaint),
-              prefixIcon: const Icon(Icons.search, size: 17, color: Pal.textFaint),
+              prefixIcon: const Icon(
+                Icons.search,
+                size: 17,
+                color: Pal.textFaint,
+              ),
               suffixIcon: _query.isEmpty
                   ? null
                   : IconButton(
@@ -219,7 +254,12 @@ class _EffectsPanelState extends State<EffectsPanel> {
           child: filtered.isEmpty
               ? const EmptyState(icon: Icons.search_off, title: 'Aucun effet')
               : GridView.builder(
-                  padding: const EdgeInsets.fromLTRB(Gaps.m, 0, Gaps.m, Gaps.xl),
+                  padding: const EdgeInsets.fromLTRB(
+                    Gaps.m,
+                    0,
+                    Gaps.m,
+                    Gaps.xl,
+                  ),
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: 160,
                     mainAxisSpacing: Gaps.s,
@@ -252,12 +292,21 @@ class _EffectsPanelState extends State<EffectsPanel> {
         children: [
           Row(
             children: [
-              const Icon(Icons.auto_awesome_outlined, size: 15, color: Pal.accent),
+              const Icon(
+                Icons.auto_awesome_outlined,
+                size: 15,
+                color: Pal.accent,
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  layer == null ? 'Pile d\'effets' : 'Pile d\'effets — ${layer.name}',
-                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                  layer == null
+                      ? 'Pile d\'effets'
+                      : 'Pile d\'effets — ${layer.name}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -267,10 +316,16 @@ class _EffectsPanelState extends State<EffectsPanel> {
                   key: const ValueKey('effects-rasterize'),
                   onPressed: () {
                     session.rasterizeEffects(layer.id);
-                    showToast(context, 'Effets rastérisés sur « ${layer.name} »');
+                    showToast(
+                      context,
+                      'Effets rastérisés sur « ${layer.name} »',
+                    );
                   },
                   icon: const Icon(Icons.layers_clear, size: 14),
-                  label: const Text('Rastériser', style: TextStyle(fontSize: 11)),
+                  label: const Text(
+                    'Rastériser',
+                    style: TextStyle(fontSize: 11),
+                  ),
                   style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     minimumSize: const Size(0, 28),
@@ -304,8 +359,13 @@ class _EffectsPanelState extends State<EffectsPanel> {
                 padding: const EdgeInsets.only(top: 4),
                 itemCount: effects.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 3),
-                itemBuilder: (context, i) =>
-                    _buildStackItem(context, layer, effects[i], i, effects.length),
+                itemBuilder: (context, i) => _buildStackItem(
+                  context,
+                  layer,
+                  effects[i],
+                  i,
+                  effects.length,
+                ),
               ),
             ),
         ],
@@ -340,7 +400,9 @@ class _EffectsPanelState extends State<EffectsPanel> {
             tooltip: fx.enabled ? 'Désactiver' : 'Activer',
             onPressed: () => session.toggleEffect(layer.id, fx.id),
             icon: Icon(
-              fx.enabled ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+              fx.enabled
+                  ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined,
               size: 15,
               color: fx.enabled ? Pal.textDim : Pal.textFaint,
             ),
@@ -353,7 +415,11 @@ class _EffectsPanelState extends State<EffectsPanel> {
               padding: EdgeInsets.only(right: 4),
               child: Tooltip(
                 message: 'Effet inconnu du catalogue',
-                child: Icon(Icons.warning_amber_outlined, size: 14, color: Pal.warn),
+                child: Icon(
+                  Icons.warning_amber_outlined,
+                  size: 14,
+                  color: Pal.warn,
+                ),
               ),
             ),
           Expanded(
@@ -390,7 +456,9 @@ class _EffectsPanelState extends State<EffectsPanel> {
           IconButton(
             key: ValueKey('effect-up-${fx.id}'),
             tooltip: 'Monter',
-            onPressed: index == 0 ? null : () => session.moveEffect(layer.id, fx.id, -1),
+            onPressed: index == 0
+                ? null
+                : () => session.moveEffect(layer.id, fx.id, -1),
             icon: const Icon(Icons.arrow_upward, size: 14),
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints.tightFor(width: 26, height: 26),
@@ -399,7 +467,9 @@ class _EffectsPanelState extends State<EffectsPanel> {
           IconButton(
             key: ValueKey('effect-down-${fx.id}'),
             tooltip: 'Descendre',
-            onPressed: index == count - 1 ? null : () => session.moveEffect(layer.id, fx.id, 1),
+            onPressed: index == count - 1
+                ? null
+                : () => session.moveEffect(layer.id, fx.id, 1),
             icon: const Icon(Icons.arrow_downward, size: 14),
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints.tightFor(width: 26, height: 26),
@@ -419,7 +489,11 @@ class _EffectsPanelState extends State<EffectsPanel> {
     );
   }
 
-  void _applyPreset(BuildContext context, EffectSpec spec, catalog.EffectPreset preset) {
+  void _applyPreset(
+    BuildContext context,
+    EffectSpec spec,
+    catalog.EffectPreset preset,
+  ) {
     final owner = 'effect:${spec.id}';
     final session = widget.session;
     session.resetOwner(owner);
@@ -497,7 +571,11 @@ class _EffectsPanelState extends State<EffectsPanel> {
                 message: 'Aperçu en direct du viewport · appliqué comme effet non destructif',
                 trailing: const BadgeTag('NON DESTRUCTIF', color: Pal.good),
               ),
-              ControlList(session: session, ownerId: owner, controls: spec.controls),
+              ControlList(
+                session: session,
+                ownerId: owner,
+                controls: spec.controls,
+              ),
               if (presets.isNotEmpty) ...[
                 const SectionTitle('Presets'),
                 Padding(
@@ -511,7 +589,10 @@ class _EffectsPanelState extends State<EffectsPanel> {
                           key: ValueKey('effect-preset-${preset.id}'),
                           onPressed: () => _applyPreset(context, spec, preset),
                           style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
                             minimumSize: const Size(0, 30),
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             textStyle: const TextStyle(fontSize: 11.5),
@@ -540,12 +621,17 @@ class _EffectsPanelState extends State<EffectsPanel> {
           onApply: () {
             final layer = session.selectedLayer;
             if (layer == null) {
-              showToast(context, 'Sélectionnez un calque pour ajouter l\'effet');
+              showToast(
+                context,
+                'Sélectionnez un calque pour ajouter l\'effet',
+              );
               return;
             }
             final before = layer.effects.map((fx) => fx.id).toSet();
             session.addEffect(layer.id, spec.id);
-            final added = layer.effects.where((fx) => !before.contains(fx.id)).toList();
+            final added = layer.effects
+                .where((fx) => !before.contains(fx.id))
+                .toList();
             if (added.isEmpty) {
               showToast(context, 'Impossible d\'ajouter « ${spec.name} »');
               return;
@@ -610,14 +696,22 @@ class _EffectCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 spec.name,
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, height: 1.15),
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  height: 1.15,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 1),
               Text(
                 spec.category,
-                style: const TextStyle(fontSize: 9, color: Pal.textFaint, height: 1.1),
+                style: const TextStyle(
+                  fontSize: 9,
+                  color: Pal.textFaint,
+                  height: 1.1,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),

@@ -9,6 +9,7 @@ import 'package:imagin/domain/session.dart';
 import 'package:imagin/features/editor/canvas_view.dart';
 import 'package:imagin/features/editor/canvas_zoom.dart';
 import 'package:imagin/features/editor/editor_screen.dart';
+import 'package:imagin/features/editor/panels/adjustments_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 CanvasFrame _solidFrame(int r, int g, int b, {int revision = 1}) {
@@ -180,6 +181,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('histogram-chart')), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('preset-chaud')),
+        160,
+        scrollable: find
+            .descendant(
+              of: find.byType(AdjustmentsPanel),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       expect(find.byKey(const ValueKey('preset-chaud')), findsOneWidget);
       expect(find.textContaining('18 disponibles'), findsOneWidget);
     },

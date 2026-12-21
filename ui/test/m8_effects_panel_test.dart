@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagin/core/choice_pill.dart';
+import 'package:imagin/core/floating_card.dart';
 import 'package:imagin/core/theme.dart';
 import 'package:imagin/data/mock_session.dart';
 import 'package:imagin/domain/catalog.dart' as catalog;
@@ -160,7 +161,15 @@ void main() {
 
       final panel = find.byType(EffectsPanel);
       expect(panel, findsOneWidget);
-      expect(tester.getCenter(panel).dx, lessThan(600));
+      // Même fenêtre flottante que la couleur et le type de pinceau.
+      final sheet = find.byKey(const ValueKey('photo-panel-sheet-Effets'));
+      expect(sheet, findsOneWidget);
+      expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
+      final card = tester.widget<FloatingCard>(
+        find.byKey(const ValueKey('photo-panel-Effets')),
+      );
+      expect(card.backgroundColor, Pal.surfaceAlt);
+      expect((tester.getCenter(panel).dx - 600).abs(), lessThan(2));
       expect(
         find.descendant(of: panel, matching: find.text('Effets')),
         findsOneWidget,
