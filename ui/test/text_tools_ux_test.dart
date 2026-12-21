@@ -31,7 +31,7 @@ Future<MockSession> _pumpEditor(WidgetTester tester) async {
 
 void main() {
   testWidgets(
-    'outil Texte : accessible sur un calque pixel, le tap crée le texte et ouvre le panneau focalisé',
+    'outil Texte : le tap crée le texte et l\'édition se fait directement dans le canvas',
     (tester) async {
       final session = await _pumpEditor(tester);
       expect(find.byKey(const ValueKey('rail-tool-text')), findsOneWidget);
@@ -62,43 +62,79 @@ void main() {
       expect(created.kind, LayerKind.text);
       expect(created.text!.content, 'Texte');
 
-      expect(find.byType(TextPanel), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('photo-panel-sheet-Texte')),
-        findsOneWidget,
-      );
-      final field = find.byKey(const ValueKey('text-content-field'));
+      // L'édition s'ouvre directement dans le canevas, sans panneau.
+      expect(find.byType(TextPanel), findsNothing);
+      expect(find.byKey(const ValueKey('canvas-text-editor')), findsOneWidget);
+      final inline = find.byKey(const ValueKey('text-inline-field'));
+      expect(inline, findsOneWidget);
       final editable = tester.widget<EditableText>(
-        find.descendant(of: field, matching: find.byType(EditableText)),
+        find.descendant(of: inline, matching: find.byType(EditableText)),
       );
       expect(editable.focusNode.hasFocus, isTrue);
       expect(editable.controller.selection.baseOffset, 0);
       expect(editable.controller.selection.extentOffset, 'Texte'.length);
 
-      await tester.enterText(field, 'Bonjour');
-      await tester.pump();
-      expect(session.selectedLayer!.text!.content, 'Bonjour');
-
-      // Fermer le panneau laisse les pilules texte actives.
-      await tester.tap(find.byKey(const ValueKey('photo-panel-close-Texte')));
+      await tester.enterText(inline, 'Bonjour');
       await tester.pumpAndSettle();
+      expect(session.selectedLayer!.text!.content, 'Bonjour');
       expect(find.byType(TextPanel), findsNothing);
-      expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
+      expect(find.byKey(const ValueKey('canvas-text-editor')), findsOneWidget);
 
-      // Un tap sur le texte existant le sélectionne sans créer de doublon et
-      // rouvre le panneau.
+      // Un tap dans une zone vide du canevas termine l'édition sans créer de
+      // nouveau calque.
+      final textCenter = tester.getCenter(inline);
       final textLayersBefore = session.layers
           .where((layer) => layer.kind == LayerKind.text)
           .length;
       final id = session.selectedLayer!.id;
-      await tester.tapAt(tester.getCenter(find.byType(CanvasPane)));
+      await tester.tapAt(const Offset(150, 300));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('canvas-text-editor')), findsNothing);
+      expect(
+        session.layers.where((layer) => layer.kind == LayerKind.text).length,
+        textLayersBefore,
+      );
+
+      // Un tap sur le texte existant rouvre l'édition dans le canevas, sans
+      // doublon ni panneau.
+      await tester.tapAt(textCenter);
       await tester.pumpAndSettle();
       expect(
         session.layers.where((layer) => layer.kind == LayerKind.text).length,
         textLayersBefore,
       );
       expect(session.selectedLayer!.id, id);
+      expect(find.byType(TextPanel), findsNothing);
+      final reopened = find.byKey(const ValueKey('text-inline-field'));
+      expect(reopened, findsOneWidget);
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: reopened,
+                matching: find.byType(EditableText),
+              ),
+            )
+            .controller
+            .text,
+        'Bonjour',
+      );
+
+      // Le bouton « … » ouvre les options avancées dans le panneau dédié.
+      expect(find.byTooltip('Plus d\'options'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('text-edit-button')));
+      await tester.pumpAndSettle();
       expect(find.byType(TextPanel), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('photo-panel-sheet-Texte')),
+        findsOneWidget,
+      );
+      expect(find.text('Plus d\'options'), findsOneWidget);
+      expect(find.byKey(const ValueKey('text-content-field')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('photo-panel-close-Texte')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextPanel), findsNothing);
+      expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
     },
   );
 
@@ -130,7 +166,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Une seule pilule regroupe couleur, réglages typographiques puis le
-      // bouton Modifier le texte en bas, avec l'icône « … ».
+      // bouton Plus d'options en bas, avec l'icône « … ».
       expect(find.byType(BottomPill), findsOneWidget);
       final textPill = find.byKey(const ValueKey('bottom-pill-text'));
       expect(textPill, findsOneWidget);
@@ -158,7 +194,7 @@ void main() {
         expect(
           editCenter.dy,
           greaterThan(tester.getCenter(find.byKey(ValueKey(key))).dy),
-          reason: 'Modifier le texte doit être sous $key',
+          reason: 'Plus d\'options doit être sous $key',
         );
       }
 
@@ -184,15 +220,18 @@ void main() {
         96,
       );
 
-      // Le bouton Modifier ouvre le panneau Texte et focalise le contenu.
-      await tester.tap(find.byKey(const ValueKey('text-edit-button')));
+      // Le bouton « … » (Plus d'options) ouvre le panneau des options
+      // avancées, sans focaliser le contenu qui s'édite dans le canevas.
+      expect(find.byTooltip('Plus d\'options'), findsOneWidget);
+      await tester.tap(editButton);
       await tester.pumpAndSettle();
       expect(find.byType(TextPanel), findsOneWidget);
+      expect(find.text('Plus d\'options'), findsOneWidget);
       final field = find.byKey(const ValueKey('text-content-field'));
       final editable = tester.widget<EditableText>(
         find.descendant(of: field, matching: find.byType(EditableText)),
       );
-      expect(editable.focusNode.hasFocus, isTrue);
+      expect(editable.focusNode.hasFocus, isFalse);
       expect(editable.controller.text, 'Titre');
     },
   );

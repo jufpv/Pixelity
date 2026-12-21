@@ -819,11 +819,7 @@ class _EditorScreenState extends State<EditorScreen> {
   void _onCanvasEditText() => _showTextEditor();
 
   void _toggleTextEditor() {
-    if (_panel == 'Texte') {
-      setState(() => _panel = null);
-      return;
-    }
-    _showTextEditor();
+    setState(() => _panel = _panel == 'Texte' ? null : 'Texte');
   }
 
   void _onMoreAction(BuildContext context, String action) {

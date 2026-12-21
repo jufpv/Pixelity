@@ -26,16 +26,6 @@ const Map<String, int> _weightLabels = <String, int>{
 };
 
 final List<ControlSpec> _textTypographyControls = [
-  const ControlSpec(
-    id: 'font-size',
-    label: 'Corps',
-    kind: ControlKind.slider,
-    min: 6,
-    max: 400,
-    step: 1,
-    defaultValue: 48,
-    unit: 'px',
-  ),
   ControlSpec(
     id: 'weight',
     label: 'Graisse',
@@ -52,40 +42,11 @@ final List<ControlSpec> _textTypographyControls = [
     defaultChoice: 'Gauche',
   ),
   const ControlSpec(
-    id: 'tracking',
-    label: 'Interlettrage',
-    kind: ControlKind.slider,
-    min: -0.1,
-    max: 0.5,
-    step: 0.01,
-    defaultValue: 0,
-    unit: 'em',
-  ),
-  const ControlSpec(
-    id: 'line-height',
-    label: 'Interligne',
-    kind: ControlKind.slider,
-    min: 0.8,
-    max: 2.4,
-    step: 0.05,
-    defaultValue: 1.2,
-    unit: '×',
-  ),
-  const ControlSpec(
     id: 'ligatures',
     label: 'Ligatures',
     hint: 'Ligatures typographiques optionnelles',
     kind: ControlKind.toggle,
     defaultValue: 1,
-  ),
-];
-
-const List<ControlSpec> _textColorControls = [
-  ControlSpec(
-    id: 'color',
-    label: 'Couleur',
-    kind: ControlKind.color,
-    defaultValue: 0xFFFFFFFF,
   ),
 ];
 
@@ -112,7 +73,11 @@ final List<ControlSpec> _textPositionControls = [
   ),
 ];
 
-/// Panneau d'édition des calques texte.
+/// Panneau des options avancées des calques texte (« Plus d'options »).
+///
+/// La couleur, le corps, l'interlettrage et l'interligne sont édités depuis la
+/// pilule de l'outil, le contenu directement dans le canevas ; le panneau ne
+/// répète pas ces contrôles.
 class TextPanel extends StatefulWidget {
   const TextPanel({
     super.key,
@@ -278,7 +243,8 @@ class _TextPanelState extends State<TextPanel> {
     final layer = _selected;
     final data = layer == null ? null : _dataOf(layer);
     return PanelScaffold(
-      title: 'Texte',
+      title: 'Plus d\'options',
+      panelId: 'Texte',
       subtitle: layer == null
           ? 'Typographie et mise en forme'
           : '${data!.fontFamily} · ${data.fontSize.round()} px',
@@ -292,11 +258,7 @@ class _TextPanelState extends State<TextPanel> {
   ModelControlBinding _bindingFor(TextData data) {
     return ModelControlBinding(
       numberValue: (id) => switch (id) {
-        'font-size' => data.fontSize,
-        'tracking' => data.tracking,
-        'line-height' => data.lineHeight,
         'ligatures' => data.ligatures ? 1 : 0,
-        'color' => data.colorArgb,
         'pos-x' => data.x,
         'pos-y' => data.y,
         _ => 0,
@@ -320,16 +282,8 @@ class _TextPanelState extends State<TextPanel> {
       },
       setNumber: (id, value) {
         switch (id) {
-          case 'font-size':
-            _updateWith((d) => d.copyWith(fontSize: value.roundToDouble()));
-          case 'tracking':
-            _updateWith((d) => d.copyWith(tracking: value.toDouble()));
-          case 'line-height':
-            _updateWith((d) => d.copyWith(lineHeight: value.toDouble()));
           case 'ligatures':
             _updateWith((d) => d.copyWith(ligatures: value > 0.5));
-          case 'color':
-            _updateWith((d) => d.copyWith(colorArgb: value.toInt()));
           case 'pos-x':
             _updateWith((d) => d.copyWith(x: value.roundToDouble()));
           case 'pos-y':
@@ -467,12 +421,6 @@ class _TextPanelState extends State<TextPanel> {
             keyPrefix: 'text',
             choiceKeySuffix: '-choice',
             displayFor: _displayFor,
-          ),
-          const SectionTitle('Couleur'),
-          ModelControlList(
-            controls: _textColorControls,
-            binding: _bindingFor(data),
-            keyPrefix: 'text',
           ),
           const SectionTitle('Position'),
           ModelControlList(

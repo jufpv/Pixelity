@@ -310,6 +310,11 @@ class _CanvasPaneState extends State<CanvasPane> {
   Duration _lastPenTapAt = Duration.zero;
   Offset? _lastPenTapPos;
 
+  // Édition de texte directement dans le canevas.
+  final TextEditingController _inlineTextController = TextEditingController();
+  final FocusNode _inlineTextFocus = FocusNode();
+  String? _inlineEditingLayerId;
+
   /// Nœud en cours de glissement : simple aperçu local (aucune copie de
   /// `VectorData` par déplacement ou par paint). Le cœur reste propriétaire
   /// de la géométrie et de l'historique.
@@ -487,6 +492,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       widget.cropValidation?.addListener(_onCropValidationRequested);
     }
     if (oldWidget.session != widget.session) {
+      _inlineEditingLayerId = null;
+      _inlineTextFocus.unfocus();
       unawaited(_releaseDirectSurface(notify: false));
       _directSurfaceAttempted = false;
       _directUnavailable = false;
@@ -525,6 +532,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_pointerTool == 'warp') {
       widget.session.endLayerWarpDrag();
     }
+    _inlineTextController.dispose();
+    _inlineTextFocus.dispose();
     _pointers.clear();
     _frameImage?.dispose();
     _frameImage = null;
@@ -823,6 +832,8 @@ class _CanvasPaneState extends State<CanvasPane> {
                 viewport: viewport,
               ),
             ),
+            if (session.activeToolId == 'text' && _inlineEditingLayerId != null)
+              _buildInlineTextEditor(session, origin, display),
             if (session.showRulers) ...[
               Positioned(
                 top: 0,
@@ -1069,6 +1080,25 @@ class _CanvasPaneState extends State<CanvasPane> {
     final session = widget.session;
     final toolId = session.activeToolId;
     final previousToolId = _lastToolId;
+    if (_inlineEditingLayerId != null) {
+      final selected = session.selectedLayer;
+      if (toolId != 'text' ||
+          selected == null ||
+          selected.id != _inlineEditingLayerId ||
+          selected.kind != LayerKind.text) {
+        _inlineEditingLayerId = null;
+        _inlineTextFocus.unfocus();
+        if (mounted) setState(() {});
+      } else {
+        final content = selected.text?.content ?? '';
+        if (_inlineTextController.text != content) {
+          _inlineTextController.value = TextEditingValue(
+            text: content,
+            selection: TextSelection.collapsed(offset: content.length),
+          );
+        }
+      }
+    }
     var toolChanged = false;
     if (toolId != _lastToolId) {
       // Quitter le rognage sans validation annule le cadre en cours.
@@ -1203,6 +1233,7 @@ class _CanvasPaneState extends State<CanvasPane> {
                 (selectionChanged || multiSelectionChanged)) ||
             (toolId == 'hand' && (selectionChanged || multiSelectionChanged)) ||
             (toolId == 'text' && (selectionChanged || multiSelectionChanged)) ||
+            (toolId == 'text' && _inlineEditingLayerId != null) ||
             (toolId == 'crop' && selectedLayerChanged))) {
       setState(() {});
     }
@@ -2295,6 +2326,179 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   void _createTextLayer(PixelitySession session, Offset position) {
     session.addTextLayer(_textDataFromOptions(session, position: position));
+  }
+
+  void _beginInlineTextEdit(
+    PixelitySession session,
+    String layerId, {
+    required bool selectAll,
+  }) {
+    PixelityLayer? layer;
+    for (final candidate in session.layers) {
+      if (candidate.id == layerId) {
+        layer = candidate;
+        break;
+      }
+    }
+    if (layer == null || layer.kind != LayerKind.text) return;
+    final content = layer.text?.content ?? '';
+    _inlineEditingLayerId = layerId;
+    _inlineTextController.value = TextEditingValue(
+      text: content,
+      selection: selectAll
+          ? TextSelection(baseOffset: 0, extentOffset: content.length)
+          : TextSelection.collapsed(offset: content.length),
+    );
+    if (mounted) setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _inlineEditingLayerId != layerId) return;
+      _inlineTextFocus.requestFocus();
+    });
+  }
+
+  void _endInlineTextEdit() {
+    if (_inlineEditingLayerId == null) return;
+    _inlineEditingLayerId = null;
+    _inlineTextFocus.unfocus();
+    if (mounted) setState(() {});
+  }
+
+  void _onInlineTextChanged(
+    PixelitySession session,
+    String layerId,
+    String value,
+  ) {
+    if (_inlineEditingLayerId != layerId) return;
+    PixelityLayer? layer;
+    for (final candidate in session.layers) {
+      if (candidate.id == layerId) {
+        layer = candidate;
+        break;
+      }
+    }
+    if (layer == null || layer.kind != LayerKind.text) return;
+    final data = layer.text ?? const TextData();
+    if (data.content == value) return;
+    session.updateTextLayer(layerId, data.copyWith(content: value));
+  }
+
+  FontWeight _inlineFontWeight(int weight) => switch (weight) {
+    300 => FontWeight.w300,
+    500 => FontWeight.w500,
+    600 => FontWeight.w600,
+    700 => FontWeight.w700,
+    900 => FontWeight.w900,
+    _ => FontWeight.w400,
+  };
+
+  Widget _buildInlineTextEditor(
+    PixelitySession session,
+    Offset origin,
+    double display,
+  ) {
+    final layerId = _inlineEditingLayerId;
+    if (layerId == null) return const SizedBox.shrink();
+    PixelityLayer? layer;
+    for (final candidate in session.layers) {
+      if (candidate.id == layerId) {
+        layer = candidate;
+        break;
+      }
+    }
+    if (layer == null || layer.kind != LayerKind.text) {
+      return const SizedBox.shrink();
+    }
+    final data = layer.text ?? const TextData();
+    final hasBounds = layer.width > 0 && layer.height > 0;
+    final localLeft = hasBounds ? layer.boundsX.toDouble() : data.x;
+    final localTop = hasBounds ? layer.boundsY.toDouble() : data.y;
+    final fontSize = data.fontSize > 0 ? data.fontSize : 48.0;
+    final width = math.max(
+      hasBounds ? layer.width.toDouble() : 0.0,
+      math.max(fontSize * 2, 48.0),
+    );
+    final height = math.max(
+      hasBounds ? layer.height.toDouble() : 0.0,
+      math.max(fontSize * data.lineHeight, 32.0),
+    );
+    final world = layerWorldTransform(session.layers, layerId);
+    final topLeft = world.applyPoint(Offset(localLeft, localTop));
+    final screenTopLeft = origin + topLeft * display;
+    final transform = Matrix4(
+      world.a * display,
+      world.b * display,
+      0,
+      0,
+      world.c * display,
+      world.d * display,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+    );
+    final textAlign = switch (data.align) {
+      'center' => TextAlign.center,
+      'right' => TextAlign.right,
+      'justify' => TextAlign.justify,
+      _ => TextAlign.left,
+    };
+    return Positioned(
+      left: screenTopLeft.dx,
+      top: screenTopLeft.dy,
+      child: Transform(
+        transform: transform,
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: width,
+          height: height,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: Pal.accent,
+                width: 1 / math.max(display, 0.01),
+              ),
+            ),
+            child: KeyedSubtree(
+              key: const ValueKey('canvas-text-editor'),
+              child: TextField(
+                key: const ValueKey('text-inline-field'),
+                controller: _inlineTextController,
+                focusNode: _inlineTextFocus,
+                onChanged: (value) =>
+                    _onInlineTextChanged(session, layerId, value),
+                maxLines: null,
+                expands: true,
+                textAlign: textAlign,
+                textAlignVertical: TextAlignVertical.top,
+                style: TextStyle(
+                  fontFamily: data.fontFamily,
+                  fontSize: fontSize,
+                  fontWeight: _inlineFontWeight(data.fontWeight),
+                  height: data.lineHeight,
+                  letterSpacing: data.tracking * fontSize,
+                  color: Colors.transparent,
+                ),
+                cursorColor: Pal.accent,
+                decoration: const InputDecoration(
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   PixelityLayer? _hitTestTextLayer(PixelitySession session, Offset point) {
@@ -4214,16 +4418,33 @@ class _CanvasPaneState extends State<CanvasPane> {
     } else if (tool == 'nodes') {
       _handleNodesPointerUp(session, point, event.timeStamp);
     } else if (tool == 'text') {
-      if (!moved && _insideDoc(point, doc)) {
-        final existing = _hitTestTextLayer(session, point);
-        if (existing != null) {
-          if (session.selectedLayer?.id != existing.id) {
-            session.selectLayer(existing.id);
-          }
+      if (!moved) {
+        if (!_insideDoc(point, doc)) {
+          _endInlineTextEdit();
         } else {
-          _createTextLayer(session, _clampDoc(point, doc));
+          final existing = _hitTestTextLayer(session, point);
+          if (_inlineEditingLayerId != null) {
+            if (existing != null && existing.id != _inlineEditingLayerId) {
+              if (session.selectedLayer?.id != existing.id) {
+                session.selectLayer(existing.id);
+              }
+              _beginInlineTextEdit(session, existing.id, selectAll: false);
+            } else {
+              _endInlineTextEdit();
+            }
+          } else if (existing != null) {
+            if (session.selectedLayer?.id != existing.id) {
+              session.selectLayer(existing.id);
+            }
+            _beginInlineTextEdit(session, existing.id, selectAll: false);
+          } else {
+            _createTextLayer(session, _clampDoc(point, doc));
+            final createdId = session.selectedLayer?.id;
+            if (createdId != null) {
+              _beginInlineTextEdit(session, createdId, selectAll: true);
+            }
+          }
         }
-        widget.onEditText?.call();
       }
     }
     _pointerTool = '';

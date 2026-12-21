@@ -63,8 +63,8 @@ void _setTextNumericValue(
 }
 
 /// Pilule unique de l'outil Texte : couleur du texte, réglages typographiques
-/// rapides (corps, interlettrage, interligne) puis bouton « Modifier le
-/// texte » en bas, avec l'icône « … ».
+/// rapides (corps, interlettrage, interligne) puis bouton « Plus d'options »
+/// en bas, avec l'icône « … ».
 class BottomTextControls extends StatelessWidget {
   const BottomTextControls({
     super.key,
@@ -133,7 +133,7 @@ class BottomTextControls extends StatelessWidget {
               child: PillButton(
                 key: const ValueKey('text-edit-button'),
                 icon: Icons.more_horiz,
-                tooltip: 'Modifier le texte',
+                tooltip: 'Plus d\'options',
                 active: textPanelActive,
                 onTap: onEditText,
               ),

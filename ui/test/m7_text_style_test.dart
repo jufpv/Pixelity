@@ -91,10 +91,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('bottom-pill-text-mode')), findsNothing);
     expect(find.byKey(const ValueKey('text-mode-switch')), findsNothing);
+    expect(find.byTooltip('Plus d\'options'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('text-edit-button')));
     await tester.pumpAndSettle();
 
     expect(find.byType(TextPanel), findsOneWidget);
+    expect(find.text('Plus d\'options'), findsOneWidget);
     final field = find.byKey(const ValueKey('text-content-field'));
     expect(field, findsOneWidget);
     await tester.enterText(field, 'Bonjour');
@@ -109,82 +111,75 @@ void main() {
     expect(find.text('Bonjour le monde'), findsOneWidget);
   });
 
-  testWidgets('TextPanel : typographie, couleur et position', (tester) async {
-    final session = MockSession();
-    addTearDown(session.dispose);
-    session.addTextLayer(const TextData(content: 'Bonjour'));
-    final textId = session.selectedLayer!.id;
+  testWidgets(
+    'TextPanel : options avancées sans doublon avec la pilule Texte',
+    (tester) async {
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.addTextLayer(const TextData(content: 'Bonjour'));
+      final textId = session.selectedLayer!.id;
 
-    await _pumpPanel(tester, TextPanel(session: session));
+      await _pumpPanel(tester, TextPanel(session: session));
 
-    // Contenu
-    final field = find.byKey(const ValueKey('text-content-field'));
-    await tester.enterText(field, 'Titre');
-    await tester.pump();
-    expect(session.selectedLayer!.text!.content, 'Titre');
+      // Les options déjà présentes dans la pilule sont retirées du panneau.
+      expect(find.byKey(const ValueKey('text-font-size')), findsNothing);
+      expect(find.byKey(const ValueKey('text-tracking')), findsNothing);
+      expect(find.byKey(const ValueKey('text-line-height')), findsNothing);
+      expect(find.byKey(const ValueKey('text-color-open')), findsNothing);
+      expect(find.text('Couleur'), findsNothing);
 
-    // Recherche de police
-    final fontSearch = find.byKey(const ValueKey('text-font-search'));
-    await tester.enterText(fontSearch, 'jetbrains');
-    await tester.pump();
-    expect(find.text('JetBrains Mono'), findsOneWidget);
-    expect(find.text('Roboto'), findsNothing);
-    await tester.enterText(fontSearch, '');
-    await tester.pump();
+      // Contenu
+      final field = find.byKey(const ValueKey('text-content-field'));
+      await tester.enterText(field, 'Titre');
+      await tester.pump();
+      expect(session.selectedLayer!.text!.content, 'Titre');
 
-    // Police
-    await _tapVisible(tester, find.text('Roboto'));
-    expect(session.selectedLayer!.text!.fontFamily, 'Roboto');
+      // Recherche de police
+      final fontSearch = find.byKey(const ValueKey('text-font-search'));
+      await tester.enterText(fontSearch, 'jetbrains');
+      await tester.pump();
+      expect(find.text('JetBrains Mono'), findsOneWidget);
+      expect(find.text('Roboto'), findsNothing);
+      await tester.enterText(fontSearch, '');
+      await tester.pump();
 
-    // Corps
-    await _setSlider(tester, 'text-font-size', 72);
-    expect(session.selectedLayer!.text!.fontSize, 72);
+      // Police
+      await _tapVisible(tester, find.text('Roboto'));
+      expect(session.selectedLayer!.text!.fontFamily, 'Roboto');
 
-    // Graisse
-    await _tapVisible(tester, find.text('Bold 700'));
-    expect(session.selectedLayer!.text!.fontWeight, 700);
+      // Graisse
+      await _tapVisible(tester, find.text('Bold 700'));
+      expect(session.selectedLayer!.text!.fontWeight, 700);
 
-    // Alignement
-    await _tapVisible(tester, find.text('Centré'));
-    expect(session.selectedLayer!.text!.align, 'center');
+      // Alignement
+      await _tapVisible(tester, find.text('Centré'));
+      expect(session.selectedLayer!.text!.align, 'center');
 
-    // Interlettrage et interligne
-    await _setSlider(tester, 'text-tracking', 0.1);
-    expect(session.selectedLayer!.text!.tracking, closeTo(0.1, 1e-9));
-    await _setSlider(tester, 'text-line-height', 1.5);
-    expect(session.selectedLayer!.text!.lineHeight, closeTo(1.5, 1e-9));
+      // Ligatures
+      expect(session.selectedLayer!.text!.ligatures, isTrue);
+      await _tapVisible(tester, find.byKey(const ValueKey('text-ligatures')));
+      expect(session.selectedLayer!.text!.ligatures, isFalse);
 
-    // Ligatures
-    expect(session.selectedLayer!.text!.ligatures, isTrue);
-    await _tapVisible(tester, find.byKey(const ValueKey('text-ligatures')));
-    expect(session.selectedLayer!.text!.ligatures, isFalse);
+      // Position
+      await _setSlider(tester, 'text-pos-x', 120);
+      await _setSlider(tester, 'text-pos-y', 240);
+      expect(session.selectedLayer!.text!.x, 120);
+      expect(session.selectedLayer!.text!.y, 240);
 
-    // Couleur
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('text-color-${0xFFE4572E}')),
-    );
-    expect(session.selectedLayer!.text!.colorArgb, 0xFFE4572E);
+      expect(find.text('Texte sur tracé'), findsNothing);
+      expect(find.byKey(const ValueKey('text-path-choice')), findsNothing);
 
-    // Position
-    await _setSlider(tester, 'text-pos-x', 120);
-    await _setSlider(tester, 'text-pos-y', 240);
-    expect(session.selectedLayer!.text!.x, 120);
-    expect(session.selectedLayer!.text!.y, 240);
-
-    expect(find.text('Texte sur tracé'), findsNothing);
-    expect(find.byKey(const ValueKey('text-path-choice')), findsNothing);
-
-    // Convertir en contour
-    await _tapVisible(
-      tester,
-      find.byKey(const ValueKey('text-convert-outline')),
-    );
-    final converted = session.layers.firstWhere((l) => l.id == textId);
-    expect(converted.kind, LayerKind.vector);
-    expect(converted.vector, isNotNull);
-    expect(find.text('Texte converti en contour vectoriel'), findsOneWidget);
-  });
+      // Convertir en contour
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('text-convert-outline')),
+      );
+      final converted = session.layers.firstWhere((l) => l.id == textId);
+      expect(converted.kind, LayerKind.vector);
+      expect(converted.vector, isNotNull);
+      expect(find.text('Texte converti en contour vectoriel'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'StylePanel : contour, ombres et remplissages sur calque vectoriel',
