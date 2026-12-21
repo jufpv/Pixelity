@@ -1972,11 +1972,14 @@ void main() {
         find.byKey(const ValueKey('rail-pill-vector-tools')),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const ValueKey('rail-pill-text-tools')),
+        findsOneWidget,
+      );
       for (final key in const [
         'rail-pill-selection-tools',
         'rail-pill-arrange-tools',
         'rail-pill-crop-tools',
-        'rail-pill-text-tools',
         'rail-pill-drawing-tools',
         'rail-pill-photo-tools',
       ]) {
@@ -2080,8 +2083,8 @@ void main() {
       expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
       expect(find.byKey(const ValueKey('rail-tool-crop')), findsOneWidget);
 
-      // Calque de réglage sans type de contenu : pilules principales et
-      // vectorielle permanente.
+      // Calque de réglage sans type de contenu : pilules principales, texte
+      // et vectorielle permanentes.
       session.selectLayer('l-adjust');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('rail-pill-crop-tools')), findsNothing);
@@ -2094,7 +2097,7 @@ void main() {
         findsNothing,
       );
       expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
-      expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
+      expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsOneWidget);
       expect(
         find.byKey(const ValueKey('rail-pill-vector-tools')),
         findsOneWidget,

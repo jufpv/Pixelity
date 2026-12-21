@@ -285,10 +285,9 @@ class ToolRail extends StatelessWidget {
         );
       }
     }
-    // Les outils texte sont disponibles pour tout calque de contenu : créer
-    // un texte sur un calque pixel ou attacher un texte à un tracé vectoriel
-    // ne doit pas exiger de sélectionner d'abord un calque texte.
-    if (showPills && sharedContentTools) {
+    // La pilule texte reste visible en permanence : l'outil Texte crée lui-
+    // même son calque, y compris sans calque sélectionné.
+    if (textGroups.isNotEmpty) {
       addPill(
         toolList(
           key: const ValueKey('rail-pill-text-tools'),
@@ -299,12 +298,14 @@ class ToolRail extends StatelessWidget {
     // La pilule vectorielle reste affichée en permanence, quel que soit le
     // type de calque actif : une forme crée toujours un nouveau calque
     // vectoriel.
-    addPill(
-      toolList(
-        key: const ValueKey('rail-pill-vector-tools'),
-        groups: vectorGroups,
-      ),
-    );
+    if (vectorGroups.isNotEmpty) {
+      addPill(
+        toolList(
+          key: const ValueKey('rail-pill-vector-tools'),
+          groups: vectorGroups,
+        ),
+      );
+    }
     if (showPills && showRasterTools) {
       // Sélection de pixels et Sélection par couleur : réservées au calque
       // pixel actif, juste avant les outils de dessin.
