@@ -463,7 +463,7 @@ void main() {
     final primaryIds = ['layerSelect', 'select'];
     expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-wand')), findsNothing);
-    expect(find.byKey(const ValueKey('rail-tool-nodes')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
     for (final id in primaryIds) {
       final expectedPill = pillById[id]!;
       expect(
@@ -801,7 +801,7 @@ void main() {
   });
 
   testWidgets(
-    'Édition de tracé et Plume sont deux outils distincts dans le rail',
+    'la Plume regroupe le dessin et l\'édition de tracé dans le rail',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -821,22 +821,16 @@ void main() {
 
       expect(catalog.toolById('pen')?.name, 'Plume');
       expect(catalog.toolById('freePen'), isNull);
-      expect(catalog.toolById('nodes')?.name, 'Édition de tracé');
+      expect(catalog.toolById('nodes'), isNull);
 
-      // Les deux outils sont exposés séparément dans la pilule vectorielle.
       final pen = find.byKey(const ValueKey('rail-tool-pen'));
-      final nodes = find.byKey(const ValueKey('rail-tool-nodes'));
       expect(pen, findsOneWidget);
-      expect(nodes, findsOneWidget);
+      expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('rail-pill-vector-tools')),
-          matching: nodes,
+          matching: pen,
         ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: nodes, matching: find.byIcon(Icons.timeline)),
         findsOneWidget,
       );
       expect(
@@ -846,47 +840,40 @@ void main() {
     },
   );
 
-  testWidgets(
-    'la pilule vectorielle ordonne Forme, Plume puis Édition de tracé',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1200, 900);
-      addTearDown(tester.view.reset);
+  testWidgets('la pilule vectorielle ordonne Forme puis Plume', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 900);
+    addTearDown(tester.view.reset);
 
-      final session = MockSession();
-      addTearDown(session.dispose);
-      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+    final session = MockSession();
+    addTearDown(session.dispose);
+    session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: EditorScreen(session: session),
-        ),
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final pill = find.byKey(const ValueKey('rail-pill-vector-tools'));
+    expect(pill, findsOneWidget);
+    final orderedKeys = const ['rail-tool-shape', 'rail-tool-pen'];
+    for (final key in orderedKeys) {
+      expect(
+        find.descendant(of: pill, matching: find.byKey(ValueKey(key))),
+        findsOneWidget,
+        reason: key,
       );
-      await tester.pumpAndSettle();
-
-      final pill = find.byKey(const ValueKey('rail-pill-vector-tools'));
-      expect(pill, findsOneWidget);
-      final orderedKeys = const [
-        'rail-tool-shape',
-        'rail-tool-pen',
-        'rail-tool-nodes',
-      ];
-      for (final key in orderedKeys) {
-        expect(
-          find.descendant(of: pill, matching: find.byKey(ValueKey(key))),
-          findsOneWidget,
-          reason: key,
-        );
-      }
-      final tops = [
-        for (final key in orderedKeys)
-          tester.getTopLeft(find.byKey(ValueKey(key))).dy,
-      ];
-      expect(tops[0], lessThan(tops[1]));
-      expect(tops[1], lessThan(tops[2]));
-    },
-  );
+    }
+    expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
+    final tops = [
+      for (final key in orderedKeys)
+        tester.getTopLeft(find.byKey(ValueKey(key))).dy,
+    ];
+    expect(tops[0], lessThan(tops[1]));
+  });
 
   testWidgets('le switch de mode Dessin utilise les icônes PhotoCraft', (
     tester,
@@ -2099,7 +2086,10 @@ void main() {
         findsNothing,
       );
       expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
-      expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('rail-pill-text-tools')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('rail-pill-vector-tools')),
         findsOneWidget,
@@ -2152,7 +2142,7 @@ void main() {
   );
 
   testWidgets(
-    'Plume et Édition de tracé restent séparés sur un tracé vectoriel',
+    'la Plume expose dessin et édition de nœuds sur un tracé vectoriel',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -2183,88 +2173,26 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // La Plume reste l'outil de création de tracé, même sur un tracé existant.
       await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
       await tester.pumpAndSettle();
       expect(session.activeToolId, 'pen');
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byType(ToolSettingsPanel), findsNothing);
+      expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
       expect(
         find.byKey(const ValueKey('control-color-tool:pen-fill')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('vector-node-delete')), findsNothing);
-
-      // L'outil Édition de tracé s'ouvre séparément avec sa propre pillule.
-      await tester.tap(
-        find.byKey(const ValueKey('bottom-options-close-button')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-nodes')));
-      await tester.pumpAndSettle();
-      expect(session.activeToolId, 'nodes');
-      expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(find.byKey(const ValueKey('bottom-pill-nodes')), findsOneWidget);
+      expect(find.byKey(const ValueKey('vector-node-add')), findsOneWidget);
+      expect(find.byKey(const ValueKey('vector-node-delete')), findsOneWidget);
+      expect(find.byKey(const ValueKey('vector-node-type')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pen-validate-pill')), findsOneWidget);
+      expect(find.byKey(const ValueKey('vector-boolean-union')), findsNothing);
       expect(
         find.byKey(const ValueKey('control-toggle-tool:nodes-showHandles')),
         findsNothing,
       );
-      expect(find.byKey(const ValueKey('vector-node-add')), findsOneWidget);
-      expect(find.byKey(const ValueKey('vector-node-delete')), findsOneWidget);
-      expect(find.byKey(const ValueKey('vector-boolean-union')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('control-color-tool:pen-fill')),
-        findsNothing,
-      );
-
-      // Un calque vectoriel vide ne fait jamais basculer vers l'autre outil.
-      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('bottom-options-close-button')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-nodes')));
-      await tester.pumpAndSettle();
-      expect(session.activeToolId, 'nodes');
-      expect(
-        find.byKey(const ValueKey('control-color-tool:pen-fill')),
-        findsNothing,
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('bottom-options-close-button')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
-      await tester.pumpAndSettle();
-      expect(session.activeToolId, 'pen');
-      expect(find.byType(ToolSettingsPanel), findsNothing);
-      final pill = find.byKey(const ValueKey('pen-bottom-pill'));
-      expect(pill, findsOneWidget);
-      expect(
-        find.descendant(
-          of: pill,
-          matching: find.byKey(const ValueKey('control-color-tool:pen-fill')),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: pill,
-          matching: find.byKey(
-            const ValueKey('control-slider-tool:pen-strokeWidth'),
-          ),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: pill,
-          matching: find.byKey(const ValueKey('control-choice-tool:pen-mode')),
-        ),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('pen-validate-pill')), findsOneWidget);
-      expect(find.byKey(const ValueKey('pen-validate-path')), findsOneWidget);
     },
   );
 
@@ -2351,7 +2279,7 @@ void main() {
   );
 
   testWidgets(
-    'pilule du bas Plume : deux pilules dédiées, contrôles et bouton Valider permanent',
+    'pilule du bas Plume : contrôles, nœuds et bouton Valider permanents',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -2380,13 +2308,19 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsNWidgets(2));
+      expect(find.byType(BottomPill), findsNWidgets(3));
       final controlsPill = find.byKey(const ValueKey('pen-bottom-pill'));
+      final nodesPill = find.byKey(const ValueKey('bottom-pill-nodes'));
       final validatePill = find.byKey(const ValueKey('pen-validate-pill'));
       expect(controlsPill, findsOneWidget);
+      expect(nodesPill, findsOneWidget);
       expect(validatePill, findsOneWidget);
       expect(
         find.descendant(of: controlsPill, matching: find.byType(PillButton)),
+        findsNWidgets(3),
+      );
+      expect(
+        find.descendant(of: nodesPill, matching: find.byType(PillButton)),
         findsNWidgets(3),
       );
       expect(

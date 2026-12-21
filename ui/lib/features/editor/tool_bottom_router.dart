@@ -23,14 +23,13 @@ import 'warp_tool_controller.dart';
 /// Outils basculés vers la nouvelle pastille d'outils en bas de l'écran.
 ///
 /// La migration est progressive : les outils du rail (`hand`, `arrange`,
-/// `select`, `nodes`, `booléens`) et le Recadrage (`crop`) sont désormais
+/// `select`, `pen`, `booléens`) et le Recadrage (`crop`) sont désormais
 /// validés sur la pastille. Les outils non migrés conservent leur panneau
 /// latéral `ToolSettingsPanel`.
 const Set<String> kMigratedBottomPillTools = <String>{
   'hand',
   'crop',
   'arrange',
-  'nodes',
   'photo',
   'select',
   'wand',
@@ -138,14 +137,6 @@ Widget? buildBottomToolPill(
           key: const ValueKey('bottom-pill-arrange'),
           child: BottomArrangeControls(session: session),
         ),
-    ]);
-  }
-  if (tool.id == 'nodes') {
-    return zone([
-      BottomPill(
-        key: const ValueKey('bottom-pill-nodes'),
-        child: BottomNodesControls(session: session),
-      ),
     ]);
   }
   if (tool.id == 'photo') {
@@ -281,6 +272,10 @@ Widget? buildBottomToolPill(
       BottomPill(
         key: const ValueKey('pen-bottom-pill'),
         child: BottomPenControls(session: session, toolId: tool.id),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-nodes'),
+        child: BottomNodesControls(session: session),
       ),
       BottomPill(
         key: const ValueKey('pen-validate-pill'),

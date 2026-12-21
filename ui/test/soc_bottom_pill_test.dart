@@ -378,7 +378,6 @@ void main() {
         'crop',
         'arrange',
         'select',
-        'nodes',
         'shape',
         'pen',
         'draw',

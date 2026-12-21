@@ -1132,7 +1132,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (toolId == 'crop' && selectedLayerChanged) {
       _cropFrame = _initialCropFrame(session);
     }
-    if (toolId == 'nodes' && selectionChanged) {
+    if (toolId == 'pen' && selectionChanged) {
       if (selectedLayer?.id != _lastSelectedLayerId) {
         selectedNodeRef.value = null;
         _nodeDragOverride = null;
@@ -1162,7 +1162,7 @@ class _CanvasPaneState extends State<CanvasPane> {
                     previousToolId == 'hand' ||
                     toolId == catalog.layerSelectToolId)) ||
             (_isWarpMode(session) && selectedLayerChanged) ||
-            (toolId == 'nodes' && selectionChanged) ||
+            (toolId == 'pen' && selectionChanged) ||
             (toolId == 'shape' &&
                 (selectionChanged || gradientOverlayChanged)) ||
             (toolId == 'arrange' && selectionChanged) ||
@@ -2053,7 +2053,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   static bool _isM7Tool(String tool) =>
-      const {'shape', 'pen', 'nodes', 'text'}.contains(tool);
+      const {'shape', 'pen', 'text'}.contains(tool);
 
   /// Couleur définie par l'outil actif pour le contrôle [id].
   int _colorOption(
@@ -2127,6 +2127,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     session.addVectorLayer(
       VectorData(path: path, fill: style.fill, stroke: style.stroke),
     );
+    selectedNodeRef.value = null;
     _penDraft = [];
     _penPendingClose = false;
     _penDownDoc = null;
@@ -3077,7 +3078,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final penDraftNodes = _penDraft.isEmpty
         ? null
         : List<PathNodeData>.of(_penDraft);
-    final nodeEditing = session.activeToolId == 'nodes';
+    final nodeEditing = session.activeToolId == 'pen' && _penDraft.isEmpty;
     final nodeVector = nodeEditing ? _selectedVector(session) : null;
     final selection = session.selection;
     // N'instancie l'overlay que s'il a réellement quelque chose à peindre : à
@@ -3580,7 +3581,24 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     if (tool == 'pen') {
+      // Sans ébauche en cours, un appui sur une ancre/poignée du tracé
+      // sélectionné édite le nœud ; sinon la Plume continue de dessiner.
+      if (_penDraft.isEmpty) {
+        final hit = _hitTestNode(session, point);
+        if (hit != null) {
+          _pointerTool = 'nodes';
+          _nodeDragHit = hit;
+          _nodeDragDownDoc = point;
+          _nodeDragStarted = false;
+          _nodeDragOverride = null;
+          selectedNodeRef.value = hit.ref;
+          _nodesDragLayerId = session.selectedLayer?.id;
+          if (mounted) setState(() {});
+          return;
+        }
+      }
       _pointerTool = 'pen';
+      selectedNodeRef.value = null;
       final clamped = _clampDoc(point, doc);
       _penDownDoc = clamped;
       _penPendingClose = false;
@@ -3598,23 +3616,6 @@ class _CanvasPaneState extends State<CanvasPane> {
         PathNodeData(point: VectorPointData(clamped.dx, clamped.dy)),
       ];
       _syncPenDraftController(session);
-      if (mounted) setState(() {});
-      return;
-    }
-    if (tool == 'nodes') {
-      _pointerTool = 'nodes';
-      final hit = _hitTestNode(session, point);
-      _nodeDragHit = hit;
-      _nodeDragDownDoc = point;
-      _nodeDragStarted = false;
-      _nodeDragOverride = null;
-      if (hit != null) {
-        selectedNodeRef.value = hit.ref;
-        final layer = session.selectedLayer;
-        _nodesDragLayerId = layer?.id;
-      } else {
-        _nodesDragLayerId = null;
-      }
       if (mounted) setState(() {});
       return;
     }

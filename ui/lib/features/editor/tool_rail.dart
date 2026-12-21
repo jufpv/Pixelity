@@ -122,7 +122,7 @@ class ToolRail extends StatelessWidget {
     // photo/retouche restants vivent dans la pilule juste en dessous.
     const pinnedDrawingToolIds = ['draw'];
     // Ordre imposé de la pilule vectorielle : Forme, Plume, Édition de tracé.
-    const vectorToolOrder = ['shape', 'pen', 'nodes'];
+    const vectorToolOrder = ['shape', 'pen'];
     final toolsById = {for (final tool in catalog.tools) tool.id: tool};
     final selectedIds = session.selectedLayerIds;
     final selectedKinds = <LayerKind>{

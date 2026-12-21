@@ -745,29 +745,6 @@ const List<ToolSpec> tools = [
     ],
   ),
   ToolSpec(
-    id: 'nodes',
-    name: 'Édition de tracé',
-    group: 'Vecteur',
-    icon: Icons.timeline,
-    shortcut: 'A',
-    options: [
-      ControlSpec(
-        id: 'showHandles',
-        label: 'Afficher les poignées',
-        kind: ControlKind.toggle,
-        icon: Icons.gesture,
-        defaultValue: 1,
-      ),
-      ControlSpec(
-        id: 'rubberBand',
-        label: 'Sélection élastique',
-        kind: ControlKind.toggle,
-        icon: Icons.select_all,
-        defaultValue: 0,
-      ),
-    ],
-  ),
-  ToolSpec(
     id: 'shape',
     name: 'Forme',
     group: 'Vecteur',

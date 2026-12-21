@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/bottom_nodes_controls.dart';
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
@@ -84,53 +86,52 @@ void main() {
   });
 
   group('BottomNodesControls', () {
-    testWidgets(
-      'expose Ajouter, Supprimer puis Changer le type de nœud',
-      (tester) async {
-        _useSurface(tester, const Size(1600, 400));
-        final session = _RecordingSession();
-        addTearDown(session.dispose);
-        session.selectTool('nodes');
+    testWidgets('expose Ajouter, Supprimer puis Changer le type de nœud', (
+      tester,
+    ) async {
+      _useSurface(tester, const Size(1600, 400));
+      final session = _RecordingSession();
+      addTearDown(session.dispose);
+      session.selectTool('pen');
 
-        await _pumpBottomNodesControls(tester, session);
+      await _pumpBottomNodesControls(tester, session);
 
-        final add = find.byKey(const ValueKey('vector-node-add'));
-        final delete = find.byKey(const ValueKey('vector-node-delete'));
-        final type = find.byKey(const ValueKey('vector-node-type'));
-        expect(add, findsOneWidget);
-        expect(delete, findsOneWidget);
-        expect(type, findsOneWidget);
-        expect(find.byKey(const ValueKey('vector-node-smooth')), findsOneWidget);
-        final buttons = find.descendant(
-          of: find.byType(BottomNodesControls),
-          matching: find.byType(PillButton),
-        );
-        expect(buttons, findsNWidgets(3));
-        expect(tester.getSize(add), const Size(40, 40));
-        expect(tester.getSize(delete), const Size(40, 40));
-        expect(tester.getSize(type), const Size(40, 40));
-        expect(tester.getCenter(add).dx, lessThan(tester.getCenter(delete).dx));
-        expect(tester.getCenter(delete).dx, lessThan(tester.getCenter(type).dx));
-        expect(find.byTooltip('Ajouter un nœud'), findsOneWidget);
-        expect(find.byTooltip('Supprimer le nœud'), findsOneWidget);
-        expect(find.byTooltip('Changer le type de nœud'), findsOneWidget);
-        expect(find.text('Ajouter un nœud'), findsNothing);
-        expect(find.text('Supprimer le nœud'), findsNothing);
-        expect(find.text('Changer le type de nœud'), findsNothing);
+      final add = find.byKey(const ValueKey('vector-node-add'));
+      final delete = find.byKey(const ValueKey('vector-node-delete'));
+      final type = find.byKey(const ValueKey('vector-node-type'));
+      expect(add, findsOneWidget);
+      expect(delete, findsOneWidget);
+      expect(type, findsOneWidget);
+      expect(find.byKey(const ValueKey('vector-node-smooth')), findsOneWidget);
+      final buttons = find.descendant(
+        of: find.byType(BottomNodesControls),
+        matching: find.byType(PillButton),
+      );
+      expect(buttons, findsNWidgets(3));
+      expect(tester.getSize(add), const Size(40, 40));
+      expect(tester.getSize(delete), const Size(40, 40));
+      expect(tester.getSize(type), const Size(40, 40));
+      expect(tester.getCenter(add).dx, lessThan(tester.getCenter(delete).dx));
+      expect(tester.getCenter(delete).dx, lessThan(tester.getCenter(type).dx));
+      expect(find.byTooltip('Ajouter un nœud'), findsOneWidget);
+      expect(find.byTooltip('Supprimer le nœud'), findsOneWidget);
+      expect(find.byTooltip('Changer le type de nœud'), findsOneWidget);
+      expect(find.text('Ajouter un nœud'), findsNothing);
+      expect(find.text('Supprimer le nœud'), findsNothing);
+      expect(find.text('Changer le type de nœud'), findsNothing);
 
-        // Toggles et opérations booléennes retirés de la pilule.
-        for (final key in const [
-          'control-toggle-tool:nodes-showHandles',
-          'control-toggle-tool:nodes-rubberBand',
-          'vector-boolean-union',
-          'vector-boolean-subtract',
-          'vector-boolean-intersect',
-          'vector-boolean-exclude',
-        ]) {
-          expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
-        }
-      },
-    );
+      // Toggles et opérations booléennes retirés de la pilule.
+      for (final key in const [
+        'control-toggle-tool:nodes-showHandles',
+        'control-toggle-tool:nodes-rubberBand',
+        'vector-boolean-union',
+        'vector-boolean-subtract',
+        'vector-boolean-intersect',
+        'vector-boolean-exclude',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+      }
+    });
 
     testWidgets(
       'bascule le type du nœud sélectionné entre angulaire et lisse',
@@ -138,7 +139,7 @@ void main() {
         _useSurface(tester, const Size(1600, 400));
         final session = _RecordingSession();
         addTearDown(session.dispose);
-        session.selectTool('nodes');
+        session.selectTool('pen');
         session.addVectorLayer(
           _pathVector(const [
             VectorPointData(20, 20),
@@ -189,7 +190,7 @@ void main() {
         _useSurface(tester, const Size(1600, 400));
         final session = _RecordingSession();
         addTearDown(session.dispose);
-        session.selectTool('nodes');
+        session.selectTool('pen');
         session.addVectorLayer(
           _pathVector(const [
             VectorPointData(20, 20),
@@ -230,7 +231,7 @@ void main() {
       _useSurface(tester, const Size(1600, 400));
       final session = _RecordingSession();
       addTearDown(session.dispose);
-      session.selectTool('nodes');
+      session.selectTool('pen');
       session.addVectorLayer(
         _pathVector(const [
           VectorPointData(20, 20),
@@ -257,7 +258,7 @@ void main() {
 
   group('EditorScreen — G-04 Édition de tracés', () {
     testWidgets(
-      'migre nodes par défaut vers la pilule du bas et masque le panneau',
+      'fusionne l\'édition de nœuds dans la pilule du bas de la Plume',
       (tester) async {
         _useSurface(tester, const Size(1200, 900));
         final session = MockSession();
@@ -271,11 +272,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // L'outil Édition de tracé est un outil distinct de la Plume.
-        session.selectTool('nodes');
+        // L'édition de nœuds est intégrée à l'outil Plume.
+        session.selectTool('pen');
         await tester.pumpAndSettle();
 
-        expect(session.activeToolId, 'nodes');
+        expect(session.activeToolId, 'pen');
         expect(find.byType(BottomToolPill), findsOneWidget);
         expect(find.byType(ToolSettingsPanel), findsNothing);
         expect(
@@ -292,6 +293,10 @@ void main() {
           findsOneWidget,
         );
         expect(find.byKey(const ValueKey('vector-node-type')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('control-color-tool:pen-fill')),
+          findsOneWidget,
+        );
         expect(
           find.byKey(const ValueKey('vector-boolean-union')),
           findsNothing,

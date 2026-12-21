@@ -7,7 +7,7 @@ import '../../domain/session.dart';
 import 'bottom_pill_layout.dart';
 import 'vector_tools.dart';
 
-/// Contrôles de l'outil « Édition de tracé » dans la pilule standard du bas.
+/// Actions d'édition de nœuds de l'outil Plume dans la pilule standard du bas.
 ///
 /// La pilule expose trois actions en boutons `PillButton` 40 × 40, icônes
 /// seules avec infobulles : **Ajouter un nœud**, **Supprimer le nœud** puis
@@ -82,9 +82,7 @@ class BottomNodesControls extends StatelessWidget {
               key: const ValueKey('vector-node-delete'),
               icon: Icons.remove_circle_outline,
               tooltip: 'Supprimer le nœud',
-              onTap: canDelete
-                  ? () => deleteSelectedNode(session)
-                  : null,
+              onTap: canDelete ? () => deleteSelectedNode(session) : null,
             ),
             KeyedSubtree(
               key: const ValueKey('vector-node-smooth'),

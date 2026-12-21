@@ -545,7 +545,38 @@ void main() {
   });
 
   testWidgets(
-    'outil Nœuds : glisser une ancre déplace le point et met à jour',
+    'outil Plume : dessine un nouveau tracé même avec un tracé existant sélectionné',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(20, 20),
+          VectorPointData(50, 20),
+          VectorPointData(50, 50),
+        ]),
+      );
+      final existingId = session.selectedLayer!.id;
+      final addedBefore = session.addedVectors.length;
+      session.selectTool('pen');
+      await tester.pump();
+
+      await tester.tapAt(_screenOf(tester, const Offset(60, 60)));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tapAt(_screenOf(tester, const Offset(80, 60)));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const ValueKey('pen-validate-path')));
+      await tester.pump();
+
+      expect(session.addedVectors.length, addedBefore + 1);
+      expect(session.selectedLayer!.id, isNot(existingId));
+      expect(session.selectedLayer!.vector!.path.subpaths, hasLength(1));
+      final existing = session.layers.firstWhere((l) => l.id == existingId);
+      expect(existing.vector!.path.subpaths, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'outil Plume (édition de nœuds) : glisser une ancre déplace le point et met à jour',
     (tester) async {
       final session = await _pumpCanvas(tester);
       session.addVectorLayer(
@@ -556,7 +587,7 @@ void main() {
         ]),
       );
       final layerId = session.selectedLayer!.id;
-      session.selectTool('nodes');
+      session.selectTool('pen');
       await tester.pump();
 
       final gesture = await tester.startGesture(
@@ -576,7 +607,7 @@ void main() {
   );
 
   testWidgets(
-    'outil Nœuds après déplacement : points et glissement suivent la transformation',
+    'outil Plume (édition de nœuds) après déplacement : points et glissement suivent la transformation',
     (tester) async {
       final session = await _pumpCanvas(tester);
       session.addVectorLayer(
@@ -591,7 +622,7 @@ void main() {
       session.beginLayerTransform(layerId);
       session.updateLayerTransform(layerId, 30, 10);
       session.endLayerTransform();
-      session.selectTool('nodes');
+      session.selectTool('pen');
       await tester.pump();
 
       // Le premier point est désormais affiché à (50, 30) : le toucher à cette
@@ -617,7 +648,7 @@ void main() {
   );
 
   testWidgets(
-    'outil Nœuds : éditer une forme paramétrique la convertit en tracé libre',
+    'outil Plume (édition de nœuds) : éditer une forme paramétrique la convertit en tracé libre',
     (tester) async {
       final session = await _pumpCanvas(tester);
       session.selectTool('shape');
@@ -626,7 +657,7 @@ void main() {
       final layerId = session.selectedLayer!.id;
       expect(session.selectedLayer!.vector!.shape, isNotNull);
 
-      session.selectTool('nodes');
+      session.selectTool('pen');
       await tester.pump();
       await _dragDoc(tester, const Offset(20, 20), const Offset(30, 30));
 
@@ -659,7 +690,7 @@ void main() {
   });
 
   testWidgets(
-    'outil Nœuds : un clic avec micro-mouvement sélectionne sans déplacer',
+    'outil Plume (édition de nœuds) : un clic avec micro-mouvement sélectionne sans déplacer',
     (tester) async {
       final session = await _pumpCanvas(tester);
       session.addVectorLayer(
@@ -670,7 +701,7 @@ void main() {
         ]),
       );
       final layerId = session.selectedLayer!.id;
-      session.selectTool('nodes');
+      session.selectTool('pen');
       await tester.pump();
 
       final gesture = await tester.startGesture(
@@ -715,74 +746,8 @@ void main() {
     },
   );
 
-  testWidgets('outil Nœuds : double-tap sur une ancre bascule lissage', (
-    tester,
-  ) async {
-    final session = await _pumpCanvas(tester);
-    session.addVectorLayer(
-      _pathVector(const [
-        VectorPointData(20, 20),
-        VectorPointData(50, 20),
-        VectorPointData(50, 50),
-      ]),
-    );
-    final layerId = session.selectedLayer!.id;
-    session.selectTool('nodes');
-    await tester.pump();
-
-    final pos = _screenOf(tester, const Offset(50, 20));
-    await tester.tapAt(pos);
-    await tester.pump(const Duration(milliseconds: 80));
-    await tester.tapAt(pos);
-    await tester.pump();
-
-    final layer = session.layers.firstWhere((l) => l.id == layerId);
-    final node = layer.vector!.path.subpaths.single.nodes[1];
-    expect(node.smooth, isTrue);
-    expect(node.inHandle, isNotNull);
-    expect(node.outHandle, isNotNull);
-    expect(node.inHandle!.x, closeTo(-node.outHandle!.x, 0.001));
-    expect(node.inHandle!.y, closeTo(-node.outHandle!.y, 0.001));
-    expect(session.updatedVectorIds, contains(layerId));
-  });
-
-  testWidgets('outil Nœuds : supprimer le nœud sélectionné depuis le panneau', (
-    tester,
-  ) async {
-    final session = await _pumpCanvas(tester);
-    session.addVectorLayer(
-      _pathVector(const [
-        VectorPointData(20, 20),
-        VectorPointData(50, 20),
-        VectorPointData(50, 50),
-      ]),
-    );
-    final layerId = session.selectedLayer!.id;
-    session.selectTool('nodes');
-    await tester.pump();
-
-    // Sélectionne le nœud du milieu.
-    await tester.tapAt(_screenOf(tester, const Offset(50, 20)));
-    await tester.pump();
-    expect(selectedNodeRef.value, const NodeRef(0, 1));
-
-    await _pumpNodesPill(tester, session);
-    final deleteButton = find.byKey(const ValueKey('vector-node-delete'));
-    expect(deleteButton, findsOneWidget);
-    await tester.ensureVisible(deleteButton);
-    await tester.tap(deleteButton);
-    await tester.pump();
-
-    final layer = session.layers.firstWhere((l) => l.id == layerId);
-    final nodes = layer.vector!.path.subpaths.single.nodes;
-    expect(nodes, hasLength(2));
-    expect(nodes.first.point.x, closeTo(20, 0.01));
-    expect(nodes.last.point.x, closeTo(50, 0.01));
-    expect(session.updatedVectorIds, contains(layerId));
-  });
-
   testWidgets(
-    'outil Nœuds : ajouter un nœud au milieu du segment sélectionné',
+    'outil Plume (édition de nœuds) : double-tap sur une ancre bascule lissage',
     (tester) async {
       final session = await _pumpCanvas(tester);
       session.addVectorLayer(
@@ -793,7 +758,75 @@ void main() {
         ]),
       );
       final layerId = session.selectedLayer!.id;
-      session.selectTool('nodes');
+      session.selectTool('pen');
+      await tester.pump();
+
+      final pos = _screenOf(tester, const Offset(50, 20));
+      await tester.tapAt(pos);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(pos);
+      await tester.pump();
+
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      final node = layer.vector!.path.subpaths.single.nodes[1];
+      expect(node.smooth, isTrue);
+      expect(node.inHandle, isNotNull);
+      expect(node.outHandle, isNotNull);
+      expect(node.inHandle!.x, closeTo(-node.outHandle!.x, 0.001));
+      expect(node.inHandle!.y, closeTo(-node.outHandle!.y, 0.001));
+      expect(session.updatedVectorIds, contains(layerId));
+    },
+  );
+
+  testWidgets(
+    'outil Plume (édition de nœuds) : supprimer le nœud sélectionné depuis le panneau',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(20, 20),
+          VectorPointData(50, 20),
+          VectorPointData(50, 50),
+        ]),
+      );
+      final layerId = session.selectedLayer!.id;
+      session.selectTool('pen');
+      await tester.pump();
+
+      // Sélectionne le nœud du milieu.
+      await tester.tapAt(_screenOf(tester, const Offset(50, 20)));
+      await tester.pump();
+      expect(selectedNodeRef.value, const NodeRef(0, 1));
+
+      await _pumpNodesPill(tester, session);
+      final deleteButton = find.byKey(const ValueKey('vector-node-delete'));
+      expect(deleteButton, findsOneWidget);
+      await tester.ensureVisible(deleteButton);
+      await tester.tap(deleteButton);
+      await tester.pump();
+
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      final nodes = layer.vector!.path.subpaths.single.nodes;
+      expect(nodes, hasLength(2));
+      expect(nodes.first.point.x, closeTo(20, 0.01));
+      expect(nodes.last.point.x, closeTo(50, 0.01));
+      expect(session.updatedVectorIds, contains(layerId));
+    },
+  );
+
+  testWidgets(
+    'outil Plume (édition de nœuds) : ajouter un nœud au milieu du segment sélectionné',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(20, 20),
+          VectorPointData(50, 20),
+          VectorPointData(50, 50),
+        ]),
+      );
+      final layerId = session.selectedLayer!.id;
+      session.selectTool('pen');
       await tester.pump();
       await tester.tapAt(_screenOf(tester, const Offset(20, 20)));
       await tester.pump();
