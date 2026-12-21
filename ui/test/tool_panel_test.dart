@@ -158,7 +158,7 @@ void main() {
     expect(primarySize.height, 2 * 40 + 6);
     expect(selectionSize.width, 46);
     expect(selectionSize.height, 2 * 40 + 6);
-    expect(drawingSize.height, 2 * 40 + 6);
+    expect(drawingSize.height, 40 + 6);
     expect(photoSize.height, 4 * 40 + 6);
     expect(cropSize.height, 2 * 40 + 6);
     // Ordre vertical à droite : Disposition + Recadrage, sélection pixel,
@@ -337,8 +337,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    // La pilule dessin contient Dessin (tous les modes dont Saturer et
-    // Remplissage) puis Tampon & réparation.
+    // La pilule dessin contient Dessin et tous ses modes ; Tampon &
+    // réparation n'est plus un outil du rail.
     final drawingToolButtons =
         find
             .descendant(
@@ -361,10 +361,10 @@ void main() {
           );
     expect(drawingToolButtons.map((element) => element.widget.key).toList(), [
       const ValueKey('rail-tool-draw'),
-      const ValueKey('rail-tool-patch'),
     ]);
     expect(find.byKey(const ValueKey('rail-tool-fill')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-detailBrush')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-tool-patch')), findsNothing);
     // Les outils vectoriels et texte sont masqués sur un calque raster.
     expect(find.byKey(const ValueKey('rail-tool-pen')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-shape')), findsNothing);
@@ -1048,7 +1048,7 @@ void main() {
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(500, 560);
+    tester.view.physicalSize = const Size(500, 480);
     addTearDown(tester.view.reset);
 
     final session = MockSession();
@@ -1108,7 +1108,7 @@ void main() {
       );
     }
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('rail-tool-patch')),
+      find.byKey(const ValueKey('rail-tool-wand')),
       120,
       scrollable: scrollable,
     );
@@ -1117,9 +1117,9 @@ void main() {
     expect(before, greaterThan(0));
 
     // Sélectionner l'outil remplace la colonne d'outils par ses options.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-patch')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-wand')));
     await tester.pumpAndSettle();
-    expect(session.activeToolId, 'patch');
+    expect(session.activeToolId, 'wand');
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byKey(const ValueKey('editor-options-row')), findsOneWidget);
@@ -1189,6 +1189,8 @@ void main() {
         'Adoucir',
         'Exposition',
         'Saturer',
+        'Clonage',
+        'Réparation',
         'Remplissage',
         'Gomme',
       ]) {

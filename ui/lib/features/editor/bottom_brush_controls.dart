@@ -90,6 +90,8 @@ class BottomDrawModeSwitch extends StatelessWidget {
     'Adoucir' => Icons.blur_circular,
     'Exposition' => Icons.brightness_high,
     'Saturer' => Icons.palette,
+    'Clonage' => Icons.content_copy,
+    'Réparation' => Icons.healing,
     'Remplissage' => Icons.format_color_fill,
     'Gomme' => Icons.cleaning_services_outlined,
     _ => Icons.brush,

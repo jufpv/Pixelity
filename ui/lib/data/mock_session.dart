@@ -242,6 +242,8 @@ class MockSession extends ImaginSession {
       'Adoucir' => ('Adoucir', Icons.blur_circular),
       'Exposition' => ('Exposition', Icons.exposure),
       'Saturer' => ('Saturer', Icons.palette),
+      'Clonage' => ('Clonage', Icons.content_copy),
+      'Réparation' => ('Réparation', Icons.healing),
       _ => null,
     },
     'arrange' =>

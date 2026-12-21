@@ -25,6 +25,8 @@ void main() {
         'Adoucir',
         'Exposition',
         'Saturer',
+        'Clonage',
+        'Réparation',
         'Remplissage',
         'Gomme',
       ]);
@@ -52,6 +54,7 @@ void main() {
         'warp',
         'fill',
         'detailBrush',
+        'patch',
       ]) {
         expect(
           catalog.hiddenRailToolIds.contains(legacy),
@@ -131,6 +134,7 @@ void main() {
       'warp',
       'fill',
       'detailBrush',
+      'patch',
     ]) {
       expect(
         find.byKey(ValueKey('rail-tool-$hidden')),
@@ -183,18 +187,13 @@ void main() {
     expect(find.byKey(const ValueKey('rail-tool-fill')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-detailBrush')), findsNothing);
 
-    // Tampon & réparation reste dans la pilule de dessin, sous Dessin, et
-    // quitte la pilule photo.
+    // Tampon & réparation disparaît aussi du rail : Clonage et Réparation
+    // sont désormais des modes de Dessin.
+    expect(find.byKey(const ValueKey('rail-tool-patch')), findsNothing);
     final drawButton = find.byKey(const ValueKey('rail-tool-draw'));
-    final patchButton = find.byKey(const ValueKey('rail-tool-patch'));
     expect(
-      find.descendant(of: drawingPill, matching: patchButton),
+      find.descendant(of: drawingPill, matching: drawButton),
       findsOneWidget,
-    );
-    expect(find.descendant(of: photoPill, matching: patchButton), findsNothing);
-    expect(
-      tester.getCenter(patchButton).dy,
-      greaterThan(tester.getCenter(drawButton).dy),
     );
   });
 
@@ -216,9 +215,8 @@ void main() {
       expect(session.history.last.label, expectedLabel, reason: '$tool/$mode');
     }
 
-    strokeWith('patch', 'Clonage', 'Clonage');
-    strokeWith('patch', 'Objet', 'Réparation');
-    strokeWith('patch', 'Correcteur', 'Réparation');
+    strokeWith('draw', 'Clonage', 'Clonage');
+    strokeWith('draw', 'Réparation', 'Réparation');
     strokeWith('draw', 'Estompe', 'Estompe');
     strokeWith('draw', 'Netteté', 'Netteté');
     strokeWith('draw', 'Adoucir', 'Adoucir');

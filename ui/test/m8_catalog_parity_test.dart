@@ -218,6 +218,8 @@ void main() {
           'Adoucir',
           'Exposition',
           'Saturer',
+          'Clonage',
+          'Réparation',
           'Remplissage',
           'Gomme',
         ], 'Peinture');

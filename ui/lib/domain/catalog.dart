@@ -126,8 +126,8 @@ const List<String> primaryToolIds = [
 const List<String> topRightToolIds = ['arrange', 'crop'];
 
 /// Outils historiques conservés pour compatibilité mais retirés des rails :
-/// leurs variantes sont fusionnées dans des outils à modes (`wand`, `patch`,
-/// `draw`, `arrange` en mode Déformation).
+/// leurs variantes sont fusionnées dans des outils à modes (`wand`, `draw`,
+/// `arrange` en mode Déformation).
 const Set<String> hiddenRailToolIds = <String>{
   'colorSelect',
   'clone',
@@ -140,6 +140,7 @@ const Set<String> hiddenRailToolIds = <String>{
   'warp',
   'fill',
   'detailBrush',
+  'patch',
 };
 
 const List<ToolSpec> tools = [
@@ -331,6 +332,8 @@ const List<ToolSpec> tools = [
           'Adoucir',
           'Exposition',
           'Saturer',
+          'Clonage',
+          'Réparation',
           'Remplissage',
           'Gomme',
         ],

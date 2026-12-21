@@ -35,7 +35,7 @@ Future<MockSession> _pumpEditor(
 
 void main() {
   testWidgets(
-    'les outils photo fusionnés sont accessibles depuis le rail et ouvrent leurs réglages',
+    'les outils déplacés dans Dessin disparaissent du rail et Déformation reste sans options',
     (tester) async {
       final session = await _pumpEditor(tester);
       final scrollable = find.descendant(
@@ -44,37 +44,18 @@ void main() {
       );
       expect(scrollable, findsOneWidget);
 
-      expect(find.byKey(const ValueKey('rail-tool-detailBrush')), findsNothing);
-      for (final (id, pillKey) in const [('patch', 'bottom-pill-patch')]) {
-        final close = find.byKey(const ValueKey('bottom-options-close-button'));
-        if (close.evaluate().isNotEmpty) {
-          await tester.tap(close);
-          await tester.pumpAndSettle();
-        }
-        final button = find.byKey(ValueKey('rail-tool-$id'));
-        await tester.ensureVisible(button);
-        await tester.pumpAndSettle();
-        await tester.tap(button);
-        await tester.pumpAndSettle();
-        expect(session.activeToolId, id);
-        expect(find.byType(ToolSettingsPanel), findsNothing, reason: id);
-        expect(find.byType(BottomToolPill), findsOneWidget, reason: id);
-        expect(find.byKey(ValueKey(pillKey)), findsOneWidget, reason: id);
+      for (final hidden in const ['detailBrush', 'patch', 'fill', 'warp']) {
+        expect(
+          find.byKey(ValueKey('rail-tool-$hidden')),
+          findsNothing,
+          reason: hidden,
+        );
       }
 
       // La Déformation n'est plus un outil racine : elle est portée par le
       // mode Déformation de Disposition, sans options hors canevas.
-      await tester.tap(
-        find.byKey(const ValueKey('bottom-options-close-button')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('rail-tool-warp')), findsNothing);
       final arrangeButton = find.byKey(const ValueKey('rail-tool-arrange'));
-      await tester.scrollUntilVisible(
-        arrangeButton,
-        100,
-        scrollable: scrollable,
-      );
+      await tester.ensureVisible(arrangeButton);
       await tester.pumpAndSettle();
       await tester.tap(arrangeButton);
       await tester.pumpAndSettle();
@@ -98,19 +79,16 @@ void main() {
       }
       expect(find.byKey(const ValueKey('canvas-overlay')), findsOneWidget);
 
-      session.selectTool('patch');
+      // Clonage et Réparation sont des modes de Dessin, sans pastille Tampon.
+      session.selectTool('draw');
       await tester.pumpAndSettle();
-      final toggle = find.byKey(
-        const ValueKey('control-toggle-tool:patch-sampleAll'),
+      await tester.tap(find.byKey(const ValueKey('draw-mode-Clonage')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('bottom-pill-patch')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-patch-options')),
+        findsNothing,
       );
-      await tester.ensureVisible(toggle);
-      await tester.tap(toggle);
-      await tester.pump();
-      final sampleAll = catalog
-          .toolById('patch')!
-          .options
-          .firstWhere((option) => option.id == 'sampleAll');
-      expect(session.numberValue('tool:patch', sampleAll), 1);
     },
   );
 

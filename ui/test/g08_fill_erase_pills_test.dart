@@ -194,6 +194,8 @@ void main() {
         'Adoucir',
         'Exposition',
         'Saturer',
+        'Clonage',
+        'Réparation',
         'Remplissage',
         'Gomme',
       ];
@@ -218,6 +220,8 @@ void main() {
         ('Adoucir', Icons.blur_circular),
         ('Exposition', Icons.brightness_high),
         ('Saturer', Icons.palette),
+        ('Clonage', Icons.content_copy),
+        ('Réparation', Icons.healing),
         ('Remplissage', Icons.format_color_fill),
       ]) {
         expect(
@@ -388,7 +392,7 @@ void main() {
   );
 
   testWidgets(
-    'Netteté, Adoucir, Exposition et Saturer restent sur les variables communes',
+    'Netteté, Adoucir, Exposition, Saturer, Clonage et Réparation restent sur les variables communes',
     (tester) async {
       final session = await _pumpTool(tester, 'draw');
       final tool = catalog.toolById('draw')!;

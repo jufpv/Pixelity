@@ -246,3 +246,69 @@ fn dessin_saturer_est_un_mode_de_dessin_sur_les_reglages_communs() {
         Some(imagin_core::ControlValue::Choice("Saturer".into()))
     );
 }
+
+fn dessin_motif_pour_clone_et_reparation() -> SessionState {
+    let mut state = new_state(64, 64);
+    apply(&mut state, SessionCommand::SelectTool("draw".to_string()));
+    for (id, value) in [
+        ("hardness", 1.0),
+        ("opacity", 1.0),
+        ("flow", 1.0),
+        ("smoothing", 0.0),
+        ("spacing", 0.08),
+    ] {
+        set_number(&mut state, "tool:draw", id, value);
+    }
+    set_number(&mut state, "tool:draw", "color", 0xFF2040A0u32 as f64);
+    set_number(&mut state, "tool:draw", "size", 500.0);
+    stroke(&mut state, &[(32.0, 32.0)]);
+    set_number(&mut state, "tool:draw", "color", 0xFFD02020u32 as f64);
+    set_number(&mut state, "tool:draw", "size", 12.0);
+    stroke(&mut state, &[(32.0, 32.0)]);
+    state
+}
+
+#[test]
+fn dessin_clonage_et_reparation_reutilisent_les_reglages_communs() {
+    // Clonage : source automatique à droite, taille/durété/opacité/flux du Dessin.
+    let mut clone = dessin_motif_pour_clone_et_reparation();
+    let clone_baseline = compose_document(&clone.document_model()).pixels;
+    set_choice(&mut clone, "tool:draw", "mode", "Clonage");
+    set_number(&mut clone, "tool:draw", "size", 12.0);
+    set_number(&mut clone, "tool:draw", "hardness", 1.0);
+    set_number(&mut clone, "tool:draw", "opacity", 1.0);
+    set_number(&mut clone, "tool:draw", "flow", 1.0);
+    set_number(&mut clone, "tool:draw", "spacing", 0.08);
+    set_number(&mut clone, "tool:draw", "smoothing", 0.0);
+    stroke(&mut clone, &[(20.0, 32.0)]);
+    let clone_snapshot = clone.snapshot();
+    let clone_entry = clone_snapshot.history.last().expect("historique clone");
+    assert_eq!(clone_entry.label, "Clonage — Calque 1");
+    assert_eq!(clone_entry.icon, "content_copy");
+    assert_ne!(
+        compose_document(&clone.document_model()).pixels,
+        clone_baseline,
+        "le clonage doit copier la source sur le calque actif"
+    );
+
+    // Réparation : mêmes variables partagées, sans options Tampon dédiées.
+    let mut repair = dessin_motif_pour_clone_et_reparation();
+    let repair_baseline = compose_document(&repair.document_model()).pixels;
+    set_choice(&mut repair, "tool:draw", "mode", "Réparation");
+    set_number(&mut repair, "tool:draw", "size", 20.0);
+    set_number(&mut repair, "tool:draw", "hardness", 1.0);
+    set_number(&mut repair, "tool:draw", "opacity", 1.0);
+    set_number(&mut repair, "tool:draw", "flow", 1.0);
+    set_number(&mut repair, "tool:draw", "spacing", 0.08);
+    set_number(&mut repair, "tool:draw", "smoothing", 0.0);
+    stroke(&mut repair, &[(32.0, 32.0), (36.0, 32.0)]);
+    let repair_snapshot = repair.snapshot();
+    let repair_entry = repair_snapshot.history.last().expect("historique réparation");
+    assert_eq!(repair_entry.label, "Réparation — Calque 1");
+    assert_eq!(repair_entry.icon, "healing");
+    assert_ne!(
+        compose_document(&repair.document_model()).pixels,
+        repair_baseline,
+        "la réparation doit reconstruire la zone marquée"
+    );
+}
