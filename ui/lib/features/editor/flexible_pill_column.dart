@@ -24,6 +24,7 @@ class FlexiblePillColumn extends StatefulWidget {
     required this.child,
     this.scrollKey,
     this.width = pillColumnWidth,
+    this.alignment = Alignment.center,
   });
 
   final Widget child;
@@ -33,6 +34,10 @@ class FlexiblePillColumn extends StatefulWidget {
 
   /// Largeur cible de la colonne ; bornée par l'espace disponible.
   final double width;
+
+  /// Alignement du contenu lorsqu'il tient dans la hauteur disponible :
+  /// centré pour le rail d'outils, en haut pour la colonne d'options.
+  final AlignmentGeometry alignment;
 
   @override
   State<FlexiblePillColumn> createState() => _FlexiblePillColumnState();
@@ -64,10 +69,8 @@ class _FlexiblePillColumnState extends State<FlexiblePillColumn> {
             return true;
           },
           child: ScrollConfiguration(
-            behavior: ScrollConfiguration.of(context).copyWith(
-              overscroll: false,
-              scrollbars: false,
-            ),
+            behavior: ScrollConfiguration.of(context)
+                .copyWith(overscroll: false, scrollbars: false),
             child: SingleChildScrollView(
               key: widget.scrollKey,
               controller: _controller,
@@ -78,7 +81,7 @@ class _FlexiblePillColumnState extends State<FlexiblePillColumn> {
                 constraints: BoxConstraints(
                   minHeight: height > 56 ? height - 56 : 0,
                 ),
-                child: Center(child: content),
+                child: Align(alignment: widget.alignment, child: content),
               ),
             ),
           ),

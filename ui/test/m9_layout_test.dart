@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/app.dart';
 import 'package:pixelity/core/floating_card.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/settings/settings_screen.dart';
@@ -130,11 +132,32 @@ void main() {
       expect(pill.left, greaterThanOrEqualTo(row.left - 0.5));
       expect(pill.right, lessThanOrEqualTo(row.right + 0.5));
       expect(pill.center.dx, closeTo(row.center.dx, 1));
-      // Le défilement vertical de la colonne reste dans la zone du dock.
-      expect(viewport.top, closeTo(row.top + 46 + 8, 1));
+      // Le défilement vertical occupe toute la zone du dock, croix de
+      // fermeture comprise : elle reste en tête du contenu scrollable.
+      expect(viewport.top, closeTo(row.top, 1));
       expect(viewport.bottom, closeTo(row.bottom, 1));
       expect(viewport.left, closeTo(row.left, 1));
       expect(viewport.right, closeTo(row.right, 1));
+      final closePill = find.byKey(const ValueKey('bottom-options-close'));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('bottom-tool-pill-scroll')),
+          matching: closePill,
+        ),
+        findsOneWidget,
+      );
+      final closeBefore = tester.getTopLeft(closePill).dy;
+      expect(closeBefore, greaterThanOrEqualTo(viewport.top));
+      await tester.drag(
+        find.byKey(const ValueKey('bottom-tool-pill-scroll')),
+        const Offset(0, -120),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(closePill).dy,
+        lessThan(closeBefore),
+        reason: 'la croix de fermeture doit défiler avec les options',
+      );
       expect(find.byType(BottomToolPill), findsOneWidget);
     },
   );

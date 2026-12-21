@@ -371,8 +371,15 @@ void main() {
       final viewport = tester.getRect(scroll);
       expect(viewport.right, closeTo(390 - 8, 1));
       expect(viewport.left, closeTo(390 - 8 - 46, 1));
-      expect(viewport.top, closeTo(62 + 46 + 8, 1));
+      expect(viewport.top, closeTo(62, 1));
       expect(viewport.bottom, closeTo(480 - 8, 1));
+      expect(
+        find.descendant(
+          of: scroll,
+          matching: find.byKey(const ValueKey('bottom-options-close')),
+        ),
+        findsOneWidget,
+      );
       for (final key in const [
         'bottom-pill-pen-mode',
         'bottom-pill-colors',
@@ -454,10 +461,18 @@ void main() {
     final shapes = tester.getRect(
       find.byKey(const ValueKey('bottom-pill-shapes')),
     );
+    final close = tester.getRect(
+      find.byKey(const ValueKey('bottom-options-close')),
+    );
     expect(zone.right, closeTo(1200 - 8, 1));
     expect(zone.left, closeTo(1200 - 8 - 46, 1));
-    expect(zone.top, closeTo(62 + 46 + 8, 1));
+    expect(zone.top, closeTo(62, 1));
     expect(zone.bottom, closeTo(900 - 8, 1));
+    // La croix de fermeture est en tête de la zone scrollable, suivie des
+    // pilules d'options.
+    expect(close.top, closeTo(zone.top + 28, 1));
+    expect(close.bottom, lessThan(mode.top));
+    expect(mode.top - close.bottom, closeTo(8, 1));
     expect(mode.top, lessThan(first.top));
     expect(first.top, lessThan(second.top));
     expect(mode.center.dx, closeTo(first.center.dx, 0.5));

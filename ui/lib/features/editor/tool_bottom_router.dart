@@ -70,12 +70,13 @@ Widget? buildBottomToolPill(
   VoidCallback? onEditText,
   Set<String> activePanels = const {},
   Axis axis = Axis.horizontal,
+  Widget? header,
 }) {
   final tool = session.activeTool;
   if (!usesBottomToolPill(tool.id, migrated: migrated)) return null;
 
   BottomToolPill zone(List<Widget> pills) =>
-      BottomToolPill(pills: pills, axis: axis);
+      BottomToolPill(pills: pills, axis: axis, header: header);
 
   if (tool.id == catalog.layerSelectToolId) {
     return zone([

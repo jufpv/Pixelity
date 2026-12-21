@@ -50,6 +50,7 @@ class BottomToolPill extends StatelessWidget {
     this.children,
     this.axis = Axis.horizontal,
     this.maxWidth = 920,
+    this.header,
   }) : assert(pills != null || children != null);
 
   /// Orientation de la pile de pilules : horizontale historique ou verticale
@@ -63,6 +64,11 @@ class BottomToolPill extends StatelessWidget {
   final List<Widget>? children;
 
   final double maxWidth;
+
+  /// Élément optionnel placé en tête de la colonne verticale, dans la même
+  /// zone de défilement que les pilules (par exemple la croix de fermeture
+  /// des options d'outil).
+  final Widget? header;
 
   ScrollConfiguration _noOverscroll(BuildContext context, Widget child) {
     return ScrollConfiguration(
@@ -152,6 +158,13 @@ class BottomToolPill extends StatelessWidget {
 
   Widget _verticalZone(BuildContext context) {
     final items = <Widget>[];
+    final header = this.header;
+    if (header != null) {
+      items.add(header);
+      if (pills!.isNotEmpty) {
+        items.add(const SizedBox(height: Gaps.s));
+      }
+    }
     for (var i = 0; i < pills!.length; i++) {
       if (i > 0) items.add(const SizedBox(height: Gaps.s));
       items.add(
@@ -178,6 +191,7 @@ class BottomToolPill extends StatelessWidget {
           return FlexiblePillColumn(
             scrollKey: const ValueKey('bottom-tool-pill-scroll'),
             width: width,
+            alignment: header == null ? Alignment.center : Alignment.topCenter,
             child: content,
           );
         },
@@ -232,14 +246,18 @@ class OptionsClosePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Pill(
-      key: const ValueKey('bottom-options-close'),
-      child: PillButton(
-        key: const ValueKey('bottom-options-close-button'),
-        icon: Icons.close,
-        tooltip: 'Fermer',
-        active: false,
-        onTap: onTap,
+    return FadingPill(
+      builder: (context, fadeMask, blurFactor) => Pill(
+        key: const ValueKey('bottom-options-close'),
+        fadeMask: fadeMask,
+        blurFactor: blurFactor,
+        child: PillButton(
+          key: const ValueKey('bottom-options-close-button'),
+          icon: Icons.close,
+          tooltip: 'Fermer',
+          active: false,
+          onTap: onTap,
+        ),
       ),
     );
   }

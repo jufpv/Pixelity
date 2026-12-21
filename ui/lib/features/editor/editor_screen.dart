@@ -439,6 +439,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 onEditText: _toggleTextEditor,
                 activePanels: _activePanels(),
                 axis: Axis.vertical,
+                header: OptionsClosePill(onTap: _closeOptions),
               );
               return pill ?? const SizedBox.shrink();
             },
@@ -674,13 +675,7 @@ class _EditorScreenState extends State<EditorScreen> {
                           session.activeToolId == 'text')
                   ? KeyedSubtree(
                       key: const ValueKey('editor-options-row'),
-                      child: Column(
-                        children: [
-                          OptionsClosePill(onTap: _closeOptions),
-                          const SizedBox(height: Gaps.s),
-                          Expanded(child: bottomPill),
-                        ],
-                      ),
+                      child: bottomPill,
                     )
                   : KeyedSubtree(
                       key: const ValueKey('editor-rail'),
