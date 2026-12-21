@@ -344,6 +344,17 @@ Flutter isolate (UI) ──commandes typées──▶ SessionHandle (pixelity-ff
 
 ---
 
+### 5.1 Contrat Dart de session
+
+`ui/lib/domain/session.dart` sépare le **contrat pur** `PixelitySession`
+(abstract, sans état ni comportement par défaut) de `PixelitySessionBase`, qui
+regroupe les implémentations par défaut et l'état métier partagé (sélection
+multiple de calques, dégradés de l'outil Forme). `FfiSession` et le double de
+test `MockSession` étendent la base ; `StartupFailureSession` est une session
+inerte minimale qui n'hérite plus du double de test. `createAppSession()` ne
+retombe plus sur une session locale : un échec du pont Rust produit un écran de
+démarrage bloquant explicite.
+
 ## 6. Contrat FFI
 
 Surface générée par `flutter_rust_bridge` v2 (2.13), épinglée et documentée par ADR-0001 :
@@ -680,23 +691,21 @@ lib/
   (`PixelitySession.requestViewport`) et affiche l'image RGBA composée par Rust
   (`CanvasFrame` décodée en `ui.Image`). La demande est anti-rebondie (80–120 ms)
   et bornée à la taille de l'écran (2 048 px max sur le grand côté). Sans frame
-  (double de test `MockSession`, web, macOS sans build), le canevas retombe sur
-  l'illustration procédurale de M1, à l'identique — les captures de référence
-  restent donc stables.
-- **Canevas M4** : avec le cœur Rust, un doigt agit avec l'outil actif
-  (pinceau/gomme avec pression et inclinaison stylet, sélections par
-  glissement/lasso/polygone/baguette, recadrage avec grille et redressement,
-  déplacement de calque) ; deux doigts pan/zoom. Un `Listener` brut reçoit les
+  (chargement initial), seul le damier de transparence est affiché : il n'existe
+  plus d'illustration procédurale ni de filtre Dart de repli.
+- **Canevas M4** : un doigt agit avec l'outil actif (pinceau/gomme avec pression
+  et inclinaison stylet, sélections par glissement/lasso/polygone/baguette,
+  recadrage avec grille et redressement, déplacement de calque) ; deux doigts
+  pan/zoom, et l'outil Main pan à un doigt. Un `Listener` brut reçoit les
   événements pointeur (pression/inclinaison) ; les aperçus de sélection, de
   lasso, de recadrage et le curseur pinceau sont peints localement. Le double
-  local `MockSession` conserve le comportement M1 (pan/zoom au glissement) pour
-  les tests et captures.
-- **Canevas M5** : avec une frame Rust, aucun `ColorFilter` Dart n'est superposé
-  (les réglages et le profil sont déjà rendus) ; le filtre `CanvasPreview` reste
-  réservé au repli procédural/`MockSession`. Les demandes de frame liées aux
-  réglages, au profil ou à l'avant/après sont anti-rebondies à **16 ms**
-  (pan/zoom 90 ms, trait de pinceau 8 ms) ; un badge « Avant » s'affiche quand
-  `previewBypass` est actif.
+  de test `MockSession` vit désormais sous `ui/test/support/` et suit le même
+  chemin de gestes.
+- **Canevas M5** : aucun `ColorFilter` Dart n'est superposé aux frames
+  (les réglages et le profil sont déjà rendus par Rust). Les demandes de frame
+  liées aux réglages, au profil ou à l'avant/après sont anti-rebondies à
+  **16 ms** (pan/zoom 90 ms, trait de pinceau 8 ms) ; un badge « Avant »
+  s'affiche quand `previewBypass` est actif.
 - **Panneau Réglages M5** : `AdjustmentsPanel` expose l'histogramme
   (`HistogramView`, calcul à la demande via `computeHistogram`, anti-rebond
   200 ms, réponses obsolètes ignorées), le bouton « Avant / après », la
@@ -737,13 +746,22 @@ lib/
     sur l'appareil »/« Partager vers une autre application » ; l'action presse-
     papiers reste un placeholder V1. Les erreurs typées s'affichent dans la
     feuille sans la fermer ; l'état occupé désactive le bouton principal.
-  - `MockSession` fournit des octets factices et un stockage simulé pour les tests
-    et les captures ; les tests M6 (`m6_io_test.dart`, 15 tests) remplacent
+  - Le double de test `MockSession` (`ui/test/support/mock_session.dart`)
+    fournit des octets factices et un stockage simulé pour les tests et les
+    captures ; les tests M6 (`m6_io_test.dart`, 15 tests) remplacent
     `PlatformIo.instance` par un double et vérifient les échanges d'octets, les
     annulations, les erreurs et la bannière de reprise.
 - **Panneaux générés par descripteur** : Rust expose la liste des paramètres d'un réglage
   (`nom, type, min, max, défaut, pas, unité`) ; Flutter construit l'UI. ⇒ ajouter un réglage
   ne demande aucun code UI.
+- **Source de vérité du catalogue** : le catalogue descripteur n'est pas généré
+  depuis Rust à ce stade. `ui/lib/domain/catalog.dart` reste la source UI
+  (libellés, icônes, presets, ordre des contrôles) ; les constantes et bornes
+  moteur (`EFFECT_IDS`, `BLEND_MODES`, `adjustment_descriptors`, `retouch`)
+  restent la source Rust. La dérive est bloquée par les tests de parité croisés
+  `ui/test/m8_catalog_parity_test.dart` et
+  `core/pixelity-core/tests/m8_catalog_parity.rs` / `m8_effects.rs` ; une
+  génération FFI pourra remplacer cette duplication si le catalogue évolue.
 - État : `Riverpod` (ou `Bloc`) côté présentation ; l'état métier vit dans Rust, jamais dupliqué.
 - Aucun calcul d'image en Dart. Aucun `CustomPainter` pour la composition raster.
 - Accessibilité et cibles tactiles ≥ 48 dp ; thème sombre par défaut.

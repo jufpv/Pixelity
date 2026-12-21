@@ -1,16 +1,31 @@
-import '../../data/mock_session.dart';
 import '../../domain/session.dart';
 
 /// Session inerte qui porte uniquement un échec de démarrage bloquant.
 ///
 /// Elle n'est jamais utilisée comme session fonctionnelle : `PixelityApp`
-/// détecte [startupFailure] et affiche l'écran d'erreur strict à la place des
-/// documents. L'héritage de `MockSession` ne sert qu'à satisfaire le contrat
-/// abstrait sans dupliquer des dizaines de méthodes ; aucune capacité de
-/// rendu/repli n'est exposée à l'interface.
-class StartupFailureSession extends MockSession {
+/// détecte [startupFailure] et affiche l'écran d'erreur à la place des
+/// documents. Les membres du contrat non utilisés par cet écran ne sont
+/// jamais appelés ; ils lèvent une erreur claire via [noSuchMethod] plutôt que
+/// d'exposer un repli fonctionnel caché.
+class StartupFailureSession extends PixelitySessionBase {
   StartupFailureSession(this.startupFailure);
 
   @override
   final StartupFailure startupFailure;
+
+  @override
+  String get language => 'Français';
+
+  @override
+  String get themeName => 'Sombre';
+
+  @override
+  String get activeToolId => 'hand';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    throw UnsupportedError(
+      'StartupFailureSession est inerte : ${invocation.memberName}',
+    );
+  }
 }

@@ -4,10 +4,11 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../domain/catalog.dart' as catalog;
-import '../domain/controls.dart';
-import '../domain/models.dart';
-import '../domain/session.dart';
+import 'package:pixelity/domain/catalog.dart' as catalog;
+import 'package:pixelity/domain/controls.dart';
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/domain/session.dart';
+
 import 'mock_thumbnail.dart';
 
 /// Implémentation locale de la session, conservée comme double de test.
@@ -15,7 +16,7 @@ import 'mock_thumbnail.dart';
 /// La production utilise `FfiSession` (cœur Rust). `MockSession` reste la
 /// référence de parité pour les tests d'interface et les captures, sans dépendre
 /// de la bibliothèque native.
-class MockSession extends PixelitySession {
+class MockSession extends PixelitySessionBase {
   MockSession() {
     _seedDocument();
   }
@@ -552,16 +553,17 @@ class MockSession extends PixelitySession {
     previewBypass: _previewBypass,
   );
 
-  static PixelityDocument _cloneDocument(PixelityDocument doc) => PixelityDocument(
-    name: doc.name,
-    width: doc.width,
-    height: doc.height,
-    resolution: doc.resolution,
-    colorSpace: doc.colorSpace,
-    bitDepth: doc.bitDepth,
-    dirty: doc.dirty,
-    seed: doc.seed,
-  );
+  static PixelityDocument _cloneDocument(PixelityDocument doc) =>
+      PixelityDocument(
+        name: doc.name,
+        width: doc.width,
+        height: doc.height,
+        resolution: doc.resolution,
+        colorSpace: doc.colorSpace,
+        bitDepth: doc.bitDepth,
+        dirty: doc.dirty,
+        seed: doc.seed,
+      );
 
   static PixelityLayer _cloneLayer(PixelityLayer layer) => PixelityLayer(
     id: layer.id,

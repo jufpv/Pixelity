@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pixelity/data/mock_session.dart';
+
+import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/adjustment_clipboard.dart';
 import 'package:pixelity/domain/catalog.dart' as catalog;
 
@@ -62,4 +66,42 @@ void main() {
     expect(AdjustmentClipboard.hasData, isFalse);
     expect(AdjustmentClipboard.count, 0);
   });
+
+  test(
+    'session scindée : contrat pur, base par défaut, MockSession hors lib',
+    () {
+      final source = File('lib/domain/session.dart').readAsStringSync();
+      final contractStart = source.indexOf('abstract class PixelitySession ');
+      final baseStart = source.indexOf('abstract class PixelitySessionBase ');
+      expect(contractStart, isNonNegative);
+      expect(baseStart, greaterThan(contractStart));
+      final contract = source.substring(contractStart, baseStart);
+      final base = source.substring(
+        baseStart,
+        source.indexOf('\n/// Description d\'un démarrage refusé'),
+      );
+
+      // Le contrat ne porte ni état métier ni implémentation par défaut.
+      expect(contract, isNot(contains('_selectedLayerGroup')));
+      expect(contract, isNot(contains('_shapeFillGradient')));
+      expect(contract, isNot(contains('_shapeGradientOverlayVisible')));
+      expect(contract, isNot(contains('notifyListeners')));
+      // La base partagée porte l'état de sélection multiple et les dégradés.
+      expect(base, contains('_selectedLayerGroup'));
+      expect(base, contains('_shapeFillGradient'));
+      expect(base, contains('_shapeGradientOverlayVisible'));
+      expect(base, contains('extends PixelitySession'));
+
+      // Plus aucun repli de production ni double de test dans lib/.
+      expect(File('lib/data/mock_session.dart').existsSync(), isFalse);
+      expect(File('lib/data/mock_thumbnail.dart').existsSync(), isFalse);
+      final bootstrap = File('lib/data/bootstrap.dart').readAsStringSync();
+      expect(bootstrap, isNot(contains('mock_session')));
+      expect(bootstrap, isNot(contains('return MockSession')));
+      final startup = File('lib/features/startup/startup_failure_session.dart')
+          .readAsStringSync();
+      expect(startup, isNot(contains('mock_session')));
+      expect(startup, contains('extends PixelitySessionBase'));
+    },
+  );
 }

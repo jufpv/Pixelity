@@ -6,7 +6,7 @@ import 'package:pixelity/core/floating_window.dart';
 import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
-import 'package:pixelity/data/mock_session.dart';
+import 'support/mock_session.dart';
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:material_ui/material_ui.dart';

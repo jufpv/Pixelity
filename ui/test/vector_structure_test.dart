@@ -37,7 +37,7 @@ void main() {
       expect(ffi, contains('_handle.cancelNodeEdit'));
       expect(ffi, contains('_liveSignal.emit()'));
 
-      final mock = read('lib/data/mock_session.dart');
+      final mock = read('test/support/mock_session.dart');
       expect(mock, isNot(contains('void updateVectorLayer')));
       expect(mock, contains('void beginNodeEdit('));
       expect(mock, contains('void updateNodeDrag('));

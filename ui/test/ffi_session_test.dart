@@ -6,7 +6,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/data/ffi_session.dart';
 import 'package:pixelity/data/frame_transport.dart';
-import 'package:pixelity/data/mock_session.dart';
+import 'support/mock_session.dart';
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/controls.dart';
 import 'package:pixelity/domain/models.dart';

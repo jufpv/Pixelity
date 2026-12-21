@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import '../domain/models.dart';
+import 'package:pixelity/domain/models.dart';
 
 /// Génère une vignette PNG déterministe pour le double de test [MockSession}.
 ///

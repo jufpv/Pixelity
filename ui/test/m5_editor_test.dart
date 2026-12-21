@@ -2,7 +2,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/theme.dart';
-import 'package:pixelity/data/mock_session.dart';
+
+import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/controls.dart';
 import 'package:pixelity/domain/session.dart';
@@ -143,7 +145,7 @@ void main() {
     },
   );
 
-  testWidgets('le repli procédural garde le filtre Dart pour l\'aperçu', (
+  testWidgets('sans frame, aucun filtre Dart ni illustration procédurale', (
     tester,
   ) async {
     final session = _FallbackPreviewSession();
@@ -153,7 +155,8 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const ValueKey('canvas-frame-image')), findsNothing);
-    expect(find.byType(ColorFiltered), findsOneWidget);
+    expect(find.byType(ColorFiltered), findsNothing);
+    expect(find.byKey(const ValueKey('canvas-checkerboard')), findsOneWidget);
   });
 
   testWidgets(

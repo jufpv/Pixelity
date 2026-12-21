@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pixelity/app.dart';
-import 'package:pixelity/data/mock_session.dart';
+import 'support/mock_session.dart';
 import 'package:pixelity/data/zero_copy_surface.dart';
 import 'package:pixelity/domain/session.dart';
 import 'package:pixelity/features/documents/documents_screen.dart';

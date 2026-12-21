@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/choice_pill.dart';
 import 'package:pixelity/core/floating_card.dart';
 import 'package:pixelity/core/theme.dart';
-import 'package:pixelity/data/mock_session.dart';
+import 'support/mock_session.dart';
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/controls.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';

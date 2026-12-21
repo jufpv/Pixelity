@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/app.dart';
 import 'package:pixelity/core/theme.dart';
-import 'package:pixelity/data/mock_session.dart';
+import 'support/mock_session.dart';
 import 'package:pixelity/data/platform_io.dart';
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/domain/session.dart';

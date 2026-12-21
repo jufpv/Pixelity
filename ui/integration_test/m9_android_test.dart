@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/app.dart';
 import 'package:pixelity/data/bootstrap.dart';
-import 'package:pixelity/data/mock_session.dart';
+import '../test/support/mock_session.dart';
 import 'package:pixelity/data/platform_io.dart';
 import 'package:pixelity/features/documents/documents_screen.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';

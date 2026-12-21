@@ -8,7 +8,6 @@ import '../features/startup/strict_gpu_gate.dart';
 import '../src/rust/api.dart' as rust;
 import '../src/rust/frb_generated.dart';
 import 'ffi_session.dart';
-import 'mock_session.dart';
 import 'zero_copy_surface.dart';
 
 /// Message principal de l'écran bloquant lorsque le strict GPU/zéro-copie
@@ -25,8 +24,9 @@ const String kStrictGpuStartupMessage =
 /// [StartupFailure] affiché comme écran bloquant — jamais de repli sur
 /// `MockSession` ni de viewport CPU/readback.
 ///
-/// Sur les autres plateformes (hôte de test, macOS), le comportement existant
-/// est conservé : repli sur `MockSession` si le pont Rust est indisponible.
+/// Sur les autres plateformes (hôte de test, macOS), un échec du pont Rust
+/// produit également une session d'échec explicite : il n'existe plus de
+/// session locale de repli dans le code de production.
 Future<PixelitySession> createAppSession() async {
   final strictGpu = Platform.isAndroid;
   try {
@@ -68,10 +68,7 @@ Future<PixelitySession> createAppSession() async {
         ].join('\n');
         debugPrint('PIXELITY_STRICT_GPU_REFUSED $detail');
         session.dispose();
-        return _strictStartupFailure(
-          reason: readiness.reason,
-          detail: detail,
-        );
+        return _strictStartupFailure(reason: readiness.reason, detail: detail);
       }
       debugPrint(
         'PIXELITY_STRICT_GPU_OK '
@@ -91,9 +88,18 @@ Future<PixelitySession> createAppSession() async {
         detail: '$error',
       );
     }
-    debugPrint('Pont Rust indisponible, repli sur MockSession : $error');
+    debugPrint('Pont Rust indisponible : $error');
     debugPrintStack(stackTrace: stackTrace);
-    return MockSession();
+    return StartupFailureSession(
+      StartupFailure(
+        title: 'Démarrage impossible',
+        message:
+            'Le moteur Pixelity (cœur Rust) n\'a pas pu être chargé. '
+            'Vérifiez l\'installation de l\'application puis réessayez.',
+        reason: 'moteur_indisponible',
+        detail: '$error',
+      ),
+    );
   }
 }
 

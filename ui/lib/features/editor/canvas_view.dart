@@ -108,8 +108,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   static const double _maxDragFramePixels = 262144;
 
   Offset _pan = Offset.zero;
-  double _lastGestureScale = 1;
-
   /// Vrai pendant une mise à jour de pincement qui va elle-même déclencher le
   /// rebuild : l'écouteur de zoom évite alors un `setState` redondant.
   bool _pinchUpdating = false;
@@ -678,8 +676,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       return const Center(child: Text('Aucun document'));
     }
 
-    final preview = session.preview;
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final rulerOffset = session.showRulers ? _ruler : 0.0;
@@ -795,7 +791,6 @@ class _CanvasPaneState extends State<CanvasPane> {
               child: _buildGestureLayer(
                 session: session,
                 doc: doc,
-                preview: preview,
                 frameRect: frameRect,
                 directTextureId: directTextureId,
                 origin: origin,
@@ -997,46 +992,19 @@ class _CanvasPaneState extends State<CanvasPane> {
     return '${doc.name}|${doc.width}x${doc.height}|${doc.seed}';
   }
 
-  static String _adjustmentStateOf(PixelitySession session) {
-    final ui =
-        '${session.document?.colorSpace ?? ''}|'
-        '${session.previewBypass ? 1 : 0}';
-    // Pour le cœur Rust, render_revision est la révision visuelle
-    // autoritative : inutile de mapper toute la pile de réglages à chaque
-    // échantillon de geste. Les états d'interface (profil, avant/après)
-    // restent suivis pour les reconstructions qui ne dépendent pas d'une
-    // frame (badge « Avant », repli procédural des doubles de test).
-    if (session.usesRustCore) return ui;
-    final applied = session.appliedAdjustments
-        .map((a) => '${a.instanceId}:${a.spec.id}:${a.enabled ? 1 : 0}')
-        .join(',');
-    return '$ui|$applied';
-  }
+  static String _adjustmentStateOf(PixelitySession session) =>
+      '${session.document?.colorSpace ?? ''}|'
+      '${session.previewBypass ? 1 : 0}';
 
   /// Empreinte des données qui modifient le rendu : dimensions effectives,
   /// révision de contenu du cœur (qui couvre calques, contenu, vue et
-  /// historique restauré) et état M5 (réglages appliqués, profil, avant/après).
-  /// Les événements sans effet visuel (sélection, outil, préférences) ne
-  /// relancent pas de rendu.
+  /// historique restauré) et état M5 (profil, avant/après). Les événements
+  /// sans effet visuel (sélection, outil, préférences) ne relancent pas de
+  /// rendu.
   String _contentSignatureOf(PixelitySession session) {
     final doc = session.document;
     if (doc == null) return '';
-    if (session.usesRustCore) {
-      // Le cœur Rust incrémente render_revision pour les calques (contenu,
-      // visibilité, opacité, fusion, ordre, masques, transformations) et les
-      // réglages : pas besoin de mapper tous les DTO de calques en Dart à
-      // chaque échantillon live.
-      return '${doc.width}x${doc.height}:${session.contentRevision}:'
-          '${_adjustmentStateOf(session)}';
-    }
-    final layers = session.layers
-        .map(
-          (layer) =>
-              '${layer.id}:${layer.visible ? 1 : 0}:${layer.hasMask ? 1 : 0}:'
-              '${layer.boundsX},${layer.boundsY},${layer.width}x${layer.height}',
-        )
-        .join('|');
-    return '${doc.width}x${doc.height}:${session.contentRevision}:$layers:'
+    return '${doc.width}x${doc.height}:${session.contentRevision}:'
         '${_adjustmentStateOf(session)}';
   }
 
@@ -1235,7 +1203,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (geometry != null &&
           !(_requiresDirectViewport && _directUnavailable)) {
         final directActive = _directPresentationActive;
-        final rustQuick = session.usesRustCore && !_panning && !_pinching;
+        final rustQuick = !_panning && !_pinching;
         final strokeDelay =
             rustQuick &&
             (_isBrushTool(session) ||
@@ -1954,11 +1922,7 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   /// Outils de retouche M8 : leurs gestes sont streamés directement au cœur
   /// (begin/update/end), comme le pinceau et la gomme.
-  static const Set<String> _retouchToolIds = {
-    'warp',
-    'patch',
-    'detailBrush',
-  };
+  static const Set<String> _retouchToolIds = {'warp', 'patch', 'detailBrush'};
 
   /// Disposition — mode Déformation : grille/pinceau de warp intégré.
   bool _isWarpMode(PixelitySession session) {
@@ -2078,13 +2042,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     return value.isEmpty ? fallback : value;
   }
 
-  static bool _isM7Tool(String tool) => const {
-    'shape',
-    'pen',
-    'nodes',
-    'text',
-    'pathText',
-  }.contains(tool);
+  static bool _isM7Tool(String tool) =>
+      const {'shape', 'pen', 'nodes', 'text', 'pathText'}.contains(tool);
 
   /// Couleur définie par l'outil actif pour le contrôle [id].
   int _colorOption(
@@ -3054,7 +3013,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   Widget _buildGestureLayer({
     required PixelitySession session,
     required PixelityDocument doc,
-    required CanvasPreview preview,
     required Rect frameRect,
     required int? directTextureId,
     required Offset origin,
@@ -3096,8 +3054,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         ? (_warpPoints ?? _initialWarpPoints(session))
         : null;
     final brushCursor =
-        session.usesRustCore &&
-            session.brushCursor &&
+        session.brushCursor &&
             (_isBrushTool(session) || _isRetouchTool(session))
         ? _hoverDoc
         : null;
@@ -3114,7 +3071,6 @@ class _CanvasPaneState extends State<CanvasPane> {
         : List<PathNodeData>.of(_penDraft);
     final nodeEditing = session.activeToolId == 'nodes';
     final nodeVector = nodeEditing ? _selectedVector(session) : null;
-    final legacySelection = !session.usesRustCore;
     final selection = session.selection;
     // N'instancie l'overlay que s'il a réellement quelque chose à peindre : à
     // fort zoom son CustomPaint couvre tout le document et son relayout/repaint
@@ -3122,7 +3078,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     final overlayNeeded =
         session.showGrid ||
         session.showGuides ||
-        legacySelection ||
         selection != null ||
         draftRect != null ||
         layerBandRect != null ||
@@ -3142,7 +3097,6 @@ class _CanvasPaneState extends State<CanvasPane> {
                 painter: _OverlayPainter(
                   showGrid: session.showGrid,
                   showGuides: session.showGuides,
-                  legacySelection: legacySelection,
                   selection: selection,
                   draftRect: draftRect,
                   layerBandRect: layerBandRect,
@@ -3190,7 +3144,6 @@ class _CanvasPaneState extends State<CanvasPane> {
             height: canvasSize.height,
             child: _CanvasSurface(
               doc: doc,
-              preview: preview,
               image: _frameImage,
               frameRect: frameRect,
               directTextureId: directTextureId,
@@ -3234,42 +3187,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       ),
     );
 
-    if (!session.usesRustCore && !_isM7Tool(session.activeToolId)) {
-      // Double local / tests : comportement M1 inchangé (pan/zoom au glissement).
-      return GestureDetector(
-        onScaleStart: (_) => _lastGestureScale = 1,
-        onScaleUpdate: (details) {
-          final before = widget.zoom.factor;
-          _pinchUpdating = true;
-          try {
-            widget.zoom.zoomBy(details.scale / _lastGestureScale);
-          } finally {
-            _pinchUpdating = false;
-          }
-          _lastGestureScale = details.scale;
-          final after = widget.zoom.factor;
-          final applied = before == 0 ? 1.0 : after / before;
-          if (after != before || details.focalPointDelta != Offset.zero) {
-            final center = Offset(viewport.width / 2, viewport.height / 2);
-            setState(() {
-              _pan = panAfterZoom(
-                pan: _pan,
-                focal: details.localFocalPoint,
-                center: center,
-                ratio: applied,
-                delta: details.focalPointDelta,
-              );
-            });
-          }
-        },
-        onDoubleTap: () {
-          setState(() => _pan = Offset.zero);
-          widget.zoom.fitToScreen();
-        },
-        child: surface,
-      );
-    }
-
     return GestureDetector(
       onDoubleTap: _handleDoubleTap,
       child: Listener(
@@ -3280,10 +3197,9 @@ class _CanvasPaneState extends State<CanvasPane> {
         onPointerCancel: (event) => _onPointerUp(event, cancelled: true),
         onPointerHover: (event) {
           final active = widget.session;
-          // Le curseur pinceau n'existe que sur le chemin cœur Rust ; s'il est
-          // désactivé, le survol n'a aucun effet visuel et ne doit pas
+          // S'il est désactivé, le survol n'a aucun effet visuel et ne doit pas
           // reconstruire le canevas à chaque événement.
-          if (!active.usesRustCore || !active.brushCursor) return;
+          if (!active.brushCursor) return;
           if (!_isBrushTool(active) && !_isRetouchTool(active)) return;
           final doc = active.document;
           if (doc == null) return;
@@ -3309,12 +3225,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_isM7Tool(tool)) return;
     if (_isSelectionTool(session)) return;
     if (_isFillTool(session)) return;
-    if (const {
-      'wand',
-      'crop',
-      'arrange',
-      'fill',
-    }.contains(tool)) {
+    if (const {'wand', 'crop', 'arrange', 'fill'}.contains(tool)) {
       return;
     }
     if (tool == catalog.layerSelectToolId) return;
@@ -3801,7 +3712,11 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (mounted) setState(() {});
   }
 
-  void _moveNodeDrag(PixelitySession session, PixelityDocument doc, Offset point) {
+  void _moveNodeDrag(
+    PixelitySession session,
+    PixelityDocument doc,
+    Offset point,
+  ) {
     final hit = _nodeDragHit;
     final layerId = _nodesDragLayerId;
     if (hit == null || layerId == null) return;
@@ -4034,8 +3949,9 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (!_colorSelectionGesture.dragStarted) {
         if (distance < 4) return;
         _colorSelectionGesture.dragStarted = true;
-        _colorSelectionGesture.tolerance = _colorSelectionGesture
-            .toleranceFor(distance);
+        _colorSelectionGesture.tolerance = _colorSelectionGesture.toleranceFor(
+          distance,
+        );
         final seed = _colorSelectionGesture.seedDoc;
         if (seed != null && _insideDoc(seed, doc)) {
           session.beginColorSelection(
@@ -4469,7 +4385,6 @@ class _DirectViewportError extends StatelessWidget {
 class _CanvasSurface extends StatelessWidget {
   const _CanvasSurface({
     required this.doc,
-    required this.preview,
     required this.image,
     required this.frameRect,
     required this.directTextureId,
@@ -4480,9 +4395,8 @@ class _CanvasSurface extends StatelessWidget {
   });
 
   final PixelityDocument doc;
-  final CanvasPreview preview;
 
-  /// Frame composée par le cœur ; `null` → illustration procédurale.
+  /// Frame composée par le cœur ; `null` tant qu'aucune frame n'est arrivée.
   final ui.Image? image;
 
   /// Rectangle de destination de la frame, dans le repère de la surface.
@@ -4521,33 +4435,21 @@ class _CanvasSurface extends StatelessWidget {
           ),
         ),
       );
-    } else {
-      final art = image != null
-          ? CustomPaint(
-              key: const ValueKey('canvas-frame-image'),
-              painter: _FramePainter(
-                image!,
-                frameRect,
-                patchImage,
-                patchPixelRect,
-              ),
-              isComplex: true,
-              willChange: false,
-            )
-          : CustomPaint(
-              painter: _ArtworkPainter(doc.seed),
-              isComplex: true,
-              willChange: false,
-            );
-
-      // Avec une frame du cœur, les réglages sont déjà rendus par Rust : le
-      // filtre Dart ne sert qu'au repli procédural pour ne pas doubler l'effet.
-      final applyPreviewFilter = image == null && !preview.isNeutral;
+    } else if (image != null) {
+      // Les réglages et le profil sont déjà rendus par Rust : aucun filtre de
+      // couleur Dart n'est superposé à la frame.
       frameArt = RepaintBoundary(
-        child: !applyPreviewFilter
-            ? art
-            : ColorFiltered(colorFilter: _filter(preview), child: art),
+        child: CustomPaint(
+          key: const ValueKey('canvas-frame-image'),
+          painter: _FramePainter(image!, frameRect, patchImage, patchPixelRect),
+          isComplex: true,
+          willChange: false,
+        ),
       );
+    } else {
+      // Aucune frame disponible (chargement initial, tests sans cœur) : le
+      // damier de transparence reste seul visible.
+      frameArt = const SizedBox.expand();
     }
 
     // Sur Android, l'ombre portée floue (blurRadius 38) sur toute la surface
@@ -4594,42 +4496,6 @@ class _CanvasSurface extends StatelessWidget {
       ),
       child: content,
     );
-  }
-
-  ColorFilter _filter(CanvasPreview p) {
-    final exposure = math.pow(2, p.exposure).toDouble();
-    final contrast = 1 + p.contrast;
-    final saturation = (1 + p.saturation).clamp(0.0, 3.0);
-    final t = p.temperature.clamp(-1.0, 1.0);
-
-    final sr = 0.213 * (1 - saturation) + saturation;
-    final sg = 0.715 * (1 - saturation);
-    final sb = 0.072 * (1 - saturation);
-
-    double c(double v) => v * contrast * exposure;
-
-    return ColorFilter.matrix([
-      c(sr),
-      c(sg),
-      c(sb),
-      0,
-      128 * (1 - contrast) + t * 22,
-      c(0.213 * (1 - saturation)),
-      c(0.715 * (1 - saturation) + saturation),
-      c(0.072 * (1 - saturation)),
-      0,
-      128 * (1 - contrast),
-      c(0.213 * (1 - saturation)),
-      c(0.715 * (1 - saturation)),
-      c(0.072 * (1 - saturation) + saturation),
-      0,
-      128 * (1 - contrast) - t * 18,
-      0,
-      0,
-      0,
-      1,
-      0,
-    ]);
   }
 }
 
@@ -4747,170 +4613,10 @@ class _FramePainter extends CustomPainter {
       old.patchRect != patchRect;
 }
 
-// ---------------------------------------------------------------------------
-// Illustration procédurale
-// ---------------------------------------------------------------------------
-
-class _ArtworkPainter extends CustomPainter {
-  _ArtworkPainter(this.seed);
-  final int seed;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rnd = math.Random(seed * 7919 + 13);
-    final w = size.width;
-    final h = size.height;
-
-    // Ciel
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, w, h),
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color(0xFF1B2A4A),
-            Color(0xFF4E6B93),
-            Color(0xFFB08A78),
-            Color(0xFFE0A96D),
-          ],
-          stops: [0, 0.38, 0.62, 0.78],
-        ).createShader(Rect.fromLTWH(0, 0, w, h * 0.8)),
-    );
-
-    // Soleil et halo
-    final sun = Offset(w * 0.7, h * 0.36);
-    canvas.drawCircle(
-      sun,
-      w * 0.09,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            const Color(0xFFFFE7B8).withValues(alpha: 0.85),
-            const Color(0xFFFFC46B).withValues(alpha: 0),
-          ],
-        ).createShader(Rect.fromCircle(center: sun, radius: w * 0.09)),
-    );
-    canvas.drawCircle(sun, w * 0.017, Paint()..color = const Color(0xFFFFF3D6));
-
-    // Nuages
-    for (var i = 0; i < 5; i++) {
-      final cx = w * (0.08 + rnd.nextDouble() * 0.85);
-      final cy = h * (0.08 + rnd.nextDouble() * 0.22);
-      final cw = w * (0.06 + rnd.nextDouble() * 0.14);
-      final cloud = Paint()
-        ..color = Colors.white.withValues(
-          alpha: 0.045 + rnd.nextDouble() * 0.05,
-        );
-      for (var j = 0; j < 4; j++) {
-        canvas.drawOval(
-          Rect.fromCenter(
-            center: Offset(cx + j * cw * 0.32, cy - (j.isEven ? cw * 0.06 : 0)),
-            width: cw,
-            height: cw * 0.28,
-          ),
-          cloud,
-        );
-      }
-    }
-
-    // Reliefs lointains
-    void ridge(double baseY, double amplitude, Color color, double phase) {
-      final path = Path()..moveTo(0, h);
-      path.lineTo(0, baseY);
-      for (var x = 0.0; x <= w; x += w / 24) {
-        final y =
-            baseY +
-            math.sin((x / w) * math.pi * 2.2 + phase) * amplitude +
-            math.sin((x / w) * math.pi * 5.1 + phase * 2) * amplitude * 0.35;
-        path.lineTo(x, y);
-      }
-      path
-        ..lineTo(w, h)
-        ..close();
-      canvas.drawPath(path, Paint()..color = color);
-    }
-
-    ridge(h * 0.62, h * 0.035, const Color(0xFF3A4763), 0.6);
-    ridge(h * 0.7, h * 0.05, const Color(0xFF5A5364), 1.7);
-    ridge(h * 0.78, h * 0.04, const Color(0xFF8A6A55), 2.9);
-
-    // Collines striées au premier plan
-    for (var i = 0; i < 4; i++) {
-      final baseY = h * (0.8 + i * 0.05);
-      final path = Path()..moveTo(0, h);
-      path.lineTo(0, baseY);
-      for (var x = 0.0; x <= w; x += w / 16) {
-        final y =
-            baseY +
-            math.sin((x / w) * math.pi * (1.6 + i * 0.5) + i * 1.3) * h * 0.035;
-        path.lineTo(x, y);
-      }
-      path
-        ..lineTo(w, h)
-        ..close();
-      final colors = [
-        const Color(0xFFC08A57),
-        const Color(0xFFA96F45),
-        const Color(0xFF7E4E35),
-        const Color(0xFF4A3226),
-      ];
-      canvas.drawPath(path, Paint()..color = colors[i]);
-    }
-
-    // Stries sédimentaires
-    final stripe = Paint()
-      ..color = Colors.black.withValues(alpha: 0.08)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(1, h * 0.004);
-    for (var i = 0; i < 14; i++) {
-      final y = h * (0.78 + i * 0.016);
-      final path = Path()..moveTo(0, y);
-      for (var x = 0.0; x <= w; x += w / 10) {
-        path.lineTo(x, y + math.sin(x / w * math.pi * 3 + i) * h * 0.006);
-      }
-      canvas.drawPath(path, stripe);
-    }
-
-    // Végétation
-    final grass = Paint()..strokeWidth = math.max(0.6, h * 0.0018);
-    for (var i = 0; i < 420; i++) {
-      final x = rnd.nextDouble() * w;
-      final y = h * (0.9 + rnd.nextDouble() * 0.1);
-      final len = h * (0.006 + rnd.nextDouble() * 0.02);
-      grass.color = Color.lerp(
-        const Color(0xFF3B2E20),
-        const Color(0xFF8C7448),
-        rnd.nextDouble(),
-      )!;
-      canvas.drawLine(
-        Offset(x, y),
-        Offset(x + rnd.nextDouble() * 3 - 1.5, y - len),
-        grass,
-      );
-    }
-
-    // Vignettage doux
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, w, h),
-      Paint()
-        ..shader = RadialGradient(
-          radius: 0.85,
-          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.32)],
-          stops: const [0.55, 1],
-        ).createShader(Rect.fromLTWH(0, 0, w, h)),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_ArtworkPainter old) => old.seed != seed;
-}
-
 class _OverlayPainter extends CustomPainter {
   _OverlayPainter({
     required this.showGrid,
     required this.showGuides,
-    required this.legacySelection,
     required this.selection,
     required this.draftRect,
     this.layerBandRect,
@@ -4938,7 +4644,6 @@ class _OverlayPainter extends CustomPainter {
 
   final bool showGrid;
   final bool showGuides;
-  final bool legacySelection;
   final SelectionSummary? selection;
   final Rect? draftRect;
   final Rect? layerBandRect;
@@ -5003,15 +4708,6 @@ class _OverlayPainter extends CustomPainter {
       canvas.drawLine(Offset(w / 3, 0), Offset(w / 3, h), guide);
       canvas.drawLine(Offset(w * 2 / 3, 0), Offset(w * 2 / 3, h), guide);
       canvas.drawLine(Offset(0, h / 2), Offset(w, h / 2), guide);
-    }
-
-    if (legacySelection) {
-      final rect = Rect.fromLTRB(w * 0.18, h * 0.16, w * 0.72, h * 0.87);
-      _drawDashed(canvas, rect, Colors.white, 4);
-      canvas.drawRect(
-        rect.deflate(1),
-        Paint()..color = Colors.black.withValues(alpha: 0.12),
-      );
     }
 
     final summary = selection;
@@ -5665,7 +5361,6 @@ class _OverlayPainter extends CustomPainter {
   bool shouldRepaint(_OverlayPainter old) =>
       old.showGrid != showGrid ||
       old.showGuides != showGuides ||
-      old.legacySelection != legacySelection ||
       !_sameSelection(old.selection, selection) ||
       old.draftRect != draftRect ||
       old.layerBandRect != layerBandRect ||

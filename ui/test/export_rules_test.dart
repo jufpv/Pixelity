@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pixelity/data/mock_session.dart';
+import 'support/mock_session.dart';
 import 'package:pixelity/domain/export_rules.dart';
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/domain/session.dart';

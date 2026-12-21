@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/floating_card.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
-import 'package:pixelity/data/mock_session.dart';
+import 'support/mock_session.dart';
 import 'package:pixelity/core/eraser_icon.dart';
 import 'package:pixelity/core/pen_tool_icon.dart';
 import 'package:pixelity/core/smudge_icon.dart';

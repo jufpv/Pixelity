@@ -20,7 +20,7 @@ import 'session_icons.dart';
 /// Les commandes sont envoyées à l'acteur Rust et sérialisées dans une file de
 /// `Future`s : l'ordre est garanti malgré le pool de threads du pont. Les
 /// instantanés arrivent par un flux d'événements et remplacent le cache local.
-class FfiSession extends PixelitySession {
+class FfiSession extends PixelitySessionBase {
   FfiSession._(this._handle) {
     _setSnapshot(_handle.snapshot());
     _subscription = _handle.listen().listen(

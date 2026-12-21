@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/floating_panel_transition.dart';
 import 'package:pixelity/core/screen_sampler.dart';
 import 'package:pixelity/core/theme.dart';
-import 'package:pixelity/data/mock_session.dart';
+import 'support/mock_session.dart';
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/features/editor/panels/color_picker.dart';
 import 'package:material_ui/material_ui.dart';

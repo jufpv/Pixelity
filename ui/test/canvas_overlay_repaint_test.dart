@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pixelity/data/mock_session.dart';
+import 'support/mock_session.dart';
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
 import 'package:pixelity/features/editor/canvas_zoom.dart';
@@ -73,7 +73,7 @@ void main() {
       expect(gradient2.shouldRepaint(gradient1), isFalse);
 
       // Un vrai changement de contenu d'overlay déclenche le repaint.
-      session.toggleGrid();
+      session.toggleGuides();
       await tester.pump();
       final overlay3 = overlayPainter('canvas-overlay');
       expect(overlay3.shouldRepaint(overlay2), isTrue);

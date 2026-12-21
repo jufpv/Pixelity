@@ -815,29 +815,53 @@ descripteurs plutôt que par des fichiers d'outils copiés.
   `docs/PERFORMANCE.md` inchangés ; le chemin zéro-copie/coalescing du canevas
   reste couvert par `canvas_direct_gesture_test.dart` (dont le test de
   stabilité de géométrie pendant trait/drag) et `performance_regression_test.dart`.
-  Vérifié : `flutter analyze` 0 issue, 425 tests Flutter passés / 69 ignorés,
+  Vérifié : `flutter analyze` 0 issue, 426 tests Flutter passés / 69 ignorés,
   tests Node 15/15 verts, `docs/PARITY.md` resynchronisé.*
 
 ### Phase 5 — Dette structurelle profonde (1–2 semaines, risque élevé)
 
-- [ ] Extraire `MockSession`/`mock_thumbnail` vers `ui/test/support/` (ou
+- [x] Extraire `MockSession`/`mock_thumbnail` vers `ui/test/support/` (ou
   réduire à un double minimal) ; adapter `bootstrap.dart` et
   `StartupFailureSession` ; supprimer les branches `usesRustCore == false` et
   le repli procédural M1 (`_ArtworkPainter`, `_filter`, `legacySelection`,
   `GestureDetector` M1).
-- [ ] Scinder `PixelitySession` : contrat pur + implémentations par défaut
+  *`MockSession` et `mock_thumbnail` vivent dans `ui/test/support/` (imports
+  des tests et test d'intégration adaptés) ; `createAppSession()` renvoie une
+  `StartupFailureSession` explicite en cas d'échec du pont Rust, et cette
+  session inerte n'hérite plus de `MockSession`. Le canevas n'a plus
+  d'illustration procédurale, de filtre Dart de repli, de sélection
+  `legacySelection` ni de `GestureDetector` M1 : le chemin pointeur est unique.
+  `usesRustCore` ne subsiste que comme libellé diagnostique/pied de page et
+  garde de chargement pour les doubles de test.*
+- [x] Scinder `PixelitySession` : contrat pur + implémentations par défaut
   regroupées dans une classe de base ou des mixins, en retirant l'état
   métier (sélection de groupe, gradients de forme) de la classe abstraite.
+  *`PixelitySession` est un contrat abstrait pur ; `PixelitySessionBase`
+  regroupe les implémentations par défaut et l'état partagé (sélection
+  multiple, dégradés Forme). `FfiSession`, `MockSession` et
+  `StartupFailureSession` étendent la base ; garde-fou ajouté dans
+  `domain_cleanup_test.dart`.*
 - [ ] Découper `session.rs` et `engine.rs` par domaine ; factoriser les
   conversions DTO/modèles si pertinent.
-- [ ] Si retenu : générer/exposer le catalogue descripteurs depuis Rust pour
+- [x] Si retenu : générer/exposer le catalogue descripteurs depuis Rust pour
   supprimer la duplication de `catalog.dart` ; sinon consolider les tests de
   parité et documenter la source de vérité.
-- [ ] Supprimer/archiver les docs et ADR de jalons entièrement absorbés si
+  *Décision : pas de génération FFI pour l'instant. Source de vérité UI =
+  `ui/lib/domain/catalog.dart`, source moteur = constantes Rust ; parité
+  verrouillée par `m8_catalog_parity_test.dart` et les tests Rust
+  `m8_catalog_parity.rs` / `m8_effects.rs`, et documentée dans
+  `docs/ARCHITECTURE.md`.*
+- [x] Supprimer/archiver les docs et ADR de jalons entièrement absorbés si
   elles ne servent plus de référence (garder l'historique utile dans `docs/`).
-- **Tests** : recharge complète de la matrice de tests, tests d'intégration
+  *Décision : les docs M2–M9 et ADR restent des références actives (citées par
+  `ARCHITECTURE.md`, `PARITY.md` et les tests de parité) ; seules les mentions
+  de chemins obsolètes de `MockSession` ont été mises à jour.*
+- [~] **Tests** : recharge complète de la matrice de tests, tests d'intégration
   Android (`m9_android_test.dart`), rebuild APK et vérification manuelle des
   parcours principaux (ouverture, dessin, effets, export, reprise WAL).
+  *Fait : `flutter analyze` 0 issue, 426 tests Flutter passés / 69 ignorés,
+  tests Node 15/15, `cargo test`/`cargo clippy` non modifiés (aucun code Rust
+  touché dans ce lot). Reste : build APK et campagne Android manuelle.*
 
 ---
 

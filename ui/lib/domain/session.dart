@@ -11,32 +11,766 @@ import 'models.dart';
 /// production et par `MockSession` comme double de test. Les deux partagent la
 /// même surface, les mêmes événements et les mêmes modèles (voir
 /// docs/ARCHITECTURE.md §5–6).
+/// Contrat pur de session côté interface.
+///
+/// Implémenté par [PixelitySessionBase] (valeurs par défaut et état partagé),
+/// dont héritent `FfiSession` (cœur Rust) et les doubles de test. Aucun état
+/// métier ni comportement par défaut n'est porté par ce contrat.
 abstract class PixelitySession extends ChangeNotifier {
   /// Notifications de frames du viewport (découplées de l'état UI).
+  Listenable get canvasFrameListenable;
+
+  /// Notifications d'état intermédiaire pendant un geste interactif (trait,
+  /// gomme, retouche ou transformation live) sans reconstruction de l'écran.
+  Listenable get liveStateListenable;
+
+  // --- document -----------------------------------------------------------
+  PixelityDocument? get document;
+
+  List<PixelityLayer> get layers;
+
+  PixelityLayer? get selectedLayer;
+
+  /// Vrai quand l'utilisateur a explicitement désélectionné tous les calques.
+  bool get layerSelectionCleared;
+
+  /// Réinitialise l'état « aucun calque sélectionné » après une sélection
+  /// explicite (utilisé aussi par les sessions adossées au cœur).
+  void markLayerSelectionSelected();
+
+  /// Désélectionne tous les calques.
+  void clearLayerSelection();
+
+  /// Identifiants des calques actuellement sélectionnés. La sélection simple
+  /// contient le calque principal ; l'outil de sélection de calque peut en
+  /// sélectionner plusieurs au lasso rectangulaire.
+  Set<String> get selectedLayerIds;
+
+  /// Efface la sélection multiple (retour à la sélection simple).
+  void clearLayerSelectionGroup();
+
+  /// Sélectionne un ensemble de calques. Le calque principal reste celui
+  /// demandé, sinon le calque déjà sélectionné s'il en fait partie, sinon le
+  /// premier de l'ensemble.
+  void selectLayers(Iterable<String> ids, {String? primary});
+
+  /// Identifiants des calques enfants d'un groupe (descendants par
+  /// profondeur). Par défaut seuls les calques de contenu sont retournés :
+  /// un groupe n'est jamais une cible d'outil.
+  Set<String> descendantLayerIds(String groupId, {bool includeGroups = false});
+
+  /// Sélectionne « normalement » tous les calques enfants d'un groupe :
+  /// le groupe n'est pas la cible, ce sont ses enfants qui sont sélectionnés
+  /// et modifiables par les outils.
+  void selectGroupChildren(String groupId);
+
+  /// Nombre de calques sélectionnés (0 ou 1 avec la sélection simple, ou
+  /// davantage après un lasso de calques ou la sélection d'un groupe).
+  int get selectedLayerCount;
+
+  /// Vrai si exactement un calque de contenu peut être rogné.
+  bool get canCropSelectedLayer;
+
+  List<RecentDocument> get recents;
+
+  void createDocument(NewDocumentSpec spec);
+
+  /// Crée un document et attend que l'état de session soit publié.
+  Future<void> createDocumentAsync(NewDocumentSpec spec);
+
+  void openRecent(RecentDocument recent);
+
+  /// Ouvre un document récent et attend que l'état de session soit publié.
+  ///
+  /// Le double local reste synchrone ; la session Rust sérialise la commande
+  /// et aligne son cache avant de compléter, ce qui permet à l'éditeur de
+  /// masquer le canevas pendant le chargement.
+  Future<void> openRecentAsync(RecentDocument recent);
+
+  void closeDocument();
+
+  // --- outils -------------------------------------------------------------
+  String get activeToolId;
+
+  ToolSpec get activeTool;
+
+  void selectTool(String id);
+
+  // --- vue ----------------------------------------------------------------
+  bool get showRulers;
+
+  bool get showGrid;
+
+  bool get showGuides;
+
+  bool get snapEnabled;
+
+  void toggleRulers();
+
+  void toggleGrid();
+
+  void toggleGuides();
+
+  void toggleSnap();
+
+  String get workspace;
+
+  void setWorkspace(String name);
+
+  // --- calques ------------------------------------------------------------
+  void selectLayer(String id);
+
+  void toggleLayerVisibility(String id);
+
+  void toggleLayerLock(String id);
+
+  void toggleLayerExpanded(String id);
+
+  void setLayerOpacity(String id, double value);
+
+  void setLayerBlend(String id, String mode);
+
+  void renameLayer(String id, String name);
+
+  void addLayer({LayerKind kind, String name});
+
+  void duplicateLayer(String id);
+
+  /// Duplique plusieurs calques (sélection simple ou multiple) en une seule
+  /// intention d'historique.
+  void duplicateLayers(Iterable<String> ids);
+
+  void deleteLayer(String id);
+
+  /// Supprime plusieurs calques (sélection simple ou multiple) en une seule
+  /// intention d'historique.
+  void deleteLayers(Iterable<String> ids);
+
+  void addGroup(String name);
+
+  void groupLayer(String id);
+
+  /// Regroupe plusieurs calques (sélection simple ou multiple) dans un même
+  /// groupe.
+  void groupLayers(Iterable<String> ids);
+
+  /// Définit la visibilité (Masquer/Afficher) de plusieurs calques.
+  void setLayersVisibility(Iterable<String> ids, bool visible);
+
+  void addMask(String id);
+
+  void moveLayer(String id, int delta);
+
+  /// Fusionne géométriquement les sous-tracés d'un calque vectoriel.
+  void mergeVectorPaths(String id);
+
+  /// Rend une vignette PNG légère d'un calque isolé, calculée de façon
+  /// différée (le moteur Rust la produit à basse résolution depuis la source ;
+  /// le double local fournit un motif de test). Retourne `null` si le calque
+  /// n'a pas de contenu affichable.
+  Future<Uint8List?> layerThumbnail(String layerId, {int size = 128});
+
+  /// Vignette PNG carrée d'un projet récent (archive réelle en cache ou état
+  /// courant). Nul pour un récent de démonstration sans archive.
+  Future<Uint8List?> recentThumbnail(String name, {int size = 128});
+
+  // --- descripteurs -------------------------------------------------------
+  num numberValue(String ownerId, ControlSpec control);
+
+  String choiceValue(String ownerId, ControlSpec control);
+
+  void setNumber(String ownerId, String controlId, num value);
+
+  void setChoice(String ownerId, String controlId, String value);
+
+  void resetOwner(String ownerId);
+
+  // --- réglages appliqués -------------------------------------------------
+  List<AppliedAdjustment> get appliedAdjustments;
+
+  void applyAdjustment(AdjustmentSpec spec);
+
+  void removeAdjustment(String instanceId);
+
+  void toggleAdjustment(String instanceId);
+
+  /// Applique un réglage en fixant immédiatement des dérogations de contrôles
+  /// (M5 : évite un aller-retour brouillon → instance appliquée).
+  void applyAdjustmentWithControls(
+    AdjustmentSpec spec, {
+    Map<String, num> numbers = const {},
+    Map<String, String> choices = const {},
+  });
+
+  /// Vrai si l'aperçu contourne les réglages (comparaison avant/après M5).
+  bool get previewBypass;
+
+  /// Active ou désactive le contournement des réglages (avant/après).
+  void setPreviewBypass(bool enabled);
+
+  /// Change le profil colorimétrique du document (M5).
+  void setDocumentProfile(String profile);
+
+  /// Calcule l'histogramme de l'image composée (M5), nul si indisponible.
+  Future<HistogramData?> computeHistogram();
+
+  // --- historique ---------------------------------------------------------
+  List<HistoryEntry> get history;
+
+  int get historyIndex;
+
+  bool get canUndo;
+
+  bool get canRedo;
+
+  void undo();
+
+  void redo();
+
+  void jumpHistory(int index);
+
+  void pushHistory(String label, IconData icon);
+
+  // --- export / réglages --------------------------------------------------
+  /// Encode réellement le document dans le format demandé (M6).
+  Future<ExportArtifact?> exportDocumentFile(ExportSettings settings);
+
+  /// Sérialise le document courant au format natif `.imgn` (M6).
+  Future<Uint8List?> saveNativeDocument();
+
+  /// Ouvre des octets bruts : conteneur `.imgn` ou image (JPEG/PNG/WebP/TIFF/HEIC).
+  Future<bool> openDocumentBytes(Uint8List bytes, {String name = 'document'});
+
+  /// Importe un fichier dans le document courant : image (JPEG, PNG…) en
+  /// calque pixel, SVG en calque vectoriel. Retourne `false` si le format
+  /// n'est pas pris en charge ou sans document ouvert.
+  Future<bool> importLayerBytes(Uint8List bytes, {required String name});
+
+  /// Configure le répertoire de stockage et d'autosave (M6).
+  Future<void> configureStorage(String directory);
+
+  /// Reprend l'autosave WAL s'il existe (M6).
+  Future<bool> recoverAutosave();
+
+  bool get autosave;
+
+  int get autosaveSeconds;
+
+  int get undoDepth;
+
+  String get language;
+
+  String get themeName;
+
+  String get interpolation;
+
+  bool get brushCursor;
+
+  String get toolRailSide;
+
+  bool get compactPanels;
+
+  void setAutosave(bool value);
+
+  void setAutosaveSeconds(int seconds);
+
+  void setUndoDepth(int depth);
+
+  void setLanguage(String language);
+
+  void setThemeName(String themeName);
+
+  void setInterpolation(String value);
+
+  void setBrushCursor(bool value);
+
+  void setToolRailSide(String side);
+
+  void setCompactPanels(bool value);
+
+  /// Aperçu du canevas fourni par le cœur (filtres légers en attendant le
+  /// moteur de rendu de M3).
+  CanvasPreview get preview;
+
+  /// Vrai si la session est adossée au cœur Rust, faux pour le double local.
+  ///
+  /// Sert aux diagnostics et aux libellés d'interface ; aucune logique métier
+  /// ne doit en dépendre.
+  bool get usesRustCore;
+
+  /// Diagnostic du moteur de rendu (M9) : backend actif (CPU/GPU), repli
+  /// automatique, raison et capacités. Par défaut, CPU sans GPU compilé.
+  RendererDiagnostics get rendererDiagnostics;
+
+  /// Vrai si le viewport est rendu par le backend GPU actif.
+  bool get usesGpuRenderer;
+
+  /// Vrai si la session exige le chemin GPU zéro-copie direct et interdit
+  /// tout repli readback/CPU pour le viewport (mode strict Android).
+  ///
+  /// Faux sur les hôtes de test et les plateformes desktop, où le transport
+  /// readback reste autorisé.
+  bool get requiresDirectViewport;
+
+  /// Vrai si la session peut présenter le viewport sur une surface native
+  /// zéro-copie (GPU Android avec surface attachée).
+  bool get supportsDirectViewport;
+
+  /// Échec de démarrage bloquant, non nul quand la session n'a pas pu être
+  /// ouverte dans les conditions requises (GPU/zéro-copie indisponibles).
+  /// L'application affiche alors un écran d'erreur dédié et ne doit jamais
+  /// utiliser cette session comme repli fonctionnel.
+  StartupFailure? get startupFailure;
+
+  /// Dernière frame composée par le cœur (M3), nulle pour le double local ou
+  /// tant que la première frame n'est pas arrivée.
+  CanvasFrame? get canvasFrame;
+
+  /// Demande une frame du canevas au cœur.
+  ///
+  /// Sans effet pour le double local (`MockSession`), qui continue d'afficher
+  /// l'illustration procédurale.
+  Future<void> requestViewport(CanvasViewportRequest request);
+
+  /// Attache une surface native zéro-copie au renderer de la session.
+  ///
+  /// Retourne `false` si indisponible ou non GPU (hors mode strict, le canevas
+  /// conserve alors le transport readback).
+  Future<bool> attachViewportSurface({
+    required int surfaceId,
+    required int width,
+    required int height,
+  });
+
+  /// Reconfigure la surface native attachée après un redimensionnement.
+  Future<bool> resizeViewportSurface({required int width, required int height});
+
+  /// Détache la surface native zéro-copie.
+  Future<void> detachViewportSurface();
+
+  /// Présente directement une frame sur la surface native si possible.
+  ///
+  /// Retourne `true` si la frame a été écrite et présentée sans readback ;
+  /// `false` demande le repli [requestViewport] hors mode strict.
+  Future<bool> presentViewport(CanvasViewportRequest request);
+
+  // --- outils M4 (sélection, peinture, recadrage, transformation) ---------
+  /// Révision de contenu du cœur (change à chaque rendu invalidé, y compris
+  /// pendant un geste sans nouvelle entrée d'historique).
+  int get contentRevision;
+
+  /// Sélection active (bornes et couverture), nulle s'il n'y en a pas.
+  SelectionSummary? get selection;
+
+  /// Vrai si une sélection active existe.
+  bool get hasSelection;
+
+  /// Recadrage non destructif actif, s'il y en a un.
+  CropState? get crop;
+
+  void selectRectangle({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    double feather = 0,
+    String mode = 'Nouveau',
+    bool antialias = true,
+  });
+
+  void selectEllipse({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    double feather = 0,
+    String mode = 'Nouveau',
+    bool antialias = true,
+  });
+
+  void selectLasso({
+    required List<CanvasPoint> points,
+    double smooth = 0,
+    double feather = 0,
+    String mode = 'Nouveau',
+    bool antialias = true,
+  });
+
+  void selectPolygon({
+    required List<CanvasPoint> points,
+    double feather = 0,
+    String mode = 'Nouveau',
+    bool antialias = true,
+  });
+
+  void magicWand({
+    required double x,
+    required double y,
+    double tolerance = 15,
+    bool contiguous = true,
+    bool sampleAll = false,
+    double feather = 0,
+    String mode = 'Nouveau',
+  });
+
+  void colorRangeSelect({
+    required double x,
+    required double y,
+    double range = 30,
+    double smoothness = 20,
+    bool sampleAll = false,
+    String mode = 'Nouveau',
+  });
+
+  /// Démarre une sélection par couleur interactive : la forme est calculée et
+  /// prévisualisée immédiatement, puis recalculée à chaque mise à jour de
+  /// tolérance. Aucune entrée d'historique n'est créée avant la validation.
+  void beginColorSelection({
+    required double x,
+    required double y,
+    double tolerance = 0,
+    String mode = 'Nouveau',
+  });
+
+  /// Met à jour la tolérance et la prévisualisation de la sélection couleur.
+  void updateColorSelection(double tolerance);
+
+  /// Valide la sélection couleur en cours (une seule entrée d'historique).
+  void endColorSelection(double tolerance);
+
+  /// Annule la prévisualisation de sélection couleur et restaure la sélection
+  /// précédente.
+  void cancelColorSelection();
+
+  void invertSelection();
+
+  void featherSelection(double radius);
+
+  void growSelection(int radius);
+
+  void shrinkSelection(int radius);
+
+  void clearSelection();
+
+  void maskFromSelection(String layerId);
+
+  void beginStroke({
+    required double x,
+    required double y,
+    double pressure = 1,
+    double tiltX = 0,
+    double tiltY = 0,
+  });
+
+  void updateStroke({
+    required double x,
+    required double y,
+    double pressure = 1,
+    double tiltX = 0,
+    double tiltY = 0,
+  });
+
+  void endStroke();
+
+  void cancelStroke();
+
+  /// Remplit au point document `x`, `y` avec la couleur, l'opacité, la
+  /// contiguïté et l'échantillonnage `tool:fill` courants. La tolérance est
+  /// fournie explicitement (0..100) : un clic utilise 100 %, un glissement
+  /// utilise la valeur ajustée pendant le geste.
+  void floodFill({
+    required double x,
+    required double y,
+    double tolerance = 12,
+    bool contiguous = true,
+    bool sampleAll = false,
+  });
+
+  /// Démarre un remplissage interactif : la prévisualisation est appliquée
+  /// immédiatement, puis recalculée à chaque mise à jour de tolérance depuis
+  /// le calque d'origine. Une seule entrée d'historique est créée à la fin.
+  void beginFloodFill({
+    required double x,
+    required double y,
+    double tolerance = 0,
+    bool contiguous = true,
+    bool sampleAll = false,
+  });
+
+  /// Met à jour la tolérance et la prévisualisation du remplissage en cours.
+  void updateFloodFill(double tolerance);
+
+  /// Valide le remplissage interactif en cours.
+  void endFloodFill(double tolerance);
+
+  /// Annule le remplissage interactif et restaure le calque d'origine.
+  void cancelFloodFill();
+
+  void applyCrop({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    double angleDegrees = 0,
+  });
+
+  void clearCrop();
+
+  /// Rogne le calque sélectionné via un masque rectangulaire, sans modifier
+  /// les dimensions du document.
+  void cropLayers({
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+  });
+
+  void setLayerTransform(String id, LayerTransform transform);
+
+  /// Démarre un déplacement interactif (un seul geste d'historique).
+  void beginLayerTransform(String id);
+
+  /// Démarre un déplacement groupé de plusieurs calques (même geste et même
+  /// entrée d'historique).
+  void beginLayersTransform(Iterable<String> ids);
+
+  /// Met à jour le déplacement cumulé depuis le début du geste (pixels
+  /// affichés) ; `dx`/`dy` sont cumulés, pas incrémentaux.
+  void updateLayerTransform(String id, double dx, double dy);
+
+  /// Termine le déplacement interactif.
+  void endLayerTransform();
+
+  /// Annule le déplacement interactif et restaure la transformation initiale.
+  void cancelLayerTransform();
+
+  void translateLayer(String id, double dx, double dy);
+
+  void flipLayer(String id, {required bool horizontal});
+
+  void rotateLayer(String id, double degrees);
+
+  void resetLayerTransform(String id);
+
+  // --- déformation par grille 3×3 ----------------------------------------
+  /// Démarre (ou poursuit) une déformation par grille 3×3 du calque raster.
+  void beginLayerWarp(String layerId);
+
+  /// Met à jour l'aperçu de la grille : neuf points document ligne par ligne
+  /// (haut-gauche → bas-droite).
+  void updateLayerWarp(String layerId, List<Offset> points);
+
+  /// Termine le glissement courant sans valider : la grille reste active.
+  void endLayerWarpDrag();
+
+  /// Valide la déformation en cours en une seule entrée d'historique.
+  void commitLayerWarp();
+
+  /// Annule la déformation en cours et restaure le calque d'origine.
+  void cancelLayerWarp();
+
+  /// Exécute une action déclarée par un descripteur d'outil (inverser la
+  /// sélection, miroir, réinitialiser le canevas…).
+  void runToolAction(String ownerId, String controlId);
+
+  // --- vecteur, texte et styles de calque (M7) ----------------------------
+  /// Ajoute un calque vectoriel (forme ou tracé) au-dessus du calque
+  /// sélectionné et le sélectionne.
+  void addVectorLayer(VectorData data, {String? name});
+
+  /// Applique un remplissage (couleur unie ou dégradé local) au calque.
+  void setVectorFill(String layerId, FillData? fill);
+
+  /// Applique un contour (couleur unie ou dégradé local) au calque.
+  void setVectorStroke(String layerId, PathStrokeData? stroke);
+
+  /// Ajoute une forme (coordonnées document) comme sous-tracé d'un calque.
+  ///
+  /// Les dégradés éventuels de [fill]/[stroke] sont exprimés dans le repère
+  /// document et convertis dans le repère local du calque par le cœur.
+  void appendShapeToVectorLayer(
+    String layerId,
+    ShapeGeometryData shape, {
+    FillData? fill,
+    PathStrokeData? stroke,
+  });
+
+  /// Démarre une édition de nœuds coalescée (une seule entrée d'historique).
+  void beginNodeEdit(String layerId);
+
+  /// Met à jour le glissement de nœud/poignée en cours (coordonnées locales).
+  void updateNodeDrag(
+    String layerId,
+    int subpath,
+    int node,
+    String part,
+    double x,
+    double y,
+  );
+
+  /// Termine l'édition de nœuds en cours.
+  void endNodeEdit();
+
+  /// Annule l'édition de nœuds en cours sans historique.
+  void cancelNodeEdit();
+
+  /// Supprime un nœud d'un calque vectoriel.
+  void deleteNode(String layerId, int subpath, int node);
+
+  /// Insère un nœud au milieu du segment qui suit [node].
+  void insertNode(String layerId, int subpath, int node);
+
+  /// Bascule un nœud entre lisse et angulaire.
+  void setNodeSmooth(String layerId, int subpath, int node);
+
+  /// Vrai quand la prévisualisation canvas du dégradé de remplissage doit
+  /// être visible (popup couleur affiché en mode dégradé).
+  bool get shapeGradientOverlayVisible;
+
+  void setShapeGradientOverlayVisible(bool visible);
+
+  /// Index de la puce de dégradé sélectionnée dans le sélecteur de couleur.
+  int get shapeGradientSelectedStop;
+
+  void setShapeGradientSelectedStop(int index);
+
+  ShapeFillGradientData? get shapeStrokeGradient;
+
+  void clearShapeStrokeGradient();
+
+  /// Cible du dégradé visualisé sur le canvas (`fill` ou `stroke`).
+  String get shapeGradientOverlayTarget;
+
+  void setShapeGradientOverlayTarget(String target);
+
+  /// Active ou met à jour le dégradé de contour de l'outil Forme et l'applique
+  /// au trait du calque vecteur actif s'il existe.
+  void setShapeStrokeGradient(ShapeFillGradientData? gradient);
+
+  /// Réapplique le dégradé de contour actif après un changement d'épaisseur.
+  void applyShapeStrokeGradientWithWidth(double width, {int? colorArgb});
+
+  /// Dégradé actif de l'outil Forme (remplissage des nouvelles formes et du
+  /// calque vecteur sélectionné), ou `null` pour une couleur unie.
+  ShapeFillGradientData? get shapeFillGradient;
+
+  /// Efface le dégradé de l'outil Forme (retour à une couleur unie).
+  void clearShapeFillGradient();
+
+  /// Active ou met à jour le remplissage dégradé de l'outil Forme et l'applique
+  /// au calque vecteur actif s'il y en a un.
+  void setShapeFillGradient(ShapeFillGradientData? gradient);
+
+  /// Applique une opération booléenne entre deux calques vectoriels : le
+  /// calque `baseId` reçoit le résultat, `otherId` est retiré.
+  void booleanVectorLayers(String baseId, String otherId, String operation);
+
+  /// Ajoute un calque texte et le sélectionne.
+  void addTextLayer(TextData data);
+
+  /// Met à jour le contenu et/ou le style d'un calque texte.
+  void updateTextLayer(String id, TextData data);
+
+  /// Convertit un calque texte en calque vectoriel (contour des glyphes).
+  void convertTextToVector(String id);
+
+  /// Définit ou efface le style non destructif d'un calque.
+  void setLayerStyle(String id, LayerStyleData? style);
+
+  // --- actions automatiques classiques (M8) -------------------------------
+  /// Dernier message d'erreur affichable par une action automatique, ou `null`.
+  String? get lastErrorMessage;
+
+  /// Amélioration automatique (AIM-03) : réglages M5 non destructifs en une
+  /// seule entrée d'historique. Renvoie `false` si l'action est refusée.
+  Future<bool> autoEnhance({double strength = 0.7, bool preserveTone = true});
+
+  /// Suppression de fond automatique (AIM-02) : masque doux éditable sur le
+  /// calque raster cible (`layerId` nul = calque sélectionné).
+  Future<bool> removeBackground({
+    String? layerId,
+    double tolerance = 0.1,
+    bool edgeRefine = true,
+    double feather = 1,
+    bool sampleAll = false,
+  });
+
+  /// Recadrage et redressement automatiques (AIM-05) non destructifs.
+  /// `angleDegrees` nul détecte l'horizon automatiquement.
+  Future<bool> autoCrop({
+    double? angleDegrees,
+    bool autoCrop = true,
+    String ratio = 'Libre',
+  });
+
+  /// Super-résolution classique (AIM-01) du document courant.
+  Future<bool> superResolution({
+    double factor = 2,
+    bool denoise = true,
+    bool face = true,
+    String engine = 'Local (recommandé)',
+  });
+
+  // --- effets non destructifs (M8) ----------------------------------------
+  /// Ajoute un effet du catalogue à la pile d'un calque. Les contrôles de
+  /// l'instance sont exposés sous le propriétaire `effect:<instanceId>`.
+  void addEffect(String layerId, String effectId);
+
+  /// Retire une instance d'effet de la pile d'un calque.
+  void removeEffect(String layerId, String instanceId);
+
+  /// Active ou désactive une instance d'effet sans la retirer.
+  void toggleEffect(String layerId, String instanceId);
+
+  /// Déplace une instance d'effet dans la pile (`delta` négatif = monter).
+  void moveEffect(String layerId, String instanceId, int delta);
+
+  /// Rastérise (aplatit) la pile d'effets d'un calque de façon annulable.
+  void rasterizeEffects(String layerId);
+}
+
+/// Implémentations par défaut et état partagé des sessions.
+///
+/// Regroupe les comportements neutres (no-op, valeurs par défaut) ainsi que
+/// l'état métier commun aux implémentations : sélection multiple de calques et
+/// dégradés de l'outil Forme.
+abstract class PixelitySessionBase extends PixelitySession {
+  /// Notifications de frames du viewport (découplées de l'état UI).
+  @override
   Listenable get canvasFrameListenable => this;
 
   /// Notifications d'état intermédiaire pendant un geste interactif (trait,
   /// gomme, retouche ou transformation live) sans reconstruction de l'écran.
+  @override
   Listenable get liveStateListenable => this;
 
   // --- document -----------------------------------------------------------
+  @override
   PixelityDocument? get document;
+
+  @override
   List<PixelityLayer> get layers;
+
+  @override
   PixelityLayer? get selectedLayer;
 
   Set<String>? _selectedLayerGroup;
+
   bool _layersDeselected = false;
 
   /// Vrai quand l'utilisateur a explicitement désélectionné tous les calques.
+  @override
   bool get layerSelectionCleared => _layersDeselected;
 
   /// Réinitialise l'état « aucun calque sélectionné » après une sélection
   /// explicite (utilisé aussi par les sessions adossées au cœur).
+  @override
   void markLayerSelectionSelected() {
     _layersDeselected = false;
   }
 
   /// Désélectionne tous les calques.
+  @override
   void clearLayerSelection() {
     _selectedLayerGroup = null;
     _layersDeselected = true;
@@ -46,6 +780,7 @@ abstract class PixelitySession extends ChangeNotifier {
   /// Identifiants des calques actuellement sélectionnés. La sélection simple
   /// contient le calque principal ; l'outil de sélection de calque peut en
   /// sélectionner plusieurs au lasso rectangulaire.
+  @override
   Set<String> get selectedLayerIds {
     if (_layersDeselected) return const {};
     final current = selectedLayer?.id;
@@ -62,6 +797,7 @@ abstract class PixelitySession extends ChangeNotifier {
   }
 
   /// Efface la sélection multiple (retour à la sélection simple).
+  @override
   void clearLayerSelectionGroup() {
     _selectedLayerGroup = null;
     _layersDeselected = false;
@@ -70,6 +806,7 @@ abstract class PixelitySession extends ChangeNotifier {
   /// Sélectionne un ensemble de calques. Le calque principal reste celui
   /// demandé, sinon le calque déjà sélectionné s'il en fait partie, sinon le
   /// premier de l'ensemble.
+  @override
   void selectLayers(Iterable<String> ids, {String? primary}) {
     final requested = ids.toSet();
     final valid = <String>{
@@ -96,6 +833,7 @@ abstract class PixelitySession extends ChangeNotifier {
   /// Identifiants des calques enfants d'un groupe (descendants par
   /// profondeur). Par défaut seuls les calques de contenu sont retournés :
   /// un groupe n'est jamais une cible d'outil.
+  @override
   Set<String> descendantLayerIds(String groupId, {bool includeGroups = false}) {
     final layers = this.layers;
     final index = layers.indexWhere((layer) => layer.id == groupId);
@@ -113,6 +851,7 @@ abstract class PixelitySession extends ChangeNotifier {
   /// Sélectionne « normalement » tous les calques enfants d'un groupe :
   /// le groupe n'est pas la cible, ce sont ses enfants qui sont sélectionnés
   /// et modifiables par les outils.
+  @override
   void selectGroupChildren(String groupId) {
     final ids = descendantLayerIds(groupId);
     if (ids.isEmpty) return;
@@ -144,9 +883,11 @@ abstract class PixelitySession extends ChangeNotifier {
 
   /// Nombre de calques sélectionnés (0 ou 1 avec la sélection simple, ou
   /// davantage après un lasso de calques ou la sélection d'un groupe).
+  @override
   int get selectedLayerCount => selectedLayerIds.length;
 
   /// Vrai si exactement un calque de contenu peut être rogné.
+  @override
   bool get canCropSelectedLayer {
     if (selectedLayerCount != 1) return false;
     final layer = selectedLayer;
@@ -156,15 +897,19 @@ abstract class PixelitySession extends ChangeNotifier {
         layer.kind == LayerKind.text;
   }
 
+  @override
   List<RecentDocument> get recents;
 
+  @override
   void createDocument(NewDocumentSpec spec);
 
   /// Crée un document et attend que l'état de session soit publié.
+  @override
   Future<void> createDocumentAsync(NewDocumentSpec spec) async {
     createDocument(spec);
   }
 
+  @override
   void openRecent(RecentDocument recent);
 
   /// Ouvre un document récent et attend que l'état de session soit publié.
@@ -172,91 +917,167 @@ abstract class PixelitySession extends ChangeNotifier {
   /// Le double local reste synchrone ; la session Rust sérialise la commande
   /// et aligne son cache avant de compléter, ce qui permet à l'éditeur de
   /// masquer le canevas pendant le chargement.
+  @override
   Future<void> openRecentAsync(RecentDocument recent) async {
     openRecent(recent);
   }
 
+  @override
   void closeDocument();
 
   // --- outils -------------------------------------------------------------
+  @override
   String get activeToolId;
+
+  @override
   ToolSpec get activeTool;
+
+  @override
   void selectTool(String id);
 
   // --- vue ----------------------------------------------------------------
+  @override
   bool get showRulers;
+
+  @override
   bool get showGrid;
+
+  @override
   bool get showGuides;
+
+  @override
   bool get snapEnabled;
+
+  @override
   void toggleRulers();
+
+  @override
   void toggleGrid();
+
+  @override
   void toggleGuides();
+
+  @override
   void toggleSnap();
 
+  @override
   String get workspace;
+
+  @override
   void setWorkspace(String name);
 
   // --- calques ------------------------------------------------------------
+  @override
   void selectLayer(String id);
+
+  @override
   void toggleLayerVisibility(String id);
+
+  @override
   void toggleLayerLock(String id);
+
+  @override
   void toggleLayerExpanded(String id);
+
+  @override
   void setLayerOpacity(String id, double value);
+
+  @override
   void setLayerBlend(String id, String mode);
+
+  @override
   void renameLayer(String id, String name);
+
+  @override
   void addLayer({LayerKind kind, String name});
+
+  @override
   void duplicateLayer(String id);
 
   /// Duplique plusieurs calques (sélection simple ou multiple) en une seule
   /// intention d'historique.
+  @override
   void duplicateLayers(Iterable<String> ids);
+
+  @override
   void deleteLayer(String id);
 
   /// Supprime plusieurs calques (sélection simple ou multiple) en une seule
   /// intention d'historique.
+  @override
   void deleteLayers(Iterable<String> ids);
+
+  @override
   void addGroup(String name);
+
+  @override
   void groupLayer(String id);
 
   /// Regroupe plusieurs calques (sélection simple ou multiple) dans un même
   /// groupe.
+  @override
   void groupLayers(Iterable<String> ids);
 
   /// Définit la visibilité (Masquer/Afficher) de plusieurs calques.
+  @override
   void setLayersVisibility(Iterable<String> ids, bool visible);
+
+  @override
   void addMask(String id);
+
+  @override
   void moveLayer(String id, int delta);
 
   /// Fusionne géométriquement les sous-tracés d'un calque vectoriel.
+  @override
   void mergeVectorPaths(String id);
 
   /// Rend une vignette PNG légère d'un calque isolé, calculée de façon
   /// différée (le moteur Rust la produit à basse résolution depuis la source ;
   /// le double local fournit un motif de test). Retourne `null` si le calque
   /// n'a pas de contenu affichable.
+  @override
   Future<Uint8List?> layerThumbnail(String layerId, {int size = 128}) async =>
       null;
 
   /// Vignette PNG carrée d'un projet récent (archive réelle en cache ou état
   /// courant). Nul pour un récent de démonstration sans archive.
+  @override
   Future<Uint8List?> recentThumbnail(String name, {int size = 128}) async =>
       null;
 
   // --- descripteurs -------------------------------------------------------
+  @override
   num numberValue(String ownerId, ControlSpec control);
+
+  @override
   String choiceValue(String ownerId, ControlSpec control);
+
+  @override
   void setNumber(String ownerId, String controlId, num value);
+
+  @override
   void setChoice(String ownerId, String controlId, String value);
+
+  @override
   void resetOwner(String ownerId);
 
   // --- réglages appliqués -------------------------------------------------
+  @override
   List<AppliedAdjustment> get appliedAdjustments;
+
+  @override
   void applyAdjustment(AdjustmentSpec spec);
+
+  @override
   void removeAdjustment(String instanceId);
+
+  @override
   void toggleAdjustment(String instanceId);
 
   /// Applique un réglage en fixant immédiatement des dérogations de contrôles
   /// (M5 : évite un aller-retour brouillon → instance appliquée).
+  @override
   void applyAdjustmentWithControls(
     AdjustmentSpec spec, {
     Map<String, num> numbers = const {},
@@ -266,36 +1087,58 @@ abstract class PixelitySession extends ChangeNotifier {
   }
 
   /// Vrai si l'aperçu contourne les réglages (comparaison avant/après M5).
+  @override
   bool get previewBypass => false;
 
   /// Active ou désactive le contournement des réglages (avant/après).
+  @override
   void setPreviewBypass(bool enabled) {}
 
   /// Change le profil colorimétrique du document (M5).
+  @override
   void setDocumentProfile(String profile) {}
 
   /// Calcule l'histogramme de l'image composée (M5), nul si indisponible.
+  @override
   Future<HistogramData?> computeHistogram() async => null;
 
   // --- historique ---------------------------------------------------------
+  @override
   List<HistoryEntry> get history;
+
+  @override
   int get historyIndex;
+
+  @override
   bool get canUndo;
+
+  @override
   bool get canRedo;
+
+  @override
   void undo();
+
+  @override
   void redo();
+
+  @override
   void jumpHistory(int index);
+
+  @override
   void pushHistory(String label, IconData icon);
 
   // --- export / réglages --------------------------------------------------
   /// Encode réellement le document dans le format demandé (M6).
+  @override
   Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) async =>
       null;
 
   /// Sérialise le document courant au format natif `.imgn` (M6).
+  @override
   Future<Uint8List?> saveNativeDocument() async => null;
 
   /// Ouvre des octets bruts : conteneur `.imgn` ou image (JPEG/PNG/WebP/TIFF/HEIC).
+  @override
   Future<bool> openDocumentBytes(
     Uint8List bytes, {
     String name = 'document',
@@ -304,52 +1147,93 @@ abstract class PixelitySession extends ChangeNotifier {
   /// Importe un fichier dans le document courant : image (JPEG, PNG…) en
   /// calque pixel, SVG en calque vectoriel. Retourne `false` si le format
   /// n'est pas pris en charge ou sans document ouvert.
+  @override
   Future<bool> importLayerBytes(
     Uint8List bytes, {
     required String name,
   }) async => false;
 
   /// Configure le répertoire de stockage et d'autosave (M6).
+  @override
   Future<void> configureStorage(String directory) async {}
 
   /// Reprend l'autosave WAL s'il existe (M6).
+  @override
   Future<bool> recoverAutosave() async => false;
 
+  @override
   bool get autosave;
+
+  @override
   int get autosaveSeconds;
+
+  @override
   int get undoDepth;
+
+  @override
   String get language;
+
+  @override
   String get themeName;
+
+  @override
   String get interpolation;
+
+  @override
   bool get brushCursor;
+
+  @override
   String get toolRailSide;
+
+  @override
   bool get compactPanels;
 
+  @override
   void setAutosave(bool value);
+
+  @override
   void setAutosaveSeconds(int seconds);
+
+  @override
   void setUndoDepth(int depth);
+
+  @override
   void setLanguage(String language);
+
+  @override
   void setThemeName(String themeName);
+
+  @override
   void setInterpolation(String value);
+
+  @override
   void setBrushCursor(bool value);
+
+  @override
   void setToolRailSide(String side);
+
+  @override
   void setCompactPanels(bool value);
 
   /// Aperçu du canevas fourni par le cœur (filtres légers en attendant le
   /// moteur de rendu de M3).
+  @override
   CanvasPreview get preview;
 
   /// Vrai si la session est adossée au cœur Rust, faux pour le double local.
   ///
   /// Sert aux diagnostics et aux libellés d'interface ; aucune logique métier
   /// ne doit en dépendre.
+  @override
   bool get usesRustCore => false;
 
   /// Diagnostic du moteur de rendu (M9) : backend actif (CPU/GPU), repli
   /// automatique, raison et capacités. Par défaut, CPU sans GPU compilé.
+  @override
   RendererDiagnostics get rendererDiagnostics => const RendererDiagnostics();
 
   /// Vrai si le viewport est rendu par le backend GPU actif.
+  @override
   bool get usesGpuRenderer => rendererDiagnostics.isGpu;
 
   /// Vrai si la session exige le chemin GPU zéro-copie direct et interdit
@@ -357,32 +1241,38 @@ abstract class PixelitySession extends ChangeNotifier {
   ///
   /// Faux sur les hôtes de test et les plateformes desktop, où le transport
   /// readback reste autorisé.
+  @override
   bool get requiresDirectViewport => false;
 
   /// Vrai si la session peut présenter le viewport sur une surface native
   /// zéro-copie (GPU Android avec surface attachée).
+  @override
   bool get supportsDirectViewport => false;
 
   /// Échec de démarrage bloquant, non nul quand la session n'a pas pu être
   /// ouverte dans les conditions requises (GPU/zéro-copie indisponibles).
   /// L'application affiche alors un écran d'erreur dédié et ne doit jamais
   /// utiliser cette session comme repli fonctionnel.
+  @override
   StartupFailure? get startupFailure => null;
 
   /// Dernière frame composée par le cœur (M3), nulle pour le double local ou
   /// tant que la première frame n'est pas arrivée.
+  @override
   CanvasFrame? get canvasFrame => null;
 
   /// Demande une frame du canevas au cœur.
   ///
   /// Sans effet pour le double local (`MockSession`), qui continue d'afficher
   /// l'illustration procédurale.
+  @override
   Future<void> requestViewport(CanvasViewportRequest request) async {}
 
   /// Attache une surface native zéro-copie au renderer de la session.
   ///
   /// Retourne `false` si indisponible ou non GPU (hors mode strict, le canevas
   /// conserve alors le transport readback).
+  @override
   Future<bool> attachViewportSurface({
     required int surfaceId,
     required int width,
@@ -390,34 +1280,42 @@ abstract class PixelitySession extends ChangeNotifier {
   }) async => false;
 
   /// Reconfigure la surface native attachée après un redimensionnement.
+  @override
   Future<bool> resizeViewportSurface({
     required int width,
     required int height,
   }) async => false;
 
   /// Détache la surface native zéro-copie.
+  @override
   Future<void> detachViewportSurface() async {}
 
   /// Présente directement une frame sur la surface native si possible.
   ///
   /// Retourne `true` si la frame a été écrite et présentée sans readback ;
   /// `false` demande le repli [requestViewport] hors mode strict.
+  @override
   Future<bool> presentViewport(CanvasViewportRequest request) async => false;
 
   // --- outils M4 (sélection, peinture, recadrage, transformation) ---------
   /// Révision de contenu du cœur (change à chaque rendu invalidé, y compris
   /// pendant un geste sans nouvelle entrée d'historique).
+  @override
   int get contentRevision => 0;
 
   /// Sélection active (bornes et couverture), nulle s'il n'y en a pas.
+  @override
   SelectionSummary? get selection => null;
 
   /// Vrai si une sélection active existe.
+  @override
   bool get hasSelection => selection != null;
 
   /// Recadrage non destructif actif, s'il y en a un.
+  @override
   CropState? get crop => null;
 
+  @override
   void selectRectangle({
     required double x,
     required double y,
@@ -427,6 +1325,8 @@ abstract class PixelitySession extends ChangeNotifier {
     String mode = 'Nouveau',
     bool antialias = true,
   }) {}
+
+  @override
   void selectEllipse({
     required double x,
     required double y,
@@ -436,6 +1336,8 @@ abstract class PixelitySession extends ChangeNotifier {
     String mode = 'Nouveau',
     bool antialias = true,
   }) {}
+
+  @override
   void selectLasso({
     required List<CanvasPoint> points,
     double smooth = 0,
@@ -443,12 +1345,16 @@ abstract class PixelitySession extends ChangeNotifier {
     String mode = 'Nouveau',
     bool antialias = true,
   }) {}
+
+  @override
   void selectPolygon({
     required List<CanvasPoint> points,
     double feather = 0,
     String mode = 'Nouveau',
     bool antialias = true,
   }) {}
+
+  @override
   void magicWand({
     required double x,
     required double y,
@@ -458,6 +1364,8 @@ abstract class PixelitySession extends ChangeNotifier {
     double feather = 0,
     String mode = 'Nouveau',
   }) {}
+
+  @override
   void colorRangeSelect({
     required double x,
     required double y,
@@ -470,6 +1378,7 @@ abstract class PixelitySession extends ChangeNotifier {
   /// Démarre une sélection par couleur interactive : la forme est calculée et
   /// prévisualisée immédiatement, puis recalculée à chaque mise à jour de
   /// tolérance. Aucune entrée d'historique n'est créée avant la validation.
+  @override
   void beginColorSelection({
     required double x,
     required double y,
@@ -478,22 +1387,37 @@ abstract class PixelitySession extends ChangeNotifier {
   }) {}
 
   /// Met à jour la tolérance et la prévisualisation de la sélection couleur.
+  @override
   void updateColorSelection(double tolerance) {}
 
   /// Valide la sélection couleur en cours (une seule entrée d'historique).
+  @override
   void endColorSelection(double tolerance) {}
 
   /// Annule la prévisualisation de sélection couleur et restaure la sélection
   /// précédente.
+  @override
   void cancelColorSelection() {}
 
+  @override
   void invertSelection() {}
+
+  @override
   void featherSelection(double radius) {}
+
+  @override
   void growSelection(int radius) {}
+
+  @override
   void shrinkSelection(int radius) {}
+
+  @override
   void clearSelection() {}
+
+  @override
   void maskFromSelection(String layerId) {}
 
+  @override
   void beginStroke({
     required double x,
     required double y,
@@ -501,6 +1425,8 @@ abstract class PixelitySession extends ChangeNotifier {
     double tiltX = 0,
     double tiltY = 0,
   }) {}
+
+  @override
   void updateStroke({
     required double x,
     required double y,
@@ -508,13 +1434,18 @@ abstract class PixelitySession extends ChangeNotifier {
     double tiltX = 0,
     double tiltY = 0,
   }) {}
+
+  @override
   void endStroke() {}
+
+  @override
   void cancelStroke() {}
 
   /// Remplit au point document `x`, `y` avec la couleur, l'opacité, la
   /// contiguïté et l'échantillonnage `tool:fill` courants. La tolérance est
   /// fournie explicitement (0..100) : un clic utilise 100 %, un glissement
   /// utilise la valeur ajustée pendant le geste.
+  @override
   void floodFill({
     required double x,
     required double y,
@@ -526,6 +1457,7 @@ abstract class PixelitySession extends ChangeNotifier {
   /// Démarre un remplissage interactif : la prévisualisation est appliquée
   /// immédiatement, puis recalculée à chaque mise à jour de tolérance depuis
   /// le calque d'origine. Une seule entrée d'historique est créée à la fin.
+  @override
   void beginFloodFill({
     required double x,
     required double y,
@@ -535,14 +1467,18 @@ abstract class PixelitySession extends ChangeNotifier {
   }) {}
 
   /// Met à jour la tolérance et la prévisualisation du remplissage en cours.
+  @override
   void updateFloodFill(double tolerance) {}
 
   /// Valide le remplissage interactif en cours.
+  @override
   void endFloodFill(double tolerance) {}
 
   /// Annule le remplissage interactif et restaure le calque d'origine.
+  @override
   void cancelFloodFill() {}
 
+  @override
   void applyCrop({
     required double x,
     required double y,
@@ -550,10 +1486,13 @@ abstract class PixelitySession extends ChangeNotifier {
     required double height,
     double angleDegrees = 0,
   }) {}
+
+  @override
   void clearCrop() {}
 
   /// Rogne le calque sélectionné via un masque rectangulaire, sans modifier
   /// les dimensions du document.
+  @override
   void cropLayers({
     required double x,
     required double y,
@@ -561,13 +1500,16 @@ abstract class PixelitySession extends ChangeNotifier {
     required double height,
   }) {}
 
+  @override
   void setLayerTransform(String id, LayerTransform transform) {}
 
   /// Démarre un déplacement interactif (un seul geste d'historique).
+  @override
   void beginLayerTransform(String id) {}
 
   /// Démarre un déplacement groupé de plusieurs calques (même geste et même
   /// entrée d'historique).
+  @override
   void beginLayersTransform(Iterable<String> ids) {
     final list = ids.toList();
     if (list.isEmpty) return;
@@ -576,54 +1518,75 @@ abstract class PixelitySession extends ChangeNotifier {
 
   /// Met à jour le déplacement cumulé depuis le début du geste (pixels
   /// affichés) ; `dx`/`dy` sont cumulés, pas incrémentaux.
+  @override
   void updateLayerTransform(String id, double dx, double dy) {}
 
   /// Termine le déplacement interactif.
+  @override
   void endLayerTransform() {}
 
   /// Annule le déplacement interactif et restaure la transformation initiale.
+  @override
   void cancelLayerTransform() {}
+
+  @override
   void translateLayer(String id, double dx, double dy) {}
+
+  @override
   void flipLayer(String id, {required bool horizontal}) {}
+
+  @override
   void rotateLayer(String id, double degrees) {}
+
+  @override
   void resetLayerTransform(String id) {}
 
   // --- déformation par grille 3×3 ----------------------------------------
   /// Démarre (ou poursuit) une déformation par grille 3×3 du calque raster.
+  @override
   void beginLayerWarp(String layerId) {}
 
   /// Met à jour l'aperçu de la grille : neuf points document ligne par ligne
   /// (haut-gauche → bas-droite).
+  @override
   void updateLayerWarp(String layerId, List<Offset> points) {}
 
   /// Termine le glissement courant sans valider : la grille reste active.
+  @override
   void endLayerWarpDrag() {}
 
   /// Valide la déformation en cours en une seule entrée d'historique.
+  @override
   void commitLayerWarp() {}
 
   /// Annule la déformation en cours et restaure le calque d'origine.
+  @override
   void cancelLayerWarp() {}
 
   /// Exécute une action déclarée par un descripteur d'outil (inverser la
   /// sélection, miroir, réinitialiser le canevas…).
+  @override
   void runToolAction(String ownerId, String controlId) {}
 
   // --- vecteur, texte et styles de calque (M7) ----------------------------
   /// Ajoute un calque vectoriel (forme ou tracé) au-dessus du calque
   /// sélectionné et le sélectionne.
+  @override
   void addVectorLayer(VectorData data, {String? name}) {}
 
   /// Applique un remplissage (couleur unie ou dégradé local) au calque.
+  @override
   void setVectorFill(String layerId, FillData? fill) {}
 
   /// Applique un contour (couleur unie ou dégradé local) au calque.
+  @override
   void setVectorStroke(String layerId, PathStrokeData? stroke) {}
 
   /// Ajoute une forme (coordonnées document) comme sous-tracé d'un calque.
   ///
   /// Les dégradés éventuels de [fill]/[stroke] sont exprimés dans le repère
   /// document et convertis dans le repère local du calque par le cœur.
+  @override
   void appendShapeToVectorLayer(
     String layerId,
     ShapeGeometryData shape, {
@@ -632,9 +1595,11 @@ abstract class PixelitySession extends ChangeNotifier {
   }) {}
 
   /// Démarre une édition de nœuds coalescée (une seule entrée d'historique).
+  @override
   void beginNodeEdit(String layerId) {}
 
   /// Met à jour le glissement de nœud/poignée en cours (coordonnées locales).
+  @override
   void updateNodeDrag(
     String layerId,
     int subpath,
@@ -645,29 +1610,39 @@ abstract class PixelitySession extends ChangeNotifier {
   ) {}
 
   /// Termine l'édition de nœuds en cours.
+  @override
   void endNodeEdit() {}
 
   /// Annule l'édition de nœuds en cours sans historique.
+  @override
   void cancelNodeEdit() {}
 
   /// Supprime un nœud d'un calque vectoriel.
+  @override
   void deleteNode(String layerId, int subpath, int node) {}
 
   /// Insère un nœud au milieu du segment qui suit [node].
+  @override
   void insertNode(String layerId, int subpath, int node) {}
 
   /// Bascule un nœud entre lisse et angulaire.
+  @override
   void setNodeSmooth(String layerId, int subpath, int node) {}
 
   ShapeFillGradientData? _shapeFillGradient;
+
   ShapeFillGradientData? _shapeStrokeGradient;
+
   bool _shapeGradientOverlayVisible = false;
+
   int _shapeGradientSelectedStop = 0;
 
   /// Vrai quand la prévisualisation canvas du dégradé de remplissage doit
   /// être visible (popup couleur affiché en mode dégradé).
+  @override
   bool get shapeGradientOverlayVisible => _shapeGradientOverlayVisible;
 
+  @override
   void setShapeGradientOverlayVisible(bool visible) {
     if (_shapeGradientOverlayVisible == visible) return;
     _shapeGradientOverlayVisible = visible;
@@ -675,8 +1650,10 @@ abstract class PixelitySession extends ChangeNotifier {
   }
 
   /// Index de la puce de dégradé sélectionnée dans le sélecteur de couleur.
+  @override
   int get shapeGradientSelectedStop => _shapeGradientSelectedStop;
 
+  @override
   void setShapeGradientSelectedStop(int index) {
     final next = index < 0 ? 0 : index;
     if (_shapeGradientSelectedStop == next) return;
@@ -684,8 +1661,10 @@ abstract class PixelitySession extends ChangeNotifier {
     notifyListeners();
   }
 
+  @override
   ShapeFillGradientData? get shapeStrokeGradient => _shapeStrokeGradient;
 
+  @override
   void clearShapeStrokeGradient() {
     _shapeStrokeGradient = null;
   }
@@ -693,8 +1672,10 @@ abstract class PixelitySession extends ChangeNotifier {
   String _shapeGradientOverlayTarget = 'fill';
 
   /// Cible du dégradé visualisé sur le canvas (`fill` ou `stroke`).
+  @override
   String get shapeGradientOverlayTarget => _shapeGradientOverlayTarget;
 
+  @override
   void setShapeGradientOverlayTarget(String target) {
     if (_shapeGradientOverlayTarget == target) return;
     _shapeGradientOverlayTarget = target;
@@ -703,6 +1684,7 @@ abstract class PixelitySession extends ChangeNotifier {
 
   /// Active ou met à jour le dégradé de contour de l'outil Forme et l'applique
   /// au trait du calque vecteur actif s'il existe.
+  @override
   void setShapeStrokeGradient(ShapeFillGradientData? gradient) {
     _shapeStrokeGradient = gradient;
     if (gradient != null) _applyShapeStrokeGradient(gradient);
@@ -738,6 +1720,7 @@ abstract class PixelitySession extends ChangeNotifier {
   }
 
   /// Réapplique le dégradé de contour actif après un changement d'épaisseur.
+  @override
   void applyShapeStrokeGradientWithWidth(double width, {int? colorArgb}) {
     final gradient = _shapeStrokeGradient;
     if (gradient == null || width <= 0) return;
@@ -746,15 +1729,18 @@ abstract class PixelitySession extends ChangeNotifier {
 
   /// Dégradé actif de l'outil Forme (remplissage des nouvelles formes et du
   /// calque vecteur sélectionné), ou `null` pour une couleur unie.
+  @override
   ShapeFillGradientData? get shapeFillGradient => _shapeFillGradient;
 
   /// Efface le dégradé de l'outil Forme (retour à une couleur unie).
+  @override
   void clearShapeFillGradient() {
     _shapeFillGradient = null;
   }
 
   /// Active ou met à jour le remplissage dégradé de l'outil Forme et l'applique
   /// au calque vecteur actif s'il y en a un.
+  @override
   void setShapeFillGradient(ShapeFillGradientData? gradient) {
     _shapeFillGradient = gradient;
     if (gradient != null) {
@@ -771,26 +1757,33 @@ abstract class PixelitySession extends ChangeNotifier {
 
   /// Applique une opération booléenne entre deux calques vectoriels : le
   /// calque `baseId` reçoit le résultat, `otherId` est retiré.
+  @override
   void booleanVectorLayers(String baseId, String otherId, String operation) {}
 
   /// Ajoute un calque texte et le sélectionne.
+  @override
   void addTextLayer(TextData data) {}
 
   /// Met à jour le contenu et/ou le style d'un calque texte.
+  @override
   void updateTextLayer(String id, TextData data) {}
 
   /// Convertit un calque texte en calque vectoriel (contour des glyphes).
+  @override
   void convertTextToVector(String id) {}
 
   /// Définit ou efface le style non destructif d'un calque.
+  @override
   void setLayerStyle(String id, LayerStyleData? style) {}
 
   // --- actions automatiques classiques (M8) -------------------------------
   /// Dernier message d'erreur affichable par une action automatique, ou `null`.
+  @override
   String? get lastErrorMessage => null;
 
   /// Amélioration automatique (AIM-03) : réglages M5 non destructifs en une
   /// seule entrée d'historique. Renvoie `false` si l'action est refusée.
+  @override
   Future<bool> autoEnhance({
     double strength = 0.7,
     bool preserveTone = true,
@@ -798,6 +1791,7 @@ abstract class PixelitySession extends ChangeNotifier {
 
   /// Suppression de fond automatique (AIM-02) : masque doux éditable sur le
   /// calque raster cible (`layerId` nul = calque sélectionné).
+  @override
   Future<bool> removeBackground({
     String? layerId,
     double tolerance = 0.1,
@@ -808,6 +1802,7 @@ abstract class PixelitySession extends ChangeNotifier {
 
   /// Recadrage et redressement automatiques (AIM-05) non destructifs.
   /// `angleDegrees` nul détecte l'horizon automatiquement.
+  @override
   Future<bool> autoCrop({
     double? angleDegrees,
     bool autoCrop = true,
@@ -815,6 +1810,7 @@ abstract class PixelitySession extends ChangeNotifier {
   }) async => false;
 
   /// Super-résolution classique (AIM-01) du document courant.
+  @override
   Future<bool> superResolution({
     double factor = 2,
     bool denoise = true,
@@ -825,18 +1821,23 @@ abstract class PixelitySession extends ChangeNotifier {
   // --- effets non destructifs (M8) ----------------------------------------
   /// Ajoute un effet du catalogue à la pile d'un calque. Les contrôles de
   /// l'instance sont exposés sous le propriétaire `effect:<instanceId>`.
+  @override
   void addEffect(String layerId, String effectId) {}
 
   /// Retire une instance d'effet de la pile d'un calque.
+  @override
   void removeEffect(String layerId, String instanceId) {}
 
   /// Active ou désactive une instance d'effet sans la retirer.
+  @override
   void toggleEffect(String layerId, String instanceId) {}
 
   /// Déplace une instance d'effet dans la pile (`delta` négatif = monter).
+  @override
   void moveEffect(String layerId, String instanceId, int delta) {}
 
   /// Rastérise (aplatit) la pile d'effets d'un calque de façon annulable.
+  @override
   void rasterizeEffects(String layerId) {}
 }
 

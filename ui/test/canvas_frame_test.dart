@@ -6,7 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/data/frame_transport.dart';
-import 'package:pixelity/data/mock_session.dart';
+import 'support/mock_session.dart';
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/domain/session.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
@@ -876,6 +876,7 @@ void main() {
   ) async {
     final session = _FrameSession(null);
     addTearDown(session.dispose);
+    session.selectTool('hand');
     final zoom = CanvasZoom()..setFactor(4);
 
     await _pumpCanvas(tester, session, zoom: zoom);
