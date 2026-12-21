@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/models.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/models.dart';
 
 void _expectTransform(
   LayerTransform t, {

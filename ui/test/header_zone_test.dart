@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/core/pill.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/core/widgets.dart';
+import 'package:pixelity/core/pill.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/core/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {

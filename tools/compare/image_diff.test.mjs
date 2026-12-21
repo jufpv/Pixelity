@@ -53,7 +53,7 @@ test("un pixel modifié : RMSE/SSIM/ΔE76 réagissent et diff PNG est décodable
   const a = solidPng(2, 2, [0, 0, 0, 255]);
   const rgbaB = Buffer.from([0, 0, 0, 255, 255, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]);
   const b = encodePng(2, 2, rgbaB);
-  const tmp = mkdtempSync(path.join(os.tmpdir(), "imagin-diff-"));
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "pixelity-diff-"));
   try {
     const fileA = path.join(tmp, "a.png");
     const fileB = path.join(tmp, "b.png");
@@ -88,7 +88,7 @@ test("alpha compté séparément et dimensions différentes rejetées", () => {
 });
 
 test("CLI : --json, --diff et seuils (code 0/1/2)", () => {
-  const tmp = mkdtempSync(path.join(os.tmpdir(), "imagin-diff-cli-"));
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "pixelity-diff-cli-"));
   try {
     const fileA = path.join(tmp, "a.png");
     const fileB = path.join(tmp, "b.png");

@@ -118,7 +118,7 @@ class StartupErrorScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: Gaps.m),
                     const Text(
-                      'ImagIN ne bascule pas silencieusement sur un rendu '
+                      'Pixelity ne bascule pas silencieusement sur un rendu '
                       'CPU/readback : cet appareil doit fournir un GPU Vulkan '
                       'et la présentation zéro-copie.',
                       style: TextStyle(color: Pal.textFaint, fontSize: 11.5),

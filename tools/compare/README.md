@@ -33,7 +33,7 @@ Limites assumées :
 
 ## 2. Runner de recettes JSON (`recipe_runner.mjs`)
 
-Rejoue des étapes `command` (shell), `session` (session mock déterministe ou vraie session Rust `imagin_app::SessionState`) et `imageDiff`.
+Rejoue des étapes `command` (shell), `session` (session mock déterministe ou vraie session Rust `pixelity_app::SessionState`) et `imageDiff`.
 
 ```bash
 # Recette d'exemple : 30 ajouts, 30 undo, 30 redo (compteurs historique/calques)
@@ -48,10 +48,10 @@ node tools/compare/recipe_runner.mjs ma-recette.json --dry-run --var lamp=1
 
 # Binaire Rust déjà compilé / pas de build automatique
 node tools/compare/recipe_runner.mjs ma-recette.json --session rust \
-  --rust-bin tools/compare/rust_session/target/debug/imagin-parity-rust-session --no-build
+  --rust-bin tools/compare/rust_session/target/debug/pixelity-parity-rust-session --no-build
 ```
 
-Le backend Rust est un petit CLI autonome (`tools/compare/rust_session/`, dépendances locales `imagin-app`/`imagin-core`, `unsafe_code = "forbid"`, aucune dépendance externe). Il est compilé à la demande dans `tools/compare/rust_session/target/` (ignoré par git) au premier appel `--session rust`, ou fourni via `--rust-bin` / `IMAGIN_RUST_SESSION_BIN`.
+Le backend Rust est un petit CLI autonome (`tools/compare/rust_session/`, dépendances locales `pixelity-app`/`pixelity-core`, `unsafe_code = "forbid"`, aucune dépendance externe). Il est compilé à la demande dans `tools/compare/rust_session/target/` (ignoré par git) au premier appel `--session rust`, ou fourni via `--rust-bin` / `PIXELITY_RUST_SESSION_BIN`.
 
 ### Schéma de recette (schema 1)
 

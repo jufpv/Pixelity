@@ -15,20 +15,20 @@ maximal ≤ 3,0 sur le corpus (§7.1). `docs/FEATURES.md` ajoute `CLR-01` (profi
 expose cinq profils : `sRGB`, `Display P3`, `Adobe RGB`, `ProPhoto RGB` et `Niveaux de gris`.
 
 En M3/M4, les tuiles stockent des pixels `Rgba8` non prémultipliés et le compositeur les
-convertit en linéaire prémultiplié `f32` selon l'hypothèse sRGB implicite (`imagin_core::color`).
+convertit en linéaire prémultiplié `f32` selon l'hypothèse sRGB implicite (`pixelity_core::color`).
 Le document ne porte qu'une chaîne `color_space` informative : le moteur ne sait pas encore
 interpréter une tuile Display P3 ou Adobe RGB, ni changer de profil sans toucher aux pixels.
-`imagin-color` n'est encore qu'un squelette et aucune dépendance `lcms2` n'est déclarée.
+`pixelity-color` n'est encore qu'un squelette et aucune dépendance `lcms2` n'est déclarée.
 
 Contraintes :
 
-- `imagin-core` reste pur, sans OS, sans FS, sans horloge et déterministe (règles de dépendance
+- `pixelity-core` reste pur, sans OS, sans FS, sans horloge et déterministe (règles de dépendance
   de `docs/ARCHITECTURE.md` §1) ; le chemin chaud de composition par tuile ne doit pas appeler
   une bibliothèque C ni effectuer d'allocation par pixel ;
 - les tuiles et goldens M3/M4 sRGB doivent rester pixel-exacts : le chemin sRGB existant
   (tables `u8 → f32` et `f32 → u8`) ne doit pas dériver ;
 - `lcms2` est la référence ICC imposée par le plan et l'ADR-0003 ; il doit rester cantonné à
-  l'adaptateur `imagin-color`, derrière le port `ColorEngine` de `imagin-app` ;
+  l'adaptateur `pixelity-color`, derrière le port `ColorEngine` de `pixelity-app` ;
 - le changement de profil doit être non destructif et réversible par l'historique (ADR-0017) ;
 - l'affichage et l'export par défaut produisent une frame sRGB 8 bits ; les valeurs hors gamut
   sRGB doivent être ramenées de façon déterministe, sans panique ;
@@ -45,14 +45,14 @@ chemin de rendu et valider le moteur.
 |---|---|---|---|
 | A — Tout `lcms2` dans le rendu (décodage de chaque tuile via transformée ICC) | fidélité ICC maximale, moins de constantes à maintenir | appel C et transformée par pixel/tuile dans le chemin chaud, dépendance de `core` ou port asynchrone incompatible avec `compose_tile` pur, déterminisme et performance difficiles à garantir, goldens dépendants de la version de lcms2 | élevé (performance et pureté) |
 | B — Tables LUT 3D précalculées par profil et par transfert | rapide (interpolation d'une table), centralisé dans l'adaptateur | volume mémoire (plusieurs tables de 33³ ou 65³ entrées), perte de précision dans les dégradés et aux frontières, désalignement avec les primaires exactes, tables à régénérer à chaque évolution | moyen (précision ΔE) |
-| C — Matrices 3×3 + transferts purs dans `imagin-core::color`, `lcms2` dans `imagin-color` pour générer les ICC, convertir des images et servir de référence | chemin chaud déterministe, sans allocation ni dépendance C, formules explicites et testables, sRGB exact inchangé, lcms2 cantonné au port et aux tests de validation | les formules doivent reproduire la convention ICC à ±tolérance ΔE, les conversions hors sRGB/16 bits restent à la charge de l'adaptateur | faible |
+| C — Matrices 3×3 + transferts purs dans `pixelity-core::color`, `lcms2` dans `pixelity-color` pour générer les ICC, convertir des images et servir de référence | chemin chaud déterministe, sans allocation ni dépendance C, formules explicites et testables, sRGB exact inchangé, lcms2 cantonné au port et aux tests de validation | les formules doivent reproduire la convention ICC à ±tolérance ΔE, les conversions hors sRGB/16 bits restent à la charge de l'adaptateur | faible |
 | D — Attendre l'import ICC de M6 et ne gérer que sRGB en M5 | aucun nouveau code couleur | ne satisfait ni `CLR-01/02` ni le DoD M5 | inacceptable |
 
 ## Décision
 
 **Option C** : l'espace de travail du moteur est **linéaire sRGB D65 `f32` prémultiplié** ; les
-profils sont décrits dans `imagin-core::color` par des primaires, un point blanc, une adaptation
-chromatique et des transferts purs ; `imagin-color` s'appuie sur `lcms2` pour produire les
+profils sont décrits dans `pixelity-core::color` par des primaires, un point blanc, une adaptation
+chromatique et des transferts purs ; `pixelity-color` s'appuie sur `lcms2` pour produire les
 profils ICC, convertir des images et valider les conversions.
 
 ### Espace de travail et `ColorProfile`
@@ -64,7 +64,7 @@ profils ICC, convertir des images et valider les conversions.
   tolérant (`ColorProfile::ALL`, `label`, `parse_label`) :
   `Srgb` (sRGB IEC 61966-2-1), `DisplayP3` (Display P3), `AdobeRgb` (Adobe RGB 1998),
   `ProPhotoRgb` (ProPhoto RGB) et `Gray` (Niveaux de gris).
-- Chaque profil est défini par des constantes pures dans `imagin-core::color` :
+- Chaque profil est défini par des constantes pures dans `pixelity-core::color` :
 
 | Profil | Primaires (R, V, B) | Blanc | Transfert |
 |---|---|---|---|
@@ -82,30 +82,30 @@ profils ICC, convertir des images et valider les conversions.
   prémultiplication à l'encodage. Les valeurs sont bornées à `[0, 1]` ; un alpha nul reste
   exactement transparent.
 - Le profil `Srgb` et le profil par défaut d'un document M3/M4 empruntent exactement les tables
-  déterministes existantes de `imagin-core::color` : aucun golden M3/M4 ne change.
+  déterministes existantes de `pixelity-core::color` : aucun golden M3/M4 ne change.
 - Le compositeur lit `DocModel.profile` (`ColorProfile`) et interprète chaque pixel de tuile
   avec ce profil avant la composition linéaire prémultipliée ; il compose ensuite les calques
   et les réglages (ADR-0023), puis encode la frame en **sRGB 8 bits** pour le viewport, les
   goldens et l'export par défaut. Les valeurs hors gamut sRGB sont écrêtées canal par canal ;
   ce comportement est documenté et testé (ProPhoto/Adobe RGB larges).
 
-### Adaptateur `imagin-color` et validation
+### Adaptateur `pixelity-color` et validation
 
-- `imagin-color` déclare la dépendance `lcms2` et implémente le port `ColorEngine` :
+- `pixelity-color` déclare la dépendance `lcms2` et implémente le port `ColorEngine` :
   - **génération** des profils ICC 8 bits pour chaque `ColorProfile` (primaires, blanc,
     TRC/transfert, profil gris), exposés sous forme d'octets ;
   - **conversion** d'images RGBA8 d'un profil vers un autre (intention relative colorimétrique
     avec compensation du point noir) pour l'import/export et les tests ; cette conversion n'est
     jamais appelée par `compose_tile` ;
   - **référence de validation** : les tests comparent les conversions pures de
-    `imagin-core::color` aux transformées `lcms2` sur des mires synthétiques (primaire, gris,
+    `pixelity-core::color` aux transformées `lcms2` sur des mires synthétiques (primaire, gris,
     dégradés, couleurs saturées, alpha) et sur le corpus de 20 documents (§7.1). Le seuil
     retenu est **ΔE00 moyen ≤ 1,0 et maximal ≤ 3,0** ; un dépassement fait échouer le test de
     porte et ouvre un ticket avec la recette minimale.
-- `imagin-core` ne connaît ni `lcms2` ni les octets ICC : toute dépendance ICC reste dans
-  `imagin-color` ; `imagin-color` conserve `#![forbid(unsafe_code)]` et le workspace continue
+- `pixelity-core` ne connaît ni `lcms2` ni les octets ICC : toute dépendance ICC reste dans
+  `pixelity-color` ; `pixelity-color` conserve `#![forbid(unsafe_code)]` et le workspace continue
   de passer `cargo deny check licenses`.
-- Le calcul ΔE00 utilisé pour la validation est celui d'`imagin_core::metrics` ; les tests
+- Le calcul ΔE00 utilisé pour la validation est celui d'`pixelity_core::metrics` ; les tests
   vérifient aussi l'identité sRGB, l'aller-retour linéaire/encodé, le gris et l'alpha nul.
 
 ### Changement de profil non destructif
@@ -125,7 +125,7 @@ profils ICC, convertir des images et valider les conversions.
 
 - Positives :
   - chemin de rendu pur, déterministe et rapide (matrices 3×3 + transferts, tables sRGB
-    existantes) sans dépendance C dans `imagin-core` ;
+    existantes) sans dépendance C dans `pixelity-core` ;
   - un seul espace de travail linéaire sRGB D65 pour la composition, les réglages et les
     goldens, indépendant du profil de stockage ;
   - `lcms2` fournit les profils ICC réels et une référence indépendante pour tenir le seuil
@@ -143,12 +143,12 @@ profils ICC, convertir des images et valider les conversions.
   - les profils ICC personnalisés importés (hors cinq profils du catalogue) ne sont pas gérés
     en M5 ; ils relèvent du décodage ICC de M6.
 - Impacts :
-  - `imagin-core` : `color` (profils, matrices, transferts, tests), `tree` (`DocModel.profile`),
+  - `pixelity-core` : `color` (profils, matrices, transferts, tests), `tree` (`DocModel.profile`),
     `render` (décodage selon le profil, encodage sRGB), `metrics` (ΔE00 de validation) ;
-  - `imagin-color` : dépendance `lcms2`, génération ICC, conversion, tests de référence ;
-  - `imagin-app` : profil dans l'état/instantané/historique, commande `SetDocumentProfile`,
+  - `pixelity-color` : dépendance `lcms2`, génération ICC, conversion, tests de référence ;
+  - `pixelity-app` : profil dans l'état/instantané/historique, commande `SetDocumentProfile`,
     dirty plein canevas ;
-  - `imagin-ffi` : commande `setDocumentProfile`, champ profil du snapshot, `API_VERSION`
+  - `pixelity-ffi` : commande `setDocumentProfile`, champ profil du snapshot, `API_VERSION`
     0.5.0 (ADR-0024) ;
   - tests : conversions par profil, identités sRGB, alpha, comparaison `lcms2` sur mires et
     corpus (ΔE00 moyen ≤ 1,0, max ≤ 3,0), non-régression des goldens M3/M4, undo du profil.
@@ -157,7 +157,7 @@ profils ICC, convertir des images et valider les conversions.
 ## Réversibilité
 
 Coût **faible à moyen**. `ColorProfile`, les matrices et les transferts sont des valeurs
-pures et isolées dans `imagin-core::color` ; le port `ColorEngine` isole `lcms2`. On peut :
+pures et isolées dans `pixelity-core::color` ; le port `ColorEngine` isole `lcms2`. On peut :
 
 - remplacer les matrices pures par une transformée `lcms2` ou des tables LUT si un écart ΔE00
   ou un profil personnalisé l'exige, sans toucher à la session ni aux commandes ;

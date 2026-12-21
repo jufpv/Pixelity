@@ -13,13 +13,13 @@ import '../src/rust/api/engine.dart' as ffi;
 import 'frame_transport.dart';
 import 'session_icons.dart';
 
-/// Implémentation de [ImaginSession] adossée au cœur Rust via
+/// Implémentation de [PixelitySession] adossée au cœur Rust via
 /// `flutter_rust_bridge`.
 ///
 /// Les commandes sont envoyées à l'acteur Rust et sérialisées dans une file de
 /// `Future`s : l'ordre est garanti malgré le pool de threads du pont. Les
 /// instantanés arrivent par un flux d'événements et remplacent le cache local.
-class FfiSession extends ImaginSession {
+class FfiSession extends PixelitySession {
   FfiSession._(this._handle) {
     _setSnapshot(_handle.snapshot());
     _subscription = _handle.listen().listen(
@@ -155,7 +155,7 @@ class FfiSession extends ImaginSession {
 
   /// Descripteur lisible d'une erreur FFI (code, message, détail).
   static String _describeError(Object error) {
-    if (error is ffi.ImaginError) {
+    if (error is ffi.PixelityError) {
       final detail = error.detail;
       return '${error.code}: ${error.message}'
           '${detail == null || detail.isEmpty ? '' : ' ($detail)'}';
@@ -265,7 +265,7 @@ class FfiSession extends ImaginSession {
     final next = _queue.then((_) async {
       try {
         await action();
-      } on ffi.ImaginError catch (error) {
+      } on ffi.PixelityError catch (error) {
         _lastError = error;
       } catch (error) {
         _lastError = error;
@@ -287,7 +287,7 @@ class FfiSession extends ImaginSession {
       _enqueue(() async {
         try {
           completer.complete(await action());
-        } on ffi.ImaginError catch (error) {
+        } on ffi.PixelityError catch (error) {
           _lastError = error;
           if (actionLabel != null) {
             debugPrint(
@@ -330,12 +330,12 @@ class FfiSession extends ImaginSession {
   // --- document -----------------------------------------------------------
 
   @override
-  ImaginDocument? get document => _view.document;
+  PixelityDocument? get document => _view.document;
 
   @override
-  List<ImaginLayer> get layers => _view.layers;
+  List<PixelityLayer> get layers => _view.layers;
 
-  static ImaginLayer _toLayer(ffi.LayerDto layer) => ImaginLayer(
+  static PixelityLayer _toLayer(ffi.LayerDto layer) => PixelityLayer(
     id: layer.id,
     name: layer.name,
     kind: _toLayerKind(layer.kind),
@@ -389,7 +389,7 @@ class FfiSession extends ImaginSession {
   };
 
   @override
-  ImaginLayer? get selectedLayer =>
+  PixelityLayer? get selectedLayer =>
       layerSelectionCleared ? null : _view.selectedLayer;
 
   @override
@@ -1256,7 +1256,7 @@ class FfiSession extends ImaginSession {
     final artifact = await exportDocumentFile(settings);
     if (artifact != null) return artifact.message;
     final error = _lastError;
-    if (error is ffi.ImaginError) return error.message;
+    if (error is ffi.PixelityError) return error.message;
     return 'Export impossible.';
   }
 
@@ -2336,7 +2336,7 @@ class FfiSession extends ImaginSession {
   @override
   String? get lastErrorMessage {
     final error = _lastError;
-    if (error is ffi.ImaginError) return error.message;
+    if (error is ffi.PixelityError) return error.message;
     return error?.toString();
   }
 
@@ -2444,14 +2444,14 @@ class _SessionViewCache {
   final ffi.SessionSnapshotDto snapshot;
 
   bool _documentResolved = false;
-  ImaginDocument? _document;
+  PixelityDocument? _document;
 
-  ImaginDocument? get document {
+  PixelityDocument? get document {
     if (!_documentResolved) {
       _documentResolved = true;
       final document = snapshot.document;
       if (document != null) {
-        _document = ImaginDocument(
+        _document = PixelityDocument(
           name: document.name,
           width: document.width,
           height: document.height,
@@ -2466,16 +2466,16 @@ class _SessionViewCache {
     return _document;
   }
 
-  List<ImaginLayer>? _layers;
-  Map<String, ImaginLayer>? _layersById;
+  List<PixelityLayer>? _layers;
+  Map<String, PixelityLayer>? _layersById;
 
-  List<ImaginLayer> get layers =>
+  List<PixelityLayer> get layers =>
       _layers ??= List.unmodifiable(snapshot.layers.map(FfiSession._toLayer));
 
-  Map<String, ImaginLayer> get _layersByIdMap {
+  Map<String, PixelityLayer> get _layersByIdMap {
     final cached = _layersById;
     if (cached != null) return cached;
-    final byId = <String, ImaginLayer>{};
+    final byId = <String, PixelityLayer>{};
     for (final layer in layers) {
       byId.putIfAbsent(layer.id, () => layer);
     }
@@ -2484,9 +2484,9 @@ class _SessionViewCache {
   }
 
   bool _selectedLayerResolved = false;
-  ImaginLayer? _selectedLayer;
+  PixelityLayer? _selectedLayer;
 
-  ImaginLayer? get selectedLayer {
+  PixelityLayer? get selectedLayer {
     if (!_selectedLayerResolved) {
       _selectedLayerResolved = true;
       final selectedId = snapshot.selectedLayer;

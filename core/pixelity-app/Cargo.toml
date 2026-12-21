@@ -1,0 +1,17 @@
+[package]
+name = "pixelity-app"
+description = "Pixelity — cas d'usage, état de session, ports et acteur de session."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "pixelity_app"
+path = "src/lib.rs"
+
+[dependencies]
+pixelity-core = { workspace = true }
+
+[lints]
+workspace = true

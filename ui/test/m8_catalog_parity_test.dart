@@ -1,12 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/domain/catalog.dart' as catalog;
-import 'package:imagin/domain/controls.dart';
+import 'package:pixelity/domain/catalog.dart' as catalog;
+import 'package:pixelity/domain/controls.dart';
 
 /// Parité catalogue UI / specs M8 / cœur (côté Flutter).
 ///
-/// Complète `core/imagin-core/tests/m8_catalog_parity.rs` qui compare les
+/// Complète `core/pixelity-core/tests/m8_catalog_parity.rs` qui compare les
 /// mêmes sources depuis Rust. Ici on vérifie les invariants des descripteurs
 /// UI et les contrôles des outils de retouche attendus par les fiches M8.
 
@@ -30,7 +30,7 @@ String _readRepoFile(String relative) {
 }
 
 List<String> _effectIdsInCore() {
-  final source = _readRepoFile('core/imagin-core/src/effects.rs');
+  final source = _readRepoFile('core/pixelity-core/src/effects.rs');
   final marker = 'pub const EFFECT_IDS';
   final start = source.indexOf(marker);
   expect(start, isNonNegative, reason: 'EFFECT_IDS introuvable');

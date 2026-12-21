@@ -7,7 +7,7 @@ import '../../../domain/session.dart';
 class HistoryPanel extends StatelessWidget {
   const HistoryPanel({super.key, required this.session, this.onClose});
 
-  final ImaginSession session;
+  final PixelitySession session;
   final VoidCallback? onClose;
 
   @override

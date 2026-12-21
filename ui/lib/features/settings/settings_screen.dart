@@ -11,7 +11,7 @@ import '../../domain/session.dart';
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {

@@ -1,15 +1,15 @@
 [workspace]
 resolver = "2"
 members = [
-    "imagin-core",
-    "imagin-app",
-    "imagin-render-cpu",
-    "imagin-render-gpu",
-    "imagin-io",
-    "imagin-color",
-    "imagin-ml",
-    "imagin-ffi",
-    "imagin-bench",
+    "pixelity-core",
+    "pixelity-app",
+    "pixelity-render-cpu",
+    "pixelity-render-gpu",
+    "pixelity-io",
+    "pixelity-color",
+    "pixelity-ml",
+    "pixelity-ffi",
+    "pixelity-bench",
 ]
 
 [workspace.package]
@@ -18,8 +18,8 @@ edition = "2021"
 rust-version = "1.85"
 
 [workspace.dependencies]
-imagin-core = { path = "imagin-core" }
-imagin-app = { path = "imagin-app" }
+pixelity-core = { path = "pixelity-core" }
+pixelity-app = { path = "pixelity-app" }
 flutter_rust_bridge = "=2.13.0"
 
 [workspace.lints.rust]

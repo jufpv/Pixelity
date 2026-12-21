@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Construit la bibliothèque FFI d'ImagIN pour Android, hors Gradle/cargokit.
+# Construit la bibliothèque FFI de Pixelity pour Android, hors Gradle/cargokit.
 #
 # Sert de diagnostic quand cargokit échoue dans le build Flutter : si cette
 # commande produit les .so, le problème vient de l'intégration Gradle ; sinon,
@@ -11,7 +11,7 @@
 #   ./tools/build_rust_android.sh --abi arm64-v8a
 #   ./tools/build_rust_android.sh --cpu-only   # sans wgpu (--no-default-features)
 #
-# Sortie : dist/rust/<abi>/libimagin_ffi.so (dist/ est gitignored).
+# Sortie : dist/rust/<abi>/libpixelity_ffi.so (dist/ est gitignored).
 # Prérequis : Rust stable, cibles Android, cargo-ndk, Android SDK + NDK.
 set -euo pipefail
 
@@ -26,7 +26,7 @@ GPU_FEATURE=1
 
 usage() {
   cat <<'EOF'
-Construit la bibliothèque FFI d'ImagIN pour Android, hors Gradle/cargokit.
+Construit la bibliothèque FFI de Pixelity pour Android, hors Gradle/cargokit.
 
 Usage :
   ./tools/build_rust_android.sh              # debug GPU, arm64-v8a + x86_64
@@ -34,7 +34,7 @@ Usage :
   ./tools/build_rust_android.sh --abi arm64-v8a
   ./tools/build_rust_android.sh --cpu-only   # sans wgpu (--no-default-features)
 
-Sortie : dist/rust/<abi>/libimagin_ffi.so (dist/ est gitignored).
+Sortie : dist/rust/<abi>/libpixelity_ffi.so (dist/ est gitignored).
 EOF
 }
 
@@ -181,14 +181,14 @@ echo "features : $([[ "$GPU_FEATURE" == "1" ]] && echo gpu || echo cpu-only)"
 echo "sortie : $OUT"
 (
   cd "$ROOT/core"
-  cargo ndk "${targets[@]}" -o "$OUT" build -p imagin-ffi "${FEATURE_ARGS[@]}" "${CARGO_PROFILE_ARGS[@]}"
+  cargo ndk "${targets[@]}" -o "$OUT" build -p pixelity-ffi "${FEATURE_ARGS[@]}" "${CARGO_PROFILE_ARGS[@]}"
 )
 
 echo
 echo "Bibliothèques produites :"
 status=0
 for abi in "${ABIS[@]}"; do
-  lib="$OUT/$abi/libimagin_ffi.so"
+  lib="$OUT/$abi/libpixelity_ffi.so"
   if [[ -f "$lib" ]]; then
     printf '  %-46s %s\n' "$lib" "$(du -h "$lib" | cut -f1)"
   else

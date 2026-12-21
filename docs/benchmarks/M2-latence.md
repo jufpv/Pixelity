@@ -23,7 +23,7 @@
 5. **Répétitions** : 3 séries par niveau (`cargo run … -- 1000 3` pour le cœur ; 3 exécutions
    du test pont) ; la conclusion utilise la **médiane des p95**.
 6. **Niveaux** :
-   - cœur seul (`imagin-bench`, sans Dart) ;
+   - cœur seul (`pixelity-bench`, sans Dart) ;
    - pont complet (`FfiSession`/`SessionHandle` dans un test Flutter, marshalling FRB et flux
      d'événements inclus) ;
    - appareil Android : **non instrumenté en M2** (voir §6).
@@ -47,20 +47,20 @@
 ```bash
 # Cœur seul : p50/p95/p99, sort en erreur si p95 ≥ 16 ms
 cd core
-cargo run -p imagin-bench --bin latency -- 1000 3
+cargo run -p pixelity-bench --bin latency -- 1000 3
 
 # Pont complet : test FFI (nécessite la lib hôte et le codegen)
-cargo build -p imagin-ffi
+cargo build -p pixelity-ffi
 cd ../ui
-IMAGIN_FFI_LIB="$PWD/../core/target/debug/libimagin_ffi.dylib" \
+PIXELITY_FFI_LIB="$PWD/../core/target/debug/libpixelity_ffi.dylib" \
   flutter test test/ffi_session_test.dart --plain-name "latence aller-retour complète commande → événement"
 
 # Sur appareil : profil de l'application debug
 flutter run --profile -d <device>
-adb shell dumpsys gfxinfo com.jufpv.imagin framestats
+adb shell dumpsys gfxinfo com.jufpv.pixelity framestats
 ```
 
-## 4. Résultats — cœur (`imagin-bench`)
+## 4. Résultats — cœur (`pixelity-bench`)
 
 | Série | Échantillons | p50 (µs) | p95 (µs) | p99 (µs) | max (µs) | < 16 ms |
 |---|---|---|---|---|---|---|
@@ -87,7 +87,7 @@ Aller-retour complet : appel Dart → commande FRB → acteur → instantané �
 | émulateur API 36 | commande légère | non instrumenté | non instrumenté | non instrumenté | — |
 | émulateur API 36 | curseur continu (60 Hz) | non instrumenté | non instrumenté | non instrumenté | — |
 
-**Vérification fonctionnelle réalisée** sur l'émulateur (APK debug arm64, `libimagin_ffi.so`
+**Vérification fonctionnelle réalisée** sur l'émulateur (APK debug arm64, `libpixelity_ffi.so`
 embarquée) : l'accueil affiche « alimentée par le cœur Rust », l'ouverture d'un document,
 le panneau Calques, la visibilité d'un calque et les panneaux d'outils fonctionnent via la
 session Rust. Aucun message de repli `MockSession` dans `logcat`.
@@ -114,4 +114,4 @@ plus de 50× sous le seuil.
 - [`docs/M2.md`](../M2.md) §6 — budget et méthode
 - [`docs/PLAN.md`](../PLAN.md) §6 — budget de performance global
 - [`docs/adr/0016-acteur-de-session.md`](../adr/0016-acteur-de-session.md) — acteur et coalescing
-- `core/imagin-bench/` — outil de mesure
+- `core/pixelity-bench/` — outil de mesure

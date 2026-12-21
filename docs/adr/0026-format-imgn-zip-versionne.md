@@ -14,10 +14,10 @@ tuiles compressées et éventuel `history.jsonl`. `docs/FEATURES.md` porte
 `DOC-03` (enregistrer / enregistrer sous au format natif) et exclut toute
 parenté avec `.pxd` (`DOC-09` sidecar hors périmètre).
 
-Le contrat de base M6 existe déjà : `imagin-app::SessionArchive` (champs
+Le contrat de base M6 existe déjà : `pixelity-app::SessionArchive` (champs
 `schema_version`, `document`, `layers`, `selected_layer`, `content`,
 `applied_adjustments`, `controls`, `source_width`, `source_height`, `crop`,
-`selection`, `foreground_color`, `preview_bypass`), et `imagin-io::imgn` expose
+`selection`, `foreground_color`, `preview_bypass`), et `pixelity-io::imgn` expose
 `IMGN_SCHEMA_VERSION = "1.0"`, `write_archive`, `read_archive`,
 `write_archive_file`, `read_archive_file`. Le contenu raster est stocké en
 tuiles 256² `Rgba8` **non prémultipliées**, pleines même aux bords (pixels hors
@@ -36,7 +36,7 @@ Contraintes :
 - écriture **atomique** sur disque pour ne jamais laisser un fichier de
   document tronqué après un crash ou une erreur d'E/S ;
 - graphe de dépendances permissif (`zip`, `serde`, `serde_json`, `sha2`
-  éventuellement en contrôle d'intégrité), pas de `unsafe` dans `imagin-io` ;
+  éventuellement en contrôle d'intégrité), pas de `unsafe` dans `pixelity-io` ;
 - le format `.imgn` ne doit rien emprunter au format `.pxd` (aucune lecture,
   écriture, structure ou vocabulaire).
 
@@ -58,7 +58,7 @@ contenant un `manifest.json` lisible, des tuiles brutes `.imgnr` et des index
 horodatage fixe (`1980-01-01 00:00:00`) et un ordre d'écriture déterministe ;
 la lecture appelle `zip.validate_header_consistency()` (RUSTSEC-2026-0548)
 avant de lire les entrées. L'écriture et la lecture passent par
-`imagin_io::imgn` et ne dépendent pas de `imagin-ffi`.
+`pixelity_io::imgn` et ne dépendent pas de `pixelity-ffi`.
 
 ### Version de schéma
 
@@ -125,7 +125,7 @@ selection/<tx>_<ty>.imgnr     # tuiles de couverture de sélection
   écrit ni lu en M6.
 - **Aucune parenté `.pxd`** : le format ne lit, n'écrit et n'imite aucun champ
   du format propriétaire ; il est défini intégralement par le présent ADR et
-  le code de `imagin-io::imgn`.
+  le code de `pixelity-io::imgn`.
 
 ### Écriture atomique et lecture
 
@@ -171,15 +171,15 @@ selection/<tx>_<ty>.imgnr     # tuiles de couverture de sélection
     12 MP passe par `TileGrid::from_fn` (192 tuiles) ;
   - pas de contrôle d'intégrité cryptographique ni de signature dans la
     version `1.0` (ZIP/CRC32 assurent la détection de corruption locale).
-- Impacts : `imagin-app` (`SessionArchive`), `imagin-io` (`imgn.rs`,
-  dépendances `zip`, `serde`, `serde_json`), `imagin-ffi` (export/ouverture
+- Impacts : `pixelity-app` (`SessionArchive`), `pixelity-io` (`imgn.rs`,
+  dépendances `zip`, `serde`, `serde_json`), `pixelity-ffi` (export/ouverture
   `.imgn`), tests de round-trip, de version, d'atomicité et de corruption,
   budgets d'ouverture/export (PLAN §6), licence (`zip` MIT, `serde`/
   `serde_json` MIT/Apache-2.0, compatibles `deny.toml`).
 
 ## Réversibilité
 
-Coût **faible à moyen**. Le format est isolé dans `imagin-io::imgn` et le
+Coût **faible à moyen**. Le format est isolé dans `pixelity-io::imgn` et le
 modèle intermédiaire est `SessionArchive`, indépendant du conteneur. On peut :
 
 - remplacer le mode de stockage des tuiles (par exemple WebP lossless ou zstd
@@ -204,8 +204,8 @@ non-régression d'aller-retour.
 - `docs/PLAN.md` §5 (M6), §6, §8 (ADR fondateur 0004)
 - `docs/ARCHITECTURE.md` §3.1 (tuiles et `ContentMap`), §8.1
 - `docs/FEATURES.md` `DOC-03`, `DOC-09`, `DOC-12` à `DOC-14`
-- `core/imagin-app/src/archive.rs`, `core/imagin-io/src/imgn.rs`,
-  `core/imagin-core/src/tile.rs`
+- `core/pixelity-app/src/archive.rs`, `core/pixelity-io/src/imgn.rs`,
+  `core/pixelity-core/src/tile.rs`
 - ADR-0007 (tuiles 256² et COW), ADR-0017 (historique non sérialisé en M5),
   ADR-0022 (profil du document), ADR-0025 (codecs), ADR-0027 (WAL et reprise)
 - `docs/clean-room/JOURNAL-M6.md`

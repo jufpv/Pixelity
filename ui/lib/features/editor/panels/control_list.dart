@@ -16,7 +16,7 @@ class ControlList extends StatelessWidget {
     required this.controls,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final String ownerId;
   final List<ControlSpec> controls;
 

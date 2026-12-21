@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/models.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 VectorData _twoSubpathsVector() => const VectorData(

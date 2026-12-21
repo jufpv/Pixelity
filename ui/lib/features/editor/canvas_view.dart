@@ -50,7 +50,7 @@ class CanvasPane extends StatefulWidget {
     this.warpController,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final CanvasZoom zoom;
   final ValueNotifier<int>? cropValidation;
 
@@ -342,7 +342,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   bool _lastShapeGradientOverlayVisible = false;
   int _lastShapeGradientSelectedStop = 0;
 
-  void _attachSessionListeners(ImaginSession session) {
+  void _attachSessionListeners(PixelitySession session) {
     session.addListener(_onSessionChanged);
     if (!identical(session.canvasFrameListenable, session)) {
       session.canvasFrameListenable.addListener(_onFrameAvailable);
@@ -352,7 +352,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
   }
 
-  void _detachSessionListeners(ImaginSession session) {
+  void _detachSessionListeners(PixelitySession session) {
     session.removeListener(_onSessionChanged);
     if (!identical(session.canvasFrameListenable, session)) {
       session.canvasFrameListenable.removeListener(_onFrameAvailable);
@@ -403,7 +403,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   /// Réinitialise les caches d'état dérivés de [session].
-  void _adoptSessionState(ImaginSession session) {
+  void _adoptSessionState(PixelitySession session) {
     _docId = _docIdOf(session.document);
     _contentSignature = _contentSignatureOf(session);
     _adjustmentState = _adjustmentStateOf(session);
@@ -1034,7 +1034,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     );
   }
 
-  Widget _buildPenOverlayButtons(ImaginSession session) {
+  Widget _buildPenOverlayButtons(PixelitySession session) {
     final canValidate = _penDraft.length >= 2;
     final media = MediaQuery.of(context);
     return Positioned.fill(
@@ -1063,7 +1063,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     );
   }
 
-  void _syncPenDraftController(ImaginSession session) {
+  void _syncPenDraftController(PixelitySession session) {
     final controller = widget.penDraftController;
     if (controller == null) return;
     final count = _penDraft.length;
@@ -1101,12 +1101,12 @@ class _CanvasPaneState extends State<CanvasPane> {
   // --- frames du cœur (M3) -------------------------------------------------
 
   /// Identité stable du document : un nouveau document invalide la frame.
-  static String? _docIdOf(ImaginDocument? doc) {
+  static String? _docIdOf(PixelityDocument? doc) {
     if (doc == null) return null;
     return '${doc.name}|${doc.width}x${doc.height}|${doc.seed}';
   }
 
-  static String _adjustmentStateOf(ImaginSession session) {
+  static String _adjustmentStateOf(PixelitySession session) {
     final ui =
         '${session.document?.colorSpace ?? ''}|'
         '${session.previewBypass ? 1 : 0}';
@@ -1127,7 +1127,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// historique restauré) et état M5 (réglages appliqués, profil, avant/après).
   /// Les événements sans effet visuel (sélection, outil, préférences) ne
   /// relancent pas de rendu.
-  String _contentSignatureOf(ImaginSession session) {
+  String _contentSignatureOf(PixelitySession session) {
     final doc = session.document;
     if (doc == null) return '';
     if (session.usesRustCore) {
@@ -1620,7 +1620,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// Géométrie de la fenêtre visible, en coordonnées document et en pixels
   /// écran. Renvoie `null` si le document ou la vue est dégénéré.
   _ViewportGeometry? _geometryFor({
-    required ImaginDocument doc,
+    required PixelityDocument doc,
     required Offset origin,
     required double display,
     required Size canvasSize,
@@ -2065,7 +2065,7 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   /// Empreinte compacte de la sélection active pour redessiner son contour dès
   /// qu'elle change (y compris pendant l'aperçu live de la sélection couleur).
-  static String? _selectionSignature(ImaginSession session) {
+  static String? _selectionSignature(PixelitySession session) {
     final s = session.selection;
     if (s == null) return null;
     return '${s.x}:${s.y}:${s.width}:${s.height}:'
@@ -2073,21 +2073,21 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   /// Remplissage : outil historique `fill` ou mode `Remplissage` de Dessin.
-  bool _isFillTool(ImaginSession session) {
+  bool _isFillTool(PixelitySession session) {
     if (session.activeToolId == 'fill') return true;
     return session.activeToolId == 'draw' &&
         _optionChoice(session, 'mode', 'Peinture') == 'Remplissage';
   }
 
   /// Sélection de pixels, forme Couleur.
-  bool _isColorSelectionShape(ImaginSession session) =>
+  bool _isColorSelectionShape(PixelitySession session) =>
       session.activeToolId == catalog.selectToolId &&
       _optionChoice(session, 'shape', 'Rectangle') == 'Couleur';
 
-  bool _isBrushTool(ImaginSession session) =>
+  bool _isBrushTool(PixelitySession session) =>
       session.activeToolId == 'draw' && !_isFillTool(session);
 
-  String _fillToleranceOwner(ImaginSession session) =>
+  String _fillToleranceOwner(PixelitySession session) =>
       session.activeToolId == 'draw' ? 'tool:draw' : 'tool:fill';
 
   /// Outils de retouche M8 : leurs gestes sont streamés directement au cœur
@@ -2106,35 +2106,35 @@ class _CanvasPaneState extends State<CanvasPane> {
   };
 
   /// Disposition — mode Déformation : grille/pinceau de warp intégré.
-  bool _isWarpMode(ImaginSession session) {
+  bool _isWarpMode(PixelitySession session) {
     if (session.activeToolId == 'warp') return true;
     return session.activeToolId == 'arrange' &&
         _optionChoice(session, 'mode', 'Classique') == 'Déformation';
   }
 
-  bool _isWarpGridTool(ImaginSession session) {
+  bool _isWarpGridTool(PixelitySession session) {
     if (!_isWarpMode(session)) return false;
     return widget.warpController?.isGrid ?? true;
   }
 
-  bool _isRetouchTool(ImaginSession session) {
+  bool _isRetouchTool(PixelitySession session) {
     if (_isWarpGridTool(session)) return false;
     if (session.activeToolId == 'arrange') return _isWarpMode(session);
     return _retouchToolIds.contains(session.activeToolId);
   }
 
-  String _selectionIdsKey(ImaginSession session) {
+  String _selectionIdsKey(PixelitySession session) {
     final ids = session.selectedLayerIds.toList()..sort();
     return ids.join(',');
   }
 
-  bool _isSelectionTool(ImaginSession session) {
+  bool _isSelectionTool(PixelitySession session) {
     final id = session.activeToolId;
     return id == catalog.selectToolId ||
         catalog.legacySelectionTools.containsKey(id);
   }
 
-  String _selectionModeChoice(ImaginSession session) {
+  String _selectionModeChoice(PixelitySession session) {
     final tool = catalog.toolById(catalog.selectToolId);
     if (tool != null) {
       for (final option in tool.options) {
@@ -2150,7 +2150,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     return 'Nouveau';
   }
 
-  String _layerSelectionMode(ImaginSession session) {
+  String _layerSelectionMode(PixelitySession session) {
     final tool = catalog.toolById(catalog.layerSelectToolId);
     if (tool != null) {
       for (final option in tool.options) {
@@ -2169,7 +2169,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// Applique le mode courant de Sélection de calque (=, +, -) à la sélection
   /// issue d'un clic ou d'un lasso. [ids] sont les calques touchés.
   void _applyLayerSelection(
-    ImaginSession session,
+    PixelitySession session,
     Set<String> ids, {
     String? primary,
   }) {
@@ -2198,24 +2198,24 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
   }
 
-  ControlSpec? _toolOption(ImaginSession session, String id) {
+  ControlSpec? _toolOption(PixelitySession session, String id) {
     for (final option in session.activeTool.options) {
       if (option.id == id) return option;
     }
     return null;
   }
 
-  double _optionNumber(ImaginSession session, String id, double fallback) {
+  double _optionNumber(PixelitySession session, String id, double fallback) {
     final option = _toolOption(session, id);
     if (option == null) return fallback;
     final owner = 'tool:${session.activeToolId}';
     return session.numberValue(owner, option).toDouble();
   }
 
-  bool _optionBool(ImaginSession session, String id, bool fallback) =>
+  bool _optionBool(PixelitySession session, String id, bool fallback) =>
       _optionNumber(session, id, fallback ? 1 : 0) > 0.5;
 
-  String _optionChoice(ImaginSession session, String id, String fallback) {
+  String _optionChoice(PixelitySession session, String id, String fallback) {
     final option = _toolOption(session, id);
     if (option == null) return fallback;
     final owner = 'tool:${session.activeToolId}';
@@ -2234,7 +2234,7 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   /// Couleur définie par l'outil actif pour le contrôle [id].
   int _colorOption(
-    ImaginSession session,
+    PixelitySession session,
     String id, {
     int fallback = catalog.defaultToolColor,
   }) {
@@ -2244,7 +2244,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     return session.numberValue(owner, option).toInt();
   }
 
-  ShapeDraftPreview? _shapeDraftPreview(ImaginSession session) {
+  ShapeDraftPreview? _shapeDraftPreview(PixelitySession session) {
     final start = _shapeDraftStart;
     final end = _shapeDraftCurrent;
     if (start == null || end == null) return null;
@@ -2259,7 +2259,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   ({FillData? fill, PathStrokeData? stroke}) _penStyle(
-    ImaginSession session, {
+    PixelitySession session, {
     required bool freehand,
   }) {
     final mode = _optionChoice(session, 'mode', 'Tracé');
@@ -2293,13 +2293,13 @@ class _CanvasPaneState extends State<CanvasPane> {
     return (fill: fill, stroke: stroke);
   }
 
-  VectorData? _selectedVector(ImaginSession session) {
+  VectorData? _selectedVector(PixelitySession session) {
     final layer = session.selectedLayer;
     if (layer == null || layer.kind != LayerKind.vector) return null;
     return layer.vector;
   }
 
-  void _finishPen(ImaginSession session, {required bool closed}) {
+  void _finishPen(PixelitySession session, {required bool closed}) {
     final nodes = List<PathNodeData>.of(_penDraft);
     if (nodes.length < 2) return;
     final path = VectorPathData([SubpathData(nodes: nodes, closed: closed)]);
@@ -2316,7 +2316,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (mounted) setState(() {});
   }
 
-  void _createShape(ImaginSession session) {
+  void _createShape(PixelitySession session) {
     final start = _shapeDraftStart;
     final end = _shapeDraftCurrent;
     _shapeDraftStart = null;
@@ -2376,7 +2376,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     );
   }
 
-  void _createTextLayer(ImaginSession session, Offset position) {
+  void _createTextLayer(PixelitySession session, Offset position) {
     final fontFamily = _optionChoice(session, 'font', 'Inter');
     final fontSize = _optionNumber(session, 'size', 48).toDouble();
     final weightLabel = _optionChoice(session, 'weight', 'Regular');
@@ -2413,8 +2413,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     );
   }
 
-  void _handlePathTextTap(ImaginSession session, Offset point) {
-    ImaginLayer? target;
+  void _handlePathTextTap(PixelitySession session, Offset point) {
+    PixelityLayer? target;
     final hitMargin = 4.0 / _safeDisplayScale;
     for (final layer in session.layers) {
       if (layer.kind != LayerKind.vector || layer.vector == null) continue;
@@ -2450,7 +2450,7 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   /// Boîte englobante locale du contenu du calque sélectionné, ou nulle si le
   /// calque est vide (taille par défaut nulle).
-  Rect? _layerContentBounds(ImaginSession session, ImaginLayer? layer) {
+  Rect? _layerContentBounds(PixelitySession session, PixelityLayer? layer) {
     if (layer == null) return null;
     if (layer.width > 0 && layer.height > 0) {
       return Rect.fromLTWH(
@@ -2473,7 +2473,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   /// Emprise document (transformée) d'un calque pour le lasso de calques.
-  Rect? _layerDocumentBounds(ImaginSession session, ImaginLayer? layer) {
+  Rect? _layerDocumentBounds(PixelitySession session, PixelityLayer? layer) {
     if (layer == null) return null;
     final bounds = _layerContentBounds(session, layer);
     if (bounds == null) return null;
@@ -2498,7 +2498,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   /// Calque visible non verrouillé le plus haut sous [point] (document).
-  ImaginLayer? _hitTestArrangeLayer(ImaginSession session, Offset point) {
+  PixelityLayer? _hitTestArrangeLayer(PixelitySession session, Offset point) {
     final tolerance = 6 / _safeDisplayScale;
     for (final layer in session.layers) {
       if (layer.isGroup || !layer.visible || layer.locked) continue;
@@ -2511,7 +2511,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     return null;
   }
 
-  _ArrangeHandle? _hitTestArrangeHandle(ImaginSession session, Offset point) {
+  _ArrangeHandle? _hitTestArrangeHandle(PixelitySession session, Offset point) {
     final layer = session.selectedLayer;
     if (layer == null || layer.isGroup || layer.locked || !layer.visible) {
       return null;
@@ -2690,12 +2690,12 @@ class _CanvasPaneState extends State<CanvasPane> {
     (local.dy - _displayOrigin.dy) / _displayScale,
   );
 
-  Offset _clampDoc(Offset point, ImaginDocument doc) => Offset(
+  Offset _clampDoc(Offset point, PixelityDocument doc) => Offset(
     point.dx.clamp(0.0, doc.width.toDouble()),
     point.dy.clamp(0.0, doc.height.toDouble()),
   );
 
-  bool _insideDoc(Offset point, ImaginDocument doc) =>
+  bool _insideDoc(Offset point, PixelityDocument doc) =>
       point.dx >= 0 &&
       point.dy >= 0 &&
       point.dx <= doc.width &&
@@ -2722,7 +2722,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     return Rect.fromPoints(start, current);
   }
 
-  Rect? _fullCropRect(ImaginDocument? doc) {
+  Rect? _fullCropRect(PixelityDocument? doc) {
     if (doc == null) return null;
     return Rect.fromLTWH(0, 0, doc.width.toDouble(), doc.height.toDouble());
   }
@@ -2731,7 +2731,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// transformées, sans limite au canevas : un calque flexible peut dépasser
   /// le document). Sert de cadre initial et de limite infranchissable au
   /// rognage.
-  Rect? _cropBounds(ImaginSession session) {
+  Rect? _cropBounds(PixelitySession session) {
     final doc = session.document;
     final full = _fullCropRect(doc);
     if (doc == null || full == null || !session.canCropSelectedLayer) {
@@ -2763,7 +2763,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     return world;
   }
 
-  Rect? _initialCropFrame(ImaginSession session) {
+  Rect? _initialCropFrame(PixelitySession session) {
     if (session.activeToolId != 'crop') return null;
     final doc = session.document;
     final bounds = _cropBounds(session);
@@ -2792,7 +2792,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     return Rect.fromLTWH(left, top, width, height);
   }
 
-  double? _cropRatio(ImaginSession session, ImaginDocument doc) {
+  double? _cropRatio(PixelitySession session, PixelityDocument doc) {
     final label = _optionChoice(session, 'ratio', 'Libre');
     return switch (label) {
       'Original' => doc.width / math.max(1, doc.height),
@@ -2835,8 +2835,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   void _updateCropDrag(
-    ImaginSession session,
-    ImaginDocument doc,
+    PixelitySession session,
+    PixelityDocument doc,
     Offset point,
   ) {
     final startRect = _cropDragStartRect;
@@ -3006,7 +3006,7 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   /// Grille initiale régulière 3×3 sur le contenu du calque actif, exprimée en
   /// coordonnées document (ordre ligne par ligne, haut-gauche → bas-droite).
-  List<Offset>? _initialWarpPoints(ImaginSession session) {
+  List<Offset>? _initialWarpPoints(PixelitySession session) {
     final layer = session.selectedLayer;
     if (layer == null ||
         layer.kind != LayerKind.raster ||
@@ -3052,7 +3052,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     List<Offset> start,
     int handle,
     Offset target,
-    ImaginDocument doc,
+    PixelityDocument doc,
   ) {
     final clamped = _clampDoc(target, doc);
     final next = List<Offset>.of(start);
@@ -3091,8 +3091,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   void _startWarpGridPointer(
-    ImaginSession session,
-    ImaginDocument doc,
+    PixelitySession session,
+    PixelityDocument doc,
     Offset point,
   ) {
     final layer = session.selectedLayer;
@@ -3129,8 +3129,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   void _moveWarpGridPointer(
-    ImaginSession session,
-    ImaginDocument doc,
+    PixelitySession session,
+    PixelityDocument doc,
     Offset point, {
     bool notifyCore = true,
   }) {
@@ -3150,7 +3150,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (mounted) setState(() {});
   }
 
-  void _cancelWarpGridGesture(ImaginSession session) {
+  void _cancelWarpGridGesture(PixelitySession session) {
     final start = _warpStartPoints;
     final layer = session.selectedLayer;
     if (start != null && layer != null) {
@@ -3172,7 +3172,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   /// Applique le cadre de rognage courant au calque sélectionné puis quitte l'outil.
-  void _validateCropFrame(ImaginSession session) {
+  void _validateCropFrame(PixelitySession session) {
     final frame = _cropFrame;
     final bounds = _cropBounds(session);
     _clearCropDraft();
@@ -3201,8 +3201,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   Widget _buildGestureLayer({
-    required ImaginSession session,
-    required ImaginDocument doc,
+    required PixelitySession session,
+    required PixelityDocument doc,
     required CanvasPreview preview,
     required Rect frameRect,
     required int? directTextureId,
@@ -3495,7 +3495,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _fillPreviewActive = false;
   }
 
-  void _cancelFillGesture(ImaginSession session) {
+  void _cancelFillGesture(PixelitySession session) {
     if (_fillPreviewActive) {
       session.cancelFloodFill();
       _fillPreviewActive = false;
@@ -3515,7 +3515,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _colorSelectionPreviewActive = false;
   }
 
-  void _cancelColorSelectionGesture(ImaginSession session) {
+  void _cancelColorSelectionGesture(PixelitySession session) {
     if (_colorSelectionPreviewActive) {
       session.cancelColorSelection();
       _colorSelectionPreviewActive = false;
@@ -3637,7 +3637,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _pinchDeferredGeometry = null;
   }
 
-  void _startToolPointer(PointerDownEvent event, ImaginDocument doc) {
+  void _startToolPointer(PointerDownEvent event, PixelityDocument doc) {
     final session = widget.session;
     final tool = session.activeToolId;
     final point = _toDoc(event.localPosition);
@@ -3880,7 +3880,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _pointerTool = 'view';
   }
 
-  _NodeHit? _hitTestNode(ImaginSession session, Offset docPoint) {
+  _NodeHit? _hitTestNode(PixelitySession session, Offset docPoint) {
     final layer = session.selectedLayer;
     if (layer == null || layer.kind != LayerKind.vector) return null;
     final data = layer.vector;
@@ -3949,7 +3949,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     return best;
   }
 
-  void _movePenDraft(ImaginDocument doc, Offset point) {
+  void _movePenDraft(PixelityDocument doc, Offset point) {
     if (_penPendingClose || _penDraft.isEmpty) return;
     final current = _clampDoc(point, doc);
     final index = _penDraft.length - 1;
@@ -3971,7 +3971,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (mounted) setState(() {});
   }
 
-  void _moveNodeDrag(ImaginSession session, ImaginDocument doc, Offset point) {
+  void _moveNodeDrag(PixelitySession session, PixelityDocument doc, Offset point) {
     final hit = _nodeDragHit;
     final layerId = _nodesDragLayerId;
     if (hit == null || layerId == null) return;
@@ -3984,7 +3984,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       if ((point - down).distance < threshold) return;
       _nodeDragStarted = true;
     }
-    ImaginLayer? layer;
+    PixelityLayer? layer;
     for (final item in session.layers) {
       if (item.id == layerId) {
         layer = item;
@@ -4026,7 +4026,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (mounted) setState(() {});
   }
 
-  void _toggleNodeSmooth(ImaginSession session, NodeRef ref) {
+  void _toggleNodeSmooth(PixelitySession session, NodeRef ref) {
     final layer = session.selectedLayer;
     if (layer == null || layer.kind != LayerKind.vector) return;
     if (layer.vector == null) return;
@@ -4460,8 +4460,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   void _handlePenPointerUp(
-    ImaginSession session,
-    ImaginDocument doc,
+    PixelitySession session,
+    PixelityDocument doc,
     Offset point,
     bool moved,
     Duration timestamp,
@@ -4500,7 +4500,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   void _handleNodesPointerUp(
-    ImaginSession session,
+    PixelitySession session,
     Offset point,
     Duration timestamp,
   ) {
@@ -4554,8 +4554,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   void _handleCanvasClick(
-    ImaginSession session,
-    ImaginDocument doc,
+    PixelitySession session,
+    PixelityDocument doc,
     Offset point,
     bool moved,
   ) {
@@ -4807,7 +4807,7 @@ class _CanvasSurface extends StatelessWidget {
     required this.visibleRect,
   });
 
-  final ImaginDocument doc;
+  final PixelityDocument doc;
   final CanvasPreview preview;
 
   /// Frame composée par le cœur ; `null` → illustration procédurale.
@@ -6130,8 +6130,8 @@ class _RulerPainter extends CustomPainter {
 
 /// Bouton tactile superposé au canevas (actions de l'ébauche de plume).
 _GradientOverlay? _gradientOverlayFor(
-  ImaginSession session,
-  ImaginLayer? layer,
+  PixelitySession session,
+  PixelityLayer? layer,
 ) {
   if (!session.shapeGradientOverlayVisible) return null;
   if (session.activeToolId != 'shape') return null;

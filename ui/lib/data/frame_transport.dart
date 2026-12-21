@@ -10,7 +10,7 @@ import '../domain/session.dart';
 /// registre pour éviter le `premultiplyRgba` O(n) sur les frames GPU et décoder
 /// directement les pixels.
 final Expando<bool> _premultipliedFrames =
-    Expando<bool>('imagin.frame.premultiplied');
+    Expando<bool>('pixelity.frame.premultiplied');
 
 /// Marque [frame] comme prémultipliée (`true`) ou droite (`false`).
 void markFramePremultiplied(CanvasFrame frame, bool premultiplied) {

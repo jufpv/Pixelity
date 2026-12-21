@@ -54,12 +54,12 @@ recadrage sur le résultat, et retrouver l'image entière.
 
 ## Algorithme de référence
 
-Défini par nous dans `imagin_core::crop`.
+Défini par nous dans `pixelity_core::crop`.
 
 1. **Transformation sortie → source** : le centre de la sortie dans la source est
    `c = (x + width/2, y + height/2)`. Pour un point de sortie `p_out`, le point source est :
    `p_src = T(c) · R(angle_degrees) · T(−width/2, −height/2) · p_out`,
-   où `R(θ)` est la rotation horaire écran (même convention que `imagin_core::geom::Affine`).
+   où `R(θ)` est la rotation horaire écran (même convention que `pixelity_core::geom::Affine`).
    En coordonnées de centre de pixel de sortie `(i + 0,5 ; j + 0,5)`, on obtient le point source
    continu, puis on échantillonne la composition source.
 2. **Rendu** : pour un angle nul et `x`, `y` entiers, la copie est **exacte** (chemin direct

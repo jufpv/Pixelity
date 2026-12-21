@@ -13,12 +13,12 @@ priorité V1) et `DOC-03` (enregistrement natif `.imgn`). L'architecture §8.1
 mentionne un journal séparé ; l'ADR-0017 avait déjà signalé que la pile
 d'historique n'était pas sérialisable en M5.
 
-Les contrats de base M6 existent : `imagin_app::ports::DocumentJournal` (trait
+Les contrats de base M6 existent : `pixelity_app::ports::DocumentJournal` (trait
 `Send`, méthode `record(&mut self, generation: u64, archive: &SessionArchive)
--> PortResult<()>`), appelé par l'acteur, et `imagin_io::WalJournal` exposant
+-> PortResult<()>`), appelé par l'acteur, et `pixelity_io::WalJournal` exposant
 `new(path)`, `path`, `append(generation, archive)`, `append_bytes`,
 `recover_last`, `recover_archive` et `reset`, ainsi que l'implémentation du
-port `DocumentJournal`. `imagin_io::imgn` fournit déjà l'encodage et le
+port `DocumentJournal`. `pixelity_io::imgn` fournit déjà l'encodage et le
 décodage d'archives `.imgn` (ADR-0026).
 
 Contraintes :
@@ -27,8 +27,8 @@ Contraintes :
   (`SessionArchive`) : document, calques, contenu, masques, réglages,
   contrôles, recadrage, sélection, profil ; la pile d'historique et les
   préférences d'interface ne sont pas journalisées ;
-- `imagin-app` reste pur (aucune dépendance au système de fichiers) : le
-  journal est un **port** implémenté dans `imagin-io` ;
+- `pixelity-app` reste pur (aucune dépendance au système de fichiers) : le
+  journal est un **port** implémenté dans `pixelity-io` ;
 - la session ne doit jamais planter ni refuser une édition à cause d'un journal
   absent, non configuré ou corrompu ; une queue de journal tronquée par un
   crash doit être tolérée ;
@@ -59,9 +59,9 @@ portant une archive `.imgn` complète, isolé derrière le port
 
 ### Port `DocumentJournal` et acteur
 
-- `imagin-app::ports::DocumentJournal` reste le seul point de couplage :
+- `pixelity-app::ports::DocumentJournal` reste le seul point de couplage :
   `record(generation, archive)` enregistre une archive complète au numéro de
-  génération de session. `imagin-io::WalJournal` l'implémente en encodant
+  génération de session. `pixelity-io::WalJournal` l'implémente en encodant
   l'archive avec `imgn::write_archive` puis en ajoutant une trame.
 - L'acteur reçoit sa configuration par la commande **`SetJournal`**
   (`Option<Box<dyn DocumentJournal>>` / journal désactivé si `None` ou si le
@@ -70,7 +70,7 @@ portant une archive `.imgn` complète, isolé derrière le port
   après l'ouverture d'un document.
 - **Après chaque lot de commandes éditées**, si un document existe et qu'un
   journal est configuré, l'acteur dépose `state.to_archive()` dans un **worker
-  d'autosave dédié** (`imagin-autosave`) sans bloquer la réponse FFI. Le worker
+  d'autosave dédié** (`pixelity-autosave`) sans bloquer la réponse FFI. Le worker
   conserve uniquement le dernier instantané (coalescence), attend un débounce
   de 400 ms d'inactivité puis appelle `record(generation, &archive)` hors du
   thread de session. `flush_journal`/`flush_autosave` force l'écriture
@@ -128,7 +128,7 @@ portant une archive `.imgn` complète, isolé derrière le port
 
 ### Branchement FFI et Dart
 
-- `imagin-ffi` expose `set_storage_dir(directory)` (configuration du
+- `pixelity-ffi` expose `set_storage_dir(directory)` (configuration du
   répertoire de stockage), `recover_autosave()` (reprise de la dernière archive
   valide) et `reset_autosave()` (troncature/reattachement). `set_storage_dir`
   crée le répertoire si nécessaire, construit un `WalJournal` sur le fichier
@@ -154,7 +154,7 @@ portant une archive `.imgn` complète, isolé derrière le port
     logique de sérialisation, testable par corruption/troncature de fichier ;
   - tolérance aux crashes en cours d'écriture grâce à la trame longueur + CRC
     et à l'ignorance de la queue corrompue ;
-  - port `DocumentJournal` propre : `imagin-app` reste sans I/O, `imagin-io`
+  - port `DocumentJournal` propre : `pixelity-app` reste sans I/O, `pixelity-io`
     porte le disque, les tests peuvent injecter un journal en mémoire ;
   - pas de dépendance native, licences `crc32fast` (MIT/Apache-2.0) et `zip`
     déjà compatible `cargo deny`.
@@ -180,11 +180,11 @@ portant une archive `.imgn` complète, isolé derrière le port
     `.imgn` explicite réussi ;
   - la copie presse-papiers reste un placeholder V1 et SAF/`ShareSheet` ne sont
     pas testés sur appareil réel (APK debug compilé seulement).
-- Impacts : `imagin-app` (`ports.rs`, `actor.rs`, `command.rs`, `archive.rs`),
-  `imagin-io` (`wal.rs`, `imgn.rs`), `imagin-ffi`
+- Impacts : `pixelity-app` (`ports.rs`, `actor.rs`, `command.rs`, `archive.rs`),
+  `pixelity-io` (`wal.rs`, `imgn.rs`), `pixelity-ffi`
   (`set_storage_dir`/`recover_autosave`), Dart (`configureStorage`,
   `recoverAutosave`), tests de trames (CRC, troncature, queue corrompue,
-  reset, reprise ; 4 tests `imagin-io/tests/wal.rs`), budget d'écriture et tests de
+  reset, reprise ; 4 tests `pixelity-io/tests/wal.rs`), budget d'écriture et tests de
   non-régression de session.
 
 ## Réversibilité
@@ -216,9 +216,9 @@ jetables et ne sont jamais la source de vérité d'un document enregistré.
 - `docs/ARCHITECTURE.md` §3.2 (historique JSONL différé), §4 (ports), §5
   (acteur et lots), §8.1 (autosave)
 - `docs/FEATURES.md` `DOC-03`, `DOC-04`, `DOC-07`
-- `core/imagin-app/src/ports.rs` (`DocumentJournal`),
-  `core/imagin-app/src/archive.rs`, `core/imagin-io/src/wal.rs`,
-  `core/imagin-io/src/imgn.rs`
+- `core/pixelity-app/src/ports.rs` (`DocumentJournal`),
+  `core/pixelity-app/src/archive.rs`, `core/pixelity-io/src/wal.rs`,
+  `core/pixelity-io/src/imgn.rs`
 - ADR-0016 (acteur et coalescing), ADR-0017 (instantanés COW), ADR-0026
   (format `.imgn`), ADR-0028 (stockage Android et FFI)
 - `docs/clean-room/JOURNAL-M6.md`

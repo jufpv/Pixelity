@@ -11,7 +11,7 @@ import 'models.dart';
 /// production et par `MockSession` comme double de test. Les deux partagent la
 /// même surface, les mêmes événements et les mêmes modèles (voir
 /// docs/ARCHITECTURE.md §5–6).
-abstract class ImaginSession extends ChangeNotifier {
+abstract class PixelitySession extends ChangeNotifier {
   /// Notifications de frames du viewport (découplées de l'état UI).
   Listenable get canvasFrameListenable => this;
 
@@ -20,9 +20,9 @@ abstract class ImaginSession extends ChangeNotifier {
   Listenable get liveStateListenable => this;
 
   // --- document -----------------------------------------------------------
-  ImaginDocument? get document;
-  List<ImaginLayer> get layers;
-  ImaginLayer? get selectedLayer;
+  PixelityDocument? get document;
+  List<PixelityLayer> get layers;
+  PixelityLayer? get selectedLayer;
 
   Set<String>? _selectedLayerGroup;
   bool _layersDeselected = false;

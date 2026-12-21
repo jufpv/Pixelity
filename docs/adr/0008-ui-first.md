@@ -26,7 +26,7 @@ L'utilisateur a tranché (D2) : première étape, une interface complète.
 
 **Option B**, avec deux garde-fous :
 
-1. l'interface ne parle qu'à `ImaginSession`, un contrat abstrait qui sera implémenté par le pont FFI ;
+1. l'interface ne parle qu'à `PixelitySession`, un contrat abstrait qui sera implémenté par le pont FFI ;
 2. `MockSession` est explicitement un double de test, jamais une source de vérité métier : aucun calcul
    d'image n'est écrit en Dart, les valeurs sont locales et les actions non implémentées affichent
    leur jalon cible.

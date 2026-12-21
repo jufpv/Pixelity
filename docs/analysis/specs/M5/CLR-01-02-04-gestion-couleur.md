@@ -12,7 +12,7 @@
 | SRC-01 | G:color-management — https://support.apple.com/guide/pixelmator-pro/color-management/mac | 2026-12-14 | Guide v5.0 : gestion des profils colorimétriques d'un document, espace de travail colorimétrique et conservation des couleurs lors des conversions (reformulé). |
 | SRC-02 | G:change-profile — https://support.apple.com/guide/pixelmator-pro/change-profile/mac | 2026-12-14 | Guide v5.0 : changement du profil d'un document sans réécriture destructrice des calques (reformulé). |
 | SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Constante `colorProfiles` : `sRGB`, `Display P3`, `Adobe RGB`, `ProPhoto RGB`, `Niveaux de gris` ; profil seul porté par le document, sans réglage de conversion par calque. |
-| SRC-04 | `core/imagin-core/src/color.rs`, `core/imagin-core/src/tree.rs` | 2026-12-14 | Énumération `ColorProfile` (5 variantes), `DocModel.profile`, conversions pures `decode_rgb_to_linear_srgb` / `encode_rgb_from_linear_srgb`, tuiles RGBA8 non prémultipliées interprétées dans le profil du document. |
+| SRC-04 | `core/pixelity-core/src/color.rs`, `core/pixelity-core/src/tree.rs` | 2026-12-14 | Énumération `ColorProfile` (5 variantes), `DocModel.profile`, conversions pures `decode_rgb_to_linear_srgb` / `encode_rgb_from_linear_srgb`, tuiles RGBA8 non prémultipliées interprétées dans le profil du document. |
 | SRC-05 | Documentation publique Little CMS 2 — https://www.littlecms.com/ | 2026-12-14 | Bibliothèque `lcms2` : lecture de profils ICC, transformations colorimétriques, intentions de rendu, mise en cache des transformations. |
 | SRC-06 | `docs/FEATURES.md` §5 et `docs/PLAN.md` §5 (M5) | 2026-12-14 | Périmètre : profils sRGB / Display P3 / Adobe RGB, espace de travail linéaire, conversion ICC via `lcms2`, validation ΔE00 du corpus. |
 
@@ -30,7 +30,7 @@ et revenir en arrière sur un changement de profil.
 
 - Entrées : `ColorProfile` du document (`DocModel.profile`, `color_space` du document), tuiles
   RGBA8 non prémultipliées encodées dans le profil du document, profils ICC externes fournis
-  par l'adaptateur `imagin-color`, échantillons linéaires prémultipliés `LinRgba`.
+  par l'adaptateur `pixelity-color`, échantillons linéaires prémultipliés `LinRgba`.
 - Sorties : `LinRgba` (linéaire sRGB D65 prémultiplié `f32`) consommé par la composition et les
   réglages ; frame de sortie RGBA8 sRGB droit (ou profil cible pour l'export via l'adaptateur) ;
   profil courant exposé dans le snapshot ; métriques ΔE00.
@@ -72,8 +72,8 @@ Un libellé inconnu est rejeté avec une erreur typée, sans repli silencieux.
 
 Défini par nous, avec les formules normalisées publiques des espaces colorimétriques. Les
 matrices et transferts des cinq profils du catalogue vivent dans
-`imagin_core::color::ColorProfile` (aucune dépendance ICC dans `imagin-core`) ; la conversion de
-profils ICC arbitraires est isolée dans l'adaptateur `imagin_color` (crate `lcms2`).
+`pixelity_core::color::ColorProfile` (aucune dépendance ICC dans `pixelity-core`) ; la conversion de
+profils ICC arbitraires est isolée dans l'adaptateur `pixelity_color` (crate `lcms2`).
 
 1. **Décodage d'une tuile dans le profil du document** : pour un pixel `Rgba8` stocké,
    `a = A / 255`. Si `a = 0`, l'échantillon linéaire est transparent `(0, 0, 0, 0)`. Sinon,
@@ -102,13 +102,13 @@ profils ICC arbitraires est isolée dans l'adaptateur `imagin_color` (crate `lcm
    `u8` par `round(255 × c)`, puis l'alpha est quantifié de même. `a = 0` produit
    `Rgba8::TRANSPARENT`. Les valeurs hors gamut sont écrêtées par canal ; aucun wrap ni
    décalage de teinte n'est inventé.
-5. **Adaptateur ICC (`imagin-color`)** : pour les profils ICC externes (import M6, export vers
+5. **Adaptateur ICC (`pixelity-color`)** : pour les profils ICC externes (import M6, export vers
    un profil arbitraire, éventuellement lecture d'un profil embarqué), l'adaptateur lit les
    octets ICC avec `lcms2`, crée une transformation vers/depuis le linéaire sRGB D65 de
    travail, avec intention colorimétrique relative et compensation du point noir par défaut
    (intention perceptuelle possible pour l'export), et met en cache les transformations par
-   `(empreinte du profil, intention, direction)`. `imagin-color` est le seul crate autorisé à
-   dépendre de `lcms2` (test d'architecture) ; `imagin-core` ne contient ni ICC ni `unsafe`.
+   `(empreinte du profil, intention, direction)`. `pixelity-color` est le seul crate autorisé à
+   dépendre de `lcms2` (test d'architecture) ; `pixelity-core` ne contient ni ICC ni `unsafe`.
    Les cinq profils du catalogue n'ont pas besoin de `lcms2` sur le chemin chaud.
 6. **Validation ΔE00** : sur un corpus synthétique déterministe (mires de primaires, rampes
    neutres 0..255, dégradés de saturation, aplats alpha, damiers, patchs de peau et de ciel,
@@ -161,7 +161,7 @@ profils ICC arbitraires est isolée dans l'adaptateur `imagin_color` (crate `lcm
 
 - [ ] Cinq profils du catalogue exposés avec les libellés exacts de `catalog.dart` ; un
       libellé inconnu renvoie une erreur.
-- [ ] `imagin-core` ne dépend pas de `lcms2` ; seul `imagin-color` porte l'adaptateur ICC
+- [ ] `pixelity-core` ne dépend pas de `lcms2` ; seul `pixelity-color` porte l'adaptateur ICC
       (test d'architecture).
 - [ ] Blancs/noirs de chaque profil : `ΔE00 ≤ 1,0` entre le décodage moteur et la référence
       CIELAB D65 ; gris restaurés dans les niveaux de gris.
@@ -196,7 +196,7 @@ profils ICC arbitraires est isolée dans l'adaptateur `imagin_color` (crate `lcm
 - Le corpus ΔE00 M5 est synthétique et déterministe ; le corpus photo complet de `PLAN.md`
   §7.1 sera complété à la validation de jalon.
 - `lcms2` n'est utilisé que comme adaptateur pour les profils ICC externes ; les cinq profils
-  du catalogue sont implémentés par matrices/transferts purs dans `imagin-core`.
+  du catalogue sont implémentés par matrices/transferts purs dans `pixelity-core`.
 
 ## Adaptations Android
 
@@ -215,4 +215,4 @@ profils ICC arbitraires est isolée dans l'adaptateur `imagin_color` (crate `lcm
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Validé (profils, conversion `lcms2`, espace linéaire, changement de profil réversible) | `core/imagin-color/tests/color.rs` (7 tests : ICC valides des 5 profils, pure vs `lcms2` sRGB 0,000 / Display P3 0,005 max 0,619 / Adobe RGB 0,003 max 0,564 / ProPhoto RGB 0,004 max 0,618, aller-retour sRGB→P3→sRGB 0,058 max 0,630, alpha/transparence, erreurs, port `ColorEngine`) ; tests lib `imagin-core` (`profil_srgb_identique_aux_fonctions_srgb`, `gris_neutres_et_luminance_rec709`, `aller_retour_profils_etendus_dans_le_gamut`, `monotonie_bornage_et_identite_des_blancs`, `conversions_profil_et_alpha_preserve`, `profil_srgb_identique_a_la_conversion_historique`, `profils_non_srgb_convertissent_les_couleurs_et_preservent_les_gris`, `profil_applique_au_chemin_bilineaire`) ; rendu CPU `core/imagin-render-cpu/tests/m5_adjustments.rs` (`profil_couleur_transmis_au_renderer`) ; corpus `core/imagin-render-cpu/tests/m5_color_corpus.rs` (`profils_display_p3_et_adobe_rgb_sur_le_corpus` : P3 SSIM 1,000000 ΔE00 0,0010/0,7035 ; Adobe 1,000000 0,0021/0,6676) ; golden `m5_profile_p3` (analytique SSIM 1,000000, ΔE00 0,0005/0,4906) ; session `set_document_profile_met_a_jour_modele_et_s_annule`, `profil_s_annule_aussi_apres_creation_de_document` ; FFI `ajustements_m5_via_le_pont` ; UI `ui/test/m5_adjustments_test.dart` (« le panneau Couleur change le profil du document ») ; architecture `core/imagin-app/tests/architecture.rs` (`lcms2` confiné à `imagin-color`). Limites : assignation non destructive sans conversion de tuiles ; sortie toujours sRGB 8 bits écrêtée hors gamut ; CLR-03 (16 bits) et CLR-05 (grand gamut) V2 ; profils ICC personnalisés import M6. |
+| 2026-12-14 | M5 | Validé (profils, conversion `lcms2`, espace linéaire, changement de profil réversible) | `core/pixelity-color/tests/color.rs` (7 tests : ICC valides des 5 profils, pure vs `lcms2` sRGB 0,000 / Display P3 0,005 max 0,619 / Adobe RGB 0,003 max 0,564 / ProPhoto RGB 0,004 max 0,618, aller-retour sRGB→P3→sRGB 0,058 max 0,630, alpha/transparence, erreurs, port `ColorEngine`) ; tests lib `pixelity-core` (`profil_srgb_identique_aux_fonctions_srgb`, `gris_neutres_et_luminance_rec709`, `aller_retour_profils_etendus_dans_le_gamut`, `monotonie_bornage_et_identite_des_blancs`, `conversions_profil_et_alpha_preserve`, `profil_srgb_identique_a_la_conversion_historique`, `profils_non_srgb_convertissent_les_couleurs_et_preservent_les_gris`, `profil_applique_au_chemin_bilineaire`) ; rendu CPU `core/pixelity-render-cpu/tests/m5_adjustments.rs` (`profil_couleur_transmis_au_renderer`) ; corpus `core/pixelity-render-cpu/tests/m5_color_corpus.rs` (`profils_display_p3_et_adobe_rgb_sur_le_corpus` : P3 SSIM 1,000000 ΔE00 0,0010/0,7035 ; Adobe 1,000000 0,0021/0,6676) ; golden `m5_profile_p3` (analytique SSIM 1,000000, ΔE00 0,0005/0,4906) ; session `set_document_profile_met_a_jour_modele_et_s_annule`, `profil_s_annule_aussi_apres_creation_de_document` ; FFI `ajustements_m5_via_le_pont` ; UI `ui/test/m5_adjustments_test.dart` (« le panneau Couleur change le profil du document ») ; architecture `core/pixelity-app/tests/architecture.rs` (`lcms2` confiné à `pixelity-color`). Limites : assignation non destructive sans conversion de tuiles ; sortie toujours sRGB 8 bits écrêtée hors gamut ; CLR-03 (16 bits) et CLR-05 (grand gamut) V2 ; profils ICC personnalisés import M6. |

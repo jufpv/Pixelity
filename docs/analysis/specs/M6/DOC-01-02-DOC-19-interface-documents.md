@@ -17,7 +17,7 @@
 | SRC-06 | `docs/FEATURES.md` §1 (DOC-01, DOC-02, DOC-03, DOC-04, DOC-18, DOC-19) | 2026-12-14 | DOC-01 nouveau document (MVP) ; DOC-02 ouvrir une image ou un document (MVP) ; DOC-03 enregistrer `.imgn` (MVP) ; DOC-04 autosave (V1) ; DOC-19 copier/coller images et calques (V1, source O). |
 | SRC-07 | `ui/lib/features/documents/documents_screen.dart`, `ui/lib/features/editor/export_sheet.dart`, `ui/lib/features/settings/settings_screen.dart` | 2026-12-14 | Écran Documents M1 : carte « Nouveau document », bouton « Importer » (encore branché sur la création M1), grille de récents, Accès Préférences ; feuille d'export ; réglages « Sauvegarde automatique » et « Dossier de travail ». |
 | SRC-08 | `ui/lib/domain/session.dart` | 2026-12-14 | Contrat M6 : `exportDocumentFile`, `saveNativeDocument() -> Uint8List?`, `openDocumentBytes(Uint8List, {name}) -> Future<bool>`, `configureStorage(String directory)`, `recoverAutosave() -> Future<bool>`, `autosave`, `autosaveSeconds` ; `MockSession` et `FfiSession` implémentés (M6). |
-| SRC-09 | `ui/android/app/src/main/kotlin/com/jufpv/imagin/MainActivity.kt`, `ui/android/app/src/main/AndroidManifest.xml`, `docs/PLAN.md` §5 (M6) | 2026-12-14 | `MainActivity` expose le canal `com.jufpv.imagin/io` (SAF, partage `FileProvider`), aucune permission stockage ; jalon M6 : SAF, ShareSheet, WAL, `.imgn`. |
+| SRC-09 | `ui/android/app/src/main/kotlin/com/jufpv/pixelity/MainActivity.kt`, `ui/android/app/src/main/AndroidManifest.xml`, `docs/PLAN.md` §5 (M6) | 2026-12-14 | `MainActivity` expose le canal `com.jufpv.pixelity/io` (SAF, partage `FileProvider`), aucune permission stockage ; jalon M6 : SAF, ShareSheet, WAL, `.imgn`. |
 
 Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
 
@@ -278,7 +278,7 @@ Défini par nous ; les écrans existants de M1 sont conservés et complétés, s
   interne reste celui de M5.
 - Les entrées de la liste de récents de M1 restent des données de démonstration en M6 ; la
   persistance des récents et des vignettes n'est pas dans le périmètre de ce jalon.
-- Les libellés, la structure et les parcours sont propres à ImagIN (Material 3 tactile) et ne
+- Les libellés, la structure et les parcours sont propres à Pixelity (Material 3 tactile) et ne
   reprennent ni textes ni écrans de la référence.
 
 ## Adaptations Android
@@ -300,4 +300,4 @@ Défini par nous ; les écrans existants de M1 sont conservés et complétés, s
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M6 | Livré et vérifié localement (hôte, tests Flutter, APK debug compilé) | `ui/lib/core/startup.dart` (`initializeSessionStorage`) ; `ui/lib/app.dart` + `ui/lib/features/documents/documents_screen.dart` (bouton Importer, `_RecoveredBanner` `recovered-banner`) ; `ui/lib/features/editor/editor_screen.dart` (Enregistrer `.imgn`, Partager, Exporter) ; `ui/lib/features/editor/export_sheet.dart` (actions réelles, erreurs, placeholder presse-papiers V1) ; `ui/lib/data/platform_io.dart` ; `ui/android/app/src/main/kotlin/com/jufpv/imagin/MainActivity.kt` (`com.jufpv.imagin/io`) ; `ui/test/m6_io_test.dart` (15 tests) ; `ui/test/ffi_session_test.dart` (6 tests M6, 24 au total) ; `core/imagin-ffi/src/api/engine.rs`. Limites : SAF/`ShareSheet` non testés sur appareil réel, reset WAL non automatique, préférences autosave non pilotes, DOC-19 placeholder V1, DOC-20 non livré. |
+| 2026-12-14 | M6 | Livré et vérifié localement (hôte, tests Flutter, APK debug compilé) | `ui/lib/core/startup.dart` (`initializeSessionStorage`) ; `ui/lib/app.dart` + `ui/lib/features/documents/documents_screen.dart` (bouton Importer, `_RecoveredBanner` `recovered-banner`) ; `ui/lib/features/editor/editor_screen.dart` (Enregistrer `.imgn`, Partager, Exporter) ; `ui/lib/features/editor/export_sheet.dart` (actions réelles, erreurs, placeholder presse-papiers V1) ; `ui/lib/data/platform_io.dart` ; `ui/android/app/src/main/kotlin/com/jufpv/pixelity/MainActivity.kt` (`com.jufpv.pixelity/io`) ; `ui/test/m6_io_test.dart` (15 tests) ; `ui/test/ffi_session_test.dart` (6 tests M6, 24 au total) ; `core/pixelity-ffi/src/api/engine.rs`. Limites : SAF/`ShareSheet` non testés sur appareil réel, reset WAL non automatique, préférences autosave non pilotes, DOC-19 placeholder V1, DOC-20 non livré. |

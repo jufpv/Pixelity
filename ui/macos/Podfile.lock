@@ -1,21 +1,21 @@
 PODS:
   - FlutterMacOS (1.0.0)
-  - imagin_ffi (0.0.1):
+  - pixelity_ffi (0.0.1):
     - FlutterMacOS
 
 DEPENDENCIES:
   - FlutterMacOS (from `Flutter/ephemeral`)
-  - imagin_ffi (from `Flutter/ephemeral/.symlinks/plugins/imagin_ffi/macos`)
+  - pixelity_ffi (from `Flutter/ephemeral/.symlinks/plugins/pixelity_ffi/macos`)
 
 EXTERNAL SOURCES:
   FlutterMacOS:
     :path: Flutter/ephemeral
-  imagin_ffi:
-    :path: Flutter/ephemeral/.symlinks/plugins/imagin_ffi/macos
+  pixelity_ffi:
+    :path: Flutter/ephemeral/.symlinks/plugins/pixelity_ffi/macos
 
 SPEC CHECKSUMS:
   FlutterMacOS: c232990155153907050900a2e175c7773903ba4e
-  imagin_ffi: a8bc3a6ba257096ae79931db115575872355143d
+  pixelity_ffi: a8bc3a6ba257096ae79931db115575872355143d
 
 PODFILE CHECKSUM: 1e95c36afbfd1cb6423ceca4de7a8e1b256fb6ac
 

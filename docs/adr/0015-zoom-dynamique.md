@@ -26,7 +26,7 @@ Le zoom était donc incohérent entre les deux affichages, et la pastille occupa
   - visible sur toutes les largeurs (il était masqué sous 620 px).
 - Le `fit` est calculé par `CanvasPane` (dimensions du viewport et du document) et publié au
   contrôleur via un callback post-frame ; `factor = 1` correspond à l'ajustement.
-- Les méthodes de zoom quittent `ImaginSession` : le zoom est un état de vue, pas de domaine.
+- Les méthodes de zoom quittent `PixelitySession` : le zoom est un état de vue, pas de domaine.
   `CanvasZoom` est créé et libéré par l'écran d'édition.
 
 ## Conséquences

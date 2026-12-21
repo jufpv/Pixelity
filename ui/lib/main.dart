@@ -22,5 +22,5 @@ Future<void> main() async {
   );
 
   final session = await createAppSession();
-  runApp(ImaginApp(session: session, onRetry: createAppSession));
+  runApp(PixelityApp(session: session, onRetry: createAppSession));
 }

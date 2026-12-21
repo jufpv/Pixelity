@@ -12,7 +12,7 @@
 débruitage/débandage, redressement/recadrage automatiques, détourage et super-résolution par
 **algorithmes classiques déterministes, sans modèle IA**. L'intégration de modèles IA locaux
 (ONNX Runtime Mobile, segmentation, débruitage, super-résolution, amélioration) est reportée à
-**M11 facultative**, derrière le port `imagin-ml`, avec repli intégral sur les algorithmes
+**M11 facultative**, derrière le port `pixelity-ml`, avec repli intégral sur les algorithmes
 classiques de M8.
 
 Le catalogue UI (`ui/lib/domain/catalog.dart`) expose déjà les outils de retouche `clone`,
@@ -27,16 +27,16 @@ Contraintes :
 - **déterminisme et parité** : le rendu CPU est la vérité sur toutes les plateformes ; mêmes
   entrées et paramètres → mêmes octets, sans horloge, RNG global, réseau ou ordre de hachage
   non ordonné ;
-- **pureté du domaine** : `imagin-core` reste sans dépendance OS/GPU/FS/temps ; les opérateurs
+- **pureté du domaine** : `pixelity-core` reste sans dépendance OS/GPU/FS/temps ; les opérateurs
   de retouche, d'automatisation et d'effets sont des fonctions pures traitant des tampons ou
-  des tuiles ; `imagin-render-cpu` fournit les assets rastérisés par révision et la
+  des tuiles ; `pixelity-render-cpu` fournit les assets rastérisés par révision et la
   composition déterministe par tuiles 256² ;
 - **non destructif par défaut** : effets, réglages, masques (détourage) et recadrage sont des
   données déclaratives dans l'état du document et l'historique COW (ADR-0017/0019/0021/0023) ;
   les brosses et le warp modifient les tuiles du calque actif mais restent exactement
   réversibles par instantané COW, une entrée par geste ;
 - **budget mobile** : APK ≤ 45 Mo, opérations M8 < 2 s sur 12 MP sur appareil cible, pas de
-  dépendance native lourde ni de modèle obligatoire ; `imagin-ml` reste un crate socle
+  dépendance native lourde ni de modèle obligatoire ; `pixelity-ml` reste un crate socle
   feature-gated sans `ort` requis au build M8 (aucune dépendance ONNX ajoutée) ;
 - **clean-room** : documentation publique et concepts algorithmiques publics uniquement ;
   aucune extraction de ressource, preset, modèle ou implémentation tierce copiée ; formules et
@@ -48,7 +48,7 @@ Contraintes :
 
 | Option | Avantages | Inconvénients | Risque |
 |---|---|---|---|
-| A — Algorithmes classiques déterministes en Rust pur (`imagin-core`) + tuiles/assets CPU, ML absent du chemin M8 | zéro dépendance ML, APK maîtrisé, résultats reproductibles et testables, clean-room simple, repli officiel pour M11 | qualité inférieure aux modèles sur cas sémantiques difficiles (cheveux, fonds complexes, super-résolution de détail), effort d'implémentation des noyaux | faible à moyen |
+| A — Algorithmes classiques déterministes en Rust pur (`pixelity-core`) + tuiles/assets CPU, ML absent du chemin M8 | zéro dépendance ML, APK maîtrisé, résultats reproductibles et testables, clean-room simple, repli officiel pour M11 | qualité inférieure aux modèles sur cas sémantiques difficiles (cheveux, fonds complexes, super-résolution de détail), effort d'implémentation des noyaux | faible à moyen |
 | B — Modèles ONNX intégrés dès M8 | qualité potentielle supérieure sur détourage/débruitage | poids APK/modèles, licences, téléchargements, déterminisme matériel plus délicat, dépendance obligatoire contraire au PLAN et au DoD M8 | élevé |
 | C — Bibliothèque native externe (OpenCV/ImageMagick) | opérateurs prêts | dépendance native lourde, licences/portabilité Android, déterminisme inter-plateformes à vérifier, frontière domaine polluée | élevé |
 | D — Hybride avec ML obligatoire et secours classique partiel | meilleure qualité immédiate | viole « aucune dépendance ML obligatoire » M8, complexité build/CI, goldens non reproductibles sans modèles | élevé |
@@ -58,10 +58,10 @@ Contraintes :
 
 **Option A** : toutes les fonctions de retouche, d'automatisation et d'effets de M8 sont
 implémentées comme **algorithmes classiques déterministes CPU** dans le cœur pur
-(`imagin-core::retouch`, `imagin-core::auto_retouch`, `imagin-core::effects`) et les assets
-par tuiles/adaptateurs déterministes de `imagin-render-cpu`. **Aucune dépendance ONNX/ML
-n'est ajoutée en M8** ; `imagin-ml` demeure un socle optionnel feature-gated réservé à M11.
-Les modèles locaux M11 seront branchés **derrière des ports** de `imagin-app` avec **repli
+(`pixelity-core::retouch`, `pixelity-core::auto_retouch`, `pixelity-core::effects`) et les assets
+par tuiles/adaptateurs déterministes de `pixelity-render-cpu`. **Aucune dépendance ONNX/ML
+n'est ajoutée en M8** ; `pixelity-ml` demeure un socle optionnel feature-gated réservé à M11.
+Les modèles locaux M11 seront branchés **derrière des ports** de `pixelity-app` avec **repli
 intégral** sur les opérateurs classiques M8.
 
 ### Retouche (RTC-01 à RTC-09)
@@ -119,11 +119,11 @@ intégral** sur les opérateurs classiques M8.
 
 ### Frontière M11 et port ML optionnel
 
-- `imagin-ml` reste un crate squelette **feature-gated** ; M8 n'ajoute ni `ort` ni modèle, ni
+- `pixelity-ml` reste un crate squelette **feature-gated** ; M8 n'ajoute ni `ort` ni modèle, ni
   téléchargement, ni réseau. Le build M8 et l'APK sont identiques avec ou sans fonctionnalité
   ML.
-- M11 introduira des ports dans `imagin-app` (par exemple débruitage, détourage/segmentation,
-  super-résolution, suggestion d'amélioration automatique) implémentés par `imagin-ml` quand
+- M11 introduira des ports dans `pixelity-app` (par exemple débruitage, détourage/segmentation,
+  super-résolution, suggestion d'amélioration automatique) implémentés par `pixelity-ml` quand
   un modèle local compatible est installé (modèles < 30 Mo, licences permissives, téléchargement
   optionnel et explicite, DoD M11).
 - **Repli intégral** : si aucun modèle n'est installé, si le modèle échoue, si la licence/le
@@ -167,9 +167,9 @@ intégral** sur les opérateurs classiques M8.
     M8 (implémentation en cours) ; aucune revendication de parité pixel à pixel avec la
     référence n'est faite sur ces opérateurs (seuils PLAN §7.1 : retouche SSIM ≥ 0,970,
     ΔE00 moyen ≤ 2,5, max ≤ 6,0 pour les classes comparables).
-- **Impacts** : `core/imagin-core/src/{retouch.rs,auto_retouch.rs,effects.rs,adjustments.rs,lib.rs}`,
-  `core/imagin-core/src/{paint.rs,history}` (gestes), `core/imagin-render-cpu` (assets/tuiles,
-  halos), `core/imagin-app` (commandes/ports futurs), `core/imagin-ffi` (exposition Dart),
+- **Impacts** : `core/pixelity-core/src/{retouch.rs,auto_retouch.rs,effects.rs,adjustments.rs,lib.rs}`,
+  `core/pixelity-core/src/{paint.rs,history}` (gestes), `core/pixelity-render-cpu` (assets/tuiles,
+  halos), `core/pixelity-app` (commandes/ports futurs), `core/pixelity-ffi` (exposition Dart),
   `ui/lib/domain/{catalog.dart,models.dart,session.dart}`, `ui/lib/data/mock_session.dart`,
   format `.imgn` (sérialisation de la pile d'effets et des masques), tests unitaires/goldens,
   benchmarks 12 MP, documentation (`docs/analysis/specs/M8/`, journal M8).
@@ -210,5 +210,5 @@ COW et le format déclaratif garantissent qu'aucune donnée utilisateur n'est pe
   ADR-0019 (sélections/masques/tuiles), ADR-0020 (pinceau/gestes), ADR-0021 (crop non
   destructif), ADR-0023 (réglages non destructifs), ADR-0029 (assets par révision),
   ADR-0005 (ML optionnel M11, ligne d'index)
-- `core/imagin-core/src/{retouch.rs,auto_retouch.rs,effects.rs,adjustments.rs}`
+- `core/pixelity-core/src/{retouch.rs,auto_retouch.rs,effects.rs,adjustments.rs}`
 - `docs/clean-room/JOURNAL-M8.md`, `docs/clean-room/PROTOCOL.md`

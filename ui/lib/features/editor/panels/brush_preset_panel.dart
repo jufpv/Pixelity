@@ -14,7 +14,7 @@ import 'control_list.dart';
 class BrushPresetPanel extends StatefulWidget {
   const BrushPresetPanel({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   State<BrushPresetPanel> createState() => _BrushPresetPanelState();

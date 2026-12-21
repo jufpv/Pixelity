@@ -712,32 +712,6 @@ class HistoryEntryDto {
           icon == other.icon;
 }
 
-/// Erreur typée traversant le pont FFI.
-class ImaginError implements FrbException {
-  /// Code stable (`no_document`, `layer_not_found`…).
-  final String code;
-
-  /// Message affichable à l'utilisateur.
-  final String message;
-
-  /// Détail technique optionnel.
-  final String? detail;
-
-  const ImaginError({required this.code, required this.message, this.detail});
-
-  @override
-  int get hashCode => code.hashCode ^ message.hashCode ^ detail.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ImaginError &&
-          runtimeType == other.runtimeType &&
-          code == other.code &&
-          message == other.message &&
-          detail == other.detail;
-}
-
 /// Calque tel qu'affiché dans le panneau.
 class LayerDto {
   /// Identifiant stable.
@@ -1059,6 +1033,32 @@ class PathStrokeDto {
           join == other.join &&
           dash == other.dash &&
           gradient == other.gradient;
+}
+
+/// Erreur typée traversant le pont FFI.
+class PixelityError implements FrbException {
+  /// Code stable (`no_document`, `layer_not_found`…).
+  final String code;
+
+  /// Message affichable à l'utilisateur.
+  final String message;
+
+  /// Détail technique optionnel.
+  final String? detail;
+
+  const PixelityError({required this.code, required this.message, this.detail});
+
+  @override
+  int get hashCode => code.hashCode ^ message.hashCode ^ detail.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PixelityError &&
+          runtimeType == other.runtimeType &&
+          code == other.code &&
+          message == other.message &&
+          detail == other.detail;
 }
 
 /// Point flottant en coordonnées document.

@@ -15,7 +15,7 @@ const String _drawOwnerId = 'tool:draw';
 ControlSpec? _drawControl(String id) =>
     controlById(toolById('draw')?.options ?? const [], id);
 
-String _drawMode(ImaginSession session) {
+String _drawMode(PixelitySession session) {
   final control = _drawControl('mode');
   if (control == null) return 'Peinture';
   final value = session.choiceValue(_drawOwnerId, control);
@@ -35,7 +35,7 @@ const Map<String, IconData> _drawControlIcons = {
 class BottomDrawControls extends StatelessWidget {
   const BottomDrawControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {
@@ -82,7 +82,7 @@ class BottomDrawControls extends StatelessWidget {
 class BottomDrawModeSwitch extends StatelessWidget {
   const BottomDrawModeSwitch({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   IconData _icon(String option) => switch (option) {
     'Estompe' => Icons.blur_on,
@@ -154,7 +154,7 @@ class BottomDrawSlidersControls extends StatelessWidget {
     required this.controlIds,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final List<String> controlIds;
 
   @override

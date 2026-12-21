@@ -14,7 +14,7 @@ import 'zero_copy_surface.dart';
 /// Message principal de l'écran bloquant lorsque le strict GPU/zéro-copie
 /// n'est pas disponible sur Android.
 const String kStrictGpuStartupMessage =
-    'ImagIN nécessite un GPU Vulkan et la présentation zéro-copie sur cet '
+    'Pixelity nécessite un GPU Vulkan et la présentation zéro-copie sur cet '
     'appareil.';
 
 /// Ouvre la session de l'application.
@@ -27,7 +27,7 @@ const String kStrictGpuStartupMessage =
 ///
 /// Sur les autres plateformes (hôte de test, macOS), le comportement existant
 /// est conservé : repli sur `MockSession` si le pont Rust est indisponible.
-Future<ImaginSession> createAppSession() async {
+Future<PixelitySession> createAppSession() async {
   final strictGpu = Platform.isAndroid;
   try {
     await RustLib.init();
@@ -39,7 +39,7 @@ Future<ImaginSession> createAppSession() async {
     final session = await FfiSession.create();
     final renderer = session.rendererDiagnostics;
     debugPrint(
-      'IMAGIN_RENDERER=${renderer.preference} '
+      'PIXELITY_RENDERER=${renderer.preference} '
       'backend=${renderer.activeBackend} '
       'gpu_feature=${renderer.gpuFeatureEnabled} '
       'gpu_attempted=${renderer.gpuAttempted} '
@@ -66,7 +66,7 @@ Future<ImaginSession> createAppSession() async {
           describeStrictGpuDiagnostics(renderer, zeroCopy: capabilities),
           'zero_copy_host_supported=$hostSupported',
         ].join('\n');
-        debugPrint('IMAGIN_STRICT_GPU_REFUSED $detail');
+        debugPrint('PIXELITY_STRICT_GPU_REFUSED $detail');
         session.dispose();
         return _strictStartupFailure(
           reason: readiness.reason,
@@ -74,7 +74,7 @@ Future<ImaginSession> createAppSession() async {
         );
       }
       debugPrint(
-        'IMAGIN_STRICT_GPU_OK '
+        'PIXELITY_STRICT_GPU_OK '
         'backend=${renderer.activeBackend} '
         'device=${renderer.deviceBackend ?? '-'} '
         'adapter=${renderer.adapterName ?? '-'} '
@@ -97,7 +97,7 @@ Future<ImaginSession> createAppSession() async {
   }
 }
 
-ImaginSession _strictStartupFailure({
+PixelitySession _strictStartupFailure({
   required String reason,
   required String detail,
 }) => StartupFailureSession(

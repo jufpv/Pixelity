@@ -13,7 +13,7 @@
 | SRC-02 | G:deband — https://support.apple.com/guide/pixelmator-pro/pix8742a8b3c/mac | 2026-12-15 | Guide v5.0 : réduction des effets de bandes dans les dégradés, avec intensité et préservation des détails (reformulé). |
 | SRC-03 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Réglages `denoise` (« Débruitage », catégorie Détail) : `luminance` 0..1 (défaut 0,2), `chroma` 0..1 (défaut 0,3), `detail` 0..1 (défaut 0,7), `engine` choix `Rapide`/`Qualité`/`IA locale`. `deband` (« Débanding », catégorie Détail) : `strength` 0..1 (défaut 0,5), `preserveDetail` 0..1 (défaut 0,6). |
 | SRC-04 | `docs/FEATURES.md` §7 (RTC-08, RTC-09), `docs/PLAN.md` §5 (M8), `docs/ARCHITECTURE.md` §3.1, §3.2, §7.3 | 2026-12-15 | RTC-08 : débruitage classique déterministe en M8, IA locale optionnelle en M11 ; RTC-09 débanding V2 ; réglages non destructifs (calques de réglage/pile d'effets), alpha préservé, traitement par tuiles. |
-| SRC-05 | `core/imagin-core/src/adjustments.rs` (M5), ADR-0023, ADR-0033 | 2026-12-15 | Descripteurs M5 déjà alignés sur le catalogue : `denoise` (filtre bilatéral local en luminance/opposants, moteurs `Rapide` rayon 1, `Qualité`/`IA locale` rayon 2, `IA locale` faute de modèle = repli classique) et `deband` (bruit triangulaire déterministe haché, pondéré par l'inverse du gradient) ; ADR-0033 confirme le repli classique M8 et l'absence de dépendance ML obligatoire. |
+| SRC-05 | `core/pixelity-core/src/adjustments.rs` (M5), ADR-0023, ADR-0033 | 2026-12-15 | Descripteurs M5 déjà alignés sur le catalogue : `denoise` (filtre bilatéral local en luminance/opposants, moteurs `Rapide` rayon 1, `Qualité`/`IA locale` rayon 2, `IA locale` faute de modèle = repli classique) et `deband` (bruit triangulaire déterministe haché, pondéré par l'inverse du gradient) ; ADR-0033 confirme le repli classique M8 et l'absence de dépendance ML obligatoire. |
 | SRC-06 | Documentation publique des filtres bilatéraux et du tramage TPDF déterministe | 2026-12-15 | Concepts publics de filtre bilatéral (domaine spatial × domaine de plage), de préservation de contours et de tramage triangulaire ; formules retenues définies par nous. |
 
 Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
@@ -41,7 +41,7 @@ réglage non destructif.
   pile d'effets (EFF-11), preview/final (mêmes formules ; le preview peut être calculé par
   tuiles/échelle réduite mais le rendu final est identique au calcul pleine résolution),
   historique, export PNG/JPEG (quantification 8 bits après `deband`).
-- Moteur `IA locale` : en M8, sans modèle installé (`imagin-ml` est un socle optionnel M11),
+- Moteur `IA locale` : en M8, sans modèle installé (`pixelity-ml` est un socle optionnel M11),
   il se comporte exactement comme `Qualité` (repli classique documenté, aucune erreur, aucun
   téléchargement, aucune dépendance ONNX). Le choix est conservé pour M11.
 
@@ -228,7 +228,7 @@ composition.
 
 ## Écarts constatés lors de l'audit (2026-12-16, base `bc51d9a`)
 
-- **Opérateurs M5 réécrits conformément à la fiche** (`core/imagin-core/src/adjustments.rs`) :
+- **Opérateurs M5 réécrits conformément à la fiche** (`core/pixelity-core/src/adjustments.rs`) :
   - `denoise` : filtre bilatéral linéaire en luminance/opposants Rec. 709 ; `Rapide` rayon 1
     (`σ_s = 1,0`), `Qualité` et `IA locale` rayon 2 (`σ_s = 1,8`), `σ_rY =
     clamp(0,08·(1 − 0,85·detail), 0,02, 0,25)`, `σ_rC =
@@ -258,7 +258,7 @@ composition.
   (`m8_auto_retouch.rs`), et sont les seuls mesurés par `m8_bench` (`auto/denoise_grid`,
   `auto/deband_grid`) ; `denoise_rtc08_grid` (bilatéral 3×3 YCbCr) reste utilisé par
   `super_resolution_grid`. À ne pas confondre avec les opérateurs M5 réécrits.
-- **Vérifications** : `m8_adjustments.rs` 10 tests verts ; `imagin-core/tests/adjustments.rs`
+- **Vérifications** : `m8_adjustments.rs` 10 tests verts ; `pixelity-core/tests/adjustments.rs`
   24 tests (M5) verts ; `m8_auto_retouch.rs` 16 verts ; aucun golden PNG. Voir `docs/M8.md`
   §3, §4.1, §4.5, §4.6.
 
@@ -269,7 +269,7 @@ composition.
   contrôles et l'effet attendu, pas les équations.
 - La qualité du débruitage classique reste inférieure à un modèle IA sur les bruits complexes
   ou structurés ; c'est assumé en M8 et l'option `IA locale` est conservée pour le branchement
-  M11 (port `imagin-ml` optionnel, repli intégral sur `Qualité`).
+  M11 (port `pixelity-ml` optionnel, repli intégral sur `Qualité`).
 - Le débanding M8 combine un lissage doux des zones plates et un tramage TPDF déterministe ;
   il ne restaure pas une profondeur 16 bits réelle (le stockage interne reste `f32` mais les
   tuiles/export sont RGBA8 sRGB), et le tramage est volontairement reproductible (hachage de
@@ -293,5 +293,5 @@ composition.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-08-09-debruitage-debanding.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/adjustments.rs` (opérateurs M5 existants à aligner/valider en M8), `core/imagin-core/src/retouch.rs` (socle M8). |
+| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-08-09-debruitage-debanding.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/pixelity-core/src/adjustments.rs` (opérateurs M5 existants à aligner/valider en M8), `core/pixelity-core/src/retouch.rs` (socle M8). |
 | 2026-12-16 | Audit après fusion (`bc51d9a`) | Opérateurs M5 réécrits conformes (denoise bilatéral Rapide/Qualité/IA locale, deband Sobel+TPDF global, superResolution non neutre) ; contrat halo testé manuellement mais non branché dans render.rs | `m8_adjustments.rs` 10 verts, `adjustments.rs` 24 verts, `m8_auto_retouch.rs` 16 verts ; limites : rendu multi-tuiles des calques de réglage sans halo/origine, utilitaires legacy encore mesurés par le benchmark, pas de golden PNG. Voir `docs/M8.md` §3, §4.1, §4.5, §4.6. |

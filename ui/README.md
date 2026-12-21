@@ -13,7 +13,7 @@ en S »), le sélecteur de profil dans le panneau Couleur, l'anti-rebond 16 ms e
 le retrait du filtre Dart sur les frames Rust, avec le pont FFI 0.5.0.
 **M6** branche l'import/export réel (`exportDocumentFile`, `saveNativeDocument`,
 `openDocumentBytes`), le stockage/reprise autosave (`configureStorage`,
-`recoverAutosave`), le canal natif Android `com.jufpv.imagin/io` (`PlatformIo` :
+`recoverAutosave`), le canal natif Android `com.jufpv.pixelity/io` (`PlatformIo` :
 `getStorageDir`, `pickDocument`, `saveDocument`, `shareDocument`), le choix
 `.imgn`/image par signature dans Rust et la bannière « Session récupérée », avec
 le pont FFI 0.6.0. `MockSession` reste le double de test.
@@ -69,38 +69,38 @@ lib/
     models.dart            document, calques, outils, presets
     controls.dart          descripteurs de contrôles
     catalog.dart           catalogue (outils, réglages, effets, pinceaux, formes)
-    session.dart           contrat ImaginSession (miroir du futur pont FFI)
+    session.dart           contrat PixelitySession (miroir du futur pont FFI)
   core/
     startup.dart           getStorageDir → configureStorage → recoverAutosave
   data/
     mock_session.dart      implémentation locale (double de test, M6 en mémoire)
     ffi_session.dart       adaptateur du pont Rust (contrat 0.6.0)
-    platform_io.dart       canal natif Android com.jufpv.imagin/io
+    platform_io.dart       canal natif Android com.jufpv.pixelity/io
   src/rust/                bindings Dart générés par flutter_rust_bridge (ne pas éditer)
   features/
     documents/             écran d'accueil, nouveau document
     editor/                écran d'édition, canevas, barre contextuelle, panneaux flottants
       panels/              calques, réglages, effets, couleur, historique, bibliothèque
     settings/              préférences
-rust_builder/              intégration Gradle (cargokit) de core/imagin-ffi
+rust_builder/              intégration Gradle (cargokit) de core/pixelity-ffi
 ```
 
 ## Pont FFI
 
-- **`FfiSession`** implémente `ImaginSession` (`lib/domain/session.dart`) en appelant les
+- **`FfiSession`** implémente `PixelitySession` (`lib/domain/session.dart`) en appelant les
   fonctions générées par `flutter_rust_bridge` v2 : un `SessionHandle` opaque par document,
   commandes asynchrones typées, `Stream<SessionEventDto>` coalescé côté Rust, erreurs
-  `ImaginError` converties en exceptions Dart.
+  `PixelityError` converties en exceptions Dart.
 - **Bootstrap** : l'application tente d'initialiser le pont (`RustLib.init()` + création du
   handle) ; en cas d'échec (test, plateforme sans natif), elle retombe sur `MockSession`.
-  Les écrans ne connaissent que `ImaginSession` (contrat **0.6.0** : sélections,
+  Les écrans ne connaissent que `PixelitySession` (contrat **0.6.0** : sélections,
   couleur d'avant-plan, stroke `begin/update/end`, recadrage, transformations,
   `applyAdjustmentWithControls`, `previewBypass`/`setPreviewBypass`,
   `setDocumentProfile`, `computeHistogram` → `requestHistogram`,
   `HistogramData`, et pour M6 `exportDocumentFile`, `saveNativeDocument`,
   `openDocumentBytes`, `configureStorage`, `recoverAutosave`). Le garde-fou
   `bootstrap.dart` exige `API_VERSION == '0.6.0'` des deux côtés.
-- **Codegen** : les sources Rust de `core/imagin-ffi/src/api/**` produisent `lib/src/rust/**`.
+- **Codegen** : les sources Rust de `core/pixelity-ffi/src/api/**` produisent `lib/src/rust/**`.
   Ne jamais éditer `lib/src/rust/**` à la main ; relancer la génération après toute évolution
   de la surface :
 
@@ -109,13 +109,13 @@ rust_builder/              intégration Gradle (cargokit) de core/imagin-ffi
   ```
 
 - **`rust_builder/`** (cargokit) est branché au projet Android : Gradle compile
-  `core/imagin-ffi` pour les ABI demandées (`arm64-v8a`, `x86_64`), sans script manuel.
+  `core/pixelity-ffi` pour les ABI demandées (`arm64-v8a`, `x86_64`), sans script manuel.
   En cas d'échec, `../tools/build_rust_android.sh` isole le problème NDK/Rust.
-- **Canal Android M6** : `MainActivity.kt` expose `MethodChannel('com.jufpv.imagin/io')`
+- **Canal Android M6** : `MainActivity.kt` expose `MethodChannel('com.jufpv.pixelity/io')`
   avec `getStorageDir` (`filesDir/autosave`), `pickDocument`
   (`ACTION_OPEN_DOCUMENT`, lecture `ContentResolver`), `saveDocument`
   (`ACTION_CREATE_DOCUMENT`), `shareDocument` (cache privé + `FileProvider`
-  `com.jufpv.imagin.fileprovider` + `ACTION_SEND`). Aucune permission de
+  `com.jufpv.pixelity.fileprovider` + `ACTION_SEND`). Aucune permission de
   stockage ; `AndroidManifest.xml` déclare le `FileProvider` et
   `res/xml/file_paths.xml` limite le partage. Hors Android/test, `PlatformIo`
   retombe proprement sur `null`/`false` (`MissingPluginException` capturée).
@@ -127,12 +127,12 @@ rust_builder/              intégration Gradle (cargokit) de core/imagin-ffi
   Cargo.
 
   ```bash
-  cd ../core && cargo build -p imagin-ffi && cd ../ui
-  IMAGIN_FFI_LIB="$PWD/../core/target/debug/libimagin_ffi.dylib" \
+  cd ../core && cargo build -p pixelity-ffi && cd ../ui
+  PIXELITY_FFI_LIB="$PWD/../core/target/debug/libpixelity_ffi.dylib" \
     flutter test test/ffi_session_test.dart   # .so sous Linux
   ```
 
-  Sans `IMAGIN_FFI_LIB`, le test est ignoré ; `../tools/check.sh` détecte la bibliothèque
+  Sans `PIXELITY_FFI_LIB`, le test est ignoré ; `../tools/check.sh` détecte la bibliothèque
   automatiquement (`.dylib` sur macOS, `.so` sur Linux).
 
 ## Règles
@@ -140,7 +140,7 @@ rust_builder/              intégration Gradle (cargokit) de core/imagin-ffi
 - Aucun calcul d'image dans Dart : le canevas affiche des frames fournies par Rust
   (le filtre `CanvasPreview` et l'éditeur de courbe ne servent qu'au repli
   procédural / à l'aperçu de contrôle).
-- Pas de logique métier dans les widgets : tout passe par `ImaginSession` ;
+- Pas de logique métier dans les widgets : tout passe par `PixelitySession` ;
   les échanges de fichiers/octets natifs passent par `PlatformIo` (canal
   Android) et l'encodage/décodage reste dans Rust.
 - Les panneaux sont générés depuis les descripteurs ; ajouter un réglage = ajouter un descripteur
@@ -155,7 +155,7 @@ cd ui
 flutter pub get
 flutter analyze
 flutter test
-flutter test test/ffi_session_test.dart   # avec IMAGIN_FFI_LIB (voir « Pont FFI »)
+flutter test test/ffi_session_test.dart   # avec PIXELITY_FFI_LIB (voir « Pont FFI »)
 flutter run -d macos      # cœur Rust lié par cargokit ; -d <appareil Android>
 ```
 

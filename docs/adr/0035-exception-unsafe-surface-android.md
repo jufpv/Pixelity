@@ -17,9 +17,9 @@ et `ANativeWindow_release` pour obtenir et conserver le handle natif.
 ## Décision
 
 1. **Le workspace conserve `unsafe_code = "forbid"` par défaut.** Tous les crates et
-   modules restent sûrs, en particulier `imagin-render-gpu` (`#![forbid(unsafe_code)]`),
-   `imagin-app`, `imagin-render-cpu` et le reste de `imagin-ffi`.
-2. **Une seule exception ciblée** : le module `core/imagin-ffi/src/android_surface.rs`,
+   modules restent sûrs, en particulier `pixelity-render-gpu` (`#![forbid(unsafe_code)]`),
+   `pixelity-app`, `pixelity-render-cpu` et le reste de `pixelity-ffi`.
+2. **Une seule exception ciblée** : le module `core/pixelity-ffi/src/android_surface.rs`,
    compilé uniquement pour `target_os = "android"`, déclare localement
    `#[allow(unsafe_code)]`. Il contient uniquement :
    - les trois points d'entrée JNI `nativeRegisterSurface`, `nativeResizeSurface`,
@@ -35,13 +35,13 @@ et `ANativeWindow_release` pour obtenir et conserver le handle natif.
    - toute donnée brute est encapsulée dans un type propriétaire dont le `Drop` libère
      la référence NDK ; les erreurs JNI/NDK se traduisent par `None`/`false` et le repli
      automatique sur le chemin readback `request_viewport` ;
-   - `imagin-render-gpu` ne manipule que des handles sûrs et reste couvert par la CI
+   - `pixelity-render-gpu` ne manipule que des handles sûrs et reste couvert par la CI
      d'architecture.
 4. **Cycle de vie** : le plugin Kotlin enregistre la surface à la création et lors des
    callbacks `SurfaceProducer`, la désenregistre à la destruction/libération ; le
    renderer détache la `wgpu::Surface` sur `Lost`, `surfaceDestroyed` ou `release`.
 5. **Validation** : compilation hôte sans Android inchangée, `cargo ndk -t arm64-v8a
-   check -p imagin-ffi --features gpu` et tests d'architecture vérifiant que
+   check -p pixelity-ffi --features gpu` et tests d'architecture vérifiant que
    `unsafe_code` reste interdit hors `android_surface.rs`.
 
 ## Conséquences
@@ -55,6 +55,6 @@ et `ANativeWindow_release` pour obtenir et conserver le handle natif.
 ## Références
 
 - ADR-0034 (rendu GPU `wgpu` et zéro-copie Android, clause de sécurité amendée)
-- `core/imagin-ffi/src/android_surface.rs`
-- `core/imagin-render-gpu/src/surface.rs`
-- `ui/android/app/src/main/kotlin/com/jufpv/imagin/ZeroCopyTexturePlugin.kt`
+- `core/pixelity-ffi/src/android_surface.rs`
+- `core/pixelity-render-gpu/src/surface.rs`
+- `ui/android/app/src/main/kotlin/com/jufpv/pixelity/ZeroCopyTexturePlugin.kt`

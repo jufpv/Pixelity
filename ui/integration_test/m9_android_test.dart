@@ -2,14 +2,14 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/app.dart';
-import 'package:imagin/data/bootstrap.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/data/platform_io.dart';
-import 'package:imagin/features/documents/documents_screen.dart';
-import 'package:imagin/features/editor/canvas_view.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
-import 'package:imagin/features/editor/export_sheet.dart';
+import 'package:pixelity/app.dart';
+import 'package:pixelity/data/bootstrap.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/data/platform_io.dart';
+import 'package:pixelity/features/documents/documents_screen.dart';
+import 'package:pixelity/features/editor/canvas_view.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/export_sheet.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -52,7 +52,7 @@ void main() {
     final session = await createAppSession();
     addTearDown(session.dispose);
 
-    await tester.pumpWidget(ImaginApp(session: session));
+    await tester.pumpWidget(PixelityApp(session: session));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
@@ -73,7 +73,7 @@ void main() {
         name: 'import-m9.png',
         bytes: Uint8List.fromList([1, 2, 3, 4]),
       );
-      await tester.pumpWidget(ImaginApp(session: session));
+      await tester.pumpWidget(PixelityApp(session: session));
       await tester.pumpAndSettle();
       expect(find.byType(DocumentsScreen), findsOneWidget);
 
@@ -149,7 +149,7 @@ void main() {
     final session = _GestureSession();
     addTearDown(session.dispose);
 
-    await tester.pumpWidget(ImaginApp(session: session));
+    await tester.pumpWidget(PixelityApp(session: session));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Nouveau document'));
     await tester.pumpAndSettle();
@@ -244,11 +244,11 @@ void main() {
     'reprise WAL : stockage configuré et bannière de session récupérée',
     (tester) async {
       _useSurface(tester, const Size(430, 900));
-      fake.storageDir = '/data/user/0/com.jufpv.imagin/files/autosave';
+      fake.storageDir = '/data/user/0/com.jufpv.pixelity/files/autosave';
       final session = _TrackingSession()..recoverResult = true;
       addTearDown(session.dispose);
 
-      await tester.pumpWidget(ImaginApp(session: session));
+      await tester.pumpWidget(PixelityApp(session: session));
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);

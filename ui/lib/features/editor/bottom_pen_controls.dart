@@ -48,7 +48,7 @@ class BottomPenControls extends StatelessWidget {
     required this.toolId,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final String toolId;
 
   @override
@@ -143,7 +143,7 @@ class _PenColorButton extends StatelessWidget {
     required this.stroke,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final String ownerId;
   final ControlSpec control;
   final bool stroke;

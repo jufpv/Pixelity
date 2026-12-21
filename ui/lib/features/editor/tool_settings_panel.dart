@@ -16,7 +16,7 @@ import 'panels/control_list.dart';
 class ToolSettingsPanel extends StatelessWidget {
   const ToolSettingsPanel({super.key, required this.session, this.onClose});
 
-  final ImaginSession session;
+  final PixelitySession session;
   final VoidCallback? onClose;
 
   @override

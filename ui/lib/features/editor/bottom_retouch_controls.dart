@@ -35,7 +35,7 @@ const Map<String, IconData> _patchModeIcons = {
 class BottomDetailBrushControls extends StatelessWidget {
   const BottomDetailBrushControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +53,7 @@ class BottomDetailBrushControls extends StatelessWidget {
 class BottomPatchControls extends StatelessWidget {
   const BottomPatchControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +85,7 @@ class BottomPatchControls extends StatelessWidget {
 class BottomPatchOptionsControls extends StatelessWidget {
   const BottomPatchOptionsControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {

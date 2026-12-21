@@ -1,10 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/export_rules.dart';
-import 'package:imagin/domain/models.dart';
-import 'package:imagin/domain/session.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/export_rules.dart';
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/domain/session.dart';
 
 void main() {
   test('MockSession produit un export SVG vectoriel', () async {

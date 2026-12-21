@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'controls.dart';
 
 /// Modèles de l'interface. Ils reflètent le contrat du futur cœur Rust
-/// (`imagin-core`) : noms indépendants, aucune structure propriétaire.
+/// (`pixelity-core`) : noms indépendants, aucune structure propriétaire.
 
 enum LayerKind { raster, group, text, vector, adjustment }
 
@@ -821,7 +821,7 @@ LayerTransform composeLayerTransforms(
 
 /// Transformation cumulée d'un calque dans le document (calque puis groupes
 /// ancêtres), identique à `world_transform_of_layer` côté cœur Rust.
-LayerTransform layerWorldTransform(List<ImaginLayer> layers, String layerId) {
+LayerTransform layerWorldTransform(List<PixelityLayer> layers, String layerId) {
   final index = layers.indexWhere((layer) => layer.id == layerId);
   if (index < 0) return LayerTransform.identity;
   var world = layers[index].transform;
@@ -840,8 +840,8 @@ LayerTransform layerWorldTransform(List<ImaginLayer> layers, String layerId) {
   return world;
 }
 
-class ImaginLayer {
-  ImaginLayer({
+class PixelityLayer {
+  PixelityLayer({
     required this.id,
     required this.name,
     required this.kind,
@@ -898,8 +898,8 @@ class ImaginLayer {
   bool get isGroup => kind == LayerKind.group;
 }
 
-class ImaginDocument {
-  ImaginDocument({
+class PixelityDocument {
+  PixelityDocument({
     required this.name,
     required this.width,
     required this.height,

@@ -28,10 +28,10 @@ Les contrats M7 existent côté Dart :
   data)`, `booleanVectorLayers(String baseId, String otherId, String
   operation)`, `updateTextLayer(String id, TextData data)` (M7) ;
 - `ui/lib/data/mock_session.dart` implémente ces méthodes en mémoire pour les
-  tests et la capture ; côté Rust, `imagin-core::vector` fournit `move_node`,
+  tests et la capture ; côté Rust, `pixelity-core::vector` fournit `move_node`,
   `insert_node`, `remove_node`, `toggle_smooth`, `flatten(tolerance)`,
-  `bounds`, `hit_test_fill`, et `imagin-render-cpu::vector::boolean_operation`
-  est le point d'entrée des booléennes. `imagin-render-cpu` dépend de
+  `bounds`, `hit_test_fill`, et `pixelity-render-cpu::vector::boolean_operation`
+  est le point d'entrée des booléennes. `pixelity-render-cpu` dépend de
   `i_overlay = "9.3"`, `rayon = 1.12`, `lyon = 1.0`, `tiny-skia = 0.12`.
 
 Contraintes :
@@ -50,7 +50,7 @@ Contraintes :
 - **déterminisme et robustesse** : les booléennes doivent donner le même
   résultat sur toutes les plateformes, ne pas paniquer sur tracés
   auto-intersectants, dégénérés ou vides, et rester bornées en temps/mémoire ;
-- **pureté du domaine** : `imagin-core` n'importe pas `i_overlay` (test
+- **pureté du domaine** : `pixelity-core` n'importe pas `i_overlay` (test
   d'architecture) ; la géométrie pure reste dans le cœur, l'opération
   booléenne dans l'adaptateur ;
 - **clean-room** : les opérations booléennes et l'édition de nœuds sont des
@@ -74,15 +74,15 @@ polylignes aplaties), ou utiliser un moteur SVG/Boolean externe (poids).
 | A — Édition et géométrie entièrement en Dart/Canvas | aucune latence FFI pendant le drag | seconde source de vérité, géométrie dupliquée, pas d'historique Rust cohérent, tests Rust ignorent les gestes | élevé |
 | B — Chaque pointeur → Rust → recomposition complète | vérité immédiate | latence FFI et recomposition plein document à chaque frame, 60 fps difficile sur 12 MP | élevé |
 | C — Overlay local Flutter (poignées, drag) + `updateVectorLayer` coalescé + cache d'assets par révision et rastérisation des seules zones utiles | 60 fps tactile, source de vérité Rust confirmée à chaque lot de frame, historique par geste, réutilisation des assets ADR-0029 | réconciliation overlay/état Rust à gérer, effort de tests UI et perf | faible à moyen |
-| D — Booléennes maison dans `imagin-core` | aucune dépendance | robustesse des auto-intersections, trous et cas dégénérés très coûteuse à écrire et tester | élevé |
-| E — Booléennes via `i_overlay` dans `imagin-render-cpu` sur polylignes aplaties | robuste et éprouvé, Rust pur, licence MIT, API rapide | précision limitée par l'aplatissement, perte des courbes/forme paramétrique d'origine, allocation d'un résultat polygonal | faible à moyen |
+| D — Booléennes maison dans `pixelity-core` | aucune dépendance | robustesse des auto-intersections, trous et cas dégénérés très coûteuse à écrire et tester | élevé |
+| E — Booléennes via `i_overlay` dans `pixelity-render-cpu` sur polylignes aplaties | robuste et éprouvé, Rust pur, licence MIT, API rapide | précision limitée par l'aplatissement, perte des courbes/forme paramétrique d'origine, allocation d'un résultat polygonal | faible à moyen |
 | F — Moteur booléen SVG externe ou natif | support courbes exact | poids, dépendance, non aligné avec le modèle `VectorPath` | élevé |
 
 ## Décision
 
 **Option C pour l'édition** (overlay local Flutter + `updateVectorLayer`
 coalescé + cache d'assets par révision et rastérisation ciblée) et **Option
-E pour les booléennes** (`i_overlay` dans `imagin-render-cpu` sur polylignes
+E pour les booléennes** (`i_overlay` dans `pixelity-render-cpu` sur polylignes
 aplaties, exposé par `boolean_operation`).
 
 ### Édition de nœuds côté Flutter
@@ -159,13 +159,13 @@ aplaties, exposé par `boolean_operation`).
   courbe ou insertion d'un nœud angulaire selon l'API cœur — `insert_node`
   actuel insère un nœud angulaire au point demandé, l'UI pourra fournir un
   point sur la courbe et des poignées) ; les opérations d'édition sont pures
-  et testées dans `imagin-core::vector`.
+  et testées dans `pixelity-core::vector`.
 
 ### Opérations booléennes (`i_overlay` sur polylignes aplaties)
 
 - **Entrée et aplatissement** : `boolean_operation(base: &VectorPath, other:
   &VectorPath, op: BooleanOp) -> VectorPath` (contrat existant dans
-  `imagin-render-cpu::vector`) aplatit chaque sous-tracé des deux tracés via
+  `pixelity-render-cpu::vector`) aplatit chaque sous-tracé des deux tracés via
   `VectorPath::flatten(tolerance)` avec une tolérance fixe raisonnable
   (ordre de grandeur 0,1–0,25 px, constante documentée dans l'adaptateur ;
   les sous-tracés fermés sont traités comme polygones, les ouverts sont
@@ -250,10 +250,10 @@ aplaties, exposé par `boolean_operation`).
     robustesse (entrées vides, dégénérées, NaN/infinis rejetés) sont requis.
 - Impacts : `ui/lib/domain/models.dart`, `ui/lib/domain/session.dart`
   (`updateVectorLayer`, `booleanVectorLayers`),
-  `ui/lib/data/mock_session.dart`, `core/imagin-core/src/vector.rs`
-  (opérations pures d'édition/aplatissement), `core/imagin-render-cpu/src/
-  vector.rs` (`boolean_operation`), `core/imagin-app` (commandes de session
-  et geste d'édition coalescé), `core/imagin-ffi` (exposition FFI des
+  `ui/lib/data/mock_session.dart`, `core/pixelity-core/src/vector.rs`
+  (opérations pures d'édition/aplatissement), `core/pixelity-render-cpu/src/
+  vector.rs` (`boolean_operation`), `core/pixelity-app` (commandes de session
+  et geste d'édition coalescé), `core/pixelity-ffi` (exposition FFI des
   méthodes Dart), tests Dart/UI (overlay, drag, mock), tests des booléennes
   (union/soustraction/intersection/exclusion, trous, auto-intersections,
   tracés vides/dégénérés), benchmarks d'édition 60 fps et de composition,
@@ -262,8 +262,8 @@ aplaties, exposé par `boolean_operation`).
 ## Réversibilité
 
 Coût **faible à moyen**. Les opérations d'édition sont dans
-`imagin-core::vector` (pures) et `boolean_operation` est isolé dans
-`imagin-render-cpu::vector` derrière une signature stable ; le
+`pixelity-core::vector` (pures) et `boolean_operation` est isolé dans
+`pixelity-render-cpu::vector` derrière une signature stable ; le
 `VectorData` sérialisé ne dépend ni d'`i_overlay` ni de l'overlay Flutter.
 On peut :
 
@@ -294,10 +294,10 @@ n'est perdue.
 - `docs/FEATURES.md` `VEC-02` à `VEC-06`
 - `ui/lib/domain/models.dart`, `ui/lib/domain/session.dart`,
   `ui/lib/data/mock_session.dart`
-- `core/imagin-core/src/vector.rs` (`flatten`, `move_node`, `insert_node`,
+- `core/pixelity-core/src/vector.rs` (`flatten`, `move_node`, `insert_node`,
   `remove_node`, `toggle_smooth`, `hit_test_fill`),
-  `core/imagin-render-cpu/src/vector.rs` (`boolean_operation`),
-  `core/imagin-render-cpu/Cargo.toml` (`i_overlay = "9.3"`)
+  `core/pixelity-render-cpu/src/vector.rs` (`boolean_operation`),
+  `core/pixelity-render-cpu/Cargo.toml` (`i_overlay = "9.3"`)
 - ADR-0001 (pont Rust ↔ Flutter), ADR-0002 (rendu), ADR-0016 (acteur et lots
   coalescés), ADR-0017 (historique COW et gestes), ADR-0029 (modèle
   vectoriel, assets et rastérisation ciblée), ADR-0030 (texte),

@@ -17,9 +17,9 @@ livraison et considère la mention M8 comme un libellé anticipé.
 
 État réel du dépôt avant ce lot :
 
-- `core/imagin-render-gpu` n'est qu'un **squelette** (`ROLE`, `ADAPTER_VERSION = 1`), sans
+- `core/pixelity-render-gpu` n'est qu'un **squelette** (`ROLE`, `ADAPTER_VERSION = 1`), sans
   dépendance `wgpu` ni implémentation ; aucune passe GPU n'existe.
-- `core/imagin-render-cpu` implémente le port `imagin_app::ports::Renderer` : composition
+- `core/pixelity-render-cpu` implémente le port `pixelity_app::ports::Renderer` : composition
   parallèle par tuiles 256², cache LRU, dirty-rect, viewport rééchantillonné au plus proche
   voisin, assets CPU (vecteurs, texte, styles, effets) préparés par révision.
 - Le pont FFI (contrat **0.7.0**) expose `requestViewport(ViewportRequestDto) → FrameDto` :
@@ -29,7 +29,7 @@ livraison et considère la mention M8 comme un libellé anticipé.
   à 2048 px (1024 px pendant un trait) et ne demande qu'une frame en vol. **Une copie par
   frame** est donc assumée aujourd'hui.
 - Android : `minSdk 24`, `targetSdk 36`, `MainActivity.kt` ne porte que le canal
-  `com.jufpv.imagin/io` (SAF/partage, ADR-0028). Aucun `TextureRegistry`, `SurfaceTexture`,
+  `com.jufpv.pixelity/io` (SAF/partage, ADR-0028). Aucun `TextureRegistry`, `SurfaceTexture`,
   `ImageReader` ni surface native n'est branché ; Flutter n'affiche le canevas que sous forme
   d'`ui.Image` décodée.
 - Sécurité : le workspace déclare `unsafe_code = "forbid"` dans `[workspace.lints.rust]` et
@@ -69,7 +69,7 @@ Contraintes structurantes :
 ## Décision
 
 **Option B.** Le viewport interactif est rendu par un adaptateur `wgpu` dans
-`imagin-render-gpu`, alimenté par les mêmes instantanés immuables de document et la même
+`pixelity-render-gpu`, alimenté par les mêmes instantanés immuables de document et la même
 description de rendu que le CPU. Le **CPU reste la seule vérité** pour l'état documentaire,
 les tests golden, l'export, l'histogramme et les appareils sans GPU. Sur Android, le rendu
 GPU est présenté **sans lire les pixels côté CPU** via `TextureRegistry` de Flutter et une
@@ -82,12 +82,12 @@ plateformes non encore branchées. L'interopérabilité Vulkan externe /
 
 | Concern | Responsable M9 | Garantie |
 |---|---|---|
-| État du document, tuiles, historique, réglages, effets, masques, transformations | `imagin-core` / `imagin-app` (CPU, déterministe) | seule source de vérité, inchangée |
-| Pièces source rasterisées (formes, texte, styles) | `imagin-render-cpu` (assets par révision, ADR-0029/0030/0031) | réutilisées à l'identique par le GPU, pas de re-rastérisation GPU en M9 |
-| Composition du **viewport** (pan/zoom, sliders, gestes, aperçu avant/après) | `imagin-render-gpu` (`wgpu`), allowlist d'opérateurs validés | parité ΔE00 avec le CPU ; repli CPU sinon |
-| Export, `.imgn`, histogramme, vignettes, goldens, tests de référence | `imagin-render-cpu` / `imagin-core` | inchangés, bit à bit |
-| Rendu viewport si GPU absent/désactivé/en erreur | `imagin-render-cpu` + `FrameDto` | aucune régression, aucune perte de document |
-| Transport Android sans copie | Kotlin (`TextureRegistry`) + `imagin-ffi` + `wgpu` | zéro lecture CPU de la frame en production |
+| État du document, tuiles, historique, réglages, effets, masques, transformations | `pixelity-core` / `pixelity-app` (CPU, déterministe) | seule source de vérité, inchangée |
+| Pièces source rasterisées (formes, texte, styles) | `pixelity-render-cpu` (assets par révision, ADR-0029/0030/0031) | réutilisées à l'identique par le GPU, pas de re-rastérisation GPU en M9 |
+| Composition du **viewport** (pan/zoom, sliders, gestes, aperçu avant/après) | `pixelity-render-gpu` (`wgpu`), allowlist d'opérateurs validés | parité ΔE00 avec le CPU ; repli CPU sinon |
+| Export, `.imgn`, histogramme, vignettes, goldens, tests de référence | `pixelity-render-cpu` / `pixelity-core` | inchangés, bit à bit |
+| Rendu viewport si GPU absent/désactivé/en erreur | `pixelity-render-cpu` + `FrameDto` | aucune régression, aucune perte de document |
+| Transport Android sans copie | Kotlin (`TextureRegistry`) + `pixelity-ffi` + `wgpu` | zéro lecture CPU de la frame en production |
 
 Le GPU ne reçoit jamais de commandes d'édition : il consomme des instantanés `DocModel`
 immuables (tuiles `Arc<Tile>`, contrôles, révision) et produit des images d'écran. Toute
@@ -125,7 +125,7 @@ CPU en M9 ; le GPU affiche les tuiles mises à jour.
 
 ### 3. Pipeline de passes
 
-Le graphe est ordonné de bas en haut comme `imagin_core::render` (un groupe est isolé dès
+Le graphe est ordonné de bas en haut comme `pixelity_core::render` (un groupe est isolé dès
 qu'il porte opacité, masque ou mode autre que `Normal`/`PassThrough`) :
 
 1. **Préparation des assets** (CPU, cache par révision) : styles (contour, ombres,
@@ -154,7 +154,7 @@ qu'il porte opacité, masque ou mode autre que `Normal`/`PassThrough`) :
    (prérequis de parité : corriger d'abord la limite M8 de `render.rs`).
 6. **Masque, opacité, mode de fusion** : application du masque de calque, de l'opacité puis
    du mode parmi les **27 modes** du catalogue (formules W3C/PDF, équivalentes à
-   `imagin_core::blend::composite`). Les modes non séparables (Teinte, Saturation, Couleur,
+   `pixelity_core::blend::composite`). Les modes non séparables (Teinte, Saturation, Couleur,
    Luminosité, etc.) sont calculés en shader puis prémultipliés/mélangés ; les modes
    séparables peuvent utiliser le blend matériel quand la formule est exactement
    équivalente, sinon shader. `PassThrough` ne concerne que les groupes.
@@ -249,7 +249,7 @@ FFI/Dart : zéro `FrameDto`, zéro `ui.Image`, zéro conversion prémultipliée 
 | `AHardwareBuffer` / GLES `EGLImage`/`OES` | reporté M10 | même obstacle `unsafe`/interop GL ; alternative si la swapchain s'avère trop coûteuse sur appareil |
 
 **Contrainte `#![forbid(unsafe_code)]`** : aucun crate du workspace ne contient d'`unsafe`,
-y compris `imagin-ffi`, `imagin-render-gpu` et le pont Android. Le passage de la surface
+y compris `pixelity-ffi`, `pixelity-render-gpu` et le pont Android. Le passage de la surface
 repose sur des API sûres de dépendances auditées (`wgpu`, `raw-window-handle`, `ndk`,
 `bytemuck`) ; le code Kotlin/Android porte les appels plateforme et ne fait aucun calcul de
 pixels. Si une étape incontournable (par exemple récupérer `ANativeWindow*` depuis un
@@ -267,7 +267,7 @@ explicite et une revue humaine, jamais un contournement silencieux.
   masques durs/doux, transformations (identité, translation entière/fractionnaire, échelle,
   rotation, miroir), recadrage/redressement, 18 réglages et calques de réglage, 31 effets
   (par opérateur allowlist), profils sRGB/P3/Adobe, texte/vecteurs/styles.
-- **Seuils** : `imagin_core::metrics::compare` sur la sortie 8 bits ; **ΔE00 moyen ≤ 1,0**
+- **Seuils** : `pixelity_core::metrics::compare` sur la sortie 8 bits ; **ΔE00 moyen ≤ 1,0**
   et max ≤ 3,0 (aligné sur `docs/PLAN.md` §7.1 pour la couleur ; seuils plus stricts par
   classe le cas échéant), SSIM ≥ 0,995 pour les réglages/effets et vérification géométrique
   (pixel-exact ou tolérance de couverture documentée) pour géométrie/masques/vecteurs. Un
@@ -277,7 +277,7 @@ explicite et une revue humaine, jamais un contournement silencieux.
   obligatoire sur la machine de référence et sur tablette Android avant activation d'un
   opérateur) ; benchmarks pan/zoom/slider/trait ; stabilité 8 h ; budget mémoire ; taille
   APK ; test d'architecture vérifiant l'absence d'`unsafe` et l'isolement des dépendances
-  GPU hors de `imagin-core`.
+  GPU hors de `pixelity-core`.
 
 ### 8. Limites M9 / M10
 
@@ -286,7 +286,7 @@ explicite et une revue humaine, jamais un contournement silencieux.
   GPU pour l'export, les goldens, l'histogramme, la retouche, l'IA (M11), ni pour le
   multi-documents. Pas d'interopérabilité Vulkan externe/`AHardwareBuffer`/GLES directe ;
   pas de compute obligatoire ; pas de nouvelle fonctionnalité produit.
-- **M10** : même crate `imagin-render-gpu` avec backend **Metal** pour macOS, intégration
+- **M10** : même crate `pixelity-render-gpu` avec backend **Metal** pour macOS, intégration
   fenêtre Flutter macOS, multi-documents, menus/raccourcis presse-papiers ; étude de
   l'interopérabilité externe (Vulkan externe/AHardwareBuffer/GLES) uniquement si les mesures
   M9 montrent un gain justifiant un ADR sécurité dédié.
@@ -312,9 +312,9 @@ explicite et une revue humaine, jamais un contournement silencieux.
     jusqu'à validation, donc la promesse « tout GPU » n'est pas prise pour M9 ;
   - l'interopérabilité externe (sans swapchain) reste une dette M10 si les mesures la
     réclament.
-- **Impacts** : `imagin-render-gpu` (implémentation, dépendances `wgpu`, `bytemuck`),
-  `imagin-ffi` (surface viewport, événements, bump contrat), `imagin-app` (port/worker,
-  politique de rendu), `imagin-render-cpu` (contrat d'échantillonnage partagé, halo),
+- **Impacts** : `pixelity-render-gpu` (implémentation, dépendances `wgpu`, `bytemuck`),
+  `pixelity-ffi` (surface viewport, événements, bump contrat), `pixelity-app` (port/worker,
+  politique de rendu), `pixelity-render-cpu` (contrat d'échantillonnage partagé, halo),
   `ui/` (plugin Kotlin `TextureRegistry`, `Texture`/overlay viewport, repli transparent),
   `ui/android` (manifeste/activité, aucune permission nouvelle), tests de parité et
   benchmarks, APK.
@@ -340,10 +340,10 @@ externe est indispensable (nouvel ADR requis).
 - ADR-0001 (pont FFI), ADR-0002 (rendu CPU/GPU), ADR-0003/0022 (couleur linéaire),
   ADR-0007 (tuiles/cache), ADR-0017 (historique COW), ADR-0018 (modèle de rendu),
   ADR-0019 (sélections/masques), ADR-0021 (recadrage/transformations), ADR-0023/0024
-  (réglages, aperçu temps réel), ADR-0028 (canal Android `com.jufpv.imagin/io`),
+  (réglages, aperçu temps réel), ADR-0028 (canal Android `com.jufpv.pixelity/io`),
   ADR-0029/0030/0031 (assets vecteur/texte/styles CPU), ADR-0032 (perf 60 fps),
   ADR-0033 (effets/retouche M8)
-- `core/imagin-render-gpu/src/lib.rs`, `core/imagin-render-cpu/src/{renderer.rs,cache.rs}`,
-  `core/imagin-core/src/{render.rs,blend.rs,adjustments.rs,effects.rs,metrics.rs}`,
-  `core/imagin-ffi/src/api/{engine.rs,dto.rs}`, `ui/lib/features/editor/canvas_view.dart`,
-  `ui/lib/data/ffi_session.dart`, `ui/android/app/src/main/kotlin/com/jufpv/imagin/MainActivity.kt`
+- `core/pixelity-render-gpu/src/lib.rs`, `core/pixelity-render-cpu/src/{renderer.rs,cache.rs}`,
+  `core/pixelity-core/src/{render.rs,blend.rs,adjustments.rs,effects.rs,metrics.rs}`,
+  `core/pixelity-ffi/src/api/{engine.rs,dto.rs}`, `ui/lib/features/editor/canvas_view.dart`,
+  `ui/lib/data/ffi_session.dart`, `ui/android/app/src/main/kotlin/com/jufpv/pixelity/MainActivity.kt`

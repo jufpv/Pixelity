@@ -71,7 +71,7 @@ Gradient? shapeFillPreviewGradient(ShapeFillGradientData? spec) {
   );
 }
 
-int _shapeControlFallbackColor(ImaginSession session, String controlId) {
+int _shapeControlFallbackColor(PixelitySession session, String controlId) {
   final control = controlById(toolById('shape')?.options ?? const [], controlId);
   return control == null
       ? defaultToolColor
@@ -80,7 +80,7 @@ int _shapeControlFallbackColor(ImaginSession session, String controlId) {
 
 void _showShapeGradientPicker(
   BuildContext context, {
-  required ImaginSession session,
+  required PixelitySession session,
   required String title,
   required String overlayTarget,
   required ShapeFillGradientData? spec,
@@ -137,7 +137,7 @@ void _showShapeGradientPicker(
 /// actif lorsqu'il existe.
 void showShapeFillPicker(
   BuildContext context, {
-  required ImaginSession session,
+  required PixelitySession session,
   required String title,
 }) {
   final layer = session.selectedLayer;
@@ -176,7 +176,7 @@ void showShapeFillPicker(
 /// couleur fixe et dégradés, en reflétant le contour du calque actif.
 void showShapeStrokePicker(
   BuildContext context, {
-  required ImaginSession session,
+  required PixelitySession session,
   required String title,
 }) {
   final layer = session.selectedLayer;

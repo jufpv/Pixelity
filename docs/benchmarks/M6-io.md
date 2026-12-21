@@ -4,10 +4,10 @@
 - **Machine** : Apple M4, 10 cœurs (4 performance + 6 efficacité), macOS 27.0.1
 - **Profil** : `--release` (`lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`)
 - **Outil** :
-  - `cargo run -p imagin-io --release --example io_bench`
+  - `cargo run -p pixelity-io --release --example io_bench`
 - **Budgets** : `docs/PLAN.md` §6 — ouverture 12 MP JPEG (affichage
   complet) **≤ 1,5 s** et export JPEG qualité 90, 12 MP **≤ 800 ms**.
-- **Portée de la mesure** : moteur hôte (crate `imagin-io`), sans tablette
+- **Portée de la mesure** : moteur hôte (crate `pixelity-io`), sans tablette
   Android réelle ni latence FFI/Flutter. Les chiffres Android restent à relever
   (voir §5).
 
@@ -20,9 +20,9 @@
   bande inférieure à alpha variable ;
 - encodage de préparation hors mesure, en mémoire : **JPEG qualité 0,9**
   (`2 951 749` octets) et **PNG** (`3 818 417` octets) via
-  `imagin_io::encode_image` ; l'image RGBA source (48 Mo) est libérée avant la
+  `pixelity_io::encode_image` ; l'image RGBA source (48 Mo) est libérée avant la
   mesure ;
-- décodage mesuré par `imagin_io::decode_image` sur les octets JPEG :
+- décodage mesuré par `pixelity_io::decode_image` sur les octets JPEG :
   **1 warmup** puis **3 passes** mesurées ; vérification à chaque passe des
   dimensions `4000 × 3000`, de la taille du tampon RGBA et de la présence de
   pixels non transparents et non nuls (`12 000 000` pixels non transparents) ;
@@ -93,8 +93,8 @@ Mesures complémentaires, mêmes 3 exécutions :
   synthétique sans alpha), construit hors mesure
   (`TileGrid::from_fn` + `ContentMap` + `DocModel::from_layers`, 1 calque) ;
 - à chaque passe : **composition** de la frame complète via
-  `imagin_core::compose_document` (référence export, séquentielle), puis
-  **encodage** via `imagin_io::encode_image` en **JPEG qualité 0,9**
+  `pixelity_core::compose_document` (référence export, séquentielle), puis
+  **encodage** via `pixelity_io::encode_image` en **JPEG qualité 0,9**
   (`EncodeOptions { format: Jpeg, quality: 0.9, .. }`) ;
 - la durée mesurée est **composition + encodage** ; composition et encodage
   sont aussi chronométrés séparément pour l'analyse ;
@@ -147,7 +147,7 @@ Encodages complémentaires (1 passe par exécution, information, médiane des
   séquentielle `compose_document` pèse ≈ 99 ms et l'encodage JPEG ≈ 87 ms ;
   les deux sont stables sur les trois exécutions (écart < 1 ms).
 - Le scénario n'utilise volontairement pas `CpuRenderer` (parallèle par
-  tuiles), car `imagin-io` ne dépend pas de `imagin-render-cpu` et la
+  tuiles), car `pixelity-io` ne dépend pas de `pixelity-render-cpu` et la
   référence export est `compose_document` ; le budget est donc tenu même avec
   la composition séquentielle, sans optimisation du moteur.
 - Le format WebP n'est encodé qu'en **sans perte** : la qualité 0,9 est
@@ -204,7 +204,7 @@ Encodages complémentaires (1 passe par exécution, information, médiane des
 `tools/check.sh --bench` exécute désormais :
 
 ```bash
-cargo run -p imagin-io --release --example io_bench \
+cargo run -p pixelity-io --release --example io_bench \
   -- --decode-budget-ms 1500 --export-budget-ms 800
 ```
 
@@ -243,11 +243,11 @@ porte (pas de marge CI ×3 à ce stade, vu les marges observées).
 
 ```bash
 cd core
-cargo run -p imagin-io --release --example io_bench
-cargo run -p imagin-io --release --example io_bench -- --passes 5
-cargo run -p imagin-io --release --example io_bench -- --decode-budget-ms 1500 --export-budget-ms 800
-cargo test -p imagin-io
-cargo clippy -p imagin-io --all-targets -- -D warnings
+cargo run -p pixelity-io --release --example io_bench
+cargo run -p pixelity-io --release --example io_bench -- --passes 5
+cargo run -p pixelity-io --release --example io_bench -- --decode-budget-ms 1500 --export-budget-ms 800
+cargo test -p pixelity-io
+cargo clippy -p pixelity-io --all-targets -- -D warnings
 cd ..
 ./tools/check.sh --bench
 ```
@@ -268,7 +268,7 @@ cd ..
 
 - `docs/PLAN.md` §6 (budgets), §7.3 (comparaison de performance)
 - `docs/benchmarks/M5-couleur.md`
-- `core/imagin-io/examples/io_bench.rs`
-- `core/imagin-io/src/{codec.rs,imgn.rs,wal.rs}`
-- `core/imagin-core/src/{render.rs,tile.rs,tree.rs}`
+- `core/pixelity-io/examples/io_bench.rs`
+- `core/pixelity-io/src/{codec.rs,imgn.rs,wal.rs}`
+- `core/pixelity-core/src/{render.rs,tile.rs,tree.rs}`
 - `tools/check.sh`

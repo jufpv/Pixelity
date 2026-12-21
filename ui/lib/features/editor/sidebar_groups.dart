@@ -20,7 +20,7 @@ class ToolRailSidebar extends StatelessWidget {
     this.onPanel,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final ValueChanged<String>? onTool;
   final Set<String> activePanels;
   final ValueChanged<String>? onPanel;
@@ -46,7 +46,7 @@ class ToolRailSidebar extends StatelessWidget {
 class LayersSidebar extends StatelessWidget {
   const LayersSidebar({super.key, required this.session, this.onAddLayer});
 
-  final ImaginSession session;
+  final PixelitySession session;
   final VoidCallback? onAddLayer;
 
   @override

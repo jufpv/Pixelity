@@ -7,7 +7,7 @@
  *   - tools/parity_status.json      : annotations de validation M4–M7, parcours,
  *                                     commentaires par domaine, faits/limites M9 ;
  *   - docs/PLAN.md §6               : les 10 budgets de performance ;
- *   - core/imagin-bench/m9/baseline.json : campagne hôte M9 (mesures/statuts) ;
+ *   - core/pixelity-bench/m9/baseline.json : campagne hôte M9 (mesures/statuts) ;
  *   - docs/M9.md                    : statut courant du jalon ;
  *   - annotations de tests / sources locales (wgpu, feature gpu opt-in, halo,
  *     effets tuilés, tests Rust/Flutter, goldens) : tableau de preuves.
@@ -204,11 +204,11 @@ function collectLocalEvidence(root, baseline, status) {
     const file = path.join(root, rel);
     return existsSync(file) ? readText(file) : "";
   };
-  const gpuCargo = read("core/imagin-render-gpu/Cargo.toml");
-  const ffiCargo = read("core/imagin-ffi/Cargo.toml");
-  const renderRs = read("core/imagin-core/src/render.rs");
-  const rendererRs = read("core/imagin-render-cpu/src/renderer.rs");
-  const sessionRs = read("core/imagin-app/src/session.rs");
+  const gpuCargo = read("core/pixelity-render-gpu/Cargo.toml");
+  const ffiCargo = read("core/pixelity-ffi/Cargo.toml");
+  const renderRs = read("core/pixelity-core/src/render.rs");
+  const rendererRs = read("core/pixelity-render-cpu/src/renderer.rs");
+  const sessionRs = read("core/pixelity-app/src/session.rs");
   const metrics = new Map((baseline?.scenarios ?? []).map((m) => [m.name, m]));
 
   const rustTestFiles = walkFiles(
@@ -231,17 +231,17 @@ function collectLocalEvidence(root, baseline, status) {
       tests: countMatches(file, /(?:^|\s)(?:test|testWidgets)\s*\(/gm),
     }));
   const targeted = [
-    ["Moteur GPU headless", "core/imagin-render-gpu/tests/headless_gpu.rs"],
-    ["Halo réglages multi-tuiles", "core/imagin-render-cpu/tests/m8_adjustment_halo.rs"],
-    ["Effets tuilés / halo", "core/imagin-render-cpu/tests/m8_effects.rs"],
-    ["Retouche session M8/M9", "core/imagin-app/tests/m8_retouch.rs"],
-    ["Repli / diagnostic GPU FFI", "core/imagin-ffi/src/renderer.rs"],
+    ["Moteur GPU headless", "core/pixelity-render-gpu/tests/headless_gpu.rs"],
+    ["Halo réglages multi-tuiles", "core/pixelity-render-cpu/tests/m8_adjustment_halo.rs"],
+    ["Effets tuilés / halo", "core/pixelity-render-cpu/tests/m8_effects.rs"],
+    ["Retouche session M8/M9", "core/pixelity-app/tests/m8_retouch.rs"],
+    ["Repli / diagnostic GPU FFI", "core/pixelity-ffi/src/renderer.rs"],
   ].map(([label, rel]) => {
     const file = path.join(root, rel);
     return { label, rel, tests: countMatches(file, /#\[test\]/g), exists: existsSync(file) };
   });
 
-  const goldenDir = path.join(root, "core", "imagin-render-cpu", "tests", "golden");
+  const goldenDir = path.join(root, "core", "pixelity-render-cpu", "tests", "golden");
   const goldens = existsSync(goldenDir)
     ? readdirSync(goldenDir).filter((name) => name.endsWith(".png")).length
     : 0;
@@ -249,36 +249,36 @@ function collectLocalEvidence(root, baseline, status) {
   const repair = metrics.get("m8/retouch/repair");
   const proofRows = [
     [
-      "Dépendance `wgpu` dans `imagin-render-gpu`",
+      "Dépendance `wgpu` dans `pixelity-render-gpu`",
       /\bwgpu\b/.test(gpuCargo),
-      "core/imagin-render-gpu/Cargo.toml",
+      "core/pixelity-render-gpu/Cargo.toml",
     ],
     [
-      "Feature Cargo `gpu` opt-in (`default = []`, `gpu = [\"dep:imagin-render-gpu\"]`)",
-      /^default\s*=\s*\[\s*\]/m.test(ffiCargo) && /^gpu\s*=\s*\[[^\]]*imagin-render-gpu/m.test(ffiCargo),
-      "core/imagin-ffi/Cargo.toml",
+      "Feature Cargo `gpu` opt-in (`default = []`, `gpu = [\"dep:pixelity-render-gpu\"]`)",
+      /^default\s*=\s*\[\s*\]/m.test(ffiCargo) && /^gpu\s*=\s*\[[^\]]*pixelity-render-gpu/m.test(ffiCargo),
+      "core/pixelity-ffi/Cargo.toml",
     ],
     [
       "Contrat halo `tile_halo`/`apply_buffer_at` branché dans `render.rs`",
       /tile_halo\(\)/.test(renderRs) && /apply_buffer_at\(/.test(renderRs),
-      "core/imagin-core/src/render.rs",
+      "core/pixelity-core/src/render.rs",
     ],
     [
       "Prépass d'effets tuilé avec `effect_halo` dans le renderer",
       /effect_halo/.test(rendererRs) && /apply_effect/.test(rendererRs),
-      "core/imagin-render-cpu/src/renderer.rs",
+      "core/pixelity-render-cpu/src/renderer.rs",
     ],
     [
       "Source clone, `aligned` et `sampleAll` transmis par `session.rs`",
       /"sourceX"/.test(sessionRs) && /aligned/.test(sessionRs) && /sample_all/.test(sessionRs),
-      "core/imagin-app/src/session.rs",
+      "core/pixelity-app/src/session.rs",
     ],
     [
       "`repair` sous 2 s (≤ 2 000 ms) sur hôte 12 MP",
       repair ? Number(repair.value) <= Number(repair.budget ?? 2000) : false,
       repair
         ? `baseline.json : ${fr(repair.value)} ms (budget ${fr(repair.budget ?? 2000, 0)} ms)`
-        : "core/imagin-bench/m9/baseline.json",
+        : "core/pixelity-bench/m9/baseline.json",
     ],
     [
       "Tests accessibilité / FR-EN / layout présents",
@@ -290,7 +290,7 @@ function collectLocalEvidence(root, baseline, status) {
     [
       "Campagne hôte M9 présente (budgets §6 mesurés sur hôte)",
       Boolean(baseline && Array.isArray(baseline.scenarios)),
-      "core/imagin-bench/m9/baseline.json",
+      "core/pixelity-bench/m9/baseline.json",
     ],
     [
       "Mesures Android réelles présentes dans le dépôt",
@@ -436,7 +436,7 @@ export function buildParity(root = DEFAULT_ROOT) {
   const budgets = parsePlanBudgets(root);
   const statusFile = path.join(root, "tools", "parity_status.json");
   const status = readJson(statusFile);
-  const baselineFile = path.join(root, "core", "imagin-bench", "m9", "baseline.json");
+  const baselineFile = path.join(root, "core", "pixelity-bench", "m9", "baseline.json");
   const baseline = existsSync(baselineFile) ? readJson(baselineFile) : null;
   const metrics = new Map((baseline?.scenarios ?? []).map((m) => [m.name, m]));
   const evidence = collectLocalEvidence(root, baseline, status);
@@ -544,7 +544,7 @@ export function buildParity(root = DEFAULT_ROOT) {
   out.push("");
   out.push(BEGIN_MARKER);
   out.push(
-    "> Fichier **généré** par `tools/gen_parity.mjs` à partir de `docs/FEATURES.md`, `tools/parity_status.json`, `docs/PLAN.md` §6, `docs/M9.md`, `core/imagin-bench/m9/baseline.json` et des annotations de tests/sources locales.",
+    "> Fichier **généré** par `tools/gen_parity.mjs` à partir de `docs/FEATURES.md`, `tools/parity_status.json`, `docs/PLAN.md` §6, `docs/M9.md`, `core/pixelity-bench/m9/baseline.json` et des annotations de tests/sources locales.",
   );
   out.push(
     "> Ne pas éditer à la main : lancer `node tools/gen_parity.mjs` puis vérifier la synchronisation avec `node tools/gen_parity.mjs --check`.",
@@ -606,7 +606,7 @@ export function buildParity(root = DEFAULT_ROOT) {
   out.push(...goldensRows);
   out.push("");
   out.push(
-    `> PNG versionnés détectés dans \`core/imagin-render-cpu/tests/golden/\` : **${evidence.goldens}**.`,
+    `> PNG versionnés détectés dans \`core/pixelity-render-cpu/tests/golden/\` : **${evidence.goldens}**.`,
   );
   out.push("");
   for (const note of status.goldens?.notes ?? []) {
@@ -653,7 +653,7 @@ export function buildParity(root = DEFAULT_ROOT) {
     out.push(`- Mesure la plus lente du JSON : \`${slowest.name}\` ${fr(slowest.value)} ${slowest.unit}.`);
   }
   out.push("");
-  out.push("### Détail complet des métriques (`core/imagin-bench/m9/baseline.json`)");
+  out.push("### Détail complet des métriques (`core/pixelity-bench/m9/baseline.json`)");
   out.push("");
   out.push("| Métrique | Portée | Unité | Stat | Éch. | Valeur | Budget | Statut |");
   out.push("|---|---|---|---|---:|---:|---:|---|");
@@ -710,10 +710,10 @@ export function buildParity(root = DEFAULT_ROOT) {
   out.push("node --test tools/gen_parity.test.mjs tools/compare/*.test.mjs");
   out.push("");
   out.push("# Campagne hôte M9 et porte de seuils");
-  out.push("python3 tools/m9_bench.py --output core/imagin-bench/m9/target/m9-results.json");
+  out.push("python3 tools/m9_bench.py --output core/pixelity-bench/m9/target/m9-results.json");
   out.push("python3 tools/m9_gate.py --scope m9 \\");
-  out.push("  --baseline core/imagin-bench/m9/baseline.json \\");
-  out.push("  --current core/imagin-bench/m9/target/m9-results.json");
+  out.push("  --baseline core/pixelity-bench/m9/baseline.json \\");
+  out.push("  --current core/pixelity-bench/m9/target/m9-results.json");
   out.push("");
   out.push("# Comparaison d'images et rejeu de recettes JSON");
   out.push("node tools/compare/image_diff.mjs a.png b.png --json --diff diff.png");

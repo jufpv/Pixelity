@@ -58,7 +58,7 @@ disposition « bureau ». Or :
 ## Réversibilité
 
 Faible : remplacer `GlassPanel` par un conteneur opaque et passer la disposition en `Row` suffit à
-revenir à des panneaux docked. Le contrat `ImaginSession` n'est pas concerné.
+revenir à des panneaux docked. Le contrat `PixelitySession` n'est pas concerné.
 
 ## Références
 

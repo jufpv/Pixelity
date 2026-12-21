@@ -1,0 +1,33 @@
+[package]
+name = "pixelity-m9-bench"
+description = "Pixelity — campagne hôte reproductible M9 : budgets PLAN §6 et opérations M8 restantes."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+# Crate autonome pour ne modifier aucun manifeste existant du workspace.
+[workspace]
+
+[[bin]]
+name = "m9_bench"
+path = "src/main.rs"
+
+[dependencies]
+pixelity-app = { path = "../../pixelity-app" }
+pixelity-core = { path = "../../pixelity-core" }
+pixelity-render-cpu = { path = "../../pixelity-render-cpu" }
+pixelity-io = { path = "../../pixelity-io" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

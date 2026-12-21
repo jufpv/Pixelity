@@ -32,13 +32,13 @@ Trois questions se posent :
 
 - **Tuiles de 256 × 256 pixels**, grille **creuse** : une tuile absente est
   entièrement transparente. Une tuile fait toujours 256 Kio.
-- Stockage **RGBA8 sRGB non prémultiplié** (`imagin_core::tile::Tile`), format
+- Stockage **RGBA8 sRGB non prémultiplié** (`pixelity_core::tile::Tile`), format
   compact et sans perte pour les images importées.
-- **Composition en `f32` linéaire prémultiplié** (`imagin_core::color::LinRgba`),
+- **Composition en `f32` linéaire prémultiplié** (`pixelity_core::color::LinRgba`),
   conversion par tables (`u8 → f32` exacte, `f32 → u8` sur 65 536 pas).
 - **COW** : `TileGrid` ne contient que des `Arc<Tile>` ; écrire clone la tuile
   touchée. Un instantané d'historique ne coûte que les tuiles modifiées.
-- **Cache LRU** des tuiles composées (`imagin_core::tile::LruCache`), budget par
+- **Cache LRU** des tuiles composées (`pixelity_core::tile::LruCache`), budget par
   défaut **256 Mio** (environ 1 024 tuiles), éviction déterministe.
 - **Dirty-rect** : `DirtyRegion` fusionne les rectangles sales, les replie sur
   leur boîte englobante au-delà de 64 entrées, et le renderer n'invalide que
@@ -53,11 +53,11 @@ Trois questions se posent :
 - Négatives / dette assumée : conversion sRGB↔linéaire sur le chemin chaud
   (LUT, coût maîtrisé) ; la tuile de bord est complétée de transparent ; une
   écriture de pixel clone 256 Kio (acceptable pour les gestes coalescés de M4).
-- Impacts : `imagin-core` (tuiles, cache, dirty), `imagin-render-cpu` (cache
-  versionné, viewport), `imagin-app` (révision de rendu, zones sales), tests
+- Impacts : `pixelity-core` (tuiles, cache, dirty), `pixelity-render-cpu` (cache
+  versionné, viewport), `pixelity-app` (révision de rendu, zones sales), tests
   goldens.
 - Budget : 8 calques 12 MP composés en < 120 ms mesuré par
-  `imagin-render-cpu/examples/compose_bench.rs` (voir `docs/benchmarks/M3-composition.md`).
+  `pixelity-render-cpu/examples/compose_bench.rs` (voir `docs/benchmarks/M3-composition.md`).
 
 ## Réversibilité
 

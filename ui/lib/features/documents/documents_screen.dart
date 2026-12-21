@@ -21,7 +21,7 @@ class DocumentsScreen extends StatefulWidget {
     this.recovered = false,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   /// Vrai si une session d'autosave a été reprise au démarrage.
   final bool recovered;
@@ -31,7 +31,7 @@ class DocumentsScreen extends StatefulWidget {
 }
 
 class _DocumentsScreenState extends State<DocumentsScreen> {
-  ImaginSession get session => widget.session;
+  PixelitySession get session => widget.session;
 
   @override
   void initState() {
@@ -378,7 +378,7 @@ class _HeroContent extends StatelessWidget {
     required this.onImport,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final AppStrings strings;
   final VoidCallback onCreate;
   final VoidCallback onImport;
@@ -554,7 +554,7 @@ class _RecentsPanel extends StatelessWidget {
     this.standalone = false,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final List<RecentDocument> recents;
   final AppStrings strings;
   final ValueChanged<RecentDocument> onOpen;
@@ -699,7 +699,7 @@ class _RecentRow extends StatelessWidget {
     required this.onTap,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final RecentDocument recent;
   final VoidCallback onTap;
 
@@ -767,7 +767,7 @@ class _RecentRow extends StatelessWidget {
 class _RecentThumbnail extends StatefulWidget {
   const _RecentThumbnail({required this.session, required this.recent});
 
-  final ImaginSession session;
+  final PixelitySession session;
   final RecentDocument recent;
 
   @override

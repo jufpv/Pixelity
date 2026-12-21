@@ -40,7 +40,7 @@ panneau droit permutable). Le chrome devient incohérent et le canevas est rogn�
   étroite pour des listes riches (calques, effets) et large pour les réglages d'outil.
 - **Impact** : `editor_screen.dart` (état `_rightPanel` unique, suppression des branches
   gauche/droite et de l'`_Inspector` à onglets), `canvas_view.dart` (plus d'inset gauche),
-  captures et APK régénérés. Contrat `ImaginSession` inchangé.
+  captures et APK régénérés. Contrat `PixelitySession` inchangé.
 
 ## Réversibilité
 

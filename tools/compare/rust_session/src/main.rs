@@ -1,4 +1,4 @@
-//! CLI stdin/stdout minimale exposant `imagin_app::SessionState` pour rejouer
+//! CLI stdin/stdout minimale exposant `pixelity_app::SessionState` pour rejouer
 //! les recettes JSON M9 (`tools/compare/recipe_runner.mjs --session rust`).
 //!
 //! Protocole ligne à ligne (tabulations) ; une ligne JSON de réponse par
@@ -6,8 +6,8 @@
 
 use std::io::{self, BufRead, Write};
 
-use imagin_app::{SessionCommand, SessionState};
-use imagin_core::LayerKind;
+use pixelity_app::{SessionCommand, SessionState};
+use pixelity_core::LayerKind;
 
 fn escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());

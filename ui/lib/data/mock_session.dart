@@ -15,14 +15,14 @@ import 'mock_thumbnail.dart';
 /// La production utilise `FfiSession` (cœur Rust). `MockSession` reste la
 /// référence de parité pour les tests d'interface et les captures, sans dépendre
 /// de la bibliothèque native.
-class MockSession extends ImaginSession {
+class MockSession extends PixelitySession {
   MockSession() {
     _seedDocument();
   }
 
   // --- état ---------------------------------------------------------------
-  ImaginDocument? _document;
-  final List<ImaginLayer> _layers = [];
+  PixelityDocument? _document;
+  final List<PixelityLayer> _layers = [];
   final List<RecentDocument> _recents = [];
 
   /// Snapshots des projets récents réels (ouverts ou créés) pour restaurer
@@ -56,7 +56,7 @@ class MockSession extends ImaginSession {
   String? _lastErrorMessage;
 
   void _seedDocument() {
-    _document = ImaginDocument(
+    _document = PixelityDocument(
       name: 'Painted Hills',
       width: 5472,
       height: 2736,
@@ -65,14 +65,14 @@ class MockSession extends ImaginSession {
     );
 
     _layers.addAll([
-      ImaginLayer(
+      PixelityLayer(
         id: 'l-title',
         name: 'Titre',
         kind: LayerKind.text,
         subtitle: 'Archivo · 96 px',
         depth: 0,
       ),
-      ImaginLayer(
+      PixelityLayer(
         id: 'l-bg',
         name: 'Arrière-plan',
         kind: LayerKind.raster,
@@ -81,14 +81,14 @@ class MockSession extends ImaginSession {
         height: 2736,
         depth: 0,
       ),
-      ImaginLayer(
+      PixelityLayer(
         id: 'l-group',
         name: 'Sujet',
         kind: LayerKind.group,
         depth: 0,
         opacity: 1,
       ),
-      ImaginLayer(
+      PixelityLayer(
         id: 'l-adjust',
         name: 'Réglage — Étalonnage',
         kind: LayerKind.adjustment,
@@ -96,7 +96,7 @@ class MockSession extends ImaginSession {
         depth: 1,
         opacity: 0.85,
       ),
-      ImaginLayer(
+      PixelityLayer(
         id: 'l-cutout',
         name: 'Détourage',
         kind: LayerKind.raster,
@@ -167,7 +167,7 @@ class MockSession extends ImaginSession {
 
   // --- accès --------------------------------------------------------------
   @override
-  ImaginDocument? get document => _document;
+  PixelityDocument? get document => _document;
 
   @override
   RendererDiagnostics get rendererDiagnostics => const RendererDiagnostics(
@@ -176,10 +176,10 @@ class MockSession extends ImaginSession {
   );
 
   @override
-  List<ImaginLayer> get layers => List.unmodifiable(_layers);
+  List<PixelityLayer> get layers => List.unmodifiable(_layers);
 
   @override
-  ImaginLayer? get selectedLayer => layerSelectionCleared
+  PixelityLayer? get selectedLayer => layerSelectionCleared
       ? null
       : (_selectedOrNull ?? (_layers.isEmpty ? null : _layers.first));
 
@@ -190,7 +190,7 @@ class MockSession extends ImaginSession {
     if (value != null) markLayerSelectionSelected();
   }
 
-  ImaginLayer? get _selectedOrNull {
+  PixelityLayer? get _selectedOrNull {
     final id = _selectedLayerId;
     if (id == null) return null;
     for (final l in _layers) {
@@ -487,7 +487,7 @@ class MockSession extends ImaginSession {
   @override
   void createDocument(NewDocumentSpec spec) {
     _rememberCurrentRecent();
-    _document = ImaginDocument(
+    _document = PixelityDocument(
       name: spec.name,
       width: spec.width,
       height: spec.height,
@@ -499,7 +499,7 @@ class MockSession extends ImaginSession {
     _layers
       ..clear()
       ..add(
-        ImaginLayer(
+        PixelityLayer(
           id: 'l-${++_seq}',
           name: spec.background == 'Transparent' ? 'Calque 1' : 'Fond',
           kind: LayerKind.raster,
@@ -559,7 +559,7 @@ class MockSession extends ImaginSession {
     previewBypass: _previewBypass,
   );
 
-  static ImaginDocument _cloneDocument(ImaginDocument doc) => ImaginDocument(
+  static PixelityDocument _cloneDocument(PixelityDocument doc) => PixelityDocument(
     name: doc.name,
     width: doc.width,
     height: doc.height,
@@ -570,7 +570,7 @@ class MockSession extends ImaginSession {
     seed: doc.seed,
   );
 
-  static ImaginLayer _cloneLayer(ImaginLayer layer) => ImaginLayer(
+  static PixelityLayer _cloneLayer(PixelityLayer layer) => PixelityLayer(
     id: layer.id,
     name: layer.name,
     kind: layer.kind,
@@ -641,7 +641,7 @@ class MockSession extends ImaginSession {
     final parts = recent.size.replaceAll(' px', '').split('×');
     final w = int.tryParse(parts.first.trim()) ?? 3000;
     final h = int.tryParse(parts.last.trim()) ?? 2000;
-    _document = ImaginDocument(
+    _document = PixelityDocument(
       name: recent.name,
       width: w,
       height: h,
@@ -650,13 +650,13 @@ class MockSession extends ImaginSession {
     _layers
       ..clear()
       ..addAll([
-        ImaginLayer(
+        PixelityLayer(
           id: 'l-${++_seq}',
           name: 'Calque 1',
           kind: LayerKind.raster,
           subtitle: '$w × $h px',
         ),
-        ImaginLayer(
+        PixelityLayer(
           id: 'l-${++_seq}',
           name: 'Arrière-plan',
           kind: LayerKind.raster,
@@ -751,7 +751,7 @@ class MockSession extends ImaginSession {
     notifyListeners();
   }
 
-  ImaginLayer? _layer(String id) {
+  PixelityLayer? _layer(String id) {
     for (final l in _layers) {
       if (l.id == id) return l;
     }
@@ -764,7 +764,7 @@ class MockSession extends ImaginSession {
     if (l == null) return;
     l.visible = !l.visible;
     if (!l.visible && _selectedLayerId == id) {
-      ImaginLayer? fallback;
+      PixelityLayer? fallback;
       for (final layer in _layers) {
         if (layer.id != id &&
             layer.visible &&
@@ -833,7 +833,7 @@ class MockSession extends ImaginSession {
 
   @override
   void addLayer({LayerKind kind = LayerKind.raster, String name = 'Calque'}) {
-    final layer = ImaginLayer(
+    final layer = PixelityLayer(
       id: 'l-${++_seq}',
       name: '$name ${_layers.length + 1}',
       kind: kind,
@@ -843,7 +843,7 @@ class MockSession extends ImaginSession {
     pushHistory('Nouveau calque', Icons.add);
   }
 
-  ImaginLayer _makeLayerCopy(ImaginLayer l) {
+  PixelityLayer _makeLayerCopy(PixelityLayer l) {
     final effects = <EffectInstance>[];
     for (final fx in l.effects) {
       final newId = 'fx-${++_seq}';
@@ -860,7 +860,7 @@ class MockSession extends ImaginSession {
         _values.addAll(copied);
       }
     }
-    return ImaginLayer(
+    return PixelityLayer(
       id: 'l-${++_seq}',
       name: '${l.name} copie',
       kind: l.kind,
@@ -906,7 +906,7 @@ class MockSession extends ImaginSession {
       duplicateLayer(ordered.first.id);
       return;
     }
-    final copies = <ImaginLayer>[];
+    final copies = <PixelityLayer>[];
     for (final original in ordered) {
       final index = _layers.indexOf(original);
       if (index < 0) continue;
@@ -1009,7 +1009,7 @@ class MockSession extends ImaginSession {
     );
     if (removedCount >= _layers.length) return;
     final names = [for (final block in blocks) _layers[block[0]].name];
-    final removedLayers = <ImaginLayer>[];
+    final removedLayers = <PixelityLayer>[];
     for (final block in blocks.reversed) {
       removedLayers.addAll(_layers.sublist(block[0], block[1]));
       _layers.removeRange(block[0], block[1]);
@@ -1037,13 +1037,13 @@ class MockSession extends ImaginSession {
   void addGroup(String name) {
     _layers.insert(
       0,
-      ImaginLayer(id: 'l-${++_seq}', name: name, kind: LayerKind.group),
+      PixelityLayer(id: 'l-${++_seq}', name: name, kind: LayerKind.group),
     );
     _selectedLayerId = _layers.first.id;
     pushHistory('Nouveau groupe', Icons.create_new_folder_outlined);
   }
 
-  ImaginLayer _layerWithDepth(ImaginLayer l, int depth) => ImaginLayer(
+  PixelityLayer _layerWithDepth(PixelityLayer l, int depth) => PixelityLayer(
     id: l.id,
     name: l.name,
     kind: l.kind,
@@ -1081,7 +1081,7 @@ class MockSession extends ImaginSession {
     for (var i = index; i < end; i++) {
       _layers[i] = _layerWithDepth(_layers[i], _layers[i].depth + 1);
     }
-    final group = ImaginLayer(
+    final group = PixelityLayer(
       id: 'l-${++_seq}',
       name: 'Groupe',
       kind: LayerKind.group,
@@ -1118,9 +1118,9 @@ class MockSession extends ImaginSession {
         rootDepth[i] = depth;
       }
     }
-    final oldLayers = List<ImaginLayer>.of(_layers);
-    final remaining = <ImaginLayer>[];
-    final moved = <ImaginLayer>[];
+    final oldLayers = List<PixelityLayer>.of(_layers);
+    final remaining = <PixelityLayer>[];
+    final moved = <PixelityLayer>[];
     for (var i = 0; i < oldLayers.length; i++) {
       final layer = oldLayers[i];
       if (selectedMask[i]) {
@@ -1129,7 +1129,7 @@ class MockSession extends ImaginSession {
         remaining.add(layer);
       }
     }
-    final group = ImaginLayer(
+    final group = PixelityLayer(
       id: 'l-${++_seq}',
       name: 'Groupe',
       kind: LayerKind.group,
@@ -1224,7 +1224,7 @@ class MockSession extends ImaginSession {
     }
     if (path.subpaths.length < 2) return;
     // Le double local conserve les sous-tracés ; l'union géométrique réelle
-    // est réalisée par le cœur Rust via `imagin-render-cpu`.
+    // est réalisée par le cœur Rust via `pixelity-render-cpu`.
     layer.vector = data.copyWith(clearShape: true, path: path);
     layer.subtitle = 'Tracé · ${path.subpaths.length} sous-tracé(s)';
     _applyVectorBounds(layer);
@@ -1492,7 +1492,7 @@ class MockSession extends ImaginSession {
     _applied.insert(0, AppliedAdjustment(id, spec));
     _layers.insert(
       0,
-      ImaginLayer(
+      PixelityLayer(
         id: 'l-${++_seq}',
         name: 'Réglage — ${spec.name}',
         kind: LayerKind.adjustment,
@@ -1743,7 +1743,7 @@ class MockSession extends ImaginSession {
   }
 
   // --- vecteur, texte et styles de calque (M7) ----------------------------
-  void _applyVectorBounds(ImaginLayer layer) {
+  void _applyVectorBounds(PixelityLayer layer) {
     final data = layer.vector;
     if (data == null) return;
     final bounds = vectorPathBounds(data.path);
@@ -1762,7 +1762,7 @@ class MockSession extends ImaginSession {
     layer.height = math.max(0, bounds.bottom.ceil() - y);
   }
 
-  void _applyTextBounds(ImaginLayer layer) {
+  void _applyTextBounds(PixelityLayer layer) {
     final data = layer.text;
     if (data == null || data.content.isEmpty || data.fontSize <= 0) {
       layer.boundsX = 0;
@@ -1807,7 +1807,7 @@ class MockSession extends ImaginSession {
           'heart' => 'Cœur',
           _ => 'Tracé',
         };
-    final layer = ImaginLayer(
+    final layer = PixelityLayer(
       id: 'l-${++_seq}',
       name: layerName,
       kind: LayerKind.vector,
@@ -2356,7 +2356,7 @@ class MockSession extends ImaginSession {
       // vecteur, les autres opérations le transforment en calque pixel.
       if (operation != 'subtract') {
         final doc = _document;
-        _layers[baseIndex] = ImaginLayer(
+        _layers[baseIndex] = PixelityLayer(
           id: base.id,
           name: base.name,
           kind: LayerKind.raster,
@@ -2403,7 +2403,7 @@ class MockSession extends ImaginSession {
         ? '${snippet.substring(0, 22)}…'
         : snippet;
     final name = short.isEmpty ? 'Texte' : 'Texte — $short';
-    final layer = ImaginLayer(
+    final layer = PixelityLayer(
       id: 'l-${++_seq}',
       name: name,
       kind: LayerKind.text,
@@ -2460,7 +2460,7 @@ class MockSession extends ImaginSession {
         closed: true,
       ),
     ]);
-    final converted = ImaginLayer(
+    final converted = PixelityLayer(
       id: l.id,
       name: 'Contour — ${l.name}',
       kind: LayerKind.vector,
@@ -2510,7 +2510,7 @@ class MockSession extends ImaginSession {
     final layerId = 'l-${++_seq}';
     _layers.insert(
       0,
-      ImaginLayer(
+      PixelityLayer(
         id: layerId,
         name: 'Réglage — ${spec.name}',
         kind: LayerKind.adjustment,
@@ -2691,7 +2691,7 @@ class MockSession extends ImaginSession {
     _lastErrorMessage = null;
     final scaleX = newWidth / doc.width;
     final scaleY = newHeight / doc.height;
-    _document = ImaginDocument(
+    _document = PixelityDocument(
       name: doc.name,
       width: newWidth,
       height: newHeight,
@@ -3154,7 +3154,7 @@ class MockSession extends ImaginSession {
     return buffer.toString();
   }
 
-  String _mockSvg(ImaginDocument doc, double scale) {
+  String _mockSvg(PixelityDocument doc, double scale) {
     final width = math.max(1, (doc.width * scale).round());
     final height = math.max(1, (doc.height * scale).round());
     final out = StringBuffer(
@@ -3265,7 +3265,7 @@ class MockSession extends ImaginSession {
     if (bytes.isEmpty) return false;
     _rememberCurrentRecent();
     final base = name.replaceAll(RegExp(r'\.[^.]+$'), '');
-    _document = ImaginDocument(
+    _document = PixelityDocument(
       name: base.isEmpty ? 'Document' : base,
       width: 512,
       height: 512,
@@ -3274,7 +3274,7 @@ class MockSession extends ImaginSession {
     _layers
       ..clear()
       ..add(
-        ImaginLayer(
+        PixelityLayer(
           id: 'l-${++_seq}',
           name: 'Calque 1',
           kind: LayerKind.raster,
@@ -3345,7 +3345,7 @@ class MockSession extends ImaginSession {
         bytes.take(3).join(',') == '255,216,255';
     if (!isImage) return false;
     final base = _importedBaseName(name, 'Image');
-    final layer = ImaginLayer(
+    final layer = PixelityLayer(
       id: 'l-${++_seq}',
       name: base,
       kind: LayerKind.raster,
@@ -3583,8 +3583,8 @@ class _MockRecentSnapshot {
     required this.previewBypass,
   });
 
-  final ImaginDocument document;
-  final List<ImaginLayer> layers;
+  final PixelityDocument document;
+  final List<PixelityLayer> layers;
   final String? selectedLayerId;
   final List<AppliedAdjustment> applied;
   final Map<String, Object> values;

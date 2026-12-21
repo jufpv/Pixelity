@@ -1,4 +1,4 @@
-# ImagIN
+# Pixelity
 
 Éditeur d'images par calques, **clean-room**, destiné à macOS et Android.
 Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**.
@@ -36,7 +36,7 @@ Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**.
 
 En-tête bord à bord (barre d'état Android + document + zoom dynamique), panneau flottant unique à droite (calques, réglages, effets…) en verre (flou d'arrière-plan, fermables) au-dessus d'un canevas plein cadre — voir [`docs/adr/0009-panneaux-flottants.md`](docs/adr/0009-panneaux-flottants.md).
 
-Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter test --update-goldens test/screenshots_test.dart`).
+Captures générées par le code de l'application (`PIXELITY_SCREENSHOTS=1 flutter test --update-goldens test/screenshots_test.dart`).
 
 **M6 est livré** : import réel JPEG/PNG/WebP/TIFF/HEIC (EXIF, orientation, ICC ; HEIC décodé via `heif-oxide`), export réel PNG/JPEG/WebP sans perte/TIFF, format natif `.imgn` 1.0 sans perte, autosave WAL avec reprise après crash, SAF et partage Android, pont FFI **0.6.0**. Chiffres clés hôte (Apple M4, `--release`, rapport [`docs/benchmarks/M6-io.md`](docs/benchmarks/M6-io.md)) : décodage JPEG 12 MP **29,12 ms** médiane (budget 1,5 s, marge 98,1 %) et décodage + tuiles **41,23 ms** ; export 12 MP composition + JPEG q0,9 **186,08 ms** (budget 800 ms, marge 76,7 %) ; aller-retour `.imgn` 12 MP **190,96 ms** écriture / **27,17 ms** lecture, 2,88 Mo, 192 tuiles restituées à l'identique (50 331 648 octets). Limites assumées et détail dans [`docs/M6.md`](docs/M6.md).
 
@@ -81,14 +81,14 @@ Captures générées par le code de l'application (`IMAGIN_SCREENSHOTS=1 flutter
 
 ```
 core/                Workspace Rust (cœur hexagonal)
-  imagin-core/       Domaine pur : document, calques, tuiles, couleur/profils, réglages, histogramme, composition, historique, sélections, pinceau, recadrage, modèle vectoriel, texte, styles
-  imagin-app/        Cas d'usage + ports (traits), `SessionArchive`, port `DocumentJournal`, gestes transactionnels, recadrage, transformations, réglages/profils, commandes vecteur/texte/styles
-  imagin-render-cpu/ Adaptateur de rendu de référence (déterministe), rastérisation vectorielle/texte/styles, 20 polices OFL, goldens et benchmarks
-  imagin-render-gpu/ Adaptateur de rendu temps réel (wgpu)
-  imagin-io/         Codecs réels PNG/JPEG/WebP/TIFF + HEIC (heif-oxide), EXIF/orientation/ICC, conteneur `.imgn` 1.0 (champs M7 additifs), journal WAL
-  imagin-color/      Gestion couleur (profils ICC, conversions lcms2, validation ΔE00)
-  imagin-ffi/        Pont Flutter (flutter_rust_bridge, contrat 0.7.0 : export réel, `.imgn`, ouverture d'octets, stockage/reprise WAL, vecteur/texte/styles)
-  imagin-bench/      Mesures de latence du cœur et benchmarks
+  pixelity-core/       Domaine pur : document, calques, tuiles, couleur/profils, réglages, histogramme, composition, historique, sélections, pinceau, recadrage, modèle vectoriel, texte, styles
+  pixelity-app/        Cas d'usage + ports (traits), `SessionArchive`, port `DocumentJournal`, gestes transactionnels, recadrage, transformations, réglages/profils, commandes vecteur/texte/styles
+  pixelity-render-cpu/ Adaptateur de rendu de référence (déterministe), rastérisation vectorielle/texte/styles, 20 polices OFL, goldens et benchmarks
+  pixelity-render-gpu/ Adaptateur de rendu temps réel (wgpu)
+  pixelity-io/         Codecs réels PNG/JPEG/WebP/TIFF + HEIC (heif-oxide), EXIF/orientation/ICC, conteneur `.imgn` 1.0 (champs M7 additifs), journal WAL
+  pixelity-color/      Gestion couleur (profils ICC, conversions lcms2, validation ΔE00)
+  pixelity-ffi/        Pont Flutter (flutter_rust_bridge, contrat 0.7.0 : export réel, `.imgn`, ouverture d'octets, stockage/reprise WAL, vecteur/texte/styles)
+  pixelity-bench/      Mesures de latence du cœur et benchmarks
   tests/golden/      Corpus et images attendues
 ui/                  Application Flutter (Android d'abord)
   lib/               core · features · ui

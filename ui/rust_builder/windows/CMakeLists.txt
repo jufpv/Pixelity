@@ -5,17 +5,17 @@
 cmake_minimum_required(VERSION 3.14)
 
 # Project-level configuration.
-set(PROJECT_NAME "imagin_ffi")
+set(PROJECT_NAME "pixelity_ffi")
 project(${PROJECT_NAME} LANGUAGES CXX)
 
 include("../cargokit/cmake/cargokit.cmake")
-# ui/rust_builder/windows -> racine du dépôt -> core/imagin-ffi
-apply_cargokit(${PROJECT_NAME} ../../../core/imagin-ffi imagin_ffi "")
+# ui/rust_builder/windows -> racine du dépôt -> core/pixelity-ffi
+apply_cargokit(${PROJECT_NAME} ../../../core/pixelity-ffi pixelity_ffi "")
 
 # List of absolute paths to libraries that should be bundled with the plugin.
 # This list could contain prebuilt libraries, or libraries created by an
 # external build triggered from this build file.
-set(imagin_ffi_bundled_libraries
+set(pixelity_ffi_bundled_libraries
   "${${PROJECT_NAME}_cargokit_lib}"
   PARENT_SCOPE
 )

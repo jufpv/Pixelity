@@ -49,7 +49,7 @@ seul niveau d'annulation par geste.
 
 ## Algorithme de référence
 
-La gomme réutilise exactement le module pur `imagin_core::paint`, les formules de
+La gomme réutilise exactement le module pur `pixelity_core::paint`, les formules de
 stabilisation, d'interpolation des touches, de pression, d'inclinaison, de profil radial
 `smoothstep`, d'accumulation et de clipping par la sélection de `PNT-01-pinceau.md`. Seules
 changent la composition sur la base et l'écriture :

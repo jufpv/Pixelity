@@ -1,4 +1,4 @@
-# ImagIN — Inventaire fonctionnel et priorisation
+# Pixelity — Inventaire fonctionnel et priorisation
 
 Référence : Pixelmator Pro pour macOS 26 (guide Apple v5.0).
 Chaque ligne est une **capacité à parité**, pas une UI à copier.

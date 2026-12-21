@@ -2,7 +2,7 @@
 
 Cible : Samsung Galaxy Z Fold 8 (`SM-F971B`), Android 17, écran déplié
 `2448 × 1848` à `420 dpi`, 120 Hz, Adreno 840. Package
-`com.jufpv.imagin`.
+`com.jufpv.pixelity`.
 
 > **État des résultats** : ce document décrit le protocole et le modèle de
 > rapport. Aucun chiffre réel n'est inventé ici ; l'agent principal
@@ -23,7 +23,7 @@ Cible : Samsung Galaxy Z Fold 8 (`SM-F971B`), Android 17, écran déplié
 ./tools/fold8_perf.sh \
   --serial R5GL9577YFY \
   --out dist/fold8-perf \
-  --apk dist/imagin-<version>-arm64-v8a-release.apk \
+  --apk dist/pixelity-<version>-arm64-v8a-release.apk \
   --install \
   --runs 3
 
@@ -50,11 +50,11 @@ l'appareil).
    produit un avertissement (pas un échec).
 2. **Installation / lancement** : `adb install -r` si `--install`,
    `am force-stop`, `logcat -c`, lancement par
-   `monkey -p com.jufpv.imagin -c android.intent.category.LAUNCHER 1`,
+   `monkey -p com.jufpv.pixelity -c android.intent.category.LAUNCHER 1`,
    attente, capture du PID et des lignes logcat de démarrage.
 3. **Vérification GPU / zéro-copie** : le script lit la ligne
-   `IMAGIN_RENDERER=...` et échoue (code 1, sauf `--no-fail`) si :
-   - la ligne `IMAGIN_RENDERER` est absente ;
+   `PIXELITY_RENDERER=...` et échoue (code 1, sauf `--no-fail`) si :
+   - la ligne `PIXELITY_RENDERER` est absente ;
    - `backend=cpu` (ou backend absent / inattendu) ;
    - `fallback=true` ;
    - `UnsatisfiedLinkError`, `ZeroCopyTexturePlugin.*indisponible` ou
@@ -69,7 +69,7 @@ l'appareil).
    déplié (carte récente de l'accueil, rail pinceau, outil Main). Le layer
    SurfaceFlinger est résolu dynamiquement après lancement :
    `dumpsys SurfaceFlinger --list`, filtre
-   `SurfaceView[com.jufpv.imagin` hors `Background`, extraction de `#<id>`.
+   `SurfaceView[com.jufpv.pixelity` hors `Background`, extraction de `#<id>`.
    Un nouveau processus donne un nouveau layer ID ; ne pas réutiliser un ID
    d'une session précédente.
 5. **Mesures** : `dumpsys SurfaceFlinger --timestats -enable`, puis pour
@@ -160,7 +160,7 @@ absent, APK introuvable) sortent en erreur sans attendre.
 
 - Appareil : `SM-F971B`, sérial `<serial>`, Android <version> / API <sdk>,
   ABI `<abi>`, écran `<wm size>` / `<density>`, pic refresh `<valeur> Hz`
-- APK : `<chemin>` (installé : oui/non), package `com.jufpv.imagin`
+- APK : `<chemin>` (installé : oui/non), package `com.jufpv.pixelity`
 - Conditions : <luminosité, mode avion/Wi-Fi, batterie, température, écran
   déplié, aucune mesure concurrente>
 - Commande : `./tools/fold8_perf.sh --serial <serial> --out <dir> --runs <n>
@@ -190,15 +190,15 @@ absent, APK introuvable) sortent en erreur sans attendre.
   changements d'UI, etc.>
 
 **Derniers résultats réels** — campagne du 2026-12-16 sur Fold 8, APK
-`dist/imagin-0.8.76+127-arm64-v8a-release.apk`
+`dist/pixelity-0.8.76+127-arm64-v8a-release.apk`
 (SHA-256 `2c641490c9e7460dcf959df4f09c31b2b14c32bdac25c99bb69888e6e07b6f5a`).
 
 - Appareil : `SM-F971B` (h8q), sérial `R5GL9577YFY`, Android 17 / API 37,
   `arm64-v8a`, `2448 × 1848` / `420 dpi`, 120 Hz (pic non exposé par les
   réglages système), écran déplié, batterie ~100 %, aucune mesure concurrente.
 - Commande : `./tools/fold8_perf.sh --serial R5GL9577YFY --out <dir> --apk
-  dist/imagin-0.8.76+127-arm64-v8a-release.apk --install --runs 3 --stroke-ms 2000`.
-- Renderer : `IMAGIN_RENDERER=auto backend=gpu fallback=false
+  dist/pixelity-0.8.76+127-arm64-v8a-release.apk --install --runs 3 --stroke-ms 2000`.
+- Renderer : `PIXELITY_RENDERER=auto backend=gpu fallback=false
   zero_copy=true`, Adreno (TM) 840 / Vulkan, 0 erreur JNI/zéro-copie,
   statut `OK`.
 - Layer SurfaceFlinger : `#252790`.
@@ -226,7 +226,7 @@ absent, APK introuvable) sortent en erreur sans attendre.
   inclut l'attente de stabilisation de 0,8 s, les intervalles `present2present`
   sont majoritairement à 8 ms (120 Hz) avec 1 intervalle de 1000 ms
   correspondant à l'inactivité après le saut.
-- Vérification du mode strict : lancement forcé `--es imagin_renderer cpu`
+- Vérification du mode strict : lancement forcé `--es pixelity_renderer cpu`
   → écran bloquant « Démarrage impossible » avec raison `backend=cpu ...`,
   aucun repli CPU/readback.
 - Observations : le trait pinceau était auparavant à ~25 fps à 200 % (une frame

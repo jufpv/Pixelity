@@ -1,6 +1,6 @@
 # Android — build et signature
 
-Cible actuelle : `com.jufpv.imagin`, `minSdk 24` (Android 7.0), `targetSdk 36`, Flutter 3.50.
+Cible actuelle : `com.jufpv.pixelity`, `minSdk 24` (Android 7.0), `targetSdk 36`, Flutter 3.50.
 
 ## Prérequis (machine de build)
 
@@ -28,9 +28,9 @@ Le script [`tools/build_apk.sh`](../tools/build_apk.sh) retrouve ces chemins tou
 |---|---|
 | Keystore | `ui/android/app/upload-keystore.jks` (non versionné) |
 | Propriétés | `ui/android/key.properties` (non versionné, `chmod 600`) |
-| Alias | `imagin` |
+| Alias | `pixelity` |
 | Clé | RSA 4096, SHA384withRSA, validité 10 000 jours (jusqu'en 2054) |
-| DN | `CN=ImagIN, OU=Mobile, O=ImagIN, L=Paris, ST=Ile-de-France, C=FR` |
+| DN | `CN=Pixelity, OU=Mobile, O=Pixelity, L=Paris, ST=Ile-de-France, C=FR` |
 | Empreinte cert. SHA-256 | `32:67:8c:42:1a:ee:db:d8:6d:e4:6d:0e:f8:e8:85:e3:3f:97:07:2f:ee:b1:f6:48:b5:30:ae:02:bd:93:00:35` |
 | Schémas | APK Signature Scheme **v2 + v3** (v1 désactivé par AGP car `minSdk 24`) |
 
@@ -41,7 +41,7 @@ est absent, le build retombe sur la clé de debug (CI sans secrets).
 # ui/android/key.properties — NE JAMAIS COMMITTER
 storePassword=…
 keyPassword=…
-keyAlias=imagin
+keyAlias=pixelity
 storeFile=app/upload-keystore.jks
 ```
 
@@ -65,10 +65,10 @@ Sorties : `ui/build/app/outputs/flutter-apk/` et `ui/build/app/outputs/bundle/re
 
 | Artefact | Taille | Usage |
 |---|---|---|
-| `imagin-0.1.8+9-universal-release.apk` | ≈ 56 Mo | installation simple, toutes ABIs |
-| `imagin-0.1.8+9-arm64-v8a-release.apk` | ≈ 21 Mo | appareils récents (recommandé) |
-| `imagin-0.1.8+9-armeabi-v7a-release.apk` | ≈ 19 Mo | appareils 32 bits |
-| `imagin-0.1.8+9-x86_64-release.apk` | ≈ 23 Mo | émulateurs x86_64 |
+| `pixelity-0.1.8+9-universal-release.apk` | ≈ 56 Mo | installation simple, toutes ABIs |
+| `pixelity-0.1.8+9-arm64-v8a-release.apk` | ≈ 21 Mo | appareils récents (recommandé) |
+| `pixelity-0.1.8+9-armeabi-v7a-release.apk` | ≈ 19 Mo | appareils 32 bits |
+| `pixelity-0.1.8+9-x86_64-release.apk` | ≈ 23 Mo | émulateurs x86_64 |
 
 Les APK et leurs sommes sont déposés dans `dist/` (non versionné, voir `.gitignore`).
 
@@ -76,7 +76,7 @@ Les APK et leurs sommes sont déposés dans `dist/` (non versionné, voir `.giti
 
 ```bash
 APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-"$APKSIGNER" verify --verbose --print-certs dist/imagin-0.1.8+9-arm64-v8a-release.apk
+"$APKSIGNER" verify --verbose --print-certs dist/pixelity-0.1.8+9-arm64-v8a-release.apk
 shasum -a 256 -c dist/SHA256SUMS
 ```
 
@@ -86,7 +86,7 @@ empreinte SHA-256 égale à celle du tableau.
 ## Installer
 
 ```bash
-adb install -r "dist/imagin-0.1.8+9-arm64-v8a-release.apk"
+adb install -r "dist/pixelity-0.1.8+9-arm64-v8a-release.apk"
 ```
 
 Ou transfert manuel : autoriser l'installation depuis une source inconnue, ouvrir le fichier.
@@ -96,15 +96,15 @@ Ou transfert manuel : autoriser l'installation depuis une source inconnue, ouvri
 - `flutter build apk` produit un build **release** optimisé (Icônes Material tree-shakées).
 - Pas encore de R8/minification (`isMinifyEnabled = false`) : à activer quand le code Kotlin/Dart
   sera stabilisé, en testant les réflexions des plugins.
-- Depuis M2, tout build Android compile `core/imagin-ffi` via cargokit et embarque
-  `libimagin_ffi.so` (arm64 + x64 en debug ; les ABI demandées en release). L'interface
+- Depuis M2, tout build Android compile `core/pixelity-ffi` via cargokit et embarque
+  `libpixelity_ffi.so` (arm64 + x64 en debug ; les ABI demandées en release). L'interface
   s'appuie sur la session Rust, avec repli `MockSession` si la bibliothèque native manque.
-- Vérification rapide de l'empaquetage : `unzip -l <apk> | grep libimagin_ffi` doit lister
-  `lib/arm64-v8a/libimagin_ffi.so` (et `x86_64` en debug). Si absent, vérifier le correctif
+- Vérification rapide de l'empaquetage : `unzip -l <apk> | grep libpixelity_ffi` doit lister
+  `lib/arm64-v8a/libpixelity_ffi.so` (et `x86_64` en debug). Si absent, vérifier le correctif
   cargokit décrit dans `ui/rust_builder/README.md` (normalisation des noms à tiret).
 - La taille augmente avec le cœur Rust et les futurs adaptateurs ; mesure M2 : APK release
-  arm64 seul de **20 Mo** (dont 716 Ko de `libimagin_ffi.so`), sous le budget de 45 Mo du
+  arm64 seul de **20 Mo** (dont 716 Ko de `libpixelity_ffi.so`), sous le budget de 45 Mo du
   PLAN §6. L'APK debug universel (arm64 + x86_64) mesure **166 Mo** (165 543 625 octets,
   artefact du 2026-12-14) et n'est pas représentatif.
 - En cas d'installation refusée pour signature différente : désinstaller l'ancienne version de
-  debug (`adb uninstall com.jufpv.imagin`) avant d'installer la release.
+  debug (`adb uninstall com.jufpv.pixelity`) avant d'installer la release.

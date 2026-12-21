@@ -1,0 +1,17 @@
+[package]
+name = "pixelity-ml"
+description = "Pixelity — inférence locale ONNX (feature-gated)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "pixelity_ml"
+path = "src/lib.rs"
+
+[features]
+default = []
+
+[lints]
+workspace = true

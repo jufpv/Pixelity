@@ -191,9 +191,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
-  ImaginError dco_decode_imagin_error(dynamic raw);
-
-  @protected
   LayerDto dco_decode_layer_dto(dynamic raw);
 
   @protected
@@ -320,6 +317,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PathStrokeDto dco_decode_path_stroke_dto(dynamic raw);
+
+  @protected
+  PixelityError dco_decode_pixelity_error(dynamic raw);
 
   @protected
   PointDto dco_decode_point_dto(dynamic raw);
@@ -594,9 +594,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
-  ImaginError sse_decode_imagin_error(SseDeserializer deserializer);
-
-  @protected
   LayerDto sse_decode_layer_dto(SseDeserializer deserializer);
 
   @protected
@@ -761,6 +758,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PathStrokeDto sse_decode_path_stroke_dto(SseDeserializer deserializer);
+
+  @protected
+  PixelityError sse_decode_pixelity_error(SseDeserializer deserializer);
 
   @protected
   PointDto sse_decode_point_dto(SseDeserializer deserializer);
@@ -1093,9 +1093,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
-  void sse_encode_imagin_error(ImaginError self, SseSerializer serializer);
-
-  @protected
   void sse_encode_layer_dto(LayerDto self, SseSerializer serializer);
 
   @protected
@@ -1304,6 +1301,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_path_stroke_dto(PathStrokeDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pixelity_error(PixelityError self, SseSerializer serializer);
 
   @protected
   void sse_encode_point_dto(PointDto self, SseSerializer serializer);

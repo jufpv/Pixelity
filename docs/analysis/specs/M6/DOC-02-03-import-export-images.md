@@ -13,10 +13,10 @@
 | SRC-02 | G:save-close — https://support.apple.com/guide/pixelmator-pro/save-close/mac | 2026-12-14 | Guide v5.0 : enregistrement au format natif et export vers des formats d'image courants (reformulé). |
 | SRC-03 | G:media-formats — https://support.apple.com/guide/pixelmator-pro/media-formats/mac | 2026-12-14 | Guide v5.0 : formats d'image pris en charge à l'ouverture et à l'export, formats étendus réservés à des usages avancés (reformulé). |
 | SRC-04 | G:color-management — https://support.apple.com/guide/pixelmator-pro/color-management/mac | 2026-12-14 | Guide v5.0 : profil colorimétrique attaché au document et conservation des couleurs à l'ouverture et à l'export (reformulé). |
-| SRC-05 | `core/imagin-io/src/codec.rs`, `core/imagin-io/src/lib.rs` | 2026-12-14 | Contrat public : `ImageFormat` (PNG, JPEG, WebP, TIFF, HEIC), `ImageMetadata`, `DecodedImage`, `EncodeOptions`, `detect_format`, `decode_image`, `metadata`, `encode_image`, `IoError { code, message }`. |
-| SRC-06 | `core/imagin-color/src/lib.rs` | 2026-12-14 | Adaptateur `lcms2` : `icc_bytes` pour les 5 profils du catalogue, `transform_rgba8` / `convert_rgba8` (intention relative, alpha et pixels transparents préservés), profil Gray traité par conversion pure. |
+| SRC-05 | `core/pixelity-io/src/codec.rs`, `core/pixelity-io/src/lib.rs` | 2026-12-14 | Contrat public : `ImageFormat` (PNG, JPEG, WebP, TIFF, HEIC), `ImageMetadata`, `DecodedImage`, `EncodeOptions`, `detect_format`, `decode_image`, `metadata`, `encode_image`, `IoError { code, message }`. |
+| SRC-06 | `core/pixelity-color/src/lib.rs` | 2026-12-14 | Adaptateur `lcms2` : `icc_bytes` pour les 5 profils du catalogue, `transform_rgba8` / `convert_rgba8` (intention relative, alpha et pixels transparents préservés), profil Gray traité par conversion pure. |
 | SRC-07 | `docs/ARCHITECTURE.md` §4 et §8.2, `docs/PLAN.md` §5 (M6) et §6, `docs/FEATURES.md` §1 (DOC-02, DOC-03, DOC-12, DOC-13, DOC-14) | 2026-12-14 | Périmètre M6 : import JPEG/PNG/WebP/TIFF/HEIC avec EXIF, orientation et ICC ; export réel ; ouverture 12 MP ≤ 1,5 s ; export 12 MP ≤ 800 ms ; PSD/PDF/SVG et RAW différés. |
-| SRC-08 | `core/imagin-core/src/export.rs`, `core/imagin-core/src/document.rs`, `ui/lib/domain/session.dart` | 2026-12-14 | `ExportSettings { format, quality, scale, profile, keep_metadata, transparent }`, plages et échelle, `ExportArtifact { bytes, fileName, mimeType, message, width, height }`, `Document { name, width, height, resolution, color_space, bit_depth }`. |
+| SRC-08 | `core/pixelity-core/src/export.rs`, `core/pixelity-core/src/document.rs`, `ui/lib/domain/session.dart` | 2026-12-14 | `ExportSettings { format, quality, scale, profile, keep_metadata, transparent }`, plages et échelle, `ExportArtifact { bytes, fileName, mimeType, message, width, height }`, `Document { name, width, height, resolution, color_space, bit_depth }`. |
 
 Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
 
@@ -106,7 +106,7 @@ altérer la session en cours.
 ## Algorithme de référence
 
 Défini par nous à partir des standards publics (PNG, JPEG/JFIF, WebP, TIFF/EXIF, ISO BMFF/HEIF,
-ICC) et du contrat `imagin-io` ; aucune structure propriétaire n'est reprise.
+ICC) et du contrat `pixelity-io` ; aucune structure propriétaire n'est reprise.
 
 1. **Détection par signature** : `detect_format(bytes)` inspecte les octets magiques listés
    ci-dessus. L'extension du nom et le type MIME fourni par le sélecteur ne servent jamais à
@@ -165,7 +165,7 @@ ICC) et du contrat `imagin-io` ; aucune structure propriétaire n'est reprise.
    native (mêmes opérateurs que la preview : calques, masques, modes de fusion, réglages,
    profil du document). Si `scale != 1`, les dimensions de sortie sont
    `max(1, round(w × scale))` et `max(1, round(h × scale))` ; en M6, l'image est
-   rééchantillonnée par **plus proche voisin** (`imagin_core::resample_nearest`), en
+   rééchantillonnée par **plus proche voisin** (`pixelity_core::resample_nearest`), en
    conservant l'alpha droit en sortie. À `scale = 1`, aucun rééchantillonnage n'a lieu :
    la frame composée est utilisée telle quelle. Un noyau de meilleure qualité (Lanczos)
    reste à faire.
@@ -175,7 +175,7 @@ ICC) et du contrat `imagin-io` ; aucune structure propriétaire n'est reprise.
    opaque (`a = 255`). Si `transparent = true` et format compatible (PNG, WebP, TIFF), l'alpha
    est conservé et un pixel `a = 0` reste `(0,0,0,0)`.
 9. **Export – conversion de profil** : si le profil de sortie diffère du profil du document,
-   les pixels RGBA8 sont convertis par l'adaptateur `imagin-color` (`lcms2`, intention
+   les pixels RGBA8 sont convertis par l'adaptateur `pixelity-color` (`lcms2`, intention
    colorimétrique relative, `Flags::COPY_ALPHA`, alpha et pixels transparents préservés) ; le
    profil `Niveaux de gris` passe par la conversion pure de `ColorProfile`. Si les profils
    sont identiques, aucune conversion n'est appliquée (identité exacte). Le profil de sortie
@@ -292,7 +292,7 @@ ICC) et du contrat `imagin-io` ; aucune structure propriétaire n'est reprise.
   sont pas testés sur appareil réel (APK debug compilé seulement) ; la copie presse-papiers
   reste un placeholder V1 ; `.imgn` ne conserve pas d'historique undo.
 - Les estimations de taille, la mise en page et les libellés de la feuille d'export sont
-  propres à ImagIN ; aucun format ou nom de preset n'est repris de la référence.
+  propres à Pixelity ; aucun format ou nom de preset n'est repris de la référence.
 - TIFF est encodé sans perte en 8 bits ; le choix exact du codec de compression sans perte
   interne est un détail d'implémentation testé par aller-retour pixel-exact.
 
@@ -315,4 +315,4 @@ ICC) et du contrat `imagin-io` ; aucune structure propriétaire n'est reprise.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M6 | Livré et vérifié localement (hôte ; APK debug compilé ; SAF/partage non testés appareil) | `core/imagin-io/src/codec.rs` (`image = 0.25.8`, `heif-oxide 0.2.0`, `kamadak-exif 0.6`, 17 tests `imagin-io/tests/codec.rs`) : PNG/JPEG/WebP/TIFF + HEIC fixture `sample.heic`, EXIF/orientation/DPI/ICC, PNG/TIFF/WebP sans perte + alpha, JPEG, fond blanc, erreurs typées ; `core/imagin-ffi/src/api/engine.rs` (`export_document_bytes`, `open_document_bytes`, `archive_from_decoded`, `resample_nearest`, `convert_rgba8`) ; tests FFI/Dart M6 ; `ui/lib/features/editor/export_sheet.dart` + `ui/test/m6_io_test.dart` ; `docs/benchmarks/M6-io.md` (JPEG 12 MP 186,08 ms, ouverture 29,12 ms hôte). Limites : WebP lossless qualité ignorée, EXIF/ICC non réinjectés (`keep_metadata` sans effet), HEIC/PSD/PDF/SVG/RAW non exportés, échelle plus proche voisin, import via `TileGrid::from_fn`, SAF/partage à tester sur appareil. |
+| 2026-12-14 | M6 | Livré et vérifié localement (hôte ; APK debug compilé ; SAF/partage non testés appareil) | `core/pixelity-io/src/codec.rs` (`image = 0.25.8`, `heif-oxide 0.2.0`, `kamadak-exif 0.6`, 17 tests `pixelity-io/tests/codec.rs`) : PNG/JPEG/WebP/TIFF + HEIC fixture `sample.heic`, EXIF/orientation/DPI/ICC, PNG/TIFF/WebP sans perte + alpha, JPEG, fond blanc, erreurs typées ; `core/pixelity-ffi/src/api/engine.rs` (`export_document_bytes`, `open_document_bytes`, `archive_from_decoded`, `resample_nearest`, `convert_rgba8`) ; tests FFI/Dart M6 ; `ui/lib/features/editor/export_sheet.dart` + `ui/test/m6_io_test.dart` ; `docs/benchmarks/M6-io.md` (JPEG 12 MP 186,08 ms, ouverture 29,12 ms hôte). Limites : WebP lossless qualité ignorée, EXIF/ICC non réinjectés (`keep_metadata` sans effet), HEIC/PSD/PDF/SVG/RAW non exportés, échelle plus proche voisin, import via `TileGrid::from_fn`, SAF/partage à tester sur appareil. |

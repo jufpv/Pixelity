@@ -32,11 +32,11 @@ Contraintes M2 :
 
 ## Décision
 
-**Option B**, implémentée par `SessionActor` (`core/imagin-app/src/actor.rs`).
+**Option B**, implémentée par `SessionActor` (`core/pixelity-app/src/actor.rs`).
 
 Paramètres concrets :
 
-1. **Un thread possède l'état** : thread OS nommé `imagin-session`, qui détient
+1. **Un thread possède l'état** : thread OS nommé `pixelity-session`, qui détient
    `SessionState` (document, calques, historique, préférences). Aucun accès mutable partagé.
 2. **Canal FIFO** : `mpsc::channel` typé `ActorRequest::{Apply, Export, Shutdown}`. Chaque
    `Apply` porte une commande et un canal de réponse. `dispatch` attend la réponse : il
@@ -74,8 +74,8 @@ Paramètres concrets :
   - pas d'annulation ni de timeout sur une commande longue en M2 ; `export` est simulé ;
   - un thread par session ouverte : acceptable pour un document à la fois, à revoir pour le
     multi-documents (M10).
-- Impacts : `imagin-app` (acteur, état, commandes), `imagin-ffi` (le handle possède l'acteur et
-  branche l'émission sur le stream Dart), `imagin-bench` (mesure `dispatch`), budget de latence
+- Impacts : `pixelity-app` (acteur, état, commandes), `pixelity-ffi` (le handle possède l'acteur et
+  branche l'émission sur le stream Dart), `pixelity-bench` (mesure `dispatch`), budget de latence
   §6 de `PLAN.md`.
 
 ## Réversibilité
@@ -88,7 +88,7 @@ imposé par le rendu.
 
 ## Références
 
-- `core/imagin-app/src/actor.rs`, `core/imagin-app/src/session.rs`
-- `core/imagin-bench/src/lib.rs` (mesure de latence)
+- `core/pixelity-app/src/actor.rs`, `core/pixelity-app/src/session.rs`
+- `core/pixelity-bench/src/lib.rs` (mesure de latence)
 - `docs/adr/0001-pont-rust-flutter.md`
 - `docs/ARCHITECTURE.md` §5, `docs/PLAN.md` §6

@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/core/choice_pill.dart';
-import 'package:imagin/core/floating_card.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/catalog.dart' as catalog;
-import 'package:imagin/domain/controls.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
-import 'package:imagin/features/editor/panels/effects_panel.dart';
+import 'package:pixelity/core/choice_pill.dart';
+import 'package:pixelity/core/floating_card.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/catalog.dart' as catalog;
+import 'package:pixelity/domain/controls.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/panels/effects_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 Future<MockSession> _pumpPanel(

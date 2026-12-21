@@ -52,12 +52,12 @@ Ou via le script (gère l'absence d'appareil et journalise) :
 
 | Scénario | Test | Contenu vérifié | Limite / double |
 |---|---|---|---|
-| Démarrage réel | `démarrage réel (cœur Rust ou repli) et stockage natif` | `PlatformIo().getStorageDir()` sur Android, `createAppSession()` (Rust 0.7.0 ou repli `MockSession`), rendu de `ImaginApp` sans exception, accueil `Récents` + `Nouveau document` | `getStorageDir` n'est asserté que si `Platform.isAndroid` |
+| Démarrage réel | `démarrage réel (cœur Rust ou repli) et stockage natif` | `PlatformIo().getStorageDir()` sur Android, `createAppSession()` (Rust 0.7.0 ou repli `MockSession`), rendu de `PixelityApp` sans exception, accueil `Récents` + `Nouveau document` | `getStorageDir` n'est asserté que si `Platform.isAndroid` |
 | Création / ouverture | `création, ouverture, sauvegarde, partage et export de documents` | Import via `PlatformIo.pickDocument`, retour accueil, création via la feuille `Nouveau document`, nom du document et calques | Session `MockSession` + `PlatformIo` double déterministe (pas de sélecteur SAF natif) |
 | Export / partage | même test | Menu Plus → `Enregistrer (.imgn)` (`Soak M9.imgn`, `application/octet-stream`), `Partager (PNG)` (`Soak M9.png`, `image/png`), feuille d'export → `JPEG` → `Enregistrer sur l'appareil` (`Soak M9.jpg`, `image/jpeg`), octets non vides et toasts | Vérifie l'appel et le contrat `PlatformIo` ; la feuille de partage système et le SAF ne sont pas pilotés (interaction utilisateur) |
 | Gestes clés | `gestes clés, rotation portrait/paysage et historique` | Pan à la Main sans commande d'outil, pincement deux doigts changeant le zoom affiché, ouverture/fermeture du volet Pinceau puis trait tactile `begin/update/end`, outil Disposition (`flipH`), annulation via `editor-undo-button` (`canRedo`) | Session `_GestureSession` (`usesRustCore = true`) pour activer le chemin gestuel M4/M6 ; historique et transformations via `MockSession` |
 | Rotation | même test | Passage de surface 430 × 900 → 900 × 430 → 430 × 900, éditeur et pastilles toujours présents, ouverture du menu Plus sans exception | Rotation simulée par changement de taille de vue dans le test ; le soak ajoute une rotation réelle `adb settings put system user_rotation 0/1` |
-| Reprise WAL | `reprise WAL : stockage configuré et bannière de session récupérée` | `getStorageDir` → `configureStorage(dir)`, `recoverAutosave()`, bannière `Session récupérée` et message, document rouvrable ensuite | Session `_TrackingSession` qui renvoie `recoverAutosave = true` ; la reprise WAL réelle côté Rust/FFI est couverte par les tests hôtes `core/imagin-io/tests/wal.rs` et `ui/test/ffi_session_test.dart` |
+| Reprise WAL | `reprise WAL : stockage configuré et bannière de session récupérée` | `getStorageDir` → `configureStorage(dir)`, `recoverAutosave()`, bannière `Session récupérée` et message, document rouvrable ensuite | Session `_TrackingSession` qui renvoie `recoverAutosave = true` ; la reprise WAL réelle côté Rust/FFI est couverte par les tests hôtes `core/pixelity-io/tests/wal.rs` et `ui/test/ffi_session_test.dart` |
 
 ## 3. Scripts de mesure et de soak
 
@@ -66,8 +66,8 @@ Ou via le script (gère l'absence d'appareil et journalise) :
 ```bash
 ./tools/android_metrics.sh \
   --serial emulator-5554 \
-  --package com.jufpv.imagin \
-  --apk dist/imagin-<version>-arm64-v8a-release.apk \
+  --package com.jufpv.pixelity \
+  --apk dist/pixelity-<version>-arm64-v8a-release.apk \
   --runs 5 \
   --out dist/android-metrics
 ```
@@ -136,7 +136,7 @@ Produit `soak-summary.json`, `summary.txt`, `soak.log`, `monkey.log`,
 
 ```bash
 ./tools/android_ci.sh \
-  --avd imagin-ci \
+  --avd pixelity-ci \
   --apk dist/app-debug.apk \
   --out dist/android-ci \
   --duration 120s \
@@ -158,12 +158,12 @@ Produit `soak-summary.json`, `summary.txt`, `soak.log`, `monkey.log`,
 
 - **Jobs hôtes inchangés et bloquants** : `rust` (fmt/clippy/tests/deny/benches
   garde-fous), `flutter` (pub get, `flutter analyze`, `flutter test`, test FFI
-  hôte), `android` (APK debug + vérification `libimagin_ffi.so`).
+  hôte), `android` (APK debug + vérification `libpixelity_ffi.so`).
 - Le job `android` exécute en plus `bash -n tools/android_*.sh`.
 - Nouveau job `android-instrumented` (dépend de `android`, télécharge l'APK
   debug) :
   - prépare l'image système `android-34;google_apis;x86_64` et l'AVD
-    `imagin-ci` dans une étape `continue-on-error` ;
+    `pixelity-ci` dans une étape `continue-on-error` ;
   - si la préparation échoue, une étape dédiée publie un avertissement et un
     **SKIP explicite** dans le résumé GitHub (les jobs hôtes restent les portes
     bloquantes) ;
@@ -206,7 +206,7 @@ Machine : Apple M4, macOS, Flutter 3.50.1 / Dart 3.14.0.
 
 - **Aucune mesure Android réelle** : pas d'appareil connecté (`adb devices` vide
   au démarrage de la session) et pas de build/installation APK ni de boot
-  d'émulateur dans ce lot. Les AVD locaux (`imagin-m2`, `codide-test`) et le
+  d'émulateur dans ce lot. Les AVD locaux (`pixelity-m2`, `codide-test`) et le
   SDK Android (`/opt/homebrew/share/android-commandlinetools`) sont présents
   sur la machine, mais aucune valeur de cold start, frames, mémoire, APK ou
   soak n'est produite ici.

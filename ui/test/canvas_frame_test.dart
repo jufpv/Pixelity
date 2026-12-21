@@ -5,12 +5,12 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/data/frame_transport.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/models.dart';
-import 'package:imagin/domain/session.dart';
-import 'package:imagin/features/editor/canvas_view.dart';
-import 'package:imagin/features/editor/canvas_zoom.dart';
+import 'package:pixelity/data/frame_transport.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/domain/session.dart';
+import 'package:pixelity/features/editor/canvas_view.dart';
+import 'package:pixelity/features/editor/canvas_zoom.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Session factice adossée au cœur : expose une frame fixe et enregistre les
@@ -136,7 +136,7 @@ CanvasFrame _solidFrame(int r, int g, int b, {int revision = 1}) {
 
 Future<void> _pumpCanvas(
   WidgetTester tester,
-  ImaginSession session, {
+  PixelitySession session, {
   CanvasZoom? zoom,
 }) async {
   await tester.pumpWidget(

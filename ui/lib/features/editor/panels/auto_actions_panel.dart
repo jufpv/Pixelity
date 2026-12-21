@@ -14,7 +14,7 @@ class AutoActionsPanel extends StatefulWidget {
     this.floating = false,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final VoidCallback? onClose;
 
   /// Rend le panneau sous forme de carte flottante (sans en-tête de panneau

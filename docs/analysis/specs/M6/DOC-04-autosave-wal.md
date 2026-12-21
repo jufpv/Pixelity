@@ -1,6 +1,6 @@
 # DOC-04 — Autosave et reprise après crash (journal WAL)
 
-- Statut : livré (M6, vérifié localement : 4 tests `imagin-io/tests/wal.rs`, tests FFI et Dart ; WAL non mesuré dans `io_bench`)
+- Statut : livré (M6, vérifié localement : 4 tests `pixelity-io/tests/wal.rs`, tests FFI et Dart ; WAL non mesuré dans `io_bench`)
 - Domaine : documents
 - Cible : V1
 - Jalon : M6
@@ -13,9 +13,9 @@
 | SRC-02 | G:settings — https://support.apple.com/guide/pixelmator-pro/settings/mac | 2026-12-14 | Guide v5.0 : préférences de sauvegarde automatique et d'intervalle (reformulé ; comportement propre défini par nous). |
 | SRC-03 | `docs/FEATURES.md` §1 (DOC-04, source O) et §12 (UI-11) | 2026-12-14 | DOC-04 autosave et reprise après crash (source O, V1, journal WAL) ; UI-11 préférences. |
 | SRC-04 | `docs/ARCHITECTURE.md` §3.2, §5, §8.1, `docs/adr/0004-*.md` | 2026-12-14 | Journal de reprise après crash, port `DocumentJournal`, `record` appelé après chaque lot de commandes appliqué avec succès, stockage séparé du `.imgn`. |
-| SRC-05 | `core/imagin-io/src/wal.rs`, `core/imagin-app/src/ports.rs`, `core/imagin-app/src/archive.rs` | 2026-12-14 | Contrat : `WalJournal { path }`, `new`, `path`, `append(generation, archive)`, `append_bytes(generation, payload)`, `recover_last() -> Option<(u64, Vec<u8>)>`, `recover_archive() -> Option<SessionArchive>`, `reset()`, implémentation `DocumentJournal::record`, `SessionArchive` complet. |
-| SRC-06 | `core/imagin-app/src/session.rs`, `ui/lib/domain/session.dart`, `ui/lib/features/settings/settings_screen.dart` | 2026-12-14 | Préférences `autosave` (défaut vrai), `autosave_seconds` (défaut 60, curseur 15..300 s pas 15), contrat Dart `configureStorage(directory)` et `recoverAutosave()`, action « Dossier de travail » dans les réglages. |
-| SRC-07 | `core/imagin-core/src/document.rs`, `ui/lib/features/settings/settings_screen.dart` | 2026-12-14 | Libellé UI « Sauvegarde automatique — Journal de reprise après fermeture brutale ». |
+| SRC-05 | `core/pixelity-io/src/wal.rs`, `core/pixelity-app/src/ports.rs`, `core/pixelity-app/src/archive.rs` | 2026-12-14 | Contrat : `WalJournal { path }`, `new`, `path`, `append(generation, archive)`, `append_bytes(generation, payload)`, `recover_last() -> Option<(u64, Vec<u8>)>`, `recover_archive() -> Option<SessionArchive>`, `reset()`, implémentation `DocumentJournal::record`, `SessionArchive` complet. |
+| SRC-06 | `core/pixelity-app/src/session.rs`, `ui/lib/domain/session.dart`, `ui/lib/features/settings/settings_screen.dart` | 2026-12-14 | Préférences `autosave` (défaut vrai), `autosave_seconds` (défaut 60, curseur 15..300 s pas 15), contrat Dart `configureStorage(directory)` et `recoverAutosave()`, action « Dossier de travail » dans les réglages. |
+| SRC-07 | `core/pixelity-core/src/document.rs`, `ui/lib/features/settings/settings_screen.dart` | 2026-12-14 | Libellé UI « Sauvegarde automatique — Journal de reprise après fermeture brutale ». |
 
 Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
 
@@ -102,7 +102,7 @@ Défini par nous, sans lien avec un format propriétaire.
      CRC32, construit l'en-tête de 24 octets, ouvre le fichier en append binaire
      (création si absent), écrit la trame complète puis appelle `sync_data()` ;
    - **acteur** : après un lot de commandes éditées, `state.to_archive()` est déposée
-     dans un **worker d'autosave dédié** (`imagin-autosave`) qui coalesce les
+     dans un **worker d'autosave dédié** (`pixelity-autosave`) qui coalesce les
      instantanés (seul le plus récent est conservé), attend un débounce de 400 ms
      d'inactivité puis appelle `journal.record(state.generation(), &archive)` hors du
      thread de session ; `flush_journal`/`flush_autosave` force l'écriture. Les
@@ -204,7 +204,7 @@ Défini par nous, sans lien avec un format propriétaire.
       sans panique ; queue corrompue non bloquante.
 - [ ] Reset automatique après enregistrement `.imgn` dans l'UI : primitive FFI disponible
       (`reset_autosave`), branchement non fait en M6.
-- [x] Tests : 4 tests `imagin-io/tests/wal.rs`, reprise WAL via FFI et Dart.
+- [x] Tests : 4 tests `pixelity-io/tests/wal.rs`, reprise WAL via FFI et Dart.
 - [ ] Performance : reprise et coût d'écriture 12 MP sur appareil cible non mesurés ; coût
       hôte de l'archive complète documenté dans `docs/benchmarks/M6-io.md` §3 (≈ 191 ms/commande).
 - [x] Aucun libellé de marque ; aucune archive propriétaire.
@@ -230,7 +230,7 @@ Défini par nous, sans lien avec un format propriétaire.
   sont appelés au démarrage par `initializeSessionStorage` (`ui/lib/core/startup.dart`).
 - En cas de reprise, l'écran Documents affiche la bannière « Session récupérée »
   (`recovered-banner`) ; l'éditeur n'est pas ouvert automatiquement en M6.
-- Les écritures WAL s'exécutent dans un thread `imagin-autosave` dédié, hors du thread
+- Les écritures WAL s'exécutent dans un thread `pixelity-autosave` dédié, hors du thread
   de session et hors du canal natif ; les erreurs sont ignorées (best effort). Les
   préférences « Sauvegarde automatique » et « Intervalle de sauvegarde » existent dans
   l'écran Préférences mais ne modulent pas les écritures WAL en M6.
@@ -240,4 +240,4 @@ Défini par nous, sans lien avec un format propriétaire.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M6 | Livré et vérifié localement (hôte) | `core/imagin-io/src/wal.rs` (`IMGWAL1\n`, en-tête 24 o, `append`/`append_bytes` + `sync_data`, `recover_last`, `recover_archive`, `reset`, `DocumentJournal::record`) ; `core/imagin-app/src/actor.rs` (journal avant `reply.send`, best effort) ; `core/imagin-ffi/src/api/engine.rs` (`set_storage_dir` → `<dir>/autosave.imgn.wal`, `recover_autosave`, `reset_autosave`) ; `core/imagin-io/tests/wal.rs` (4 tests verts) ; `imagin-app/tests/m6_archive.rs` (4) ; tests FFI `reprise_autosave_via_le_pont` ; test Dart « reprise WAL après configuration du stockage » ; `ui/lib/core/startup.dart`. Limites : WAL non mesuré dans `io_bench`, coût archive complète par commande, pas de reset automatique UI, SAF/partage non testés appareil. |
+| 2026-12-14 | M6 | Livré et vérifié localement (hôte) | `core/pixelity-io/src/wal.rs` (`IMGWAL1\n`, en-tête 24 o, `append`/`append_bytes` + `sync_data`, `recover_last`, `recover_archive`, `reset`, `DocumentJournal::record`) ; `core/pixelity-app/src/actor.rs` (journal avant `reply.send`, best effort) ; `core/pixelity-ffi/src/api/engine.rs` (`set_storage_dir` → `<dir>/autosave.imgn.wal`, `recover_autosave`, `reset_autosave`) ; `core/pixelity-io/tests/wal.rs` (4 tests verts) ; `pixelity-app/tests/m6_archive.rs` (4) ; tests FFI `reprise_autosave_via_le_pont` ; test Dart « reprise WAL après configuration du stockage » ; `ui/lib/core/startup.dart`. Limites : WAL non mesuré dans `io_bench`, coût archive complète par commande, pas de reset automatique UI, SAF/partage non testés appareil. |

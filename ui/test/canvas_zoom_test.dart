@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:imagin/features/editor/canvas_zoom.dart';
+import 'package:pixelity/features/editor/canvas_zoom.dart';
 
 void main() {
   Offset origin(Offset pan, Offset center, Size doc, double scale) =>

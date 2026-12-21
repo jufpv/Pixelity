@@ -4,7 +4,7 @@ import 'session.dart';
 
 /// Vrai si les réglages courants du pinceau correspondent à [brush].
 bool brushPresetMatches(
-  ImaginSession session,
+  PixelitySession session,
   String ownerId,
   BrushSpec brush,
 ) {
@@ -24,7 +24,7 @@ bool brushPresetMatches(
 
 /// Applique les réglages du préréglage [brush] au pinceau, y compris les
 /// valeurs masquées de l'interface (flux, stabilisation, espacement).
-void applyBrushPreset(ImaginSession session, String ownerId, BrushSpec brush) {
+void applyBrushPreset(PixelitySession session, String ownerId, BrushSpec brush) {
   session.setNumber(ownerId, 'size', brush.size);
   session.setNumber(ownerId, 'hardness', brush.hardness);
   session.setNumber(ownerId, 'opacity', brush.opacity);

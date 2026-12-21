@@ -75,7 +75,7 @@ test("le rapport généré est complet, daté, compté et démarqué", () => {
   }
   assert.ok(report.includes("Détail complet des métriques"), "table baseline complète attendue");
   const metrics = JSON.parse(
-    readFileSync(path.join(DEFAULT_ROOT, "core", "imagin-bench", "m9", "baseline.json"), "utf8"),
+    readFileSync(path.join(DEFAULT_ROOT, "core", "pixelity-bench", "m9", "baseline.json"), "utf8"),
   ).scenarios;
   for (const metric of metrics) {
     assert.ok(report.includes(`| ${metric.name} |`), `métrique baseline manquante : ${metric.name}`);
@@ -93,7 +93,7 @@ test("--check détecte la synchronisation et la dérive", () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /synchronisé/);
 
-  const tmp = mkdtempSync(path.join(os.tmpdir(), "imagin-parity-"));
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "pixelity-parity-"));
   try {
     const out = path.join(tmp, "PARITY.md");
     writeParity(DEFAULT_ROOT, out);
@@ -114,7 +114,7 @@ test("--check détecte la synchronisation et la dérive", () => {
 });
 
 test("les compteurs sont calculés depuis un dépôt fixture (pas codés en dur)", () => {
-  const tmp = mkdtempSync(path.join(os.tmpdir(), "imagin-parity-fixture-"));
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "pixelity-parity-fixture-"));
   try {
     mkdirSync(path.join(tmp, "docs"), { recursive: true });
     mkdirSync(path.join(tmp, "tools"), { recursive: true });

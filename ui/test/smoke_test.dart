@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/app.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/models.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
+import 'package:pixelity/app.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
 
 void main() {
   testWidgets('l\'accueil présente les récents et ouvre l\'éditeur', (
@@ -14,9 +14,9 @@ void main() {
     session.createDocument(
       const NewDocumentSpec(name: 'Mon Projet', width: 800, height: 600),
     );
-    await tester.pumpWidget(ImaginApp(session: session));
+    await tester.pumpWidget(PixelityApp(session: session));
 
-    expect(find.text('ImagIN'), findsOneWidget);
+    expect(find.text('Pixelity'), findsOneWidget);
     expect(find.text('Récents'), findsOneWidget);
     expect(find.text('Nouveau document'), findsOneWidget);
 
@@ -39,7 +39,7 @@ void main() {
     tester,
   ) async {
     final session = MockSession();
-    await tester.pumpWidget(ImaginApp(session: session));
+    await tester.pumpWidget(PixelityApp(session: session));
 
     await tester.tap(find.text('Nouveau document'));
     await tester.pumpAndSettle();
@@ -108,7 +108,7 @@ void main() {
       tester.view.viewPadding = const FakeViewPadding(top: 40);
       final wideSession = MockSession();
       addTearDown(wideSession.dispose);
-      await tester.pumpWidget(ImaginApp(session: wideSession));
+      await tester.pumpWidget(PixelityApp(session: wideSession));
       await tester.pumpAndSettle();
       final widePanel = tester.getRect(
         find.byKey(const ValueKey('documents-recents-panel')),
@@ -160,7 +160,7 @@ void main() {
       tester.view.physicalSize = const Size(430, 900);
       final narrowSession = MockSession();
       addTearDown(narrowSession.dispose);
-      await tester.pumpWidget(ImaginApp(session: narrowSession));
+      await tester.pumpWidget(PixelityApp(session: narrowSession));
       await tester.pumpAndSettle();
       final narrowPanel = tester.getRect(
         find.byKey(const ValueKey('documents-recents-panel')),

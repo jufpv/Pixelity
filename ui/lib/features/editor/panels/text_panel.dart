@@ -51,7 +51,7 @@ const Map<String, String> _alignLabels = <String, String>{
 class TextPanel extends StatefulWidget {
   const TextPanel({super.key, required this.session, this.onClose});
 
-  final ImaginSession session;
+  final PixelitySession session;
   final VoidCallback? onClose;
 
   @override
@@ -64,7 +64,7 @@ class _TextPanelState extends State<TextPanel> {
   String? _syncedLayerId;
   String? _lastSentContent;
 
-  ImaginSession get _session => widget.session;
+  PixelitySession get _session => widget.session;
 
   @override
   void initState() {
@@ -92,13 +92,13 @@ class _TextPanelState extends State<TextPanel> {
     super.dispose();
   }
 
-  ImaginLayer? get _selected {
+  PixelityLayer? get _selected {
     final layer = _session.selectedLayer;
     if (layer == null || layer.kind != LayerKind.text) return null;
     return layer;
   }
 
-  TextData _dataOf(ImaginLayer layer) => layer.text ?? const TextData();
+  TextData _dataOf(PixelityLayer layer) => layer.text ?? const TextData();
 
   void _syncFromSession() {
     final layer = _selected;
@@ -175,7 +175,7 @@ class _TextPanelState extends State<TextPanel> {
     );
   }
 
-  Widget _buildEditor(BuildContext context, ImaginLayer layer, TextData data) {
+  Widget _buildEditor(BuildContext context, PixelityLayer layer, TextData data) {
     final doc = _session.document;
     final maxX = doc?.width.toDouble() ?? 2000;
     final maxY = doc?.height.toDouble() ?? 2000;

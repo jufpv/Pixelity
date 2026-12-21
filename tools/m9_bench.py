@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Orchestrateur de la campagne hôte M9 d'ImagIN.
+"""Orchestrateur de la campagne hôte M9 de Pixelity.
 
-Construit le binaire autonome `core/imagin-bench/m9` en release, exécute la
+Construit le binaire autonome `core/pixelity-bench/m9` en release, exécute la
 campagne en processus, ajoute le pic RSS isolé du scénario `memory24` et le
 temps de démarrage « cold-ish » en processus neuf, puis écrit un JSON unique.
 
 Exemples :
     python3 tools/m9_bench.py
-    python3 tools/m9_bench.py --output core/imagin-bench/m9/target/m9-results.json
-    python3 tools/m9_gate.py --baseline core/imagin-bench/m9/baseline.json \
-        --current core/imagin-bench/m9/target/m9-results.json
+    python3 tools/m9_bench.py --output core/pixelity-bench/m9/target/m9-results.json
+    python3 tools/m9_gate.py --baseline core/pixelity-bench/m9/baseline.json \
+        --current core/pixelity-bench/m9/target/m9-results.json
 
 Limite : mesures hôte (macOS/Linux, release) uniquement ; la tablette Android
 réelle, le pont FFI/Flutter, le GPU et le démarrage applicatif complet restent
@@ -30,8 +30,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_MANIFEST = ROOT / "core" / "imagin-bench" / "m9" / "Cargo.toml"
-DEFAULT_OUTPUT = ROOT / "core" / "imagin-bench" / "m9" / "target" / "m9-results.json"
+DEFAULT_MANIFEST = ROOT / "core" / "pixelity-bench" / "m9" / "Cargo.toml"
+DEFAULT_OUTPUT = ROOT / "core" / "pixelity-bench" / "m9" / "target" / "m9-results.json"
 MEMORY_BUDGET_MIB = 1536.0  # 1,5 Go = 1,5 GiB
 COLD_BUDGET_MS = 1200.0
 
@@ -166,7 +166,7 @@ def main() -> int:
         if value is not None:
             forward.extend([option, str(value)])
 
-    with tempfile.TemporaryDirectory(prefix="imagin-m9-") as temp_dir:
+    with tempfile.TemporaryDirectory(prefix="pixelity-m9-") as temp_dir:
         temp = Path(temp_dir)
         main_json = temp / "main.json"
         print("[campagne] scénarios en processus…", file=sys.stderr)

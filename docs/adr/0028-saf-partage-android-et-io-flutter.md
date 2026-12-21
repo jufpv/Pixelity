@@ -14,7 +14,7 @@ un document via SAF/contenu partagé), `DOC-03` (enregistrer au format natif
 `.imgn`), `DOC-04` (reprise WAL), `DOC-18` (partager, feuille de partage) et
 `PLT-01` (stockage Android SAF et partage).
 
-Le contrat Dart M6 (`ImaginSession`) est déjà figé par les signatures
+Le contrat Dart M6 (`PixelitySession`) est déjà figé par les signatures
 suivantes :
 
 ```dart
@@ -53,20 +53,20 @@ Contraintes :
 | Option | Avantages | Inconvénients | Risque |
 |---|---|---|---|
 | A — Greffons tiers `file_picker`, `share_plus`, `path_provider` | intégration rapide, code Kotlin/Dart prêt | chaîne de dépendances et versions à suivre, poids APK et collisions de Kotlin/AndroidX, API qui n'exposent pas toujours finement SAF (`ACTION_OPEN_DOCUMENT`/`ACTION_CREATE_DOCUMENT`), comportement de partage/cache dépendant des versions des greffons, tests unitaires Dart à simuler | moyen (dépendances et comportement) |
-| B — Canal `MethodChannel` natif `com.jufpv.imagin/io` dans `MainActivity.kt` | zéro greffon tiers, contrôle exact de SAF, du cache, du `FileProvider` et de l'`ACTION_SEND`, échange direct `ByteArray`↔`Uint8List`, code court et testable par mock de canal ou instrumentation | code Kotlin et ressources Android (`FileProvider`, `file_paths.xml`) à maintenir par l'équipe, pas de réutilisation hors Android | faible |
+| B — Canal `MethodChannel` natif `com.jufpv.pixelity/io` dans `MainActivity.kt` | zéro greffon tiers, contrôle exact de SAF, du cache, du `FileProvider` et de l'`ACTION_SEND`, échange direct `ByteArray`↔`Uint8List`, code court et testable par mock de canal ou instrumentation | code Kotlin et ressources Android (`FileProvider`, `file_paths.xml`) à maintenir par l'équipe, pas de réutilisation hors Android | faible |
 | C — Accès direct au stockage par chemins et permissions globales | implémentation historique simple | refusé par Android moderne/scoped storage, permissions intrusives, non conforme aux attentes | inacceptable |
 
 ## Décision
 
-**Option B** : un canal natif unique `com.jufpv.imagin/io` dans
+**Option B** : un canal natif unique `com.jufpv.pixelity/io` dans
 `MainActivity.kt` (avec le code Kotlin associé dans le module Android de
 l'application) implémente les opérations de plateforme ; Dart orchestre les
 octets et appelle le cœur Rust via FFI.
 
-### Canal natif `com.jufpv.imagin/io`
+### Canal natif `com.jufpv.pixelity/io`
 
 Le canal `MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
-"com.jufpv.imagin/io")` utilise le `StandardMessageCodec` (types simples,
+"com.jufpv.pixelity/io")` utilise le `StandardMessageCodec` (types simples,
 `ByteArray`/`Uint8List`, `String`, `Boolean`) et expose des méthodes
 d'échange d'octets :
 
@@ -74,7 +74,7 @@ d'échange d'octets :
 |---|---|---|
 | `pickDocument` | lance `Intent.ACTION_OPEN_DOCUMENT` (`CATEGORY_OPENABLE`, type `*/*` + `EXTRA_MIME_TYPES` image/zip/`application/x-imgn`/`application/imgn`), attend le résultat via `startActivityForResult`, lit le flux sur un executor dédié | `{ name, bytes }` ou `null` si annulé |
 | `saveDocument` | lance `Intent.ACTION_CREATE_DOCUMENT` avec type MIME et `EXTRA_TITLE`, écrit les octets dans l'URI via `ContentResolver.openOutputStream(uri, "w")` sur l'executor | nom fourni (`String`) ou `null` si annulé |
-| `shareDocument` | écrit les octets dans `cacheDir/shared/<nom nettoyé>`, obtient une URI `content://` via `FileProvider` `com.jufpv.imagin.fileprovider`, lance `Intent.ACTION_SEND` + `FLAG_GRANT_READ_URI_PERMISSION` + `ClipData` dans `createChooser` | `true` si le chooser est lancé, sinon erreur `io_error` |
+| `shareDocument` | écrit les octets dans `cacheDir/shared/<nom nettoyé>`, obtient une URI `content://` via `FileProvider` `com.jufpv.pixelity.fileprovider`, lance `Intent.ACTION_SEND` + `FLAG_GRANT_READ_URI_PERMISSION` + `ClipData` dans `createChooser` | `true` si le chooser est lancé, sinon erreur `io_error` |
 | `getStorageDir` | retourne `File(filesDir, "autosave")` créé si besoin, chemin privé de l'application | chaîne de chemin |
 
 - **SAF** : l'ouverture passe par `ACTION_OPEN_DOCUMENT` et la sauvegarde par
@@ -85,7 +85,7 @@ d'échange d'octets :
 - **Partage** : les octets de l'export ou du document sont écrits dans
   `cacheDir` (sous-répertoire dédié), exposés par un `FileProvider`
   (`androidx.core.content.FileProvider`, autorité
-  `com.jufpv.imagin.fileprovider`, déclaré dans `AndroidManifest.xml` avec
+  `com.jufpv.pixelity.fileprovider`, déclaré dans `AndroidManifest.xml` avec
   `res/xml/file_paths.xml` limité à ce sous-répertoire), puis envoyés par
   `Intent.ACTION_SEND` dans un `chooser`. Le cache de partage n'est **pas
   purgé automatiquement** en M6 (limite assumée).
@@ -127,7 +127,7 @@ d'échange d'octets :
   d'intégration Dart remplacent le canal par un mock (`setMockMethodCallHandler`)
   pour vérifier les échanges `ByteArray`/`Uint8List` et les noms de méthodes.
 - **Repli hors Android (tests, macOS, web)** : si le canal
-  `com.jufpv.imagin/io` est absent (`MissingPluginException`), Dart capture
+  `com.jufpv.pixelity/io` est absent (`MissingPluginException`), Dart capture
   l'erreur et retombe sur un comportement neutre (`null`/`false`/aucun effet) ;
   l'interface et `MockSession` restent utilisables, les tests unitaires ne
   dépendent d'aucun plugin. Sur macOS (M10), le même contrat Dart pourra être
@@ -164,17 +164,17 @@ d'échange d'octets :
   - la copie dans le presse-papiers reste un placeholder V1 (DOC-19/PLT-05) ;
   - pas de glisser-déposer, d'`ACTION_EDIT` ni de multi-documents en M6
     (`DOC-06`, `DOC-07`, `DOC-20`, V1/V2).
-- Impacts : `ui/android/app/src/main/kotlin/com/jufpv/imagin/MainActivity.kt`,
+- Impacts : `ui/android/app/src/main/kotlin/com/jufpv/pixelity/MainActivity.kt`,
   `AndroidManifest.xml` (`FileProvider`), `res/xml/file_paths.xml`,
   `ui/lib/data/ffi_session.dart`, `ui/lib/data/mock_session.dart`,
-  `ui/lib/domain/session.dart`, `imagin-ffi` (`set_storage_dir`,
+  `ui/lib/domain/session.dart`, `pixelity-ffi` (`set_storage_dir`,
   `recover_autosave`, export réel), tests Dart avec canal mocké et tests
   Android d'intégration SAF/partage ; licence `androidx.core` (Apache-2.0)
   déjà présente via Flutter, compatible `cargo deny`/distribution.
 
 ## Réversibilité
 
-Coût **faible**. Le contrat Dart (`ImaginSession`) est indépendant de
+Coût **faible**. Le contrat Dart (`PixelitySession`) est indépendant de
 l'implémentation de plateforme : on peut :
 
 - remplacer le canal natif par un greffon tiers (`file_picker`, `share_plus`,
@@ -190,14 +190,14 @@ Conditions de révision : besoin d'enregistrement en place sur une URI
 existante, de glisser-déposer/`ACTION_EDIT`, de très gros documents où la copie
 d'octets devient prohibitive, ou apparition d'un besoin multiplateforme
 justifiant un greffon. Le retour en arrière consiste à remplacer les appels au
-canal `com.jufpv.imagin/io` par une autre implémentation Dart, le reste du
+canal `com.jufpv.pixelity/io` par une autre implémentation Dart, le reste du
 contrat restant inchangé.
 
 ## Références
 
 - `docs/PLAN.md` §5 (M6), §6 (budget APK et mémoire)
 - `docs/ARCHITECTURE.md` §5, §6, §8.2, §9
-- `docs/ANDROID.md` (application `com.jufpv.imagin`, `minSdk 24`)
+- `docs/ANDROID.md` (application `com.jufpv.pixelity`, `minSdk 24`)
 - `docs/FEATURES.md` `DOC-02`, `DOC-03`, `DOC-04`, `DOC-18`, `PLT-01`
 - `ui/lib/domain/session.dart`, `ui/lib/data/ffi_session.dart`,
   `ui/lib/data/mock_session.dart`

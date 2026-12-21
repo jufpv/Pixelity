@@ -4,7 +4,7 @@
 - **Machine** : Apple M4, 10 cœurs (4 performance + 6 efficacité), macOS 27.0.1
 - **Profil** : `--release` (`lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`)
 - **Outil** :
-  - `cargo run -p imagin-render-cpu --release --example adjustment_bench`
+  - `cargo run -p pixelity-render-cpu --release --example adjustment_bench`
 - **Budgets** : `docs/PLAN.md` §6 — slider de réglage en preview écran
   **≥ 30 fps** (≤ 33,33 ms par tick) et application d'un réglage pleine
   résolution 12 MP **≤ 300 ms**.
@@ -50,7 +50,7 @@
 
 Le garde-fou CI utilise un budget de **100 ms** en preview (marge ×3 sur
 runners 2 vCPU) :
-`cargo run -p imagin-render-cpu --release --example adjustment_bench -- --preview-budget-ms 100 --full-budget-ms 900`.
+`cargo run -p pixelity-render-cpu --release --example adjustment_bench -- --preview-budget-ms 100 --full-budget-ms 900`.
 
 ### Lecture
 
@@ -63,8 +63,8 @@ runners 2 vCPU) :
   Une mesure initiale sur échantillon réduit (2 ticks, 1 passe) donnait
   ≈ 157 ms en preview et ≈ 1 060 ms en pleine résolution, très au-delà des
   budgets. `AdjustmentOp::apply_buffer` préconstruit maintenant l'échantillonneur
-  une seule fois par tampon ; les sorties sont inchangées (tests `imagin-core`
-  et `imagin-color` verts) et le coût observé retombe à ≈ 27 ms / ≈ 209 ms.
+  une seule fois par tampon ; les sorties sont inchangées (tests `pixelity-core`
+  et `pixelity-color` verts) et le coût observé retombe à ≈ 27 ms / ≈ 209 ms.
 - À titre indicatif, une mesure diagnostic avec courbes neutralisées (même
   scénario, 5 ticks / 3 passes) donnait ≈ 10,5 ms en preview et ≈ 63 ms en
   pleine résolution : le surcoût des réglages vient principalement de la courbe
@@ -106,11 +106,11 @@ runners 2 vCPU) :
 | maximum observé | 211,20 ms | 300 ms | 30 % |
 
 Le garde-fou CI utilise un budget de **900 ms** (marge ×3) :
-`cargo run -p imagin-render-cpu --release --example adjustment_bench -- --preview-budget-ms 100 --full-budget-ms 900`.
+`cargo run -p pixelity-render-cpu --release --example adjustment_bench -- --preview-budget-ms 100 --full-budget-ms 900`.
 
 ## 3. Validation couleur (ΔE00)
 
-Les tests `core/imagin-color/tests/color.rs` comparent l'implémentation pure
+Les tests `core/pixelity-color/tests/color.rs` comparent l'implémentation pure
 des profils à Little CMS sur le corpus synthétique (roue chromatique, cube RVB,
 dégradés). Exécution du 2026-12-14 :
 
@@ -131,7 +131,7 @@ modifiés par ce travail.
 - **Bords de tuile** : les opérateurs spatiaux (clarté/texture, netteté,
   débruitage, débanding) travaillent sur la tuile avec des bords clampés ; ils
   ne sont pas inclus dans ce scénario de réglages ponctuels et restent soumis à
-  leurs limites de bord de tuile documentées dans `imagin-core`.
+  leurs limites de bord de tuile documentées dans `pixelity-core`.
 - **Cache invalidé à chaque tick** : le scénario mesure le cas défavorable d'un
   slider global (tout le canevas sale, révision incrémentée) ; une édition
   localisée bénéficierait du dirty-rect.
@@ -147,10 +147,10 @@ modifiés par ce travail.
 
 ```bash
 cd core
-cargo run -p imagin-render-cpu --release --example adjustment_bench
-cargo run -p imagin-render-cpu --release --example adjustment_bench -- --preview-budget-ms 33.33 --full-budget-ms 300
-cargo test -p imagin-color --test color -- --nocapture
-cargo test -p imagin-render-cpu
+cargo run -p pixelity-render-cpu --release --example adjustment_bench
+cargo run -p pixelity-render-cpu --release --example adjustment_bench -- --preview-budget-ms 33.33 --full-budget-ms 300
+cargo test -p pixelity-color --test color -- --nocapture
+cargo test -p pixelity-render-cpu
 cd ..
 ./tools/check.sh --bench
 ```
@@ -169,6 +169,6 @@ cd ..
 
 - `docs/PLAN.md` §6 (budgets), §7.1 (seuils ΔE00)
 - `docs/M4.md`, `docs/benchmarks/M4-outils.md`
-- `core/imagin-render-cpu/examples/adjustment_bench.rs`
-- `core/imagin-core/src/adjustments.rs` (commit `504f41e`)
-- `core/imagin-color/tests/color.rs`
+- `core/pixelity-render-cpu/examples/adjustment_bench.rs`
+- `core/pixelity-core/src/adjustments.rs` (commit `504f41e`)
+- `core/pixelity-color/tests/color.rs`

@@ -4,8 +4,8 @@
 - **Machine** : Apple M4, 10 cœurs (4 performance + 6 efficacité), macOS 27.0.1
 - **Profil** : `--release` (`lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`)
 - **Outils** :
-  - `cargo run -p imagin-render-cpu --release --example stroke_bench`
-  - `cargo run -p imagin-render-cpu --release --example compose_bench`
+  - `cargo run -p pixelity-render-cpu --release --example stroke_bench`
+  - `cargo run -p pixelity-render-cpu --release --example compose_bench`
 - **Budgets** : `docs/PLAN.md` §5 (M4) et §6 — trait continu à **120 Hz**,
   **input-to-photon ≤ 50 ms** sur tablette Android ; composition 8 calques 12 MP ≤ 120 ms.
 
@@ -42,7 +42,7 @@
 | maximum observé | 0,352 ms | 8,33 ms | 96 % |
 
 Le garde-fou CI utilise un budget de **25 ms** (marge ×3 sur runners 2 vCPU) :
-`cargo run -p imagin-render-cpu --release --example stroke_bench -- --budget-ms 25`.
+`cargo run -p pixelity-render-cpu --release --example stroke_bench -- --budget-ms 25`.
 
 ### Lecture
 
@@ -85,9 +85,9 @@ Les 12 goldens M3 restent **pixel-exacts** ; 4 goldens M4 ont été ajoutés
 
 ```bash
 cd core
-cargo run -p imagin-render-cpu --release --example stroke_bench -- --budget-ms 8.33
-cargo run -p imagin-render-cpu --release --example compose_bench -- --budget-ms 120
-cargo test -p imagin-render-cpu --test golden
+cargo run -p pixelity-render-cpu --release --example stroke_bench -- --budget-ms 8.33
+cargo run -p pixelity-render-cpu --release --example compose_bench -- --budget-ms 120
+cargo test -p pixelity-render-cpu --test golden
 ./tools/check.sh --bench
 ```
 
@@ -102,5 +102,5 @@ cargo test -p imagin-render-cpu --test golden
 
 - `docs/PLAN.md` §5 (M4), §6 (budget), §7.3
 - `docs/M4.md`, ADR-0007, ADR-0019, ADR-0020, ADR-0021
-- `core/imagin-render-cpu/examples/stroke_bench.rs`,
-  `core/imagin-render-cpu/examples/compose_bench.rs`
+- `core/pixelity-render-cpu/examples/stroke_bench.rs`,
+  `core/pixelity-render-cpu/examples/compose_bench.rs`

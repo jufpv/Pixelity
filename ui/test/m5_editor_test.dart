@@ -1,15 +1,15 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/catalog.dart' as catalog;
-import 'package:imagin/domain/controls.dart';
-import 'package:imagin/domain/session.dart';
-import 'package:imagin/features/editor/canvas_view.dart';
-import 'package:imagin/features/editor/canvas_zoom.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
-import 'package:imagin/features/editor/panels/adjustments_panel.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/catalog.dart' as catalog;
+import 'package:pixelity/domain/controls.dart';
+import 'package:pixelity/domain/session.dart';
+import 'package:pixelity/features/editor/canvas_view.dart';
+import 'package:pixelity/features/editor/canvas_zoom.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/panels/adjustments_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 CanvasFrame _solidFrame(int r, int g, int b, {int revision = 1}) {
@@ -73,7 +73,7 @@ class _FallbackPreviewSession extends MockSession {
   CanvasPreview get preview => const CanvasPreview(exposure: 1, contrast: 0.3);
 }
 
-Future<void> _pumpCanvas(WidgetTester tester, ImaginSession session) async {
+Future<void> _pumpCanvas(WidgetTester tester, PixelitySession session) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(400, 400);
   addTearDown(tester.view.reset);

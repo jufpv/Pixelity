@@ -2,21 +2,21 @@ import 'dart:io';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/ffi_session.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/models.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
-import 'package:imagin/features/editor/panels/auto_actions_panel.dart';
-import 'package:imagin/src/rust/frb_generated.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/ffi_session.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/panels/auto_actions_panel.dart';
+import 'package:pixelity/src/rust/frb_generated.dart';
 import 'package:material_ui/material_ui.dart';
 
 String? _libraryPath() {
-  final override = Platform.environment['IMAGIN_FFI_LIB'];
+  final override = Platform.environment['PIXELITY_FFI_LIB'];
   if (override != null && override.isNotEmpty) return override;
   final fileName = Platform.isMacOS
-      ? 'libimagin_ffi.dylib'
-      : 'libimagin_ffi.so';
+      ? 'libpixelity_ffi.dylib'
+      : 'libpixelity_ffi.so';
   for (final profile in ['debug', 'release']) {
     final file = File('../core/target/$profile/$fileName');
     if (file.existsSync()) return file.absolute.path;
@@ -223,7 +223,7 @@ void main() {
   group('FfiSession actions automatiques M8', () {
     final libraryPath = _libraryPath();
     final skipReason = libraryPath == null
-        ? 'libimagin_ffi absente — lancez `cd core && cargo build -p imagin-ffi`'
+        ? 'libpixelity_ffi absente — lancez `cd core && cargo build -p pixelity-ffi`'
         : null;
 
     setUpAll(() async {

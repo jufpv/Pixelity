@@ -21,7 +21,7 @@ class AdjustmentsPanel extends StatefulWidget {
     this.floating = false,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final VoidCallback? onClose;
 
   /// Rend le panneau sous forme de carte flottante (sans en-tête de panneau
@@ -41,7 +41,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
   int _customPresetSeq = 0;
   String? _activePresetId;
 
-  ImaginSession get _session => widget.session;
+  PixelitySession get _session => widget.session;
 
   @override
   void initState() {
@@ -495,7 +495,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
 class _PreviewBypassButton extends StatelessWidget {
   const _PreviewBypassButton({required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {
@@ -560,7 +560,7 @@ class _AppliedRow extends StatelessWidget {
   });
 
   final AppliedAdjustment applied;
-  final ImaginSession session;
+  final PixelitySession session;
   final VoidCallback onOpen;
 
   @override

@@ -65,7 +65,7 @@ libres.
 | SRC-M7-14 | `docs/FEATURES.md` `VEC-01` à `VEC-06`, `TYP-01` à `TYP-06`, `LYR-08` (source O, besoin fonctionnel) | 2026-12-14 | Inventaire des capacités visées et des cibles MVP/V1/V2 ; aucune capture propriétaire ouverte ni réutilisée pour M7. | VEC-01 à VEC-06, TYP-01 à TYP-06, LYR-08 |
 | SRC-M7-15 | Standards publics des courbes de Bézier, OpenType/TrueType, Unicode BiDi et retours à la ligne, SIL OFL-1.1 | 2026-12-14 | Concepts de tracé, de contours de glyphes, de façonnage/lignes/direction et de licence des polices. | ADR-0029, ADR-0030 |
 | SRC-M7-16 | Documentation publique des crates `cosmic-text 0.19`, `swash 0.2`, `tiny-skia 0.12`, `lyon 1.0`, `i_overlay 9.3` (licences MIT/Apache-2.0) | 2026-12-14 | Rôles façonnage/rasterisation glyphes, tessellation/remplissage CPU, opérations booléennes sur polygones. | ADR-0029, ADR-0030, ADR-0031, ADR-0032 |
-| SRC-M7-17 | `core/imagin-core/src/{vector.rs,styles.rs,text.rs,layer.rs,tree.rs}`, `core/imagin-render-cpu/src/{vector.rs,text.rs}`, `core/imagin-render-cpu/Cargo.toml` (contrats internes M7) | 2026-12-14 | Types `Vec2`, `PathNode`, `Subpath`, `VectorPath`, `ShapeKind`, `ShapeGeometry`, `Fill`, `PathStroke`, `BooleanOp`, `VectorData`, `LayerStyle`, `StyleStroke`, `DropShadow`, `TextData`, `FontRegistry`, signatures `rasterize_vector_tile`, `boolean_operation`, `rasterize_text_tile`, `text_to_path`, `text_bounds`. | ADR-0029, ADR-0030, ADR-0031, ADR-0032 |
+| SRC-M7-17 | `core/pixelity-core/src/{vector.rs,styles.rs,text.rs,layer.rs,tree.rs}`, `core/pixelity-render-cpu/src/{vector.rs,text.rs}`, `core/pixelity-render-cpu/Cargo.toml` (contrats internes M7) | 2026-12-14 | Types `Vec2`, `PathNode`, `Subpath`, `VectorPath`, `ShapeKind`, `ShapeGeometry`, `Fill`, `PathStroke`, `BooleanOp`, `VectorData`, `LayerStyle`, `StyleStroke`, `DropShadow`, `TextData`, `FontRegistry`, signatures `rasterize_vector_tile`, `boolean_operation`, `rasterize_text_tile`, `text_to_path`, `text_bounds`. | ADR-0029, ADR-0030, ADR-0031, ADR-0032 |
 | SRC-M7-18 | `ui/lib/domain/models.dart`, `ui/lib/domain/session.dart`, `ui/lib/data/mock_session.dart` (contrat Dart M7) | 2026-12-14 | Modèles Dart reflétant le cœur (`VectorData`, `TextData`, `LayerStyleData`, etc.) et méthodes `updateVectorLayer`, `booleanVectorLayers`, `updateTextLayer`. | ADR-0029, ADR-0030, ADR-0031, ADR-0032 |
 
 Les URL du guide suivent la base et les identifiants de l'annexe de
@@ -83,7 +83,7 @@ performance Android, et sont testables sur nos propres mires et documents.
 
 ### Modèle vectoriel et rastérisation (ADR-0029)
 
-- Modèle pur `imagin-core::vector` sans aucune dépendance : `Vec2`, `PathNode`
+- Modèle pur `pixelity-core::vector` sans aucune dépendance : `Vec2`, `PathNode`
   (ancre et poignées **relatives** `in_handle`/`out_handle`, drapeau
   `smooth`), `Subpath` ouvert/fermé, `VectorPath` multi-sous-tracés,
   `VectorData { shape, path, fill, stroke, fill_rule }`. Bornes entières
@@ -104,7 +104,7 @@ performance Android, et sont testables sur nos propres mires et documents.
   Miter/Round/Bevel, dash }` ; règles `NonZero`/`EvenOdd` ; opérations
   `BooleanOp::{Union, Subtract, Intersect, Exclude}` (soustraction = base −
   autre).
-- Rastérisation déléguée à l'adaptateur `imagin-render-cpu` via `tiny-skia`
+- Rastérisation déléguée à l'adaptateur `pixelity-render-cpu` via `tiny-skia`
   (peinture anti-aliasée, dégradés, Pixmap 256²) et `lyon` (tessellation,
   élargissement des contours) ; préparation d'**assets par révision**
   (cache indexé par révision/empreinte, tuiles vides mémorisées,
@@ -124,12 +124,12 @@ performance Android, et sont testables sur nos propres mires et documents.
 
 - Pile `cosmic-text 0.19` (façonnage, BiDi, lignes, alignement, ligatures) +
   `swash 0.2` (métriques, contours, rasterisation des glyphes) + `tiny-skia
-  0.12` (peinture), confinée à `imagin-render-cpu::text` ; le domaine ne
+  0.12` (peinture), confinée à `pixelity-render-cpu::text` ; le domaine ne
   porte que `TextAlign` et `TextData { content, font_family, font_size,
   font_weight, color, align, tracking, line_height, ligatures, position,
   max_width, path_layer_id, path_offset, path_flip, path_spacing }`.
 - Catalogue de **20 polices OFL** embarquées dans
-  `core/imagin-render-cpu/assets/fonts/` avec pour chacune son texte de
+  `core/pixelity-render-cpu/assets/fonts/` avec pour chacune son texte de
   licence OFL-1.1 et un manifeste (famille, fichiers, graisses, version,
   licence, empreintes) ; polices redistribuées non modifiées, noms réservés
   respectés ; aucune police système requise pour le rendu déterministe ;
@@ -197,7 +197,7 @@ performance Android, et sont testables sur nos propres mires et documents.
   de l'union ancienne/nouvelle empreinte (dirty-rect), parallélisme `rayon`
   déterministe, mesures et compteurs de rendu ; stratégie de borne de travail
   par frame pour les tracés très étendus.
-- Opérations booléennes dans l'adaptateur `imagin-render-cpu::vector` via
+- Opérations booléennes dans l'adaptateur `pixelity-render-cpu::vector` via
   `i_overlay 9.3` sur **polylignes aplaties** (`VectorPath::flatten` à
   tolérance fixe raisonnable ≈ 0,1–0,25 px) pour `Union`, `Subtract`
   (base − autre), `Intersect`, `Exclude` ; reconstruction en `VectorPath` de
@@ -212,7 +212,7 @@ performance Android, et sont testables sur nos propres mires et documents.
 
 ### Tests, benchmarks et limites
 
-- Tests domaine `imagin-core::vector` : conversion des 10 formes, bornes,
+- Tests domaine `pixelity-core::vector` : conversion des 10 formes, bornes,
   transformation, aplatissement, `sample_at`, édition (déplacer/insérer/
   retirer/lisser), `hit_test_fill` `NonZero`/`EvenOdd`, `parse`/`as_str`
   stables.

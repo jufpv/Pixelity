@@ -3,20 +3,20 @@
 version = 4
 
 [[package]]
-name = "imagin-app"
+name = "pixelity-app"
 version = "0.1.0"
 dependencies = [
- "imagin-core",
+ "pixelity-core",
 ]
 
 [[package]]
-name = "imagin-core"
+name = "pixelity-core"
 version = "0.1.0"
 
 [[package]]
-name = "imagin-parity-rust-session"
+name = "pixelity-parity-rust-session"
 version = "0.1.0"
 dependencies = [
- "imagin-app",
- "imagin-core",
+ "pixelity-app",
+ "pixelity-core",
 ]

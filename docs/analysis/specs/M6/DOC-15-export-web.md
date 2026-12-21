@@ -14,7 +14,7 @@
 | SRC-03 | G:save-close — https://support.apple.com/guide/pixelmator-pro/save-close/mac | 2026-12-14 | Guide v5.0 : distinction entre enregistrement natif et export vers un format d'image (reformulé). |
 | SRC-04 | G:color-management — https://support.apple.com/guide/pixelmator-pro/color-management/mac | 2026-12-14 | Guide v5.0 : profil de sortie et conservation des couleurs à l'export (reformulé). |
 | SRC-05 | `ui/lib/features/editor/export_sheet.dart`, `ui/lib/domain/catalog.dart`, `ui/lib/domain/session.dart` | 2026-12-14 | Feuille d'export M1 : formats `exportFormats` (png, jpeg, webp, tiff réels ; heic, psd, pdf, svg expérimentaux), presets `exportPresets` (Original, Web 2× 3840, Web 1× 1920, Vignette 640, Carré 1080), curseurs qualité/échelle, profil, métadonnées, transparence, estimations, actions destination ; contrat `ExportSettings`, `ExportArtifact`, `exportDocumentFile`. |
-| SRC-06 | `core/imagin-core/src/export.rs`, `docs/FEATURES.md` §1 (DOC-15, DOC-18), `docs/PLAN.md` §5 (M6) et §6 | 2026-12-14 | `ExportSettings` (format, quality 0..1, scale 0,01..4, profile, keep_metadata, transparent), `ExportResult::simulate` (arrondi des dimensions), budget export JPEG qualité 90 12 MP ≤ 800 ms. |
+| SRC-06 | `core/pixelity-core/src/export.rs`, `docs/FEATURES.md` §1 (DOC-15, DOC-18), `docs/PLAN.md` §5 (M6) et §6 | 2026-12-14 | `ExportSettings` (format, quality 0..1, scale 0,01..4, profile, keep_metadata, transparent), `ExportResult::simulate` (arrondi des dimensions), budget export JPEG qualité 90 12 MP ≤ 800 ms. |
 | SRC-07 | `ui/lib/features/documents/documents_screen.dart`, `docs/ARCHITECTURE.md` §9 | 2026-12-14 | Feuille modale basse (86 % de hauteur), composants `ChoicePill`, `SliderRow`, `ChoiceRow`, `ToggleRow`, `ActionRow`, `PrimaryButton` ; cibles tactiles Material 3. |
 
 Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
@@ -33,7 +33,7 @@ une version ultérieure.
   profil, métadonnées, transparence) ; document courant (dimensions, nom, composition) ;
   action de destination (Enregistrer sur l'appareil, Partager, Copier dans le presse-papiers).
 - Sorties : `ExportArtifact { bytes, fileName, mimeType, message, width, height }` via
-  `ImaginSession.exportDocumentFile(settings)` ; fichier créé par SAF (`saveDocument`) ou URI
+  `PixelitySession.exportDocumentFile(settings)` ; fichier créé par SAF (`saveDocument`) ou URI
   de partage via `shareDocument` ; toasts de succès/erreur/annulation ; dimensions et
   estimation mises à jour en direct dans l'en-tête de la feuille.
 - Non destructif : oui — l'export compose une copie de sortie, applique échelle et conversion
@@ -128,7 +128,7 @@ PNG/JPEG/WebP/TIFF/ICC.
    - `session.exportDocumentFile(settings)` compose le document à résolution native
      (`render_document`), rééchantillonne si `scale != 1` par plus proche voisin
      (`resample_nearest` en M6), compose sur blanc si `transparent = false` ou JPEG,
-     convertit la frame sRGB vers le profil de sortie via `imagin-color`/`lcms2` si
+     convertit la frame sRGB vers le profil de sortie via `pixelity-color`/`lcms2` si
      nécessaire, encode dans le format demandé (PNG/JPEG/TIFF sans perte ou avec perte
      selon le format ; WebP sans perte uniquement) et retourne `ExportArtifact` avec
      `bytes`, `fileName`, `mimeType`, `message`, `width`, `height` ;
@@ -243,7 +243,7 @@ PNG/JPEG/WebP/TIFF/ICC.
 ## Différences assumées
 
 - Les presets web (`Web 2×`, `Web 1×`, `Vignette`, `Carré`) sont des préréglages propres à
-  ImagIN, définis par des largeurs cibles simples ; « Carré » règle uniquement l'échelle
+  Pixelity, définis par des largeurs cibles simples ; « Carré » règle uniquement l'échelle
   (largeur 1080 px) et ne recadre pas automatiquement en M6.
 - L'estimation de taille est une heuristique linéaire indicative (formules du tableau) et non
   un encodage d'essai ; elle ne garantit pas la taille finale, qui dépend du contenu, du
@@ -264,7 +264,7 @@ PNG/JPEG/WebP/TIFF/ICC.
 - L'export d'image n'est pas un enregistrement du document `.imgn` : il ne modifie ni le
   document, ni son nom, ni le WAL.
 - Aucune reprise de l'interface ou des libellés de boîte d'export de la référence ; la
-  présentation reprend les composants Material 3 existants d'ImagIN.
+  présentation reprend les composants Material 3 existants de Pixelity.
 
 ## Adaptations Android
 
@@ -288,4 +288,4 @@ PNG/JPEG/WebP/TIFF/ICC.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M6 | Livré et vérifié localement (hôte + tests Flutter/FFI ; APK debug compilé ; SAF/partage à tester sur appareil) | `ui/lib/features/editor/export_sheet.dart` (formats réels PNG/JPEG/WebP/TIFF, formats V2 refusés avant appel, presets, échelle, profil, estimation, actions Enregistrer/Partager, placeholder presse-papiers V1, erreurs sans fermer la feuille) ; `ui/lib/data/ffi_session.dart` (`exportDocumentFile` → `ExportArtifact`) ; `core/imagin-ffi/src/api/engine.rs` (`export_document_bytes`, `resample_nearest`, `convert_rgba8`, `encode_image`) ; `ui/test/m6_io_test.dart` (tests export réel, formats expérimentaux, artefacts nuls) ; `ui/test/ffi_session_test.dart` (export PNG, formats expérimentaux) ; `docs/benchmarks/M6-io.md` (JPEG 12 MP 186,08 ms hôte, PNG 28,21 / TIFF 2,99 / WebP lossless 20,20 ms). Limites : `keep_metadata` sans effet, WebP lossless qualité ignorée, échelle plus proche voisin, SAF/partage non testés appareil, copie V1. |
+| 2026-12-14 | M6 | Livré et vérifié localement (hôte + tests Flutter/FFI ; APK debug compilé ; SAF/partage à tester sur appareil) | `ui/lib/features/editor/export_sheet.dart` (formats réels PNG/JPEG/WebP/TIFF, formats V2 refusés avant appel, presets, échelle, profil, estimation, actions Enregistrer/Partager, placeholder presse-papiers V1, erreurs sans fermer la feuille) ; `ui/lib/data/ffi_session.dart` (`exportDocumentFile` → `ExportArtifact`) ; `core/pixelity-ffi/src/api/engine.rs` (`export_document_bytes`, `resample_nearest`, `convert_rgba8`, `encode_image`) ; `ui/test/m6_io_test.dart` (tests export réel, formats expérimentaux, artefacts nuls) ; `ui/test/ffi_session_test.dart` (export PNG, formats expérimentaux) ; `docs/benchmarks/M6-io.md` (JPEG 12 MP 186,08 ms hôte, PNG 28,21 / TIFF 2,99 / WebP lossless 20,20 ms). Limites : `keep_metadata` sans effet, WebP lossless qualité ignorée, échelle plus proche voisin, SAF/partage non testés appareil, copie V1. |

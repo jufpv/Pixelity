@@ -40,7 +40,7 @@ source :
 
 - la couverture `v ∈ [0, 255]` est portée par le canal rouge ; `g = b = v` et `a = 255` dès
   que `v > 0` ; une tuile absente vaut une couverture nulle ;
-- les opérations sont **pures** dans `imagin_core::selection` : rectangle entier aligné
+- les opérations sont **pures** dans `pixelity_core::selection` : rectangle entier aligné
   pixel-exact, ellipse en sous-échantillonnage 4×4 déterministe (ou test du centre sans
   anticrénelage), lasso/polygone remplis par balayage pair-impair (quatre sous-lignes
   verticales et recouvrement horizontal exact avec anticrénelage), lissage du lasso par passes
@@ -93,9 +93,9 @@ source :
     la pile d'historique ;
   - le rendu de l'overlay ne montre pas le contour exact, seulement le cadre englobant.
 - Impacts :
-  - `imagin-core` : module sélection, masques et `ContentMap` (suppression, duplication) ;
-  - `imagin-app` : état de sélection, commandes, instantané, historique ;
-  - `imagin-ffi` : commandes typées, DTO d'instantané, `API_VERSION` 0.4.1 ;
+  - `pixelity-core` : module sélection, masques et `ContentMap` (suppression, duplication) ;
+  - `pixelity-app` : état de sélection, commandes, instantané, historique ;
+  - `pixelity-ffi` : commandes typées, DTO d'instantané, `API_VERSION` 0.4.1 ;
   - Flutter : overlay par cadre, aperçu local, panneau contextuel ;
   - tests : goldens pixel-exacts de sélection/masques, tests de non-fuite à la suppression et
     de duplication avec masque ; budget mémoire §6.

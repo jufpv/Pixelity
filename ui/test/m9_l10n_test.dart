@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/app.dart';
-import 'package:imagin/core/l10n.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
+import 'package:pixelity/app.dart';
+import 'package:pixelity/core/l10n.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 void _useSurface(WidgetTester tester, Size size) {
@@ -45,7 +45,7 @@ void main() {
     session.selectTool('draw');
     session.selectLayer('l-bg');
 
-    await tester.pumpWidget(ImaginApp(session: session));
+    await tester.pumpWidget(PixelityApp(session: session));
     await tester.pumpAndSettle();
 
     expect(find.text('Récents'), findsOneWidget);

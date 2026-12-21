@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Construit un APK signé (ou un bundle) pour ImagIN et dépose les artefacts
+# Construit un APK signé (ou un bundle) pour Pixelity et dépose les artefacts
 # dans `dist/` avec leurs empreintes SHA-256.
 #
 #   ./tools/build_apk.sh                  # APK universel release (GPU compilé par défaut)
@@ -7,9 +7,9 @@
 #   ./tools/build_apk.sh --appbundle      # .aab Play Store
 #
 # La feature Cargo `gpu` (wgpu) est compilée par défaut par cargokit via
-# `core/imagin-ffi/Cargo.toml` (`default = ["gpu"]`). Le repli CPU reste
+# `core/pixelity-ffi/Cargo.toml` (`default = ["gpu"]`). Le repli CPU reste
 # automatique à l'exécution ; pour forcer le CPU au lancement :
-#   adb shell am start -n com.jufpv.imagin/.MainActivity --es imagin_renderer cpu
+#   adb shell am start -n com.jufpv.pixelity/.MainActivity --es pixelity_renderer cpu
 #
 # Prérequis : JDK 17, Android SDK + NDK, keystore configuré
 # (voir docs/ANDROID.md). Sans ui/android/key.properties, le build signe en debug.
@@ -79,28 +79,28 @@ rm -f "$DIST/SHA256SUMS"
 shopt -s nullglob
 if [[ "${1:-}" == "--appbundle" ]]; then
   for f in build/app/outputs/bundle/release/*.aab; do
-    cp -f "$f" "$DIST/imagin-${VERSION}-release.aab"
+    cp -f "$f" "$DIST/pixelity-${VERSION}-release.aab"
   done
 else
   for f in build/app/outputs/flutter-apk/*.apk; do
     base="$(basename "$f")"
     case "$base" in
       app-release.apk)
-        cp -f "$f" "$DIST/imagin-${VERSION}-universal-release.apk"
+        cp -f "$f" "$DIST/pixelity-${VERSION}-universal-release.apk"
         ;;
       app-*-release.apk)
         suffix="${base#app-}"
         suffix="${suffix%-release.apk}"
-        cp -f "$f" "$DIST/imagin-${VERSION}-${suffix}-release.apk"
+        cp -f "$f" "$DIST/pixelity-${VERSION}-${suffix}-release.apk"
         ;;
     esac
   done
 fi
 
-if compgen -G "$DIST/imagin-*.apk" >/dev/null || compgen -G "$DIST/imagin-*.aab" >/dev/null; then
+if compgen -G "$DIST/pixelity-*.apk" >/dev/null || compgen -G "$DIST/pixelity-*.aab" >/dev/null; then
   (
     cd "$DIST"
-    files=(imagin-*.apk imagin-*.aab)
+    files=(pixelity-*.apk pixelity-*.aab)
     shasum -a 256 "${files[@]}" > SHA256SUMS
   )
 else
@@ -110,7 +110,7 @@ fi
 
 echo
 echo "Artefacts déposés dans dist/ :"
-ls -lh "$DIST"/imagin-* "$DIST/SHA256SUMS" | awk '{printf "  %-72s %s\n", $9, $5}'
+ls -lh "$DIST"/pixelity-* "$DIST/SHA256SUMS" | awk '{printf "  %-72s %s\n", $9, $5}'
 
 echo
 echo "Vérification de l'embarquement du cœur Rust :"
@@ -118,33 +118,33 @@ echo "Vérification de l'embarquement du cœur Rust :"
 # premier match et unzip peut alors sortir en SIGPIPE (141), ce qui ferait
 # échouer la vérification à tort. On matérialise la liste d'abord.
 shopt -s nullglob
-current_apks=("$DIST"/imagin-"${VERSION}"-*.apk)
+current_apks=("$DIST"/pixelity-"${VERSION}"-*.apk)
 if [[ ${#current_apks[@]} -eq 0 ]]; then
   echo "  ❌ aucun APK ${VERSION} à vérifier" >&2
   exit 1
 fi
 for apk in "${current_apks[@]}"; do
   listing="$(unzip -l "$apk" 2>/dev/null || true)"
-  if ! grep -q 'libimagin_ffi\.so' <<<"$listing"; then
-    echo "  ❌ $(basename "$apk") ne contient PAS libimagin_ffi.so" >&2
+  if ! grep -q 'libpixelity_ffi\.so' <<<"$listing"; then
+    echo "  ❌ $(basename "$apk") ne contient PAS libpixelity_ffi.so" >&2
     exit 1
   fi
-  if [[ -n "${IMAGIN_APK_EXPECT_CPU_ONLY:-}" ]]; then
-    echo "  ✅ $(basename "$apk") contient libimagin_ffi.so"
+  if [[ -n "${PIXELITY_APK_EXPECT_CPU_ONLY:-}" ]]; then
+    echo "  ✅ $(basename "$apk") contient libpixelity_ffi.so"
     continue
   fi
   # Vérifie que la feature `gpu` (wgpu) est bien embarquée : le diagnostic
   # Rust est la seule source fiable, on cherche un marqueur wgpu dans la
   # bibliothèque extraite de l'APK.
   lib_tmp="$(mktemp -d)"
-  lib_entry="$(grep -oE 'lib/[^/]+/libimagin_ffi\.so' <<<"$listing" | head -n 1)"
-  if [[ -n "$lib_entry" ]] && unzip -p "$apk" "$lib_entry" > "$lib_tmp/libimagin_ffi.so" 2>/dev/null; then
-    gpu_markers="$(strings "$lib_tmp/libimagin_ffi.so" | grep -E 'IMAGIN_FFI_GPU_WGPU|wgpu|imagin-render-gpu' || true)"
+  lib_entry="$(grep -oE 'lib/[^/]+/libpixelity_ffi\.so' <<<"$listing" | head -n 1)"
+  if [[ -n "$lib_entry" ]] && unzip -p "$apk" "$lib_entry" > "$lib_tmp/libpixelity_ffi.so" 2>/dev/null; then
+    gpu_markers="$(strings "$lib_tmp/libpixelity_ffi.so" | grep -E 'PIXELITY_FFI_GPU_WGPU|wgpu|pixelity-render-gpu' || true)"
     if [[ -n "$gpu_markers" ]]; then
-      echo "  ✅ $(basename "$apk") contient libimagin_ffi.so (feature gpu/wgpu détectée)"
+      echo "  ✅ $(basename "$apk") contient libpixelity_ffi.so (feature gpu/wgpu détectée)"
     else
       echo "  ⚠️  $(basename "$apk") : feature gpu non détectée dans le .so (build CPU ?)" >&2
-      echo "     utilisez 'IMAGIN_APK_EXPECT_CPU_ONLY=1' pour assumer un APK CPU-only." >&2
+      echo "     utilisez 'PIXELITY_APK_EXPECT_CPU_ONLY=1' pour assumer un APK CPU-only." >&2
       rm -rf "$lib_tmp"
       exit 1
     fi

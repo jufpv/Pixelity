@@ -85,7 +85,7 @@ Trois problèmes concrets apparaissent en M5 :
   **≥ 30 fps** en preview (budget §6). L'anti-rebond pan/zoom de M3 (90 ms) et le cas geste de
   pinceau (8 ms) restent inchangés ; relâcher le curseur déclenche une dernière demande sans
   attendre le délai.
-- La preview viewport et le rendu final partagent le même moteur `imagin-core::adjustments`
+- La preview viewport et le rendu final partagent le même moteur `pixelity-core::adjustments`
   (ADR-0023) : ce qui est affiché pendant le glissement est le même calcul que le rendu final,
   seule la résolution d'échantillonnage diffère.
 
@@ -118,7 +118,7 @@ Trois problèmes concrets apparaissent en M5 :
 
 ### Histogramme 256 classes à la demande
 
-- `imagin_core::histogram` fournit `Histogram { red, green, blue, luma: [u32; 256] }` et
+- `pixelity_core::histogram` fournit `Histogram { red, green, blue, luma: [u32; 256] }` et
   `compute(pixels: &[u8])` sur des pixels RGBA8 sRGB droits ; les pixels d'alpha nul sont
   ignorés, les canaux R/V/B sont comptés directement et la luminance est
   `round(0,2126·R + 0,7152·V + 0,0722·B)` sur les valeurs encodées 8 bits (classes 0..255).
@@ -193,10 +193,10 @@ Trois problèmes concrets apparaissent en M5 :
   - le double filtre Dart est retiré du chemin Rust mais conservé pour le fallback
     `MockSession`, avec un risque de divergence limité aux captures/tests locaux.
 - Impacts :
-  - `imagin-core` : `histogram`, `adjustments`, `tree` (omission des opérateurs si bypass) ;
-  - `imagin-app` : `SessionState` (`render_revision`, dirty plein canevas, `preview_bypass`,
+  - `pixelity-core` : `histogram`, `adjustments`, `tree` (omission des opérateurs si bypass) ;
+  - `pixelity-app` : `SessionState` (`render_revision`, dirty plein canevas, `preview_bypass`,
     commandes atomiques), `SessionActor` (requête d'histogramme à la demande) ;
-  - `imagin-ffi` : `API_VERSION` 0.5.0, nouvelles méthodes/DTO, snapshot enrichi ;
+  - `pixelity-ffi` : `API_VERSION` 0.5.0, nouvelles méthodes/DTO, snapshot enrichi ;
   - Flutter : anti-rebond 16 ms, canevas sans `ColorFiltered` sur frame Rust, bouton
     avant/après, panneau histogramme, presets et copier/coller pilotés par descripteurs ;
   - tests : invalidation et révision, anti-rebond/reciproque frame, avant/après exact,

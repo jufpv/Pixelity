@@ -13,12 +13,12 @@ rendu déterministe et une édition de nœuds à 60 fps. `docs/FEATURES.md` port
 `VEC-01` (formes prêtes à l'emploi, bibliothèque propre), `VEC-02` (plume),
 `VEC-03` (plume libre, V2), `VEC-04` (édition de nœuds), `VEC-05` (opérations
 booléennes) et `VEC-06` (texte sur tracé). `docs/ARCHITECTURE.md` §3.1 rappelle
-que le domaine `imagin-core` est pur et ne dépend d'aucune crate externe,
+que le domaine `pixelity-core` est pur et ne dépend d'aucune crate externe,
 §3.1/§7.2 bis répartit la composition entre le compositeur pur
-`imagin_core::render` et l'adaptateur `imagin-render-cpu` (`tiny-skia`,
+`pixelity_core::render` et l'adaptateur `pixelity-render-cpu` (`tiny-skia`,
 `rayon`), et §7.3 annonce `lyon` pour la tessellation.
 
-Les contrats M7 existent déjà dans `imagin-core::vector` : `Vec2`, `PathNode`
+Les contrats M7 existent déjà dans `pixelity-core::vector` : `Vec2`, `PathNode`
 (ancre, poignées relative `in_handle`/`out_handle`, drapeau `smooth`),
 `Subpath` (nœuds + `closed`), `VectorPath` (sous-tracés), `ShapeKind` (10
 formes) et `ShapeGeometry` (`rect`, `corner_radius`, `sides`, `inner_ratio`),
@@ -27,13 +27,13 @@ formes) et `ShapeGeometry` (`rect`, `corner_radius`, `sides`, `inner_ratio`),
 `Round`, `Bevel`), `PathStroke` (couleur, épaisseur, cap, join, tirets),
 `BooleanOp` (`Union`, `Subtract`, `Intersect`, `Exclude`) et `VectorData`
 (forme paramétrique optionnelle, tracé résolu, remplissage, contour, règle de
-remplissage). Côté adaptateur, `imagin-render-cpu::vector` expose
-`rasterize_vector_tile` et `boolean_operation` ; `imagin-render-cpu` dépend de
+remplissage). Côté adaptateur, `pixelity-render-cpu::vector` expose
+`rasterize_vector_tile` et `boolean_operation` ; `pixelity-render-cpu` dépend de
 `tiny-skia = 0.12`, `lyon = 1.0`, `i_overlay = 9.3` et `rayon = 1.12`.
 
 Contraintes :
 
-- **pureté du domaine** : `imagin-core` reste sans dépendance (test
+- **pureté du domaine** : `pixelity-core` reste sans dépendance (test
   `le_domaine_ne_depend_de_rien`) ; il doit porter le modèle, les opérations
   géométriques pures (bornes, aplatissement, échantillonnage, édition de
   nœuds, tests d'appartenance) et la composition, mais jamais les crates de
@@ -57,8 +57,8 @@ Contraintes :
   les concepts de remplissage/contour) ; aucune extraction d'asset ou de code
   propriétaire.
 
-Options : rastériser dans `imagin-core` (dépendances interdites), faire de
-`imagin-render-cpu` un renderer autonome qui compose aussi les calques
+Options : rastériser dans `pixelity-core` (dépendances interdites), faire de
+`pixelity-render-cpu` un renderer autonome qui compose aussi les calques
 (vectoriel, texte, styles) hors du compositeur pur (dupliquerait masques,
 opacité, fusion, transformations et goldens), ou conserver le compositeur pur
 et lui fournir des **assets rastérisés par révision** préparés par
@@ -68,21 +68,21 @@ l'adaptateur.
 
 | Option | Avantages | Inconvénients | Risque |
 |---|---|---|---|
-| A — Rastériser directement dans `imagin-core` | un seul chemin, pas d'asset | viole l'architecture hexagonale et le test de dépendance du domaine ; tire `tiny-skia`/`lyon` dans le cœur | inacceptable |
+| A — Rastériser directement dans `pixelity-core` | un seul chemin, pas d'asset | viole l'architecture hexagonale et le test de dépendance du domaine ; tire `tiny-skia`/`lyon` dans le cœur | inacceptable |
 | B — Renderer autonome qui compose aussi vecteur/texte/styles | aucun changement du compositeur | seconde implémentation des masques, transformations, 27 modes de fusion, groupes et opacités ; risque de divergence avec les goldens M3–M5 | élevé |
-| C — Compositeur pur + assets rastérisés fournis par l'adaptateur (`compose_tile_with_assets`) | une seule vérité pour masque/transformation/opacité/fusion ; domaine pur ; cache par révision ; parallélisme par tuile conservé | contrat supplémentaire entre `imagin-core` et `imagin-render-cpu` ; gestion mémoire et invalidation des assets ; coordonnées locales à définir précisément | moyen |
+| C — Compositeur pur + assets rastérisés fournis par l'adaptateur (`compose_tile_with_assets`) | une seule vérité pour masque/transformation/opacité/fusion ; domaine pur ; cache par révision ; parallélisme par tuile conservé | contrat supplémentaire entre `pixelity-core` et `pixelity-render-cpu` ; gestion mémoire et invalidation des assets ; coordonnées locales à définir précisément | moyen |
 | D — Moteur SVG externe (ex. `resvg`) | import/export SVG immédiat | couvre mal l'édition de nœuds et les styles de calque, poids binaire et surface d'API ; V2 seulement (`DOC-13`) | élevé |
 
 ## Décision
 
-**Option C** : `imagin-core::vector` porte un modèle vectoriel pur et
-`imagin-core::render` compose les calques dotés d'assets via
-`compose_tile_with_assets(doc, tile, assets)` ; `imagin-render-cpu` prépare,
+**Option C** : `pixelity-core::vector` porte un modèle vectoriel pur et
+`pixelity-core::render` compose les calques dotés d'assets via
+`compose_tile_with_assets(doc, tile, assets)` ; `pixelity-render-cpu` prépare,
 par révision, les grilles de tuiles rastérisées des calques `Vector` (et, par
 les mêmes mécanismes, `Text` et stylés — ADR-0030/0031) à l'aide de `tiny-skia`
 et `lyon`.
 
-### Modèle pur `imagin-core::vector`
+### Modèle pur `pixelity-core::vector`
 
 - **Géométrie** : `Vec2` (coordonnées `f32` en pixels du document, origine
   haut-gauche), `PathNode` avec ancre `point` et poignées **relatives à
@@ -129,7 +129,7 @@ et `lyon`.
   `Layer.vector` et le nœud de rendu `LayerNode.vector` portent la même
   valeur, sérialisée par le format natif.
 
-### Rastérisation dans l'adaptateur `imagin-render-cpu`
+### Rastérisation dans l'adaptateur `pixelity-render-cpu`
 
 - **Tessellation et remplissage** : `lyon` fournit l'aplatissement et la
   tessellation des tracés (remplissage, contours élargis avec cap/join/dash) ;
@@ -172,7 +172,7 @@ et `lyon`.
   fusion, réglages M5, conversion linéaire/sRGB. `compose_tile(doc, tile)`
   reste disponible pour les documents sans calque vectoriel/texte/stylé et
   équivaut à un index d'assets vide ; `compose_document` et `CpuRenderer`
-  utilisent la même variante avec assets. Le crate `imagin-core` ne connaît
+  utilisent la même variante avec assets. Le crate `pixelity-core` ne connaît
   ni `tiny-skia`, ni `lyon`, ni `i_overlay`, ni la notion de police.
 - **Assets et styles** : les styles de calque (contour, ombres, remplissage,
   ADR-0031) sont appliqués par l'adaptateur sur la silhouette du calque pour
@@ -180,7 +180,7 @@ et `lyon`.
   à transformer/masquer/mélanger. Un style modifié ne change donc que
   l'asset, pas le chemin de composition.
 - **Opérations booléennes** : `boolean_operation(base, other, op)` dans
-  `imagin-render-cpu::vector` aplatit les deux tracés, applique `i_overlay`
+  `pixelity-render-cpu::vector` aplatit les deux tracés, applique `i_overlay`
   puis reconstruit un `VectorPath` (ADR-0032). Le cœur ne dépend pas
   d'`i_overlay` ; la session et le pont FFI appellent l'adaptateur via le
   contrat existant.
@@ -188,7 +188,7 @@ et `lyon`.
 ## Conséquences
 
 - Positives :
-  - `imagin-core` reste 100 % pur (aucune dépendance, test d'architecture
+  - `pixelity-core` reste 100 % pur (aucune dépendance, test d'architecture
     inchangé) tout en portant le modèle vectoriel, l'édition de nœuds et la
     géométrie testable sans rendu ;
   - une seule implémentation de la composition (transformations bilinéaires,
@@ -231,9 +231,9 @@ et `lyon`.
     `LYR-05`) ; les tirets ne sont pas animés ni modifiés par un profil de
     pression ; `EvenOdd` et les booléennes ne garantissent pas la
     reconstruction d'une forme paramétrique d'origine.
-- Impacts : `imagin-core` (`vector.rs`, et signature de composition dans
-  `render.rs`), `imagin-render-cpu` (`vector.rs`, `renderer.rs`, cache
-  d'assets, dépendances déjà déclarées), `imagin-app`/`imagin-ffi` (contrat
+- Impacts : `pixelity-core` (`vector.rs`, et signature de composition dans
+  `render.rs`), `pixelity-render-cpu` (`vector.rs`, `renderer.rs`, cache
+  d'assets, dépendances déjà déclarées), `pixelity-app`/`pixelity-ffi` (contrat
   `VectorData` et futures commandes d'édition/booléennes, ADR-0032), tests
   unitaires du modèle pur (formes, bornes, aplatissement, `sample_at`,
   édition de nœuds, `hit_test_fill`), tests de rastérisation (forms, remplissage,
@@ -244,7 +244,7 @@ et `lyon`.
 ## Réversibilité
 
 Coût **faible à moyen**. Le modèle vectoriel est isolé dans
-`imagin-core::vector` et la rastérisation dans `imagin-render-cpu::vector`,
+`pixelity-core::vector` et la rastérisation dans `pixelity-render-cpu::vector`,
 derrière le contrat `rasterize_vector_tile` et la fonction de composition à
 assets. On peut :
 
@@ -264,7 +264,7 @@ Conditions de révision : budget 60 fps ou composition 8 calques 12 MP
 dépassé, divergence entre goldens raster/vecteur, besoin de rendu vectoriel
 GPU ou de re-rastérisation au zoom, import/export SVG/PDF (V2) ou évolution
 majeure des styles de calque. Le retour en arrière consiste à remplacer
-l'implémentation de `imagin-render-cpu::vector` et éventuellement la signature
+l'implémentation de `pixelity-render-cpu::vector` et éventuellement la signature
 interne de composition, sans migration de données.
 
 ## Références
@@ -273,11 +273,11 @@ interne de composition, sans migration de données.
 - `docs/ARCHITECTURE.md` §3 (domaine pur), §7.1–§7.3 (rendu CPU/GPU, texte,
   vecteurs), §11
 - `docs/FEATURES.md` `VEC-01` à `VEC-06`, `LYR-08`
-- `core/imagin-core/src/vector.rs`, `core/imagin-core/src/layer.rs`,
-  `core/imagin-core/src/tree.rs`, `core/imagin-core/src/render.rs`
-- `core/imagin-render-cpu/src/vector.rs`,
-  `core/imagin-render-cpu/src/renderer.rs`,
-  `core/imagin-render-cpu/Cargo.toml`
+- `core/pixelity-core/src/vector.rs`, `core/pixelity-core/src/layer.rs`,
+  `core/pixelity-core/src/tree.rs`, `core/pixelity-core/src/render.rs`
+- `core/pixelity-render-cpu/src/vector.rs`,
+  `core/pixelity-render-cpu/src/renderer.rs`,
+  `core/pixelity-render-cpu/Cargo.toml`
 - `ui/lib/domain/models.dart` (`VectorPointData`, `PathNodeData`,
   `SubpathData`, `VectorPathData`, `ShapeGeometryData`, `FillData`,
   `PathStrokeData`, `VectorData`)

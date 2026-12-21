@@ -1,0 +1,25 @@
+[package]
+name = "pixelity-render-gpu"
+description = "Pixelity — rendu GPU temps réel (wgpu), viewport interactif."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "pixelity_render_gpu"
+path = "src/lib.rs"
+
+[features]
+default = []
+
+[dependencies]
+bytemuck = { version = "1.25", features = ["derive"] }
+pixelity-app = { workspace = true }
+pixelity-core = { workspace = true }
+pixelity-render-cpu = { path = "../pixelity-render-cpu" }
+pollster = "0.4"
+wgpu = "30.0.2"
+
+[lints]
+workspace = true

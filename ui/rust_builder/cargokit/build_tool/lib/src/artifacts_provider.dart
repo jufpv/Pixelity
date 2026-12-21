@@ -237,8 +237,8 @@ List<String> getArtifactNames({
   required bool remote,
   AritifactType? aritifactType,
 }) {
-  // Les noms de package Cargo peuvent contenir un tiret (`imagin-ffi`) alors
-  // que les artefacts compilés utilisent des underscores (`libimagin_ffi.so`).
+  // Les noms de package Cargo peuvent contenir un tiret (`pixelity-ffi`) alors
+  // que les artefacts compilés utilisent des underscores (`libpixelity_ffi.so`).
   // Cargokit compare le nom de package aux fichiers produits : on normalise.
   libraryName = libraryName.replaceAll('-', '_');
   aritifactType ??= artifactTypeForTarget(target);

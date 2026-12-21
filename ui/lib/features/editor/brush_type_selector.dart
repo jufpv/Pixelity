@@ -23,7 +23,7 @@ import '../../domain/session.dart';
 class BrushTypeSelector extends StatefulWidget {
   const BrushTypeSelector({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   State<BrushTypeSelector> createState() => _BrushTypeSelectorState();
@@ -126,7 +126,7 @@ class _BrushTypePanel extends StatelessWidget {
     required this.onSelected,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final VoidCallback onClose;
   final ValueChanged<BrushSpec> onSelected;
 

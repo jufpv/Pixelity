@@ -65,7 +65,7 @@ est réservé aux groupes ; le constructeur de réglages du pinceau le ramène �
 
 ## Algorithme de référence
 
-Module pur `imagin_core::paint`, sans horloge, sans système, sans GPU. Les calculs de couleur
+Module pur `pixelity_core::paint`, sans horloge, sans système, sans GPU. Les calculs de couleur
 et d'alpha s'effectuent en `f32` linéaire prémultiplié ; le stockage reste en tuiles RGBA8 sRGB
 (cf. ADR-0007 et ADR-0020). Chaque geste crée un `PaintStroke` :
 

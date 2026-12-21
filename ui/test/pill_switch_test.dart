@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/core/pill_switch.dart';
-import 'package:imagin/core/theme.dart';
+import 'package:pixelity/core/pill_switch.dart';
+import 'package:pixelity/core/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {

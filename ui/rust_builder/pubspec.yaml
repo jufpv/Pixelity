@@ -1,5 +1,5 @@
-name: imagin_ffi
-description: "Compile et embarque le cœur Rust d'ImagIN (flutter_rust_bridge)."
+name: pixelity_ffi
+description: "Compile et embarque le cœur Rust de Pixelity (flutter_rust_bridge)."
 version: 0.0.1
 publish_to: none
 

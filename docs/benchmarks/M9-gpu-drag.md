@@ -12,9 +12,9 @@
 - **Profil** : `--release` (`lto = "thin"`, `codegen-units = 1`,
   `strip = "debuginfo"`)
 - **Outils** :
-  - `core/imagin-bench/gpu_drag/` — crate autonome
-    `imagin-gpu-drag-bench`, binaire `gpu_drag_bench` ;
-  - `core/imagin-bench/gpu_drag/results-host.json` — mesures brutes de la
+  - `core/pixelity-bench/gpu_drag/` — crate autonome
+    `pixelity-gpu-drag-bench`, binaire `gpu_drag_bench` ;
+  - `core/pixelity-bench/gpu_drag/results-host.json` — mesures brutes de la
     campagne finale ;
   - `tools/gpu_drag_gate.py` — porte de seuils (budget GPU p95 et gain
     minimal GPU vs CPU).
@@ -84,17 +84,17 @@ document de campagne reste donc dans ce périmètre :
 ## 2. Commandes
 
 ```sh
-cargo build --manifest-path core/imagin-bench/gpu_drag/Cargo.toml --release --bin gpu_drag_bench
-./core/imagin-bench/gpu_drag/target/release/gpu_drag_bench \
-    --json core/imagin-bench/gpu_drag/results-host.json
-python3 tools/gpu_drag_gate.py --current core/imagin-bench/gpu_drag/results-host.json
+cargo build --manifest-path core/pixelity-bench/gpu_drag/Cargo.toml --release --bin gpu_drag_bench
+./core/pixelity-bench/gpu_drag/target/release/gpu_drag_bench \
+    --json core/pixelity-bench/gpu_drag/results-host.json
+python3 tools/gpu_drag_gate.py --current core/pixelity-bench/gpu_drag/results-host.json
 ```
 
 Vérifications du crate :
 
 ```sh
-cargo fmt --manifest-path core/imagin-bench/gpu_drag/Cargo.toml -- --check
-cargo clippy --manifest-path core/imagin-bench/gpu_drag/Cargo.toml --release --all-targets -- -D warnings
+cargo fmt --manifest-path core/pixelity-bench/gpu_drag/Cargo.toml -- --check
+cargo clippy --manifest-path core/pixelity-bench/gpu_drag/Cargo.toml --release --all-targets -- -D warnings
 ```
 
 Toutes deux passent sans erreur ni avertissement.
@@ -136,7 +136,7 @@ Lecture : le GPU tient très largement la cible 60 fps (p95 ≤ 16,67 ms) sur
 les six configurations, avec un p95 compris entre **1,09 et 1,47 ms**
 (678–915 fps équivalents), tandis que le CPU reste entre **50,2 et 77,5 ms**
 p95 (13–20 fps équivalents). Les minima/maxima et `fps_p50`/`fps_p95` exacts
-sont dans `core/imagin-bench/gpu_drag/results-host.json`.
+sont dans `core/pixelity-bench/gpu_drag/results-host.json`.
 
 ### 3.2 Frame froide, transfert et readback
 
@@ -186,7 +186,7 @@ est accepté avec **code 0** sauf si `--require-gpu` est demandé.
 
 État vérifié le 2026-12-16 :
 
-- `python3 tools/gpu_drag_gate.py --current core/imagin-bench/gpu_drag/results-host.json`
+- `python3 tools/gpu_drag_gate.py --current core/pixelity-bench/gpu_drag/results-host.json`
   → **code 0**, 6 cas GPU vérifiés, 0 échec (p95 GPU 1,09–1,47 ms, gains
   34,1–70,9×) ;
 - test négatif : un cas GPU forcé à p95 = 20 ms déclenche bien `BUDGET` et

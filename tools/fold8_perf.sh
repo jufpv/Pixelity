@@ -31,12 +31,12 @@ Usage : tools/fold8_perf.sh [options]
   --runs <n>             Nombre de passes pinceau + pan (défaut : 3)
   --stroke-ms <ms>       Durée des gestes `input swipe` en ms (défaut : 2000)
   --startup-wait <s>     Attente après lancement avant lecture logcat (défaut : 5)
-  --package <pkg>        Package mesuré (défaut : com.jufpv.imagin)
+  --package <pkg>        Package mesuré (défaut : com.jufpv.pixelity)
   --no-zoom              Désactive les sauts de zoom (uiautomator)
   --no-fail              Sort 0 même en cas d'échec critique (renderer/erreurs)
   -h, --help             Cette aide
 
-Vérifications GPU : le script échoue (code 1) si la ligne IMAGIN_RENDERER est
+Vérifications GPU : le script échoue (code 1) si la ligne PIXELITY_RENDERER est
 absente, si backend != gpu, si fallback=true, ou si logcat contient
 UnsatisfiedLinkError / ZeroCopyTexturePlugin.*indisponible /
 « Surface zéro-copie indisponible ». `--no-fail` conserve les mesures et le
@@ -83,7 +83,7 @@ now_ms() {
   python3 -c 'import time; print(int(time.time() * 1000))'
 }
 
-PACKAGE="com.jufpv.imagin"
+PACKAGE="com.jufpv.pixelity"
 SERIAL="${ANDROID_SERIAL:-}"
 OUT="$ROOT/dist/fold8-perf"
 APK=""
@@ -231,22 +231,22 @@ fi
 [[ -n "$PID" ]] || critical "processus $PACKAGE introuvable après lancement (pidof vide)"
 printf '%s\n' "${PID:-}" > "$OUT/pid.txt"
 
-LOGCAT_FILTER='IMAGIN_RENDERER|UnsatisfiedLinkError|ZeroCopy|Surface zéro-copie'
+LOGCAT_FILTER='PIXELITY_RENDERER|UnsatisfiedLinkError|ZeroCopy|Surface zéro-copie'
 a logcat -d -v threadtime 2>/dev/null | tr -d '\r' | grep -E -A2 "$LOGCAT_FILTER" > "$OUT/startup_logcat.txt" || true
 
 # --- Vérification honnête GPU / zéro-copie -----------------------------------
 ERROR_PATTERN='UnsatisfiedLinkError|ZeroCopyTexturePlugin.*indisponible|Surface zéro-copie indisponible'
-grep -m1 -E 'IMAGIN_RENDERER=' "$OUT/startup_logcat.txt" > "$OUT/renderer_line.txt" 2>/dev/null || true
+grep -m1 -E 'PIXELITY_RENDERER=' "$OUT/startup_logcat.txt" > "$OUT/renderer_line.txt" 2>/dev/null || true
 RENDERER_LINE="$(head -n1 "$OUT/renderer_line.txt" 2>/dev/null || true)"
 RENDERER_BACKEND="$(grep -oE 'backend=[A-Za-z0-9_-]+' "$OUT/startup_logcat.txt" 2>/dev/null | head -n1 | cut -d= -f2 || true)"
 RENDERER_FALLBACK="$(grep -oE 'fallback=[A-Za-z0-9_-]+' "$OUT/startup_logcat.txt" 2>/dev/null | head -n1 | cut -d= -f2 || true)"
 RENDERER_ZERO_COPY="$(grep -oE 'zero_copy=[A-Za-z0-9_-]+' "$OUT/startup_logcat.txt" 2>/dev/null | head -n1 | cut -d= -f2 || true)"
 
 if [[ -z "$RENDERER_LINE" ]]; then
-  critical "ligne IMAGIN_RENDERER absente du logcat de démarrage"
+  critical "ligne PIXELITY_RENDERER absente du logcat de démarrage"
 else
   if [[ -z "$RENDERER_BACKEND" ]]; then
-    critical "champ backend= absent de la ligne IMAGIN_RENDERER"
+    critical "champ backend= absent de la ligne PIXELITY_RENDERER"
   elif [[ "$RENDERER_BACKEND" == "cpu" ]]; then
     critical "backend=cpu détecté (chemin GPU inactif)"
   elif [[ "$RENDERER_BACKEND" != "gpu" ]]; then
@@ -255,12 +255,12 @@ else
   if [[ "$RENDERER_FALLBACK" == "true" ]]; then
     critical "fallback=true détecté (repli hors GPU/zéro-copie)"
   elif [[ -z "$RENDERER_FALLBACK" ]]; then
-    warn "champ fallback= absent de la ligne IMAGIN_RENDERER"
+    warn "champ fallback= absent de la ligne PIXELITY_RENDERER"
   fi
   if [[ "$RENDERER_ZERO_COPY" == "false" ]]; then
     warn "zero_copy=false dans le diagnostic (chemin zéro-copie inactif)"
   elif [[ -z "$RENDERER_ZERO_COPY" ]]; then
-    warn "champ zero_copy= absent de la ligne IMAGIN_RENDERER"
+    warn "champ zero_copy= absent de la ligne PIXELITY_RENDERER"
   fi
 fi
 
@@ -449,7 +449,7 @@ PY
 
 dump_ui() {
   local dest="$1"
-  local remote="/data/local/tmp/imagin_perf_ui_$$.xml"
+  local remote="/data/local/tmp/pixelity_perf_ui_$$.xml"
   a shell uiautomator dump "$remote" >/dev/null 2>&1 || true
   a shell cat "$remote" 2>/dev/null | tr -d '\r' > "$dest" || true
   a shell rm -f "$remote" >/dev/null 2>&1 || true

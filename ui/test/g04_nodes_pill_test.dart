@@ -1,13 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/core/pill.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/models.dart';
-import 'package:imagin/features/editor/bottom_nodes_controls.dart';
-import 'package:imagin/features/editor/bottom_tool_pill.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
-import 'package:imagin/features/editor/tool_settings_panel.dart';
-import 'package:imagin/features/editor/vector_tools.dart';
+import 'package:pixelity/core/pill.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/features/editor/bottom_nodes_controls.dart';
+import 'package:pixelity/features/editor/bottom_tool_pill.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/tool_settings_panel.dart';
+import 'package:pixelity/features/editor/vector_tools.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Session de test qui enregistre les commandes vectorielles tout en

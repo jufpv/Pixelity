@@ -1,0 +1,14 @@
+[package]
+name = "pixelity-core"
+description = "Pixelity — domaine pur : document, calques, historique, contrôles."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "pixelity_core"
+path = "src/lib.rs"
+
+[lints]
+workspace = true

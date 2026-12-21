@@ -9,16 +9,16 @@
 - **Profil** : `--release` (`lto = "thin"`, `codegen-units = 1`,
   `strip = "debuginfo"`)
 - **Outil** :
-  - `core/imagin-bench/m9/` (crate autonome `imagin-m9-bench`, binaire
+  - `core/pixelity-bench/m9/` (crate autonome `pixelity-m9-bench`, binaire
     `m9_bench`) — campagne en processus et modes `--write-fixture`,
     `--cold-probe`, `memory24` ;
   - `tools/m9_bench.py` — orchestrateur de la campagne complète (build release,
     pic RSS isolé `memory24`, cold-ish en processus neuf, JSON unique) ;
   - `tools/m9_gate.py` — porte de seuils : **échec si budget dépassé ou
-    régression > 10 %** par rapport à `core/imagin-bench/m9/baseline.json` ;
-  - référence JSON : `core/imagin-bench/m9/baseline.json`.
-- **Portée** : moteur hôte CPU uniquement (`imagin-core`, `imagin-render-cpu`,
-  `imagin-io`), sans tablette Android réelle, sans pont FFI/Flutter, sans GPU
+    régression > 10 %** par rapport à `core/pixelity-bench/m9/baseline.json` ;
+  - référence JSON : `core/pixelity-bench/m9/baseline.json`.
+- **Portée** : moteur hôte CPU uniquement (`pixelity-core`, `pixelity-render-cpu`,
+  `pixelity-io`), sans tablette Android réelle, sans pont FFI/Flutter, sans GPU
   `wgpu` et sans chemin zéro-copie. Les budgets `docs/PLAN.md` §6 sont fixés
   pour une tablette Android 2023+ : les chiffres ci-dessous sont une **borne
   optimiste hôte**.
@@ -56,7 +56,7 @@
 
 ## 2. Budgets M9 du PLAN §6 — résultats
 
-Mesures retenues de `core/imagin-bench/m9/baseline.json` (campagne complète du
+Mesures retenues de `core/pixelity-bench/m9/baseline.json` (campagne complète du
 2026-12-16) :
 
 | Scénario | Statistique | Valeur | Budget | Marge | Statut |
@@ -117,7 +117,7 @@ build Android ni de mesure d'APK ici) ; elle reste à vérifier par la CI Androi
 ## 3. Opérations M8 restantes (instantané consolidé)
 
 Budget appliqué : critère DoD M8 **≤ 2 000 ms sur 12 MP** (mire 4000 × 3000,
-`imagin-core`, CPU séquentiel), 1 échauffement + 3 passes, médiane. Les 31
+`pixelity-core`, CPU séquentiel), 1 échauffement + 3 passes, médiane. Les 31
 effets du catalogue, 11 cas de retouche, 8 actions automatiques et 3 opérateurs
 de réglage spatiaux sont mesurés.
 
@@ -171,7 +171,7 @@ Scénario : trait horizontal de 2 000 px (251 échantillons pointeur) sur la mir
 
 - **Réparation** : la régression historique de `docs/benchmarks/M8-cpu.md`
   (3 591 ms) **ne se reproduit plus** avec le source courant. Un binaire
-  `m8_bench` reconstruit (`cargo run -p imagin-core --release --example
+  `m8_bench` reconstruit (`cargo run -p pixelity-core --release --example
   m8_bench -- --passes 1 --warmup 0 --only retouche/repair`) mesure
   1 026,12 ms ; la campagne M9 mesure 1 016,86 ms (Réparation), 1 329,61 ms
   (Objet) et 1 176,94 ms (Correcteur), toutes sous 2 s. L'ancien chiffre
@@ -221,7 +221,7 @@ ne mesurait que les utilitaires legacy `denoise_grid`/`deband_grid`.
 ## 4. Porte de seuils et vérification
 
 `tools/m9_gate.py` compare un JSON courant à
-`core/imagin-bench/m9/baseline.json` :
+`core/pixelity-bench/m9/baseline.json` :
 
 - échec si une métrique `enforced` avec budget dépasse son budget ;
 - échec si une métrique dépasse la référence de plus de **10 %**
@@ -248,7 +248,7 @@ ne mesurait que les utilitaires legacy `denoise_grid`/`deband_grid`.
   `ShareSheet`, pression thermique/mémoire, ni de CPU de tablette 2023. Les
   budgets PLAN §6 sont fixés pour Android ; les chiffres hôte (Apple M4) sont
   une borne optimiste et ne valident pas la porte appareil.
-- **Pas de FFI/Flutter, pas de GPU** : `imagin-render-gpu` reste un squelette ;
+- **Pas de FFI/Flutter, pas de GPU** : `pixelity-render-gpu` reste un squelette ;
   le backend `wgpu`/Vulkan et le chemin zéro-copie ne sont pas mesurés ici.
   L'input-to-photon ≤ 50 ms du pinceau et le rendu des frames Flutter ne sont
   pas couverts (seul le coût Rust par échantillon l'est).
@@ -281,38 +281,38 @@ ne mesurait que les utilitaires legacy `denoise_grid`/`deband_grid`.
 
 ```bash
 # Campagne complète (build release + tous les scénarios + RSS mémoire + cold-ish)
-cd /chemin/vers/ImagIN
-python3 tools/m9_bench.py --output core/imagin-bench/m9/target/m9-results.json
+cd /chemin/vers/Pixelity
+python3 tools/m9_bench.py --output core/pixelity-bench/m9/target/m9-results.json
 
 # Porte M9 (budgets PLAN §6 et régressions > 10 %) — passe sur les métriques M9
 python3 tools/m9_gate.py --scope m9 \
-  --baseline core/imagin-bench/m9/baseline.json \
-  --current core/imagin-bench/m9/target/m9-results.json
+  --baseline core/pixelity-bench/m9/baseline.json \
+  --current core/pixelity-bench/m9/target/m9-results.json
 
 # Porte complète (M9 + M8 restantes) : sort en code 1 sur les 3 budgets M8 connus
 python3 tools/m9_gate.py --scope all \
-  --baseline core/imagin-bench/m9/baseline.json \
-  --current core/imagin-bench/m9/target/m9-results.json
+  --baseline core/pixelity-bench/m9/baseline.json \
+  --current core/pixelity-bench/m9/target/m9-results.json
 
 # Rafraîchir la référence (même hôte uniquement)
-cp core/imagin-bench/m9/target/m9-results.json core/imagin-bench/m9/baseline.json
+cp core/pixelity-bench/m9/target/m9-results.json core/pixelity-bench/m9/baseline.json
 
 # Build et exécution directe du binaire autonome
-cargo build --manifest-path core/imagin-bench/m9/Cargo.toml --release --bin m9_bench
-./core/imagin-bench/m9/target/release/m9_bench --help
-./core/imagin-bench/m9/target/release/m9_bench --only opening/
-./core/imagin-bench/m9/target/release/m9_bench --only panzoom/ --frames 60
-./core/imagin-bench/m9/target/release/m9_bench --only m8/retouch/repair --passes 5
-./core/imagin-bench/m9/target/release/m9_bench --only memory24 --json /tmp/m9-mem.json
-/usr/bin/time -l ./core/imagin-bench/m9/target/release/m9_bench --only memory24
+cargo build --manifest-path core/pixelity-bench/m9/Cargo.toml --release --bin m9_bench
+./core/pixelity-bench/m9/target/release/m9_bench --help
+./core/pixelity-bench/m9/target/release/m9_bench --only opening/
+./core/pixelity-bench/m9/target/release/m9_bench --only panzoom/ --frames 60
+./core/pixelity-bench/m9/target/release/m9_bench --only m8/retouch/repair --passes 5
+./core/pixelity-bench/m9/target/release/m9_bench --only memory24 --json /tmp/m9-mem.json
+/usr/bin/time -l ./core/pixelity-bench/m9/target/release/m9_bench --only memory24
 
 # Cold-ish manuel (fixture + sonde en processus neuf)
-./core/imagin-bench/m9/target/release/m9_bench --write-fixture /tmp/m9-12mp.jpg
-./core/imagin-bench/m9/target/release/m9_bench --cold-probe /tmp/m9-12mp.jpg
+./core/pixelity-bench/m9/target/release/m9_bench --write-fixture /tmp/m9-12mp.jpg
+./core/pixelity-bench/m9/target/release/m9_bench --cold-probe /tmp/m9-12mp.jpg
 
 # Qualité ciblée du nouveau crate
-cargo fmt --manifest-path core/imagin-bench/m9/Cargo.toml -- --check
-cargo clippy --manifest-path core/imagin-bench/m9/Cargo.toml --all-targets -- -D warnings
+cargo fmt --manifest-path core/pixelity-bench/m9/Cargo.toml -- --check
+cargo clippy --manifest-path core/pixelity-bench/m9/Cargo.toml --all-targets -- -D warnings
 python3 -m py_compile tools/m9_bench.py tools/m9_gate.py
 ```
 
@@ -322,5 +322,5 @@ python3 -m py_compile tools/m9_bench.py tools/m9_gate.py
 - `docs/benchmarks/M8-cpu.md`, `docs/benchmarks/M5-couleur.md`,
   `docs/benchmarks/M6-io.md`
 - `docs/adr/0033-retouche-classique-m8-et-effets.md`
-- `core/imagin-bench/m9/src/main.rs`, `core/imagin-bench/m9/baseline.json`
+- `core/pixelity-bench/m9/src/main.rs`, `core/pixelity-bench/m9/baseline.json`
 - `tools/m9_bench.py`, `tools/m9_gate.py`

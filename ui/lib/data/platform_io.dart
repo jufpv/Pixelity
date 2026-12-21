@@ -11,7 +11,7 @@ class PickedDocument {
 
 /// Pont vers les entrées/sorties natives Android (M6).
 ///
-/// Le canal `com.jufpv.imagin/io` est implémenté côté Kotlin. Sur les
+/// Le canal `com.jufpv.pixelity/io` est implémenté côté Kotlin. Sur les
 /// plateformes et dans les tests sans canal, chaque méthode échoue proprement
 /// (valeur nulle / `false`) pour que l'interface ne plante jamais.
 class PlatformIo {
@@ -20,7 +20,7 @@ class PlatformIo {
   /// Instance remplaçable par un double dans les tests.
   static PlatformIo instance = PlatformIo();
 
-  static const MethodChannel _channel = MethodChannel('com.jufpv.imagin/io');
+  static const MethodChannel _channel = MethodChannel('com.jufpv.pixelity/io');
 
   /// Répertoire local d'autosave (`filesDir/autosave`), nul si indisponible.
   Future<String?> getStorageDir() async {

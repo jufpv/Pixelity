@@ -9,11 +9,11 @@
   modifiés concurremment pendant la campagne ; les mesures d'effets ci-dessous
   ont été refaites isolément avec `--only effet/`.
 - **Profil** : `--release` (`lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`)
-- **Outil** : `core/imagin-core/examples/m8_bench.rs`
-  - `cargo run -p imagin-core --release --example m8_bench -- --only effet/ --passes 5`
+- **Outil** : `core/pixelity-core/examples/m8_bench.rs`
+  - `cargo run -p pixelity-core --release --example m8_bench -- --only effet/ --passes 5`
 - **Budgets** : `docs/PLAN.md` §6 et ADR-0033 — opérations M8 **≤ 2 s sur 12 MP**
   (appareil cible tablette Android ; mesure hôte ci-dessous, sans FFI/Flutter).
-- **Portée** : moteur pur `imagin-core` en CPU séquentiel, sans GPU. Les chiffres
+- **Portée** : moteur pur `pixelity-core` en CPU séquentiel, sans GPU. Les chiffres
   Android réels restent à relever (voir §5).
 
 ## 1. Mire et protocole
@@ -217,11 +217,11 @@ hôte sont inclus dans le RSS.
 
 ```bash
 cd core
-cargo run -p imagin-core --release --example m8_bench -- --only effet/ --passes 5
-cargo run -p imagin-core --release --example m8_bench
-cargo run -p imagin-core --release --example m8_bench -- --only bokeh
-cargo clippy -p imagin-core --example m8_bench -- -D warnings
-cargo test -p imagin-core --test m8_effects --test m8_catalog_parity
+cargo run -p pixelity-core --release --example m8_bench -- --only effet/ --passes 5
+cargo run -p pixelity-core --release --example m8_bench
+cargo run -p pixelity-core --release --example m8_bench -- --only bokeh
+cargo clippy -p pixelity-core --example m8_bench -- -D warnings
+cargo test -p pixelity-core --test m8_effects --test m8_catalog_parity
 
 # Pic RSS d'un cas isolé (macOS)
 /usr/bin/time -l ./target/release/examples/m8_bench --passes 1 --warmup 0 --only effet/bokeh
@@ -245,5 +245,5 @@ cargo test -p imagin-core --test m8_effects --test m8_catalog_parity
 - `docs/adr/0033-retouche-classique-m8-et-effets.md`
 - `docs/analysis/specs/M8/EFF-01-11-effets.md`
 - `docs/benchmarks/M5-couleur.md`, `docs/benchmarks/M6-io.md`
-- `core/imagin-core/examples/m8_bench.rs`
-- `core/imagin-core/src/{effects.rs,retouch.rs,auto_retouch.rs}`
+- `core/pixelity-core/examples/m8_bench.rs`
+- `core/pixelity-core/src/{effects.rs,retouch.rs,auto_retouch.rs}`

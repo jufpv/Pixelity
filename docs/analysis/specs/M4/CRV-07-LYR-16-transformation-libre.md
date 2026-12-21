@@ -64,7 +64,7 @@ commande typée.
 
 ## Algorithme de référence
 
-Défini par nous dans `imagin_core` (géométrie `Affine`, rendu, recadrage) et la session.
+Défini par nous dans `pixelity_core` (géométrie `Affine`, rendu, recadrage) et la session.
 
 1. **Modèle** : `Layer.transform` est une `Affine` (translation, échelle, rotation, miroir),
    initialisée à l'identité. Elle est stockée dans la vue aplatie du calque, donc incluse dans

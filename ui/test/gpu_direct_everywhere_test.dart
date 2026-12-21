@@ -1,19 +1,19 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/data/zero_copy_surface.dart';
-import 'package:imagin/domain/catalog.dart' as catalog;
-import 'package:imagin/domain/models.dart';
-import 'package:imagin/domain/session.dart';
-import 'package:imagin/features/editor/canvas_view.dart';
-import 'package:imagin/features/editor/canvas_zoom.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
-import 'package:imagin/features/editor/panels/effects_panel.dart';
-import 'package:imagin/features/editor/panels/layers_panel.dart';
-import 'package:imagin/features/startup/startup_failure_session.dart';
-import 'package:imagin/features/startup/strict_gpu_gate.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/data/zero_copy_surface.dart';
+import 'package:pixelity/domain/catalog.dart' as catalog;
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/domain/session.dart';
+import 'package:pixelity/features/editor/canvas_view.dart';
+import 'package:pixelity/features/editor/canvas_zoom.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/panels/effects_panel.dart';
+import 'package:pixelity/features/editor/panels/layers_panel.dart';
+import 'package:pixelity/features/startup/startup_failure_session.dart';
+import 'package:pixelity/features/startup/strict_gpu_gate.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Double du canal natif zéro-copie pour observer la surface directe.

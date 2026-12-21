@@ -924,96 +924,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "imagin-app"
-version = "0.1.0"
-dependencies = [
- "imagin-core",
-]
-
-[[package]]
-name = "imagin-bench"
-version = "0.1.0"
-dependencies = [
- "imagin-app",
- "imagin-core",
-]
-
-[[package]]
-name = "imagin-color"
-version = "0.1.0"
-dependencies = [
- "imagin-app",
- "imagin-core",
- "lcms2",
-]
-
-[[package]]
-name = "imagin-core"
-version = "0.1.0"
-
-[[package]]
-name = "imagin-ffi"
-version = "0.1.0"
-dependencies = [
- "flutter_rust_bridge",
- "imagin-app",
- "imagin-color",
- "imagin-core",
- "imagin-io",
- "imagin-render-cpu",
- "imagin-render-gpu",
- "jni",
- "ndk-sys",
-]
-
-[[package]]
-name = "imagin-io"
-version = "0.1.0"
-dependencies = [
- "crc32fast",
- "flate2",
- "heif-oxide",
- "image",
- "imagin-app",
- "imagin-core",
- "kamadak-exif",
- "roxmltree",
- "serde",
- "serde_json",
- "zip",
-]
-
-[[package]]
-name = "imagin-ml"
-version = "0.1.0"
-
-[[package]]
-name = "imagin-render-cpu"
-version = "0.1.0"
-dependencies = [
- "cosmic-text",
- "i_overlay",
- "imagin-app",
- "imagin-core",
- "png 0.17.16",
- "rayon",
- "swash",
- "tiny-skia",
-]
-
-[[package]]
-name = "imagin-render-gpu"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "imagin-app",
- "imagin-core",
- "imagin-render-cpu",
- "pollster",
- "wgpu",
-]
-
-[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1487,6 +1397,96 @@ name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+
+[[package]]
+name = "pixelity-app"
+version = "0.1.0"
+dependencies = [
+ "pixelity-core",
+]
+
+[[package]]
+name = "pixelity-bench"
+version = "0.1.0"
+dependencies = [
+ "pixelity-app",
+ "pixelity-core",
+]
+
+[[package]]
+name = "pixelity-color"
+version = "0.1.0"
+dependencies = [
+ "lcms2",
+ "pixelity-app",
+ "pixelity-core",
+]
+
+[[package]]
+name = "pixelity-core"
+version = "0.1.0"
+
+[[package]]
+name = "pixelity-ffi"
+version = "0.1.0"
+dependencies = [
+ "flutter_rust_bridge",
+ "jni",
+ "ndk-sys",
+ "pixelity-app",
+ "pixelity-color",
+ "pixelity-core",
+ "pixelity-io",
+ "pixelity-render-cpu",
+ "pixelity-render-gpu",
+]
+
+[[package]]
+name = "pixelity-io"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "heif-oxide",
+ "image",
+ "kamadak-exif",
+ "pixelity-app",
+ "pixelity-core",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
+name = "pixelity-ml"
+version = "0.1.0"
+
+[[package]]
+name = "pixelity-render-cpu"
+version = "0.1.0"
+dependencies = [
+ "cosmic-text",
+ "i_overlay",
+ "pixelity-app",
+ "pixelity-core",
+ "png 0.17.16",
+ "rayon",
+ "swash",
+ "tiny-skia",
+]
+
+[[package]]
+name = "pixelity-render-gpu"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "pixelity-app",
+ "pixelity-core",
+ "pixelity-render-cpu",
+ "pollster",
+ "wgpu",
+]
 
 [[package]]
 name = "pkg-config"

@@ -89,7 +89,7 @@ class EffectsPanel extends StatefulWidget {
     this.floating = false,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final VoidCallback? onClose;
 
   /// Rend le panneau sous forme de carte flottante (sans en-tête de panneau
@@ -375,7 +375,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
 
   Widget _buildStackItem(
     BuildContext context,
-    ImaginLayer layer,
+    PixelityLayer layer,
     EffectInstance fx,
     int index,
     int count,

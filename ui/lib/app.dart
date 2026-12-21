@@ -10,25 +10,25 @@ import 'domain/session.dart';
 import 'features/documents/documents_screen.dart';
 import 'features/startup/startup_error_screen.dart';
 
-class ImaginApp extends StatefulWidget {
-  const ImaginApp({super.key, required this.session, this.onRetry});
+class PixelityApp extends StatefulWidget {
+  const PixelityApp({super.key, required this.session, this.onRetry});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   /// Relance le démarrage depuis l'écran d'erreur bloquant (optionnel).
-  final Future<ImaginSession> Function()? onRetry;
+  final Future<PixelitySession> Function()? onRetry;
 
   @override
-  State<ImaginApp> createState() => _ImaginAppState();
+  State<PixelityApp> createState() => _PixelityAppState();
 }
 
-class _ImaginAppState extends State<ImaginApp> {
+class _PixelityAppState extends State<PixelityApp> {
   bool _recovered = false;
   bool _retrying = false;
   late String _appSignature;
-  late ImaginSession _session;
+  late PixelitySession _session;
 
-  void _attach(ImaginSession session) {
+  void _attach(PixelitySession session) {
     _session = session;
     _appSignature = _signatureOf(session);
     session.addListener(_onSessionChanged);
@@ -42,7 +42,7 @@ class _ImaginAppState extends State<ImaginApp> {
   }
 
   @override
-  void didUpdateWidget(covariant ImaginApp oldWidget) {
+  void didUpdateWidget(covariant PixelityApp oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != widget.session) {
       _session.removeListener(_onSessionChanged);
@@ -60,7 +60,7 @@ class _ImaginAppState extends State<ImaginApp> {
   }
 
   /// Seuls le thème et la langue pilotent la reconstruction de `MaterialApp`.
-  String _signatureOf(ImaginSession session) =>
+  String _signatureOf(PixelitySession session) =>
       '${session.themeName}\u0000${session.language}';
 
   void _onSessionChanged() {
@@ -108,7 +108,7 @@ class _ImaginAppState extends State<ImaginApp> {
     final strings = AppStrings.forLanguage(_session.language);
     final failure = _session.startupFailure;
     return MaterialApp(
-      title: 'ImagIN',
+      title: 'Pixelity',
       debugShowCheckedModeBanner: false,
       theme: _buildLightTheme(),
       darkTheme: buildTheme(),

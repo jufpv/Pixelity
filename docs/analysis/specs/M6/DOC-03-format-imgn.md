@@ -1,6 +1,6 @@
 # DOC-03 — Format natif `.imgn`
 
-- Statut : livré (M6 ; 5 tests `imagin-io/tests/imgn.rs`, tests FFI/Dart, `io_bench` hôte ; limites ci-dessous)
+- Statut : livré (M6 ; 5 tests `pixelity-io/tests/imgn.rs`, tests FFI/Dart, `io_bench` hôte ; limites ci-dessous)
 - Domaine : documents
 - Cible : MVP
 - Jalon : M6
@@ -13,8 +13,8 @@
 | SRC-02 | G:open-document — https://support.apple.com/guide/pixelmator-pro/open-document/mac | 2026-12-14 | Guide v5.0 : réouverture d'un document natif en restaurant calques, réglages et propriétés (reformulé). |
 | SRC-03 | G:sidecar — https://support.apple.com/guide/pixelmator-pro/sidecar/mac | 2026-12-14 | Guide v5.0 : fichiers sidecar associés au modèle de stockage macOS de la référence ; non repris, un `.imgn` est autonome (reformulé). |
 | SRC-04 | `docs/ARCHITECTURE.md` §8.1, `docs/PLAN.md` §8 (ADR-0004), `docs/adr/0004-*.md` | 2026-12-14 | Décision : conteneur ZIP versionné `.imgn` avec manifeste JSON lisible et schéma `MAJOR.MINOR`, écriture atomique fichier temporaire + `fsync` + `rename`, refus d'un `MAJOR` inconnu. |
-| SRC-05 | `core/imagin-app/src/archive.rs`, `core/imagin-io/src/imgn.rs`, `core/imagin-io/src/lib.rs` | 2026-12-14 | `SessionArchive` complet (document, calques, sélection, contenu, réglages, contrôles, dimensions source, recadrage, sélection, avant-plan, `preview_bypass`), `IMGN_SCHEMA_VERSION = "1.0"`, `write_archive`/`read_archive`/`write_archive_file`/`read_archive_file`, `IoError`. |
-| SRC-06 | `core/imagin-core/src/{tree.rs,layer.rs,controls.rs,crop.rs,tile.rs,geom.rs}`, `ui/lib/domain/session.dart` | 2026-12-14 | Structures sérialisées : `Layer` (dont `transform: Affine`, `adjustment_instance`, `has_mask`, `depth`), `AppliedAdjustment`, `ControlStore` (`Number`/`Choice`), `CropSpec`, `TileGrid` 256² RGBA8 creux, `Affine { a, b, c, d, e, f }`, `Rgba8`. |
+| SRC-05 | `core/pixelity-app/src/archive.rs`, `core/pixelity-io/src/imgn.rs`, `core/pixelity-io/src/lib.rs` | 2026-12-14 | `SessionArchive` complet (document, calques, sélection, contenu, réglages, contrôles, dimensions source, recadrage, sélection, avant-plan, `preview_bypass`), `IMGN_SCHEMA_VERSION = "1.0"`, `write_archive`/`read_archive`/`write_archive_file`/`read_archive_file`, `IoError`. |
+| SRC-06 | `core/pixelity-core/src/{tree.rs,layer.rs,controls.rs,crop.rs,tile.rs,geom.rs}`, `ui/lib/domain/session.dart` | 2026-12-14 | Structures sérialisées : `Layer` (dont `transform: Affine`, `adjustment_instance`, `has_mask`, `depth`), `AppliedAdjustment`, `ControlStore` (`Number`/`Choice`), `CropSpec`, `TileGrid` 256² RGBA8 creux, `Affine { a, b, c, d, e, f }`, `Rgba8`. |
 | SRC-07 | `docs/FEATURES.md` §1 (DOC-03), `docs/PLAN.md` §5 (M6) | 2026-12-14 | Format natif `.imgn` (conteneur ZIP versionné), aller-retour sans perte, historique non sérialisé, polices/texte/vecteur en M7. |
 
 Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
@@ -296,4 +296,4 @@ Défini par nous, sans parenté avec un format propriétaire ; seuls ZIP (DEFLAT
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M6 | Livré et vérifié localement (hôte ; 5 tests `imgn`, tests FFI/Dart ; APK debug compilé ; SAF non testé appareil) | `core/imagin-io/src/imgn.rs` (`IMGN_SCHEMA_VERSION = "1.0"`, `write_archive`/`read_archive`/`write_archive_file`/`read_archive_file`, DEFLATE + `DateTime::default()`, `zip = 9.9`, `validate_header_consistency()`, `empty_archive`/`corrupt_archive`/`invalid_tile`/`invalid_archive`/`unsupported_schema`) ; `core/imagin-app/src/archive.rs` (`SessionArchive`) ; `core/imagin-io/tests/imgn.rs` (5 tests verts) ; `core/imagin-ffi/src/api/engine.rs` (`save_native_document`, `open_document_bytes`) ; test Dart « sauvegarde native .imgn puis réouverture » ; `docs/benchmarks/M6-io.md` §3 (12 MP : 190,96 ms / 27,17 ms, 2,88 Mo, 192 tuiles identiques 50 331 648 o). Limites : pas d'historique undo, pas de vignette, `write_archive_file`/SAF non mesurés/non testés appareil, WAL complet coûteux. |
+| 2026-12-14 | M6 | Livré et vérifié localement (hôte ; 5 tests `imgn`, tests FFI/Dart ; APK debug compilé ; SAF non testé appareil) | `core/pixelity-io/src/imgn.rs` (`IMGN_SCHEMA_VERSION = "1.0"`, `write_archive`/`read_archive`/`write_archive_file`/`read_archive_file`, DEFLATE + `DateTime::default()`, `zip = 9.9`, `validate_header_consistency()`, `empty_archive`/`corrupt_archive`/`invalid_tile`/`invalid_archive`/`unsupported_schema`) ; `core/pixelity-app/src/archive.rs` (`SessionArchive`) ; `core/pixelity-io/tests/imgn.rs` (5 tests verts) ; `core/pixelity-ffi/src/api/engine.rs` (`save_native_document`, `open_document_bytes`) ; test Dart « sauvegarde native .imgn puis réouverture » ; `docs/benchmarks/M6-io.md` §3 (12 MP : 190,96 ms / 27,17 ms, 2,88 Mo, 192 tuiles identiques 50 331 648 o). Limites : pas d'historique undo, pas de vignette, `write_archive_file`/SAF non mesurés/non testés appareil, WAL complet coûteux. |

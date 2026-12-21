@@ -15,8 +15,8 @@
 | SRC-04 | G:auto-crop — https://support.apple.com/guide/pixelmator-pro/pixc21dd3a40/mac | 2026-12-15 | Guide v5.0 : recadrage et redressement automatiques, notamment détection d'horizon/inclinaison (reformulé). |
 | SRC-05 | G:crop-straighten — https://support.apple.com/guide/pixelmator-pro/pixb0ea7e75d/mac | 2026-12-15 | Guide v5.0 : recadrage non destructif et redressement par rotation/réglage d'angle (reformulé). |
 | SRC-06 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Réglage `superResolution` : `factor` choix `×1,5`/`×2`/`×3`/`×4`, `denoise` bascule (défaut 1), `face` bascule (défaut 1), `engine` choix `Local (recommandé)`/`Serveur`. Outil `crop` : `ratio`, `straighten` −45..45° (pas 0,1°), `cropOverlay`, `deleteOutside`, `resetCrop`. |
-| SRC-07 | `docs/FEATURES.md` §11 (AIM-01, AIM-02, AIM-03, AIM-05), `docs/PLAN.md` §5 (M8, M11), `docs/ARCHITECTURE.md` §2, §3.1, §7.3 | 2026-12-15 | M8 : super-résolution, détourage, amélioration et recadrage/redressement automatiques par algorithmes **classiques déterministes sans modèle IA** ; M11 : modèles locaux ONNX optionnels derrière le port `imagin-ml`, repli intégral sur les algorithmes classiques M8. |
-| SRC-08 | `core/imagin-core/src/auto_retouch.rs`, `core/imagin-core/src/adjustments.rs` (M5), ADR-0021, ADR-0033 | 2026-12-15 | Socle pur `imagin-core::auto_retouch` (en cours) ; recadrage non destructif par spécification affine (ADR-0021) ; réglages M5 `whiteBalance`/`exposure`/`levels`/`curves`/`vibrance` disponibles pour appliquer l'amélioration auto sans écraser les pixels ; `superResolution` M5 était une identité documentée sans modèle ; ADR-0033 fixe la stratégie classique + port M11 optionnel. |
+| SRC-07 | `docs/FEATURES.md` §11 (AIM-01, AIM-02, AIM-03, AIM-05), `docs/PLAN.md` §5 (M8, M11), `docs/ARCHITECTURE.md` §2, §3.1, §7.3 | 2026-12-15 | M8 : super-résolution, détourage, amélioration et recadrage/redressement automatiques par algorithmes **classiques déterministes sans modèle IA** ; M11 : modèles locaux ONNX optionnels derrière le port `pixelity-ml`, repli intégral sur les algorithmes classiques M8. |
+| SRC-08 | `core/pixelity-core/src/auto_retouch.rs`, `core/pixelity-core/src/adjustments.rs` (M5), ADR-0021, ADR-0033 | 2026-12-15 | Socle pur `pixelity-core::auto_retouch` (en cours) ; recadrage non destructif par spécification affine (ADR-0021) ; réglages M5 `whiteBalance`/`exposure`/`levels`/`curves`/`vibrance` disponibles pour appliquer l'amélioration auto sans écraser les pixels ; `superResolution` M5 était une identité documentée sans modèle ; ADR-0033 fixe la stratégie classique + port M11 optionnel. |
 | SRC-09 | Concepts publics : interpolation de Lanczos, modèles de couleur de fond + segmentation par propagation/geodesic, balance des blancs gray-world, détection d'horizon par gradients/Hough, statistiques de percentiles | 2026-12-15 | Concepts classiques publics ; formules, seuils et architecture retenus définis par nous, aucune implémentation tierce ni modèle pré-entraîné copié. |
 
 Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
@@ -49,7 +49,7 @@ optionnelle par modèles locaux en M11.
 - Interaction avec : historique (une entrée par action, paramètres inclus), annulation exacte,
   sélection/masques (AIM-02), pile de réglages/crop non destructif, export (AIM-01 applique
   l'agrandissement sur le document/calque cible), M11 optionnel (ces mêmes actions peuvent
-  déléguer au port `imagin-ml` si un modèle compatible est installé, avec repli classique
+  déléguer au port `pixelity-ml` si un modèle compatible est installé, avec repli classique
   transparent).
 
 ## Paramètres
@@ -93,7 +93,7 @@ optionnelle par modèles locaux en M11.
 Défini par nous, déterministe, sans IA ni modèle en M8 ; calculs en linéaire prémultiplié `f32`
 (sauf mentions en sRGB encodé), alpha préservé, bornage `[0,1]` et écriture RGBA8 déterministe.
 Aucune horloge, aucun RNG global, aucun réseau. Les algorithmes sont regroupés dans
-`imagin-core::auto_retouch` (pur) avec éventuels helpers de rendu CPU par tuiles.
+`pixelity-core::auto_retouch` (pur) avec éventuels helpers de rendu CPU par tuiles.
 
 ### AIM-01 — Super-résolution classique
 
@@ -192,7 +192,7 @@ Aucune horloge, aucun RNG global, aucun réseau. Les algorithmes sont regroupés
    Déterminisme : mêmes pixels d'entrée → mêmes paramètres et même rendu. Performance :
    statistiques ≤ 100 ms sur 12 MP (échantillonnage), application ≤ 300 ms (budget M5).
 6. **M11.** Un modèle optionnel pourra proposer des paramètres (ou une correction locale) via
-   le port `imagin-ml` ; en son absence, l'algorithme ci-dessus reste la référence et le
+   le port `pixelity-ml` ; en son absence, l'algorithme ci-dessus reste la référence et le
    repli.
 
 ### AIM-05 — Recadrage et redressement automatiques
@@ -324,7 +324,7 @@ Aucune horloge, aucun RNG global, aucun réseau. Les algorithmes sont regroupés
 - [ ] M11-ready : aucune API M8 ne fige l'absence de ML (un port optionnel pourra être branché
       sans casser les commandes) ; le repli classique reste testé comme référence.
       **Partiel** : types d'options et refus `Serveur` préparent M11 ; aucune interface de port
-      `imagin-ml` ni modèle/branchement n'existe encore ; repli classique testé.
+      `pixelity-ml` ni modèle/branchement n'existe encore ; repli classique testé.
 - [x] UI : actions atteignables en ≤ 3 gestes, cibles ≥ 48 dp, indicateurs de progression pour
       les opérations longues, messages clairs pour les refus/garde-fous, aucun libellé de
       marque ; `flutter analyze` sans avertissement.
@@ -339,7 +339,7 @@ Aucune horloge, aucun RNG global, aucun réseau. Les algorithmes sont regroupés
 
 - **Intégration livrée** : commandes session `AutoEnhance`, `RemoveBackground`, `AutoCrop`,
   `SuperResolution` ; FFI `auto_enhance`, `remove_background`, `auto_crop`, `super_resolution`
-  et DTO ; `ImaginSession`/`FfiSession`/`MockSession` ; panneau `AutoActionsPanel` via menu
+  et DTO ; `PixelitySession`/`FfiSession`/`MockSession` ; panneau `AutoActionsPanel` via menu
   Plus. Effets non destructifs : AIM-03 ajoute des réglages M5 (whiteBalance wrappé,
   exposure/contraste, levels inBlack/inWhite/gamma, vibrance/saturation) ou une exposition
   neutre si image neutre, une entrée d'historique, aucune écriture de pixels ; AIM-02 écrit un
@@ -370,7 +370,7 @@ Aucune horloge, aucun RNG global, aucun réseau. Les algorithmes sont regroupés
     `upscale_bilinear` 902,3 ms (hôte, campagnes antérieures pour ces lignes) ; aucune mesure
     Android, ni de `super_resolution_grid`, `detect_straighten_angle`,
     `analyze_auto_enhance` en 12 MP.
-- **Vérifications** : `m8_auto_retouch.rs` 16, `imagin-app/tests/m8_auto_actions.rs` 9, FFI
+- **Vérifications** : `m8_auto_retouch.rs` 16, `pixelity-app/tests/m8_auto_actions.rs` 9, FFI
   `m8_actions_automatiques_via_le_pont` 1, Flutter `m8_auto_actions_test.dart` 6 (MockSession
   4, panneau 1, pont FFI 1). Voir `docs/M8.md` §3–§4.4.
 
@@ -413,5 +413,5 @@ Aucune horloge, aucun RNG global, aucun réseau. Les algorithmes sont regroupés
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/AIM-02-03-05-actions-automatiques.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/auto_retouch.rs` (socle M8), `core/imagin-core/src/adjustments.rs` (opérateurs M5 réutilisés), ADR-0021 (crop non destructif). |
-| 2026-12-16 | Audit après fusion (`bc51d9a`) | AIM-01/02/03/05 intégrés session/FFI/Dart/UI, non destructifs et annulables ; limites classiques, pas de golden/12 MP/Android | `m8_auto_retouch.rs` 16 verts, `imagin-app/tests/m8_auto_actions.rs` 9 verts, FFI 1 test M8 actions, Flutter `m8_auto_actions_test.dart` 6 verts (dont FFI Dart), benchmark hôte `background_mask` 472,3 ms ; voir `docs/M8.md` §3, §4.4, §4.6. |
+| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/AIM-02-03-05-actions-automatiques.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/pixelity-core/src/auto_retouch.rs` (socle M8), `core/pixelity-core/src/adjustments.rs` (opérateurs M5 réutilisés), ADR-0021 (crop non destructif). |
+| 2026-12-16 | Audit après fusion (`bc51d9a`) | AIM-01/02/03/05 intégrés session/FFI/Dart/UI, non destructifs et annulables ; limites classiques, pas de golden/12 MP/Android | `m8_auto_retouch.rs` 16 verts, `pixelity-app/tests/m8_auto_actions.rs` 9 verts, FFI 1 test M8 actions, Flutter `m8_auto_actions_test.dart` 6 verts (dont FFI Dart), benchmark hôte `background_mask` 472,3 ms ; voir `docs/M8.md` §3, §4.4, §4.6. |

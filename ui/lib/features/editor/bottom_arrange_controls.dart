@@ -11,7 +11,7 @@ import 'warp_tool_controller.dart';
 
 const String _arrangeOwnerId = 'tool:arrange';
 
-String _arrangeMode(ImaginSession session) {
+String _arrangeMode(PixelitySession session) {
   final control = controlById(
     toolById('arrange')?.options ?? session.activeTool.options,
     'mode',
@@ -31,7 +31,7 @@ class BottomArrangeModeSwitch extends StatelessWidget {
     this.controller,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final WarpToolController? controller;
 
   @override
@@ -75,7 +75,7 @@ class BottomArrangeModeSwitch extends StatelessWidget {
 class BottomArrangeControls extends StatelessWidget {
   const BottomArrangeControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {

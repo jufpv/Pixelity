@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Descripteur d'une surface Android enregistrée pour le chemin zéro-copie
-/// (M9). Miroir Dart de `imagin_app::ports::ExternalSurfaceDescriptor`.
+/// (M9). Miroir Dart de `pixelity_app::ports::ExternalSurfaceDescriptor`.
 class ZeroCopySurfaceDescriptor {
   const ZeroCopySurfaceDescriptor({
     required this.textureId,
@@ -170,7 +170,7 @@ extension ZeroCopySurfaceCanvasHost on ZeroCopySurfaceHost {
   }
 }
 
-/// Implémentation adossée au canal Android `com.jufpv.imagin/zero_copy`
+/// Implémentation adossée au canal Android `com.jufpv.pixelity/zero_copy`
 /// ([ZeroCopyTexturePlugin]). Sans canal (hôte, tests, plateformes non
 /// supportées), chaque méthode échoue proprement sans exception.
 class PlatformZeroCopySurface implements ZeroCopySurfaceHost {
@@ -180,7 +180,7 @@ class PlatformZeroCopySurface implements ZeroCopySurfaceHost {
   static PlatformZeroCopySurface instance = PlatformZeroCopySurface();
 
   static const MethodChannel _channel = MethodChannel(
-    'com.jufpv.imagin/zero_copy',
+    'com.jufpv.pixelity/zero_copy',
   );
 
   @override

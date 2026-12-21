@@ -1,4 +1,4 @@
-# ImagIN — Plan directeur
+# Pixelity — Plan directeur
 
 | | |
 |---|---|
@@ -191,7 +191,7 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 - Panneaux : calques (27 modes de fusion, masques, groupes), 18 réglages, 31 effets, couleur
   (roue, harmonies, nuancier), historique, bibliothèque de pinceaux et formes.
 - Export (8 formats, qualité, échelle, profil, métadonnées), propriétés du document, espaces de travail.
-- Contrat `ImaginSession` figé ; `MockSession` en mémoire ; tests de fumée et captures de référence.
+- Contrat `PixelitySession` figé ; `MockSession` en mémoire ; tests de fumée et captures de référence.
 - **DoD** : `flutter analyze` sans avertissement, tests verts, toutes les fonctions de `FEATURES.md`
   ont un point d'entrée UI atteignable, captures générées dans `docs/screenshots/`.
 
@@ -199,7 +199,7 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 
 - Workspace Cargo, crates vides mais compilantes, `cargo deny`, `clippy -D warnings`, `rustfmt`.
 - Pont `flutter_rust_bridge` v2 : commande, flux d'événements, erreurs typées.
-- `ImaginSession` implémenté par l'adaptateur FFI ; `MockSession` conservé comme double de test.
+- `PixelitySession` implémenté par l'adaptateur FFI ; `MockSession` conservé comme double de test.
 - CI : build Android arm64 + x86_64, tests Rust, `flutter analyze`, tests Flutter.
 - **DoD** : APK debug installable, latence de commande < 16 ms, aucune régression UI.
 
@@ -263,7 +263,7 @@ Glossaire + diagramme : `Document → Layer[] (Raster | Vector | Text | Group | 
 ### M11 — Intégration IA locale (facultative, après v1)
 
 - Modèles locaux optionnels pour le débruitage, le détourage/segmentation, la super-résolution et
-  l'amélioration automatique ; ONNX Runtime Mobile derrière le port `imagin-ml`.
+  l'amélioration automatique ; ONNX Runtime Mobile derrière le port `pixelity-ml`.
 - **DoD** : modèles < 30 Mo, inférence < 2 s sur 12 MP, licences compatibles, téléchargement
   optionnel et repli intégral sur les algorithmes classiques de M8 quand aucun modèle n'est installé.
 
@@ -433,15 +433,15 @@ en séquence, avec revue aux portes de jalon.
 ├── core/                       # workspace Rust (cœur hexagonal)
 │   ├── Cargo.toml
 │   ├── rust-toolchain.toml
-│   ├── imagin-core/            # domaine pur
-│   ├── imagin-app/             # cas d'usage + ports
-│   ├── imagin-render-cpu/
-│   ├── imagin-render-gpu/
-│   ├── imagin-io/
-│   ├── imagin-color/
-│   ├── imagin-ml/
-│   ├── imagin-ffi/
-│   ├── imagin-bench/
+│   ├── pixelity-core/            # domaine pur
+│   ├── pixelity-app/             # cas d'usage + ports
+│   ├── pixelity-render-cpu/
+│   ├── pixelity-render-gpu/
+│   ├── pixelity-io/
+│   ├── pixelity-color/
+│   ├── pixelity-ml/
+│   ├── pixelity-ffi/
+│   ├── pixelity-bench/
 │   └── tests/golden/           # corpus + attendus (assets produits par nous)
 ├── ui/                         # application Flutter (Android d'abord)
 │   ├── pubspec.yaml

@@ -23,7 +23,7 @@ class AdjustmentClipboard {
     _choices = const {};
   }
 
-  static void copy(ImaginSession session, String ownerId, AdjustmentSpec spec) {
+  static void copy(PixelitySession session, String ownerId, AdjustmentSpec spec) {
     final values = adjustmentValuesOf(session, ownerId, spec);
     _spec = spec;
     _numbers = Map.unmodifiable(values.numbers);
@@ -32,7 +32,7 @@ class AdjustmentClipboard {
 
   /// Colle les valeurs compatibles sur [ownerId] et renvoie le nombre de
   /// contrôles écrits.
-  static int paste(ImaginSession session, String ownerId, AdjustmentSpec target) {
+  static int paste(PixelitySession session, String ownerId, AdjustmentSpec target) {
     if (_spec == null) return 0;
     var applied = 0;
     for (final control in target.controls) {
@@ -62,7 +62,7 @@ class AdjustmentClipboard {
 /// Valeurs courantes d'un réglage pour [ownerId], réparties entre contrôles
 /// numériques et contrôles de choix.
 ({Map<String, num> numbers, Map<String, String> choices}) adjustmentValuesOf(
-  ImaginSession session,
+  PixelitySession session,
   String ownerId,
   AdjustmentSpec spec,
 ) {

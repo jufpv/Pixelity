@@ -16,7 +16,7 @@ import 'vector_tools.dart';
 class BottomNodesControls extends StatelessWidget {
   const BottomNodesControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   Widget _actionButton({
     required Key key,

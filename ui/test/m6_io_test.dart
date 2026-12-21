@@ -1,15 +1,15 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/app.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/data/platform_io.dart';
-import 'package:imagin/domain/models.dart';
-import 'package:imagin/domain/session.dart';
-import 'package:imagin/features/documents/documents_screen.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
-import 'package:imagin/features/editor/export_sheet.dart';
+import 'package:pixelity/app.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/data/platform_io.dart';
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/domain/session.dart';
+import 'package:pixelity/features/documents/documents_screen.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/export_sheet.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _FileCall {
@@ -114,7 +114,7 @@ class _ExportSession extends _TrackingSession {
   }
 }
 
-Future<void> _pumpEditor(WidgetTester tester, ImaginSession session) async {
+Future<void> _pumpEditor(WidgetTester tester, PixelitySession session) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(900, 1300);
   addTearDown(tester.view.reset);
@@ -157,7 +157,7 @@ void main() {
         name: 'photo.png',
         bytes: Uint8List.fromList([1, 2, 3, 4]),
       );
-      await tester.pumpWidget(ImaginApp(session: session));
+      await tester.pumpWidget(PixelityApp(session: session));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Ouvrir'));
@@ -179,7 +179,7 @@ void main() {
         name: 'MonProjet.imgn',
         bytes: Uint8List.fromList([0x50, 0x4B, 0x03, 0x04]),
       );
-      await tester.pumpWidget(ImaginApp(session: session));
+      await tester.pumpWidget(PixelityApp(session: session));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Ouvrir'));
@@ -226,7 +226,7 @@ void main() {
     testWidgets('annuler l\'import ne modifie rien', (tester) async {
       final session = _TrackingSession();
       fake.picked = null;
-      await tester.pumpWidget(ImaginApp(session: session));
+      await tester.pumpWidget(PixelityApp(session: session));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Ouvrir'));
@@ -245,7 +245,7 @@ void main() {
         name: 'corrompu.imgn',
         bytes: Uint8List.fromList([0]),
       );
-      await tester.pumpWidget(ImaginApp(session: session));
+      await tester.pumpWidget(PixelityApp(session: session));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Ouvrir'));
@@ -560,7 +560,7 @@ void main() {
       fake.storageDir = '/data/autosave';
       final session = _TrackingSession()..recoverResult = true;
 
-      await tester.pumpWidget(ImaginApp(session: session));
+      await tester.pumpWidget(PixelityApp(session: session));
       await tester.pumpAndSettle();
 
       expect(fake.storageDirCalls, 1);
@@ -584,7 +584,7 @@ void main() {
         fake.storageDir = null;
         final session = _TrackingSession()..recoverResult = true;
 
-        await tester.pumpWidget(ImaginApp(session: session));
+        await tester.pumpWidget(PixelityApp(session: session));
         await tester.pumpAndSettle();
 
         expect(fake.storageDirCalls, 1);
@@ -598,7 +598,7 @@ void main() {
       fake.storageDir = '/data/autosave';
       final session = _TrackingSession()..recoverResult = false;
 
-      await tester.pumpWidget(ImaginApp(session: session));
+      await tester.pumpWidget(PixelityApp(session: session));
       await tester.pumpAndSettle();
 
       expect(session.configured, ['/data/autosave']);

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/adjustment_clipboard.dart';
-import 'package:imagin/domain/catalog.dart' as catalog;
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/adjustment_clipboard.dart';
+import 'package:pixelity/domain/catalog.dart' as catalog;
 
 void main() {
   setUp(AdjustmentClipboard.clear);

@@ -1,4 +1,4 @@
-# ImagIN — Architecture
+# Pixelity — Architecture
 
 > Cœur **hexagonal en Rust**, UI **Flutter**, une seule source de vérité pour le rendu.
 > Ce document fige les invariants ; les détails évoluent par ADR.
@@ -17,27 +17,27 @@
 │  └───────────────▲──────────────────────────────┬──────────────────────────┘   │
 │                  │ événements (stream)          │ commandes (intent)            │
 │  ┌───────────────┴──────────────────────────────▼──────────────────────────┐   │
-│  │                        imagin-ffi (pont, DTO, erreurs)                   │   │
+│  │                        pixelity-ffi (pont, DTO, erreurs)                   │   │
 │  └───────────────▲──────────────────────────────┬──────────────────────────┘   │
 │                  │ Frame {tiles, dirty rect}    │ Command                    │
 │  ┌───────────────┴──────────────────────────────▼──────────────────────────┐   │
-│  │  imagin-app — cas d'usage, ports, SessionActor, bus de commandes        │   │
+│  │  pixelity-app — cas d'usage, ports, SessionActor, bus de commandes        │   │
 │  └───────▲──────────────▲───────────────▲──────────────▲───────────────────┘   │
 │          │              │               │              │                       │
 │  ┌───────┴────┐ ┌───────┴─────┐ ┌───────┴──────┐ ┌─────┴────────┐              │
-│  │imagin-core │ │render-cpu   │ │   imagin-io  │ │ imagin-color │              │
+│  │pixelity-core │ │render-cpu   │ │   pixelity-io  │ │ pixelity-color │              │
 │  │ (domaine)  │ │render-gpu   │ │ codecs/RAW   │ │ ICC, LUT     │              │
 │  └────────────┘ └─────────────┘ └──────────────┘ └──────────────┘              │
-│                        └────────── imagin-ml (ONNX) ───────────┘              │
+│                        └────────── pixelity-ml (ONNX) ───────────┘              │
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
 Règles de dépendance (vérifiées en CI par `cargo-deny` + un test d'architecture) :
 
-- `imagin-core` : **zéro dépendance** à l'OS, au GPU, au FS, au temps. Pur, testable, `no_std`-compatible si possible.
-- `imagin-app` dépend de `core` uniquement + définit les **ports** (traits).
+- `pixelity-core` : **zéro dépendance** à l'OS, au GPU, au FS, au temps. Pur, testable, `no_std`-compatible si possible.
+- `pixelity-app` dépend de `core` uniquement + définit les **ports** (traits).
 - Les adaptateurs (`render-*`, `io`, `color`, `ml`) dépendent de `app` (pour implémenter les ports) et de leurs bibliothèques tierces.
-- `imagin-ffi` est le seul crate à parler à Dart ; il ne contient aucune règle métier.
+- `pixelity-ffi` est le seul crate à parler à Dart ; il ne contient aucune règle métier.
 
 ---
 
@@ -45,19 +45,19 @@ Règles de dépendance (vérifiées en CI par `cargo-deny` + un test d'architect
 
 | Crate | Rôle | Dépendances clés |
 |---|---|---|
-| `imagin-core` | Document, calques, tuiles, blending, historique, géométrie, sélections, pinceau/gomme, recadrage, transformations, **profils couleur purs, réglages, histogramme**, pipeline de rendu (description) | aucune (éventuellement `glam`, `smallvec`) |
-| `imagin-app` | Cas d'usage (open, edit, export), ports (dont `DocumentJournal`), `SessionArchive` (M6), `SessionActor`, undo/redo transactionnel, recettes, commandes M5/M6 (`OpenArchive`, journal, réglages avec contrôles, avant/après, profil, histogramme) | `core`, `thiserror` |
-| `imagin-render-cpu` | Rendu de référence déterministe, rasterisation vectorielle, texte, effets, 24 goldens (12 M3 + 4 M4 + 8 M5), benchmarks composition/trait/réglages | `tiny-skia`, `cosmic-text`, `swash`, `lyon`, `rayon` |
-| `imagin-render-gpu` | Viewport temps réel, composition par passes | `wgpu`, `bytemuck` |
-| `imagin-io` | **Codecs réels** PNG/JPEG/WebP/TIFF (`image = 0.25.8`), HEIC en lecture (`heif-oxide`), EXIF/orientation/DPI/ICC, conteneur `.imgn` 1.0 (ZIP/DEFLATE déterministe, `.imgnr`), WAL `WalJournal` (M6) | `image`, `heif-oxide`, `kamadak-exif`, `zip = 9.9`, `crc32fast`, `serde`, `serde_json` |
-| `imagin-color` | **Profils ICC, conversions RGBA8 via `lcms2`, validation ΔE00** (M5) ; LUT 3D différée (non livrée en M6) | `lcms2` |
-| `imagin-ml` | Super-résolution, débruitage, segmentation (M11 facultative) | `ort` (ONNX Runtime Mobile), *feature-gated* |
-| `imagin-ffi` | API Dart (contrat **0.6.0**), DTO, mapping d'erreurs, frames, histogramme, **export réel, `.imgn`, ouverture d'octets, stockage/reprise WAL** (M6) | `flutter_rust_bridge`, `imagin-io`, `imagin-color` |
-| `imagin-bench` | Mesures de latence reproductibles (std) ; criterion et goldens en M3/M9 | aucune (std) |
+| `pixelity-core` | Document, calques, tuiles, blending, historique, géométrie, sélections, pinceau/gomme, recadrage, transformations, **profils couleur purs, réglages, histogramme**, pipeline de rendu (description) | aucune (éventuellement `glam`, `smallvec`) |
+| `pixelity-app` | Cas d'usage (open, edit, export), ports (dont `DocumentJournal`), `SessionArchive` (M6), `SessionActor`, undo/redo transactionnel, recettes, commandes M5/M6 (`OpenArchive`, journal, réglages avec contrôles, avant/après, profil, histogramme) | `core`, `thiserror` |
+| `pixelity-render-cpu` | Rendu de référence déterministe, rasterisation vectorielle, texte, effets, 24 goldens (12 M3 + 4 M4 + 8 M5), benchmarks composition/trait/réglages | `tiny-skia`, `cosmic-text`, `swash`, `lyon`, `rayon` |
+| `pixelity-render-gpu` | Viewport temps réel, composition par passes | `wgpu`, `bytemuck` |
+| `pixelity-io` | **Codecs réels** PNG/JPEG/WebP/TIFF (`image = 0.25.8`), HEIC en lecture (`heif-oxide`), EXIF/orientation/DPI/ICC, conteneur `.imgn` 1.0 (ZIP/DEFLATE déterministe, `.imgnr`), WAL `WalJournal` (M6) | `image`, `heif-oxide`, `kamadak-exif`, `zip = 9.9`, `crc32fast`, `serde`, `serde_json` |
+| `pixelity-color` | **Profils ICC, conversions RGBA8 via `lcms2`, validation ΔE00** (M5) ; LUT 3D différée (non livrée en M6) | `lcms2` |
+| `pixelity-ml` | Super-résolution, débruitage, segmentation (M11 facultative) | `ort` (ONNX Runtime Mobile), *feature-gated* |
+| `pixelity-ffi` | API Dart (contrat **0.6.0**), DTO, mapping d'erreurs, frames, histogramme, **export réel, `.imgn`, ouverture d'octets, stockage/reprise WAL** (M6) | `flutter_rust_bridge`, `pixelity-io`, `pixelity-color` |
+| `pixelity-bench` | Mesures de latence reproductibles (std) ; criterion et goldens en M3/M9 | aucune (std) |
 
 ---
 
-## 3. Domaine (`imagin-core`)
+## 3. Domaine (`pixelity-core`)
 
 ### 3.1 Modèle
 
@@ -69,7 +69,7 @@ Deux représentations coopèrent (ADR-0018) :
   consommé par le compositeur.
 
 ```rust
-// imagin-core::tree — modèle de rendu (M3)
+// pixelity-core::tree — modèle de rendu (M3)
 pub struct DocModel {
     pub width: u32, pub height: u32,             // canevas de sortie effectif
     pub source_width: u32, pub source_height: u32, // espace des tuiles sources
@@ -100,7 +100,7 @@ pub struct ContentMap {              // contenu raster par identifiant de calque
 ```
 
 ```rust
-// imagin-core::tile — stockage (M3, ADR-0007)
+// pixelity-core::tile — stockage (M3, ADR-0007)
 pub struct Tile { /* RGBA8 sRGB droit, 256×256 = 256 Kio */ }
 pub struct TileGrid { /* grille creuse BTreeMap<TileId, Arc<Tile>> */ }
 pub struct DirtyRegion { /* rectangles sales fusionnés, bornés à 64 */ }
@@ -116,7 +116,7 @@ Invariants :
   s'exécutent en **linéaire prémultiplié**. Le stockage est en sRGB 8 bits, converti au
   moment de la composition (tables déterministes).
 - **Modes de fusion** : les 27 libellés du catalogue sont implémentés par
-  `imagin_core::blend::BlendMode` selon le modèle W3C + PDF ; `PassThrough` ne
+  `pixelity_core::blend::BlendMode` selon le modèle W3C + PDF ; `PassThrough` ne
   concerne que les groupes.
 - **Groupes** : composés isolément dès qu'ils portent une opacité, un masque ou
   un mode autre que `Normal`/`Traversant` ; sinon les enfants sont composés
@@ -125,7 +125,7 @@ Invariants :
 ### 3.2 Historique
 
 ```rust
-// imagin-core::undo (M3, ADR-0017)
+// pixelity-core::undo (M3, ADR-0017)
 pub struct DocHistory<T> { /* instantanés + index + profondeur + budget octets */ }
 impl<T> DocHistory<T> {
     pub fn push(&mut self, entry: HistoryEntry, state: T, delta_bytes: usize);
@@ -167,15 +167,15 @@ Cela rend les outils testables sans UI et identiques sur Android et macOS.
 
 **M4** matérialise ces principes avec des modules purs :
 
-- `imagin_core::selection` : masque `TileGrid` creux (couverture dans le canal
+- `pixelity_core::selection` : masque `TileGrid` creux (couverture dans le canal
   `r`, tuile absente = 0), primitives rectangle/ellipse/lasso/polygone/baguette
   magique/plage de couleurs, combinaisons, inversion, feather, grow/shrink,
   résumé bornes/couverture ;
-- `imagin_core::paint` : `BrushSettings`, `PointerSample`, `PaintStroke` —
+- `pixelity_core::paint` : `BrushSettings`, `PointerSample`, `PaintStroke` —
   accumulation par trait (opacité plafonnée, flux par touche), espacement,
   dureté, pression, inclinaison, stabilisation, gomme, sélection, fusion ;
   `base` immuable et `target` COW, rectangles sales bornés aux touches ;
-- `imagin_core::crop` : `CropSpec` (fenêtre + angle), transformation
+- `pixelity_core::crop` : `CropSpec` (fenêtre + angle), transformation
   sortie→source, composition de recadrages, bornage ;
 - `SessionState` orchestre les gestes (`BeginStroke`/`UpdateStroke`/`EndStroke`)
   avec `DocHistory::begin_gesture`/`update_gesture`/`end_gesture` : un trait =
@@ -184,19 +184,19 @@ Cela rend les outils testables sans UI et identiques sur Android et macOS.
 **M5** ajoute les modules purs de couleur, de réglages et d'histogramme
 (ADR-0022, ADR-0023, ADR-0024) :
 
-- `imagin_core::color` : `ColorProfile` (sRGB, Display P3, Adobe RGB,
+- `pixelity_core::color` : `ColorProfile` (sRGB, Display P3, Adobe RGB,
   ProPhoto RGB, Niveaux de gris) avec primaires, blanc, transferts et matrices
   3×3 purs (adaptation Bradford D50→D65 pour ProPhoto) ; `decode_rgb_to_linear_srgb`
   et `encode_rgb_from_linear_srgb` composent linéarisation, `RGB → XYZ → linéaire
   sRGB D65` et chemin inverse ; le profil sRGB réutilise les tables M3 exactes ;
   l'encodage borne `[0,1]` (écrêtage du gamut sRGB de sortie).
-- `imagin_core::adjustment_descriptors` / `adjustments` : les 18 descripteurs du
+- `pixelity_core::adjustment_descriptors` / `adjustments` : les 18 descripteurs du
   catalogue UI (plages, défauts, pas, choix, actions), `AdjustmentOp::resolve`
   depuis `AdjustmentInfo`, `ControlStore` et propriétaire `adj:<instance>`,
   `is_neutral`, `apply_buffer`/`apply_pixel` ; opérateurs ponctuels et spatiaux,
   alpha préservé sauf inversion du canal `Alpha`, identités strictes pour `lut`,
   `colorMatch` et `superResolution` sans fichier/source/modèle.
-- `imagin_core::histogram` : `Histogram` (R, V, B, luminance en 256 classes),
+- `pixelity_core::histogram` : `Histogram` (R, V, B, luminance en 256 classes),
   `compute` sur RGBA8 sRGB droit (alpha nul ignoré), `max`, `normalized`.
 - `DocModel::from_layers_with_render` porte le profil et les opérateurs résolus
   par identifiant de calque ; un nœud `Adjustment` applique son opérateur au
@@ -210,7 +210,7 @@ Cela rend les outils testables sans UI et identiques sur Android et macOS.
 
 ---
 
-## 4. Ports (`imagin-app`)
+## 4. Ports (`pixelity-app`)
 
 ```rust
 pub trait DocumentStore  { fn load(&self, src: Source) -> Result<Document>; fn save(&self, d: &Document) -> Result<()>; }
@@ -224,22 +224,22 @@ pub trait Clock          { fn now(&self) -> Instant; }
 pub trait DocumentJournal { fn record(&mut self, generation: u64, archive: &SessionArchive) -> PortResult<()>; }
 ```
 
-**M5** : `LcmsColorEngine` (crate `imagin-color`) implémente `ColorEngine` —
+**M5** : `LcmsColorEngine` (crate `pixelity-color`) implémente `ColorEngine` —
 `transform` convertit une `DecodedImage` RGBA8 sRGB droite vers le profil ICC
 fourni via `lcms2` (intention relative, alpha préservé, pixels transparents
 intacts). L'adaptateur expose aussi `icc_bytes` (génération des 5 profils ICC),
 `transform_rgba8`/`convert_rgba8` (conversion entre profils du catalogue) et
-sert de référence de validation ; `lcms2` reste interdit dans `imagin-core` et
+sert de référence de validation ; `lcms2` reste interdit dans `pixelity-core` et
 n'est jamais appelé dans le chemin chaud `compose_tile`, où les matrices pures
-de `imagin_core::color` interprètent le profil du document.
+de `pixelity_core::color` interprètent le profil du document.
 
-**M6** : `SessionArchive` (`imagin-app::archive`) est l'état documentaire pur échangeable
+**M6** : `SessionArchive` (`pixelity-app::archive`) est l'état documentaire pur échangeable
 avec les adaptateurs (document, calques, contenu COW/masques, réglages, contrôles, source,
 recadrage, sélection, avant-plan, `preview_bypass`), sans historique ni préférences UI. Le port
-`DocumentJournal` est implémenté par `imagin_io::WalJournal` et branché sur l'acteur ;
-`imagin_io::codec`/`imgn` restent des fonctions et adaptateurs sans `unsafe`, derrière les
-contrats `ImageCodec`/`DocumentStore` et le pont FFI. `imagin-io` dépend de `imagin-app` et
-`imagin-core`, jamais l'inverse.
+`DocumentJournal` est implémenté par `pixelity_io::WalJournal` et branché sur l'acteur ;
+`pixelity_io::codec`/`imgn` restent des fonctions et adaptateurs sans `unsafe`, derrière les
+contrats `ImageCodec`/`DocumentStore` et le pont FFI. `pixelity-io` dépend de `pixelity-app` et
+`pixelity-core`, jamais l'inverse.
 
 Les tests d'intégration utilisent des doubles (`InMemoryStore`, `FakeMlEngine`) ; l'app Flutter ne teste
 que l'adaptateur FFI.
@@ -249,10 +249,10 @@ que l'adaptateur FFI.
 ## 5. Session et concurrence
 
 ```
-Flutter isolate (UI) ──commandes typées──▶ SessionHandle (imagin-ffi)
+Flutter isolate (UI) ──commandes typées──▶ SessionHandle (pixelity-ffi)
         ▲                                      │
         │ stream d'événements (coalescés)      ▼
-        └──────────────────────── SessionActor (1 thread « imagin-session », possède l'état)
+        └──────────────────────── SessionActor (1 thread « pixelity-session », possède l'état)
                                                │
                                                ├─ cache d'instantané (Arc<Mutex<Snapshot>>)
                                                ├─ rayon pool : opérations par tuile (M3+)
@@ -261,7 +261,7 @@ Flutter isolate (UI) ──commandes typées──▶ SessionHandle (imagin-ffi)
 ```
 
 - **Un seul propriétaire** de l'état (document, calques, historique, préférences) : le thread
-  `imagin-session`. Aucun verrou sur le modèle ; la concurrence est dans les opérations.
+  `pixelity-session`. Aucun verrou sur le modèle ; la concurrence est dans les opérations.
 - **Canal FIFO** (`mpsc`) : les commandes arrivent dans l'ordre. `SessionActor` vide le canal
   par lot (`try_recv`), applique les commandes, puis émet **un seul événement par lot** avec la
   dernière nature de changement et l'instantané final (voir ADR-0016).
@@ -280,8 +280,8 @@ Flutter isolate (UI) ──commandes typées──▶ SessionHandle (imagin-ffi)
   pont peut exécuter deux appels concurrents dans le désordre, la file rétablit l'ordre
   observable avant l'envoi.
 - Budget : aller-retour commande → instantané **< 16 ms**, mesuré sans interface par
-  `imagin-bench` (`cargo run -p imagin-bench --bin latency -- 1000`).
-- **Viewport (M3)** : le renderer (`imagin-render-cpu::CpuRenderer`) est possédé par
+  `pixelity-bench` (`cargo run -p pixelity-bench --bin latency -- 1000`).
+- **Viewport (M3)** : le renderer (`pixelity-render-cpu::CpuRenderer`) est possédé par
   le thread de session. Dart demande une frame (`requestViewport`) ; l'acteur
   génère à la demande le contenu de démonstration manquant, consomme les zones
   sales accumulées, compose en parallèle les tuiles absentes du cache puis
@@ -313,7 +313,7 @@ Flutter isolate (UI) ──commandes typées──▶ SessionHandle (imagin-ffi)
     l'historique ;
   - l'acteur expose `histogram()` : il compose le document courant à sa
     résolution native (`renderer.render_document`, sans générer le contenu de
-    démonstration) et appelle `imagin_core::histogram::compute` ; la requête ne
+    démonstration) et appelle `pixelity_core::histogram::compute` ; la requête ne
     passe pas par le snapshot et ne bloque pas les frames du viewport au-delà
     du passage FIFO ;
   - les mutations de contrôles `adj:`, `RemoveAdjustment` et
@@ -334,8 +334,8 @@ Flutter isolate (UI) ──commandes typées──▶ SessionHandle (imagin-ffi)
     commande appliquée (pas de seuil 60 s / 50 commandes ni cadence `autosaveSeconds`) ;
   - **export réel** : `exportDocumentBytes` lit `archive()` (nom du document), compose via
     `render_document()`, applique l'échelle demandée (rééchantillonnage plus proche voisin
-    en M6), convertit la frame sRGB vers le profil de sortie par `imagin-color` si besoin,
-    encode via `imagin-io` et retourne un `ExportFileDto` ; aucun état de session n'est muté ;
+    en M6), convertit la frame sRGB vers le profil de sortie par `pixelity-color` si besoin,
+    encode via `pixelity-io` et retourne un `ExportFileDto` ; aucun état de session n'est muté ;
   - **`.imgn`** : `saveNativeDocument` sérialise `archive()` par `write_archive` ;
     `openDocumentBytes` choisit `read_archive` (signature ZIP ou `.imgn`) ou
     `decode_image` + `TileGrid::from_fn` puis dispatche `OpenArchive` ;
@@ -388,21 +388,21 @@ Future<SessionHandle> createSession();
 
 - **Handle opaque** : `SessionHandle` possède l'acteur ; Dart ne voit ni `SessionState` ni les
   types du domaine. Un handle par document.
-- **Une méthode typée par intention**, en correspondance 1:1 avec `ImaginSession` (gelé en M1).
-  Pas de `dispatch(ImaginCommand)` générique : l'écart avec l'esquisse initiale de ce document
+- **Une méthode typée par intention**, en correspondance 1:1 avec `PixelitySession` (gelé en M1).
+  Pas de `dispatch(PixelityCommand)` générique : l'écart avec l'esquisse initiale de ce document
   est assumé et justifié dans ADR-0001.
 - **Ordre côté Dart** : `FfiSession` sérialise les commandes dans une file de `Future`s avant
   de les envoyer au handle, car le pool de threads du pont ne garantit pas l'ordre d'exécution
   des appels concurrents. L'acteur garantit ensuite l'ordre FIFO de son canal.
 - **DTO plats au boundary** : structs de transfert (`SessionSnapshotDto`, `LayerDto`,
   `HistoryEntryDto`, `ControlEntryDto`…) avec `String`/`u32`/`f64`/`bool` et enums miroir.
-  Pas de traits exposés, pas de `freezed`. Le mapping domaine → DTO vit dans `imagin-ffi` ;
-  `FfiSession` (Dart) adapte l'instantané à la surface synchrone de `ImaginSession`.
+  Pas de traits exposés, pas de `freezed`. Le mapping domaine → DTO vit dans `pixelity-ffi` ;
+  `FfiSession` (Dart) adapte l'instantané à la surface synchrone de `PixelitySession`.
 - **Événements** : `SessionEventDto { generation, kind, snapshot }`. L'instantané est complet
   pour l'instant (quelques Ko), coalescé par l'acteur ; les deltas viendront avec le document
   de M3.
-- **Erreurs** : `ImaginError { code, message, detail? }` (miroir de `SessionError`) est généré
-  en classe Dart `ImaginError implements FrbException` ; codes stables (`no_document`,
+- **Erreurs** : `PixelityError { code, message, detail? }` (miroir de `SessionError`) est généré
+  en classe Dart `PixelityError implements FrbException` ; codes stables (`no_document`,
   `invalid_history_index`, `session_closed`…). Aucun `panic!` ne doit traverser la frontière :
   FRB convertit les panics en erreurs via `catch_unwind`, ce qui exige de **conserver
   `panic = "unwind"` en release** (le profil de build ne force pas `abort`).
@@ -487,14 +487,14 @@ Test de cohérence : à chaque jalon, un test compare CPU vs GPU sur 20 document
 
 ### 7.2 bis Composition CPU de M3
 
-- `imagin_core::render::compose_tile(doc, tile)` : fonction **pure** qui compose
+- `pixelity_core::render::compose_tile(doc, tile)` : fonction **pure** qui compose
   une tuile 256² (parcours bas → haut, groupes isolés, masques, opacité, modes
   de fusion) et la convertit en RGBA8. C'est la vérité partagée par les tests,
   les goldens et le viewport.
-- `imagin-render-cpu::CpuRenderer` : parallélise les tuiles avec `rayon`, met en
+- `pixelity-render-cpu::CpuRenderer` : parallélise les tuiles avec `rayon`, met en
   cache les tuiles composées (LRU versionné par `DocModel.revision`),
   n'invalide que les rectangles sales et rééchantillonne le viewport.
-- `imagin_core::render::compose_document` : composition séquentielle 1:1 pour
+- `pixelity_core::render::compose_document` : composition séquentielle 1:1 pour
   les goldens et l'export.
 - **M4** : `DocModel.view` (sortie → source) applique le recadrage/redressement
   non destructif ; la transformation d'un calque est échantillonnée en
@@ -518,12 +518,12 @@ Test de cohérence : à chaque jalon, un test compare CPU vs GPU sur 20 document
     transparent ;
   - les opérations spatiales (`clarity`, `sharpen`, `denoise`, `deband`)
     travaillent sur la tuile 256² avec bords clampés (limite de frontières
-    documentée dans `imagin-core` et mesurée par le corpus M5) ; les opérations
+    documentée dans `pixelity-core` et mesurée par le corpus M5) ; les opérations
     ponctuelles sont exactes par construction ;
   - le viewport (`CpuRenderer`), `compose_tile` et `compose_document`
     partagent exactement ces opérateurs et ce tampon linéaire : pas de second
     chemin de calcul en Dart.
-- Métriques de comparaison dans `imagin_core::metrics` (SSIM, ΔE00, PSNR), sans
+- Métriques de comparaison dans `pixelity_core::metrics` (SSIM, ΔE00, PSNR), sans
   dépendance.
 
 ### 7.3 Texte et vecteurs
@@ -601,8 +601,8 @@ selection/<tx>_<ty>.imgnr
 - Encodage : PNG/JPEG/WebP lossless/TIFF ; **EXIF et ICC ne sont pas réinjectés**
   à l'écriture, `keep_metadata` est accepté sans effet en M6. L'échelle
   d'export diffère de 1 utilise un rééchantillonnage plus proche voisin.
-- Aucun `unsafe` ni bibliothèque C dans `imagin-io`, licences permissives
-  validées par `cargo deny` ; `imagin-core` et le rendu ne dépendent pas des
+- Aucun `unsafe` ni bibliothèque C dans `pixelity-io`, licences permissives
+  validées par `cargo deny` ; `pixelity-core` et le rendu ne dépendent pas des
   codecs. Mesures 12 MP : voir `docs/benchmarks/M6-io.md` (hôte uniquement ;
   mesures Android/SAF à faire).
 
@@ -663,7 +663,7 @@ lib/
 - Voir `docs/adr/0009-panneaux-flottants.md`.
 
 - **Canevas (M3)** : le canevas demande une frame au cœur
-  (`ImaginSession.requestViewport`) et affiche l'image RGBA composée par Rust
+  (`PixelitySession.requestViewport`) et affiche l'image RGBA composée par Rust
   (`CanvasFrame` décodée en `ui.Image`). La demande est anti-rebondie (80–120 ms)
   et bornée à la taille de l'écran (2 048 px max sur le grand côté). Sans frame
   (double de test `MockSession`, web, macOS sans build), le canevas retombe sur
@@ -699,12 +699,12 @@ lib/
   ni de panneau Couleur autonome dans le rail.
 - **I/O et persistance M6** :
   - `PlatformIo` (`lib/data/platform_io.dart`) encapsule le `MethodChannel`
-    `com.jufpv.imagin/io` (`getStorageDir`, `pickDocument`, `saveDocument`,
+    `com.jufpv.pixelity/io` (`getStorageDir`, `pickDocument`, `saveDocument`,
     `shareDocument`) et capture `MissingPluginException`/`PlatformException` en
     repli neutre (`null`/`false`) hors Android/test. `MainActivity.kt` implémente
     SAF (`ACTION_OPEN_DOCUMENT`/`ACTION_CREATE_DOCUMENT`, `ContentResolver` sur
     executor), le partage (`cacheDir/shared` + `FileProvider`
-    `com.jufpv.imagin.fileprovider` + `ACTION_SEND`) ; aucune permission de
+    `com.jufpv.pixelity.fileprovider` + `ACTION_SEND`) ; aucune permission de
     stockage, `res/xml/file_paths.xml` limite le cache partagé.
   - Démarrage : `initializeSessionStorage` (`lib/core/startup.dart`) appelle
     `getStorageDir` → `configureStorage` → `recoverAutosave` ; si une session est
@@ -758,7 +758,7 @@ lib/
 | 0025 | Codecs images Rust purs (`image`, `heif-oxide`, `kamadak-exif`), HEIC lecture seule, EXIF/orientation/ICC (M6) |
 | 0026 | Format `.imgn` : ZIP DEFLATE déterministe schema 1.0, manifeste JSON, tuiles brutes `.imgnr`, écriture atomique (M6) |
 | 0027 | Autosave WAL : port `DocumentJournal`, trames `.imgn` CRC32 (`IMGWAL1\n`, 24 o), reprise tolérante (M6) |
-| 0028 | Android SAF/partage via `MethodChannel com.jufpv.imagin/io`, `FileProvider`, échange d'octets Flutter (M6) |
+| 0028 | Android SAF/partage via `MethodChannel com.jufpv.pixelity/io`, `FileProvider`, échange d'octets Flutter (M6) |
 
 Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, conséquences, réversibilité.
 
@@ -770,13 +770,13 @@ Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, cons
 |---|---|---|
 | Unitaire domaine | `cargo test` | blending, historique, géométrie, outils |
 | Golden images | `tests/golden` + SSIM/ΔE00 | corpus M3 (12) + sélection, pinceau, recadrage, transformation (4 M4) + 8 scénarios couleur/réglages M5 = **24** |
-| Outils M4 | `imagin-app/tests/m4_tools.rs` + tests FFI/Flutter | sélections, gestes, recadrage, transformations, masques, canevas |
-| Réglages M5 | `imagin-core/tests/adjustments.rs`, `imagin-render-cpu/tests/m5_adjustments.rs`, `m5_color_corpus.rs`, `imagin-app/tests/m5_adjustments.rs` + tests FFI/Flutter/UI | 18 opérateurs, calques de réglage (ordre, masque, opacité, blend, alpha), 10 références analytiques, multi-tuiles, limite de tuile, scénario courbe en S masquée, presets/avant-après/histogramme |
-| I/O et persistance M6 | `imagin-io/tests/{codec,imgn,wal}.rs` (17 + 5 + 4), `imagin-app/tests/m6_archive.rs` (4), tests FFI M6, `ui/test/m6_io_test.dart` (15), tests Dart FFI M6 (6) | codecs PNG/JPEG/WebP/TIFF/HEIC, EXIF/orientation/ICC, erreurs typées, `.imgn` aller-retour exact + version/atomicité + `validate_header_consistency`, WAL (`IMGWAL1\n`, CRC32, troncature, reprise, reset), export réel, import d'octets, SAF/`PlatformIo` mocké ; SAF/`ShareSheet` non testés appareil |
-| Couleur M5 | `imagin-color/tests/color.rs`, `imagin-core::color`, golden `m5_profile_p3`, corpus profils | 5 profils ICC, pure vs `lcms2` (ΔE00 moyen ≤ 0,005, max ≤ 0,619), P3/Adobe sur corpus (moyen ≤ 0,0021, max ≤ 0,7035), changement de profil réversible |
-| Composition | `imagin-render-cpu` tests | 27 modes, groupes, masques, tuiles, viewport |
+| Outils M4 | `pixelity-app/tests/m4_tools.rs` + tests FFI/Flutter | sélections, gestes, recadrage, transformations, masques, canevas |
+| Réglages M5 | `pixelity-core/tests/adjustments.rs`, `pixelity-render-cpu/tests/m5_adjustments.rs`, `m5_color_corpus.rs`, `pixelity-app/tests/m5_adjustments.rs` + tests FFI/Flutter/UI | 18 opérateurs, calques de réglage (ordre, masque, opacité, blend, alpha), 10 références analytiques, multi-tuiles, limite de tuile, scénario courbe en S masquée, presets/avant-après/histogramme |
+| I/O et persistance M6 | `pixelity-io/tests/{codec,imgn,wal}.rs` (17 + 5 + 4), `pixelity-app/tests/m6_archive.rs` (4), tests FFI M6, `ui/test/m6_io_test.dart` (15), tests Dart FFI M6 (6) | codecs PNG/JPEG/WebP/TIFF/HEIC, EXIF/orientation/ICC, erreurs typées, `.imgn` aller-retour exact + version/atomicité + `validate_header_consistency`, WAL (`IMGWAL1\n`, CRC32, troncature, reprise, reset), export réel, import d'octets, SAF/`PlatformIo` mocké ; SAF/`ShareSheet` non testés appareil |
+| Couleur M5 | `pixelity-color/tests/color.rs`, `pixelity-core::color`, golden `m5_profile_p3`, corpus profils | 5 profils ICC, pure vs `lcms2` (ΔE00 moyen ≤ 0,005, max ≤ 0,619), P3/Adobe sur corpus (moyen ≤ 0,0021, max ≤ 0,7035), changement de profil réversible |
+| Composition | `pixelity-render-cpu` tests | 27 modes, groupes, masques, tuiles, viewport |
 | Performance | `compose_bench`, `stroke_bench`, `adjustment_bench`, `io_bench` (release) | 8 calques 12 MP < 120 ms ; trait 2048² < 8,33 ms/échantillon (120 Hz) ; slider preview 26,91 ms < 33,33 ms ; réglage 12 MP 208,99 ms ≤ 300 ms ; M6 hôte : décodage JPEG 12 MP 29,12 ms ≤ 1 500 ms (+ tuiles 41,23 ms), export JPEG 12 MP 186,08 ms ≤ 800 ms, `.imgn` 12 MP écriture 190,96 ms / lecture 27,17 ms (2,88 Mo, 192 tuiles exactes) |
-| Architecture | test dédié | règles de dépendance entre crates (dont `lcms2` confiné à `imagin-color`) |
+| Architecture | test dédié | règles de dépendance entre crates (dont `lcms2` confiné à `pixelity-color`) |
 | FFI | `flutter test` + intégration Dart | contrat 0.6.0, erreurs, streams, réglages M5, export réel, `.imgn`, import d'octets, stockage/reprise WAL (39 tests Rust, 24 Dart) |
 | UI | goldens Flutter + tests d'interaction | écrans, gestes |
 | Performance | `criterion`, Perfetto | budgets §6 |

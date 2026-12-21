@@ -14,7 +14,7 @@ const String _fillOwnerId = 'tool:fill';
 class BottomFillControls extends StatelessWidget {
   const BottomFillControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {

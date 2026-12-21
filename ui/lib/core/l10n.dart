@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Chaînes FR/EN minimales et structurées d'ImagIN.
+/// Chaînes FR/EN minimales et structurées de Pixelity.
 ///
 /// L'application n'embarque pas encore de catalogue ARB : ce module fournit
 /// une table clé → libellé, avec le français comme langue de repli. Les
@@ -145,7 +145,7 @@ class AppStrings {
     'settingImportExportHint': 'Non disponible dans cette version',
     'settingImportExportUnavailable': 'L\'import / export de configuration n\'est pas disponible dans cette version.',
     'settingsAboutNotice':
-        'ImagIN est un projet indépendant, non affilié à Apple. '
+        'Pixelity est un projet indépendant, non affilié à Apple. '
         'Aucun code, asset ou format propriétaire n\'est utilisé.',
     'aboutEngineSummary': 'Moteur Rust · wgpu opt-in',
     'aboutDescription':
@@ -326,7 +326,7 @@ class AppStrings {
     'settingImportExportUnavailable':
         'Configuration import / export is not available in this version.',
     'settingsAboutNotice':
-        'ImagIN is an independent project, not affiliated with Apple. '
+        'Pixelity is an independent project, not affiliated with Apple. '
         'No proprietary code, asset or format is used.',
     'aboutEngineSummary': 'Rust engine · wgpu opt-in',
     'aboutDescription':

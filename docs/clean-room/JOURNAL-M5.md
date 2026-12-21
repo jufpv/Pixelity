@@ -75,16 +75,16 @@ testables sur nos propres mires et goldens.
 
 - Espace de travail **linéaire sRGB D65 `f32` prémultiplié** ; tuiles stockées en RGBA8 non
   prémultiplié encodées dans le profil du document ; frames de sortie encodées en sRGB 8 bits.
-- Cinq profils `ColorProfile` à matrices/transferts purs dans `imagin-core::color` :
+- Cinq profils `ColorProfile` à matrices/transferts purs dans `pixelity-core::color` :
   sRGB (primaires sRGB, transfert sRGB, D65), Display P3 (primaires DCI-P3, transfert sRGB,
   D65), Adobe RGB (primaires Adobe, gamma 563/256, D65), ProPhoto RGB (primaires ROMM,
   gamma 1,8, D50 adapté en Bradford vers D65) et Niveaux de gris (luminance Rec. 709 D65,
   transfert sRGB, réplication sur trois canaux) ; alpha droit → prémultiplication après
   décodage ; écrêtage déterministe dans le gamut sRGB de sortie.
-- Adaptateur `imagin-color` fondé sur `lcms2` : génération des profils ICC, conversion
+- Adaptateur `pixelity-color` fondé sur `lcms2` : génération des profils ICC, conversion
   d'images RGBA8 (adaptateur hors chemin chaud) et **référence de validation** des conversions
   pures sur mires et corpus ; seuils **ΔE00 moyen ≤ 1,0 et maximal ≤ 3,0** (PLAN §7.1). Aucune
-  dépendance `lcms2` dans `imagin-core` ni dans `compose_tile`.
+  dépendance `lcms2` dans `pixelity-core` ni dans `compose_tile`.
 - Changement de profil **non destructif** : métadonnée d'interprétation stockée dans l'état et
   l'historique, commande `SetDocumentProfile`, invalidation plein canevas, aucune réécriture de
   tuile ; annulation/rétablissement restaure exactement le profil et le rendu. Les goldens
@@ -138,7 +138,7 @@ opérateur neutre n'est pas appliqué :
 
 ### Moteur et calques de réglage
 
-- Module pur `imagin_core::adjustments` : descripteurs et défauts alignés sur le catalogue UI,
+- Module pur `pixelity_core::adjustments` : descripteurs et défauts alignés sur le catalogue UI,
   résolution `AdjustmentOp` depuis `AdjustmentInfo`, `ControlStore` et propriétaire
   `adj:<instance>` (valeurs absentes = défauts, valeurs non finies = défauts, valeurs bornées
   aux plages), `is_neutral`, `apply_buffer` ; aucun calcul d'image en Dart.
@@ -166,7 +166,7 @@ opérateur neutre n'est pas appliqué :
 - Aperçu temps réel : chaque mutation de contrôle incrémente `render_revision` et marque le
   plein canevas sale ; anti-rebond Flutter ~16 ms sur les demandes de frame pour viser
   ≥ 30 fps, relâchement du curseur = dernière frame immédiate.
-- Histogramme `imagin-core::histogram` : 256 classes par canal R, V, B et luminance
+- Histogramme `pixelity-core::histogram` : 256 classes par canal R, V, B et luminance
   `round(0,2126·R + 0,7152·V + 0,0722·B)` sur RGBA8 sRGB, pixels d'alpha nul ignorés ;
   calculé **à la demande** par l'acteur à partir de la frame rendue du document (pas dans
   l'instantané, pas à chaque glissement), résultat obsolète ignoré côté UI.
@@ -176,12 +176,12 @@ opérateur neutre n'est pas appliqué :
 
 ### Tests, goldens et limites
 
-- Tests unitaires `imagin-core` : neutralité des 18 réglages aux défauts, parité des
+- Tests unitaires `pixelity-core` : neutralité des 18 réglages aux défauts, parité des
   descripteurs avec le catalogue UI, formules sur mires (aplats, dégradés, alpha, extremums),
   `ControlStore` et préfixe `adj:<instance>` (pas de collision `adj:a`/`adj:ab`), calques de
   réglage masqués/opacité/blend/groupes isolés, undo/redo exact, `previewBypass`, histogramme
   (alpha nul, bornes 0/255, image vide), LUT/colorMatch/superResolution en identité.
-- Tests `imagin-color` / couleur : aller-retour et identité sRGB, conversions par profil
+- Tests `pixelity-color` / couleur : aller-retour et identité sRGB, conversions par profil
   comparées à `lcms2` sur mires synthétiques et corpus, **ΔE00 moyen ≤ 1,0 et max ≤ 3,0**,
   changement de profil non destructif et réversible.
 - Goldens M5 : sorties de notre moteur sur documents synthétiques dont nous détenons les

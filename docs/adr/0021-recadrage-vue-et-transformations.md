@@ -84,7 +84,7 @@ Contraintes :
   coordonnées source via la vue de recadrage. Chaque commande qui change effectivement la
   matrice crée une entrée d'historique ; une commande sans changement est ignorée. Une matrice
   singulière ne peut pas être inversée : le rendu retombe sur l'identité sans panique.
-- Rendu dans `imagin_core::render` :
+- Rendu dans `pixelity_core::render` :
   - **chemin exact conservé** pour l'identité et la translation entière (mapping direct M3) afin
     que les goldens M3 restent pixel-exacts ;
   - sinon échantillonnage inverse au centre de pixel `(x + 0,5 ; y + 0,5)` par bilinéaire 2×2
@@ -126,11 +126,11 @@ Contraintes :
   - pas de fusion des recadrages avec la transformation des calques : les affines se composent
     au rendu.
 - Impacts :
-  - `imagin-core` : module `crop`, `render` (bilinéaire, masque solidaire, chemin exact), `tree`
+  - `pixelity-core` : module `crop`, `render` (bilinéaire, masque solidaire, chemin exact), `tree`
     et `geom` ;
-  - `imagin-app` : recadrage dans l'état/historique, commandes de transformation, dimensions
+  - `pixelity-app` : recadrage dans l'état/historique, commandes de transformation, dimensions
     effectives dans le snapshot ;
-  - `imagin-ffi` : commandes et DTO, `API_VERSION` 0.4.1 ;
+  - `pixelity-ffi` : commandes et DTO, `API_VERSION` 0.4.1 ;
   - Flutter : aperçu local du cadre/grille/poignées, gestes un doigt / deux doigts ;
   - tests : non-régression des 12 goldens M3, nouveaux goldens recadrage/transformation/masque,
     tests d'annulation exacte, comparaison à la référence selon §7.1.

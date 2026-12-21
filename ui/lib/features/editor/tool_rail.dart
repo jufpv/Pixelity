@@ -41,7 +41,7 @@ Widget Function(Color)? _toolIconBuilder(String toolId) {
 /// complémentaire (hors pilule principale Sélection de calque, qui vit en
 /// tête de cette colonne). Masquée sur un calque sans outils (réglage seul ou
 /// aucune sélection).
-bool _hasToolRailPills(ImaginSession session) {
+bool _hasToolRailPills(PixelitySession session) {
   final selectedIds = session.selectedLayerIds;
   final selectedKinds = <LayerKind>{
     for (final layer in session.layers)
@@ -92,7 +92,7 @@ class ToolRail extends StatelessWidget {
     this.axis = Axis.vertical,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   /// Orientation des pilules et du rail : horizontale pour la barre du bas.
   final Axis axis;
@@ -377,7 +377,7 @@ class PrimaryToolsPill extends StatelessWidget {
     this.pillKey = const ValueKey('rail-pill-layer-select-tools'),
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final ValueChanged<String>? onTool;
   final Axis axis;
   final GlassFadeMask? fadeMask;

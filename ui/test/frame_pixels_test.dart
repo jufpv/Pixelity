@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/data/frame_transport.dart';
-import 'package:imagin/domain/session.dart';
-import 'package:imagin/features/editor/frame_pixels.dart';
+import 'package:pixelity/data/frame_transport.dart';
+import 'package:pixelity/domain/session.dart';
+import 'package:pixelity/features/editor/frame_pixels.dart';
 
 void main() {
   test('premultiplyRgba laisse les pixels opaques inchangés', () {

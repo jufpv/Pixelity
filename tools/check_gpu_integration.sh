@@ -17,17 +17,17 @@ section "Rust — formatage"
 (cd "$ROOT/core" && cargo fmt --all -- --check)
 
 section "Rust — clippy ciblé"
-(cd "$ROOT/core" && cargo clippy -p imagin-app -p imagin-ffi --all-targets -- -D warnings)
+(cd "$ROOT/core" && cargo clippy -p pixelity-app -p pixelity-ffi --all-targets -- -D warnings)
 
-section "Rust — tests imagin-app et imagin-ffi"
-(cd "$ROOT/core" && cargo test -p imagin-app -p imagin-ffi)
+section "Rust — tests pixelity-app et pixelity-ffi"
+(cd "$ROOT/core" && cargo test -p pixelity-app -p pixelity-ffi)
 
 section "Rust — bibliothèque hôte FFI"
-(cd "$ROOT/core" && cargo build -p imagin-ffi)
+(cd "$ROOT/core" && cargo build -p pixelity-ffi)
 
 section "Flutter — tests M9 et FFI"
 (cd "$ROOT/ui" && flutter test test/m9_gpu_test.dart test/ffi_session_test.dart)
 
 section "Rust — moteur GPU et feature gpu"
-(cd "$ROOT/core" && cargo test -p imagin-render-gpu --quiet)
-(cd "$ROOT/core" && cargo test -p imagin-ffi --features gpu --quiet)
+(cd "$ROOT/core" && cargo test -p pixelity-render-gpu --quiet)
+(cd "$ROOT/core" && cargo test -p pixelity-ffi --features gpu --quiet)

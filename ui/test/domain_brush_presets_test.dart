@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/brush_presets.dart';
-import 'package:imagin/domain/catalog.dart' as catalog;
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/brush_presets.dart';
+import 'package:pixelity/domain/catalog.dart' as catalog;
 
 void main() {
   num valueOf(MockSession session, String owner, String controlId) {

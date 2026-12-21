@@ -11,7 +11,7 @@ import 'layer_thumbnail_cache.dart';
 
 /// Largeur nécessaire pour envelopper la ligne de calque la plus large
 /// (icônes, vignette, menu et indentation comprises).
-double layersPanelWidth(List<ImaginLayer> layers) {
+double layersPanelWidth(List<PixelityLayer> layers) {
   var maxWidth = 72.0;
   for (final layer in layers) {
     var width = 6.0; // padding intérieur uniforme (3 px × 2)
@@ -36,7 +36,7 @@ class LayersPanel extends StatefulWidget {
     this.thumbnailDebounce = const Duration(milliseconds: 200),
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   /// Ouvre le choix du type de calque depuis le bouton « + » en tête de liste.
   final VoidCallback? onAddLayer;
@@ -244,7 +244,7 @@ class _LayerTile extends StatelessWidget {
     required this.thumbnailCache,
   });
 
-  final ImaginLayer layer;
+  final PixelityLayer layer;
 
   /// Surbrillance visuelle (inclut les enfants d'un groupe sélectionné).
   final bool selected;
@@ -252,7 +252,7 @@ class _LayerTile extends StatelessWidget {
   /// Calque directement sélectionné (contrôle le menu au second clic).
   final bool explicitlySelected;
   final VoidCallback onTap;
-  final ImaginSession session;
+  final PixelitySession session;
   final LayerThumbnailCache thumbnailCache;
 
   void _onMenuAction(BuildContext context, String action) {
@@ -567,7 +567,7 @@ class _LayerTile extends StatelessWidget {
 class _LayerTypeBadge extends StatelessWidget {
   const _LayerTypeBadge({required this.layer});
 
-  final ImaginLayer layer;
+  final PixelityLayer layer;
 
   static (IconData, String) _specFor(LayerKind kind) => switch (kind) {
     LayerKind.raster => (Icons.photo_outlined, 'Pixel'),
@@ -604,7 +604,7 @@ class _LayerTypeBadge extends StatelessWidget {
 class _Thumbnail extends StatelessWidget {
   const _Thumbnail({required this.layer, required this.cache});
 
-  final ImaginLayer layer;
+  final PixelityLayer layer;
   final LayerThumbnailCache cache;
 
   @override
@@ -641,8 +641,8 @@ class _Thumbnail extends StatelessWidget {
 
 Future<void> _editBlendMode(
   BuildContext context,
-  ImaginSession session,
-  ImaginLayer layer,
+  PixelitySession session,
+  PixelityLayer layer,
 ) async {
   final mode = await showDialog<String>(
     context: context,
@@ -682,8 +682,8 @@ Future<void> _editBlendMode(
 
 Future<void> _editOpacity(
   BuildContext context,
-  ImaginSession session,
-  ImaginLayer layer,
+  PixelitySession session,
+  PixelityLayer layer,
 ) async {
   final value = await showDialog<double>(
     context: context,
@@ -743,8 +743,8 @@ class _LayerOpacityDialogState extends State<_LayerOpacityDialog> {
 
 Future<void> _renameLayer(
   BuildContext context,
-  ImaginSession session,
-  ImaginLayer layer,
+  PixelitySession session,
+  PixelityLayer layer,
 ) async {
   final name = await showDialog<String>(
     context: context,

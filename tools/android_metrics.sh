@@ -9,7 +9,7 @@
 # gfxinfo.txt, gfxinfo_framestats.txt, meminfo.txt, perfetto.trace).
 #
 # Exemples :
-#   ./tools/android_metrics.sh --apk dist/imagin-0.8.63+114-arm64-v8a-release.apk
+#   ./tools/android_metrics.sh --apk dist/pixelity-0.8.63+114-arm64-v8a-release.apk
 #   ./tools/android_metrics.sh --serial emulator-5554 --runs 5 --out dist/android-metrics
 #   ./tools/android_metrics.sh --gate --apk ...   # échoue si un budget §6 mesuré est dépassé
 #
@@ -25,7 +25,7 @@ usage() {
 Usage : tools/android_metrics.sh [options]
 
   --serial <id>             Sérial adb (défaut : premier appareil prêt)
-  --package <pkg>           Package mesuré (défaut : com.jufpv.imagin)
+  --package <pkg>           Package mesuré (défaut : com.jufpv.pixelity)
   --activity <nom>          Activité (défaut : .MainActivity)
   --apk <chemin>            APK à mesurer (sinon détection ui/build/app/outputs/flutter-apk)
   --runs <n>                Lancements à froid (défaut : 5)
@@ -95,7 +95,7 @@ num_from_gfx() {
 }
 
 SERIAL="${ANDROID_SERIAL:-}"
-PACKAGE="com.jufpv.imagin"
+PACKAGE="com.jufpv.pixelity"
 ACTIVITY=".MainActivity"
 APK=""
 OUT="$ROOT/dist/android-metrics"
@@ -241,7 +241,7 @@ data_sources: {
 data_sources: { config { name: "android.surfaceflinger.frametimeline" } }
 duration_ms: ${PERFETTO_MS}
 EOF
-    REMOTE_TRACE="/data/misc/perfetto-traces/imagin_m9_$$.perfetto-trace"
+    REMOTE_TRACE="/data/misc/perfetto-traces/pixelity_m9_$$.perfetto-trace"
     a shell perfetto -c - --txt -o "$REMOTE_TRACE" \
       < "$OUT/perfetto_config.pbtxt" > "$OUT/perfetto.log" 2>&1 &
     PERFETTO_PID=$!

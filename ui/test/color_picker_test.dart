@@ -4,12 +4,12 @@ import 'dart:typed_data';
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/core/floating_panel_transition.dart';
-import 'package:imagin/core/screen_sampler.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/catalog.dart' as catalog;
-import 'package:imagin/features/editor/panels/color_picker.dart';
+import 'package:pixelity/core/floating_panel_transition.dart';
+import 'package:pixelity/core/screen_sampler.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/catalog.dart' as catalog;
+import 'package:pixelity/features/editor/panels/color_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {

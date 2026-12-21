@@ -14,7 +14,7 @@ import '../../../domain/session.dart';
 class HistogramView extends StatefulWidget {
   const HistogramView({super.key, required this.session, this.height = 76});
 
-  final ImaginSession session;
+  final PixelitySession session;
   final double height;
 
   @override

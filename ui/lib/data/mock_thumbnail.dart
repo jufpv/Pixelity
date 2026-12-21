@@ -9,7 +9,7 @@ import '../domain/models.dart';
 /// nature de calque (dégradé pour le raster, formes pour le vectoriel/texte,
 /// composition pour les groupes). Retourne `null` pour les calques sans pixels
 /// (réglages), comme le cœur Rust.
-Uint8List? mockLayerThumbnailPng(ImaginLayer layer, {int size = 64}) {
+Uint8List? mockLayerThumbnailPng(PixelityLayer layer, {int size = 64}) {
   if (layer.kind == LayerKind.adjustment) return null;
   final side = size.clamp(8, 128);
   final raw = Uint8List(side * (1 + side * 4));
@@ -59,8 +59,8 @@ Uint8List? mockLayerThumbnailPng(ImaginLayer layer, {int size = 64}) {
 /// Compose approximativement les calques visibles (dégradé raster, formes
 /// vectorielles, blocs texte) en respectant les proportions du document.
 Uint8List mockProjectThumbnailPng(
-  ImaginDocument document,
-  List<ImaginLayer> layers, {
+  PixelityDocument document,
+  List<PixelityLayer> layers, {
   int size = 96,
 }) {
   final side = size.clamp(16, 256);
@@ -125,7 +125,7 @@ Uint8List mockProjectThumbnailPng(
     return inside;
   }
 
-  int layerHash(ImaginLayer layer) {
+  int layerHash(PixelityLayer layer) {
     var hash = 0;
     for (final unit in layer.id.codeUnits) {
       hash = (hash * 31 + unit) & 0x7fffffff;

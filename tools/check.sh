@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Porte de qualité M6 pour ImagIN.
+# Porte de qualité M6 pour Pixelity.
 #
 # Vérifie, dans l'ordre :
 #   1. formatage, clippy et tests du workspace Rust ;
@@ -15,7 +15,7 @@
 # Usage :
 #   ./tools/check.sh
 #   ./tools/check.sh --bench
-#   IMAGIN_FFI_LIB=/chemin/libimagin_ffi.dylib ./tools/check.sh
+#   PIXELITY_FFI_LIB=/chemin/libpixelity_ffi.dylib ./tools/check.sh
 #
 # Compatible macOS et Linux. N'effectue aucun build Android.
 BENCH=0
@@ -64,22 +64,22 @@ if [[ "$BENCH" == "1" ]]; then
   section "Rust — composition 8 calques 12 MP (release, budget 120 ms)"
   (
     cd "$ROOT/core"
-    cargo run -p imagin-render-cpu --release --example compose_bench -- --budget-ms 120
+    cargo run -p pixelity-render-cpu --release --example compose_bench -- --budget-ms 120
   )
   section "Rust — trait de pinceau 2048² à 120 Hz (release, budget 8,33 ms/échantillon)"
   (
     cd "$ROOT/core"
-    cargo run -p imagin-render-cpu --release --example stroke_bench -- --budget-ms 8.33
+    cargo run -p pixelity-render-cpu --release --example stroke_bench -- --budget-ms 8.33
   )
   section "Rust — réglages M5 : preview 30 fps et pleine résolution 12 MP (release, budgets 33,33 ms / 300 ms)"
   (
     cd "$ROOT/core"
-    cargo run -p imagin-render-cpu --release --example adjustment_bench -- --preview-budget-ms 33.33 --full-budget-ms 300
+    cargo run -p pixelity-render-cpu --release --example adjustment_bench -- --preview-budget-ms 33.33 --full-budget-ms 300
   )
   section "Rust — E/S M6 : ouverture et export 12 MP, aller-retour .imgn (release, budgets 1500 ms / 800 ms)"
   (
     cd "$ROOT/core"
-    cargo run -p imagin-io --release --example io_bench -- --decode-budget-ms 1500 --export-budget-ms 800
+    cargo run -p pixelity-io --release --example io_bench -- --decode-budget-ms 1500 --export-budget-ms 800
   )
 fi
 
@@ -96,15 +96,15 @@ fi
 
 # --- 2. Bibliothèque hôte ----------------------------------------------------
 case "$(uname -s)" in
-  Darwin) HOST_LIB="$ROOT/core/target/debug/libimagin_ffi.dylib" ;;
-  Linux)  HOST_LIB="$ROOT/core/target/debug/libimagin_ffi.so" ;;
+  Darwin) HOST_LIB="$ROOT/core/target/debug/libpixelity_ffi.dylib" ;;
+  Linux)  HOST_LIB="$ROOT/core/target/debug/libpixelity_ffi.so" ;;
   *)      HOST_LIB="" ;;
 esac
 
 section "Rust — bibliothèque hôte du pont FFI"
 (
   cd "$ROOT/core"
-  cargo build -p imagin-ffi
+  cargo build -p pixelity-ffi
 )
 if [[ -n "$HOST_LIB" && -f "$HOST_LIB" ]]; then
   printf 'bibliothèque : %s\n' "$HOST_LIB"
@@ -132,7 +132,7 @@ section "Flutter — tests (MockSession, UI)"
 )
 
 # --- 4. Test FFI -------------------------------------------------------------
-FFI_LIB="${IMAGIN_FFI_LIB:-}"
+FFI_LIB="${PIXELITY_FFI_LIB:-}"
 if [[ -z "$FFI_LIB" && -n "$HOST_LIB" && -f "$HOST_LIB" ]]; then
   FFI_LIB="$HOST_LIB"
 fi
@@ -141,12 +141,12 @@ section "Flutter — test d'intégration FFI"
 if [[ ! -f "$ROOT/ui/test/ffi_session_test.dart" ]]; then
   echo "test ui/test/ffi_session_test.dart absent — étape ignorée."
 elif [[ -z "$FFI_LIB" || ! -f "$FFI_LIB" ]]; then
-  echo "IMAGIN_FFI_LIB non défini et lib hôte introuvable — étape ignorée."
-  echo "définir IMAGIN_FFI_LIB=/chemin/vers/libimagin_ffi.{dylib,so} pour l'exécuter."
+  echo "PIXELITY_FFI_LIB non défini et lib hôte introuvable — étape ignorée."
+  echo "définir PIXELITY_FFI_LIB=/chemin/vers/libpixelity_ffi.{dylib,so} pour l'exécuter."
 else
   (
     cd "$ROOT/ui"
-    IMAGIN_FFI_LIB="$FFI_LIB" flutter test test/ffi_session_test.dart
+    PIXELITY_FFI_LIB="$FFI_LIB" flutter test test/ffi_session_test.dart
   )
 fi
 

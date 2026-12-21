@@ -59,7 +59,7 @@ bool usesBottomToolPill(
 /// laisse le panneau latéral `ToolSettingsPanel` prendre le relais.
 Widget? buildBottomToolPill(
   BuildContext context,
-  ImaginSession session, {
+  PixelitySession session, {
   Set<String> migrated = kMigratedBottomPillTools,
   VoidCallback? onValidateCrop,
   PenDraftController? penDraft,

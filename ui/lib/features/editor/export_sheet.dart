@@ -10,7 +10,7 @@ import '../../domain/export_rules.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 
-Future<void> showExportSheet(BuildContext context, ImaginSession session) {
+Future<void> showExportSheet(BuildContext context, PixelitySession session) {
   final strings = AppStrings.forLanguage(session.language);
   return showModalBottomSheet<void>(
     context: context,
@@ -30,7 +30,7 @@ Future<void> showExportSheet(BuildContext context, ImaginSession session) {
 class ExportSheet extends StatefulWidget {
   const ExportSheet({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   State<ExportSheet> createState() => _ExportSheetState();

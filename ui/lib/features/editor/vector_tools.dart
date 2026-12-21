@@ -301,7 +301,7 @@ List<PathNodeData> smoothFreehandNodes(
 }
 
 /// Supprime le nœud sélectionné s'il reste au moins deux nœuds.
-bool deleteSelectedNode(ImaginSession session) {
+bool deleteSelectedNode(PixelitySession session) {
   final layer = session.selectedLayer;
   if (layer == null || layer.kind != LayerKind.vector) return false;
   final data = layer.vector;
@@ -318,7 +318,7 @@ bool deleteSelectedNode(ImaginSession session) {
 }
 
 /// Insère un nœud au milieu du segment qui suit le nœud sélectionné.
-bool addNodeOnSelectedSegment(ImaginSession session) {
+bool addNodeOnSelectedSegment(PixelitySession session) {
   final layer = session.selectedLayer;
   if (layer == null || layer.kind != LayerKind.vector) return false;
   final data = layer.vector;
@@ -354,7 +354,7 @@ void showVectorToast(BuildContext context, String message) {
 
 /// Vrai si le calque peut participer à une opération booléenne (Vecteur ou
 /// Pixel).
-bool _isBooleanLayer(ImaginLayer layer) =>
+bool _isBooleanLayer(PixelityLayer layer) =>
     layer.kind == LayerKind.raster ||
     (layer.kind == LayerKind.vector && layer.vector != null);
 
@@ -365,13 +365,13 @@ bool _isBooleanLayer(ImaginLayer layer) =>
 /// L'ordre de la pile est significatif : le calque du dessous est la base qui
 /// reçoit le résultat, et le calque du dessus sert d'opérande (c'est lui qui
 /// découpe la base pour une soustraction).
-bool applyBooleanOperation(ImaginSession session, String operation) {
+bool applyBooleanOperation(PixelitySession session, String operation) {
   final selected = session.selectedLayer;
   if (selected == null || !_isBooleanLayer(selected)) return false;
   final layers = session.layers;
   final index = layers.indexWhere((l) => l.id == selected.id);
   if (index < 0) return false;
-  ImaginLayer? below;
+  PixelityLayer? below;
   for (var i = index + 1; i < layers.length; i++) {
     final candidate = layers[i];
     if (_isBooleanLayer(candidate)) {

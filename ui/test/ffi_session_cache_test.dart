@@ -2,19 +2,19 @@ import 'dart:io';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/data/ffi_session.dart';
-import 'package:imagin/domain/catalog.dart' as catalog;
-import 'package:imagin/domain/controls.dart';
-import 'package:imagin/domain/models.dart';
-import 'package:imagin/src/rust/frb_generated.dart';
+import 'package:pixelity/data/ffi_session.dart';
+import 'package:pixelity/domain/catalog.dart' as catalog;
+import 'package:pixelity/domain/controls.dart';
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/src/rust/frb_generated.dart';
 
-/// Retrouve la bibliothèque native construite par `cargo build -p imagin-ffi`.
+/// Retrouve la bibliothèque native construite par `cargo build -p pixelity-ffi`.
 String? _libraryPath() {
-  final override = Platform.environment['IMAGIN_FFI_LIB'];
+  final override = Platform.environment['PIXELITY_FFI_LIB'];
   if (override != null && override.isNotEmpty) return override;
   final fileName = Platform.isMacOS
-      ? 'libimagin_ffi.dylib'
-      : 'libimagin_ffi.so';
+      ? 'libpixelity_ffi.dylib'
+      : 'libpixelity_ffi.so';
   for (final profile in ['debug', 'release']) {
     final file = File('../core/target/$profile/$fileName');
     if (file.existsSync()) return file.absolute.path;
@@ -25,7 +25,7 @@ String? _libraryPath() {
 void main() {
   final libraryPath = _libraryPath();
   final skipReason = libraryPath == null
-      ? 'libimagin_ffi absente — lancez `cd core && cargo build -p imagin-ffi`'
+      ? 'libpixelity_ffi absente — lancez `cd core && cargo build -p pixelity-ffi`'
       : null;
 
   group('FfiSession cache', () {

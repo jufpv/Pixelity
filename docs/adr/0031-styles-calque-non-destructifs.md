@@ -14,7 +14,7 @@ cette décision). Le parcours canonique n° 5 (PLAN §7.4) combine calques,
 ombre portée et mode de fusion ; le n° 9 combine fond dégradé, formes
 vectorielles et texte sur tracé.
 
-Le contrat de domaine M7 existe dans `imagin-core::styles` :
+Le contrat de domaine M7 existe dans `pixelity-core::styles` :
 
 - `StrokePosition::{Outside, Center, Inside}` (`as_str`/`parse`, défaut
   cœur `Center`), `StyleStroke { color: Rgba8, width: f32, position }` ;
@@ -37,7 +37,7 @@ Contraintes :
   exactement le calque d'origine ;
 - **pureté et cohérence** : la formule de composition finale (transformation,
   masque, opacité, mode de fusion, groupes, réglages, profil) reste celle de
-  `imagin-core::render` ; l'adaptateur `imagin-render-cpu` produit seulement
+  `pixelity-core::render` ; l'adaptateur `pixelity-render-cpu` produit seulement
   des assets rastérisés (ADR-0029) ;
 - **application homogène** : un style doit s'appliquer de la même façon aux
   calques `Vector`, `Text` et `Raster` (silhouette = alpha du contenu du
@@ -64,14 +64,14 @@ unique par calque, cache par révision, compositeur inchangé).
 
 | Option | Avantages | Inconvénients | Risque |
 |---|---|---|---|
-| A — Style appliqué dans `imagin-core::render` | une seule fonction | introduit flou/dilatation/raster dans le domaine pur ; cache et précision difficiles ; viole la séparation M7 | élevé |
+| A — Style appliqué dans `pixelity-core::render` | une seule fonction | introduit flou/dilatation/raster dans le domaine pur ; cache et précision difficiles ; viole la séparation M7 | élevé |
 | B — Style éclaté en calques synthétiques (ombre, contour, remplissage) dans l'arbre | réutilise la composition existante | modifie la structure documentaire, l'historique, les masques, le panneau des calques et la sérialisation ; l'édition d'un style n'est plus atomique | élevé |
-| C — Style appliqué dans `imagin-render-cpu` sur la silhouette du calque, avant transformation/opacité/masque/fusion | non destructif, un seul asset par calque, cache invalidé par révision, compositeur et domaine inchangés, même traitement raster/texte/vecteur | coordonnées locales et débordement (halo) à gérer ; coût CPU des flous ; pas de style de groupe en M7 | moyen |
+| C — Style appliqué dans `pixelity-render-cpu` sur la silhouette du calque, avant transformation/opacité/masque/fusion | non destructif, un seul asset par calque, cache invalidé par révision, compositeur et domaine inchangés, même traitement raster/texte/vecteur | coordonnées locales et débordement (halo) à gérer ; coût CPU des flous ; pas de style de groupe en M7 | moyen |
 | D — Styles délégués au GPU uniquement | rapide en viewport | non déterministe pour les goldens/export, non disponible hors GPU ; viole ADR-0002 | inacceptable |
 
 ## Décision
 
-**Option C** : `LayerStyle` est appliqué dans `imagin-render-cpu` pour
+**Option C** : `LayerStyle` est appliqué dans `pixelity-render-cpu` pour
 produire l'asset RGBA8 du calque à partir de sa **silhouette** (canal alpha du
 contenu raster, vectoriel ou texte rastérisé), dans le repère local du calque
 et **avant** transformation, opacité, masque, mode de fusion et portée de
@@ -121,11 +121,11 @@ Pour un calque portant un `LayerStyle` non vide :
 ### Application aux trois natures de calque
 
 - **Calque vectoriel** : la silhouette est la couverture alpha du
-  remplissage + contour du tracé rastérisé (`imagin-render-cpu::vector`,
+  remplissage + contour du tracé rastérisé (`pixelity-render-cpu::vector`,
   ADR-0029) ; le style entoure/remplit/ombre cette forme. Le tracé reste
   éditable : déplacer un nœud invalide l'asset styles compris.
 - **Calque texte** : la silhouette est la couverture alpha du texte façonné
-  et rastérisé (`imagin-render-cpu::text`, ADR-0030), y compris sur tracé ;
+  et rastérisé (`pixelity-render-cpu::text`, ADR-0030), y compris sur tracé ;
   le style s'applique aux glyphes comme à une forme. Modifier le texte, la
   police, la couleur ou le tracé invalide l'asset.
 - **Calque raster** : la silhouette provient des tuiles du calque (`LayerContent::Raster`,
@@ -231,8 +231,8 @@ Pour un calque portant un `LayerStyle` non vide :
   - le défaut de `StrokePosition` diffère entre le cœur (`Center`) et le
     modèle Dart (`outside`) : l'UI devra fixer explicitement la position
     envoyée au cœur pour éviter toute ambiguïté.
-- Impacts : `core/imagin-core/src/styles.rs`,
-  `core/imagin-render-cpu` (module de styles/effets sur silhouettes,
+- Impacts : `core/pixelity-core/src/styles.rs`,
+  `core/pixelity-render-cpu` (module de styles/effets sur silhouettes,
   intégration au cache d'assets et au renderer), tests unitaires des
   formules (dilatation, flou séparable, alpha d'ombre, ordre des ombres,
   contour extérieur/centré/intérieur, remplissage), goldens de styles sur
@@ -269,8 +269,8 @@ d'origine sont intacts).
   5 et 9)
 - `docs/ARCHITECTURE.md` §3.1 (non destructif, modes de fusion), §7.1–§7.3
 - `docs/FEATURES.md` `LYR-08`, `LYR-09` (V2)
-- `core/imagin-core/src/styles.rs`, `core/imagin-core/src/vector.rs` (`Fill`),
-  `core/imagin-core/src/layer.rs`, `core/imagin-core/src/tree.rs`
+- `core/pixelity-core/src/styles.rs`, `core/pixelity-core/src/vector.rs` (`Fill`),
+  `core/pixelity-core/src/layer.rs`, `core/pixelity-core/src/tree.rs`
 - `ui/lib/domain/models.dart` (`LayerStyleData`, `StyleStrokeData`,
   `DropShadowData`, `FillData`)
 - ADR-0002 (rendu CPU/GPU), ADR-0007 (tuiles), ADR-0018 (modèle de rendu),

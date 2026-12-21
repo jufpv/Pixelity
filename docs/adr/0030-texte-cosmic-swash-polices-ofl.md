@@ -21,7 +21,7 @@ V2), `TYP-06` (texte → contour/forme/pixels) et `VEC-06` (texte sur tracé).
 
 Les contrats M7 existent :
 
-- `imagin-core::text` est pur : `TextAlign::{Left, Center, Right, Justify}`
+- `pixelity-core::text` est pur : `TextAlign::{Left, Center, Right, Justify}`
   (`as_str`/`parse`, alias français acceptés au parse), `TextData` avec
   `content`, `font_family` (défaut `Inter`), `font_size` (48 px par défaut),
   `font_weight` (`300` Light … `900` Black, 400 par défaut), `color: Rgba8`,
@@ -29,21 +29,21 @@ Les contrats M7 existent :
   (activées par défaut), `position: Vec2`, `max_width: Option<f32>`,
   `path_layer_id: Option<String>`, `path_offset` (`[0, 1]`, 0 par défaut),
   `path_flip`, `path_spacing` (em) ;
-- `imagin-core::layer` et `imagin-core::tree` portent `LayerKind::Text`,
+- `pixelity-core::layer` et `pixelity-core::tree` portent `LayerKind::Text`,
   `NodeKind::Text`, `Layer.text` et `LayerNode.text` ;
-- `imagin-render-cpu::text` expose `TextError { code, message }`,
+- `pixelity-render-cpu::text` expose `TextError { code, message }`,
   `FontRegistry` (`bundled()` en `OnceLock`, `from_dir(dir)`,
   `family_names()`), `rasterize_text_tile(text, path, tile, doc_width,
   doc_height, fonts) -> Option<Tile>`, `text_to_path(text, path, fonts) ->
   Result<VectorPath, TextError>`, `text_bounds(...) -> Rect` et
   `bundled_font_count() -> usize` ;
-- `imagin-render-cpu` déclare déjà `cosmic-text = "0.19"`, `swash = "0.2"`,
+- `pixelity-render-cpu` déclare déjà `cosmic-text = "0.19"`, `swash = "0.2"`,
   `tiny-skia = "0.12"` et `png = "0.17"` en dépendance de test pour les
   goldens/planches-contact.
 
 Contraintes :
 
-- **pureté** : `imagin-core` ne dépend d'aucune crate de texte/police ; le
+- **pureté** : `pixelity-core` ne dépend d'aucune crate de texte/police ; le
   modèle `TextData` est le seul contrat partagé avec l'UI et le format natif ;
 - **licences** : les polices embarquées doivent être sous **SIL Open Font
   License (OFL-1.1)** avec leur texte de licence, jamais extraites de
@@ -79,15 +79,15 @@ alignement, ligatures) + `swash` (métriques, contours, glyphes) + `tiny-skia`
 |---|---|---|---|
 | A — Texte natif par plateforme (TextPaint Android, CoreText macOS) | netteté système, pas de polices à embarquer | rendu non déterministe, polices/façonnage différents, goldens impossibles, `text_to_path` et texte sur tracé dépendants de deux implémentations | non conforme |
 | B — Moteur natif complet (Pango/HarfBuzz/FreeType) | typographie très complète | dépendances C/C++ lourdes, build NDK croisé, taille APK, `unsafe`, licences hétérogènes | élevé |
-| C — `cosmic-text 0.19` + `swash 0.2` + `tiny-skia 0.12` dans `imagin-render-cpu`, polices OFL embarquées dans `assets/fonts` | Rust pur, façonnage/BiDi/lignes/ligatures intégrés, contours et glyphes swash, rendu identique sur Android/macOS/CI, `text_to_path` naturel, licences permissives (MIT/Apache-2.0) hors polices OFL | catalogue limité à 20 familles (pas de polices système en M7 sauf `from_dir`), façonnage à cacher par calque/révision, justification/retours à la ligne à cadrer | faible à moyen |
+| C — `cosmic-text 0.19` + `swash 0.2` + `tiny-skia 0.12` dans `pixelity-render-cpu`, polices OFL embarquées dans `assets/fonts` | Rust pur, façonnage/BiDi/lignes/ligatures intégrés, contours et glyphes swash, rendu identique sur Android/macOS/CI, `text_to_path` naturel, licences permissives (MIT/Apache-2.0) hors polices OFL | catalogue limité à 20 familles (pas de polices système en M7 sauf `from_dir`), façonnage à cacher par calque/révision, justification/retours à la ligne à cadrer | faible à moyen |
 | D — Façonnage minimal maison sans crate | zéro dépendance | réimplémenter OpenType/Unicode BiDi/lignes/ligatures est irréaliste et fragile | inacceptable |
 
 ## Décision
 
 **Option C** : le texte est façonné et rastérisé dans l'adaptateur CPU avec
 `cosmic-text = "0.19"`, `swash = "0.2"` et `tiny-skia = "0.12"` ; le modèle
-pur `TextData` reste dans `imagin-core`, et 20 polices OFL sont embarquées
-dans `core/imagin-render-cpu/assets/fonts` avec leurs licences.
+pur `TextData` reste dans `pixelity-core`, et 20 polices OFL sont embarquées
+dans `core/pixelity-render-cpu/assets/fonts` avec leurs licences.
 
 ### Pile et répartition des rôles
 
@@ -110,14 +110,14 @@ dans `core/imagin-render-cpu/assets/fonts` avec leurs licences.
   256² de la tuile avec la couleur `TextData.color` (alpha inclus), sans
   réintroduire de façonnage ; les contours issus de `text_to_path` sont
   rendus par le chemin vectoriel M7 (ADR-0029).
-- **`imagin-core`** : aucune dépendance ; `TextData` reste la seule structure
+- **`pixelity-core`** : aucune dépendance ; `TextData` reste la seule structure
   partagée avec la session, le pont FFI et l'UI. `TextError` (codes stables
   `font_not_found`, `shaping_failed`, `text_unavailable`…) est réservé aux
   erreurs typées de l'adaptateur (`text_to_path`, chargement de police).
 
 ### Polices OFL embarquées et `FontRegistry`
 
-- **Répertoire** : `core/imagin-render-cpu/assets/fonts/` embarque **20
+- **Répertoire** : `core/pixelity-render-cpu/assets/fonts/` embarque **20
   familles OFL** (fichiers statiques `.ttf`/`.otf`, graisses couvrant au
   minimum 400 et 700 des familles concernées, plus les graisses 300–900
   disponibles) organisées par famille, avec pour chacune le fichier de
@@ -282,10 +282,10 @@ dans `core/imagin-render-cpu/assets/fonts` avec leurs licences.
     tolérance ±1 px ; les goldens texte sont sensibles à la version de
     `cosmic-text`/`swash` (versions épinglées à mettre à jour avec les
     goldens).
-- Impacts : `imagin-core` (`text.rs`, aucune dépendance ajoutée),
-  `imagin-render-cpu` (`text.rs`, `assets/fonts/` avec 20 polices OFL +
+- Impacts : `pixelity-core` (`text.rs`, aucune dépendance ajoutée),
+  `pixelity-render-cpu` (`text.rs`, `assets/fonts/` avec 20 polices OFL +
   licences + manifeste, cache de layout/glyphes, dépendances `cosmic-text`,
-  `swash`, `tiny-skia` déjà déclarées), `imagin-app`/`imagin-ffi` (exposition
+  `swash`, `tiny-skia` déjà déclarées), `pixelity-app`/`pixelity-ffi` (exposition
   de `TextData`, `text_to_path` pour TYP-06), tests unitaires, planche-contact
   et goldens, licence (crates MIT/Apache-2.0, polices OFL-1.1), budget APK
   et performance (layout/shaping mis en cache, tuiles visibles).
@@ -293,7 +293,7 @@ dans `core/imagin-render-cpu/assets/fonts` avec leurs licences.
 ## Réversibilité
 
 Coût **moyen**. Le modèle `TextData` et le contrat
-`imagin-render-cpu::text` (`rasterize_text_tile`, `text_to_path`,
+`pixelity-render-cpu::text` (`rasterize_text_tile`, `text_to_path`,
 `text_bounds`, `FontRegistry`) isolent la pile : on peut changer de moteur ou
 de bibliothèque (par exemple `rustybuzz`/`fontdue` ou un moteur système en
 M10) en réimplémentant `text.rs` derrière les mêmes signatures, sans toucher
@@ -312,7 +312,7 @@ goldens instables, budget 60 fps d'édition de texte dépassé, besoin de
 RichText par plage, de polices système/embarquées par l'utilisateur ou de
 scripts complexes non couverts, mise à jour majeure de `cosmic-text`/`swash`.
 Le retour en arrière consiste à remplacer l'implémentation de
-`imagin-render-cpu::text` derrière le même contrat, en conservant les polices
+`pixelity-render-cpu::text` derrière le même contrat, en conservant les polices
 et licences OFL tant qu'elles restent embarquées.
 
 ## Références
@@ -321,10 +321,10 @@ et licences OFL tant qu'elles restent embarquées.
 - `docs/ARCHITECTURE.md` §3 (domaine pur), §7.1–§7.3 (rendu texte/vectoriel),
   §11
 - `docs/FEATURES.md` `TYP-01` à `TYP-06`, `VEC-06`
-- `core/imagin-core/src/text.rs`, `core/imagin-core/src/layer.rs`,
-  `core/imagin-core/src/vector.rs`
-- `core/imagin-render-cpu/src/text.rs`,
-  `core/imagin-render-cpu/src/vector.rs`, `core/imagin-render-cpu/Cargo.toml`
+- `core/pixelity-core/src/text.rs`, `core/pixelity-core/src/layer.rs`,
+  `core/pixelity-core/src/vector.rs`
+- `core/pixelity-render-cpu/src/text.rs`,
+  `core/pixelity-render-cpu/src/vector.rs`, `core/pixelity-render-cpu/Cargo.toml`
 - `ui/lib/domain/models.dart` (`TextData`)
 - ADR-0006 (décision de cadrage « Texte : `cosmic-text` + `swash` »),
   ADR-0002 (rendu CPU/GPU), ADR-0007 (tuiles), ADR-0029 (modèle vectoriel et

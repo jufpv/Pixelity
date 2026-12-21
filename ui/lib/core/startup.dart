@@ -9,7 +9,7 @@ import '../domain/session.dart';
 /// de stockage (web, tests sans canal) ou si la session ne signale rien, la
 /// fonction renvoie `false` sans modifier l'état.
 Future<bool> initializeSessionStorage(
-  ImaginSession session, {
+  PixelitySession session, {
   PlatformIo? platformIo,
 }) async {
   final io = platformIo ?? PlatformIo.instance;

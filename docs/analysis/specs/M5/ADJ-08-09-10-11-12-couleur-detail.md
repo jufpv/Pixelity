@@ -158,7 +158,7 @@ en linéaire sRGB D65, borné `[0, 1]` par canal, puis re-prémultiplié ; `a = 
    `e_i' = e_i` sinon, reconverti en linéaire `c_i' = EOTF_SRGB(e_i')`. Pour `channel = Alpha`,
    l'alpha inversé est `a' = 1 − a` et les canaux couleur restent inchangés. Le pixel inversé
    est ensuite composé sur le pixel original avec le mode de fusion `blend` (parmi les 27
-   modes documentés de `imagin_core::blend`) et l'opacité `opacity` (facteur sur l'alpha
+   modes documentés de `pixelity_core::blend`) et l'opacité `opacity` (facteur sur l'alpha
    source de l'effet), en linéaire prémultiplié. `opacity = 0` est l'identité ; `blend = Normal`
    et `opacity = 1` remplacent le résultat par l'inversion. Alpha final cohérent avec le mode de
    fusion.
@@ -287,7 +287,7 @@ en linéaire sRGB D65, borné `[0, 1]` par canal, puis re-prémultiplié ; `a = 
   comme opérateurs de base non ML ; le chargement de fichier LUT (`file`) et l'image source
   de `colorMatch` sont différés à M6, laissant un opérateur neutre documenté sans table/source.
 - `superResolution` est en M5 une identité documentée (aucun modèle, aucune modification de
-  dimensions) ; sa capacité réelle relève de M8 (`imagin-ml`).
+  dimensions) ; sa capacité réelle relève de M8 (`pixelity-ml`).
 - `colorMatch` est en M5 une identité documentée sans source ; le comportement statistique
   décrit dans l'algorithme est l'orientation retenue pour la suite.
 - `denoise`/`deband` proposent des opérateurs déterministes classiques en M5 (bilatéral,
@@ -316,4 +316,4 @@ en linéaire sRGB D65, borné `[0, 1]` par canal, puis re-prémultiplié ; `a = 
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M5 | Implémenté et testé ; LUT/colorMatch/superResolution en identités documentées | `core/imagin-core/tests/adjustments.rs` (`etalonnage_et_melangeur_de_canaux`, `noir_et_blanc_virage`, `remplacement_de_couleur_doux`, `remplacement_de_couleur_ne_compare_pas_le_canal_alpha`, `inversion_alpha_et_modes`, `lut_correspondance_et_super_resolution_sans_effet`, `defauts_neutres_et_non_neutres`, `operations_spatiales_*`) ; corpus `core/imagin-render-cpu/tests/m5_color_corpus.rs` : références analytiques `monochrome` 1,000000 / 0,0002 / 0,3588, `channelMixer` 1,000000 / 0,0003 / 0,4551, `invert` 1,000000 / 0,0000 / 0,0000, `colorReplace` 1,000000 / 0,0010 / 0,7759, couverture 18 réglages et identités ; goldens `m5_color_balance_mixer`, `m5_color_replace_invert` ; rendu CPU `core/imagin-render-cpu/tests/m5_adjustments.rs` (`inversion_du_canal_alpha_par_un_calque_de_reglage`) ; FFI `ajustements_m5_via_le_pont` ; UI (choix de couleur, 18 réglages). Notes : `denoise`/`deband` opérateurs spatiaux par tuile (bords clampés, flou boîte, tramage haché déterministe) ; `lut` est une identité stricte sans fichier chargé (`file` non câblé, parsing M6), `colorMatch` une identité sans source (`source` M6), `superResolution` une identité sans modèle (M8) ; actions `file`/`source` inertes via `runToolAction` ; `colorReplace` compare cible/remplacement sur R/V/B (corrigé au commit `7dc9358`). |
+| 2026-12-14 | M5 | Implémenté et testé ; LUT/colorMatch/superResolution en identités documentées | `core/pixelity-core/tests/adjustments.rs` (`etalonnage_et_melangeur_de_canaux`, `noir_et_blanc_virage`, `remplacement_de_couleur_doux`, `remplacement_de_couleur_ne_compare_pas_le_canal_alpha`, `inversion_alpha_et_modes`, `lut_correspondance_et_super_resolution_sans_effet`, `defauts_neutres_et_non_neutres`, `operations_spatiales_*`) ; corpus `core/pixelity-render-cpu/tests/m5_color_corpus.rs` : références analytiques `monochrome` 1,000000 / 0,0002 / 0,3588, `channelMixer` 1,000000 / 0,0003 / 0,4551, `invert` 1,000000 / 0,0000 / 0,0000, `colorReplace` 1,000000 / 0,0010 / 0,7759, couverture 18 réglages et identités ; goldens `m5_color_balance_mixer`, `m5_color_replace_invert` ; rendu CPU `core/pixelity-render-cpu/tests/m5_adjustments.rs` (`inversion_du_canal_alpha_par_un_calque_de_reglage`) ; FFI `ajustements_m5_via_le_pont` ; UI (choix de couleur, 18 réglages). Notes : `denoise`/`deband` opérateurs spatiaux par tuile (bords clampés, flou boîte, tramage haché déterministe) ; `lut` est une identité stricte sans fichier chargé (`file` non câblé, parsing M6), `colorMatch` une identité sans source (`source` M6), `superResolution` une identité sans modèle (M8) ; actions `file`/`source` inertes via `runToolAction` ; `colorReplace` compare cible/remplacement sur R/V/B (corrigé au commit `7dc9358`). |

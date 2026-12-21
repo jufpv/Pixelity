@@ -14,7 +14,7 @@
 | SRC-03 | G:warp — https://support.apple.com/guide/pixelmator-pro/md49514rvgv2/mac | 2026-12-15 | Guide v5.0 : outil de déformation (warp) par pinceau avec taille, force et sens de déformation (pousser, tirer, contracter, expanser, tourner) (reformulé). |
 | SRC-04 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Outil fusionné `draw` (« Dessin », raccourci B, groupe Peinture) : mode `Peinture`/`Estompe`/`Gomme` et réglages partagés `size` 1..500 px (défaut 40), `hardness` 0..1 (défaut 0,7), `color`, `opacity` 0..1 (défaut 1), `flow` 0..1 (défaut 0,8), `smoothing` 0..1 (défaut 0,2), `spacing` 0,01..1 (défaut 0,08). Fusion toujours `Normal` pour la Peinture. Sans force pour l'Estompe, ni pression/restauration pour la Gomme. Outil `warp` (« Déformation », raccourci F, groupe Retouche) : `size` 10..500 px (défaut 150), `strength` 0..1 (défaut 0,5), `mode` « Sens » choix `Pousser`/`Tirer`/`Contracter`/`Expanser`/`Tourner` (défaut `Pousser`). |
 | SRC-05 | `docs/FEATURES.md` §7 (RTC-05, RTC-07), `docs/PLAN.md` §5 (M8), `docs/ARCHITECTURE.md` §3.1, §3.3 | 2026-12-15 | Estompe et warp sont V2, retouche classique déterministe sans ML ; historique par geste (ADR-0017), moteur de pinceau/transactions (ADR-0020), tuiles 256² et composition linéaire prémultipliée. |
-| SRC-06 | `core/imagin-core/src/retouch.rs`, ADR-0033, ADR-0017, ADR-0020 | 2026-12-15 | Socle `imagin-core::retouch` en cours ; décision M8 : opérations classiques CPU pures, réversibles par snapshot COW, une entrée d'historique par geste, aucun modèle IA. |
+| SRC-06 | `core/pixelity-core/src/retouch.rs`, ADR-0033, ADR-0017, ADR-0020 | 2026-12-15 | Socle `pixelity-core::retouch` en cours ; décision M8 : opérations classiques CPU pures, réversibles par snapshot COW, une entrée d'historique par geste, aucun modèle IA. |
 | SRC-07 | Concepts publics d'estompe par tampon porté, de champ de déplacement et d'échantillonnage bilinéaire inverse | 2026-12-15 | Outils classiques de peinture/déformation ; formules et champs définis par nous, aucune implémentation tierce copiée. |
 
 Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
@@ -191,7 +191,7 @@ tuiles 256² intersectant l'empreinte sont invalidées.
 - [ ] Une seule entrée d'historique par trait pour smudge et warp ; undo/redo exacts ; refus
       sur calque verrouillé ; seules les tuiles touchées sont invalidées.
       **Partiel vérifié** : une entrée + undo/redo exacts, annulation sans trace et refus
-      verrouillé/masqué/non raster testés côté session (`imagin-app/tests/m8_retouch.rs`) ;
+      verrouillé/masqué/non raster testés côté session (`pixelity-app/tests/m8_retouch.rs`) ;
       l'invalidation ciblée des tuiles n'est pas mesurée séparément.
 - [ ] Performance : smudge d'un trait ≤ 2 s sur 12 MP (mise à jour par frame de geste fluide
       sur les tuiles visibles) ; warp d'un trait ≤ 2 s sur 12 MP, application unique bornée à
@@ -220,7 +220,7 @@ tuiles 256² intersectant l'empreinte sont invalidées.
 - **Performance** : campagne du 2026-12-16 : smudge 19,1 ms et warp 59,4 ms pour un trait de
   2 000 px sur 12 MP (hôte) ; mode `Tourner`, grands pinceaux, frame interactive et Android
   non mesurés.
-- **Vérifications** : `core/tests/m8_retouch.rs` 26, `imagin-app/tests/m8_retouch.rs` 4,
+- **Vérifications** : `core/tests/m8_retouch.rs` 26, `pixelity-app/tests/m8_retouch.rs` 4,
   Flutter retouche 11. Voir `docs/M8.md` §3, §4.2, §4.6.
 
 ## Différences assumées
@@ -254,5 +254,5 @@ tuiles 256² intersectant l'empreinte sont invalidées.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-05-07-estompe-deformation.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/retouch.rs` (socle M8). |
-| 2026-12-16 | Audit après fusion (`bc51d9a`) | Déterminisme/modes warp/alpha/historique vérifiés ; benchmark hôte smudge 19,1 ms / warp 59,4 ms (trait 2 000 px, 12 MP) ; Tourner/frame/Android non mesurés | `m8_retouch.rs` 26 verts, `imagin-app/tests/m8_retouch.rs` 4 verts, Flutter retouche 11 verts, `docs/benchmarks/M8-cpu.md` ; voir `docs/M8.md` §3, §4.2, §4.6. |
+| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-05-07-estompe-deformation.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/pixelity-core/src/retouch.rs` (socle M8). |
+| 2026-12-16 | Audit après fusion (`bc51d9a`) | Déterminisme/modes warp/alpha/historique vérifiés ; benchmark hôte smudge 19,1 ms / warp 59,4 ms (trait 2 000 px, 12 MP) ; Tourner/frame/Android non mesurés | `m8_retouch.rs` 26 verts, `pixelity-app/tests/m8_retouch.rs` 4 verts, Flutter retouche 11 verts, `docs/benchmarks/M8-cpu.md` ; voir `docs/M8.md` §3, §4.2, §4.6. |

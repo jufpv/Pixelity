@@ -6,8 +6,8 @@ ui/rust_builder/cargokit/build_tool/.dart_tool/
 **/cargokit/build/
 **/cargokit/build_tool/.dart_tool/
 # Bibliothèques hôte copiées hors de core/target/ (les sources ne sont pas concernées)
-/ui/**/libimagin_ffi.dylib
-/ui/**/libimagin_ffi.so
+/ui/**/libpixelity_ffi.dylib
+/ui/**/libpixelity_ffi.so
 
 # ---------------------------------------------------------------------------
 # Rust

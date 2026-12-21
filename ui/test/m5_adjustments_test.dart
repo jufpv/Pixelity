@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/domain/adjustment_clipboard.dart';
-import 'package:imagin/core/choice_pill.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/catalog.dart' as catalog;
-import 'package:imagin/domain/controls.dart';
-import 'package:imagin/domain/session.dart';
-import 'package:imagin/features/editor/panels/adjustments_panel.dart';
+import 'package:pixelity/domain/adjustment_clipboard.dart';
+import 'package:pixelity/core/choice_pill.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/catalog.dart' as catalog;
+import 'package:pixelity/domain/controls.dart';
+import 'package:pixelity/domain/session.dart';
+import 'package:pixelity/features/editor/panels/adjustments_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _CountingHistogramSession extends MockSession {

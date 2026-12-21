@@ -17,7 +17,7 @@
 | SRC-06 | G:fill — https://support.apple.com/guide/pixelmator-pro/pix38ba7f0c9/mac | 2026-12-15 | Guide v5.0 : remplissage par couleur, dégradé ou motif (reformulé). |
 | SRC-07 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | **31 descripteurs d'effets** répartis en 9 catégories (Flou (`gaussian`, `motion`, `radial`, `zoom`, `bokeh`, `lens`), Distorsion (`bump`, `pinch`, `twirl`, `glass`, `ripple`, `displace`), Netteté (`unsharp`, `edges`), Couleur (`vintage`, `crossProcess`, `bleach`, `sepia`), Tuilage (`tile`, `kaleidoscope`, `offset`), Stylisation (`posterize`, `comic`, `oil`, `crystallize`), Demi-teintes (`halftoneDots`, `halftoneLines`), Générateurs (`clouds`, `noise`), Autres (`vignette`, `glow`). Contrôles, plages et défauts exacts détaillés ci-dessous. Le catalogue expose aussi les réglages `denoise`, `deband`, `sharpen`, `colorMatch`, `superResolution` (traités dans les fiches RTC/AIM M8) et l'outil `fill`/`gradient` (M4/PNT-05). |
 | SRC-08 | `docs/FEATURES.md` §6 (EFF-01 à EFF-11), `docs/PLAN.md` §5 (M8), `docs/ARCHITECTURE.md` §3.1, §3.2, §7.3 | 2026-12-15 | Effets et empilement non destructif : propriétés/calques, jamais pixels écrasés sans rastérisation explicite ; rendu CPU déterministe (vérité), tuiles 256², cache par révision, pipeline linéaire prémultiplié, alpha préservé. |
-| SRC-09 | `core/imagin-core/src/effects.rs`, `core/imagin-core/src/lib.rs`, ADR-0033, ADR-0023, ADR-0029 | 2026-12-15 | Socle pur `imagin-core::effects` prévu M8 (en cours) ; ADR-0033 : effets classiques déterministes CPU dans le cœur + assets par tuiles, sans ML ; ADR-0023 (pipeline des réglages non destructifs) et ADR-0029 (caches d'assets par révision) fournissent le modèle d'intégration. |
+| SRC-09 | `core/pixelity-core/src/effects.rs`, `core/pixelity-core/src/lib.rs`, ADR-0033, ADR-0023, ADR-0029 | 2026-12-15 | Socle pur `pixelity-core::effects` prévu M8 (en cours) ; ADR-0033 : effets classiques déterministes CPU dans le cœur + assets par tuiles, sans ML ; ADR-0023 (pipeline des réglages non destructifs) et ADR-0029 (caches d'assets par révision) fournissent le modèle d'intégration. |
 | SRC-10 | Concepts publics : flou gaussien séparable, flou de mouvement/radial/zoom par agrégation d'échantillons, noyau bokeh polygonal, champ de déplacement inverse, bruit de valeur/fBm, tramage ordonné/demi-teintes, postérisation, filtres Kuwahara/Voronoi, TPDF | 2026-12-15 | Concepts classiques publics de traitement d'image ; toutes les formules, normalisations, bornes et paramètres internes sont définis par nous, aucune implémentation ni preset tiers copié. |
 
 Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
@@ -232,7 +232,7 @@ selon le cas) dans le même repère document. Le centre normalisé est `(cx·w, 
   glissement de slider est coalescé en une entrée d'historique.
   **Vérifié** : `m8_effects_stack.rs` (app ×6 : ajout/ordre/toggle/remove/undo/redo, tuiles
   sources intactes, duplication/suppression, glissement coalescé, archive+effet inconnu) ;
-  `imagin-io/tests/m8_effects.rs` (×3 : `.imgn` aller-retour ordre/enabled/contrôles, ancien
+  `pixelity-io/tests/m8_effects.rs` (×3 : `.imgn` aller-retour ordre/enabled/contrôles, ancien
   manifeste sans `effects`, WAL).
 - [x] Empilement : deux effets non commutatifs (ex. `posterize` puis `gaussian` vs l'inverse)
   produisent des résultats distincts conformes à l'ordre ; effet désactivé = identité exacte ;
@@ -295,8 +295,8 @@ selon le cas) dans le même repère document. Le centre normalisé est `(cx·w, 
   - Pas de goldens PNG ni validation perceptuelle ; perf 12 MP hôte défauts uniquement
     (`bokeh` 959,5 ms, `oil` 324,3 ms ; voir `docs/benchmarks/M8-cpu.md`).
 - **Vérifications** : `m8_effects.rs` 36, `core/tests/m8_effects_stack.rs` 4,
-  `imagin-app/tests/m8_effects_stack.rs` 6, `imagin-io/tests/m8_effects.rs` 3,
-  `imagin-render-cpu/tests/m8_effects.rs` 3, `m8_catalog_parity.rs` 5, Flutter M8 39 (dont
+  `pixelity-app/tests/m8_effects_stack.rs` 6, `pixelity-io/tests/m8_effects.rs` 3,
+  `pixelity-render-cpu/tests/m8_effects.rs` 3, `m8_catalog_parity.rs` 5, Flutter M8 39 (dont
   `m8_effects_stack_test.dart` 9 et `m8_effects_panel_test.dart` 10), FFI M8 1 test pile.
   Voir `docs/M8.md` §3–§4.
 
@@ -339,5 +339,5 @@ selon le cas) dans le même repère document. Le centre normalisé est `(cx·w, 
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/EFF-01-11-effets.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/effects.rs` (socle M8 en cours), `ui/lib/domain/catalog.dart` (31 descripteurs). |
-| 2026-12-16 | Audit après fusion (`bc51d9a`) | Moteur/API tuilée, pile Rust+FFI+Dart+UI, archive/WAL et cache renderer vérifiés ; formules alignées ; bokeh 959,5 ms / oil 324,3 ms | `m8_effects.rs` 36, `m8_effects_stack.rs` (core 4 + app 6), `imagin-io/m8_effects.rs` 3, `render-cpu/m8_effects.rs` 3, Flutter `m8_effects_stack_test.dart` 9 + `m8_effects_panel_test.dart` 10 + parité 3, `cargo test --workspace` 697 verts, `flutter test` 247 verts, `flutter analyze` vert ; limites : prépass plein buffer non branché sur `apply_effect_tiled`, presets mono-effet, `displace` sans carte, pas de golden PNG. Voir `docs/M8.md` §3–§4. |
+| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/EFF-01-11-effets.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/pixelity-core/src/effects.rs` (socle M8 en cours), `ui/lib/domain/catalog.dart` (31 descripteurs). |
+| 2026-12-16 | Audit après fusion (`bc51d9a`) | Moteur/API tuilée, pile Rust+FFI+Dart+UI, archive/WAL et cache renderer vérifiés ; formules alignées ; bokeh 959,5 ms / oil 324,3 ms | `m8_effects.rs` 36, `m8_effects_stack.rs` (core 4 + app 6), `pixelity-io/m8_effects.rs` 3, `render-cpu/m8_effects.rs` 3, Flutter `m8_effects_stack_test.dart` 9 + `m8_effects_panel_test.dart` 10 + parité 3, `cargo test --workspace` 697 verts, `flutter test` 247 verts, `flutter analyze` vert ; limites : prépass plein buffer non branché sur `apply_effect_tiled`, presets mono-effet, `displace` sans carte, pas de golden PNG. Voir `docs/M8.md` §3–§4. |

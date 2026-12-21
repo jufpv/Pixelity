@@ -75,8 +75,8 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
-        stem: 'imagin_ffi',
-        ioDirectory: '../core/imagin-ffi/target/release/',
+        stem: 'pixelity_ffi',
+        ioDirectory: '../core/pixelity-ffi/target/release/',
         webPrefix: 'pkg/',
         wasmBindgenName: 'wasm_bindgen',
       );
@@ -922,7 +922,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleAddEffectConstMeta,
         argValues: [that, layerId, effectId],
@@ -960,7 +960,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleAddGroupConstMeta,
         argValues: [that, name],
@@ -1000,7 +1000,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleAddLayerConstMeta,
         argValues: [that, kind, name],
@@ -1038,7 +1038,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleAddMaskConstMeta,
         argValues: [that, id],
@@ -1076,7 +1076,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleAddTextLayerConstMeta,
         argValues: [that, data],
@@ -1116,7 +1116,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleAddVectorLayerConstMeta,
         argValues: [that, data, name],
@@ -1160,7 +1160,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta:
             kCrateApiEngineSessionHandleAppendShapeToVectorLayerConstMeta,
@@ -1200,7 +1200,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleApplyAdjustmentConstMeta,
         argValues: [that, info],
@@ -1242,7 +1242,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta:
             kCrateApiEngineSessionHandleApplyAdjustmentWithControlsConstMeta,
@@ -1290,7 +1290,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleApplyCropConstMeta,
         argValues: [that, x, y, width, height, angleDegrees],
@@ -1332,7 +1332,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleAttachViewportSurfaceConstMeta,
         argValues: [that, surfaceId, width, height],
@@ -1375,7 +1375,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleAutoCropConstMeta,
         argValues: [that, angleDegrees, autoCrop, ratio],
@@ -1415,7 +1415,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleAutoEnhanceConstMeta,
         argValues: [that, strength, preserveTone],
@@ -1459,7 +1459,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleBeginColorSelectionConstMeta,
         argValues: [that, x, y, tolerance, mode],
@@ -1505,7 +1505,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleBeginFloodFillConstMeta,
         argValues: [that, x, y, tolerance, contiguous, sampleAll],
@@ -1543,7 +1543,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleBeginLayerTransformConstMeta,
         argValues: [that, id],
@@ -1581,7 +1581,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleBeginLayerWarpConstMeta,
         argValues: [that, layerId],
@@ -1619,7 +1619,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleBeginLayersTransformConstMeta,
         argValues: [that, ids],
@@ -1657,7 +1657,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleBeginNodeEditConstMeta,
         argValues: [that, layerId],
@@ -1703,7 +1703,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleBeginStrokeConstMeta,
         argValues: [that, x, y, pressure, tiltX, tiltY],
@@ -1745,7 +1745,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleBooleanVectorLayersConstMeta,
         argValues: [that, baseId, otherId, operation],
@@ -1781,7 +1781,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleCancelColorSelectionConstMeta,
         argValues: [that],
@@ -1817,7 +1817,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleCancelFloodFillConstMeta,
         argValues: [that],
@@ -1853,7 +1853,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleCancelLayerTransformConstMeta,
         argValues: [that],
@@ -1889,7 +1889,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleCancelLayerWarpConstMeta,
         argValues: [that],
@@ -1925,7 +1925,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleCancelNodeEditConstMeta,
         argValues: [that],
@@ -1961,7 +1961,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleCancelStrokeConstMeta,
         argValues: [that],
@@ -1997,7 +1997,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleClearCropConstMeta,
         argValues: [that],
@@ -2033,7 +2033,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleClearSelectionConstMeta,
         argValues: [that],
@@ -2069,7 +2069,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleCloseDocumentConstMeta,
         argValues: [that],
@@ -2117,7 +2117,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleColorRangeSelectConstMeta,
         argValues: [that, x, y, range, smoothness, sampleAll, mode],
@@ -2161,7 +2161,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleCommitLayerWarpConstMeta,
         argValues: [that],
@@ -2199,7 +2199,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleConvertTextToVectorConstMeta,
         argValues: [that, id],
@@ -2237,7 +2237,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleCreateDocumentConstMeta,
         argValues: [that, spec],
@@ -2281,7 +2281,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleCropLayersConstMeta,
         argValues: [that, x, y, width, height],
@@ -2319,7 +2319,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleDeleteLayerConstMeta,
         argValues: [that, id],
@@ -2357,7 +2357,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleDeleteLayersConstMeta,
         argValues: [that, ids],
@@ -2399,7 +2399,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleDeleteNodeConstMeta,
         argValues: [that, layerId, subpath, node],
@@ -2435,7 +2435,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleDetachViewportSurfaceConstMeta,
         argValues: [that],
@@ -2474,7 +2474,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleDuplicateLayerConstMeta,
         argValues: [that, id],
@@ -2512,7 +2512,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleDuplicateLayersConstMeta,
         argValues: [that, ids],
@@ -2550,7 +2550,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleEndColorSelectionConstMeta,
         argValues: [that, tolerance],
@@ -2588,7 +2588,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleEndFloodFillConstMeta,
         argValues: [that, tolerance],
@@ -2624,7 +2624,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleEndLayerTransformConstMeta,
         argValues: [that],
@@ -2660,7 +2660,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleEndNodeEditConstMeta,
         argValues: [that],
@@ -2696,7 +2696,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleEndStrokeConstMeta,
         argValues: [that],
@@ -2734,7 +2734,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_export_result_dto,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleExportConstMeta,
         argValues: [that, settings],
@@ -2772,7 +2772,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_export_file_dto,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleExportDocumentBytesConstMeta,
         argValues: [that, settings],
@@ -2810,7 +2810,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleFeatherSelectionConstMeta,
         argValues: [that, radius],
@@ -2850,7 +2850,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleFlipLayerConstMeta,
         argValues: [that, id, horizontal],
@@ -2896,7 +2896,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleFloodFillConstMeta,
         argValues: [that, x, y, tolerance, contiguous, sampleAll],
@@ -2932,7 +2932,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleFlushAutosaveConstMeta,
         argValues: [that],
@@ -2970,7 +2970,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleGroupLayerConstMeta,
         argValues: [that, id],
@@ -3008,7 +3008,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleGroupLayersConstMeta,
         argValues: [that, ids],
@@ -3046,7 +3046,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleGrowSelectionConstMeta,
         argValues: [that, radius],
@@ -3086,7 +3086,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleImportLayerConstMeta,
         argValues: [that, bytes, fileName],
@@ -3128,7 +3128,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleInsertNodeConstMeta,
         argValues: [that, layerId, subpath, node],
@@ -3164,7 +3164,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleInvertSelectionConstMeta,
         argValues: [that],
@@ -3202,7 +3202,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleJumpHistoryConstMeta,
         argValues: [that, index],
@@ -3242,7 +3242,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleLayerThumbnailConstMeta,
         argValues: [that, id, size],
@@ -3326,7 +3326,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleMagicWandConstMeta,
         argValues: [
@@ -3382,7 +3382,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleMaskFromSelectionConstMeta,
         argValues: [that, layerId],
@@ -3420,7 +3420,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleMergeVectorPathsConstMeta,
         argValues: [that, id],
@@ -3462,7 +3462,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleMoveEffectConstMeta,
         argValues: [that, layerId, instanceId, delta],
@@ -3502,7 +3502,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleMoveLayerConstMeta,
         argValues: [that, id, delta],
@@ -3542,7 +3542,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleOpenDocumentBytesConstMeta,
         argValues: [that, bytes, fileName],
@@ -3580,7 +3580,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleOpenRecentConstMeta,
         argValues: [that, recent],
@@ -3618,7 +3618,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_viewport_present_dto,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandlePresentViewportConstMeta,
         argValues: [that, request],
@@ -3658,7 +3658,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandlePushHistoryConstMeta,
         argValues: [that, label, icon],
@@ -3696,7 +3696,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleRasterizeEffectsConstMeta,
         argValues: [that, layerId],
@@ -3736,7 +3736,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleRecentThumbnailConstMeta,
         argValues: [that, name, size],
@@ -3772,7 +3772,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleRecoverAutosaveConstMeta,
         argValues: [that],
@@ -3806,7 +3806,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleRedoConstMeta,
         argValues: [that],
@@ -3841,7 +3841,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleRemoveAdjustmentConstMeta,
         argValues: [that, instanceId],
@@ -3887,7 +3887,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleRemoveBackgroundConstMeta,
         argValues: [that, layerId, tolerance, edgeRefine, feather, sampleAll],
@@ -3934,7 +3934,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleRemoveEffectConstMeta,
         argValues: [that, layerId, instanceId],
@@ -3974,7 +3974,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleRenameLayerConstMeta,
         argValues: [that, id, name],
@@ -4041,7 +4041,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_histogram_dto,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleRequestHistogramConstMeta,
         argValues: [that],
@@ -4079,7 +4079,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_frame_dto,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleRequestViewportConstMeta,
         argValues: [that, request],
@@ -4115,7 +4115,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleResetAutosaveConstMeta,
         argValues: [that],
@@ -4153,7 +4153,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleResetLayerTransformConstMeta,
         argValues: [that, id],
@@ -4191,7 +4191,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleResetOwnerConstMeta,
         argValues: [that, ownerId],
@@ -4231,7 +4231,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleResizeViewportSurfaceConstMeta,
         argValues: [that, width, height],
@@ -4272,7 +4272,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleRotateLayerConstMeta,
         argValues: [that, id, degrees],
@@ -4308,7 +4308,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSaveNativeDocumentConstMeta,
         argValues: [that],
@@ -4358,7 +4358,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSelectEllipseConstMeta,
         argValues: [that, x, y, width, height, feather, mode, antialias],
@@ -4413,7 +4413,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSelectLassoConstMeta,
         argValues: [that, points, smooth, feather, mode, antialias],
@@ -4451,7 +4451,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSelectLayerConstMeta,
         argValues: [that, id],
@@ -4495,7 +4495,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSelectPolygonConstMeta,
         argValues: [that, points, feather, mode, antialias],
@@ -4545,7 +4545,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSelectRectangleConstMeta,
         argValues: [that, x, y, width, height, feather, mode, antialias],
@@ -4592,7 +4592,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSelectToolConstMeta,
         argValues: [that, id],
@@ -4630,7 +4630,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetAutosaveConstMeta,
         argValues: [that, value],
@@ -4668,7 +4668,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetAutosaveSecondsConstMeta,
         argValues: [that, seconds],
@@ -4706,7 +4706,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetBrushCursorConstMeta,
         argValues: [that, value],
@@ -4748,7 +4748,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetChoiceConstMeta,
         argValues: [that, ownerId, controlId, value],
@@ -4786,7 +4786,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetCompactPanelsConstMeta,
         argValues: [that, value],
@@ -4824,7 +4824,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetDocumentProfileConstMeta,
         argValues: [that, profile],
@@ -4862,7 +4862,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetInterpolationConstMeta,
         argValues: [that, value],
@@ -4900,7 +4900,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetLanguageConstMeta,
         argValues: [that, value],
@@ -4940,7 +4940,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetLayerBlendConstMeta,
         argValues: [that, id, mode],
@@ -4980,7 +4980,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetLayerOpacityConstMeta,
         argValues: [that, id, value],
@@ -5020,7 +5020,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetLayerStyleConstMeta,
         argValues: [that, id, style],
@@ -5060,7 +5060,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetLayerTransformConstMeta,
         argValues: [that, id, transform],
@@ -5100,7 +5100,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetLayersVisibilityConstMeta,
         argValues: [that, ids, visible],
@@ -5142,7 +5142,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetNodeSmoothConstMeta,
         argValues: [that, layerId, subpath, node],
@@ -5184,7 +5184,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetNumberConstMeta,
         argValues: [that, ownerId, controlId, value],
@@ -5222,7 +5222,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetPreviewBypassConstMeta,
         argValues: [that, enabled],
@@ -5260,7 +5260,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetStorageDirConstMeta,
         argValues: [that, directory],
@@ -5298,7 +5298,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetThemeNameConstMeta,
         argValues: [that, value],
@@ -5336,7 +5336,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetToolRailSideConstMeta,
         argValues: [that, value],
@@ -5374,7 +5374,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetUndoDepthConstMeta,
         argValues: [that, depth],
@@ -5414,7 +5414,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetVectorFillConstMeta,
         argValues: [that, layerId, fill],
@@ -5454,7 +5454,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetVectorStrokeConstMeta,
         argValues: [that, layerId, stroke],
@@ -5492,7 +5492,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSetWorkspaceConstMeta,
         argValues: [that, name],
@@ -5530,7 +5530,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleShrinkSelectionConstMeta,
         argValues: [that, radius],
@@ -5642,7 +5642,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleSuperResolutionConstMeta,
         argValues: [that, factor, denoise, face, engine],
@@ -5680,7 +5680,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleToggleAdjustmentConstMeta,
         argValues: [that, instanceId],
@@ -5720,7 +5720,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleToggleEffectConstMeta,
         argValues: [that, layerId, instanceId],
@@ -5756,7 +5756,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleToggleGridConstMeta,
         argValues: [that],
@@ -5792,7 +5792,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleToggleGuidesConstMeta,
         argValues: [that],
@@ -5830,7 +5830,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleToggleLayerExpandedConstMeta,
         argValues: [that, id],
@@ -5868,7 +5868,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleToggleLayerLockConstMeta,
         argValues: [that, id],
@@ -5906,7 +5906,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleToggleLayerVisibilityConstMeta,
         argValues: [that, id],
@@ -5943,7 +5943,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleToggleRulersConstMeta,
         argValues: [that],
@@ -5979,7 +5979,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleToggleSnapConstMeta,
         argValues: [that],
@@ -6021,7 +6021,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleTranslateLayerConstMeta,
         argValues: [that, id, dx, dy],
@@ -6055,7 +6055,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleUndoConstMeta,
         argValues: [that],
@@ -6090,7 +6090,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleUpdateColorSelectionConstMeta,
         argValues: [that, tolerance],
@@ -6128,7 +6128,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleUpdateFloodFillConstMeta,
         argValues: [that, tolerance],
@@ -6170,7 +6170,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleUpdateLayerTransformConstMeta,
         argValues: [that, id, dx, dy],
@@ -6210,7 +6210,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleUpdateLayerWarpConstMeta,
         argValues: [that, layerId, points],
@@ -6258,7 +6258,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleUpdateNodeDragConstMeta,
         argValues: [that, layerId, subpath, node, part_, x, y],
@@ -6304,7 +6304,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleUpdateStrokeConstMeta,
         argValues: [that, x, y, pressure, tiltX, tiltY],
@@ -6344,7 +6344,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleUpdateTextLayerConstMeta,
         argValues: [that, id, data],
@@ -6384,7 +6384,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineSessionHandleUpdateVectorLayerConstMeta,
         argValues: [that, id, data],
@@ -6441,7 +6441,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         codec: SseCodec(
           decodeSuccessData:
               sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSessionHandle,
-          decodeErrorData: sse_decode_imagin_error,
+          decodeErrorData: sse_decode_pixelity_error,
         ),
         constMeta: kCrateApiEngineCreateSessionConstMeta,
         argValues: [],
@@ -7083,19 +7083,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  ImaginError dco_decode_imagin_error(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
-    return ImaginError(
-      code: dco_decode_String(arr[0]),
-      message: dco_decode_String(arr[1]),
-      detail: dco_decode_opt_String(arr[2]),
-    );
-  }
-
-  @protected
   LayerDto dco_decode_layer_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -7408,6 +7395,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       join: dco_decode_String(arr[3]),
       dash: dco_decode_list_prim_f_32_strict(arr[4]),
       gradient: dco_decode_opt_box_autoadd_fill_dto(arr[5]),
+    );
+  }
+
+  @protected
+  PixelityError dco_decode_pixelity_error(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return PixelityError(
+      code: dco_decode_String(arr[0]),
+      message: dco_decode_String(arr[1]),
+      detail: dco_decode_opt_String(arr[2]),
     );
   }
 
@@ -8278,19 +8278,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  ImaginError sse_decode_imagin_error(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_code = sse_decode_String(deserializer);
-    var var_message = sse_decode_String(deserializer);
-    var var_detail = sse_decode_opt_String(deserializer);
-    return ImaginError(
-      code: var_code,
-      message: var_message,
-      detail: var_detail,
-    );
-  }
-
-  @protected
   LayerDto sse_decode_layer_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_String(deserializer);
@@ -8847,6 +8834,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       join: var_join,
       dash: var_dash,
       gradient: var_gradient,
+    );
+  }
+
+  @protected
+  PixelityError sse_decode_pixelity_error(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_code = sse_decode_String(deserializer);
+    var var_message = sse_decode_String(deserializer);
+    var var_detail = sse_decode_opt_String(deserializer);
+    return PixelityError(
+      code: var_code,
+      message: var_message,
+      detail: var_detail,
     );
   }
 
@@ -9756,14 +9756,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_imagin_error(ImaginError self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.code, serializer);
-    sse_encode_String(self.message, serializer);
-    sse_encode_opt_String(self.detail, serializer);
-  }
-
-  @protected
   void sse_encode_layer_dto(LayerDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.id, serializer);
@@ -10265,6 +10257,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.join, serializer);
     sse_encode_list_prim_f_32_strict(self.dash, serializer);
     sse_encode_opt_box_autoadd_fill_dto(self.gradient, serializer);
+  }
+
+  @protected
+  void sse_encode_pixelity_error(PixelityError self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.code, serializer);
+    sse_encode_String(self.message, serializer);
+    sse_encode_opt_String(self.detail, serializer);
   }
 
   @protected
@@ -10783,7 +10783,7 @@ class SessionHandleImpl extends RustOpaque implements SessionHandle {
 
   /// Applique une opération booléenne entre deux calques vectoriels.
   ///
-  /// Le tracé résultant est calculé par `imagin-render-cpu` puis appliqué par
+  /// Le tracé résultant est calculé par `pixelity-render-cpu` puis appliqué par
   /// la session : le calque `base_id` reçoit le résultat (sa forme
   /// paramétrique est effacée) et `other_id` est retiré. Un résultat vide est
   /// accepté (la forme peut disparaître, par exemple pour une intersection
@@ -10959,7 +10959,7 @@ class SessionHandleImpl extends RustOpaque implements SessionHandle {
   ///
   /// Compose le document à l'échelle 1:1 via l'acteur, rééchantillonne à
   /// l'échelle demandée, convertit le profil colorimétrique puis encode avec
-  /// `imagin-io`. Les formats non pris en charge (`pdf`, `psd`, `svg`,
+  /// `pixelity-io`. Les formats non pris en charge (`pdf`, `psd`, `svg`,
   /// `heic`…) et les profils inconnus renvoient une erreur typée.
   Future<ExportFileDto> exportDocumentBytes({
     required ExportSettingsDto settings,
@@ -11150,7 +11150,7 @@ class SessionHandleImpl extends RustOpaque implements SessionHandle {
   /// Retourne un signal léger `ViewportPresentDto`. Si `presented` est faux
   /// sur hôte (aucune surface, erreur transitoire, repli GPU…), le client
   /// appelle `request_viewport` comme avant. Sur Android (mode strict
-  /// zéro-copie), une erreur GPU remonte en `ImaginError` typée et aucune
+  /// zéro-copie), une erreur GPU remonte en `PixelityError` typée et aucune
   /// surface attachée produit un signal explicite `surface_not_attached`.
   /// En cas de redimensionnement natif enregistré via JNI, la surface est
   /// reconfigurée avant la présentation.

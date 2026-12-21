@@ -1,0 +1,29 @@
+[package]
+name = "pixelity-render-cpu"
+description = "Pixelity — rendu CPU déterministe (référence, viewport, goldens, export)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "pixelity_render_cpu"
+path = "src/lib.rs"
+
+[features]
+default = []
+
+[dependencies]
+cosmic-text = "0.19"
+i_overlay = "9.3"
+pixelity-core = { workspace = true }
+pixelity-app = { workspace = true }
+rayon = "1.12"
+swash = "0.2"
+tiny-skia = "0.12"
+
+[dev-dependencies]
+png = "0.17"
+
+[lints]
+workspace = true

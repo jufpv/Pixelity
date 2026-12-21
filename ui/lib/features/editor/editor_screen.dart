@@ -43,7 +43,7 @@ class EditorScreen extends StatefulWidget {
     this.waitForCanvasFrame = false,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final Set<String> migratedBottomPillTools;
 
   /// Récent à ouvrir au montage de l'éditeur ; le canevas reste masqué avec
@@ -176,7 +176,7 @@ class _EditorScreenState extends State<EditorScreen> {
     super.dispose();
   }
 
-  ImaginSession get session => widget.session;
+  PixelitySession get session => widget.session;
 
   String _computeShellSignature() {
     final s = session;
@@ -1053,7 +1053,7 @@ class _CanvasSessionHost extends StatefulWidget {
     required this.warpController,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final CanvasZoom zoom;
   final ValueNotifier<int> cropValidation;
   final bool loading;
@@ -1242,7 +1242,7 @@ class _MorePanel extends StatelessWidget {
     required this.onSelect,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final AppStrings strings;
   final ValueChanged<String> onSelect;
 

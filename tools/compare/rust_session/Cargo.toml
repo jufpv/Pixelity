@@ -1,5 +1,5 @@
 [package]
-name = "imagin-parity-rust-session"
+name = "pixelity-parity-rust-session"
 version = "0.1.0"
 edition = "2021"
 publish = false
@@ -7,8 +7,8 @@ publish = false
 [workspace]
 
 [dependencies]
-imagin-app = { path = "../../../core/imagin-app" }
-imagin-core = { path = "../../../core/imagin-core" }
+pixelity-app = { path = "../../../core/pixelity-app" }
+pixelity-core = { path = "../../../core/pixelity-core" }
 
 [lints.rust]
 unsafe_code = "forbid"

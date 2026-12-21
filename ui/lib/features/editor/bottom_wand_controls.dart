@@ -38,7 +38,7 @@ const Map<String, IconData> _wandActionIcons = {
   'clearSelection': Icons.deselect,
 };
 
-List<ControlSpec> _wandControls(ImaginSession session) =>
+List<ControlSpec> _wandControls(PixelitySession session) =>
     toolById('wand')?.options ?? session.activeTool.options;
 
 /// Première pilule de **Sélection par couleur** : tolérance, contiguïté,
@@ -46,7 +46,7 @@ List<ControlSpec> _wandControls(ImaginSession session) =>
 class BottomWandControls extends StatelessWidget {
   const BottomWandControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {
@@ -88,7 +88,7 @@ class BottomWandControls extends StatelessWidget {
 class BottomWandModeControls extends StatelessWidget {
   const BottomWandModeControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {
@@ -119,7 +119,7 @@ class BottomWandModeControls extends StatelessWidget {
 class BottomWandActionControls extends StatelessWidget {
   const BottomWandActionControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   static const List<String> _actionIds = [
     'invert',

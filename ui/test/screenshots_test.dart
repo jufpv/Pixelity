@@ -3,27 +3,27 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:imagin/app.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
-import 'package:imagin/features/editor/panels/color_picker.dart';
+import 'package:pixelity/app.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/panels/color_picker.dart';
 
 /// Génère les captures d'écran de documentation.
 ///
-///   IMAGIN_SCREENSHOTS=1 flutter test --update-goldens test/screenshots_test.dart
+///   PIXELITY_SCREENSHOTS=1 flutter test --update-goldens test/screenshots_test.dart
 ///
 /// Les images sont écrites dans docs/screenshots/. Ce sont des rendus de notre
 /// interface, produits par notre code : ils peuvent être versionnés.
 void main() {
-  final enabled = Platform.environment['IMAGIN_SCREENSHOTS'] == '1';
+  final enabled = Platform.environment['PIXELITY_SCREENSHOTS'] == '1';
 
   setUpAll(_loadFonts);
 
   testWidgets('accueil', (tester) async {
     await _configure(tester, const Size(430, 900));
     final session = MockSession();
-    await _pump(tester, ImaginApp(session: session));
+    await _pump(tester, PixelityApp(session: session));
     await _capture(tester, '01-accueil.png');
   }, skip: !enabled);
 

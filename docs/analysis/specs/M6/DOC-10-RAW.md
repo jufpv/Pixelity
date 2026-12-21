@@ -13,8 +13,8 @@
 | SRC-02 | G:media-formats — https://support.apple.com/guide/pixelmator-pro/media-formats/mac | 2026-12-14 | Guide v5.0 : formats d'image pris en charge, dont les formats RAW d'appareils photo (reformulé). |
 | SRC-03 | `docs/FEATURES.md` §1 (DOC-10) | 2026-12-14 | DOC-10 RAW (large couverture), source `G:raw`, cible Android, priorité V2, note « adaptateur optionnel, pas 750 formats ». |
 | SRC-04 | `docs/PLAN.md` §1.2 (non-objectifs), §5 (M6/V2), §10 (risques) | 2026-12-14 | Non-objectif : catalogue de 750 RAW ; risque RAW multimodal : adaptateur `rawler`/LibRaw isolé derrière un port, hors chemin critique. |
-| SRC-05 | `docs/ARCHITECTURE.md` §2, §4, §8.2 | 2026-12-14 | `imagin-io` « codecs/RAW », import RAW optionnel via adaptateur `rawler`, hors chemin critique, codecs système si besoin. |
-| SRC-06 | `core/imagin-io/src/codec.rs`, `core/imagin-io/src/lib.rs` | 2026-12-14 | Contrat M6 : `ImageFormat` ne contient pas de variante RAW ; `detect_format`/`decode_image` renvoient `unsupported_format` pour tout format non pris en charge ; `IoError` stable. |
+| SRC-05 | `docs/ARCHITECTURE.md` §2, §4, §8.2 | 2026-12-14 | `pixelity-io` « codecs/RAW », import RAW optionnel via adaptateur `rawler`, hors chemin critique, codecs système si besoin. |
+| SRC-06 | `core/pixelity-io/src/codec.rs`, `core/pixelity-io/src/lib.rs` | 2026-12-14 | Contrat M6 : `ImageFormat` ne contient pas de variante RAW ; `detect_format`/`decode_image` renvoient `unsupported_format` pour tout format non pris en charge ; `IoError` stable. |
 | SRC-07 | `docs/FEATURES.md` §1 (DOC-02, DOC-12, DOC-14), `docs/PLAN.md` §5 (M6) | 2026-12-14 | M6 : décodage JPEG/PNG/WebP/TIFF/HEIC uniquement ; RAW optionnel hors M6, non activé dans le chemin critique. |
 
 Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
@@ -81,18 +81,18 @@ constructeurs documentés) et une bibliothèque Rust permissive (`rawler`) isol�
      `IoError { code: "unsupported_format", message: … }` ; le décodeur TIFF standard ne doit
      pas être détourné pour ouvrir un DNG/CR2 comme un TIFF banalisé ;
    - aucune dépendance `rawler`/LibRaw n'est compilée dans le chemin par défaut M6 ; le test
-     d'architecture vérifie l'absence de dépendance RAW dans `imagin-io`/`imagin-core` et
+     d'architecture vérifie l'absence de dépendance RAW dans `pixelity-io`/`pixelity-core` et
      l'absence de `unsafe` dans le cœur.
 2. **Architecture V2 (port isolé)** :
-   - un trait de port `RawDecoder` (ou extension dédiée d'`ImageCodec` dans `imagin-app`)
+   - un trait de port `RawDecoder` (ou extension dédiée d'`ImageCodec` dans `pixelity-app`)
      expose `probe(bytes) -> RawMetadata` et `decode(bytes, options) -> DecodedImage` ;
-   - l'adaptateur concret vit dans un crate/module **optionnel** (`imagin-raw` ou feature
+   - l'adaptateur concret vit dans un crate/module **optionnel** (`pixelity-raw` ou feature
      Cargo désactivée par défaut), seul autorisé à dépendre de `rawler` ; il implémente le port
      et convertit le résultat vers `DecodedImage` (RGBA8) + `ImageMetadata` (orientation,
      appareil, objectif, ISO, date, profil ICC éventuel) ;
    - la session charge l'adaptateur par injection de dépendance : absent ⇒ `unsupported_format` ;
      présent ⇒ décodage sur le thread d'E/S avec annulation et progression, sans bloquer le
-     thread UI ; le cœur `imagin-core` et `imagin-render-cpu` n'en dépendent jamais ;
+     thread UI ; le cœur `pixelity-core` et `pixelity-render-cpu` n'en dépendent jamais ;
    - si `rawler` ne couvre pas un boîtier ou échoue, l'erreur est typée (`unsupported_format`
      pour boîtier/modèle non couvert, `invalid_image` pour fichier corrompu/tronqué) ; aucun
      repli silencieux vers une image erronée.
@@ -152,7 +152,7 @@ constructeurs documentés) et une bibliothèque Rust permissive (`rawler`) isol�
       normalement ; l'aller-retour sans perte `.imgn` (DOC-03) et l'export réel PNG/JPEG/WebP/
       TIFF (DOC-02/03) ne sont pas affectés.
 - [ ] Aucune dépendance RAW (`rawler`/LibRaw) n'est compilée dans le build M6 par défaut ;
-      aucun `unsafe` dans `imagin-core` ; test d'architecture vert.
+      aucun `unsafe` dans `pixelity-core` ; test d'architecture vert.
 - [ ] Performance M6 inchangée : ouverture 12 MP standard < 1,5 s, export 12 MP < 800 ms ;
       l'APK arm64 de base reste ≤ 45 Mo et le cold start ≤ 1,2 s.
 - [ ] Le message d'erreur RAW est localisé et lisible dans l'interface Documents ; aucun
@@ -162,7 +162,7 @@ constructeurs documentés) et une bibliothèque Rust permissive (`rawler`) isol�
 
 ### V2 (critères futurs, non validés en M6)
 
-- [ ] Port `RawDecoder` défini dans `imagin-app`, adaptateur optionnel l'implementant dans un
+- [ ] Port `RawDecoder` défini dans `pixelity-app`, adaptateur optionnel l'implementant dans un
       module/crate isolé, injecté à la session ; absence ⇒ `unsupported_format`.
 - [ ] Au moins le format DNG et trois familles de boîtiers majeures (par exemple CR2/CR3,
       NEF, ARW) décodés sur un corpus public de RAW sous licence libre ; liste de boîtiers
@@ -214,4 +214,4 @@ constructeurs documentés) et une bibliothèque Rust permissive (`rawler`) isol�
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M6 | Contrat de refus livré ; décodeur RAW V2 non activé | `core/imagin-io/src/codec.rs` (`ImageFormat` sans variante RAW ; `detect_format`/`decode_image` renvoient `unsupported_format` pour toute signature non reconnue) ; `core/imagin-io/tests/codec.rs` (`detection_signatures_et_format_inconnu`, `decode_image_corrompue_renvoie_invalid_image`) ; `core/imagin-io/Cargo.toml` (aucune dépendance `rawler`/LibRaw) ; `docs/ARCHITECTURE.md` §8.2 (RAW refusé en M6, V2). Limites M6 : aucune détection dédiée des marqueurs RAW (DNG/CR2/ORF/RW2/RAF) avant le décodeur TIFF/`image` — un fichier RAW à en-tête TIFF peut être interprété comme TIFF standard ou échouer en `invalid_image`, pas de refus RAW spécifique ; test d'architecture d'absence de dépendance RAW non ajouté ; adaptateur V2 non spécifié/validé. |
+| 2026-12-14 | M6 | Contrat de refus livré ; décodeur RAW V2 non activé | `core/pixelity-io/src/codec.rs` (`ImageFormat` sans variante RAW ; `detect_format`/`decode_image` renvoient `unsupported_format` pour toute signature non reconnue) ; `core/pixelity-io/tests/codec.rs` (`detection_signatures_et_format_inconnu`, `decode_image_corrompue_renvoie_invalid_image`) ; `core/pixelity-io/Cargo.toml` (aucune dépendance `rawler`/LibRaw) ; `docs/ARCHITECTURE.md` §8.2 (RAW refusé en M6, V2). Limites M6 : aucune détection dédiée des marqueurs RAW (DNG/CR2/ORF/RW2/RAF) avant le décodeur TIFF/`image` — un fichier RAW à en-tête TIFF peut être interprété comme TIFF standard ou échouer en `invalid_image`, pas de refus RAW spécifique ; test d'architecture d'absence de dépendance RAW non ajouté ; adaptateur V2 non spécifié/validé. |

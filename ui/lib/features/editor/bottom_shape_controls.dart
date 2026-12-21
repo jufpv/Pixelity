@@ -49,7 +49,7 @@ class BottomShapeShapesControls extends StatelessWidget {
 class BottomShapeColorsControls extends StatelessWidget {
   const BottomShapeColorsControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {
@@ -101,7 +101,7 @@ class _ShapeColorButton extends StatelessWidget {
   final Key buttonKey;
   final ControlSpec control;
   final String ownerId;
-  final ImaginSession session;
+  final PixelitySession session;
   final bool stroke;
 
   @override
@@ -151,7 +151,7 @@ class _ShapeColorButton extends StatelessWidget {
 class BottomShapeValuesControls extends StatelessWidget {
   const BottomShapeValuesControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {
@@ -182,7 +182,7 @@ class BottomShapeValuesControls extends StatelessWidget {
 class BottomShapeBooleanControls extends StatelessWidget {
   const BottomShapeBooleanControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   static const List<(String, IconData, String)> _actions = [
     ('union', Icons.join_full, 'Union'),

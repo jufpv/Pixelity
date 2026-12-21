@@ -1,0 +1,22 @@
+[package]
+name = "pixelity-bench"
+description = "Pixelity — mesures reproductibles du cœur (latence de commande)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "pixelity_bench"
+path = "src/lib.rs"
+
+[[bin]]
+name = "latency"
+path = "src/main.rs"
+
+[dependencies]
+pixelity-app = { workspace = true }
+pixelity-core = { workspace = true }
+
+[lints]
+workspace = true

@@ -2,7 +2,7 @@
 """Porte de seuils M9 : budget dépassé ou régression > 10 % = échec.
 
 Compare un JSON de campagne (`tools/m9_bench.py`) à une référence
-(`core/imagin-bench/m9/baseline.json`) et vérifie :
+(`core/pixelity-bench/m9/baseline.json`) et vérifie :
   - pour chaque métrique budgétée (`budget` non nul, `enforced` vrai) :
     valeur <= budget ;
   - pour chaque métrique présente dans la référence :
@@ -10,7 +10,7 @@ Compare un JSON de campagne (`tools/m9_bench.py`) à une référence
   - aucune métrique de référence ne manque dans la campagne courante.
 
 Exemples :
-    python3 tools/m9_gate.py --current core/imagin-bench/m9/target/m9-results.json
+    python3 tools/m9_gate.py --current core/pixelity-bench/m9/target/m9-results.json
     python3 tools/m9_gate.py --scope m9 --current meilleur.json
     python3 tools/m9_gate.py --baseline autre-baseline.json --current mesures.json
 
@@ -25,8 +25,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_BASELINE = ROOT / "core" / "imagin-bench" / "m9" / "baseline.json"
-DEFAULT_CURRENT = ROOT / "core" / "imagin-bench" / "m9" / "target" / "m9-results.json"
+DEFAULT_BASELINE = ROOT / "core" / "pixelity-bench" / "m9" / "baseline.json"
+DEFAULT_CURRENT = ROOT / "core" / "pixelity-bench" / "m9" / "target" / "m9-results.json"
 
 
 def load_scenarios(path: Path) -> tuple[list[dict], list[dict]]:

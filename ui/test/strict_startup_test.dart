@@ -1,13 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:imagin/app.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/data/zero_copy_surface.dart';
-import 'package:imagin/domain/session.dart';
-import 'package:imagin/features/documents/documents_screen.dart';
-import 'package:imagin/features/startup/startup_error_screen.dart';
-import 'package:imagin/features/startup/startup_failure_session.dart';
-import 'package:imagin/features/startup/strict_gpu_gate.dart';
+import 'package:pixelity/app.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/data/zero_copy_surface.dart';
+import 'package:pixelity/domain/session.dart';
+import 'package:pixelity/features/documents/documents_screen.dart';
+import 'package:pixelity/features/startup/startup_error_screen.dart';
+import 'package:pixelity/features/startup/startup_failure_session.dart';
+import 'package:pixelity/features/startup/strict_gpu_gate.dart';
 
 const _readyDiagnostics = RendererDiagnostics(
   activeBackend: 'gpu',
@@ -171,13 +171,13 @@ void main() {
     });
 
     testWidgets(
-      'ImaginApp affiche l’erreur bloquante puis permet de réessayer',
+      'PixelityApp affiche l’erreur bloquante puis permet de réessayer',
       (tester) async {
         final failureSession = StartupFailureSession(
           const StartupFailure(
             title: 'Démarrage impossible',
             message:
-                'ImagIN nécessite un GPU Vulkan et la présentation zéro-copie '
+                'Pixelity nécessite un GPU Vulkan et la présentation zéro-copie '
                 'sur cet appareil.',
             reason: 'repli_cpu_actif (gpu_init_failed)',
             detail: 'backend=cpu · fallback=true',
@@ -185,7 +185,7 @@ void main() {
         );
         late MockSession retried;
         await tester.pumpWidget(
-          ImaginApp(
+          PixelityApp(
             session: failureSession,
             onRetry: () async {
               retried = MockSession();
@@ -199,7 +199,7 @@ void main() {
         expect(find.byType(DocumentsScreen), findsNothing);
         expect(find.text('Démarrage impossible'), findsOneWidget);
         expect(
-          find.textContaining('ImagIN nécessite un GPU Vulkan'),
+          find.textContaining('Pixelity nécessite un GPU Vulkan'),
           findsOneWidget,
         );
         expect(find.textContaining('repli_cpu_actif'), findsOneWidget);

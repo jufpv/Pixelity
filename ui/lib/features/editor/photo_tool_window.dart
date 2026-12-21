@@ -22,7 +22,7 @@ class PhotoToolWindow extends StatefulWidget {
   /// Identifiant du panneau : `Effets`, `Styles`, `Automatique` ou `Réglages`.
   final String panelId;
 
-  final ImaginSession session;
+  final PixelitySession session;
   final VoidCallback onClosed;
 
   @override

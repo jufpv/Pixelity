@@ -50,7 +50,7 @@ test("recette 30 undo/redo rejouée sur mock puis sur session Rust réelle", asy
 });
 
 test("recette smoke : commande shell, variable, session et imageDiff", async () => {
-  const tmp = mkdtempSync(path.join(os.tmpdir(), "imagin-recipe-"));
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "pixelity-recipe-"));
   try {
     const a = path.join(tmp, "a.png");
     const rgba = Buffer.alloc(2 * 2 * 4, 255);

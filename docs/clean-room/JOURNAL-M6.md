@@ -54,7 +54,7 @@ sur nos propres contenus synthétiques ou libres.
 | SRC-M6-11 | Spécification publique ZIP / ZIP64 (PKWARE APPNOTE) et CRC-32 IEEE | 2026-12-14 | Conteneur d'archive, entrées compressées deflate, CRC de trame pour la détection de corruption. | ADR-0026, ADR-0027 |
 | SRC-M6-12 | Documentation développeur Android : Storage Access Framework, `ContentResolver`, `FileProvider`, `ACTION_SEND` | 2026-12-14 | Sélection/création de document par URI sans permission de stockage, partage via URI `content://` temporaire. | DOC-02, DOC-03, DOC-18, PLT-01, ADR-0028 |
 | SRC-M6-13 | `ui/lib/domain/session.dart`, `ui/lib/data/ffi_session.dart`, `ui/lib/data/mock_session.dart` (contrat interne M6) | 2026-12-14 | Signatures Dart `exportDocumentFile`, `saveNativeDocument`, `openDocumentBytes`, `configureStorage`, `recoverAutosave`, type `ExportArtifact`. | ADR-0028 |
-| SRC-M6-14 | `core/imagin-app/src/archive.rs`, `core/imagin-app/src/ports.rs`, `core/imagin-io/src/{codec,imgn,wal}.rs` (contrats internes M6) | 2026-12-14 | `SessionArchive`, port `DocumentJournal`, erreurs typées `IoError`, versions et constantes de format. | ADR-0025, ADR-0026, ADR-0027 |
+| SRC-M6-14 | `core/pixelity-app/src/archive.rs`, `core/pixelity-app/src/ports.rs`, `core/pixelity-io/src/{codec,imgn,wal}.rs` (contrats internes M6) | 2026-12-14 | `SessionArchive`, port `DocumentJournal`, erreurs typées `IoError`, versions et constantes de format. | ADR-0025, ADR-0026, ADR-0027 |
 
 Les URL du guide suivent la base et les identifiants de l'annexe de
 `docs/FEATURES.md` ; aucune citation de texte de documentation n'est reproduite
@@ -73,7 +73,7 @@ performance Android, et sont testables sur nos propres mires et documents.
   `png`, `webp`, `tiff` uniquement, MSRV 1.85), `heif-oxide = "0.2.0"` pour le
   décodage HEIC (MIT/Apache-2.0, jamais la crate `heic` AGPL),
   `kamadak-exif = "0.6"` (BSD-2-Clause). Aucune bibliothèque native de type
-  ImageMagick/libheif, aucun `unsafe` dans `imagin-io`.
+  ImageMagick/libheif, aucun `unsafe` dans `pixelity-io`.
 - Détection par octets magiques ; erreurs typées stables `unsupported_format`
   (format inconnu ou non géré) et `invalid_image` (flux reconnu mais
   corrompu), validation des dimensions et des longueurs avant allocation,
@@ -86,7 +86,7 @@ performance Android, et sont testables sur nos propres mires et documents.
   reconnu uniquement s'il correspond à un des cinq profils M5 (`sRGB`,
   `Display P3`, `Adobe RGB`, `ProPhoto RGB`, `Niveaux de gris`), sinon `None`
   sans erreur. Aucune conversion colorimétrique dans le codec (rôle de
-  `imagin-color`/ADR-0022).
+  `pixelity-color`/ADR-0022).
 - Encodage réel PNG (RGBA8 sans perte), JPEG (qualité `[0,1]` → `1..=100`,
   fond blanc si `transparent = false`), WebP (sans perte via `image 0.25.8`,
   qualité sans effet en M6), TIFF (RGBA8 sans perte). `keep_metadata` est
@@ -129,8 +129,8 @@ performance Android, et sont testables sur nos propres mires et documents.
 
 ### Autosave WAL et reprise
 
-- Port `DocumentJournal` dans `imagin-app` (`record(generation, archive)`),
-  implémenté par `WalJournal` dans `imagin-io` ; `imagin-app` reste sans I/O.
+- Port `DocumentJournal` dans `pixelity-app` (`record(generation, archive)`),
+  implémenté par `WalJournal` dans `pixelity-io` ; `pixelity-app` reste sans I/O.
 - Trame append-only : magie ASCII **`IMGWAL1\n`** (8 octets), génération `u64`
   LE, longueur `u32` LE, CRC-32 IEEE de la charge utile `u32` LE, soit un
   **en-tête de 24 octets**, puis charge utile = archive `.imgn` complète.
@@ -161,12 +161,12 @@ performance Android, et sont testables sur nos propres mires et documents.
 
 ### Stockage Android, partage et contrat Dart
 
-- Canal natif unique **`com.jufpv.imagin/io`** dans `MainActivity.kt`, sans
+- Canal natif unique **`com.jufpv.pixelity/io`** dans `MainActivity.kt`, sans
   greffon tiers (`file_picker`, `share_plus`, `path_provider` non utilisés) :
   `pickDocument` (`ACTION_OPEN_DOCUMENT` + `ContentResolver.openInputStream`),
   `saveDocument` (`ACTION_CREATE_DOCUMENT` + `openOutputStream(uri, "w")`),
   `shareDocument` (cache `cacheDir/shared` + `FileProvider`
-  `com.jufpv.imagin.fileprovider` + `ACTION_SEND` avec
+  `com.jufpv.pixelity.fileprovider` + `ACTION_SEND` avec
   `FLAG_GRANT_READ_URI_PERMISSION`), `getStorageDir` =
   `filesDir/autosave`. SAF et `ShareSheet` ne sont pas testés sur appareil réel
   en M6 (APK debug compilé, tests Flutter avec canal mocké).
@@ -187,7 +187,7 @@ performance Android, et sont testables sur nos propres mires et documents.
 
 ### Tests, benchmarks et limites
 
-- Tests `imagin-io` : détection par magie, erreurs `unsupported_format`/
+- Tests `pixelity-io` : détection par magie, erreurs `unsupported_format`/
   `invalid_image`, aller-retour pixel-exact RGBA8/alpha pour PNG, TIFF, WebP
   et `.imgnr`, JPEG qualité variable, orientations EXIF 1 à 8 (dimensions
   échangées), extraction EXIF/ICC et reconnaissance des 5 profils M5, refus
@@ -201,7 +201,7 @@ performance Android, et sont testables sur nos propres mires et documents.
 - Tests WAL : trame valide, plusieurs trames, queue tronquée, CRC erroné,
   queue d'octets parasites, reset, reprise après réouverture, journal absent,
   `recover_archive`, `DocumentJournal::record`, repli sur la trame précédente
-  (4 tests `imagin-io/tests/wal.rs`).
+  (4 tests `pixelity-io/tests/wal.rs`).
 - Tests Dart/FFI/Android : contrat M6 (`ExportArtifact`, `saveNativeDocument`,
   `openDocumentBytes`, `configureStorage`, `recoverAutosave`), canal natif
   mocké (échanges d'octets, annulation SAF, partage), repli sans canal,

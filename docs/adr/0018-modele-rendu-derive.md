@@ -30,7 +30,7 @@ régression élevé pour un gain nul côté interface.
 
 - La **vue aplatie reste la vérité de l'interface** : `SessionState.layers`
   conserve la sémantique M1 (ordre, `depth`, identifiants, historique).
-- Le **modèle de rendu** (`imagin_core::tree::DocModel`) est construit depuis
+- Le **modèle de rendu** (`pixelity_core::tree::DocModel`) est construit depuis
   cette vue à chaque commande (`DocModel::from_layers`) :
   - les `depth` deviennent de vrais groupes imbriqués ;
   - l'ordre d'affichage est inversé pour la peinture (bas → haut) ;
@@ -56,8 +56,8 @@ régression élevé pour un gain nul côté interface.
 - Négatives / dette assumée : deux représentations coexistent ; les
   propriétés doivent être maintenues dans la vue (source) et l'arbre est
   reconstruit à chaque changement (coût négligeable : quelques nœuds).
-- Impacts : `imagin-app` (`document_model`, `render_revision`), `imagin-ffi`,
-  `imagin-render-cpu`, docs `ARCHITECTURE.md` §3.
+- Impacts : `pixelity-app` (`document_model`, `render_revision`), `pixelity-ffi`,
+  `pixelity-render-cpu`, docs `ARCHITECTURE.md` §3.
 - Le mode de fusion inconnu d'un document importé retombe sur `Normal` ; un
   calque texte ou de réglage ne produit aucun pixel en M3 (M5/M7).
 

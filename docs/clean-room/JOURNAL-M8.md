@@ -17,7 +17,7 @@ documentation publique du guide utilisateur (version 5.0, pages désignées par 
 `G:<slug>`, consultées et datées du 2026-12-15), sur l'inventaire fonctionnel interne
 (`docs/FEATURES.md`), sur le catalogue UI interne (`ui/lib/domain/catalog.dart`), sur
 l'architecture (`docs/ARCHITECTURE.md`), sur les opérateurs/contrats internes existants
-(`core/imagin-core/src/adjustments.rs`, modules M8 en cours `retouch.rs`, `auto_retouch.rs`,
+(`core/pixelity-core/src/adjustments.rs`, modules M8 en cours `retouch.rs`, `auto_retouch.rs`,
 `effects.rs`) et sur des **concepts algorithmiques publics** (PatchMatch, filtre bilatéral,
 diffusion harmonique, noyau flou, gradients/Sobel/Hough, k-means, percentiles/gray-world,
 Lanczos, Voronoï, Kuwahara, bruit de valeur/fBm, tramage TPDF, OKLab).
@@ -30,7 +30,7 @@ référence n'a été extrait, téléchargé ou réutilisé. Aucune décompilati
 inspection de binaire ou rétro-ingénierie de format n'a été effectuée. Les bibliothèques
 utilisées restent celles déjà validées par `cargo deny` (`tiny-skia`, `lyon`, `cosmic-text`,
 `swash`, `i_overlay`, `rayon`, `png` en test) ; **aucune dépendance ONNX/ML n'est ajoutée au
-build M8**. `imagin-ml` demeure un crate socle feature-gated, non requis, réservé à M11.
+build M8**. `pixelity-ml` demeure un crate socle feature-gated, non requis, réservé à M11.
 
 Les pages publiques ont été consultées pour comprendre l'intention, les contrôles et les
 contraintes ; les algorithmes classiques, formules, seuils, bornes, halos, graines et
@@ -52,7 +52,7 @@ et l'ADR-0033, et testés sur nos propres mires synthétiques et photos libres.
 | SRC-M8-09 | G:blur, G:distortion, G:sharpen-effect, G:effect-categories, G:effects, G:fill | 2026-12-15 | Catégories d'effets (flous, distorsions, netteté, couleur, tuilage, stylisation, demi-teintes, générateurs, autres), application/empilement non destructif, remplissages. | EFF-01 à EFF-11, ADR-0033 |
 | SRC-M8-10 | `docs/FEATURES.md` `EFF-01` à `EFF-11`, `RTC-01` à `RTC-10`, `AIM-01` à `AIM-05` (source O, besoin fonctionnel) | 2026-12-15 | Inventaire des capacités visées, cibles MVP/V1/V2 et notes (classique en M8, IA locale optionnelle en M11) ; aucune capture propriétaire ouverte ni réutilisée. | Toutes fiches M8, ADR-0033 |
 | SRC-M8-11 | `ui/lib/domain/catalog.dart` (catalogue interne) | 2026-12-15 | Outils `clone`, `repair`, `smudge`, `dodge`, `burn`, `sharpenBrush`, `softenBrush`, `saturate`, `warp` et leurs contrôles ; réglages `denoise`, `deband`, `superResolution` ; **31 effets** (catégories, identifiants, plages, défauts) ; outil `crop` (angle ±45°, ratios). | Toutes fiches M8, ADR-0033 |
-| SRC-M8-12 | `core/imagin-core/src/{adjustments.rs,retouch.rs,auto_retouch.rs,effects.rs,lib.rs}` (contrats internes M5/M8) | 2026-12-15 | Descripteurs M5 alignés sur `denoise`/`deband`/`superResolution` (repli classique, identité sans modèle) ; socles purs M8 `retouch`/`auto_retouch`/`effects` en cours d'implémentation ; aucune dépendance ML. | RTC-08, RTC-09, AIM-01, EFF-01 à EFF-11, ADR-0033 |
+| SRC-M8-12 | `core/pixelity-core/src/{adjustments.rs,retouch.rs,auto_retouch.rs,effects.rs,lib.rs}` (contrats internes M5/M8) | 2026-12-15 | Descripteurs M5 alignés sur `denoise`/`deband`/`superResolution` (repli classique, identité sans modèle) ; socles purs M8 `retouch`/`auto_retouch`/`effects` en cours d'implémentation ; aucune dépendance ML. | RTC-08, RTC-09, AIM-01, EFF-01 à EFF-11, ADR-0033 |
 | SRC-M8-13 | `docs/PLAN.md` §5 (M8, M11), `docs/ARCHITECTURE.md` §1–§3, §7, ADR-0017/0019/0020/0021/0023/0029 | 2026-12-15 | M8 classique déterministe sans ML, M11 ONNX optionnel derrière port avec repli ; cœur pur, tuiles 256², linéaire prémultiplié, historique COW, gestes coalescés, crop non destructif, assets par révision. | Toutes fiches M8, ADR-0033 |
 | SRC-M8-14 | Concepts et standards publics : PatchMatch (Barnes et al. 2009), filtres bilatéraux/guidés, diffusion harmonique, Sobel/Hough, k-means, gray-world/percentiles, Lanczos, Voronoï, Kuwahara, bruit de valeur/fBm, TPDF, OKLab | 2026-12-15 | Concepts algorithmiques classiques utilisés comme inspiration fonctionnelle ; aucune implémentation tierce, aucun code ou preset copié, aucune donnée d'entraînement. | RTC-01 à RTC-09, AIM-01/02/03/05, EFF-01 à EFF-11, ADR-0033 |
 
@@ -153,10 +153,10 @@ l'[ADR-0033](../adr/0033-retouche-classique-m8-et-effets.md).
 
 ### M11 — frontière et repli
 
-- Aucun `ort`, modèle, poids, téléchargement ou appel réseau en M8 ; `imagin-ml` reste un
+- Aucun `ort`, modèle, poids, téléchargement ou appel réseau en M8 ; `pixelity-ml` reste un
   socle feature-gated.
-- M11 branchera des ports optionnels dans `imagin-app` (débruitage, segmentation/détourage,
-  super-résolution, suggestion d'amélioration) implémentés par `imagin-ml` si un modèle local
+- M11 branchera des ports optionnels dans `pixelity-app` (débruitage, segmentation/détourage,
+  super-résolution, suggestion d'amélioration) implémentés par `pixelity-ml` si un modèle local
   compatible est installé (< 30 Mo, licence permissive, téléchargement optionnel) ; en cas
   d'absence/échec/refus, **repli intégral** sur les algorithmes classiques M8 décrits ci-dessus
   et dans les fiches. Les données persistées restent des effets/masques/réglages standard,
@@ -232,7 +232,7 @@ l'[ADR-0033](../adr/0033-retouche-classique-m8-et-effets.md).
 
 - **Base auditée** : commit `a57ce0c` + modifications non committées de l'arbre de travail
   observées pendant l'audit (`effects_panel.dart`/test UI du panneau ; intégration en cours
-  des actions automatiques dans `command.rs`, `session.rs`, `adjustments.rs`, `imagin-ffi`,
+  des actions automatiques dans `command.rs`, `session.rs`, `adjustments.rs`, `pixelity-ffi`,
   `auto_actions_panel.dart` et tests ; réécriture en cours de `retouch.rs`
   PatchMatch/`CloneSource`/modes/halos). Les constats ci-dessous portent sur le commit
   `a57ce0c` et signalent ces travaux non committés, non validés par cet audit. Aucun code ni
@@ -240,7 +240,7 @@ l'[ADR-0033](../adr/0033-retouche-classique-m8-et-effets.md).
   `docs/PARITY.md`, `docs/FEATURES.md` (mentions M8) et `README.md` (mentions M8) l'ont été.
 - **Tests exécutés le 2026-12-16** :
   - Rust ciblé M8 : `m8_retouch.rs` core 20, `m8_effects.rs` 30, `m8_auto_retouch.rs` 16,
-    `m8_catalog_parity.rs` 5, `imagin-app/tests/m8_retouch.rs` 4 = **75 verts** ;
+    `m8_catalog_parity.rs` 5, `pixelity-app/tests/m8_retouch.rs` 4 = **75 verts** ;
   - `cargo test --workspace` : **647 verts**, 0 échec (inclut les modifications non
     committées en cours d'intégration) ;
   - Flutter M8 : `m8_catalog_parity_test.dart` 3, `m8_effects_panel_test.dart` 10,
@@ -294,10 +294,10 @@ l'[ADR-0033](../adr/0033-retouche-classique-m8-et-effets.md).
   ci-dessus conserve l'état antérieur à la fusion comme historique.
 - **Tests exécutés sur `bc51d9a`** :
   - `cargo test --workspace` : **697 réussis**, 0 échec ;
-  - tests Rust dédiés M8 : **124 verts** — `imagin-core` : `m8_effects` 36, `m8_effects_stack`
+  - tests Rust dédiés M8 : **124 verts** — `pixelity-core` : `m8_effects` 36, `m8_effects_stack`
     4, `m8_adjustments` 10, `m8_retouch` 26, `m8_auto_retouch` 16, `m8_catalog_parity` 5
-    (97) ; `imagin-app` : `m8_auto_actions` 9, `m8_effects_stack` 6, `m8_retouch` 4 (19) ;
-    `imagin-io/m8_effects` 3 ; `imagin-render-cpu/m8_effects` 3 ; `imagin-ffi` 2 tests M8
+    (97) ; `pixelity-app` : `m8_auto_actions` 9, `m8_effects_stack` 6, `m8_retouch` 4 (19) ;
+    `pixelity-io/m8_effects` 3 ; `pixelity-render-cpu/m8_effects` 3 ; `pixelity-ffi` 2 tests M8
     (sur 50 tests lib) ;
   - Flutter : `flutter test` **247 réussis, 6 captures ignorées** (dont 39 tests M8 :
     `m8_effects_stack_test.dart` 9, `m8_auto_actions_test.dart` 6, `m8_effects_panel_test.dart`

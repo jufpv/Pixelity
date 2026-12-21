@@ -14,7 +14,7 @@
 | SRC-03 | G:saturation-brush — https://support.apple.com/guide/pixelmator-pro/pix818ea49a1/mac | 2026-12-15 | Guide v5.0 : pinceau de saturation/désaturation local avec force réglable (reformulé). |
 | SRC-04 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Outils `dodge` (« Éclaircir », raccourci O) et `burn` (« Assombrir », raccourci O) : `size` 1..300 px (défaut 60), `exposure` 0..1 (défaut 0,3), `range` choix `Tons moyens`/`Ombres`/`Hautes lumières` (défaut `Tons moyens`). Outils `sharpenBrush` (« Netteté »), `softenBrush` (« Adoucir »), `saturate` (« Saturer », raccourci R) : `size` 1..300 px (défauts 50/50/60), `strength` 0..1 (défaut 0,4). Tous groupe Retouche. |
 | SRC-05 | `docs/FEATURES.md` §7 (RTC-03, RTC-04, RTC-06), `docs/PLAN.md` §5 (M8), `docs/ARCHITECTURE.md` §3.1, §3.3 | 2026-12-15 | Retouche locale par pinceaux classiques, déterministes, sans ML ; non destructif par défaut, historique par geste (ADR-0017), moteur de pinceau pur et transactions (ADR-0020). |
-| SRC-06 | `core/imagin-core/src/retouch.rs`, `core/imagin-core/src/paint.rs`, ADR-0020, ADR-0033 | 2026-12-15 | Socle M8 `imagin-core::retouch` (en cours) ; modèle de stamp/geste et accumulation par trait existant ; décision ADR-0033 : opérations classiques CPU pures, réversibilité COW. |
+| SRC-06 | `core/pixelity-core/src/retouch.rs`, `core/pixelity-core/src/paint.rs`, ADR-0020, ADR-0033 | 2026-12-15 | Socle M8 `pixelity-core::retouch` (en cours) ; modèle de stamp/geste et accumulation par trait existant ; décision ADR-0033 : opérations classiques CPU pures, réversibilité COW. |
 | SRC-07 | Formules publiques usuelles des pinceaux de retouche (exposition, masque de plage tonale, masque flou, chroma) | 2026-12-15 | Concepts publics d'exposition en espace linéaire, de flou gaussien séparable et de décomposition luminance/chrominance ; formules retenues définies par nous. |
 
 Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
@@ -175,7 +175,7 @@ Commun à toutes les brosses (défini par nous, déterministe) :
       (le geste est streamé directement) mais pas de test dédié « preview vs final » distinct.
 - [x] Une seule entrée d'historique par trait ; undo restaure exactement les pixels avant le
       trait (y compris les tuiles non touchées inchangées) ; redo restitue le résultat.
-      **Vérifié** côté session/acteur : `core/imagin-app/tests/m8_retouch.rs`
+      **Vérifié** côté session/acteur : `core/pixelity-app/tests/m8_retouch.rs`
       (`chaque_outil_modifie_les_pixels_et_cree_une_entree_annulable`,
       `annuler_un_geste_de_retouche_ne_laisse_aucune_trace`), + hors rayon inchangé côté moteur.
 - [ ] Performance : trait fluide sur 12 MP (mise à jour par frame ≤ 16 ms pour les tuiles
@@ -207,7 +207,7 @@ Commun à toutes les brosses (défini par nous, déterministe) :
 - **Performance** : ces 5 brosses ne figurent toujours pas dans `m8_bench` (seuls clone/
   repair/smudge/warp sont mesurés) ; aucune mesure frame ≤ 16 ms ni Android.
 - **Vérifications** : `core/tests/m8_retouch.rs` 26 (dont `pression_et_plages_tonales_
-  complementaires`), `imagin-app/tests/m8_retouch.rs` 4, Flutter retouche 11 tests. Voir
+  complementaires`), `pixelity-app/tests/m8_retouch.rs` 4, Flutter retouche 11 tests. Voir
   `docs/M8.md` §3–§4.2.
 
 ## Différences assumées
@@ -239,5 +239,5 @@ Commun à toutes les brosses (défini par nous, déterministe) :
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-03-04-06-brosses-retouche.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/retouch.rs` (socle M8). |
-| 2026-12-16 | Audit après fusion (`bc51d9a`) | Formules/identité/alpha/saturation/historique/verrouillage vérifiés ; profil hardness+pression ; perf de ces brosses non mesurée | `m8_retouch.rs` 26 verts, `imagin-app/tests/m8_retouch.rs` 4 verts, Flutter retouche 11 verts ; voir `docs/M8.md` §3, §4.2, §4.6. |
+| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-03-04-06-brosses-retouche.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/pixelity-core/src/retouch.rs` (socle M8). |
+| 2026-12-16 | Audit après fusion (`bc51d9a`) | Formules/identité/alpha/saturation/historique/verrouillage vérifiés ; profil hardness+pression ; perf de ces brosses non mesurée | `m8_retouch.rs` 26 verts, `pixelity-app/tests/m8_retouch.rs` 4 verts, Flutter retouche 11 verts ; voir `docs/M8.md` §3, §4.2, §4.6. |

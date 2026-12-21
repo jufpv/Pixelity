@@ -1,4 +1,4 @@
-# ImagIN — Intégration GPU M9 (P9) : sélection, repli CPU et chemin zéro-copie
+# Pixelity — Intégration GPU M9 (P9) : sélection, repli CPU et chemin zéro-copie
 
 - **Jalon** : M9 (étape P9/M9)
 - **Branches fusionnées sur `main`** : `m9-gpu-core` (moteur `wgpu`) et `m9-gpu-integration`
@@ -8,12 +8,12 @@
   prémultipliées en Rust, patches partiels, coalescing des gestes) et préparer l'interface
   zéro-copie Android. La feature Cargo `gpu` est active par défaut (`default = ["gpu"]`) et le
   repli CPU reste automatique à l'exécution ; un build strictement CPU reste possible avec
-  `--no-default-features`. `cargo test -p imagin-ffi` (GPU actif), `--no-default-features` (CPU)
-  et `cargo ndk -t arm64-v8a check -p imagin-ffi --features gpu` sont validés.
+  `--no-default-features`. `cargo test -p pixelity-ffi` (GPU actif), `--no-default-features` (CPU)
+  et `cargo ndk -t arm64-v8a check -p pixelity-ffi --features gpu` sont validés.
 
 ## 1. Invariants
 
-1. **Le CPU est toujours présent et reste la vérité** : `imagin_render_cpu::CpuRenderer` rend
+1. **Le CPU est toujours présent et reste la vérité** : `pixelity_render_cpu::CpuRenderer` rend
    l'export, l'archive, l'histogramme et le document (`render_document`), même si le viewport
    utilise le GPU.
 2. **Le GPU ne sert que le viewport interactif** (`render_viewport`). Toute indisponibilité ou
@@ -31,26 +31,26 @@
 ```
 Dart (FfiSession / settings)
   └─ SessionHandle.snapshot().renderer / SessionHandle.rendererDiagnostics()  [sync]
-       └─ SessionHandle (imagin-ffi/src/api/engine.rs)
+       └─ SessionHandle (pixelity-ffi/src/api/engine.rs)
             ├─ renderer_diagnostics: Arc<Mutex<RendererDiagnostics>>
             ├─ renderer_config: RendererConfig
-            └─ SessionActor (thread imagin-session)
-                 └─ FallbackRenderer (imagin-ffi/src/renderer.rs)
+            └─ SessionActor (thread pixelity-session)
+                 └─ FallbackRenderer (pixelity-ffi/src/renderer.rs)
                       ├─ gpu: Option<Box<dyn Renderer>>   [viewport seulement]
                       └─ cpu: Box<CpuRenderer>            [document + repli viewport]
 
-imagin-ffi features:
+pixelity-ffi features:
   default = ["gpu"]        -> wgpu embarqué (Android/APK, hôte) avec repli CPU runtime
-  gpu = ["dep:imagin-render-gpu"] -> active GpuRenderer::new()
+  gpu = ["dep:pixelity-render-gpu"] -> active GpuRenderer::new()
   --no-default-features    -> build strictement CPU (sans wgpu)
 ```
 
-### Contrat attendu de `imagin-render-gpu` (branche `m9-gpu-core`)
+### Contrat attendu de `pixelity-render-gpu` (branche `m9-gpu-core`)
 
 L'intégration ne dépend que de ce contrat minimal :
 
 ```rust
-// core/imagin-render-gpu
+// core/pixelity-render-gpu
 pub struct GpuRenderer;
 pub struct GpuInitError;
 
@@ -59,23 +59,23 @@ impl GpuRenderer {
     // is_available()/diagnostic/capabilities : exposés par l'adaptateur
 }
 
-impl imagin_app::ports::Renderer for GpuRenderer {
+impl pixelity_app::ports::Renderer for GpuRenderer {
     // Send + render_viewport + render_document (défaut)
     // Optionnel : surcharge de fn diagnostics(&self) -> RendererDiagnostics
     // pour renseigner adapter_name, device_backend et capabilities.
 }
 ```
 
-`imagin-ffi/src/renderer.rs` appelle `GpuRenderer::new()`, l'enveloppe dans un
-`Box<dyn imagin_app::ports::Renderer>` puis lit `Renderer::diagnostics()` (méthode fournie par
+`pixelity-ffi/src/renderer.rs` appelle `GpuRenderer::new()`, l'enveloppe dans un
+`Box<dyn pixelity_app::ports::Renderer>` puis lit `Renderer::diagnostics()` (méthode fournie par
 défaut dans `ports.rs`, donc rétrocompatible). Si la branche GPU surcharge ce diagnostic, les
 champs adaptateur/backend/capacités remontent automatiquement jusqu'à Dart ; sinon le backend
 reste `gpu` avec des capacités par défaut. L'erreur d'initialisation est formatée via `Debug`
 (`format!("{error:?}")`) pour ne pas imposer `Display` sur `GpuInitError`.
 
-### Ajouts rétrocompatibles dans `imagin-app`
+### Ajouts rétrocompatibles dans `pixelity-app`
 
-`core/imagin-app/src/ports.rs` (aucun trait existant cassé) :
+`core/pixelity-app/src/ports.rs` (aucun trait existant cassé) :
 
 - `RendererBackend { Null, Cpu, Gpu }` + `as_str()` ;
 - `RendererCapabilities { max_texture_dimension_2d, supports_compute, supports_external_surface }` ;
@@ -86,16 +86,16 @@ reste `gpu` avec des capacités par défaut. L'erreur d'initialisation est forma
 - port zéro-copie Android : `ExternalSurfaceKind`, `ExternalSurfaceDescriptor`,
   `ZeroCopySurface { descriptor, attach, present, detach }`.
 
-`core/imagin-app/src/actor.rs` : requête et méthode `SessionActor::renderer_diagnostics()`
-(additive) ; `imagin-ffi` l'utilise indirectement via le diagnostic partagé pour l'instantané.
+`core/pixelity-app/src/actor.rs` : requête et méthode `SessionActor::renderer_diagnostics()`
+(additive) ; `pixelity-ffi` l'utilise indirectement via le diagnostic partagé pour l'instantané.
 
 ## 3. Sélection runtime et variables d'environnement
 
-Ordre de décision dans `select_renderer()` (`core/imagin-ffi/src/renderer.rs`) :
+Ordre de décision dans `select_renderer()` (`core/pixelity-ffi/src/renderer.rs`) :
 
 | Condition | Backend actif | `fallback_reason` | `gpu_attempted` |
 |---|---|---|---|
-| `IMAGIN_RENDERER=cpu` (ou `off`/`software`/`none`) ou `IMAGIN_DISABLE_GPU=1/true/yes/on` | CPU | `None` | `false` |
+| `PIXELITY_RENDERER=cpu` (ou `off`/`software`/`none`) ou `PIXELITY_DISABLE_GPU=1/true/yes/on` | CPU | `None` | `false` |
 | Feature Cargo `gpu` désactivée (`--no-default-features`) | CPU | `gpu_feature_disabled` | `false` |
 | Plateforme sans backend wgpu natif (ex. web) | CPU | `gpu_platform_unsupported` | `false` |
 | Feature active mais fabrique absente | CPU | `gpu_factory_unavailable` | `false` |
@@ -104,9 +104,9 @@ Ordre de décision dans `select_renderer()` (`core/imagin-ffi/src/renderer.rs`) 
 | `GpuRenderer::new()` réussit | GPU (viewport) / CPU (document) | `None` | `true` |
 | Erreur ou panique de `render_viewport` GPU | CPU (bascule définitive) | `runtime_error: <code> (<message>)` ou `runtime_panic` | `true` |
 
-- `IMAGIN_RENDERER` accepte `auto` (défaut), `cpu`/`off`/`software`/`none`,
+- `PIXELITY_RENDERER` accepte `auto` (défaut), `cpu`/`off`/`software`/`none`,
   `gpu`/`wgpu`/`hardware` ; une valeur inconnue retombe sur `auto`.
-- `IMAGIN_DISABLE_GPU` est prioritaire sur `IMAGIN_RENDERER=gpu`.
+- `PIXELITY_DISABLE_GPU` est prioritaire sur `PIXELITY_RENDERER=gpu`.
 - Avec la feature compilée et `auto`/`gpu`, une tentative GPU échouée ne renvoie jamais d'erreur
   de session : le CPU prend le relais (`fallback_active = true`).
 - Les plateformes desktop headless (wgpu sans adaptateur) sont couvertes par le même chemin
@@ -140,8 +140,8 @@ Champs du DTO (générés en Dart dans `RendererDiagnosticsDto` / `snapshot.rend
 
 Côté Dart (`lib/domain/session.dart`) :
 
-- `ImaginSession.rendererDiagnostics` (`RendererDiagnostics`, valeur par défaut CPU) ;
-- `ImaginSession.usesGpuRenderer` (raccourci `activeBackend == 'gpu'`) ;
+- `PixelitySession.rendererDiagnostics` (`RendererDiagnostics`, valeur par défaut CPU) ;
+- `PixelitySession.usesGpuRenderer` (raccourci `activeBackend == 'gpu'`) ;
 - `FfiSession.rendererDiagnostics` appelle l'API sync `handle.rendererDiagnostics()` et reflète
   un repli survenu pendant `requestViewport` ;
 - `MockSession.rendererDiagnostics` est un CPU explicite (`preference: 'cpu'`,
@@ -150,45 +150,45 @@ Côté Dart (`lib/domain/session.dart`) :
 
 ## 5. Activation de la feature `gpu` (Android/APK et hôte)
 
-1. Le moteur `imagin-render-gpu` expose `GpuRenderer` ainsi que `Renderer::diagnostics()`
+1. Le moteur `pixelity-render-gpu` expose `GpuRenderer` ainsi que `Renderer::diagnostics()`
    (adaptateur, backend et capacités).
-2. **La feature `gpu` est active par défaut** dans `core/imagin-ffi/Cargo.toml`
+2. **La feature `gpu` est active par défaut** dans `core/pixelity-ffi/Cargo.toml`
    (`default = ["gpu"]`). C'est ce qui rend le build Android fiable : le cargokit vendorisé ne
    transmet pas de `--features`, il compile donc avec les features par défaut. Les scripts
    explicitalent aussi `--features gpu` pour ne pas dépendre d'un changement de défaut :
    - `tools/build_rust_android.sh` construit en GPU par défaut ; `--cpu-only` passe
      `--no-default-features` ;
    - `tools/build_apk.sh` vérifie après build que le `.so` embarqué contient bien le marqueur
-     GPU `IMAGIN_FFI_GPU_WGPU` (sauf `IMAGIN_APK_EXPECT_CPU_ONLY=1` pour un APK CPU-only
+     GPU `PIXELITY_FFI_GPU_WGPU` (sauf `PIXELITY_APK_EXPECT_CPU_ONLY=1` pour un APK CPU-only
      assumé). Un APK debug arm64 construit par cargokit a été contrôlé avec ce marqueur.
 3. Vérifications de référence :
 
    ```bash
    cd core
-   cargo test -p imagin-ffi                       # GPU actif (défaut)
-   cargo test -p imagin-ffi --no-default-features # mode CPU seul
-   cargo ndk -t arm64-v8a check -p imagin-ffi --features gpu
+   cargo test -p pixelity-ffi                       # GPU actif (défaut)
+   cargo test -p pixelity-ffi --no-default-features # mode CPU seul
+   cargo ndk -t arm64-v8a check -p pixelity-ffi --features gpu
    ```
 
    Les tests FFI s'adaptent au backend actif : le diagnostic accepte GPU ou repli CPU tracé,
    le transport vérifie le format prémultiplié côté GPU et les patches partiels, et un faux
    renderer GPU couvre le cache de diff sans dépendre d'un adaptateur réel.
 4. **Forçage runtime** :
-   - hôte / tests : `IMAGIN_RENDERER=cpu` (ou `IMAGIN_DISABLE_GPU=1`) force le CPU ;
-     `IMAGIN_RENDERER=gpu` exige une tentative GPU (échec → repli CPU tracé) ;
+   - hôte / tests : `PIXELITY_RENDERER=cpu` (ou `PIXELITY_DISABLE_GPU=1`) force le CPU ;
+     `PIXELITY_RENDERER=gpu` exige une tentative GPU (échec → repli CPU tracé) ;
    - Android : `MainActivity` recopie l'extra d'intention dans l'environnement via
      `android.system.Os.setenv` avant l'initialisation de la session Rust :
 
      ```bash
      # forcer le CPU sur l'APK sans reconstruire
-     adb shell am start -n com.jufpv.imagin/.MainActivity --es imagin_renderer cpu
+     adb shell am start -n com.jufpv.pixelity/.MainActivity --es pixelity_renderer cpu
      # forcer une tentative GPU explicite
-     adb shell am start -n com.jufpv.imagin/.MainActivity --es imagin_renderer gpu
+     adb shell am start -n com.jufpv.pixelity/.MainActivity --es pixelity_renderer gpu
      ```
 
-     Le diagnostic est journalisé au démarrage (`IMAGIN_RENDERER=... backend=... gpu_feature=...
+     Le diagnostic est journalisé au démarrage (`PIXELITY_RENDERER=... backend=... gpu_feature=...
      fallback=... reason=... adapter=... device=... zero_copy=...`) et affiché dans
-     Préférences → À propos (`Rendu`). `adb logcat | grep IMAGIN_RENDERER` suffit pour vérifier
+     Préférences → À propos (`Rendu`). `adb logcat | grep PIXELITY_RENDERER` suffit pour vérifier
      que l'APK tourne bien en GPU (`backend=gpu`, `adapter=...`) ou en repli CPU (`backend=cpu`,
      `reason=...`).
 5. Critères de sortie M9 GPU : les tests de parité headless couvrent les cas raster simples
@@ -235,22 +235,22 @@ drag. Mesure hôte préliminaire (Apple M4, release, harnais `flutter test`, vie
 20 déplacements) : ~2,5 ms par aller-retour commande + frame GPU ; la prémultiplication Dart
 d'un tampon 1024×1024 coûtait ~2,5–3 ms par frame dans le même harnais et n'est plus exécutée
 sur le chemin GPU. Les mesures appareil restent à faire (Perfetto/`gfxinfo`, logcat
-`IMAGIN_RENDERER`).
+`PIXELITY_RENDERER`).
 
 ## 6. Chemin zéro-copie Android (squelette, non testable sur hôte)
 
 Livré sous forme d'interfaces + squelette, sans brancher le canevas :
 
-- **Port Rust** : `imagin_app::ports::{ExternalSurfaceKind, ExternalSurfaceDescriptor,
+- **Port Rust** : `pixelity_app::ports::{ExternalSurfaceKind, ExternalSurfaceDescriptor,
   ZeroCopySurface}` (surface `SurfaceTexture`/`ImageReader`/`HardwareBuffer`, `attach`,
   `present`, `detach`).
-- **Kotlin** : `ui/android/app/src/main/kotlin/com/jufpv/imagin/ZeroCopyTexturePlugin.kt`,
+- **Kotlin** : `ui/android/app/src/main/kotlin/com/jufpv/pixelity/ZeroCopyTexturePlugin.kt`,
   enregistré dans `MainActivity.configureFlutterEngine`. Il crée des
   `TextureRegistry.SurfaceProducer`, expose `isSupported`/`capabilities`/`createSurface`/
-  `resize`/`present`/`releaseSurface` sur le canal `com.jufpv.imagin/zero_copy`.
+  `resize`/`present`/`releaseSurface` sur le canal `com.jufpv.pixelity/zero_copy`.
   `ENABLE_ZERO_COPY_PRESENTATION` reste `false` en production tant que le hook natif n'est pas
   validé, mais le plugin est conditionnellement activable pour les essais de protocole avec
-  `--ez imagin_zero_copy true` (le canal rapporte alors `presentationEnabled=true` et
+  `--ez pixelity_zero_copy true` (le canal rapporte alors `presentationEnabled=true` et
   `vulkanExternalMemory=false`). Les surfaces sont libérées au détachement du moteur.
 - **Dart** : `ui/lib/data/zero_copy_surface.dart` (`ZeroCopySurfaceHost`,
   `PlatformZeroCopySurface`, `ZeroCopySurfaceCapabilities`, `ZeroCopySurfaceDescriptor`) ;
@@ -267,16 +267,16 @@ Livré sous forme d'interfaces + squelette, sans brancher le canevas :
 
 ## 7. Tests et vérifications
 
-- `core/imagin-ffi/src/renderer.rs` (unitaires, sans feature GPU) :
+- `core/pixelity-ffi/src/renderer.rs` (unitaires, sans feature GPU) :
   parsing d'environnement, CPU forcé, feature absente, plateforme non supportée, GPU actif
   (viewport GPU + document CPU), échec d'init, panique d'init, erreur de rendu runtime →
   bascule CPU et diagnostic, panique de rendu.
-- `core/imagin-ffi/src/api/engine.rs` : test FFI du diagnostic dans l'instantané et via
+- `core/pixelity-ffi/src/api/engine.rs` : test FFI du diagnostic dans l'instantané et via
   `renderer_diagnostics()`, viewport et export toujours fonctionnels en repli CPU.
-- `core/imagin-app/src/actor.rs` : diagnostic lisible via l'acteur (`NullRenderer` → `Null`).
-- `core/imagin-app/tests/architecture.rs` : `imagin-render-gpu` autorisé comme dépendance
+- `core/pixelity-app/src/actor.rs` : diagnostic lisible via l'acteur (`NullRenderer` → `Null`).
+- `core/pixelity-app/tests/architecture.rs` : `pixelity-render-gpu` autorisé comme dépendance
   optionnelle du pont.
-- Transport/rendu : `core/imagin-ffi/src/api/engine.rs` (prémultiplication en place, diff de
+- Transport/rendu : `core/pixelity-ffi/src/api/engine.rs` (prémultiplication en place, diff de
   frame GPU, patch partiel, repli CPU non prémultiplié, cache par viewport) ; Dart
   `ui/lib/data/frame_transport.dart`, `ui/lib/data/ffi_session.dart`, tests
   `ui/test/frame_pixels_test.dart`, `ui/test/canvas_frame_test.dart` (décodage direct d'une

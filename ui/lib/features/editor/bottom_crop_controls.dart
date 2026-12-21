@@ -17,7 +17,7 @@ class BottomCropControls extends StatelessWidget {
     required this.onValidate,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final VoidCallback onValidate;
 
   @override

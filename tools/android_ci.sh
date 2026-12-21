@@ -20,9 +20,9 @@ usage() {
   cat <<'EOF'
 Usage : tools/android_ci.sh [options]
 
-  --avd <nom>          AVD à démarrer si aucun appareil (défaut : imagin-ci)
+  --avd <nom>          AVD à démarrer si aucun appareil (défaut : pixelity-ci)
   --serial <id>        Sérial adb à utiliser (défaut : appareil connecté ou nouvel émulateur)
-  --package <pkg>      Package (défaut : com.jufpv.imagin)
+  --package <pkg>      Package (défaut : com.jufpv.pixelity)
   --apk <chemin>       APK à installer avant métriques/soak (optionnel)
   --out <dir>          Répertoire des rapports (défaut : dist/android-ci)
   --duration <durée>   Durée du soak : 120s par défaut (8h, 30m, 120s…)
@@ -75,9 +75,9 @@ find_emulator() {
   return 1
 }
 
-AVD="imagin-ci"
+AVD="pixelity-ci"
 SERIAL="${ANDROID_SERIAL:-}"
-PACKAGE="com.jufpv.imagin"
+PACKAGE="com.jufpv.pixelity"
 APK=""
 OUT="$ROOT/dist/android-ci"
 SOAK_DURATION="120s"

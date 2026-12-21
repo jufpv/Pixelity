@@ -13,7 +13,7 @@ orientation, ICC ; RAW optionnel » et un export réel (budget : ouverture 12 MP
 `DOC-02` (ouverture d'image ou de document), `DOC-03` (enregistrement), `DOC-10`
 (RAW, cible V2, adaptateur optionnel) et `DOC-12` à `DOC-14` (PSD, SVG/PDF, V2).
 
-Le contrat `imagin-io::codec` est déjà figé : `ImageFormat` (`Png`, `Jpeg`,
+Le contrat `pixelity-io::codec` est déjà figé : `ImageFormat` (`Png`, `Jpeg`,
 `WebP`, `Tiff`, `Heic`), `ImageMetadata` (format, dimensions après orientation,
 orientation EXIF d'origine, résolution, libellé de profil reconnu, octets ICC
 bruts, entrées EXIF triées), `DecodedImage` (RGBA8 non prémultiplié, orientation
@@ -23,14 +23,14 @@ publics, implémentés en M6.
 
 Contraintes :
 
-- `imagin-io` reste un adaptateur sans `unsafe` (`#![forbid(unsafe_code)]`) et
-  ne dépend que de `imagin-app`, `imagin-core` et de bibliothèques permissives
+- `pixelity-io` reste un adaptateur sans `unsafe` (`#![forbid(unsafe_code)]`) et
+  ne dépend que de `pixelity-app`, `pixelity-core` et de bibliothèques permissives
   validées par `cargo deny` (licences copyleft fortes refusées) ;
 - le build Android (NDK, arm64/x86_64) et la taille de l'APK (≤ 45 Mo) excluent
   d'embarquer une pile native lourde de type ImageMagick ou libheif si une
   alternative Rust pure existe ;
-- `imagin-core` et le chemin de rendu ne doivent pas dépendre des codecs ;
-  `imagin-io` produit des pixels RGBA8 **non prémultipliés** et des métadonnées,
+- `pixelity-core` et le chemin de rendu ne doivent pas dépendre des codecs ;
+  `pixelity-io` produit des pixels RGBA8 **non prémultipliés** et des métadonnées,
   la conversion colorimétrique restant à la charge de `ColorEngine` (ADR-0022) ;
 - aucune donnée ne doit provoquer de panique ou de débordement mémoire : toute
   entrée invalide ou format non géré retourne une erreur typée stable.
@@ -52,7 +52,7 @@ la politique de licence du projet.
 
 ## Décision
 
-**Option C** : `imagin-io` compose des bibliothèques Rust pures et permissives,
+**Option C** : `pixelity-io` compose des bibliothèques Rust pures et permissives,
 épinglées dans `Cargo.toml`, et expose l'ensemble derrière le contrat
 `codec` existant.
 
@@ -98,7 +98,7 @@ la politique de licence du projet.
   lorsqu'une correspondance fiable existe (description/primaires/octets
   générés) ; un profil inconnu conserve ses octets bruts et laisse
   `color_space` à `None`. Le codec n'effectue aucune conversion colorimétrique :
-  le passage vers l'espace de travail linéaire reste confié à `imagin-color`
+  le passage vers l'espace de travail linéaire reste confié à `pixelity-color`
   et au profil du document.
 
 ### Encodage réel et formats non supportés
@@ -156,9 +156,9 @@ la politique de licence du projet.
     des encodeurs de `image 0.25.8` ;
   - un décodage 12 MP peut dépasser le budget d'ouverture si le décodage HEIC
     logiciel est lent sur appareil bas de gamme : mesure et suivi en M6/M9.
-- Impacts : `imagin-io` (`codec.rs`, dépendances épinglées, tests unitaires et
-  d'intégration), `imagin-ffi` (exposition des erreurs et des métadonnées lors
-  de l'ouverture), `imagin-app` (ouverture d'image vers document, export réel),
+- Impacts : `pixelity-io` (`codec.rs`, dépendances épinglées, tests unitaires et
+  d'intégration), `pixelity-ffi` (exposition des erreurs et des métadonnées lors
+  de l'ouverture), `pixelity-app` (ouverture d'image vers document, export réel),
   budget §6 (ouverture 12 MP ≤ 1,5 s, export JPEG 12 MP ≤ 800 ms), licence
   (`image` MIT/Apache-2.0, `heif-oxide` MIT/Apache-2.0, `kamadak-exif`
   BSD-2-Clause, compatibles `deny.toml`).
@@ -171,7 +171,7 @@ la politique de licence du projet.
 
 ## Réversibilité
 
-Coût **faible à moyen**. Les codecs sont confinés dans `imagin-io::codec`
+Coût **faible à moyen**. Les codecs sont confinés dans `pixelity-io::codec`
 derrière des fonctions et le port `ImageCodec` ; aucun autre crate ne connaît
 `image`, `heif-oxide` ou `kamadak-exif`. On peut :
 
@@ -198,7 +198,7 @@ d'erreur, sans migration de données.
 - `docs/ARCHITECTURE.md` §2, §4, §8.2
 - `docs/FEATURES.md` `DOC-02`, `DOC-03`, `DOC-10`, `DOC-12` à `DOC-15`,
   `DOC-18`
-- `core/imagin-io/src/codec.rs`, `core/imagin-io/Cargo.toml`
+- `core/pixelity-io/src/codec.rs`, `core/pixelity-io/Cargo.toml`
 - ADR-0004 (format natif), ADR-0022 (profils ICC M5), ADR-0026 (format
   `.imgn`), ADR-0027 (WAL), ADR-0028 (SAF et partage Android)
 - `docs/clean-room/JOURNAL-M6.md`

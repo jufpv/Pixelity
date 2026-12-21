@@ -9,7 +9,7 @@ Le générateur lit les sources du dépôt et réécrit `docs/PARITY.md` :
 - `docs/FEATURES.md` : inventaire, priorités, lignes HORS (compteurs recalculés : 146 lignes, 141 hors HORS) ;
 - `tools/parity_status.json` : annotations de validation M4–M7 (compteur validé calculé : 48 / 141), commentaires par domaine, 12 parcours canoniques, faits M9, limites et historique M6/M7/M8 préservé ;
 - `docs/PLAN.md` §6 : les 10 budgets de performance, rendus intégralement ;
-- `core/imagin-bench/m9/baseline.json` : campagne hôte M9, synthèse et détail complet des 68 métriques ;
+- `core/pixelity-bench/m9/baseline.json` : campagne hôte M9, synthèse et détail complet des 68 métriques ;
 - `docs/M9.md` : statut courant M9 ;
 - sources/tests locaux : présence de `wgpu`, feature Cargo `gpu` opt-in (`default = []`), halo `tile_halo`/`apply_buffer_at` branché, `effect_halo` dans le renderer, transmission source/aligned/sampleAll dans `session.rs`, `repair` sous 2 s, tests M9 accessibilité/FR-EN/layout, annotations `#[test]` / `test(...)`, goldens PNG.
 

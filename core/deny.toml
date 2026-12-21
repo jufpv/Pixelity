@@ -1,4 +1,4 @@
-# Configuration cargo-deny pour le workspace ImagIN.
+# Configuration cargo-deny pour le workspace Pixelity.
 #
 # Vérifications : avis de sécurité, licences, doublons/wildcards, sources.
 # Lancer depuis `core/` : `cargo deny check`.

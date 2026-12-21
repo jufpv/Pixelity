@@ -34,14 +34,14 @@ class LayerThumbnailCache extends ChangeNotifier {
   final Set<String> _immediate = {};
   Timer? _timer;
   bool _immediateScheduled = false;
-  ImaginSession? _session;
+  PixelitySession? _session;
   bool _disposed = false;
 
   Uint8List? bytesFor(String layerId) => _entries[layerId]?.bytes;
 
   /// Observe l'état courant des calques et planifie les vignettes manquantes
   /// ou modifiées. Appelable à chaque build sans effet si rien n'a changé.
-  void sync(ImaginSession session) {
+  void sync(PixelitySession session) {
     if (_disposed) return;
     final layers = session.layers;
     final ids = <String>{for (final layer in layers) layer.id};
@@ -87,7 +87,7 @@ class LayerThumbnailCache extends ChangeNotifier {
     _session = null;
   }
 
-  String _signature(ImaginLayer layer, ImaginSession session) {
+  String _signature(PixelityLayer layer, PixelitySession session) {
     final t = layer.transform;
     return [
       layer.id,
@@ -111,7 +111,7 @@ class LayerThumbnailCache extends ChangeNotifier {
     ].join('|');
   }
 
-  void _scheduleImmediate(ImaginSession session) {
+  void _scheduleImmediate(PixelitySession session) {
     if (_immediateScheduled) return;
     _immediateScheduled = true;
     scheduleMicrotask(() {
@@ -133,7 +133,7 @@ class LayerThumbnailCache extends ChangeNotifier {
     _startLoads(session, ids);
   }
 
-  void _startLoads(ImaginSession session, List<String> ids) {
+  void _startLoads(PixelitySession session, List<String> ids) {
     for (final id in ids) {
       final entry = _entries[id];
       if (entry == null) continue;
@@ -147,7 +147,7 @@ class LayerThumbnailCache extends ChangeNotifier {
   }
 
   Future<void> _load(
-    ImaginSession session,
+    PixelitySession session,
     String id,
     String signature,
     int token,

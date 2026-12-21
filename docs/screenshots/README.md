@@ -7,7 +7,7 @@ Regénération :
 
 ```bash
 cd ui
-IMAGIN_SCREENSHOTS=1 flutter test --update-goldens test/screenshots_test.dart
+PIXELITY_SCREENSHOTS=1 flutter test --update-goldens test/screenshots_test.dart
 ```
 
 | Fichier | Vue |
@@ -19,5 +19,5 @@ IMAGIN_SCREENSHOTS=1 flutter test --update-goldens test/screenshots_test.dart
 | `05-effets.png` | navigateur d'effets |
 | `06-couleur.png` | sélecteur de couleur |
 
-Les tests sont désactivés par défaut (`IMAGIN_SCREENSHOTS=1` pour les activer) afin de ne pas
+Les tests sont désactivés par défaut (`PIXELITY_SCREENSHOTS=1` pour les activer) afin de ne pas
 réécrire le dépôt pendant une exécution de CI.

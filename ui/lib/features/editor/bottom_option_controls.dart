@@ -19,7 +19,7 @@ ControlSpec? _toolControl(String ownerId, String id) {
 /// Couleur d'aperçu d'épaisseur d'un outil, dérivée de son contrôle couleur
 /// actif (blanc si la couleur est transparente).
 Color previewColorForControl(
-  ImaginSession session, {
+  PixelitySession session, {
   required String ownerId,
   required String toolId,
   required String controlId,
@@ -96,7 +96,7 @@ class BottomOptionColorButton extends StatelessWidget {
     this.icon = Icons.format_color_fill,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final String ownerId;
   final ControlSpec control;
   final IconData icon;
@@ -146,7 +146,7 @@ class BottomOptionSliderButtons extends StatefulWidget {
     this.previewColor,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final String ownerId;
   final List<String> controlIds;
   final Map<String, IconData> icons;
@@ -163,7 +163,7 @@ class BottomOptionSliderButtons extends StatefulWidget {
   final String? previewKey;
 
   /// Couleur de l'aperçu de taille de trait (blanc par défaut).
-  final Color Function(ImaginSession session)? previewColor;
+  final Color Function(PixelitySession session)? previewColor;
 
   @override
   State<BottomOptionSliderButtons> createState() =>
@@ -178,7 +178,7 @@ class _BottomOptionSliderButtonsState extends State<BottomOptionSliderButtons>
   final Object _tapGroup = Object();
   String? _openId;
 
-  ImaginSession get _session => widget.session;
+  PixelitySession get _session => widget.session;
 
   @override
   void initState() {
@@ -331,7 +331,7 @@ class BottomOptionToggleButtons extends StatelessWidget {
     required this.icons,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final String ownerId;
   final List<String> controlIds;
   final Map<String, IconData> icons;
@@ -375,7 +375,7 @@ class BottomOptionChoiceButtons extends StatelessWidget {
     required this.icons,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final String ownerId;
   final ControlSpec control;
   final Map<String, IconData> icons;

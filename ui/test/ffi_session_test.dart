@@ -4,25 +4,25 @@ import 'dart:io';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/data/ffi_session.dart';
-import 'package:imagin/data/frame_transport.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/catalog.dart' as catalog;
-import 'package:imagin/domain/controls.dart';
-import 'package:imagin/domain/models.dart';
-import 'package:imagin/domain/session.dart';
-import 'package:imagin/src/rust/api/dto.dart' as ffi;
-import 'package:imagin/src/rust/api/engine.dart' show createSession;
-import 'package:imagin/src/rust/frb_generated.dart';
+import 'package:pixelity/data/ffi_session.dart';
+import 'package:pixelity/data/frame_transport.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/catalog.dart' as catalog;
+import 'package:pixelity/domain/controls.dart';
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/domain/session.dart';
+import 'package:pixelity/src/rust/api/dto.dart' as ffi;
+import 'package:pixelity/src/rust/api/engine.dart' show createSession;
+import 'package:pixelity/src/rust/frb_generated.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Retrouve la bibliothèque native construite par `cargo build -p imagin-ffi`.
+/// Retrouve la bibliothèque native construite par `cargo build -p pixelity-ffi`.
 String? _libraryPath() {
-  final override = Platform.environment['IMAGIN_FFI_LIB'];
+  final override = Platform.environment['PIXELITY_FFI_LIB'];
   if (override != null && override.isNotEmpty) return override;
   final fileName = Platform.isMacOS
-      ? 'libimagin_ffi.dylib'
-      : 'libimagin_ffi.so';
+      ? 'libpixelity_ffi.dylib'
+      : 'libpixelity_ffi.so';
   for (final profile in ['debug', 'release']) {
     final file = File('../core/target/$profile/$fileName');
     if (file.existsSync()) return file.absolute.path;
@@ -119,7 +119,7 @@ LayerStyleData _sampleStyle() => const LayerStyleData(
 void main() {
   final libraryPath = _libraryPath();
   final skipReason = libraryPath == null
-      ? 'libimagin_ffi absente — lancez `cd core && cargo build -p imagin-ffi`'
+      ? 'libpixelity_ffi absente — lancez `cd core && cargo build -p pixelity-ffi`'
       : null;
 
   group('FfiSession', () {
@@ -877,12 +877,12 @@ void main() {
       expect(session.choiceValue('adj:adj-1', control), 'Ombres');
     });
 
-    test('jumpHistory invalide remonte une ImaginError typée', () async {
+    test('jumpHistory invalide remonte une PixelityError typée', () async {
       session.jumpHistory(99);
       await session.flush();
       final error = session.lastError;
-      expect(error, isA<ffi.ImaginError>());
-      expect((error! as ffi.ImaginError).code, 'invalid_history_index');
+      expect(error, isA<ffi.PixelityError>());
+      expect((error! as ffi.PixelityError).code, 'invalid_history_index');
       expect(session.historyIndex, 4);
     });
 
@@ -961,7 +961,7 @@ void main() {
     });
 
     test('M6 : exportDocumentFile PNG réel et exportDocument', () async {
-      // Dépend des codecs réels d'imagin-io (stubs dans ce worktree).
+      // Dépend des codecs réels de pixelity-io (stubs dans ce worktree).
       session.createDocument(
         NewDocumentSpec(
           name: 'Export',
@@ -1024,8 +1024,8 @@ void main() {
         );
         expect(artifact, isNull, reason: format);
         final error = session.lastError;
-        expect(error, isA<ffi.ImaginError>(), reason: format);
-        expect((error! as ffi.ImaginError).code, 'unsupported_format');
+        expect(error, isA<ffi.PixelityError>(), reason: format);
+        expect((error! as ffi.PixelityError).code, 'unsupported_format');
         final message = await session.exportDocument(
           ExportSettings(format: format),
         );
@@ -1099,8 +1099,8 @@ void main() {
       );
       expect(opened, isFalse);
       final error = session.lastError;
-      expect(error, isA<ffi.ImaginError>());
-      final code = (error! as ffi.ImaginError).code;
+      expect(error, isA<ffi.PixelityError>());
+      final code = (error! as ffi.PixelityError).code;
       expect(
         code == 'unsupported_format' || code == 'invalid_image',
         isTrue,
@@ -1110,7 +1110,7 @@ void main() {
 
     test('M6 : reprise WAL après configuration du stockage', () async {
       // Dépend du WAL et de l'archive .imgn réels (stubs dans ce worktree).
-      final directory = await Directory.systemTemp.createTemp('imagin_m6_');
+      final directory = await Directory.systemTemp.createTemp('pixelity_m6_');
       addTearDown(() async {
         if (await directory.exists()) {
           await directory.delete(recursive: true);
@@ -1616,8 +1616,8 @@ void main() {
       session.setDocumentProfile('Profil inconnu');
       await session.flush();
       final error = session.lastError;
-      expect(error, isA<ffi.ImaginError>());
-      expect((error! as ffi.ImaginError).code, 'invalid_profile');
+      expect(error, isA<ffi.PixelityError>());
+      expect((error! as ffi.PixelityError).code, 'invalid_profile');
       expect(session.document?.colorSpace, 'Display P3');
       expect(session.history.length, historyLength);
 
@@ -2210,8 +2210,8 @@ void main() {
         session.booleanVectorLayers('l-1', 'l-2', 'inconnue');
         await session.flush();
         final error = session.lastError;
-        expect(error, isA<ffi.ImaginError>());
-        expect((error! as ffi.ImaginError).code, 'invalid_operation');
+        expect(error, isA<ffi.PixelityError>());
+        expect((error! as ffi.PixelityError).code, 'invalid_operation');
       },
     );
 
@@ -2311,26 +2311,26 @@ void main() {
       session.convertTextToVector('l-404');
       await session.flush();
       var error = session.lastError;
-      expect(error, isA<ffi.ImaginError>());
-      expect((error! as ffi.ImaginError).code, 'layer_not_found');
+      expect(error, isA<ffi.PixelityError>());
+      expect((error! as ffi.PixelityError).code, 'layer_not_found');
 
       session.convertTextToVector('l-1');
       await session.flush();
       error = session.lastError;
-      expect(error, isA<ffi.ImaginError>());
-      expect((error! as ffi.ImaginError).code, 'not_text_layer');
+      expect(error, isA<ffi.PixelityError>());
+      expect((error! as ffi.PixelityError).code, 'not_text_layer');
 
       session.booleanVectorLayers('l-404', 'l-1', 'union');
       await session.flush();
       error = session.lastError;
-      expect(error, isA<ffi.ImaginError>());
-      expect((error! as ffi.ImaginError).code, 'layer_not_found');
+      expect(error, isA<ffi.PixelityError>());
+      expect((error! as ffi.PixelityError).code, 'layer_not_found');
 
       session.booleanVectorLayers('l-1', 'l-404', 'union');
       await session.flush();
       error = session.lastError;
-      expect(error, isA<ffi.ImaginError>());
-      expect((error! as ffi.ImaginError).code, 'layer_not_found');
+      expect(error, isA<ffi.PixelityError>());
+      expect((error! as ffi.PixelityError).code, 'layer_not_found');
 
       session.addTextLayer(_sampleText());
       await session.flush();
@@ -2338,8 +2338,8 @@ void main() {
       session.booleanVectorLayers('l-1', textId, 'union');
       await session.flush();
       error = session.lastError;
-      expect(error, isA<ffi.ImaginError>());
-      expect((error! as ffi.ImaginError).code, 'not_boolean_layer');
+      expect(error, isA<ffi.PixelityError>());
+      expect((error! as ffi.PixelityError).code, 'not_boolean_layer');
     });
     test(
       'cropLayers rogne le calque sélectionné sans redimensionner le document',

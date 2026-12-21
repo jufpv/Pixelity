@@ -1,19 +1,19 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/app.dart';
-import 'package:imagin/core/app_info.dart';
-import 'package:imagin/core/choice_pill.dart';
-import 'package:imagin/core/l10n.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/core/widgets.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/models.dart';
-import 'package:imagin/domain/session.dart';
-import 'package:imagin/features/documents/documents_screen.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
-import 'package:imagin/features/editor/export_sheet.dart';
-import 'package:imagin/features/settings/settings_screen.dart';
+import 'package:pixelity/app.dart';
+import 'package:pixelity/core/app_info.dart';
+import 'package:pixelity/core/choice_pill.dart';
+import 'package:pixelity/core/l10n.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/core/widgets.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/domain/session.dart';
+import 'package:pixelity/features/documents/documents_screen.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/export_sheet.dart';
+import 'package:pixelity/features/settings/settings_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 void _configureView(WidgetTester tester, Size size) {
@@ -289,7 +289,7 @@ void main() {
           const NewDocumentSpec(name: 'Painted Hills', width: 800, height: 600),
         );
 
-        await tester.pumpWidget(ImaginApp(session: session));
+        await tester.pumpWidget(PixelityApp(session: session));
         await tester.pumpAndSettle();
 
         await tester.tap(find.byKey(const ValueKey('documents-search-button')));
@@ -401,7 +401,7 @@ void main() {
       final session = MockSession();
       addTearDown(session.dispose);
 
-      await tester.pumpWidget(ImaginApp(session: session));
+      await tester.pumpWidget(PixelityApp(session: session));
       await tester.pumpAndSettle();
       expect(
         Theme.of(tester.element(find.byType(DocumentsScreen))).brightness,
@@ -444,7 +444,7 @@ void main() {
         final session = MockSession()..setLanguage('English');
         addTearDown(session.dispose);
 
-        await tester.pumpWidget(ImaginApp(session: session));
+        await tester.pumpWidget(PixelityApp(session: session));
         await tester.pumpAndSettle();
         expect(
           find.textContaining('Interface powered by a local session.'),

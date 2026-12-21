@@ -2828,7 +2828,7 @@ EffectSpec? effectById(String id) {
 }
 
 /// Preset d'effet : un effet du catalogue et des surcharges de contrôles
-/// propres à Imagin (EFF-10, aucun preset propriétaire).
+/// propres à Pixelity (EFF-10, aucun preset propriétaire).
 class EffectPreset {
   const EffectPreset({
     required this.id,
@@ -2851,7 +2851,7 @@ class EffectPreset {
   EffectSpec get spec => effectById(effectId)!;
 }
 
-/// Presets d'effets fournis avec l'application (créations propres Imagin).
+/// Presets d'effets fournis avec l'application (créations propres Pixelity).
 const List<EffectPreset> effectPresets = [
   EffectPreset(
     id: 'portrait-doux',

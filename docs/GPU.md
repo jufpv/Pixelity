@@ -5,11 +5,11 @@
 - **Décision de rattachement** :
   [`ADR-0034`](adr/0034-rendu-gpu-wgpu-et-zero-copie-android.md) — option B retenue.
 - **Rapport de jalon** : [`M9.md`](M9.md).
-- **Invariant directeur** : CPU déterministe = vérité (`imagin-core` /
-  `imagin-render-cpu`) ; GPU = **viewport interactif uniquement**. Export, `.imgn`,
+- **Invariant directeur** : CPU déterministe = vérité (`pixelity-core` /
+  `pixelity-render-cpu`) ; GPU = **viewport interactif uniquement**. Export, `.imgn`,
   histogramme, vignettes et goldens ne passent jamais par le GPU.
 
-Ce document décrit le contrat technique du crate `imagin-render-gpu`, le pipeline de passes,
+Ce document décrit le contrat technique du crate `pixelity-render-gpu`, le pipeline de passes,
 les formats de textures, la synchronisation et les caches, la sélection runtime/le repli CPU,
 le transport zéro-copie Android et le protocole de validation de parité. Il ne modifie aucun
 code ; les noms de types/méthodes proposés sont des cibles d'implémentation à figer lors du
@@ -27,19 +27,19 @@ lot M9 correspondant.
 │  └─ MockSession (inchangé)                                       │
 └───────────────▲──────────────────────────────┬───────────────────┘
                 │ SessionEvent / mode viewport  │ commandes typées
-┌───────────────┴─────────────── imagin-ffi ────▼───────────────────┐
+┌───────────────┴─────────────── pixelity-ffi ────▼───────────────────┐
 │ contrat 0.7.0 → 0.8.0 (proposé) : requestViewport (repli CPU),    │
 │ attachGpuSurface / resizeGpuViewport / detachGpuSurface + events   │
 └───────────────▲──────────────────────────────┬───────────────────┘
                 │ instantanés immuables        │ demande de frame
-┌───────────────┴────── imagin-app ─────────────▼───────────────────┐
+┌───────────────┴────── pixelity-app ─────────────▼───────────────────┐
 │ SessionActor (propriétaire état) → worker viewport (GPU ou CPU)   │
 │ Politique : auto / cpu, allowlist opérateurs, repli par frame     │
 └───────▲──────────────────────────────┬────────────────────────────┘
         │ DocModel / TileGrid Arc      │ résultats
 ┌───────┴──────────────┐      ┌────────▼───────────────────────────┐
-│ imagin-core           │      │ imagin-render-cpu (vérité, repli)  │
-│ tuiles, blend, ops…   │      │ imagin-render-gpu (wgpu, viewport) │
+│ pixelity-core           │      │ pixelity-render-cpu (vérité, repli)  │
+│ tuiles, blend, ops…   │      │ pixelity-render-gpu (wgpu, viewport) │
 └───────────────────────┘      └────────┬───────────────────────────┘
                                         │ Surface Android (zéro-copie)
                               ┌─────────▼──────────┐
@@ -50,13 +50,13 @@ lot M9 correspondant.
 
 Règles de dépendance inchangées (`docs/ARCHITECTURE.md` §1) :
 
-- `imagin-core` : aucune dépendance OS/GPU/FS/temps ; aucune modification de domaine pour
+- `pixelity-core` : aucune dépendance OS/GPU/FS/temps ; aucune modification de domaine pour
   le GPU.
-- `imagin-app` : porte les ports et la politique de rendu ; ne dépend pas de `wgpu`.
-- `imagin-render-gpu` : dépend de `imagin-app`/`imagin-core` (lecture types de rendu) et de
+- `pixelity-app` : porte les ports et la politique de rendu ; ne dépend pas de `wgpu`.
+- `pixelity-render-gpu` : dépend de `pixelity-app`/`pixelity-core` (lecture types de rendu) et de
   `wgpu` + `bytemuck` ; **aucune** dépendance JNI/Android dans ce crate (isolé par un port de
   surface).
-- `imagin-ffi` : seul à parler à Dart ; reçoit les événements de surface de Kotlin via le
+- `pixelity-ffi` : seul à parler à Dart ; reçoit les événements de surface de Kotlin via le
   pont et les transmet au port viewport sans règle métier.
 - `ui/android` : Kotlin possède `TextureRegistry`, les surfaces et le cycle de vie Android ;
   il ne compose ni ne calcule de pixels.
@@ -73,7 +73,7 @@ Règles de dépendance inchangées (`docs/ARCHITECTURE.md` §1) :
 | Textures source GPU (tuiles/calques) | `Rgba16Float` | linéaire sRGB D65 **prémultiplié** | conversion CPU via `Rgba8::to_linear_premultiplied_in` puis téléversement ; cache par tuile/profil |
 | Masques (calque, groupe, sélection) | `R8Unorm` | linéaire 0..1 | `r / 255` identique au CPU |
 | Cibles de calques/groupes/effets/réglages | `Rgba16Float` | linéaire sRGB D65 prémultiplié | ping-pong, jamais 8 bits |
-| Tables de profil / LUT | `Rgba16Float` ou `Rgba8Unorm` selon table | données CPU identiques | téléversées depuis `imagin-color`/`imagin-core` |
+| Tables de profil / LUT | `Rgba16Float` ou `Rgba8Unorm` selon table | données CPU identiques | téléversées depuis `pixelity-color`/`pixelity-core` |
 | Assets texte/vecteur/styles | texture issue des assets CPU `Rgba8`/couverture | convertie comme source | pas de re-rastérisation GPU en M9 |
 | Surface de présentation | `Bgra8UnormSrgb` ou `Rgba8UnormSrgb` (selon adaptateur) | sRGB 8 bits prémultiplié/opaque | encodage final identique à `Rgba8::from_linear_premultiplied` |
 | Cible de test hors écran | `Rgba8UnormSrgb` (ou équivalent) | sRGB 8 bits droit (comparaison) | readback asynchrone, hors production |
@@ -85,7 +85,7 @@ Règles de dépendance inchangées (`docs/ARCHITECTURE.md` §1) :
 2. Les textures de couleur sont **toujours prémultipliées**. Un échantillonnage bilinéaire
    sur une texture droite est interdit (halos sombres/clair sur les bords alpha).
 3. Le blend matériel n'est utilisé que pour les formules exactement équivalentes à
-   `imagin_core::blend::composite` (typiquement source-over prémultiplié :
+   `pixelity_core::blend::composite` (typiquement source-over prémultiplié :
    `src_factor = One`, `dst_factor = OneMinusSrcAlpha`) ; les autres modes sont calculés en
    shader puis prémultipliés et mélangés.
 4. La passe finale convertit linéaire prémultiplié → sRGB 8 bits avec la même OETF/tables
@@ -111,7 +111,7 @@ Règles de dépendance inchangées (`docs/ARCHITECTURE.md` §1) :
   lorsqu'il reproduit le CPU.
 - **Contrat viewport partagé** : l'échantillonnage du viewport (fenêtre document → pixels
   écran, échelle continue, mipmaps éventuels) est défini une seule fois et implémenté dans
-  `imagin-render-cpu` (référence) et `imagin-render-gpu` à l'identique. Le chemin identité
+  `pixelity-render-cpu` (référence) et `pixelity-render-gpu` à l'identique. Le chemin identité
   1:1 reste exact (aucun golden M3/M4/M5 modifié). Le rééchantillonnage actuel au plus proche
   voisin du CPU est remplacé, lors du lot viewport, par le contrat bilinéaire + mipmaps
   validé ensemble sur le corpus, ou conservé à l'identique sur les deux chemins si le lot
@@ -121,7 +121,7 @@ Règles de dépendance inchangées (`docs/ARCHITECTURE.md` §1) :
 
 ## 3. Pipeline de passes
 
-### 3.1 Ordre logique (identique à `imagin-core::render`)
+### 3.1 Ordre logique (identique à `pixelity-core::render`)
 
 Parcours **bas → haut**. Un groupe est **isolé** (cible dédiée) dès qu'il porte une opacité,
 un masque ou un mode autre que `Normal`/`PassThrough` ; sinon ses enfants sont composés
@@ -154,7 +154,7 @@ passe finale : vue document (crop/redressement) + fenêtre viewport → encode s
 | P1 | Effets de calque (prépass) | contenu stylé du calque | grille/étendue préparée `Rgba16Float` | ordre de la pile `EffectInstance`, une cible ping-pong par passe ; halo = `effect_halo` (ou étendue calque pour remappages globaux `tile`/`kaleidoscope`/`offset`) ; identité exacte si pile vide/désactivée ; `displace` sans carte = identité ; opérateur hors allowlist → frame CPU |
 | P2 | Transformation | sortie P0/P1, matrice `Affine` cumulée (vue document × transformations parents × calque) | cible calque/groupe | bilinéaire en linéaire prémultiplié ; chemin exact identité/translation entière ; inverser la matrice comme le CPU ; masques transformés de la même façon |
 | P3 | Masque / opacité | couleur prémultipliée, texture `R8Unorm` | cible | `couleur *= couverture * opacité` ; alpha nul reste nul |
-| P4 | Fusion | source, backdrop | cible parente | 27 modes `imagin_core::blend::BlendMode` ; `PassThrough` réservé aux groupes ; groupes isolés selon règle §3.1 |
+| P4 | Fusion | source, backdrop | cible parente | 27 modes `pixelity_core::blend::BlendMode` ; `PassThrough` réservé aux groupes ; groupes isolés selon règle §3.1 |
 | P5 | Calque de réglage | tampon accumulé de la portée (`base`), opérateur résolu non neutre, masque | nouveau tampon | copie ping-pong ; facteur = opacité × couverture du masque ; `Normal`/`PassThrough` : `base + (ajusté − base) × facteur`, alpha d'origine conservé sauf opérateur qui modifie l'alpha ; autres modes : blend sur couleurs droites linéaires puis prémultiplication et mélange au même facteur ; pixels alpha=0 strictement transparents ; `preview_bypass` désactive le nœud ; opérateur hors allowlist → frame CPU |
 | P6 | Groupes | sortie des enfants | cible groupe/parent | cible isolée si opacité/masque/mode ≠ Normal/PassThrough ; sinon composition directe (source-over associatif) |
 | P7 | Vue viewport | composite document, `DocModel.view`, `ViewportRequestDto` | cible écran | fenêtre `x,y,width,height` document → `out_width×out_height` ; contrat d'échantillonnage partagé (§2.3) ; hors document = damier géré par Flutter (hors texture) |
@@ -167,7 +167,7 @@ passe finale : vue document (crop/redressement) + fenêtre viewport → encode s
   ponctuels M5 et les effets/M8 compatibles avec une implémentation par fragment. Les
   opérateurs spatiaux (flous, clarté, netteté, débruitage, débanding, super-résolution,
   distorsions) nécessitent un halo correct.
-- **Prérequis CPU M8** : `core/imagin-core/src/render.rs` doit brancher le contrat
+- **Prérequis CPU M8** : `core/pixelity-core/src/render.rs` doit brancher le contrat
   `AdjustmentOp::tile_halo()` + `apply_buffer_at(origin)` (limite documentée dans
   `docs/M8.md` §4.1) avant de valider la parité des réglages spatiaux multi-tuiles. Sans
   cela, la référence CPU a des coutures et le test de parité GPU échouerait ou masquerait un
@@ -353,9 +353,9 @@ d'architecture et `cargo deny`/`clippy` verrouillent `unsafe_code = "forbid"`.
 - **Référence** : rendu CPU déterministe (`compose_document` à l'échelle 1:1 pour la
   composition ; `CpuRenderer::render_viewport` pour le viewport, même contrat
   d'échantillonnage que le GPU).
-- **Candidat** : `imagin-render-gpu` en cible hors écran (mêmes `DocModel`, mêmes contrôles,
+- **Candidat** : `pixelity-render-gpu` en cible hors écran (mêmes `DocModel`, mêmes contrôles,
   même requête) lu en RGBA8 sRGB **droit** après encodage final.
-- **Métrique** : `imagin_core::metrics::compare(reference, candidate)` (SSIM, ΔE00 moyen/p95/
+- **Métrique** : `pixelity_core::metrics::compare(reference, candidate)` (SSIM, ΔE00 moyen/p95/
   max, PSNR) sur pixels RGBA8 de mêmes dimensions. Aucune métrique n'est réimplémentée côté
   test.
 - **Corpus** : les 20 documents de `docs/PLAN.md` §7.1 (12 synthétiques + 8 photos libres
@@ -414,7 +414,7 @@ M9 ; aucune mesure n'est revendiquée sans exécution réelle.
 ## 10. Sécurité et hygiène
 
 - `#![forbid(unsafe_code)]` dans tous les crates du workspace ; `unsafe_code = "forbid"` dans
-  les lints du workspace ; aucun `unsafe` dans `imagin-render-gpu`, `imagin-ffi` ni le pont
+  les lints du workspace ; aucun `unsafe` dans `pixelity-render-gpu`, `pixelity-ffi` ni le pont
   Android ; test d'architecture + `cargo clippy -- -D warnings` + `cargo deny` en CI.
 - Aucun appel direct JNI/NDK/Vulkan/GLES dans notre code ; surface native uniquement via API
   sûre d'une dépendance auditée, sinon repli CPU (pas d'exception silencieuse).
@@ -448,14 +448,14 @@ M9 ; aucune mesure n'est revendiquée sans exécution réelle.
 
 ### M10
 
-- Réutilisation de `imagin-render-gpu` avec backend Metal, intégration fenêtre Flutter macOS,
+- Réutilisation de `pixelity-render-gpu` avec backend Metal, intégration fenêtre Flutter macOS,
   multi-documents, menus/raccourcis/presse-papiers.
 - Étude de l'interopérabilité mémoire externe (Vulkan externe/AHardwareBuffer/GLES) seulement
   si les mesures M9 le justifient, avec ADR sécurité dédié.
 
 ### Ordre d'implémentation conseillé
 
-1. Port de viewport/politique dans `imagin-app` + squelette `imagin-render-gpu` (device
+1. Port de viewport/politique dans `pixelity-app` + squelette `pixelity-render-gpu` (device
    probe, cible hors écran, encodage sRGB) sans toucher au chemin visible.
 2. Harnais de parité headless et allowlist initiale (géométrie, masques, groupes, blends,
    réglages ponctuels) ; corriger le contrat halo CPU M8 si nécessaire.

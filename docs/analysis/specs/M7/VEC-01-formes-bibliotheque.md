@@ -13,8 +13,8 @@
 | SRC-02 | G:pen — https://support.apple.com/guide/pixelmator-pro/pix772c60322/mac | 2026-12-14 | Guide v5.0 : forme et tracé créés avec l'outil Plume, mode Forme/Tracé/Pixels, remplissage et contour (reformulé). |
 | SRC-03 | G:edit-paths — https://support.apple.com/guide/pixelmator-pro/pix96f612bcc/mac | 2026-12-14 | Guide v5.0 : édition ultérieure des nœuds d'une forme vectorielle, conversion d'une forme en tracé éditable (reformulé). |
 | SRC-04 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-14 | Outil `shape` (« Forme », groupe Vecteur, raccourci U) : `fill`, `stroke`, `strokeWidth` 0..40 px (défaut 0), `cornerRadius` « Arrondi » 0..100 px (défaut 0). Liste `shapes` de 18 `ShapeSpec` illustratifs (Rectangle, Rectangle arrondi, Ellipse, Polygone, Étoile, Triangle, Cœur, Flèche, Ligne, Anneau, Arc, Vague, Bulle, Engrenage, Croix, Goutte, Pétale, Blob). |
-| SRC-05 | `core/imagin-core/src/vector.rs` | 2026-12-14 | Contrat `ShapeKind` (10 variantes et libellés stables `rectangle`, `roundedRectangle`, `ellipse`, `line`, `triangle`, `diamond`, `pentagon`, `star`, `arrow`, `heart`, `ALL`), `ShapeGeometry { kind, rect, corner_radius, sides, inner_ratio }`, `to_path()`, `VectorData { shape, path, fill, stroke, fill_rule }`. |
-| SRC-06 | `core/imagin-render-cpu/src/vector.rs` | 2026-12-14 | Contrat `rasterize_vector_tile(&VectorData, TileId, doc_width, doc_height)` : rastérisation remplissage + contour d'un calque vectoriel. |
+| SRC-05 | `core/pixelity-core/src/vector.rs` | 2026-12-14 | Contrat `ShapeKind` (10 variantes et libellés stables `rectangle`, `roundedRectangle`, `ellipse`, `line`, `triangle`, `diamond`, `pentagon`, `star`, `arrow`, `heart`, `ALL`), `ShapeGeometry { kind, rect, corner_radius, sides, inner_ratio }`, `to_path()`, `VectorData { shape, path, fill, stroke, fill_rule }`. |
+| SRC-06 | `core/pixelity-render-cpu/src/vector.rs` | 2026-12-14 | Contrat `rasterize_vector_tile(&VectorData, TileId, doc_width, doc_height)` : rastérisation remplissage + contour d'un calque vectoriel. |
 | SRC-07 | `ui/lib/domain/models.dart`, `ui/lib/domain/session.dart`, `ui/lib/data/mock_session.dart` | 2026-12-14 | Miroir Dart `ShapeGeometryData`, `VectorData`, `addVectorLayer` / `updateVectorLayer` ; noms de calque par défaut issus du `switch` sur `shape.kind` dans `MockSession` ; entrée d'historique « Forme — <nom> ». |
 | SRC-08 | `docs/FEATURES.md` §9 (VEC-01), `docs/PLAN.md` §5 (M7) et §6, `docs/ARCHITECTURE.md` §3.1, §7.3, §9 | 2026-12-14 | Formes prêtes à l'emploi, cible V1, bibliothèque propre ; rendu vectoriel CPU déterministe (`tiny-skia`/`lyon`), 60 fps d'interaction, non destructif par défaut. |
 
@@ -262,7 +262,7 @@ propriété géométrique, testable sur des formes synthétiques.
 - Le contour et le remplissage sont portés par `VectorData` (style de contenu vectoriel) et
   non par `LayerStyle` (LYR-08, styles de calque non destructifs appliqués en surcouche) :
   les deux peuvent se cumuler, le style de calque étant appliqué après le contenu.
-- Le rendu est effectué exclusivement par le cœur Rust (`imagin-render-cpu`) ; Flutter ne
+- Le rendu est effectué exclusivement par le cœur Rust (`pixelity-render-cpu`) ; Flutter ne
   calcule aucun pixel, seulement un aperçu vectoriel local pendant le geste.
 
 ## Adaptations Android
@@ -286,4 +286,4 @@ propriété géométrique, testable sur des formes synthétiques.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M7 | Contrats posés — implémentation et validation en cours | `core/imagin-core/src/vector.rs` (`ShapeKind::ALL`, `ShapeGeometry`, `to_path`, `VectorPath::bounds`) ; `core/imagin-render-cpu/src/vector.rs` (`rasterize_vector_tile` à implémenter) ; `ui/lib/domain/models.dart` (`ShapeGeometryData`, `VectorData`), `ui/lib/domain/session.dart` (`addVectorLayer`, `updateVectorLayer`), `ui/lib/data/mock_session.dart` (noms par défaut, historique « Forme — <nom> ») ; `ui/lib/domain/catalog.dart` (outil `shape`, `shapes`). Restent à implémenter `VectorPath::from_shape`, la rastérisation vectorielle, l'interface de la bibliothèque 10 formes et les tests géométriques/goldens. |
+| 2026-12-14 | M7 | Contrats posés — implémentation et validation en cours | `core/pixelity-core/src/vector.rs` (`ShapeKind::ALL`, `ShapeGeometry`, `to_path`, `VectorPath::bounds`) ; `core/pixelity-render-cpu/src/vector.rs` (`rasterize_vector_tile` à implémenter) ; `ui/lib/domain/models.dart` (`ShapeGeometryData`, `VectorData`), `ui/lib/domain/session.dart` (`addVectorLayer`, `updateVectorLayer`), `ui/lib/data/mock_session.dart` (noms par défaut, historique « Forme — <nom> ») ; `ui/lib/domain/catalog.dart` (outil `shape`, `shapes`). Restent à implémenter `VectorPath::from_shape`, la rastérisation vectorielle, l'interface de la bibliothèque 10 formes et les tests géométriques/goldens. |

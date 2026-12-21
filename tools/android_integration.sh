@@ -92,7 +92,7 @@ if [[ -z "$SERIAL" ]]; then
       | tee "$OUT/skip.txt"
     exit 0
   fi
-  fail "aucun appareil Android connecté ; lancer un émulateur (ex. flutter emulators --launch imagin-m2) ou utiliser --allow-skip."
+  fail "aucun appareil Android connecté ; lancer un émulateur (ex. flutter emulators --launch pixelity-m2) ou utiliser --allow-skip."
 fi
 
 STATE="$("$ADB_BIN" -s "$SERIAL" get-state 2>/dev/null | tr -d '\r' || true)"

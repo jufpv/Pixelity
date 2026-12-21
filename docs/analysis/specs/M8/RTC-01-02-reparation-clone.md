@@ -12,7 +12,7 @@
 | SRC-01 | G:repair — https://support.apple.com/guide/pixelmator-pro/pixc5f9d789e/mac | 2026-12-15 | Guide v5.0 : outil de réparation avec modes de retouche/suppression d'objet et correcteur ; réparation par échantillonnage du voisinage, tampon de clonage avec source choisie par l'utilisateur, alignement et échantillonnage des calques (reformulé). |
 | SRC-02 | `ui/lib/domain/catalog.dart` (catalogue UI interne) | 2026-12-15 | Outil `repair` (« Réparation », groupe Retouche, raccourci J) : `size` 1..300 px (défaut 48), `mode` choix `Objet`/`Réparation`/`Correcteur`, `sampleAll` bascule (défaut 0). Outil `clone` (« Tampon de clonage », groupe Peinture, raccourci S) : `size` 1..300 px (défaut 50), `hardness` 0..1 (défaut 0,5), `aligned` bascule (défaut 1), `sampleAll` bascule (défaut 0). |
 | SRC-03 | `docs/FEATURES.md` §7 (RTC-01, RTC-02), `docs/PLAN.md` §5 (M8), `docs/ARCHITECTURE.md` §3.1, §3.3 | 2026-12-15 | RTC-01 réparation d'objet (V1, approche PatchMatch) ; RTC-02 clonage aligné/non aligné (V1) ; retouche classique déterministe sans ML en M8 ; non destructif par défaut, historique COW et gestes coalescés (ADR-0017, ADR-0020). |
-| SRC-04 | `core/imagin-core/src/retouch.rs`, `core/imagin-core/src/lib.rs` | 2026-12-15 | Module pur `imagin-core::retouch` prévu pour les opérateurs de retouche M8 (socle en cours d'implémentation) ; aucune dépendance à l'OS, au temps, au GPU ou à une bibliothèque ML. |
+| SRC-04 | `core/pixelity-core/src/retouch.rs`, `core/pixelity-core/src/lib.rs` | 2026-12-15 | Module pur `pixelity-core::retouch` prévu pour les opérateurs de retouche M8 (socle en cours d'implémentation) ; aucune dépendance à l'OS, au temps, au GPU ou à une bibliothèque ML. |
 | SRC-05 | ADR-0033, ADR-0017, ADR-0020, ADR-0019 | 2026-12-15 | Décision M8 : algorithmes classiques déterministes CPU dans le cœur pur + assets par tuiles ; opérations de retouche réversibles par instantané COW, une entrée d'historique par geste ; sélection/masque en tuiles. |
 | SRC-06 | Documentation publique de l'algorithme PatchMatch (Barnes et al., 2009) et des filtres bilatéraux/guidés | 2026-12-15 | Concepts publics de recherche de plus proches voisins par propagation et recherche aléatoire contrôlée, vote de patchs, correction de couleur par diffusion de bord ; aucune implémentation tierce copiée. |
 
@@ -257,7 +257,7 @@ tuiles concernées. Toutes les égalités de score sont départagées par l'ordr
   source.
 - **Profil radial/pression** : `falloff(distance, hardness)` avec défaut session `hardness`
   0,5 et `pressure_scale` (profil un peu plus dur que le profil doux fixe théorique).
-- **Vérifications** : `core/tests/m8_retouch.rs` 26 tests, `imagin-app/tests/m8_retouch.rs`
+- **Vérifications** : `core/tests/m8_retouch.rs` 26 tests, `pixelity-app/tests/m8_retouch.rs`
   4 tests, Flutter `m8_retouch_test.dart` 9 + `m8_retouch_tools_test.dart` 2. Voir
   `docs/M8.md` §3–§4.2.
 
@@ -296,5 +296,5 @@ tuiles concernées. Toutes les égalités de score sont départagées par l'ordr
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-01-02-reparation-clone.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/imagin-core/src/retouch.rs` (socle M8). |
-| 2026-12-16 | Audit après fusion (`bc51d9a`) | Cœur PatchMatch/clone source/aligned/sampleAll vérifié ; session non câblée pour source/aligned/sampleAll ; réparation > 2 s en campagne | `m8_retouch.rs` 26 verts, `imagin-app/tests/m8_retouch.rs` 4 verts, Flutter retouche 11 verts ; `docs/benchmarks/M8-cpu.md` (repair 3 591 ms, clone 26,8 ms, smudge 19,1 ms, warp 59,4 ms) ; `docs/M8.md` §3–§4.2. |
+| 2026-12-15 | M8 | Fiche rédigée, implémentation en cours | `docs/analysis/specs/M8/RTC-01-02-reparation-clone.md`, [ADR-0033](../../../adr/0033-retouche-classique-m8-et-effets.md), `core/pixelity-core/src/retouch.rs` (socle M8). |
+| 2026-12-16 | Audit après fusion (`bc51d9a`) | Cœur PatchMatch/clone source/aligned/sampleAll vérifié ; session non câblée pour source/aligned/sampleAll ; réparation > 2 s en campagne | `m8_retouch.rs` 26 verts, `pixelity-app/tests/m8_retouch.rs` 4 verts, Flutter retouche 11 verts ; `docs/benchmarks/M8-cpu.md` (repair 3 591 ms, clone 26,8 ms, smudge 19,1 ms, warp 59,4 ms) ; `docs/M8.md` §3–§4.2. |

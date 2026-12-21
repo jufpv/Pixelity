@@ -1,15 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/app.dart';
-import 'package:imagin/core/pill.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/core/widgets.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/models.dart';
-import 'package:imagin/features/editor/bottom_tool_pill.dart';
-import 'package:imagin/features/editor/canvas_view.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
-import 'package:imagin/features/editor/sidebar_groups.dart';
-import 'package:imagin/features/editor/tool_settings_panel.dart';
+import 'package:pixelity/app.dart';
+import 'package:pixelity/core/pill.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/core/widgets.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/features/editor/bottom_tool_pill.dart';
+import 'package:pixelity/features/editor/canvas_view.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/sidebar_groups.dart';
+import 'package:pixelity/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 void _configureView(WidgetTester tester) {
@@ -195,7 +195,7 @@ void main() {
   );
 
   testWidgets(
-    'imaginApp ne reconstruit pas MaterialApp sur un tick de contrôle éditeur',
+    'pixelityApp ne reconstruit pas MaterialApp sur un tick de contrôle éditeur',
     (tester) async {
       _configureView(tester);
       final session = MockSession();
@@ -204,7 +204,7 @@ void main() {
         const NewDocumentSpec(name: 'Painted Hills', width: 1200, height: 900),
       );
 
-      await tester.pumpWidget(ImaginApp(session: session));
+      await tester.pumpWidget(PixelityApp(session: session));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Painted Hills').first);
       await tester.pumpAndSettle();

@@ -18,7 +18,7 @@ Contraintes :
 - DoD M4 : trait continu à 120 Hz, input-to-photon ≤ 50 ms ; budget §6 : pinceau 2048² à
   60 fps, commande < 16 ms ;
 - une seule entrée d'historique par geste (`docs/PLAN.md` §5 M4, ADR-0017) ;
-- déterminisme et pureté du cœur (`imagin_core` sans OS, sans horloge, sans GPU) pour les
+- déterminisme et pureté du cœur (`pixelity_core` sans OS, sans horloge, sans GPU) pour les
   goldens et la testabilité ;
 - mémoire bornée : ne pas dupliquer une image 12 MP par trait ou par touche ;
 - Android : stylet S-Pen/USI (pression, inclinaison), doigt/souris en repli (PLT-03) ;
@@ -35,7 +35,7 @@ Contraintes :
 
 ## Décision
 
-**Option C**, dans le module pur `imagin_core::paint`.
+**Option C**, dans le module pur `pixelity_core::paint`.
 
 1. **Types** :
    - `BrushSettings` : `size` (1..500 px, défaut 40 ; gomme 60), `hardness` (0..1, défaut 0,7 ;
@@ -104,9 +104,9 @@ Contraintes :
     0,1`, `tilt_sensitivity = 0`) sont propres à notre moteur ;
   - le filtrage de paume est délégué à Android.
 - Impacts :
-  - `imagin-core` : module `paint`, intégration aux tuiles et à la zone sale ;
-  - `imagin-app` : transaction de geste, calque actif, couleur de premier plan, snapshot ;
-  - `imagin-ffi` : commandes de trait, snapshot enrichi, `API_VERSION` 0.4.1 ;
+  - `pixelity-core` : module `paint`, intégration aux tuiles et à la zone sale ;
+  - `pixelity-app` : transaction de geste, calque actif, couleur de premier plan, snapshot ;
+  - `pixelity-ffi` : commandes de trait, snapshot enrichi, `API_VERSION` 0.4.1 ;
   - Flutter : curseur local, gestes un doigt / deux doigts, panneau contextuel existant ;
   - tests : goldens internes pixel-exacts, test d'indépendance des lots, test de lecture
     sélection, bench 2048² et suivi input-to-photon sur appareil (`docs/PLAN.md` §6).

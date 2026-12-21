@@ -1,4 +1,4 @@
-# ImagIN — Performance : état, plan de travail et mesure sur appareil
+# Pixelity — Performance : état, plan de travail et mesure sur appareil
 
 - **Date** : 2026-12-16
 - **Base** : `main`, performance livrée dans `0.8.71+122` (intégration des 6 lots + composition directe surface)
@@ -70,24 +70,24 @@ Flutter (CanvasPane, FfiSession)
         ├─ Android strict : presentViewport + surface native zéro-copie
         └─ hôte/tests : requestViewport (FrameDto readback)
         ▼
-SessionHandle (imagin-ffi) ── file de commandes / acteur de session
+SessionHandle (pixelity-ffi) ── file de commandes / acteur de session
         │ snapshot immuable + dirty-rects (SessionState::take_dirty)
         ▼
-FallbackRenderer (imagin-ffi)
+FallbackRenderer (pixelity-ffi)
         ├─ GPU : GpuRenderer (wgpu/Vulkan/Metal) — viewport + surface directe
-        └─ CPU : CpuRenderer (imagin-render-cpu) — vérité document/export ; repli hôte uniquement
+        └─ CPU : CpuRenderer (pixelity-render-cpu) — vérité document/export ; repli hôte uniquement
 ```
 
-- **Sélection runtime** : `IMAGIN_RENDERER=auto|cpu|gpu` (ou `IMAGIN_DISABLE_GPU`) ;
+- **Sélection runtime** : `PIXELITY_RENDERER=auto|cpu|gpu` (ou `PIXELITY_DISABLE_GPU`) ;
   la préférence est résolue à la création de session. `Default = ["gpu"]` dans
-  `imagin-ffi` ; un build CPU seul reste possible par `--no-default-features`.
+  `pixelity-ffi` ; un build CPU seul reste possible par `--no-default-features`.
 - **Mode strict Android** : `createAppSession` vérifie backend GPU actif, feature GPU,
   absence de fallback, surface externe, flag zéro-copy et plugin Kotlin natif
   (`evaluateStrictGpuReadiness`). Tout échec produit `StartupFailureSession` + écran
   bloquant. Dans `FallbackRenderer` (`cfg(target_os = "android")`), `render_viewport`,
   `present_viewport`, `attach_viewport_surface` et `resize_viewport_surface` renvoient
   des erreurs typées (`gpu_required`, `gpu_present_failed`, `surface_attach_failed`, …)
-  au lieu de basculer sur le CPU. Un build CPU forcé (`imagin_renderer=cpu`) est donc
+  au lieu de basculer sur le CPU. Un build CPU forcé (`pixelity_renderer=cpu`) est donc
   refusé explicitement au démarrage.
 - **Hôte/desktop** : le repli CPU historique reste actif pour les tests, les goldens et
   le développement macOS.
@@ -138,14 +138,14 @@ FallbackRenderer (imagin-ffi)
 | Frame complète max | 2048 px de côté, overscan 100 % | Pan/zoom anticipé borné |
 | Frame de trait/retouche | 1024 px de côté, 320 000 px | Streaming pinceau borné |
 | **Frame de drag Disposition** | **512 px de côté, 262 144 px (≤ 1 Mio RGBA8)** | **Fluidité du déplacement** |
-| Diagnostic | `IMAGIN_RENDERER=... backend=... adapter=... zero_copy=...` | Vérification logcat/Préférences |
+| Diagnostic | `PIXELITY_RENDERER=... backend=... adapter=... zero_copy=...` | Vérification logcat/Préférences |
 
 - Pendant un drag Disposition : pas d'overscan, anti-rebond nul, frame de travail bornée,
   puis demande pleine résolution au relâchement.
 - Les patches sont décodés en petites `ui.Image` superposées à l'image de base
   (`_framePatchImage` / `_framePatchPixelRect`) : aucun décodage plein cadre par échantillon.
 - **Séparation des notifications** :
-  `ImaginSession.canvasFrameListenable` (frames), `liveStateListenable` (transformations
+  `PixelitySession.canvasFrameListenable` (frames), `liveStateListenable` (transformations
   intermédiaires) et le notifier d'écran (`addListener`) sont distincts dans `FfiSession` ;
   `CanvasPane` s'abonne aux canaux ciblés et `EditorScreen` isole le canevas dans un
   `RepaintBoundary`. Pendant un drag, les événements `Content` vont au canal live : zéro
@@ -155,8 +155,8 @@ FallbackRenderer (imagin-ffi)
 
 - Kotlin : `ZeroCopyTexturePlugin` (`TextureRegistry.SurfaceProducer`,
   `createSurface`/`resize`/`present`/`releaseSurface`, canal
-  `com.jufpv.imagin/zero_copy`), toujours activé en mode strict (l'extra
-  `imagin_zero_copy=false` est ignoré et journalisé) ; `System.loadLibrary("imagin_ffi")`
+  `com.jufpv.pixelity/zero_copy`), toujours activé en mode strict (l'extra
+  `pixelity_zero_copy=false` est ignoré et journalisé) ; `System.loadLibrary("pixelity_ffi")`
   est chargé dans le plugin pour résoudre les méthodes JNI ; `capabilities` expose
   `nativeLibraryLoaded` ; un échec de création retourne `null` et alimente l'écran
   bloquant strict ;
@@ -166,8 +166,8 @@ FallbackRenderer (imagin-ffi)
   ou de présentation, il affiche `_DirectViewportError` (« Rendu GPU zéro-copie
   indisponible ») et tente une seule recréation. Le `surfaceId == 0` (premier ID
   Flutter) est accepté ;
-- Rust : JNI/NDK confiné à `core/imagin-ffi/src/android_surface.rs` (ADR-0035),
-  `wgpu::Surface` dans `imagin-render-gpu/src/surface.rs`, formats sRGB, `Fifo`/`AutoVsync`,
+- Rust : JNI/NDK confiné à `core/pixelity-ffi/src/android_surface.rs` (ADR-0035),
+  `wgpu::Surface` dans `pixelity-render-gpu/src/surface.rs`, formats sRGB, `Fifo`/`AutoVsync`,
   `desired_maximum_frame_latency = 2` ;
 - présentation : canevas résident mipmappé pour pan/zoom sans dirty-rect, avec chemin
   rapide « caméra seule » (signature structurelle du document + réutilisation des
@@ -208,7 +208,7 @@ FallbackRenderer (imagin-ffi)
 
 ## 2.6 Validation matérielle Fold 8 (2026-12-16, `0.8.76+127`)
 
-APK release arm64 `dist/imagin-0.8.76+127-arm64-v8a-release.apk` (SHA-256
+APK release arm64 `dist/pixelity-0.8.76+127-arm64-v8a-release.apk` (SHA-256
 `2c641490c9e7460dcf959df4f09c31b2b14c32bdac25c99bb69888e6e07b6f5a`), Fold 8
 `SM-F971B`, Android 17, Adreno 840 / Vulkan, 120 Hz. Détail complet et
 protocole : [`docs/benchmarks/FOLD8.md`](benchmarks/FOLD8.md).
@@ -224,7 +224,7 @@ protocole : [`docs/benchmarks/FOLD8.md`](benchmarks/FOLD8.md).
   directe pendant le déplacement (ancre au dernier viewport présenté).
 - **Sauts de zoom** 50/100/200 % : 38–39 frames, 92 % des intervalles ≤ 9 ms
   (le reste après stabilisation), aucune erreur.
-- **Mode strict** : `--es imagin_renderer cpu` → écran bloquant
+- **Mode strict** : `--es pixelity_renderer cpu` → écran bloquant
   « Démarrage impossible » (`backend=cpu ...`), aucun repli CPU/readback.
 - **Mémoire** : PSS 1407,5 MiB, RSS 1490,6 MiB.
 - **Retouche** : clonage sur contenu à l'échelle ajustée 104,2 fps ; à 200 %
@@ -237,7 +237,7 @@ protocole : [`docs/benchmarks/FOLD8.md`](benchmarks/FOLD8.md).
   est désormais invalidé dès qu'une frame Legacy est composée sans le mettre à
   jour, et la composition directe affiche le même damier que la passe
   d'affichage du canevas résident. Couvert par
-  `core/imagin-render-gpu/tests/drag_layer_regression.rs` et le test shader
+  `core/pixelity-render-gpu/tests/drag_layer_regression.rs` et le test shader
   `composition_display_affiche_le_damier_et_les_pixels_1_1`.
 - **Correctif 0.8.78+129 — erreur « support direct absent » après import/création** :
   une erreur de présentation/attache GPU en mode strict détruisait le renderer
@@ -265,7 +265,7 @@ Elles ne sont pas des mesures Fold 8.
 ### 3.1 Budgets PLAN §6 — campagne consolidée M9
 
 Source : [`docs/benchmarks/M9-performance.md`](benchmarks/M9-performance.md) et
-`core/imagin-bench/m9/baseline.json` (profil release, fixtures synthétiques 12 MP).
+`core/pixelity-bench/m9/baseline.json` (profil release, fixtures synthétiques 12 MP).
 
 | Scénario | Statistique | Valeur hôte | Budget §6 | Marge | Statut hôte |
 |---|---:|---:|---:|---:|---|
@@ -321,7 +321,7 @@ ne bloquent pas la porte `--scope m9`.
 ### 3.4 Fluidité des déplacements de calques — GPU vs CPU
 
 Source : [`docs/benchmarks/M9-gpu-drag.md`](benchmarks/M9-gpu-drag.md) et
-`core/imagin-bench/gpu_drag/results-host.json` (60 frames mesurées + 4 échauffements,
+`core/pixelity-bench/gpu_drag/results-host.json` (60 frames mesurées + 4 échauffements,
 document 12 MP, calque raster avec masque, dirty plein document, readback inclus dans le
 temps GPU).
 
@@ -359,8 +359,8 @@ Tests exécutés sur l'hôte de développement (Apple M4) :
 | Patch après petit trait de pinceau | `ui/test/performance_regression_test.dart` | frame 256² : base `262 144 o`, patch **528 o** (région 22 × 6, **0,20 %**), prémultiplié GPU |
 | Patch après déplacement de calque vectoriel | `ui/test/performance_regression_test.dart` | base `262 144 o`, patch **10 800 o** (région 54 × 50, **4,12 %**), dirty-rect locale |
 | Séparation notifications frame/live/UI | `ui/test/performance_regression_test.dart` | avant fin de drag : UI = 0, frame = 1, live = 3 ; après fin : UI = 1 |
-| Caches GPU fond + suffixe | `core/imagin-render-gpu/tests/perf_drag_cache_counters.rs` | 6 frames de drag : `drag_builds = 1`, `suffix_builds = 1` ; second geste : 2 / 2 après invalidation |
-| Cache GPU headless existant | `core/imagin-render-gpu/tests/headless_gpu.rs` | `cache_sous_calque_deplace_reste_en_parite_et_reduit_les_passes` (parité + compteurs) |
+| Caches GPU fond + suffixe | `core/pixelity-render-gpu/tests/perf_drag_cache_counters.rs` | 6 frames de drag : `drag_builds = 1`, `suffix_builds = 1` ; second geste : 2 / 2 après invalidation |
+| Cache GPU headless existant | `core/pixelity-render-gpu/tests/headless_gpu.rs` | `cache_sous_calque_deplace_reste_en_parite_et_reduit_les_passes` (parité + compteurs) |
 | Widget canevas existant | `ui/test/canvas_frame_test.dart` | plafond 512 px/262 144 px, anti-rebond, patch superposé, prémultiplié |
 | FFI existant | `ui/test/ffi_session_test.dart` | frame pacing, patch cumulé, coalescing, transport GPU/CPU |
 
@@ -394,7 +394,7 @@ remplacer.
   5. tests cycle de vie : création, resize/rotation, arrière-plan, destruction, retour au
      premier plan ; validation parité CPU/GPU par captures.
 - **Critères d'acceptation** :
-  - `logcat` : `IMAGIN_RENDERER=... backend=gpu ... zero_copy=true` (ou diagnostic
+  - `logcat` : `PIXELITY_RENDERER=... backend=gpu ... zero_copy=true` (ou diagnostic
     explicite de repli) ;
   - aucun transfert `FrameDto.pixels` par frame en mode zéro-copie (ni readback CPU
     plein cadre) ;
@@ -506,7 +506,7 @@ remplacer.
   `./tools/check.sh --bench` (budgets composition/pinceau/réglages/E/S),
   `python3 tools/m9_bench.py` + `python3 tools/m9_gate.py --scope m9` (budgets §6 et
   régression > 10 %), `python3 tools/gpu_drag_gate.py` (drag GPU).
-- Portes nouvelles : `cargo test -p imagin-render-gpu --test perf_drag_cache_counters`,
+- Portes nouvelles : `cargo test -p pixelity-render-gpu --test perf_drag_cache_counters`,
   `flutter test test/performance_regression_test.dart`.
 - Portes Android (à exécuter sur Fold 8) : `tools/android_metrics.sh --gate`,
   `tools/android_soak.sh` (8 h), campagne manuelle drag/perfetto, validation APK arm64.
@@ -529,7 +529,7 @@ export ADB_BIN="${ADB_BIN:-$ANDROID_HOME/platform-tools/adb}"
 ls -lh dist/*arm64-v8a*release.apk
 
 # Installer sur le Fold 8 (sérial = colonne 1 de `adb devices`)
-"$ADB_BIN" -s <serial> install -r dist/imagin-<version>-arm64-v8a-release.apk
+"$ADB_BIN" -s <serial> install -r dist/pixelity-<version>-arm64-v8a-release.apk
 ```
 
 Vérifier l'ABI et l'état de l'écran :
@@ -547,40 +547,40 @@ suffisante, appareil froid avant chaque série, 3 passes par scénario, éviter 
 campagnes concurrentes sur le même appareil, consigner modèle/API/ABI/refresh rate dans
 le rapport.
 
-### 5.2 Vérifier le renderer actif (`IMAGIN_RENDERER`, logcat)
+### 5.2 Vérifier le renderer actif (`PIXELITY_RENDERER`, logcat)
 
-`MainActivity` lit l'extra d'intention `imagin_renderer` et l'écrit dans la variable
-d'environnement `IMAGIN_RENDERER` avant `createSession` :
+`MainActivity` lit l'extra d'intention `pixelity_renderer` et l'écrit dans la variable
+d'environnement `PIXELITY_RENDERER` avant `createSession` :
 
 ```bash
 "$ADB_BIN" -s <serial> logcat -c
-"$ADB_BIN" -s <serial> shell am force-stop com.jufpv.imagin
+"$ADB_BIN" -s <serial> shell am force-stop com.jufpv.pixelity
 
 # auto (défaut), puis comparer avec cpu et gpu
-"$ADB_BIN" -s <serial> shell am start -W -n com.jufpv.imagin/.MainActivity \
-  --es imagin_renderer auto
+"$ADB_BIN" -s <serial> shell am start -W -n com.jufpv.pixelity/.MainActivity \
+  --es pixelity_renderer auto
 "$ADB_BIN" -s <serial> logcat -d -v threadtime | grep -E \
-  "IMAGIN_RENDERER|Cœur Rust actif|Pont Rust indisponible"
+  "PIXELITY_RENDERER|Cœur Rust actif|Pont Rust indisponible"
 
 # Forcer CPU ou GPU sans reconstruire
-"$ADB_BIN" -s <serial> shell am start -W -n com.jufpv.imagin/.MainActivity \
-  --es imagin_renderer cpu
-"$ADB_BIN" -s <serial> shell am start -W -n com.jufpv.imagin/.MainActivity \
-  --es imagin_renderer gpu
+"$ADB_BIN" -s <serial> shell am start -W -n com.jufpv.pixelity/.MainActivity \
+  --es pixelity_renderer cpu
+"$ADB_BIN" -s <serial> shell am start -W -n com.jufpv.pixelity/.MainActivity \
+  --es pixelity_renderer gpu
 ```
 
 Ligne attendue au démarrage (exemple) :
 
 ```text
-IMAGIN_RENDERER=auto backend=gpu gpu_feature=true gpu_attempted=true fallback=false
+PIXELITY_RENDERER=auto backend=gpu gpu_feature=true gpu_attempted=true fallback=false
 reason=- adapter=<…> device=<vulkan|metal|…> zero_copy=false (…)
 ```
 
 Le même résumé est visible dans **Préférences → À propos → Rendu** et dans
 `logcat`. Si `backend=cpu` avec `preference=gpu`/`auto` sur l'hôte, lire `fallback_reason`
 pour distinguer feature désactivée, adaptateur absent et erreur runtime. Sur Android,
-`backend=cpu` (par exemple `imagin_renderer=cpu`) est refusé par l'écran bloquant strict.
-Le zéro-copie est obligatoire : l'extra `--ez imagin_zero_copy false` est ignoré et
+`backend=cpu` (par exemple `pixelity_renderer=cpu`) est refusé par l'écran bloquant strict.
+Le zéro-copie est obligatoire : l'extra `--ez pixelity_zero_copy false` est ignoré et
 journalisé.
 
 ### 5.3 Script existant `tools/android_metrics.sh`
@@ -592,8 +592,8 @@ glissement fixe), la mémoire PSS/RSS, la taille de l'APK et une trace Perfetto 
 # Mesure complète avec APK release
 ./tools/android_metrics.sh \
   --serial <serial> \
-  --package com.jufpv.imagin \
-  --apk dist/imagin-<version>-arm64-v8a-release.apk \
+  --package com.jufpv.pixelity \
+  --apk dist/pixelity-<version>-arm64-v8a-release.apk \
   --runs 5 \
   --perfetto-seconds 10 \
   --out dist/android-metrics-fold8
@@ -601,7 +601,7 @@ glissement fixe), la mémoire PSS/RSS, la taille de l'APK et une trace Perfetto 
 # Porte indicative (cold start, taille APK, PSS)
 ./tools/android_metrics.sh \
   --serial <serial> \
-  --apk dist/imagin-<version>-arm64-v8a-release.apk \
+  --apk dist/pixelity-<version>-arm64-v8a-release.apk \
   --gate \
   --out dist/android-metrics-fold8-gate
 ```
@@ -635,7 +635,7 @@ Sorties : `metrics.json`, `summary.txt`, `cold_start_run_<i>.txt`, `gfxinfo.txt`
   marqueurs applicatifs : elle permet de lire la `frametimeline` SurfaceFlinger
   (scheduled/actual present, jank) et l'ordonnancement CPU/binder, **pas** de calculer
   automatiquement la latence input-to-photon ;
-- aucun drapeau `--es imagin_renderer` n'est ajouté par le script : pour comparer GPU/CPU,
+- aucun drapeau `--es pixelity_renderer` n'est ajouté par le script : pour comparer GPU/CPU,
   lancer l'application avec l'extra puis exécuter les mesures (ou ajouter un wrapper).
 
 ### 5.4 Mesurer un drag de calque avec `dumpsys gfxinfo`
@@ -643,7 +643,7 @@ Sorties : `metrics.json`, `summary.txt`, `cold_start_run_<i>.txt`, `gfxinfo.txt`
 Procédure manuelle reproductible (ou automatisée par instrumentation UI) :
 
 ```bash
-PKG=com.jufpv.imagin
+PKG=com.jufpv.pixelity
 "$ADB_BIN" -s <serial> shell dumpsys gfxinfo "$PKG" reset
 
 # 1) Ouvrir un document de test (idéalement ≥ 12 MP, plusieurs calques ;
@@ -684,10 +684,10 @@ ou équivalent) :
 ```bash
 CONFIG=dist/android-perfetto-fold8/perfetto_config.pbtxt
 "$ADB_BIN" -s <serial> shell perfetto -c - --txt \
-  -o /data/misc/perfetto-traces/imagin_drag.perfetto-trace < "$CONFIG"
+  -o /data/misc/perfetto-traces/pixelity_drag.perfetto-trace < "$CONFIG"
 # effectuer les gestes ici, puis :
-"$ADB_BIN" -s <serial> pull /data/misc/perfetto-traces/imagin_drag.perfetto-trace \
-  dist/imagin_drag.perfetto-trace
+"$ADB_BIN" -s <serial> pull /data/misc/perfetto-traces/pixelity_drag.perfetto-trace \
+  dist/pixelity_drag.perfetto-trace
 ```
 
 Ouvrir la trace dans <https://ui.perfetto.dev> (ou `trace_processor_shell`) et analyser :
@@ -728,13 +728,13 @@ frames — il valide stabilité/crash/ANR.
 
 ### 5.7 Campagne recommandée sur Fold 8 (ordre proposé)
 
-1. Installer l'APK release arm64, vérifier `IMAGIN_RENDERER` en `auto`, `cpu`, `gpu`.
+1. Installer l'APK release arm64, vérifier `PIXELITY_RENDERER` en `auto`, `cpu`, `gpu`.
 2. `tools/android_metrics.sh --gate` (cold start, APK, PSS, trace initiale).
 3. Fixture 12 MP : ouverture, pan/zoom, 3 drags de calque (gfxinfo + Perfetto), trait
    pinceau, slider preview, réglage pleine résolution, export JPEG.
 4. Fixture 24 MP / 8 calques : `dumpsys meminfo` (PSS) après ouverture et après drags ;
    vérifier ≤ 1,5 Go.
-5. Comparer GPU vs CPU sur les mêmes gestes (extra `imagin_renderer`), archiver les
+5. Comparer GPU vs CPU sur les mêmes gestes (extra `pixelity_renderer`), archiver les
    traces et JSON par scénario.
 6. Lancer le soak 8 h sur l'APK release, puis régénérer `docs/M9.md`/`PARITY.md` avec les
    mesures réelles.
@@ -785,20 +785,20 @@ frames — il valide stabilité/crash/ANR.
 ```bash
 # Garde-fous GPU (drag cache fond + suffixe)
 cd core
-cargo fmt -p imagin-render-gpu -- --check
-cargo clippy -p imagin-render-gpu --test perf_drag_cache_counters -- -D warnings
-cargo test -p imagin-render-gpu --test perf_drag_cache_counters -- --nocapture
+cargo fmt -p pixelity-render-gpu -- --check
+cargo clippy -p pixelity-render-gpu --test perf_drag_cache_counters -- -D warnings
+cargo test -p pixelity-render-gpu --test perf_drag_cache_counters -- --nocapture
 # Test headless existant (parité + compteurs)
-cargo test -p imagin-render-gpu --test headless_gpu \
+cargo test -p pixelity-render-gpu --test headless_gpu \
   cache_sous_calque_deplace_reste_en_parite_et_reduit_les_passes -- --nocapture
 
 # Bibliothèque hôte FFI puis garde-fous Flutter
-cargo build -p imagin-ffi
+cargo build -p pixelity-ffi
 
 cd ../ui
 flutter analyze
 # Nouveaux garde-fous (widget 512 px + patchs + frame pacing)
-IMAGIN_FFI_LIB="$PWD/../core/target/debug/libimagin_ffi.dylib" \
+PIXELITY_FFI_LIB="$PWD/../core/target/debug/libpixelity_ffi.dylib" \
   flutter test test/performance_regression_test.dart -r expanded
 # Suites existantes associées
 flutter test test/canvas_frame_test.dart test/ffi_session_test.dart test/m9_gpu_test.dart
@@ -807,18 +807,18 @@ flutter test
 
 # Campagnes hôte et portes
 cd ..
-python3 tools/m9_bench.py --output core/imagin-bench/m9/target/m9-results.json
+python3 tools/m9_bench.py --output core/pixelity-bench/m9/target/m9-results.json
 python3 tools/m9_gate.py --scope m9 \
-  --baseline core/imagin-bench/m9/baseline.json \
-  --current core/imagin-bench/m9/target/m9-results.json
-cargo build --manifest-path core/imagin-bench/gpu_drag/Cargo.toml --release --bin gpu_drag_bench
-./core/imagin-bench/gpu_drag/target/release/gpu_drag_bench \
-  --json core/imagin-bench/gpu_drag/results-host.json
-python3 tools/gpu_drag_gate.py --current core/imagin-bench/gpu_drag/results-host.json
+  --baseline core/pixelity-bench/m9/baseline.json \
+  --current core/pixelity-bench/m9/target/m9-results.json
+cargo build --manifest-path core/pixelity-bench/gpu_drag/Cargo.toml --release --bin gpu_drag_bench
+./core/pixelity-bench/gpu_drag/target/release/gpu_drag_bench \
+  --json core/pixelity-bench/gpu_drag/results-host.json
+python3 tools/gpu_drag_gate.py --current core/pixelity-bench/gpu_drag/results-host.json
 ./tools/check.sh --bench
 ```
 
-Sur Linux/macOS, remplacer `libimagin_ffi.dylib` par `libimagin_ffi.so` si nécessaire ;
+Sur Linux/macOS, remplacer `libpixelity_ffi.dylib` par `libpixelity_ffi.so` si nécessaire ;
 sans bibliothèque FFI, les tests FFI de `performance_regression_test.dart` sont marqués
 `skipped` avec le motif explicite (seul le test widget s'exécute).
 
@@ -839,15 +839,15 @@ sans bibliothèque FFI, les tests FFI de `performance_regression_test.dart` sont
   [`M9-gpu-drag.md`](benchmarks/M9-gpu-drag.md),
   [`M9-android.md`](benchmarks/M9-android.md)
 - [`docs/ANDROID.md`](ANDROID.md), [`tools/README.md`](../tools/README.md)
-- Code : `core/imagin-render-gpu/src/renderer.rs`,
-  `core/imagin-ffi/src/api/engine.rs`, `core/imagin-app/src/session.rs`,
-  `core/imagin-app/src/actor.rs`, `ui/lib/data/ffi_session.dart`,
+- Code : `core/pixelity-render-gpu/src/renderer.rs`,
+  `core/pixelity-ffi/src/api/engine.rs`, `core/pixelity-app/src/session.rs`,
+  `core/pixelity-app/src/actor.rs`, `ui/lib/data/ffi_session.dart`,
   `ui/lib/features/editor/canvas_view.dart`,
-  `ui/android/app/src/main/kotlin/com/jufpv/imagin/{MainActivity,ZeroCopyTexturePlugin}.kt`
+  `ui/android/app/src/main/kotlin/com/jufpv/pixelity/{MainActivity,ZeroCopyTexturePlugin}.kt`
 - Outils : `tools/android_metrics.sh`, `tools/android_soak.sh`,
   `tools/android_integration.sh`, `tools/android_ci.sh`, `tools/m9_bench.py`,
   `tools/m9_gate.py`, `tools/gpu_drag_gate.py`
 - Tests de garde : `ui/test/performance_regression_test.dart`,
-  `core/imagin-render-gpu/tests/perf_drag_cache_counters.rs`,
-  `core/imagin-render-gpu/tests/headless_gpu.rs`,
+  `core/pixelity-render-gpu/tests/perf_drag_cache_counters.rs`,
+  `core/pixelity-render-gpu/tests/headless_gpu.rs`,
   `ui/test/canvas_frame_test.dart`, `ui/test/ffi_session_test.dart`

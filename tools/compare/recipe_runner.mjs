@@ -2,7 +2,7 @@
 /**
  * recipe_runner — rejeu minimal de recettes JSON (étapes commande, session,
  * comparaison d'images) sur une session mock déterministe ou la vraie session
- * Rust `imagin_app::SessionState` via le petit CLI
+ * Rust `pixelity_app::SessionState` via le petit CLI
  * `tools/compare/rust_session/` (cargo, sans dépendance externe).
  *
  * Format de recette (schema 1) :
@@ -204,16 +204,16 @@ export class RustSession {
       if (!existsSync(resolved)) throw new Error(`binaire session Rust introuvable : ${resolved}`);
       return resolved;
     }
-    if (process.env.IMAGIN_RUST_SESSION_BIN) {
-      const resolved = path.resolve(process.env.IMAGIN_RUST_SESSION_BIN);
+    if (process.env.PIXELITY_RUST_SESSION_BIN) {
+      const resolved = path.resolve(process.env.PIXELITY_RUST_SESSION_BIN);
       if (!existsSync(resolved)) {
-        throw new Error(`IMAGIN_RUST_SESSION_BIN introuvable : ${resolved}`);
+        throw new Error(`PIXELITY_RUST_SESSION_BIN introuvable : ${resolved}`);
       }
       return resolved;
     }
     const manifest = path.join(HERE, "rust_session", "Cargo.toml");
     const targetDir = path.join(HERE, "rust_session", "target");
-    const bin = path.join(targetDir, "debug", "imagin-parity-rust-session");
+    const bin = path.join(targetDir, "debug", "pixelity-parity-rust-session");
     if (!existsSync(bin) && !this.noBuild) {
       const build = spawnSync(
         "cargo",

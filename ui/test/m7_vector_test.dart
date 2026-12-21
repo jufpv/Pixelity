@@ -1,15 +1,15 @@
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/core/pill.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/models.dart';
-import 'package:imagin/features/editor/bottom_nodes_controls.dart';
-import 'package:imagin/features/editor/bottom_shape_controls.dart';
-import 'package:imagin/features/editor/canvas_view.dart';
-import 'package:imagin/features/editor/canvas_zoom.dart';
-import 'package:imagin/features/editor/vector_tools.dart';
+import 'package:pixelity/core/pill.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/features/editor/bottom_nodes_controls.dart';
+import 'package:pixelity/features/editor/bottom_shape_controls.dart';
+import 'package:pixelity/features/editor/canvas_view.dart';
+import 'package:pixelity/features/editor/canvas_zoom.dart';
+import 'package:pixelity/features/editor/vector_tools.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Session de test qui enregistre les commandes vectorielles et texte tout en
@@ -629,13 +629,13 @@ void main() {
   );
 
   test('layerWorldTransform compose la transformation des groupes parents', () {
-    final group = ImaginLayer(
+    final group = PixelityLayer(
       id: 'g',
       name: 'Groupe',
       kind: LayerKind.group,
       transform: const LayerTransform(a: 2, d: 2, e: 10),
     );
-    final child = ImaginLayer(
+    final child = PixelityLayer(
       id: 'c',
       name: 'Enfant',
       kind: LayerKind.vector,

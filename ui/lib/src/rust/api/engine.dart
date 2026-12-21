@@ -141,7 +141,7 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Applique une opération booléenne entre deux calques vectoriels.
   ///
-  /// Le tracé résultant est calculé par `imagin-render-cpu` puis appliqué par
+  /// Le tracé résultant est calculé par `pixelity-render-cpu` puis appliqué par
   /// la session : le calque `base_id` reçoit le résultat (sa forme
   /// paramétrique est effacée) et `other_id` est retiré. Un résultat vide est
   /// accepté (la forme peut disparaître, par exemple pour une intersection
@@ -257,7 +257,7 @@ abstract class SessionHandle implements RustOpaqueInterface {
   ///
   /// Compose le document à l'échelle 1:1 via l'acteur, rééchantillonne à
   /// l'échelle demandée, convertit le profil colorimétrique puis encode avec
-  /// `imagin-io`. Les formats non pris en charge (`pdf`, `psd`, `svg`,
+  /// `pixelity-io`. Les formats non pris en charge (`pdf`, `psd`, `svg`,
   /// `heic`…) et les profils inconnus renvoient une erreur typée.
   Future<ExportFileDto> exportDocumentBytes({
     required ExportSettingsDto settings,
@@ -378,7 +378,7 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Retourne un signal léger `ViewportPresentDto`. Si `presented` est faux
   /// sur hôte (aucune surface, erreur transitoire, repli GPU…), le client
   /// appelle `request_viewport` comme avant. Sur Android (mode strict
-  /// zéro-copie), une erreur GPU remonte en `ImaginError` typée et aucune
+  /// zéro-copie), une erreur GPU remonte en `PixelityError` typée et aucune
   /// surface attachée produit un signal explicite `surface_not_attached`.
   /// En cas de redimensionnement natif enregistré via JNI, la surface est
   /// reconfigurée avant la présentation.

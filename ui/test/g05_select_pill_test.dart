@@ -1,14 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/core/theme.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/domain/catalog.dart' as catalog;
-import 'package:imagin/domain/controls.dart';
-import 'package:imagin/domain/session.dart';
-import 'package:imagin/features/editor/bottom_select_controls.dart';
-import 'package:imagin/features/editor/bottom_tool_controls.dart';
-import 'package:imagin/features/editor/bottom_tool_pill.dart';
-import 'package:imagin/features/editor/editor_screen.dart';
-import 'package:imagin/features/editor/tool_settings_panel.dart';
+import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/domain/catalog.dart' as catalog;
+import 'package:pixelity/domain/controls.dart';
+import 'package:pixelity/domain/session.dart';
+import 'package:pixelity/features/editor/bottom_select_controls.dart';
+import 'package:pixelity/features/editor/bottom_tool_controls.dart';
+import 'package:pixelity/features/editor/bottom_tool_pill.dart';
+import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _SelectingSession extends MockSession {

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Jetons de design d'ImagIN.
+/// Jetons de design de Pixelity.
 ///
 /// Palette et typographie propres au projet : aucun mimétisme visuel avec
 /// l'application de référence (voir docs/clean-room/PROTOCOL.md).

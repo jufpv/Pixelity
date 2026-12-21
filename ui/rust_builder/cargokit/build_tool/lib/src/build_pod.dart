@@ -56,8 +56,8 @@ class BuildPod {
         .toList();
 
     // Même normalisation que pour Android : le package Cargo peut contenir un
-    // tiret (`imagin-ffi`) alors que les artefacts et le podspec attendent
-    // `libimagin_ffi.a` (underscore).
+    // tiret (`pixelity-ffi`) alors que les artefacts et le podspec attendent
+    // `libpixelity_ffi.a` (underscore).
     final libName = environment.crateInfo.packageName.replaceAll('-', '_');
 
     // If there is static lib, use it and link it with pod

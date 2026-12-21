@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Porte de seuils M9 — fluidité des déplacements de calques GPU vs CPU.
 
-Lit le JSON produit par `core/imagin-bench/gpu_drag` (`gpu_drag_bench --json`)
+Lit le JSON produit par `core/pixelity-bench/gpu_drag` (`gpu_drag_bench --json`)
 et vérifie, pour chaque cas GPU :
   - p95 <= budget GPU (`--gpu-p95-ms`, défaut 16,67 ms = 60 fps) ;
   - le cas CPU apparié (même viewport, même taille de calque) existe ;
@@ -12,7 +12,7 @@ accepté avec code 0 sauf si `--require-gpu` est passé.
 
 Exemple :
     python3 tools/gpu_drag_gate.py \
-        --current core/imagin-bench/gpu_drag/results-host.json
+        --current core/pixelity-bench/gpu_drag/results-host.json
 
 Sort en code 1 si un seuil n'est pas tenu, 0 sinon (ou en cas de skip GPU).
 """
@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CURRENT = ROOT / "core" / "imagin-bench" / "gpu_drag" / "results-host.json"
+DEFAULT_CURRENT = ROOT / "core" / "pixelity-bench" / "gpu_drag" / "results-host.json"
 
 
 def case_key(case: dict) -> tuple[int, int, int, int]:

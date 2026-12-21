@@ -28,7 +28,7 @@ const Map<String, IconData> _warpSliderIcons = {
 class BottomWarpOptionsControls extends StatelessWidget {
   const BottomWarpOptionsControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +74,7 @@ class BottomWarpActionsControls extends StatelessWidget {
     this.controller,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final WarpToolController? controller;
 
   Widget _buttons(BuildContext context) {

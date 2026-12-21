@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imagin/data/mock_session.dart';
-import 'package:imagin/data/zero_copy_surface.dart';
-import 'package:imagin/domain/session.dart';
+import 'package:pixelity/data/mock_session.dart';
+import 'package:pixelity/data/zero_copy_surface.dart';
+import 'package:pixelity/domain/session.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -68,7 +68,7 @@ void main() {
     });
 
     test('le canal zéro-copie expose capacités et redimensionnement', () async {
-      const channel = MethodChannel('com.jufpv.imagin/zero_copy');
+      const channel = MethodChannel('com.jufpv.pixelity/zero_copy');
       final calls = <String>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
@@ -130,7 +130,7 @@ void main() {
     test(
       'la poignée canevas expose textureId, resize et release idempotent',
       () async {
-        const channel = MethodChannel('com.jufpv.imagin/zero_copy');
+        const channel = MethodChannel('com.jufpv.pixelity/zero_copy');
         final calls = <String>[];
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {

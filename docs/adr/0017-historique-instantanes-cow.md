@@ -31,7 +31,7 @@ Deux familles d'options existent :
 
 ## Décision
 
-- `imagin_core::undo::DocHistory<T>` conserve des **instantanés** de l'état
+- `pixelity_core::undo::DocHistory<T>` conserve des **instantanés** de l'état
   documentaire (`layers`, `applied`, `controls`, `content`).
 - Les pixels sont partagés : `ContentMap` ne contient que des `Arc<TileGrid>`,
   eux-mêmes des `Arc<Tile>`. Cloner un état ne duplique aucune tuile.
@@ -61,7 +61,7 @@ Deux familles d'options existent :
   poussaient déjà une étiquette créent un point d'annulation (même granularité
   que M1) ; le contenu des calques supprimés reste retenu tant qu'un instantané
   le référence (élagage à écrire en M4 avec les refcounts de tuiles).
-- Impacts : `imagin-app` (état d'historique, restauration), `imagin-ffi`
+- Impacts : `pixelity-app` (état d'historique, restauration), `pixelity-ffi`
   (aucun changement de surface), tests `render_session`, goldens.
 - Budget : profondeur bornée, budget mémoire vérifié par tests ; l'annulation
   ne recopie jamais de tuile.

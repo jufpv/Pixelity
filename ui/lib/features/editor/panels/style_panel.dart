@@ -36,7 +36,7 @@ class StylePanel extends StatefulWidget {
     this.floating = false,
   });
 
-  final ImaginSession session;
+  final PixelitySession session;
   final VoidCallback? onClose;
 
   /// Rend le panneau sous forme de carte flottante (sans en-tête de panneau
@@ -53,7 +53,7 @@ class _StylePanelState extends State<StylePanel> {
   int _selectedShadow = 0;
   double _gradientAngle = 0;
 
-  ImaginSession get _session => widget.session;
+  PixelitySession get _session => widget.session;
 
   @override
   void initState() {
@@ -100,7 +100,7 @@ class _StylePanelState extends State<StylePanel> {
     setState(_syncFromSession);
   }
 
-  ImaginLayer? get _layer => _session.selectedLayer;
+  PixelityLayer? get _layer => _session.selectedLayer;
 
   void _apply(LayerStyleData style) {
     final layer = _layer;

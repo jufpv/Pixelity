@@ -51,12 +51,12 @@ Contraintes :
 
 ## Décision
 
-**Option B** : un moteur pur `imagin-core::adjustments` applique les réglages dans l'arbre de
+**Option B** : un moteur pur `pixelity-core::adjustments` applique les réglages dans l'arbre de
 rendu via des calques de réglage, sur le même chemin pour le viewport et le rendu final.
 
 ### Moteur pur et résolution des contrôles
 
-- `imagin_core::adjustments` fournit :
+- `pixelity_core::adjustments` fournit :
   - les **descripteurs et défauts** des 18 réglages du catalogue (identifiants de contrôles,
     types, plages, choix, défauts, pas), alignés sur `ui/lib/domain/catalog.dart` par un test
     de parité ; un réglage ou un contrôle inconnu retombe sur l'identité ou le défaut, sans
@@ -116,7 +116,7 @@ linéaire bornée. Les conversions teinte/saturation/luminance sont calculées s
   aplatie avec son `adjustment_instance` / propriétaire `adj:<instance>`, son nom
   `Réglage — <nom>` et son sous-titre ; l'état de session continue d'exposer
   `applied_adjustments` pour le panneau et l'historique.
-- Composition (`imagin_core::render`) : l'arbre est parcouru du bas vers le haut. En
+- Composition (`pixelity_core::render`) : l'arbre est parcouru du bas vers le haut. En
   rencontrant un nœud `Adjustment`, le tampon courant de la tuile contient déjà tous les
   calques inférieurs du même groupe. L'opérateur est appliqué à une copie du tampon
   (`AdjustmentOp::apply_buffer`), puis la copie ajustée est fusionnée dans la base avec le
@@ -155,7 +155,7 @@ linéaire bornée. Les conversions teinte/saturation/luminance sont calculées s
   - `ControlStore` et le propriétaire `adj:<instance>` unifient toutes les valeurs, ce qui rend
     copier/coller et presets triviaux (ADR-0024) ;
   - les identités sans données/modèle sont explicites et sans surprise ;
-  - aucun Newton/GPU/FS : respect des règles de dépendance de `imagin-core`.
+  - aucun Newton/GPU/FS : respect des règles de dépendance de `pixelity-core`.
 - Négatives / dette assumée :
   - les opérations spatiales (`clarity`, `sharpen`, `denoise`, `deband`) souffrent de la
     troncature aux bords de tuiles 256² ; les grands rayons de netteté (jusqu'à 50 px) sont
@@ -172,12 +172,12 @@ linéaire bornée. Les conversions teinte/saturation/luminance sont calculées s
     pas implémenté comme masque d'écrêtage en M5 ; il reste une propriété d'UI sans effet moteur
     documenté.
 - Impacts :
-  - `imagin-core` : `adjustments` (descripteurs, 18 opérateurs, `apply_buffer`), `render`
+  - `pixelity-core` : `adjustments` (descripteurs, 18 opérateurs, `apply_buffer`), `render`
     (nœud `Adjustment`, masque/opacité/blend, groupes isolés), `tree`, `controls`, `layer`,
     tests unitaires et goldens ;
-  - `imagin-app` : résolution des opérateurs depuis `AppliedAdjustment` et `ControlStore`,
+  - `pixelity-app` : résolution des opérateurs depuis `AppliedAdjustment` et `ControlStore`,
     construction du `DocModel` enrichi, commandes de contrôles ;
-  - `imagin-ffi` : aucun nouvel opérateur exposé, les contrôles transitent déjà par
+  - `pixelity-ffi` : aucun nouvel opérateur exposé, les contrôles transitent déjà par
     `SetNumber`/`SetChoice`/`ResetOwner` (contrat 0.5.0, ADR-0024) ;
   - Flutter : retrait du filtre Dart sur les frames Rust, panneaux pilotés par descripteurs ;
   - tests : neutralité des défauts, parité descripteurs, 18 réglages sur mires, calques de

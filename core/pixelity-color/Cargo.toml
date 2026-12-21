@@ -1,0 +1,22 @@
+[package]
+name = "pixelity-color"
+description = "Pixelity — profils ICC, conversions et LUT 3D."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "pixelity_color"
+path = "src/lib.rs"
+
+[features]
+default = []
+
+[dependencies]
+pixelity-core = { workspace = true }
+pixelity-app = { workspace = true }
+lcms2 = "6"
+
+[lints]
+workspace = true

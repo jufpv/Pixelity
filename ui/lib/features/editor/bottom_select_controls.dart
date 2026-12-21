@@ -15,7 +15,7 @@ import 'bottom_pill_layout.dart';
 class BottomSelectShapeSwitch extends StatelessWidget {
   const BottomSelectShapeSwitch({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   static const String _ownerId = 'tool:$selectToolId';
 
@@ -67,7 +67,7 @@ class BottomSelectShapeSwitch extends StatelessWidget {
 class BottomSelectControls extends StatelessWidget {
   const BottomSelectControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   static const String _ownerId = 'tool:$selectToolId';
 
@@ -129,7 +129,7 @@ class BottomSelectControls extends StatelessWidget {
 class BottomLayerSelectControls extends StatelessWidget {
   const BottomLayerSelectControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {
@@ -154,7 +154,7 @@ class BottomLayerSelectControls extends StatelessWidget {
 class BottomLayerSelectActions extends StatelessWidget {
   const BottomLayerSelectActions({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   @override
   Widget build(BuildContext context) {
@@ -206,7 +206,7 @@ class BottomLayerSelectActions extends StatelessWidget {
 class BottomLayerSelectEditControls extends StatelessWidget {
   const BottomLayerSelectEditControls({super.key, required this.session});
 
-  final ImaginSession session;
+  final PixelitySession session;
 
   bool _wouldRemoveAllLayers(Set<String> selectedIds) {
     if (selectedIds.isEmpty) return false;
