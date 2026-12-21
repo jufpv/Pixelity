@@ -12,7 +12,7 @@ void main() {
     'la barre d\'outils verticale à droite défile en bloc sans liste interne',
     (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(500, 380);
+      tester.view.physicalSize = const Size(500, 360);
       addTearDown(tester.view.reset);
 
       final session = MockSession();
@@ -31,7 +31,7 @@ void main() {
       expect(railRect.right, closeTo(500 - 8, 0.5));
       expect(railRect.width, closeTo(46, 0.5));
       expect(railRect.top, closeTo(62, 0.5));
-      expect(railRect.bottom, closeTo(380 - 8, 0.5));
+      expect(railRect.bottom, closeTo(360 - 8, 0.5));
 
       final scrollable = find.descendant(
         of: rail,

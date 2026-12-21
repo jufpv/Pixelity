@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n.dart';
 import '../../core/pill.dart';
-import '../../core/pill_switch.dart';
 import '../../core/pen_tool_icon.dart';
 import '../../core/pointer_cursor_icon.dart';
 import '../../core/selection_frame_icon.dart';
@@ -39,9 +38,9 @@ Widget Function(Color)? _toolIconBuilder(String toolId) {
 }
 
 /// Indique si la colonne d'outils à droite doit afficher au moins une pilule
-/// complémentaire (hors pilule principale Main / Sélection de calque, qui vit
-/// en tête de cette colonne). Masquée sur un calque sans outils (réglage seul
-/// ou aucune sélection).
+/// complémentaire (hors pilules principales Main et Sélection de calque, qui
+/// vivent en tête de cette colonne). Masquée sur un calque sans outils
+/// (réglage seul ou aucune sélection).
 bool _hasToolRailPills(ImaginSession session) {
   final selectedIds = session.selectedLayerIds;
   final selectedKinds = <LayerKind>{
@@ -58,10 +57,11 @@ bool _hasToolRailPills(ImaginSession session) {
 }
 
 /// Rail d'outils flottant, découpé en pilules en verre :
-/// 1. les outils principaux (Main puis Sélection de calque) ;
-/// 2. Disposition puis Recadrage ;
-/// 3. sur calque pixel uniquement, juste avant le dessin : Sélection puis
-///    Sélection par couleur ;
+/// 1. les outils principaux : Main seule en tête, puis Sélection de calque
+///    dans sa propre pilule juste en dessous ;
+/// 2. Disposition puis Recadrage, chacun dans sa propre pilule ;
+/// 3. sur calque pixel uniquement, juste avant le dessin : Sélection de
+///    pixels (formes Rectangle ou Couleur) ;
 /// 4. les outils texte (texte et texte sur tracé) ;
 /// 5. sur calque vectoriel uniquement : les outils vectoriels (plumes et
 ///    formes) puis une pilule dédiée à l'outil Booléens ;
@@ -79,9 +79,9 @@ bool _hasToolRailPills(ImaginSession session) {
 /// [Axis.vertical] (rail gauche historique), les pilules restent empilées.
 ///
 /// Les couleurs appartiennent aux outils (réglage `tool:<id>/color`) et non
-/// plus à une pastille globale du rail. Les pilules principales (Main puis
-/// Sélection de calque, puis Sélection puis Sélection par couleur) sont
-/// rendues par [`PrimaryToolsPill`].
+/// plus à une pastille globale du rail. Les pilules principales (Main,
+/// Sélection de calque, Sélection de pixels) sont rendues par
+/// [`PrimaryToolsPill`].
 class ToolRail extends StatelessWidget {
   const ToolRail({
     super.key,
@@ -245,7 +245,6 @@ class ToolRail extends StatelessWidget {
       required Key key,
       required Key pillKey,
       required List<String> toolIds,
-      bool asSwitch = false,
     }) => KeyedSubtree(
       key: key,
       child: FadingPill(
@@ -257,7 +256,6 @@ class ToolRail extends StatelessWidget {
           blurFactor: blurFactor,
           toolIds: toolIds,
           pillKey: pillKey,
-          asSwitch: asSwitch,
         ),
       ),
     );
@@ -272,25 +270,34 @@ class ToolRail extends StatelessWidget {
       pills.add(pill);
     }
 
-    // La pilule Main / Sélection de calque vit en tête de la colonne
-    // d'outils à droite, sous forme d'interrupteur vertical.
+    // Pilule de la Main seule, en tête de la colonne d'outils à droite.
     addPill(
       primaryPill(
         key: const ValueKey('editor-primary-tools-pill'),
         pillKey: const ValueKey('rail-pill-primary-tools'),
-        toolIds: catalog.primaryLayerToolIds,
-        asSwitch: true,
+        toolIds: catalog.primaryHandToolIds,
+      ),
+    );
+    // Pilule indépendante de Sélection de calque, juste sous la Main.
+    addPill(
+      primaryPill(
+        key: const ValueKey('editor-layer-select-pill'),
+        pillKey: const ValueKey('rail-pill-layer-select-tools'),
+        toolIds: catalog.primaryLayerSelectionToolIds,
       ),
     );
     final showPills = _hasToolRailPills(session);
     if (showPills && topTools.isNotEmpty) {
-      addPill(
-        toolList(
-          key: const ValueKey('rail-pill-crop-tools'),
-          groups: const {},
-          leading: [for (final tool in topTools) toolButton(tool)],
-        ),
-      );
+      // Disposition et Recadrage ont chacun leur pilule indépendante.
+      for (final tool in topTools) {
+        addPill(
+          toolList(
+            key: ValueKey('rail-pill-${tool.id}-tools'),
+            groups: const {},
+            leading: [toolButton(tool)],
+          ),
+        );
+      }
     }
     if (showPills && showTextTools) {
       addPill(
@@ -363,8 +370,8 @@ class ToolRail extends StatelessWidget {
   }
 }
 
-/// Pilule d'outils principaux (Main puis Sélection de calque, ou Sélection
-/// puis Sélection par couleur selon [toolIds]).
+/// Pilule d'outils principaux (Main seule, Sélection de calque seule, ou
+/// Sélection de pixels selon [toolIds]).
 class PrimaryToolsPill extends StatelessWidget {
   const PrimaryToolsPill({
     super.key,
@@ -375,7 +382,6 @@ class PrimaryToolsPill extends StatelessWidget {
     this.blurFactor = 1.0,
     this.toolIds = catalog.primaryToolIds,
     this.pillKey = const ValueKey('rail-pill-primary-tools'),
-    this.asSwitch = false,
   });
 
   final ImaginSession session;
@@ -387,10 +393,6 @@ class PrimaryToolsPill extends StatelessWidget {
   /// Outils affichés dans cette pilule, dans l'ordre du catalogue.
   final List<String> toolIds;
   final Key pillKey;
-
-  /// Regroupe les options dans un [PillSwitch] unique (interrupteur segmenté)
-  /// au lieu de boutons indépendants.
-  final bool asSwitch;
 
   @override
   Widget build(BuildContext context) {
@@ -411,30 +413,6 @@ class PrimaryToolsPill extends StatelessWidget {
 
     String tooltipFor(ToolSpec tool) =>
         tool.shortcut == null ? tool.name : '${tool.name}  ·  ${tool.shortcut}';
-
-    if (asSwitch) {
-      return Pill(
-        key: pillKey,
-        fadeMask: fadeMask,
-        blurFactor: blurFactor,
-        child: PillSwitch<String>(
-          key: const ValueKey('rail-primary-tools-switch'),
-          value: session.activeToolId,
-          axis: axis,
-          options: [
-            for (final tool in primaryTools)
-              PillSwitchOption<String>(
-                value: tool.id,
-                icon: tool.icon,
-                tooltip: tooltipFor(tool),
-                key: ValueKey('rail-tool-${tool.id}'),
-                iconBuilder: _toolIconBuilder(tool.id),
-              ),
-          ],
-          onChanged: selectTool,
-        ),
-      );
-    }
 
     return Pill(
       key: pillKey,

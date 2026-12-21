@@ -117,8 +117,11 @@ const Map<String, String> legacySelectionTools = {
 /// Outil de sélection de calques par clic ou lasso rectangulaire.
 const String layerSelectToolId = 'layerSelect';
 
-/// Première pilule principale : Main puis Sélection de calque.
-const List<String> primaryLayerToolIds = ['hand', layerSelectToolId];
+/// Pilule principale supérieure : la Main seule.
+const List<String> primaryHandToolIds = ['hand'];
+
+/// Pilule indépendante sous la Main : Sélection de calque.
+const List<String> primaryLayerSelectionToolIds = [layerSelectToolId];
 
 /// Seconde pilule principale : Sélection de pixels (forme Rectangle ou
 /// Couleur intégrée).
@@ -127,13 +130,14 @@ const List<String> primarySelectionToolIds = [selectToolId];
 /// Outils épinglés dans les pilules principales, dans cet ordre : Main,
 /// Sélection de calque, puis Sélection de pixels.
 const List<String> primaryToolIds = [
-  ...primaryLayerToolIds,
+  ...primaryHandToolIds,
+  ...primaryLayerSelectionToolIds,
   ...primarySelectionToolIds,
 ];
 
-/// Outils épinglés dans la deuxième pilule du rail d'outils : Disposition
-/// puis Recadrage. L'outil Booléens vit dans sa propre pilule, réservée aux
-/// calques vectoriels.
+/// Outils épinglés en haut du rail d'outils : Disposition puis Recadrage,
+/// chacun dans sa propre pilule. L'outil Booléens vit dans sa propre pilule,
+/// réservée aux calques vectoriels.
 const List<String> topRightToolIds = ['arrange', 'crop'];
 
 /// Outils historiques conservés pour compatibilité mais retirés des rails :
