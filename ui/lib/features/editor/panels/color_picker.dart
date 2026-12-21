@@ -5,8 +5,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/floating_card.dart';
-import '../../../core/floating_panel_transition.dart';
-import '../../../core/floating_window.dart';
+import '../../../core/floating_panel_host.dart';
 import '../../../core/format.dart';
 import '../../../core/screen_sampler.dart';
 import '../../../core/theme.dart';
@@ -214,17 +213,12 @@ class _ColorPickerOverlayState extends State<_ColorPickerOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    return FloatingPanelTransition(
-      onDismissed: widget.onDismissed,
-      child: ValueListenableBuilder<_ColorPickerConfig>(
-        valueListenable: widget.session.config,
-        builder: (overlayContext, config, _) => _FloatingColorPickerWindow(
-          config: config,
-          onClose: () {
-            widget.session.closeRequested();
-            FloatingPanelTransition.maybeClose(overlayContext);
-          },
-        ),
+    return ValueListenableBuilder<_ColorPickerConfig>(
+      valueListenable: widget.session.config,
+      builder: (overlayContext, config, _) => _FloatingColorPickerWindow(
+        config: config,
+        onClose: widget.session.closeRequested,
+        onDismissed: widget.onDismissed,
       ),
     );
   }
@@ -236,10 +230,14 @@ class _FloatingColorPickerWindow extends StatefulWidget {
   const _FloatingColorPickerWindow({
     required this.config,
     required this.onClose,
+    required this.onDismissed,
   });
 
   final _ColorPickerConfig config;
+
+  /// Prépare la fermeture logique avant l'animation de sortie.
   final VoidCallback onClose;
+  final VoidCallback onDismissed;
 
   @override
   State<_FloatingColorPickerWindow> createState() =>
@@ -248,6 +246,7 @@ class _FloatingColorPickerWindow extends StatefulWidget {
 
 class _FloatingColorPickerWindowState
     extends State<_FloatingColorPickerWindow> {
+  final FloatingPanelHostController _host = FloatingPanelHostController();
   final ValueNotifier<int?> _eyedropperColor = ValueNotifier<int?>(null);
 
   bool _sampling = false;
@@ -268,8 +267,7 @@ class _FloatingColorPickerWindowState
       _snapshot?.dispose();
       _snapshot = null;
       _sampledColor = null;
-      final previousCallback =
-          oldWidget.config.onEyedropperSamplingChanged;
+      final previousCallback = oldWidget.config.onEyedropperSamplingChanged;
       scheduleMicrotask(() => previousCallback?.call(false));
     }
     _eyedropperColor.value = null;
@@ -306,8 +304,7 @@ class _FloatingColorPickerWindowState
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_sampling || session != _samplingSession) return;
     final capture =
-        widget.config.screenCapture ??
-        () => captureColorPickerScreen(context);
+        widget.config.screenCapture ?? () => captureColorPickerScreen(context);
     ColorPickerScreenSnapshot? snapshot;
     try {
       snapshot = await capture();
@@ -382,10 +379,11 @@ class _FloatingColorPickerWindowState
         center.dy.clamp(half + 8, maxY).toDouble(),
       );
     }
-    return FloatingWindow(
+    return FloatingPanelHost(
+      controller: _host,
       windowKey: const ValueKey('color-picker-sheet'),
       visible: !_sampling,
-      surfaceBuilder: (context, child) => child,
+      onDismissed: widget.onDismissed,
       overlay: loupeCenter == null
           ? null
           : Positioned(
@@ -408,7 +406,10 @@ class _FloatingColorPickerWindowState
         allowGradient: widget.config.allowGradient,
         initialGradient: widget.config.initialGradient,
         onGradientChanged: widget.config.onGradientChanged,
-        onClose: widget.onClose,
+        onClose: () {
+          widget.onClose();
+          _host.close(fallback: widget.onDismissed);
+        },
         onSelectedGradientStopChanged:
             widget.config.onSelectedGradientStopChanged,
         eyedropperColor: _eyedropperColor,

@@ -5,10 +5,11 @@ import '../../../core/session_listenable.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/catalog.dart' as catalog;
+import '../../../domain/controls.dart';
 import '../../../domain/model_digest.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
-import 'color_picker.dart';
+import 'model_controls.dart';
 import 'panel_scaffold.dart';
 
 /// Polices OFL disponibles pour les calques texte (M7).
@@ -22,6 +23,123 @@ const Map<String, int> _weightLabels = <String, int>{
   'Bold 700': 700,
   'Black 900': 900,
 };
+
+final List<ControlSpec> _textTypographyControls = [
+  const ControlSpec(
+    id: 'font-size',
+    label: 'Corps',
+    kind: ControlKind.slider,
+    min: 6,
+    max: 400,
+    step: 1,
+    defaultValue: 48,
+    unit: 'px',
+  ),
+  ControlSpec(
+    id: 'weight',
+    label: 'Graisse',
+    kind: ControlKind.choice,
+    options: _weightLabels.keys.toList(growable: false),
+    defaultChoice: 'Regular 400',
+    hideLabel: false,
+  ),
+  const ControlSpec(
+    id: 'align',
+    label: 'Alignement',
+    kind: ControlKind.choice,
+    options: catalog.textAlignOptions,
+    defaultChoice: 'Gauche',
+  ),
+  const ControlSpec(
+    id: 'tracking',
+    label: 'Interlettrage',
+    kind: ControlKind.slider,
+    min: -0.1,
+    max: 0.5,
+    step: 0.01,
+    defaultValue: 0,
+    unit: 'em',
+  ),
+  const ControlSpec(
+    id: 'line-height',
+    label: 'Interligne',
+    kind: ControlKind.slider,
+    min: 0.8,
+    max: 2.4,
+    step: 0.05,
+    defaultValue: 1.2,
+    unit: '×',
+  ),
+  const ControlSpec(
+    id: 'ligatures',
+    label: 'Ligatures',
+    hint: 'Ligatures typographiques optionnelles',
+    kind: ControlKind.toggle,
+    defaultValue: 1,
+  ),
+];
+
+const List<ControlSpec> _textColorControls = [
+  ControlSpec(
+    id: 'color',
+    label: 'Couleur',
+    kind: ControlKind.color,
+    defaultValue: 0xFFFFFFFF,
+  ),
+];
+
+final List<ControlSpec> _textPositionControls = [
+  const ControlSpec(
+    id: 'pos-x',
+    label: 'Position X',
+    kind: ControlKind.slider,
+    min: 0,
+    max: 4000,
+    step: 1,
+    defaultValue: 0,
+    unit: 'px',
+  ),
+  const ControlSpec(
+    id: 'pos-y',
+    label: 'Position Y',
+    kind: ControlKind.slider,
+    min: 0,
+    max: 4000,
+    step: 1,
+    defaultValue: 0,
+    unit: 'px',
+  ),
+];
+
+const List<ControlSpec> _textPathControls = [
+  ControlSpec(
+    id: 'path-offset',
+    label: 'Départ sur le tracé',
+    kind: ControlKind.slider,
+    min: 0,
+    max: 1,
+    step: 0.01,
+    defaultValue: 0,
+    unit: '%',
+  ),
+  ControlSpec(
+    id: 'path-spacing',
+    label: 'Espacement des lettres',
+    kind: ControlKind.slider,
+    min: -0.2,
+    max: 1,
+    step: 0.01,
+    defaultValue: 0,
+    unit: 'em',
+  ),
+  ControlSpec(
+    id: 'path-flip',
+    label: 'Inverser le sens',
+    hint: 'Retourne le sens de parcours du tracé',
+    kind: ControlKind.toggle,
+    defaultValue: 0,
+  ),
+];
 
 /// Panneau d'édition des calques texte et du texte sur tracé.
 class TextPanel extends StatefulWidget {
@@ -160,7 +278,96 @@ class _TextPanelState extends State<TextPanel> {
     );
   }
 
-  Widget _buildEditor(BuildContext context, PixelityLayer layer, TextData data) {
+  ModelControlBinding _bindingFor(TextData data) {
+    return ModelControlBinding(
+      numberValue: (id) => switch (id) {
+        'font-size' => data.fontSize,
+        'tracking' => data.tracking,
+        'line-height' => data.lineHeight,
+        'ligatures' => data.ligatures ? 1 : 0,
+        'color' => data.colorArgb,
+        'pos-x' => data.x,
+        'pos-y' => data.y,
+        'path-offset' => data.pathOffset,
+        'path-spacing' => data.pathSpacing,
+        'path-flip' => data.pathFlip ? 1 : 0,
+        _ => 0,
+      },
+      choiceValue: (id) => switch (id) {
+        'weight' =>
+          _weightLabels.entries
+              .firstWhere(
+                (entry) => entry.value == data.fontWeight,
+                orElse: () => const MapEntry('Regular 400', 400),
+              )
+              .key,
+        'align' =>
+          catalog.textAlignValues.entries
+              .firstWhere(
+                (entry) => entry.value == data.align,
+                orElse: () => const MapEntry('Gauche', 'left'),
+              )
+              .key,
+        _ => '',
+      },
+      setNumber: (id, value) {
+        switch (id) {
+          case 'font-size':
+            _updateWith((d) => d.copyWith(fontSize: value.roundToDouble()));
+          case 'tracking':
+            _updateWith((d) => d.copyWith(tracking: value.toDouble()));
+          case 'line-height':
+            _updateWith((d) => d.copyWith(lineHeight: value.toDouble()));
+          case 'ligatures':
+            _updateWith((d) => d.copyWith(ligatures: value > 0.5));
+          case 'color':
+            _updateWith((d) => d.copyWith(colorArgb: value.toInt()));
+          case 'pos-x':
+            _updateWith((d) => d.copyWith(x: value.roundToDouble()));
+          case 'pos-y':
+            _updateWith((d) => d.copyWith(y: value.roundToDouble()));
+          case 'path-offset':
+            _updateWith((d) => d.copyWith(pathOffset: value.toDouble()));
+          case 'path-spacing':
+            _updateWith((d) => d.copyWith(pathSpacing: value.toDouble()));
+          case 'path-flip':
+            _updateWith((d) => d.copyWith(pathFlip: value > 0.5));
+        }
+      },
+      setChoice: (id, value) {
+        if (id == 'weight') {
+          final weight = _weightLabels[value];
+          if (weight != null) {
+            _updateWith((d) => d.copyWith(fontWeight: weight));
+          }
+        } else if (id == 'align') {
+          final align = catalog.textAlignValues[value];
+          if (align != null) {
+            _updateWith((d) => d.copyWith(align: align));
+          }
+        }
+      },
+    );
+  }
+
+  String? _displayFor(ControlSpec control, num value) {
+    if (control.id == 'path-offset') {
+      return '${(value * 100).round()} %';
+    }
+    if (control.id == 'pos-x' || control.id == 'pos-y') {
+      return '${value.round()} px';
+    }
+    if (control.id == 'path-spacing') {
+      return '${value.toStringAsFixed(2)} em';
+    }
+    return null;
+  }
+
+  Widget _buildEditor(
+    BuildContext context,
+    PixelityLayer layer,
+    TextData data,
+  ) {
     final doc = _session.document;
     final maxX = doc?.width.toDouble() ?? 2000;
     final maxY = doc?.height.toDouble() ?? 2000;
@@ -175,12 +382,6 @@ class _TextPanelState extends State<TextPanel> {
         break;
       }
     }
-    final weightLabel = _weightLabels.entries
-        .firstWhere((e) => e.value == data.fontWeight, orElse: () => const MapEntry<String, int>('Regular 400', 400))
-        .key;
-    final alignLabel = catalog.textAlignValues.entries
-        .firstWhere((e) => e.value == data.align, orElse: () => const MapEntry<String, String>('Gauche', 'left'))
-        .key;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: Gaps.xl),
@@ -234,117 +435,48 @@ class _TextPanelState extends State<TextPanel> {
               onChanged: (v) => _updateWith((d) => d.copyWith(fontFamily: v)),
             ),
           ),
-          SliderRow(
-            key: const ValueKey('text-font-size'),
-            label: 'Corps',
-            value: data.fontSize,
-            min: 6,
-            max: 400,
-            step: 1,
-            display: '${data.fontSize.round()} px',
-            defaultValue: 48,
-            onChanged: (v) => _updateWith((d) => d.copyWith(fontSize: v.roundToDouble())),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.xs, Gaps.m, Gaps.xs),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Graisse', style: TextStyle(fontSize: 11, color: Pal.textDim)),
-                const SizedBox(height: 6),
-                ChoicePillWrap(
-                  key: const ValueKey('text-weight-choice'),
-                  options: _weightLabels.keys.toList(),
-                  value: weightLabel,
-                  fontSize: 10.5,
-                  onChanged: (label) {
-                    final weight = _weightLabels[label];
-                    if (weight != null) {
-                      _updateWith((d) => d.copyWith(fontWeight: weight));
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.xs, Gaps.m, Gaps.xs),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Alignement', style: TextStyle(fontSize: 11, color: Pal.textDim)),
-                const SizedBox(height: 6),
-                ChoicePillWrap(
-                  key: const ValueKey('text-align-choice'),
-                  options: catalog.textAlignOptions,
-                  value: alignLabel,
-                  fontSize: 10.5,
-                  onChanged: (label) {
-                    final align = catalog.textAlignValues[label];
-                    if (align != null) {
-                      _updateWith((d) => d.copyWith(align: align));
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-          SliderRow(
-            key: const ValueKey('text-tracking'),
-            label: 'Interlettrage',
-            value: data.tracking,
-            min: -0.1,
-            max: 0.5,
-            step: 0.01,
-            display: '${data.tracking.toStringAsFixed(2)} em',
-            defaultValue: 0,
-            onChanged: (v) => _updateWith((d) => d.copyWith(tracking: v)),
-          ),
-          SliderRow(
-            key: const ValueKey('text-line-height'),
-            label: 'Interligne',
-            value: data.lineHeight,
-            min: 0.8,
-            max: 2.4,
-            step: 0.05,
-            display: '${data.lineHeight.toStringAsFixed(2)} ×',
-            defaultValue: 1.2,
-            onChanged: (v) => _updateWith((d) => d.copyWith(lineHeight: v)),
-          ),
-          ToggleRow(
-            key: const ValueKey('text-ligatures'),
-            label: 'Ligatures',
-            hint: 'Ligatures typographiques optionnelles',
-            value: data.ligatures,
-            onChanged: (v) => _updateWith((d) => d.copyWith(ligatures: v)),
+          ModelControlList(
+            controls: _textTypographyControls,
+            binding: _bindingFor(data),
+            keyPrefix: 'text',
+            choiceKeySuffix: '-choice',
+            displayFor: _displayFor,
           ),
           const SectionTitle('Couleur'),
-          ColorField(
-            prefix: 'text-color',
-            colorArgb: data.colorArgb,
-            onChanged: (argb) =>
-                _updateWith((d) => d.copyWith(colorArgb: argb)),
+          ModelControlList(
+            controls: _textColorControls,
+            binding: _bindingFor(data),
+            keyPrefix: 'text',
           ),
           const SectionTitle('Position'),
-          SliderRow(
-            key: const ValueKey('text-pos-x'),
-            label: 'Position X',
-            value: data.x,
-            min: 0,
-            max: maxX,
-            step: 1,
-            display: '${data.x.round()} px',
-            onChanged: (v) => _updateWith((d) => d.copyWith(x: v.roundToDouble())),
-          ),
-          SliderRow(
-            key: const ValueKey('text-pos-y'),
-            label: 'Position Y',
-            value: data.y,
-            min: 0,
-            max: maxY,
-            step: 1,
-            display: '${data.y.round()} px',
-            onChanged: (v) => _updateWith((d) => d.copyWith(y: v.roundToDouble())),
+          ModelControlList(
+            controls: [
+              for (final control in _textPositionControls)
+                control.id == 'pos-x'
+                    ? ControlSpec(
+                        id: control.id,
+                        label: control.label,
+                        kind: control.kind,
+                        min: control.min,
+                        max: maxX,
+                        step: control.step,
+                        defaultValue: control.defaultValue,
+                        unit: control.unit,
+                      )
+                    : ControlSpec(
+                        id: control.id,
+                        label: control.label,
+                        kind: control.kind,
+                        min: control.min,
+                        max: maxY,
+                        step: control.step,
+                        defaultValue: control.defaultValue,
+                        unit: control.unit,
+                      ),
+            ],
+            binding: _bindingFor(data),
+            keyPrefix: 'text',
+            displayFor: _displayFor,
           ),
           const Divider(height: Gaps.l),
           const SectionTitle('Texte sur tracé'),
@@ -378,42 +510,25 @@ class _TextPanelState extends State<TextPanel> {
               ),
             ),
             if (pathId != null) ...[
-              SliderRow(
-                key: const ValueKey('text-path-offset'),
-                label: 'Départ sur le tracé',
-                value: data.pathOffset,
-                min: 0,
-                max: 1,
-                step: 0.01,
-                display: '${(data.pathOffset * 100).round()} %',
-                defaultValue: 0,
-                onChanged: (v) => _updateWith((d) => d.copyWith(pathOffset: v)),
-              ),
-              SliderRow(
-                key: const ValueKey('text-path-spacing'),
-                label: 'Espacement des lettres',
-                value: data.pathSpacing,
-                min: -0.2,
-                max: 1,
-                step: 0.01,
-                display: '${data.pathSpacing.toStringAsFixed(2)} em',
-                defaultValue: 0,
-                onChanged: (v) => _updateWith((d) => d.copyWith(pathSpacing: v)),
-              ),
-              ToggleRow(
-                key: const ValueKey('text-path-flip'),
-                label: 'Inverser le sens',
-                hint: 'Retourne le sens de parcours du tracé',
-                value: data.pathFlip,
-                onChanged: (v) => _updateWith((d) => d.copyWith(pathFlip: v)),
+              ModelControlList(
+                controls: _textPathControls,
+                binding: _bindingFor(data),
+                keyPrefix: 'text',
+                displayFor: _displayFor,
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.xs, Gaps.m, Gaps.xs),
+                padding: const EdgeInsets.fromLTRB(
+                  Gaps.m,
+                  Gaps.xs,
+                  Gaps.m,
+                  Gaps.xs,
+                ),
                 child: SecondaryButton(
                   key: const ValueKey('text-path-detach'),
                   label: 'Détacher le tracé',
                   icon: Icons.link_off,
-                  onPressed: () => _updateWith((d) => d.copyWith(clearPath: true)),
+                  onPressed: () =>
+                      _updateWith((d) => d.copyWith(clearPath: true)),
                 ),
               ),
             ],

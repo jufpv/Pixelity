@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/floating_panel_transition.dart';
-import '../../core/floating_window.dart';
+import '../../core/floating_panel_host.dart';
 import '../../domain/session.dart';
 import 'panels/adjustments_panel.dart';
 import 'panels/auto_actions_panel.dart';
@@ -30,16 +29,9 @@ class PhotoToolWindow extends StatefulWidget {
 }
 
 class _PhotoToolWindowState extends State<PhotoToolWindow> {
-  final GlobalKey<FloatingPanelTransitionState> _transitionKey = GlobalKey();
+  final FloatingPanelHostController _host = FloatingPanelHostController();
 
-  void _close() {
-    final transition = _transitionKey.currentState;
-    if (transition != null) {
-      transition.close();
-      return;
-    }
-    widget.onClosed();
-  }
+  void _close() => _host.close(fallback: widget.onClosed);
 
   Widget _panel() {
     final session = widget.session;
@@ -71,16 +63,13 @@ class _PhotoToolWindowState extends State<PhotoToolWindow> {
 
   @override
   Widget build(BuildContext context) {
-    return FloatingPanelTransition(
-      key: _transitionKey,
+    return FloatingPanelHost(
+      controller: _host,
+      windowKey: ValueKey('photo-panel-sheet-${widget.panelId}'),
       onDismissed: widget.onClosed,
-      child: FloatingWindow(
-        windowKey: ValueKey('photo-panel-sheet-${widget.panelId}'),
-        surfaceBuilder: (context, child) => child,
-        child: ListenableBuilder(
-          listenable: widget.session,
-          builder: (context, _) => _panel(),
-        ),
+      child: ListenableBuilder(
+        listenable: widget.session,
+        builder: (context, _) => _panel(),
       ),
     );
   }

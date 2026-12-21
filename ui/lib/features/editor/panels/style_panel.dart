@@ -2,14 +2,15 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/choice_pill.dart';
 import '../../../core/session_listenable.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
+import '../../../domain/controls.dart';
 import '../../../domain/model_digest.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
 import 'color_picker.dart';
+import 'model_controls.dart';
 import 'panel_scaffold.dart';
 
 const int _kDefaultStrokeColor = 0xFF7C5CFF;
@@ -28,6 +29,142 @@ const List<String> _fillModes = <String>[
   'Dégradé linéaire',
   'Dégradé radial',
 ];
+
+const ControlSpec _strokeToggleControl = ControlSpec(
+  id: 'stroke-toggle',
+  label: 'Contour',
+  hint: 'Halo appliqué autour du calque',
+  kind: ControlKind.toggle,
+);
+
+const List<ControlSpec> _strokeDetailControls = [
+  ControlSpec(
+    id: 'stroke-color',
+    label: 'Couleur',
+    kind: ControlKind.color,
+    defaultValue: 4286340351.0, // 0xFF7C5CFF
+  ),
+  ControlSpec(
+    id: 'stroke-width',
+    label: 'Épaisseur',
+    kind: ControlKind.slider,
+    min: 0,
+    max: 40,
+    step: 1,
+    defaultValue: 2,
+    unit: 'px',
+  ),
+  ControlSpec(
+    id: 'stroke-position',
+    label: 'Position',
+    kind: ControlKind.choice,
+    options: ['Extérieur', 'Centré', 'Intérieur'],
+    defaultChoice: 'Extérieur',
+  ),
+];
+
+const List<ControlSpec> _shadowControls = [
+  ControlSpec(
+    id: 'shadow-color',
+    label: 'Couleur',
+    kind: ControlKind.color,
+    defaultValue: 0x80000000,
+  ),
+  ControlSpec(
+    id: 'shadow-offset-x',
+    label: 'Décalage X',
+    kind: ControlKind.slider,
+    min: -100,
+    max: 100,
+    step: 1,
+    defaultValue: 0,
+    unit: 'px',
+  ),
+  ControlSpec(
+    id: 'shadow-offset-y',
+    label: 'Décalage Y',
+    kind: ControlKind.slider,
+    min: -100,
+    max: 100,
+    step: 1,
+    defaultValue: 4,
+    unit: 'px',
+  ),
+  ControlSpec(
+    id: 'shadow-blur',
+    label: 'Flou',
+    kind: ControlKind.slider,
+    min: 0,
+    max: 100,
+    step: 1,
+    defaultValue: 8,
+    unit: 'px',
+  ),
+  ControlSpec(
+    id: 'shadow-spread',
+    label: 'Dilatation',
+    kind: ControlKind.slider,
+    min: -20,
+    max: 50,
+    step: 1,
+    defaultValue: 0,
+    unit: 'px',
+  ),
+];
+
+const List<ControlSpec> _fillAngleControls = [
+  ControlSpec(
+    id: 'fill-angle',
+    label: 'Angle',
+    kind: ControlKind.slider,
+    min: 0,
+    max: 360,
+    step: 1,
+    defaultValue: 0,
+  ),
+];
+
+const List<ControlSpec> _fillRadialControls = [
+  ControlSpec(
+    id: 'fill-center-x',
+    label: 'Centre X',
+    kind: ControlKind.slider,
+    min: 0,
+    max: 100,
+    step: 1,
+    defaultValue: 50,
+    unit: '%',
+  ),
+  ControlSpec(
+    id: 'fill-center-y',
+    label: 'Centre Y',
+    kind: ControlKind.slider,
+    min: 0,
+    max: 100,
+    step: 1,
+    defaultValue: 50,
+    unit: '%',
+  ),
+  ControlSpec(
+    id: 'fill-radius',
+    label: 'Rayon',
+    kind: ControlKind.slider,
+    min: 1,
+    max: 200,
+    step: 1,
+    defaultValue: 50,
+    unit: 'px',
+  ),
+];
+
+const ControlSpec _fillModeControl = ControlSpec(
+  id: 'fill-mode',
+  label: '',
+  kind: ControlKind.choice,
+  options: _fillModes,
+  defaultChoice: 'Aucun',
+  hideLabel: true,
+);
 
 /// Panneau des styles non destructifs (contour, ombres, remplissage).
 class StylePanel extends StatefulWidget {
@@ -293,92 +430,64 @@ class _StylePanelState extends State<StylePanel> {
             ),
           ),
           const SectionTitle('Contour'),
-          ToggleRow(
-            key: const ValueKey('style-stroke-toggle'),
-            label: 'Contour',
-            hint: 'Halo appliqué autour du calque',
-            value: stroke != null,
-            onChanged: (on) {
-              _setStroke(
-                on
-                    ? const StyleStrokeData(
-                        colorArgb: _kDefaultStrokeColor,
-                        width: 2,
-                        position: 'outside',
-                      )
-                    : null,
-              );
-            },
-          ),
-          if (stroke != null) ...[
-            ColorField(
-              prefix: 'style-stroke-color',
-              colorArgb: stroke.colorArgb,
-              onChanged: (argb) {
-                _setStroke(
-                  StyleStrokeData(
-                    colorArgb: argb,
-                    width: stroke.width,
-                    position: stroke.position,
-                  ),
-                );
+          ModelControlList(
+            controls: [
+              _strokeToggleControl,
+              if (stroke != null) ..._strokeDetailControls,
+            ],
+            binding: ModelControlBinding(
+              numberValue: (id) => switch (id) {
+                'stroke-toggle' => stroke != null ? 1 : 0,
+                'stroke-color' => stroke?.colorArgb ?? _kDefaultStrokeColor,
+                'stroke-width' => stroke?.width ?? 2,
+                _ => 0,
               },
-            ),
-            SliderRow(
-              key: const ValueKey('style-stroke-width'),
-              label: 'Épaisseur',
-              value: stroke.width,
-              min: 0,
-              max: 40,
-              step: 1,
-              display: '${stroke.width.round()} px',
-              defaultValue: 2,
-              onChanged: (v) {
+              choiceValue: (id) =>
+                  id == 'stroke-position' ? strokePosition : '',
+              setNumber: (id, value) {
+                if (id == 'stroke-toggle') {
+                  _setStroke(
+                    value > 0.5
+                        ? const StyleStrokeData(
+                            colorArgb: _kDefaultStrokeColor,
+                            width: 2,
+                            position: 'outside',
+                          )
+                        : null,
+                  );
+                } else if (stroke != null && id == 'stroke-color') {
+                  _setStroke(
+                    StyleStrokeData(
+                      colorArgb: value.toInt(),
+                      width: stroke.width,
+                      position: stroke.position,
+                    ),
+                  );
+                } else if (stroke != null && id == 'stroke-width') {
+                  _setStroke(
+                    StyleStrokeData(
+                      colorArgb: stroke.colorArgb,
+                      width: value.roundToDouble(),
+                      position: stroke.position,
+                    ),
+                  );
+                }
+              },
+              setChoice: (id, value) {
+                if (stroke == null || id != 'stroke-position') return;
+                final position = _strokePositions[value];
+                if (position == null) return;
                 _setStroke(
                   StyleStrokeData(
                     colorArgb: stroke.colorArgb,
-                    width: v.roundToDouble(),
-                    position: stroke.position,
+                    width: stroke.width,
+                    position: position,
                   ),
                 );
               },
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                Gaps.m,
-                Gaps.xs,
-                Gaps.m,
-                Gaps.xs,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Position',
-                    style: TextStyle(fontSize: 11, color: Pal.textDim),
-                  ),
-                  const SizedBox(height: 6),
-                  ChoicePillWrap(
-                    key: const ValueKey('style-stroke-position'),
-                    options: _strokePositions.keys.toList(),
-                    value: strokePosition,
-                    fontSize: 10.5,
-                    onChanged: (label) {
-                      final position = _strokePositions[label];
-                      if (position == null) return;
-                      _setStroke(
-                        StyleStrokeData(
-                          colorArgb: stroke.colorArgb,
-                          width: stroke.width,
-                          position: position,
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ],
+            keyPrefix: 'style',
+          ),
           const Divider(height: Gaps.l),
           const SectionTitle('Ombres portées'),
           if (shadows.isEmpty)
@@ -414,14 +523,13 @@ class _StylePanelState extends State<StylePanel> {
           ),
           const Divider(height: Gaps.l),
           const SectionTitle('Remplissage'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-            child: ChoicePillWrap(
-              key: const ValueKey('style-fill-mode'),
-              options: _fillModes,
-              value: fillMode,
-              fontSize: 10.5,
-              onChanged: (mode) {
+          ModelControlList(
+            controls: const [_fillModeControl],
+            binding: ModelControlBinding(
+              numberValue: (_) => 0,
+              choiceValue: (_) => fillMode,
+              setNumber: (_, _) {},
+              setChoice: (_, mode) {
                 switch (mode) {
                   case 'Aucun':
                     _setFill(null);
@@ -443,6 +551,7 @@ class _StylePanelState extends State<StylePanel> {
                 }
               },
             ),
+            keyPrefix: 'style',
           ),
           const SizedBox(height: Gaps.s),
           ..._buildFillControls(fill, fillMode),
@@ -462,100 +571,56 @@ class _StylePanelState extends State<StylePanel> {
   }
 
   List<Widget> _buildShadowControls(int index, DropShadowData shadow) {
+    DropShadowData updated({
+      int? colorArgb,
+      double? offsetX,
+      double? offsetY,
+      double? blur,
+      double? spread,
+    }) => DropShadowData(
+      colorArgb: colorArgb ?? shadow.colorArgb,
+      offsetX: offsetX ?? shadow.offsetX,
+      offsetY: offsetY ?? shadow.offsetY,
+      blur: blur ?? shadow.blur,
+      spread: spread ?? shadow.spread,
+    );
     return [
-      ColorField(
-        prefix: 'style-shadow-color',
-        colorArgb: shadow.colorArgb,
-        onChanged: (argb) => _updateShadow(
-          index,
-          DropShadowData(
-            colorArgb: (argb & 0x00FFFFFF) | (shadow.colorArgb & 0xFF000000),
-            offsetX: shadow.offsetX,
-            offsetY: shadow.offsetY,
-            blur: shadow.blur,
-            spread: shadow.spread,
-          ),
+      ModelControlList(
+        controls: _shadowControls,
+        binding: ModelControlBinding(
+          numberValue: (id) => switch (id) {
+            'shadow-color' => shadow.colorArgb,
+            'shadow-offset-x' => shadow.offsetX,
+            'shadow-offset-y' => shadow.offsetY,
+            'shadow-blur' => shadow.blur,
+            'shadow-spread' => shadow.spread,
+            _ => 0,
+          },
+          choiceValue: (_) => '',
+          setNumber: (id, value) {
+            switch (id) {
+              case 'shadow-color':
+                _updateShadow(
+                  index,
+                  updated(
+                    colorArgb:
+                        (value.toInt() & 0x00FFFFFF) |
+                        (shadow.colorArgb & 0xFF000000),
+                  ),
+                );
+              case 'shadow-offset-x':
+                _updateShadow(index, updated(offsetX: value.roundToDouble()));
+              case 'shadow-offset-y':
+                _updateShadow(index, updated(offsetY: value.roundToDouble()));
+              case 'shadow-blur':
+                _updateShadow(index, updated(blur: value.roundToDouble()));
+              case 'shadow-spread':
+                _updateShadow(index, updated(spread: value.roundToDouble()));
+            }
+          },
+          setChoice: (_, _) {},
         ),
-      ),
-      SliderRow(
-        key: const ValueKey('style-shadow-offset-x'),
-        label: 'Décalage X',
-        value: shadow.offsetX,
-        min: -100,
-        max: 100,
-        step: 1,
-        display: '${shadow.offsetX.round()} px',
-        defaultValue: 0,
-        onChanged: (v) => _updateShadow(
-          index,
-          DropShadowData(
-            colorArgb: shadow.colorArgb,
-            offsetX: v.roundToDouble(),
-            offsetY: shadow.offsetY,
-            blur: shadow.blur,
-            spread: shadow.spread,
-          ),
-        ),
-      ),
-      SliderRow(
-        key: const ValueKey('style-shadow-offset-y'),
-        label: 'Décalage Y',
-        value: shadow.offsetY,
-        min: -100,
-        max: 100,
-        step: 1,
-        display: '${shadow.offsetY.round()} px',
-        defaultValue: 4,
-        onChanged: (v) => _updateShadow(
-          index,
-          DropShadowData(
-            colorArgb: shadow.colorArgb,
-            offsetX: shadow.offsetX,
-            offsetY: v.roundToDouble(),
-            blur: shadow.blur,
-            spread: shadow.spread,
-          ),
-        ),
-      ),
-      SliderRow(
-        key: const ValueKey('style-shadow-blur'),
-        label: 'Flou',
-        value: shadow.blur,
-        min: 0,
-        max: 100,
-        step: 1,
-        display: '${shadow.blur.round()} px',
-        defaultValue: 8,
-        onChanged: (v) => _updateShadow(
-          index,
-          DropShadowData(
-            colorArgb: shadow.colorArgb,
-            offsetX: shadow.offsetX,
-            offsetY: shadow.offsetY,
-            blur: v.roundToDouble(),
-            spread: shadow.spread,
-          ),
-        ),
-      ),
-      SliderRow(
-        key: const ValueKey('style-shadow-spread'),
-        label: 'Dilatation',
-        value: shadow.spread,
-        min: -20,
-        max: 50,
-        step: 1,
-        display: '${shadow.spread.round()} px',
-        defaultValue: 0,
-        onChanged: (v) => _updateShadow(
-          index,
-          DropShadowData(
-            colorArgb: shadow.colorArgb,
-            offsetX: shadow.offsetX,
-            offsetY: shadow.offsetY,
-            blur: shadow.blur,
-            spread: v.roundToDouble(),
-          ),
-        ),
+        keyPrefix: 'style',
       ),
     ];
   }
@@ -646,73 +711,68 @@ class _StylePanelState extends State<StylePanel> {
     );
     if (mode == 'Dégradé linéaire') {
       widgets.add(
-        SliderRow(
-          key: const ValueKey('style-fill-angle'),
-          label: 'Angle',
-          value: _gradientAngle,
-          min: 0,
-          max: 360,
-          step: 1,
-          display: '${_gradientAngle.round()}°',
-          defaultValue: 0,
-          onChanged: (v) {
-            setState(() => _gradientAngle = v.roundToDouble());
-            _setFill(_linearFill(start, end, _gradientAngle));
-          },
+        ModelControlList(
+          controls: _fillAngleControls,
+          binding: ModelControlBinding(
+            numberValue: (_) => _gradientAngle,
+            choiceValue: (_) => '',
+            setNumber: (_, value) {
+              setState(() => _gradientAngle = value.roundToDouble());
+              _setFill(_linearFill(start, end, _gradientAngle));
+            },
+            setChoice: (_, _) {},
+          ),
+          keyPrefix: 'style',
+          displayFor: (_, value) => '${value.round()}°',
         ),
       );
     } else if (mode == 'Dégradé radial') {
       final center = activeFill.center ?? const VectorPointData(50, 50);
-      widgets.addAll([
-        SliderRow(
-          key: const ValueKey('style-fill-center-x'),
-          label: 'Centre X',
-          value: center.x,
-          min: 0,
-          max: 100,
-          step: 1,
-          display: '${center.x.round()} %',
-          defaultValue: 50,
-          onChanged: (v) => _setFill(
-            _radialFill(
-              VectorPointData(v.roundToDouble(), center.y),
-              activeFill.radius,
-              start,
-              end,
-            ),
+      widgets.add(
+        ModelControlList(
+          controls: _fillRadialControls,
+          binding: ModelControlBinding(
+            numberValue: (id) => switch (id) {
+              'fill-center-x' => center.x,
+              'fill-center-y' => center.y,
+              'fill-radius' => activeFill.radius,
+              _ => 0,
+            },
+            choiceValue: (_) => '',
+            setNumber: (id, value) {
+              switch (id) {
+                case 'fill-center-x':
+                  _setFill(
+                    _radialFill(
+                      VectorPointData(value.roundToDouble(), center.y),
+                      activeFill.radius,
+                      start,
+                      end,
+                    ),
+                  );
+                case 'fill-center-y':
+                  _setFill(
+                    _radialFill(
+                      VectorPointData(center.x, value.roundToDouble()),
+                      activeFill.radius,
+                      start,
+                      end,
+                    ),
+                  );
+                case 'fill-radius':
+                  _setFill(
+                    _radialFill(center, value.roundToDouble(), start, end),
+                  );
+              }
+            },
+            setChoice: (_, _) {},
           ),
+          keyPrefix: 'style',
+          displayFor: (control, value) => control.id == 'fill-radius'
+              ? '${value.round()} px'
+              : '${value.round()} %',
         ),
-        SliderRow(
-          key: const ValueKey('style-fill-center-y'),
-          label: 'Centre Y',
-          value: center.y,
-          min: 0,
-          max: 100,
-          step: 1,
-          display: '${center.y.round()} %',
-          defaultValue: 50,
-          onChanged: (v) => _setFill(
-            _radialFill(
-              VectorPointData(center.x, v.roundToDouble()),
-              activeFill.radius,
-              start,
-              end,
-            ),
-          ),
-        ),
-        SliderRow(
-          key: const ValueKey('style-fill-radius'),
-          label: 'Rayon',
-          value: activeFill.radius,
-          min: 1,
-          max: 200,
-          step: 1,
-          display: '${activeFill.radius.round()} px',
-          defaultValue: 50,
-          onChanged: (v) =>
-              _setFill(_radialFill(center, v.roundToDouble(), start, end)),
-        ),
-      ]);
+      );
     }
     return widgets;
   }

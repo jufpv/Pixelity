@@ -10,7 +10,7 @@
 |---|---|
 | Jalon | M9 — Parité, performance, finition |
 | Date | 2026-12-16 |
-| Base | `main` HEAD `a3d1628` — main (branche M9 finale après fusion GPU/performance/robustesse) |
+| Base | `main` HEAD `c4bc925` — main (branche M9 finale après fusion GPU/performance/robustesse) |
 | Statut | 🟡 en cours — GPU `wgpu` actif par défaut (`default = ["gpu"]`) avec repli CPU sur hôte, mode strict Android GPU + zéro-copie câblé et validé sur Fold 8, budgets M8 sous 2 s, accessibilité/FR-EN/layout et outillage de parité ; mesures Android complètes (24 MP, APK, input-to-photon, soak 8 h) et parité 141/141/ΔE00 stricte encore ouvertes. |
 | Inventaire `FEATURES.md` | **146** lignes : 25 MVP, 70 V1, 46 V2, 5 HORS ; **141** fonctions hors HORS |
 | Fonctions avec point d'entrée UI | 141 / 141 (toutes les lignes hors HORS) |

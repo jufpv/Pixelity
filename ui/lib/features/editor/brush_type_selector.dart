@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/floating_card.dart';
-import '../../core/floating_panel_transition.dart';
-import '../../core/floating_window.dart';
+import '../../core/floating_panel_host.dart';
 import '../../core/pill.dart';
 import '../../core/session_listenable.dart';
 import '../../core/theme.dart';
@@ -32,7 +31,7 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector> {
   static const String _ownerId = 'tool:draw';
 
   final OverlayPortalController _portal = OverlayPortalController();
-  final GlobalKey<FloatingPanelTransitionState> _transitionKey = GlobalKey();
+  final FloatingPanelHostController _host = FloatingPanelHostController();
   bool _open = false;
   bool _closing = false;
 
@@ -50,10 +49,9 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector> {
 
   void _close() {
     if (_closing || (!_open && !_portal.isShowing)) return;
-    final transition = _transitionKey.currentState;
-    if (_portal.isShowing && transition != null) {
+    if (_portal.isShowing) {
       _closing = true;
-      transition.close();
+      _host.close(fallback: _finishClose);
       return;
     }
     _finishClose();
@@ -75,21 +73,18 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector> {
 
   Widget _popup(BuildContext overlayContext) {
     if (!_open) return const SizedBox.shrink();
-    return FloatingPanelTransition(
-      key: _transitionKey,
+    return FloatingPanelHost(
+      controller: _host,
+      windowKey: const ValueKey('brush-type-sheet'),
       onDismissed: _finishClose,
-      child: FloatingWindow(
-        windowKey: const ValueKey('brush-type-sheet'),
-        surfaceBuilder: (context, child) => child,
-        child: SessionListenableBuilder(
+      child: SessionListenableBuilder(
+        session: widget.session,
+        signature: (session) =>
+            brushPresetSignature(session, _BrushTypeSelectorState._ownerId),
+        builder: (context) => _BrushTypePanel(
           session: widget.session,
-          signature: (session) =>
-              brushPresetSignature(session, _BrushTypeSelectorState._ownerId),
-          builder: (context) => _BrushTypePanel(
-            session: widget.session,
-            onClose: _close,
-            onSelected: _select,
-          ),
+          onClose: _close,
+          onSelected: _select,
         ),
       ),
     );

@@ -5,7 +5,7 @@
 //! une file de `Future`s. Les instantanés arrivent ensuite par le flux.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use pixelity_app::ports::GeometryKernel;
@@ -18,24 +18,31 @@ use pixelity_app::{
     SessionState,
 };
 use pixelity_core::{
-    Affine, BooleanOp, ColorProfile, ContentMap, ControlStore, DocModel, Document, ExportSettings,
-    Fill, FillRule, Layer, LayerKind, RecentDocument, Rect, Rgba8, TextData, TileGrid, Vec2,
-    VectorData, VectorPath,
+    Affine, BooleanOp, ColorProfile, DocModel, ExportSettings, FillRule, RecentDocument, Rect,
+    Rgba8, TextData, TileGrid, VectorData, VectorPath,
 };
-use pixelity_io::{DecodedImage, EncodeOptions, ImageFormat, WalJournal};
+use pixelity_io::{EncodeOptions, ImageFormat, WalJournal};
 
 use crate::frb_generated::StreamSink;
 use crate::renderer::RendererConfig;
 
-#[cfg(test)]
-use super::dto::EventKindDto;
+use super::import::{
+    archive_from_decoded, archive_from_svg, fit_transform, imported_layer_name, looks_like_svg,
+    transform_imported_vector,
+};
+use super::viewport_transport::{
+    crop_pixels_to_region_in_place, dirty_bounds, premultiply_rgba_in_place, viewport_key,
+};
+
 use super::dto::{
     AdjustmentInfoDto, ControlChoiceDto, ControlNumberDto, ExportFileDto, ExportSettingsDto,
     FillDto, FrameDto, HistogramDto, LayerKindDto, LayerStyleDto, NewDocumentSpecDto,
-    PathStrokeDto, PixelityError, PointDto, RecentDocumentDto, RectDto, RendererDiagnosticsDto,
+    PathStrokeDto, PixelityError, PointDto, RecentDocumentDto, RendererDiagnosticsDto,
     SessionEventDto, SessionSnapshotDto, ShapeGeometryDto, TextDataDto, TransformDto,
     VectorDataDto, ViewportPresentDto, ViewportRequestDto,
 };
+#[cfg(test)]
+use super::dto::{EventKindDto, RectDto};
 
 type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
 
@@ -134,17 +141,6 @@ pub(crate) struct ViewportTransportStats {
     /// Crop de patch effectué en place dans le tampon de la frame (sans
     /// réallocation), par opposition à une copie vers un nouveau tampon.
     pub(crate) partial_crops_in_place: u64,
-}
-
-fn viewport_key(request: &ViewportRequestDto) -> ViewportKey {
-    [
-        request.x.to_bits(),
-        request.y.to_bits(),
-        request.width.to_bits(),
-        request.height.to_bits(),
-        request.out_width as u64,
-        request.out_height as u64,
-    ]
 }
 
 impl SessionHandle {
@@ -2342,86 +2338,6 @@ impl SessionHandle {
     }
 }
 
-/// Prémultiplie en place des pixels RGBA8 sRGB droits.
-///
-/// Même formule entière que `premultiplyRgba` côté Dart
-/// (`(canal * alpha + 127) / 255`) pour un rendu identique, mais sans
-/// allocation et avec un chemin rapide pour les pixels opaques.
-pub(crate) fn premultiply_rgba_in_place(pixels: &mut [u8]) {
-    for pixel in pixels.chunks_exact_mut(4) {
-        let alpha = pixel[3];
-        if alpha == 255 {
-            continue;
-        }
-        if alpha == 0 {
-            pixel[0] = 0;
-            pixel[1] = 0;
-            pixel[2] = 0;
-            continue;
-        }
-        let a = alpha as u32;
-        for channel in &mut pixel[..3] {
-            *channel = ((*channel as u32 * a + 127) / 255) as u8;
-        }
-    }
-}
-
-/// Boîte englobante des dirty-rects du renderer, en pixels de sortie.
-fn dirty_bounds(dirty: &[RectDto], width: u32, height: u32) -> Option<Rect> {
-    let full = Rect::from_size(width, height);
-    let mut bounds = Rect::empty();
-    for rect in dirty {
-        let clipped = Rect::new(rect.x, rect.y, rect.width, rect.height).intersection(&full);
-        if !clipped.is_empty() {
-            bounds = bounds.union(&clipped);
-        }
-    }
-    (!bounds.is_empty()).then_some(bounds)
-}
-
-/// Extrait en place la sous-région RGBA d'une frame complète.
-///
-/// Chaque ligne destination est au début du même tampon, à une position
-/// toujours inférieure ou égale à sa source (`region_x, region_y >= 0` et
-/// `region_w <= frame_width`) : `copy_within` décale les lignes vers le haut
-/// sans allocation ni tampon temporaire. Retourne le nombre d'octets conservés.
-fn crop_pixels_to_region_in_place(
-    pixels: &mut Vec<u8>,
-    frame_width: usize,
-    frame_height: usize,
-    region: Rect,
-) -> Option<usize> {
-    if region.is_empty() || region.x < 0 || region.y < 0 {
-        return None;
-    }
-    let region_x = region.x as usize;
-    let region_y = region.y as usize;
-    let region_w = region.width as usize;
-    let region_h = region.height as usize;
-    if region_x + region_w > frame_width || region_y + region_h > frame_height {
-        return None;
-    }
-    let row_bytes = frame_width.checked_mul(4)?;
-    if pixels.len() != row_bytes.checked_mul(frame_height)? {
-        return None;
-    }
-    let region_row_bytes = region_w.checked_mul(4)?;
-    let cropped_len = region_row_bytes.checked_mul(region_h)?;
-    if pixels.len() < cropped_len {
-        return None;
-    }
-    for row in 0..region_h {
-        let start = (region_y + row) * row_bytes + region_x * 4;
-        let end = start + region_row_bytes;
-        let destination = row * region_row_bytes;
-        if destination != start {
-            pixels.copy_within(start..end, destination);
-        }
-    }
-    pixels.truncate(cropped_len);
-    Some(cropped_len)
-}
-
 /// Réduit le transfert FFI aux zones réellement modifiées quand elles
 /// occupent moins de la moitié de la frame. Le client recompose le reste à
 fn session_closed() -> PixelityError {
@@ -2438,266 +2354,6 @@ fn no_document() -> PixelityError {
         message: "Aucun document ouvert.".to_string(),
         detail: None,
     }
-}
-
-/// Vrai si les octets ressemblent à un document SVG (même sans extension).
-fn looks_like_svg(bytes: &[u8]) -> bool {
-    let head = &bytes[..bytes.len().min(4096)];
-    let text = String::from_utf8_lossy(head);
-    let text = text.trim_start_matches('\u{feff}').trim_start();
-    let lower = text.to_ascii_lowercase();
-    (lower.starts_with("<svg") || lower.starts_with("<?xml") || lower.starts_with("<!doctype"))
-        && lower.contains("<svg")
-}
-
-/// Nom de calque dérivé du nom de fichier, sans extension.
-fn imported_layer_name(file_name: &str, fallback: &str) -> String {
-    Path::new(file_name)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .map(str::trim)
-        .filter(|stem| !stem.is_empty())
-        .unwrap_or(fallback)
-        .to_string()
-}
-
-fn imported_point(point: Vec2, affine: Affine) -> Vec2 {
-    let (x, y) = affine.apply(point.x, point.y);
-    Vec2::new(x, y)
-}
-
-fn transform_imported_fill(fill: &mut Fill, affine: Affine, scale: f32) {
-    match fill {
-        Fill::Solid(_) => {}
-        Fill::LinearGradient { start, end, .. } => {
-            *start = imported_point(*start, affine);
-            *end = imported_point(*end, affine);
-        }
-        Fill::RadialGradient { center, radius, .. } => {
-            *center = imported_point(*center, affine);
-            *radius *= scale;
-        }
-    }
-}
-
-fn transform_imported_vector(data: &mut VectorData, affine: Affine, scale: f32) {
-    let axis_aligned_scale =
-        affine.b.abs() <= 1e-6 && affine.c.abs() <= 1e-6 && affine.a > 0.0 && affine.d > 0.0;
-    if let Some(shape) = data.shape.as_mut() {
-        if axis_aligned_scale {
-            let rect = shape.rect;
-            let left = imported_point(Vec2::new(rect.x as f32, rect.y as f32), affine);
-            let right =
-                imported_point(Vec2::new(rect.right() as f32, rect.bottom() as f32), affine);
-            shape.rect = Rect::new(
-                left.x.round() as i32,
-                left.y.round() as i32,
-                (right.x - left.x).round().max(1.0) as i32,
-                (right.y - left.y).round().max(1.0) as i32,
-            );
-            shape.corner_radius *= scale;
-        } else {
-            if data.path.subpaths.is_empty() {
-                data.path = shape.to_path();
-            }
-            data.shape = None;
-        }
-    }
-    data.path = data.path.clone().transformed(affine);
-    if let Some(fill) = data.fill.as_mut() {
-        transform_imported_fill(fill, affine, scale);
-    }
-    if let Some(stroke) = data.stroke.as_mut() {
-        stroke.width *= scale;
-        for dash in &mut stroke.dash {
-            *dash *= scale;
-        }
-        if let Some(gradient) = stroke.gradient.as_mut() {
-            transform_imported_fill(gradient, affine, scale);
-        }
-    }
-    data.normalize_geometry();
-}
-
-/// Facteur et translation pour centrer un contenu dans le document courant.
-fn fit_transform(doc_width: f32, doc_height: f32, width: f32, height: f32) -> (f32, f32, f32) {
-    if !doc_width.is_finite()
-        || !doc_height.is_finite()
-        || !width.is_finite()
-        || !height.is_finite()
-        || doc_width <= 0.0
-        || doc_height <= 0.0
-        || width <= 0.0
-        || height <= 0.0
-    {
-        return (1.0, 0.0, 0.0);
-    }
-    let scale = (doc_width / width)
-        .min(doc_height / height)
-        .clamp(f32::EPSILON, 1.0);
-    let tx = (doc_width - width * scale) * 0.5;
-    let ty = (doc_height - height * scale) * 0.5;
-    (scale, tx, ty)
-}
-
-/// Construit un nouveau document vectoriel depuis un SVG, avec les mêmes
-/// règles d'import que l'ajout de calque (regroupement des styles multiples,
-/// dégradés résolus, ordre d'empilement du fond vers le premier plan).
-fn archive_from_svg(bytes: &[u8], file_name: &str) -> Result<SessionArchive, PixelityError> {
-    let imported = pixelity_io::parse_svg(bytes).map_err(PixelityError::from)?;
-    let width = imported.width.ceil().clamp(1.0, 32768.0) as u32;
-    let height = imported.height.ceil().clamp(1.0, 32768.0) as u32;
-    let stem = Path::new(file_name)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .map(str::trim)
-        .filter(|stem| !stem.is_empty())
-        .unwrap_or("document")
-        .to_string();
-    let layer_base = imported_layer_name(file_name, "SVG");
-    let document = Document {
-        name: stem,
-        width,
-        height,
-        resolution: 72.0,
-        color_space: "sRGB".to_string(),
-        bit_depth: 8,
-        dirty: false,
-        seed: 1,
-    };
-    let mut layers = Vec::new();
-    let layer_count = imported.layers.len();
-    let selected_layer = if layer_count == 1 {
-        let layer = imported.layers.into_iter().next().expect("un calque SVG");
-        let id = "l-1".to_string();
-        layers.push(
-            Layer::new(id.clone(), layer_base, LayerKind::Vector)
-                .with_subtitle("Vecteur")
-                .with_vector(layer.data),
-        );
-        Some(id)
-    } else {
-        let group_id = "l-1".to_string();
-        layers.push(Layer::new(group_id.clone(), layer_base, LayerKind::Group));
-        let mut name_counts: BTreeMap<String, usize> = BTreeMap::new();
-        let mut top_child = None;
-        for (next_id, layer) in (2u32..).zip(imported.layers.into_iter().rev()) {
-            let base = layer.name.trim();
-            let base = if base.is_empty() { "Tracé" } else { base };
-            let count = name_counts.entry(base.to_string()).or_insert(0);
-            *count += 1;
-            let child_name = if *count == 1 {
-                base.to_string()
-            } else {
-                format!("{base} {count}")
-            };
-            let id = format!("l-{next_id}");
-            if top_child.is_none() {
-                top_child = Some(id.clone());
-            }
-            layers.push(
-                Layer::new(id, child_name, LayerKind::Vector)
-                    .with_subtitle("Vecteur")
-                    .with_vector(layer.data)
-                    .with_depth(1),
-            );
-        }
-        top_child.or(Some(group_id))
-    };
-    Ok(SessionArchive {
-        schema_version: 1,
-        document: Some(document),
-        layers,
-        selected_layer,
-        content: ContentMap::new(),
-        applied_adjustments: Vec::new(),
-        controls: ControlStore::new(),
-        source_width: width,
-        source_height: height,
-        crop: None,
-        selection: None,
-        preview_bypass: false,
-    })
-}
-
-/// Construit une archive de document depuis une image décodée (import M6).
-fn archive_from_decoded(
-    decoded: DecodedImage,
-    file_name: &str,
-) -> Result<SessionArchive, PixelityError> {
-    let DecodedImage {
-        width,
-        height,
-        pixels,
-        metadata,
-    } = decoded;
-    let expected = (width as usize)
-        .checked_mul(height as usize)
-        .and_then(|pixels_count| pixels_count.checked_mul(4))
-        .ok_or_else(|| PixelityError {
-            code: "invalid_image".to_string(),
-            message: "Dimensions d'image décodée invalides.".to_string(),
-            detail: None,
-        })?;
-    if width == 0 || height == 0 || pixels.len() != expected {
-        return Err(PixelityError {
-            code: "invalid_image".to_string(),
-            message: "Dimensions ou pixels décodés incohérents.".to_string(),
-            detail: None,
-        });
-    }
-    let stem = Path::new(file_name)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .map(str::trim)
-        .filter(|stem| !stem.is_empty())
-        .unwrap_or("document")
-        .to_string();
-    let resolution = metadata
-        .resolution_dpi
-        .filter(|dpi| dpi.is_finite() && *dpi > 0.0)
-        .unwrap_or(72.0);
-    let color_space = metadata
-        .color_space
-        .filter(|profile| !profile.trim().is_empty())
-        .unwrap_or_else(|| "sRGB".to_string());
-    let document = Document {
-        name: stem,
-        width,
-        height,
-        resolution,
-        color_space,
-        bit_depth: 8,
-        dirty: false,
-        seed: 1,
-    };
-    let layer = Layer::new("l-1", "Image", LayerKind::Raster)
-        .with_subtitle(format!("{width} × {height} px"));
-    let grid = TileGrid::from_fn(width, height, |x, y| {
-        let offset = ((y as usize) * width as usize + x as usize) * 4;
-        Rgba8::new(
-            pixels[offset],
-            pixels[offset + 1],
-            pixels[offset + 2],
-            pixels[offset + 3],
-        )
-    });
-    let mut content = ContentMap::new();
-    content.set_raster("l-1", Arc::new(grid));
-    Ok(SessionArchive {
-        schema_version: 1,
-        document: Some(document),
-        layers: vec![layer],
-        selected_layer: Some("l-1".to_string()),
-        content,
-        applied_adjustments: Vec::new(),
-        controls: ControlStore::new(),
-        source_width: width,
-        source_height: height,
-        crop: None,
-        selection: None,
-        preview_bypass: false,
-    })
 }
 
 #[cfg(test)]

@@ -9,8 +9,10 @@
 
 pub mod actor;
 pub mod archive;
+mod bounds;
 pub mod command;
 pub mod demo;
+mod geometry;
 pub mod ports;
 pub mod session;
 

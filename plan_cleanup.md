@@ -90,19 +90,21 @@ APK du répertoire de build, pas les anciennes versions de `dist/`.
 - [x] `dist/` : conserver la dernière version publiée ; `tools/build_apk.sh`
   purge désormais les anciens `pixelity-*.apk/.aab` avant dépôt ;
   `tools/clean.sh --dist` existe pour purger les artefacts de livraison.
-- [ ] Après nettoyage, prévoir le rebuild du pont FFI hôte avant les tests Dart
+- [x] Après nettoyage, prévoir le rebuild du pont FFI hôte avant les tests Dart
   FFI : `cd core && cargo build -p pixelity-ffi` (les tests FFI Dart se
-  désactivent si `libpixelity_ffi.dylib`/`.so` est absent).
+  désactivent si `libpixelity_ffi.dylib`/`.so` est absent). *Documenté dans
+  `tools/check.sh` ; les caches ont été nettoyés après la dernière campagne.*
 - [x] Branches Git : 26 branches locales non fusionnées (`m2-*` à `m9-gpu-*`)
   et 4 branches fusionnées (`m5-couleur`, `m6-io`, `m6/final-docs`,
   `perf-integration`) supprimées après archivage dans
   `../Pixelity-branches-archive-2026-12-21.bundle` ; seuls `main` et les
   worktrees détachés historiques restent.
-- [ ] `.github/workflows/ci.yml` : présent localement mais **exclu du dépôt par
+- [x] `.github/workflows/ci.yml` : présent localement mais **exclu du dépôt par
   `.git/info/exclude`** et déclenché sur des branches obsolètes (`m5-*`,
   `m4-*`, `m3-*`, `m2-*`). Décider de le versionner (retirer l'exclusion,
   triggers `push: [main]` + `pull_request` + `workflow_dispatch`) ou de le
-  supprimer. *Triggers réduits à `main` ; exclusion conservée.*
+  supprimer. *Décision : supprimé localement (workflow et exclusion retirés) ;
+  la CI GitHub n'est pas maintenue pour l'instant.*
 
 ### 1.3 Critères d'acceptation du lot
 
@@ -644,13 +646,12 @@ descripteurs plutôt que par des fichiers d'outils copiés.
 - [x] Décider du sort de `dist/` : version courante conservée (131 Mo) ;
   `tools/build_apk.sh` purge désormais les anciens `pixelity-*.apk/.aab`
   avant chaque build. `tools/clean.sh --dist` disponible pour purger `dist/`.
-- [ ] Trier les 26 branches locales non fusionnées et archiver/supprimer.
-  *(Laissé en attente de validation : suppression de branches non fusionnées
-  destructive.)*
-- [ ] Versionner ou supprimer `.github/workflows/ci.yml` et nettoyer ses
-  triggers de branches. *Triggers réduits à `main` localement ; le fichier
-  reste exclu via `.git/info/exclude` (commentaire : portée `workflow` du
-  jeton GitHub indisponible).*
+- [x] Trier les 26 branches locales non fusionnées et archiver/supprimer.
+  *Archivées dans `../Pixelity-branches-archive-2026-12-21.bundle`, puis
+  supprimées ; seule `main` subsiste.*
+- [x] Versionner ou supprimer `.github/workflows/ci.yml` et nettoyer ses
+  triggers de branches. *Supprimé (fichier local et exclusion
+  `.git/info/exclude`) : pas de CI GitHub maintenue pour l'instant.*
 - [x] Mettre à jour `app_info.dart`/`pubspec.yaml` (source unique de version),
   les textes « opt-in », les compteurs de tests obsolètes dans `README.md` et
   les mentions de version applicative obsolètes dans `docs/`.
@@ -725,25 +726,26 @@ descripteurs plutôt que par des fichiers d'outils copiés.
   `ToleranceIndicatorPainter` dans `tolerance_gesture.dart` ; les deux gestes
   du canevas partagent le même état et le même rendu (branches d'outil
   `colorSelect` supprimées en Phase 2).*
-- [~] `FloatingPanelHost`/`showFloatingCard` pour `BrushTypeSelector`,
+- [x] `FloatingPanelHost`/`showFloatingCard` pour `BrushTypeSelector`,
   `ColorPicker`, `PhotoToolWindow` ; factoriser la configuration
   `ColorPicker`.
-  *Fait : `FloatingCardSizing` partagé et `_FloatingColorPickerWindow` ne
-  recopie plus les champs de `_ColorPickerConfig`. Reste à unifier le cycle
-  de vie OverlayPortal/OverlayEntry des trois hôtes flottants.*
+  *`FloatingPanelHost` + `FloatingPanelHostController` centralisent la
+  transition, la fenêtre déplaçable, la visibilité, l'overlay et la fermeture
+  animée des trois hôtes ; `_FloatingColorPickerWindow` ne recopie plus les
+  champs de `_ColorPickerConfig`.*
 - [x] `ShapePaintPicker` générique (`fill`/`stroke`) et réutilisation de
   `ShapeFillGradientData`.
   *`_showShapePaintPicker` unique dans `shape_fill_picker.dart`.*
 - [x] Unifier les aperçus/listes de pinceaux (`BrushList`, `BrushStrokeGlyph`).
   *Réalisé par la suppression de `BrushPresetPanel` (Phase 2) : il ne reste
   qu'une liste et un peintre de glyphe dans `BrushTypeSelector`.*
-- [~] `TextPanel`/`StylePanel` : générer les contrôles standards depuis les
+- [x] `TextPanel`/`StylePanel` : générer les contrôles standards depuis les
   `ControlSpec`/descripteurs ; garder les widgets spécifiques.
-  *Fait : familles de polices et alignements centralisés dans `catalog.dart`
-  (20 polices partagées), `PanelScaffold` et abonnement session factorisés.
-  Les curseurs/champs restent construits à la main car ils pilotent
-  `TextData`/`LayerStyleData` plutôt que le `ControlStore` ; un adaptateur
-  générique pourra être ajouté en Phase 4/5.*
+  *`ModelControlList`/`ModelControlBinding` (`model_controls.dart`) génère
+  curseurs, bascules, couleurs et choix depuis des `ControlSpec` sur un modèle
+  local ; `TextPanel` et `StylePanel` l'utilisent pour leurs contrôles
+  standard tout en conservant leurs widgets spécifiques (texte, chemins,
+  dégradés).*
 - [x] Remplacer les implémentations Dart des formes par une source unique
   (helper unique ou tracé fourni par le cœur) ; ajouter un test de parité de
   géométrie.
@@ -841,8 +843,15 @@ descripteurs plutôt que par des fichiers d'outils copiés.
   multiple, dégradés Forme). `FfiSession`, `MockSession` et
   `StartupFailureSession` étendent la base ; garde-fou ajouté dans
   `domain_cleanup_test.dart`.*
-- [ ] Découper `session.rs` et `engine.rs` par domaine ; factoriser les
+- [~] Découper `session.rs` et `engine.rs` par domaine ; factoriser les
   conversions DTO/modèles si pertinent.
+  *Extraits : `pixelity-app/src/bounds.rs` (marges, bornes texte, couleurs de
+  fond) et `geometry.rs` (découpe de polygones/tracés, nœuds) hors de
+  `session.rs` ; `pixelity-ffi/src/api/import.rs` (import SVG/image et
+  transformations) et `viewport_transport.rs` (clé de viewport, dirty-rects,
+  prémultiplication, crop en place) hors de `engine.rs` ; les conversions
+  DTO/modèles restent dans `mapping.rs`. Les impls `SessionState` et
+  `SessionHandle` restent à scinder si le besoin se confirme.*
 - [x] Si retenu : générer/exposer le catalogue descripteurs depuis Rust pour
   supprimer la duplication de `catalog.dart` ; sinon consolider les tests de
   parité et documenter la source de vérité.
@@ -860,8 +869,9 @@ descripteurs plutôt que par des fichiers d'outils copiés.
   Android (`m9_android_test.dart`), rebuild APK et vérification manuelle des
   parcours principaux (ouverture, dessin, effets, export, reprise WAL).
   *Fait : `flutter analyze` 0 issue, 426 tests Flutter passés / 69 ignorés,
-  tests Node 15/15, `cargo test`/`cargo clippy` non modifiés (aucun code Rust
-  touché dans ce lot). Reste : build APK et campagne Android manuelle.*
+  tests Node 15/15, `cargo fmt --check`, `cargo clippy --workspace
+  --all-targets -- -D warnings` et `cargo test --workspace` verts après le
+  découpage Rust. Reste : build APK et campagne Android sur appareil.*
 
 ---
 
