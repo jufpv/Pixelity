@@ -439,13 +439,17 @@ class _TextOptionWindow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sizing = FloatingCardSizing.compact(context);
+    final halfScreen = MediaQuery.sizeOf(context).height * 0.5;
+    final maxHeight = halfScreen < sizing.maxHeight
+        ? halfScreen
+        : sizing.maxHeight;
     return FloatingWindow(
       windowKey: ValueKey('text-$kind-window'),
       surfaceBuilder: (context, child) => child,
       child: FloatingCard(
         title: kind == 'font' ? 'Police' : 'Graisse',
         width: sizing.width,
-        maxHeight: sizing.maxHeight,
+        maxHeight: maxHeight,
         dragHandleKey: ValueKey('text-$kind-window-drag-handle'),
         closeButtonKey: ValueKey('text-$kind-window-close'),
         onClose: onClose,
@@ -455,26 +459,30 @@ class _TextOptionWindow extends StatelessWidget {
           builder: (context, _) {
             final data = _currentTextData(session);
             if (kind == 'font') {
-              return _TextSelectDropdown(
-                fieldKey: const ValueKey('text-font-choice'),
-                dropdownKey: const ValueKey('text-font-dropdown'),
-                label: 'Police',
-                value: data.fontFamily,
+              return _TextOptionList(
+                key: const ValueKey('text-font-choice'),
+                optionKeyPrefix: 'text-font-option-',
                 options: textFontFamilies,
-                onChanged: (v) => _applyTextFont(session, v),
+                selected: data.fontFamily,
+                previewFontFamily: true,
+                onSelected: (value) {
+                  _applyTextFont(session, value);
+                  onClose();
+                },
               );
             }
-            return _TextSelectDropdown(
-              fieldKey: const ValueKey('text-weight-choice'),
-              dropdownKey: const ValueKey('text-weight-dropdown'),
-              label: 'Graisse',
-              value: _weightLabelFor(data.fontWeight),
+            final selected = _weightLabelFor(data.fontWeight);
+            return _TextOptionList(
+              key: const ValueKey('text-weight-choice'),
+              optionKeyPrefix: 'text-weight-option-',
               options: _textWeightLabels.keys.toList(growable: false),
-              onChanged: (v) {
-                final weight = _textWeightLabels[v];
+              selected: selected,
+              onSelected: (value) {
+                final weight = _textWeightLabels[value];
                 if (weight != null) {
-                  _applyTextWeight(session, v, weight);
+                  _applyTextWeight(session, value, weight);
                 }
+                onClose();
               },
             );
           },
@@ -484,88 +492,104 @@ class _TextOptionWindow extends StatelessWidget {
   }
 }
 
-class _TextSelectDropdown extends StatelessWidget {
-  const _TextSelectDropdown({
-    required this.fieldKey,
-    required this.dropdownKey,
-    required this.label,
-    required this.value,
+class _TextOptionList extends StatelessWidget {
+  const _TextOptionList({
+    super.key,
+    required this.optionKeyPrefix,
     required this.options,
-    required this.onChanged,
+    required this.selected,
+    required this.onSelected,
+    this.previewFontFamily = false,
   });
 
-  final Key fieldKey;
-  final Key dropdownKey;
-  final String label;
-  final String value;
+  final String optionKeyPrefix;
   final List<String> options;
-  final ValueChanged<String> onChanged;
+  final String selected;
+  final ValueChanged<String> onSelected;
+  final bool previewFontFamily;
 
   @override
   Widget build(BuildContext context) {
-    final selected = options.contains(value) ? value : options.first;
-    return Padding(
-      key: fieldKey,
-      padding: const EdgeInsets.fromLTRB(0, Gaps.s, 0, Gaps.xs),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: Gaps.m),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(label, style: const TextStyle(fontSize: 11, color: Pal.textDim)),
-          const SizedBox(height: 6),
-          SizedBox(
-            width: double.infinity,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Pal.surfaceAlt,
-                borderRadius: BorderRadius.circular(Radii.s),
-                border: Border.all(color: Pal.border),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gaps.s),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    key: dropdownKey,
-                    value: selected,
-                    isExpanded: true,
-                    isDense: true,
-                    dropdownColor: Pal.surfaceHigh,
-                    borderRadius: BorderRadius.circular(Radii.s),
-                    menuMaxHeight: 480,
-                    icon: const Icon(
-                      Icons.expand_more,
-                      size: 18,
-                      color: Pal.textDim,
+          for (final option in options)
+            _TextOptionRow(
+              key: ValueKey('$optionKeyPrefix$option'),
+              label: option,
+              selected: option == selected,
+              fontFamily: previewFontFamily ? option : null,
+              onTap: () => onSelected(option),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TextOptionRow extends StatelessWidget {
+  const _TextOptionRow({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.fontFamily,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final String? fontFamily;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: label,
+      child: Material(
+        color: selected ? Pal.accentSoft : Colors.transparent,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: selected
+                ? Pal.accent.withValues(alpha: 0.55)
+                : Colors.transparent,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const StadiumBorder(),
+          hoverColor: Colors.white.withValues(alpha: 0.12),
+          child: SizedBox(
+            height: 40,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: fontFamily ?? UiFont.family,
+                        fontSize: 12,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: selected ? Colors.white : Pal.text,
+                      ),
                     ),
-                    style: const TextStyle(
-                      fontFamily: UiFont.family,
-                      fontSize: 12,
-                      color: Pal.text,
-                    ),
-                    items: [
-                      for (final option in options)
-                        DropdownMenuItem<String>(
-                          value: option,
-                          child: Text(
-                            option,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontFamily: UiFont.family,
-                              fontSize: 12,
-                              color: Pal.text,
-                            ),
-                          ),
-                        ),
-                    ],
-                    onChanged: (next) {
-                      if (next != null) onChanged(next);
-                    },
                   ),
-                ),
+                  if (selected)
+                    const Icon(Icons.check, size: 15, color: Colors.white),
+                ],
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }

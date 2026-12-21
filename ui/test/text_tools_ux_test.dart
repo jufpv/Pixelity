@@ -228,7 +228,7 @@ void main() {
   });
 
   testWidgets(
-    'pilule Texte : police et graisse en fenêtres flottantes, alignement en 4 icônes',
+    'pilule Texte : police et graisse en fenêtres flottantes directes, alignement en 4 icônes',
     (tester) async {
       final session = MockSession();
       addTearDown(session.dispose);
@@ -292,37 +292,46 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('text-align-center')), findsNothing);
 
-      // Police : fenêtre flottante avec menu déroulant.
+      // Police : fenêtre flottante basse, options directement dans la liste
+      // (pas de menu déroulant).
       final fontButton = find.byKey(const ValueKey('text-font-button'));
       await tester.tap(fontButton);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('text-font-window')), findsOneWidget);
-      final fontDropdown = find.byKey(const ValueKey('text-font-dropdown'));
-      expect(fontDropdown, findsOneWidget);
-      await tester.tap(fontDropdown);
+      final fontWindow = find.byKey(const ValueKey('text-font-window'));
+      expect(fontWindow, findsOneWidget);
+      expect(
+        tester.getSize(fontWindow).height,
+        lessThanOrEqualTo(900 * 0.5 + 0.5),
+      );
+      expect(find.byType(DropdownButton<String>), findsNothing);
+      expect(find.byKey(const ValueKey('text-font-dropdown')), findsNothing);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('text-font-option-Roboto')),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Roboto').last);
+      await tester.tap(find.byKey(const ValueKey('text-font-option-Roboto')));
       await tester.pumpAndSettle();
       expect(session.selectedLayer!.text!.fontFamily, 'Roboto');
-      await tester.tap(find.byKey(const ValueKey('text-font-window-close')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('text-font-window')), findsNothing);
+      expect(fontWindow, findsNothing);
 
-      // Graisse : fenêtre flottante avec menu déroulant.
+      // Graisse : fenêtre flottante basse, options directement dans la liste.
       final weightButton = find.byKey(const ValueKey('text-weight-button'));
       await tester.tap(weightButton);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('text-weight-window')), findsOneWidget);
-      final weightDropdown = find.byKey(const ValueKey('text-weight-dropdown'));
-      expect(weightDropdown, findsOneWidget);
-      await tester.tap(weightDropdown);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Bold 700').last);
+      final weightWindow = find.byKey(const ValueKey('text-weight-window'));
+      expect(weightWindow, findsOneWidget);
+      expect(
+        tester.getSize(weightWindow).height,
+        lessThanOrEqualTo(900 * 0.5 + 0.5),
+      );
+      expect(find.byType(DropdownButton<String>), findsNothing);
+      expect(find.byKey(const ValueKey('text-weight-dropdown')), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('text-weight-option-Bold 700')),
+      );
       await tester.pumpAndSettle();
       expect(session.selectedLayer!.text!.fontWeight, 700);
-      await tester.tap(find.byKey(const ValueKey('text-weight-window-close')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('text-weight-window')), findsNothing);
+      expect(weightWindow, findsNothing);
     },
   );
 }
