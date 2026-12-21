@@ -117,20 +117,17 @@ const Map<String, String> legacySelectionTools = {
 /// Outil de sélection de calques par clic ou lasso rectangulaire.
 const String layerSelectToolId = 'layerSelect';
 
-/// Pilule principale supérieure : la Main seule.
-const List<String> primaryHandToolIds = ['hand'];
-
-/// Pilule indépendante sous la Main : Sélection de calque.
+/// Pilule principale supérieure : Sélection de calque.
 const List<String> primaryLayerSelectionToolIds = [layerSelectToolId];
 
 /// Seconde pilule principale : Sélection de pixels (forme Rectangle ou
 /// Couleur intégrée).
 const List<String> primarySelectionToolIds = [selectToolId];
 
-/// Outils épinglés dans les pilules principales, dans cet ordre : Main,
-/// Sélection de calque, puis Sélection de pixels.
+/// Outils épinglés dans les pilules principales, dans cet ordre : Sélection
+/// de calque puis Sélection de pixels. La Main n'a pas de bouton : c'est le
+/// mode racine quand on revient en arrière.
 const List<String> primaryToolIds = [
-  ...primaryHandToolIds,
   ...primaryLayerSelectionToolIds,
   ...primarySelectionToolIds,
 ];

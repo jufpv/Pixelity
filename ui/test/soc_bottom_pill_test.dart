@@ -500,7 +500,7 @@ void main() {
     );
 
     testWidgets(
-      'migrer la Main ne montre ni pilule du bas ni panneau latéral',
+      'la Main est le mode racine sans bouton, pilule ni panneau latéral',
       (tester) async {
         _useSurface(tester, const Size(1200, 1200));
         final session = MockSession();
@@ -517,11 +517,15 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey('rail-tool-hand')));
-        await tester.pumpAndSettle();
-        expect(session.activeToolId, 'hand');
+        expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
         expect(find.byType(BottomToolPill), findsNothing);
-        expect(find.byType(ToolSettingsPanel), findsNothing);
+        // Un outil non migré (Recadrage) ouvre son panneau latéral ; le
+        // mode racine (Main) n'a pas de bouton.
+        await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
+        await tester.pumpAndSettle();
+        expect(session.activeToolId, 'crop');
+        expect(find.byType(ToolSettingsPanel), findsOneWidget);
+        expect(find.byType(BottomToolPill), findsNothing);
       },
     );
   });

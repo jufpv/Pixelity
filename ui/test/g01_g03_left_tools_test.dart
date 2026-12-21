@@ -88,9 +88,10 @@ void main() {
         expect(find.byType(ToolSettingsPanel), findsNothing);
         expect(find.byType(BottomToolPill), findsNothing);
         expect(
-          find.byKey(const ValueKey('rail-pill-primary-tools')),
+          find.byKey(const ValueKey('rail-pill-layer-select-tools')),
           findsOneWidget,
         );
+        expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
         expect(
           find.byKey(const ValueKey('rail-pill-drawing-tools')),
           findsOneWidget,

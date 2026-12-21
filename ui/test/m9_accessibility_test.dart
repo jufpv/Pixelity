@@ -138,7 +138,7 @@ void main() {
     final semantics = tester.ensureSemantics();
     final session = MockSession();
     addTearDown(session.dispose);
-    session.selectTool('hand');
+    session.selectTool(catalog.layerSelectToolId);
     session.selectLayer('l-bg');
 
     await tester.pumpWidget(
@@ -149,12 +149,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final hand = catalog.toolById('hand')!;
-    final handTooltip = hand.shortcut == null
-        ? hand.name
-        : '${hand.name}  ·  ${hand.shortcut}';
+    final layerSelect = catalog.toolById(catalog.layerSelectToolId)!;
+    final handTooltip = layerSelect.shortcut == null
+        ? layerSelect.name
+        : '${layerSelect.name}  ·  ${layerSelect.shortcut}';
     expect(
-      tester.getSemantics(find.byKey(const ValueKey('rail-tool-hand'))),
+      tester.getSemantics(
+        find.byKey(const ValueKey('rail-tool-layerSelect')),
+      ),
       isSemantics(
         label: handTooltip,
         isButton: true,

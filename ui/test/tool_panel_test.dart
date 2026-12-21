@@ -112,9 +112,12 @@ void main() {
     expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
     expect(find.byKey(const ValueKey('rail-pill-crop-tools')), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('rail-pill-primary-tools')),
+      find.byKey(const ValueKey('rail-pill-layer-select-tools')),
       findsOneWidget,
     );
+    // La Main n'a pas de bouton ni de pilule : c'est le mode racine.
+    expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-pill-primary-tools')), findsNothing);
     expect(find.byKey(const ValueKey('rail-pill-lower-tools')), findsNothing);
     final layerSelectButton = find.byKey(
       const ValueKey('rail-tool-layerSelect'),
@@ -151,9 +154,6 @@ void main() {
     final arrangeSize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-arrange-tools')),
     );
-    final primarySize = tester.getSize(
-      find.byKey(const ValueKey('rail-pill-primary-tools')),
-    );
     final layerSelectSize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-layer-select-tools')),
     );
@@ -166,10 +166,9 @@ void main() {
     expect(arrangeSize.width, drawingSize.width);
     expect(layerSelectSize.width, drawingSize.width);
     expect(find.byKey(const ValueKey('rail-pill-warp-tools')), findsNothing);
-    // Dans l'en-tête, le switch est horizontal ; les pilules d'outils sont
-    // verticales dans la colonne de droite.
-    expect(primarySize.width, 46);
-    expect(primarySize.height, 40 + 6);
+    // Dans l'en-tête, les pilules d'outils sont verticales dans la colonne
+    // de droite.
+    expect(layerSelectSize.width, 46);
     expect(layerSelectSize.height, 40 + 6);
     expect(selectionSize.width, 46);
     expect(selectionSize.height, 40 + 6);
@@ -177,8 +176,8 @@ void main() {
     expect(photoSize.height, 40 + 6);
     expect(arrangeSize.height, 40 + 6);
     expect(cropSize.height, 40 + 6);
-    // Ordre vertical à droite : Main, Sélection de calque, Disposition,
-    // Recadrage, sélection pixel, dessin puis photo.
+    // Ordre vertical à droite : Sélection de calque, Disposition, Recadrage,
+    // sélection pixel, dessin puis photo.
     final photoTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-photo-tools')))
         .dy;
@@ -197,10 +196,6 @@ void main() {
     final layerSelectTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-layer-select-tools')))
         .dy;
-    final primaryTop = tester
-        .getTopLeft(find.byKey(const ValueKey('rail-pill-primary-tools')))
-        .dy;
-    expect(primaryTop, lessThan(layerSelectTop));
     expect(layerSelectTop, lessThan(arrangeTop));
     expect(arrangeTop, lessThan(cropTop));
     expect(cropTop, lessThan(selectionTop));
@@ -211,8 +206,8 @@ void main() {
     final backRect = tester.getRect(
       find.byKey(const ValueKey('editor-back-pill')),
     );
-    final primaryRect = tester.getRect(
-      find.byKey(const ValueKey('rail-pill-primary-tools')),
+    final layerSelectRect = tester.getRect(
+      find.byKey(const ValueKey('rail-pill-layer-select-tools')),
     );
     final selectionRect = tester.getRect(
       find.byKey(const ValueKey('rail-pill-selection-tools')),
@@ -227,15 +222,12 @@ void main() {
     expect(railRect.width, closeTo(46, 0.5));
     expect(railRect.top, closeTo(62, 0.5));
     expect(railRect.bottom, closeTo(900 - 8, 0.5));
-    expect(primaryRect.right, closeTo(1200 - 8, 0.5));
-    expect(primaryRect.width, 46);
-    expect(primaryRect.height, 40 + 6);
-    expect(primaryRect.top, greaterThanOrEqualTo(railRect.top));
-    expect(primaryRect.bottom, lessThanOrEqualTo(railRect.bottom));
-    expect(primaryRect.center.dx, closeTo(railRect.center.dx, 1));
-    final layerSelectRect = tester.getRect(
-      find.byKey(const ValueKey('rail-pill-layer-select-tools')),
-    );
+    expect(layerSelectRect.right, closeTo(1200 - 8, 0.5));
+    expect(layerSelectRect.width, 46);
+    expect(layerSelectRect.height, 40 + 6);
+    expect(layerSelectRect.top, greaterThanOrEqualTo(railRect.top));
+    expect(layerSelectRect.bottom, lessThanOrEqualTo(railRect.bottom));
+    expect(layerSelectRect.center.dx, closeTo(railRect.center.dx, 1));
     final arrangeRect = tester.getRect(
       find.byKey(const ValueKey('rail-pill-arrange-tools')),
     );
@@ -246,44 +238,39 @@ void main() {
       find.byKey(const ValueKey('rail-pill-drawing-tools')),
     );
     expect(selectionRect.center.dx, closeTo(railRect.center.dx, 1));
-    expect(layerSelectRect.top, greaterThan(primaryRect.bottom));
     expect(arrangeRect.top, greaterThan(layerSelectRect.bottom));
     expect(cropRect.top, greaterThan(arrangeRect.bottom));
     expect(selectionRect.top, greaterThan(cropRect.bottom));
     expect(drawingRect.top, greaterThan(selectionRect.bottom));
     expect(drawingRect.top - selectionRect.bottom, closeTo(6, 0.5));
     expect(cropRect.top - arrangeRect.bottom, closeTo(6, 0.5));
-    expect(layerSelectRect.top - primaryRect.bottom, closeTo(6, 0.5));
+    expect(layerSelectRect.top, greaterThanOrEqualTo(railRect.top));
+    expect(arrangeRect.top - layerSelectRect.bottom, closeTo(6, 0.5));
     expect(docRect.center.dx, lessThan(600));
     // La pilule secondaire gauche a disparu ; Réglages vit dans la pilule photo.
     final photoPill = find.byKey(const ValueKey('rail-pill-photo-tools'));
-    final primaryPill = find.byKey(const ValueKey('rail-pill-primary-tools'));
-    // La Main a sa pilule dédiée ; Sélection de calque est dans une pilule
-    // indépendante juste en dessous.
+    final layerSelectPill = find.byKey(
+      const ValueKey('rail-pill-layer-select-tools'),
+    );
+    // La Main n'a pas de bouton : Sélection de calque est seule dans la
+    // pilule principale, sous forme de bouton standard.
     expect(
       find.descendant(
-        of: primaryPill,
+        of: layerSelectPill,
         matching: find.byType(PillSwitch<String>),
       ),
       findsNothing,
     );
     expect(
       find.descendant(
-        of: primaryPill,
+        of: layerSelectPill,
         matching: find.byKey(const ValueKey('rail-tool-hand')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: primaryPill,
-        matching: find.byKey(const ValueKey('rail-tool-layerSelect')),
       ),
       findsNothing,
     );
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('rail-pill-layer-select-tools')),
+        of: layerSelectPill,
         matching: find.byKey(const ValueKey('rail-tool-layerSelect')),
       ),
       findsOneWidget,
@@ -423,7 +410,7 @@ void main() {
     expect(find.byKey(const ValueKey('rail-tool-pathText')), findsNothing);
     // Les boutons inactifs ont une icône blanche ; l'outil actif (pinceau)
     // a un fond rond blanc et une icône noire.
-    for (final key in const ['rail-tool-hand', 'rail-tool-photo']) {
+    for (final key in const ['rail-tool-arrange', 'rail-tool-photo']) {
       final icon = tester.widget<Icon>(
         find.descendant(
           of: find.byKey(ValueKey(key)),
@@ -444,8 +431,8 @@ void main() {
     expect(activeMaterial.shape, const CircleBorder());
     // Tous les boutons de pilule (outils et panneaux) partagent la même taille
     // et donc la même zone de clic.
-    final handSize = tester.getSize(
-      find.byKey(const ValueKey('rail-tool-hand')),
+    final standardButtonSize = tester.getSize(
+      find.byKey(const ValueKey('rail-tool-layerSelect')),
     );
     for (final key in const [
       'rail-tool-arrange',
@@ -453,22 +440,20 @@ void main() {
       'rail-tool-photo',
     ]) {
       final size = tester.getSize(find.byKey(ValueKey(key)));
-      expect(size, handSize, reason: 'taille de bouton différente pour $key');
+      expect(
+        size,
+        standardButtonSize,
+        reason: 'taille de bouton différente pour $key',
+      );
     }
-    // La pilule principale contient la seule Main, la pilule suivante la
-    // seule Sélection de calque, la troisième la seule Sélection de pixels.
+    // La Main n'a pas de bouton ; la pilule principale contient la seule
+    // Sélection de calque, la suivante la seule Sélection de pixels.
     final selectionPill = find.byKey(
       const ValueKey('rail-pill-selection-tools'),
     );
-    final layerSelectPill = find.byKey(
-      const ValueKey('rail-pill-layer-select-tools'),
-    );
-    final pillById = {
-      'hand': primaryPill,
-      'layerSelect': layerSelectPill,
-      'select': selectionPill,
-    };
-    final primaryIds = ['hand', 'layerSelect', 'select'];
+    final pillById = {'layerSelect': layerSelectPill, 'select': selectionPill};
+    final primaryIds = ['layerSelect', 'select'];
+    expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-wand')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
     for (final id in primaryIds) {
@@ -513,16 +498,8 @@ void main() {
         findsNothing,
       );
     }
-    // Chaque pilule respecte son ordre vertical : Main, puis Sélection de
-    // calque, puis Sélection de pixels.
-    expect(
-      tester.getTopLeft(find.byKey(const ValueKey('rail-tool-hand'))).dy,
-      lessThan(
-        tester
-            .getTopLeft(find.byKey(const ValueKey('rail-tool-layerSelect')))
-            .dy,
-      ),
-    );
+    // Chaque pilule respecte son ordre vertical : Sélection de calque puis
+    // Sélection de pixels.
     expect(
       tester.getTopLeft(find.byKey(const ValueKey('rail-tool-layerSelect'))).dy,
       lessThan(
@@ -533,7 +510,7 @@ void main() {
     expect(find.byKey(const ValueKey('rail-tool-wand')), findsNothing);
     expect(
       find.descendant(
-        of: primaryPill,
+        of: layerSelectPill,
         matching: find.byKey(const ValueKey('rail-tool-crop')),
       ),
       findsNothing,
@@ -999,14 +976,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('rail-tool-zoom')), findsNothing);
-    expect(find.byKey(const ValueKey('rail-tool-hand')), findsOneWidget);
-    final handTop = tester
-        .getTopLeft(find.byKey(const ValueKey('rail-tool-hand')))
-        .dy;
-    final nextTop = tester
+    expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
+    final layerSelectTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-tool-layerSelect')))
         .dy;
-    expect(handTop, lessThan(nextTop));
+    final nextTop = tester
+        .getTopLeft(find.byKey(const ValueKey('rail-tool-select')))
+        .dy;
+    expect(layerSelectTop, lessThan(nextTop));
 
     // À l'ouverture, seuls les outils sont visibles ; les options n'apparaissent
     // qu'après sélection d'un outil.
@@ -1028,7 +1005,7 @@ void main() {
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byType(BottomToolPill), findsNothing);
     expect(
-      find.byKey(const ValueKey('rail-pill-primary-tools')),
+      find.byKey(const ValueKey('rail-pill-layer-select-tools')),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('rail-tool-layerSelect')), findsOneWidget);
@@ -1086,35 +1063,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final primary = find.byKey(const ValueKey('rail-pill-primary-tools'));
     final layerSelectPill = find.byKey(
       const ValueKey('rail-pill-layer-select-tools'),
     );
     expect(layerSelectPill, findsOneWidget);
-    expect(
-      find.descendant(
-        of: primary,
-        matching: find.byKey(const ValueKey('rail-tool-hand')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: primary,
-        matching: find.byKey(const ValueKey('rail-tool-layerSelect')),
-      ),
-      findsNothing,
-    );
+    expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
     expect(
       find.descendant(
         of: layerSelectPill,
         matching: find.byKey(const ValueKey('rail-tool-layerSelect')),
       ),
       findsOneWidget,
-    );
-    expect(
-      tester.getTopLeft(layerSelectPill).dy,
-      greaterThan(tester.getBottomLeft(primary).dy),
     );
 
     // Sélectionner la Sélection de calque remplace entièrement la colonne
@@ -1131,13 +1090,7 @@ void main() {
     expect(session.activeToolId, 'hand');
     expect(find.byKey(const ValueKey('editor-options-row')), findsNothing);
     expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
-    expect(
-      find.descendant(
-        of: primary,
-        matching: find.byKey(const ValueKey('rail-tool-hand')),
-      ),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
     expect(layerSelectPill, findsOneWidget);
   });
 
@@ -1664,7 +1617,7 @@ void main() {
       // Les boutons de la pastille ont la taille standard des boutons de
       // pilule (40 × 40) ; le zoom n'a pas de fond décoré.
       final standardButtonSize = tester.getSize(
-        find.byKey(const ValueKey('rail-tool-hand')),
+        find.byKey(const ValueKey('rail-tool-layerSelect')),
       );
       expect(tester.getSize(undoButton), standardButtonSize);
       expect(tester.getSize(zoomChip), standardButtonSize);
@@ -1716,9 +1669,6 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final primaryRect = tester.getRect(
-        find.byKey(const ValueKey('rail-pill-primary-tools')),
-      );
       final layerSelectRect = tester.getRect(
         find.byKey(const ValueKey('rail-pill-layer-select-tools')),
       );
@@ -1737,32 +1687,28 @@ void main() {
       final drawingRect = tester.getRect(
         find.byKey(const ValueKey('rail-pill-drawing-tools')),
       );
-      // La pilule de la Main est en tête, suivie de Sélection de calque,
-      // Disposition, Recadrage, sélection pixel puis dessin.
-      expect(primaryRect.width, 46);
-      expect(primaryRect.height, 40 + 6);
-      expect(primaryRect.right, closeTo(1200 - 8, 0.5));
-      expect(primaryRect.top, greaterThan(60));
+      // La pilule Sélection de calque est en tête (la Main n'a pas de
+      // bouton), suivie de Disposition, Recadrage, sélection pixel puis
+      // dessin.
       expect(layerSelectRect.width, 46);
       expect(layerSelectRect.height, 40 + 6);
+      expect(layerSelectRect.right, closeTo(1200 - 8, 0.5));
+      expect(layerSelectRect.top, greaterThan(60));
       expect(selectionRect.width, 46);
       expect(selectionRect.height, 40 + 6);
       expect(arrangeRect.width, 46);
       expect(arrangeRect.height, 40 + 6);
       expect(cropRect.width, 46);
       expect(cropRect.height, 40 + 6);
-      expect(primaryRect.bottom, lessThan(layerSelectRect.top));
       expect(layerSelectRect.bottom, lessThan(arrangeRect.top));
       expect(arrangeRect.bottom, lessThan(cropRect.top));
       expect(cropRect.top, lessThan(selectionRect.top));
       expect(selectionRect.top, lessThan(drawingRect.top));
-      expect(layerSelectRect.top - primaryRect.bottom, closeTo(6, 0.5));
       expect(arrangeRect.top - layerSelectRect.bottom, closeTo(6, 0.5));
       expect(cropRect.top - arrangeRect.bottom, closeTo(6, 0.5));
       expect(selectionRect.top - cropRect.bottom, closeTo(6, 0.5));
       expect(docRect.center.dx, lessThan(600));
       for (final key in const [
-        'rail-pill-primary-tools',
         'rail-pill-layer-select-tools',
         'rail-pill-arrange-tools',
         'rail-pill-crop-tools',
@@ -1970,18 +1916,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Aucun calque sélectionné : seules les pilules principales (Main et
-      // Sélection de calque) restent disponibles.
+      // Aucun calque sélectionné : seule la pilule Sélection de calque
+      // reste disponible (la Main n'a pas de bouton).
       session.clearLayerSelection();
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('rail-pill-primary-tools')),
-        findsOneWidget,
-      );
       expect(
         find.byKey(const ValueKey('rail-pill-layer-select-tools')),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const ValueKey('rail-pill-primary-tools')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
       for (final key in const [
         'rail-pill-selection-tools',
         'rail-pill-arrange-tools',

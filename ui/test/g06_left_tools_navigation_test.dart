@@ -74,35 +74,33 @@ void _expectLeftToolState(WidgetTester tester, MockSession session, String id) {
 }
 
 void main() {
-  const leftTools = <String>['arrange', 'select', 'hand'];
+  const leftTools = <String>['arrange', 'select'];
 
   testWidgets(
     'les outils de gauche n\'ouvrent plus de panneau latéral et Réglages se referme avec les options',
     (tester) async {
       final session = await _pumpEditor(tester, const Size(1200, 900));
+      expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
 
-      for (var i = 0; i < leftTools.length; i++) {
-        final id = leftTools[i];
+      for (final id in leftTools) {
         if (session.activeToolId != id) {
           await _tapKey(tester, 'rail-tool-$id');
         }
         _expectLeftToolState(tester, session, id);
 
-        if (id == 'hand') {
-          // La barre d'outils reste visible après fermeture des options.
-          expect(
-            find.byKey(const ValueKey('rail-pill-primary-tools')),
-            findsOneWidget,
-          );
-          expect(
-            find.byKey(const ValueKey('rail-pill-drawing-tools')),
-            findsOneWidget,
-          );
-          continue;
-        }
-
-        // Fermer les options de l'outil courant ramène la barre d'outils.
+        // Fermer les options de l'outil courant ramène le mode racine (Main)
+        // et réaffiche la barre d'outils.
         await _closeOptions(tester);
+        expect(session.activeToolId, 'hand');
+        _expectLeftToolState(tester, session, 'hand');
+        expect(
+          find.byKey(const ValueKey('rail-pill-layer-select-tools')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('rail-pill-drawing-tools')),
+          findsOneWidget,
+        );
 
         // Un panneau non lié à un outil s'ouvre correctement depuis Photo...
         await _tapKey(tester, 'rail-tool-photo');

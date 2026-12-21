@@ -13,7 +13,7 @@ void main() {
       expect(catalog.toolById('draw')?.name, 'Dessin');
       expect(catalog.toolById('inconnu'), isNull);
       expect(catalog.toolOwnerId('draw'), 'tool:draw');
-      expect(catalog.isPrimaryTool('hand'), isTrue);
+      expect(catalog.isPrimaryTool('layerSelect'), isTrue);
       expect(catalog.isPrimaryTool('select'), isTrue);
       expect(catalog.isPrimaryTool('wand'), isFalse);
       expect(catalog.isPrimaryTool('draw'), isFalse);

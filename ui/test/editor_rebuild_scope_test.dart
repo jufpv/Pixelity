@@ -49,7 +49,7 @@ void main() {
         find.byKey(const ValueKey('editor-undo-pill')),
       );
       final primaryPillBefore = tester.widget<Pill>(
-        find.byKey(const ValueKey('rail-pill-primary-tools')),
+        find.byKey(const ValueKey('rail-pill-layer-select-tools')),
       );
       final sidebarBefore = tester.widget<ToolRailSidebar>(
         find.byType(ToolRailSidebar),
@@ -107,12 +107,12 @@ void main() {
       expect(
         identical(
           tester.widget<Pill>(
-            find.byKey(const ValueKey('rail-pill-primary-tools')),
+            find.byKey(const ValueKey('rail-pill-layer-select-tools')),
           ),
           primaryPillBefore,
         ),
         isTrue,
-        reason: 'la pilule principale ne doit pas se reconstruire',
+        reason: 'la pilule Sélection de calque ne doit pas se reconstruire',
       );
       expect(
         identical(

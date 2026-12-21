@@ -51,7 +51,7 @@ void main() {
         find.byKey(const ValueKey('editor-undo-pill')),
       );
       final primaryPill = tester.getRect(
-        find.byKey(const ValueKey('rail-pill-primary-tools')),
+        find.byKey(const ValueKey('rail-pill-layer-select-tools')),
       );
       final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
       final layersPanel = tester.getRect(
@@ -66,8 +66,8 @@ void main() {
       expect(rail.width, 46);
       expect(rail.top, closeTo(24 + 8 + 48 + 6, 0.5));
       expect(rail.bottom, closeTo(390 - 20 - 8, 0.5));
-      // La pilule Main / Sélection de calque est en tête de la colonne
-      // d'outils à droite, sous forme d'interrupteur vertical.
+      // La pilule Sélection de calque est en tête de la colonne d'outils à
+      // droite ; la Main n'a pas de bouton (mode racine).
       expect(primaryPill.width, 46);
       expect(primaryPill.right, closeTo(rail.right, 0.5));
       expect(primaryPill.top, greaterThan(rail.top));

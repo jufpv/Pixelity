@@ -38,9 +38,9 @@ Widget Function(Color)? _toolIconBuilder(String toolId) {
 }
 
 /// Indique si la colonne d'outils à droite doit afficher au moins une pilule
-/// complémentaire (hors pilules principales Main et Sélection de calque, qui
-/// vivent en tête de cette colonne). Masquée sur un calque sans outils
-/// (réglage seul ou aucune sélection).
+/// complémentaire (hors pilule principale Sélection de calque, qui vit en
+/// tête de cette colonne). Masquée sur un calque sans outils (réglage seul ou
+/// aucune sélection).
 bool _hasToolRailPills(ImaginSession session) {
   final selectedIds = session.selectedLayerIds;
   final selectedKinds = <LayerKind>{
@@ -57,8 +57,9 @@ bool _hasToolRailPills(ImaginSession session) {
 }
 
 /// Rail d'outils flottant, découpé en pilules en verre :
-/// 1. les outils principaux : Main seule en tête, puis Sélection de calque
-///    dans sa propre pilule juste en dessous ;
+/// 1. Sélection de calque dans sa propre pilule, en tête ; la Main n'a pas
+///    de bouton ni de pilule : c'est le mode racine quand on revient en
+///    arrière ;
 /// 2. Disposition puis Recadrage, chacun dans sa propre pilule ;
 /// 3. sur calque pixel uniquement, juste avant le dessin : Sélection de
 ///    pixels (formes Rectangle ou Couleur) ;
@@ -79,9 +80,8 @@ bool _hasToolRailPills(ImaginSession session) {
 /// [Axis.vertical] (rail gauche historique), les pilules restent empilées.
 ///
 /// Les couleurs appartiennent aux outils (réglage `tool:<id>/color`) et non
-/// plus à une pastille globale du rail. Les pilules principales (Main,
-/// Sélection de calque, Sélection de pixels) sont rendues par
-/// [`PrimaryToolsPill`].
+/// plus à une pastille globale du rail. Les pilules principales (Sélection de
+/// calque, Sélection de pixels) sont rendues par [`PrimaryToolsPill`].
 class ToolRail extends StatelessWidget {
   const ToolRail({
     super.key,
@@ -270,15 +270,8 @@ class ToolRail extends StatelessWidget {
       pills.add(pill);
     }
 
-    // Pilule de la Main seule, en tête de la colonne d'outils à droite.
-    addPill(
-      primaryPill(
-        key: const ValueKey('editor-primary-tools-pill'),
-        pillKey: const ValueKey('rail-pill-primary-tools'),
-        toolIds: catalog.primaryHandToolIds,
-      ),
-    );
-    // Pilule indépendante de Sélection de calque, juste sous la Main.
+    // Pilule de Sélection de calque, en tête de la colonne d'outils à droite.
+    // La Main n'a pas de bouton : c'est le mode racine du retour en arrière.
     addPill(
       primaryPill(
         key: const ValueKey('editor-layer-select-pill'),
@@ -370,8 +363,8 @@ class ToolRail extends StatelessWidget {
   }
 }
 
-/// Pilule d'outils principaux (Main seule, Sélection de calque seule, ou
-/// Sélection de pixels selon [toolIds]).
+/// Pilule d'outils principaux (Sélection de calque ou Sélection de pixels
+/// selon [toolIds]).
 class PrimaryToolsPill extends StatelessWidget {
   const PrimaryToolsPill({
     super.key,
@@ -381,7 +374,7 @@ class PrimaryToolsPill extends StatelessWidget {
     this.fadeMask,
     this.blurFactor = 1.0,
     this.toolIds = catalog.primaryToolIds,
-    this.pillKey = const ValueKey('rail-pill-primary-tools'),
+    this.pillKey = const ValueKey('rail-pill-layer-select-tools'),
   });
 
   final ImaginSession session;
