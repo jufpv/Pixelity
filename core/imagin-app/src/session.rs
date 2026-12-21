@@ -3069,6 +3069,7 @@ impl SessionState {
                 "Netteté" => Some((RetouchKind::Sharpen, "Netteté", "details", 40.0)),
                 "Adoucir" => Some((RetouchKind::Soften, "Adoucir", "blur_circular", 40.0)),
                 "Exposition" => Some((RetouchKind::Dodge, "Exposition", "exposure", 40.0)),
+                "Saturer" => Some((RetouchKind::Saturate, "Saturer", "palette", 40.0)),
                 _ => None,
             },
             // Le mode Déformation de Disposition réutilise le pinceau warp

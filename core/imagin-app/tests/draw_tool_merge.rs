@@ -209,3 +209,40 @@ fn dessin_partage_les_reglages_avec_le_mode_estompe() {
         Some(imagin_core::ControlValue::Number(1.0))
     );
 }
+
+#[test]
+fn dessin_saturer_est_un_mode_de_dessin_sur_les_reglages_communs() {
+    let mut state = new_state(64, 64);
+    apply(&mut state, SessionCommand::SelectTool("draw".to_string()));
+    set_number(&mut state, "tool:draw", "color", 0xFF2040A0u32 as f64);
+    set_number(&mut state, "tool:draw", "size", 24.0);
+    set_number(&mut state, "tool:draw", "hardness", 1.0);
+    set_number(&mut state, "tool:draw", "opacity", 1.0);
+    set_number(&mut state, "tool:draw", "flow", 1.0);
+    set_number(&mut state, "tool:draw", "smoothing", 0.0);
+    set_number(&mut state, "tool:draw", "spacing", 0.08);
+    stroke(&mut state, &[(12.0, 32.0), (52.0, 32.0)]);
+    let baseline = compose_document(&state.document_model()).pixels;
+
+    set_choice(&mut state, "tool:draw", "mode", "Saturer");
+    set_number(&mut state, "tool:draw", "flow", 0.5);
+    stroke(&mut state, &[(20.0, 32.0), (44.0, 32.0)]);
+
+    let snapshot = state.snapshot();
+    let entry = snapshot.history.last().expect("historique");
+    assert_eq!(entry.label, "Saturer — Calque 1");
+    assert_eq!(entry.icon, "palette");
+    assert_ne!(
+        compose_document(&state.document_model()).pixels,
+        baseline,
+        "Saturer doit modifier les couleurs peintes"
+    );
+    assert_eq!(
+        snapshot
+            .controls
+            .iter()
+            .find_map(|c| (c.owner_id == "tool:draw" && c.control_id == "mode")
+                .then_some(c.value.clone())),
+        Some(imagin_core::ControlValue::Choice("Saturer".into()))
+    );
+}

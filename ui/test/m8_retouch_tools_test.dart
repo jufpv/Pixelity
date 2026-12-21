@@ -44,10 +44,8 @@ void main() {
       );
       expect(scrollable, findsOneWidget);
 
-      for (final (id, pillKey) in const [
-        ('detailBrush', 'bottom-pill-detailBrush'),
-        ('patch', 'bottom-pill-patch'),
-      ]) {
+      expect(find.byKey(const ValueKey('rail-tool-detailBrush')), findsNothing);
+      for (final (id, pillKey) in const [('patch', 'bottom-pill-patch')]) {
         final close = find.byKey(const ValueKey('bottom-options-close-button'));
         if (close.evaluate().isNotEmpty) {
           await tester.tap(close);

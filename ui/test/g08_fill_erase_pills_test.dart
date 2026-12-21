@@ -193,6 +193,7 @@ void main() {
         'Netteté',
         'Adoucir',
         'Exposition',
+        'Saturer',
         'Remplissage',
         'Gomme',
       ];
@@ -216,6 +217,7 @@ void main() {
         ('Netteté', Icons.details),
         ('Adoucir', Icons.blur_circular),
         ('Exposition', Icons.brightness_high),
+        ('Saturer', Icons.palette),
         ('Remplissage', Icons.format_color_fill),
       ]) {
         expect(
@@ -386,7 +388,7 @@ void main() {
   );
 
   testWidgets(
-    'Netteté, Adoucir et Exposition restent sur les variables communes',
+    'Netteté, Adoucir, Exposition et Saturer restent sur les variables communes',
     (tester) async {
       final session = await _pumpTool(tester, 'draw');
       final tool = catalog.toolById('draw')!;
@@ -398,7 +400,12 @@ void main() {
       await tester.pumpAndSettle();
 
       final mainPill = find.byKey(const ValueKey('bottom-pill-draw'));
-      for (final mode in const ['Netteté', 'Adoucir', 'Exposition']) {
+      for (final mode in const [
+        'Netteté',
+        'Adoucir',
+        'Exposition',
+        'Saturer',
+      ]) {
         await tester.tap(find.byKey(ValueKey('draw-mode-$mode')));
         await tester.pumpAndSettle();
         expect(session.choiceValue('tool:draw', modeSpec), mode);

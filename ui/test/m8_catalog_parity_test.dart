@@ -217,6 +217,7 @@ void main() {
           'Netteté',
           'Adoucir',
           'Exposition',
+          'Saturer',
           'Remplissage',
           'Gomme',
         ], 'Peinture');

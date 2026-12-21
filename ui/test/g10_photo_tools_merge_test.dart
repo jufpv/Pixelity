@@ -24,6 +24,7 @@ void main() {
         'Netteté',
         'Adoucir',
         'Exposition',
+        'Saturer',
         'Remplissage',
         'Gomme',
       ]);
@@ -50,6 +51,7 @@ void main() {
         'saturate',
         'warp',
         'fill',
+        'detailBrush',
       ]) {
         expect(
           catalog.hiddenRailToolIds.contains(legacy),
@@ -128,6 +130,7 @@ void main() {
       'saturate',
       'warp',
       'fill',
+      'detailBrush',
     ]) {
       expect(
         find.byKey(ValueKey('rail-tool-$hidden')),
@@ -175,27 +178,14 @@ void main() {
     // modes de Dessin : l'ancien bouton lightBrush disparaît du rail.
     expect(find.byKey(const ValueKey('rail-tool-lightBrush')), findsNothing);
 
-    // Remplissage est désormais un mode de Dessin, plus un outil du rail.
+    // Remplissage et Saturer sont désormais des modes de Dessin, plus des
+    // outils du rail.
     expect(find.byKey(const ValueKey('rail-tool-fill')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-tool-detailBrush')), findsNothing);
 
-    // Saturer reste un outil dédié dans la pilule de dessin, sous Dessin.
-    final drawButton = find.byKey(const ValueKey('rail-tool-draw'));
-    final detailButton = find.byKey(const ValueKey('rail-tool-detailBrush'));
-    expect(
-      find.descendant(of: drawingPill, matching: detailButton),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: photoPill, matching: detailButton),
-      findsNothing,
-    );
-    expect(
-      tester.getCenter(detailButton).dy,
-      greaterThan(tester.getCenter(drawButton).dy),
-    );
-
-    // Tampon & réparation rejoint la pilule de dessin, sous Saturer, et
+    // Tampon & réparation reste dans la pilule de dessin, sous Dessin, et
     // quitte la pilule photo.
+    final drawButton = find.byKey(const ValueKey('rail-tool-draw'));
     final patchButton = find.byKey(const ValueKey('rail-tool-patch'));
     expect(
       find.descendant(of: drawingPill, matching: patchButton),
@@ -204,7 +194,7 @@ void main() {
     expect(find.descendant(of: photoPill, matching: patchButton), findsNothing);
     expect(
       tester.getCenter(patchButton).dy,
-      greaterThan(tester.getCenter(detailButton).dy),
+      greaterThan(tester.getCenter(drawButton).dy),
     );
   });
 
@@ -233,6 +223,6 @@ void main() {
     strokeWith('draw', 'Netteté', 'Netteté');
     strokeWith('draw', 'Adoucir', 'Adoucir');
     strokeWith('draw', 'Exposition', 'Exposition');
-    strokeWith('detailBrush', null, 'Saturer');
+    strokeWith('draw', 'Saturer', 'Saturer');
   });
 }

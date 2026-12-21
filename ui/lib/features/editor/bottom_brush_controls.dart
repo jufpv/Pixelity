@@ -89,6 +89,7 @@ class BottomDrawModeSwitch extends StatelessWidget {
     'Netteté' => Icons.details,
     'Adoucir' => Icons.blur_circular,
     'Exposition' => Icons.brightness_high,
+    'Saturer' => Icons.palette,
     'Remplissage' => Icons.format_color_fill,
     'Gomme' => Icons.cleaning_services_outlined,
     _ => Icons.brush,
