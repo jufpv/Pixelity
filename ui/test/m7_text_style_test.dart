@@ -7,7 +7,6 @@ import 'support/mock_session.dart';
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/panels/style_panel.dart';
-import 'package:pixelity/features/editor/panels/text_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 Future<void> _pumpPanel(
@@ -91,64 +90,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('bottom-pill-text-mode')), findsNothing);
     expect(find.byKey(const ValueKey('text-mode-switch')), findsNothing);
-    expect(find.byTooltip('Plus d\'options'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('text-edit-button')));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(TextPanel), findsOneWidget);
-    expect(find.text('Plus d\'options'), findsOneWidget);
-    // Le texte s'édite uniquement dans le canevas ; police, graisse et
-    // alignement vivent désormais dans la pilule de l'outil.
-    expect(find.byKey(const ValueKey('text-content-field')), findsNothing);
-    expect(find.byKey(const ValueKey('text-font-dropdown')), findsNothing);
-    expect(find.byKey(const ValueKey('text-weight-dropdown')), findsNothing);
-    expect(find.byKey(const ValueKey('text-align-choice')), findsNothing);
+    // Le panneau « Plus d'options » et son bouton ont disparu : toutes les
+    // options texte vivent dans la pilule.
+    expect(find.byKey(const ValueKey('text-edit-button')), findsNothing);
+    expect(find.byTooltip('Plus d\'options'), findsNothing);
     expect(find.byKey(const ValueKey('text-font-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('text-weight-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('text-align-button')), findsOneWidget);
-    expect(find.byKey(const ValueKey('text-align-left')), findsNothing);
+    expect(find.byKey(const ValueKey('text-ligatures')), findsOneWidget);
+    expect(find.byKey(const ValueKey('text-convert-outline')), findsOneWidget);
   });
 
   testWidgets(
-    'TextPanel : options avancées sans doublon avec la pilule Texte',
+    'pilule Texte : ligatures et conversion en contour, sans slider de position',
     (tester) async {
       final session = MockSession();
       addTearDown(session.dispose);
-      session.addTextLayer(const TextData(content: 'Bonjour'));
+      session.addTextLayer(const TextData(content: 'Bonjour', ligatures: true));
       final textId = session.selectedLayer!.id;
 
-      await _pumpPanel(tester, TextPanel(session: session));
+      await _pumpEditor(tester, session);
+      await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
+      await tester.pumpAndSettle();
 
-      // Les options déjà présentes dans la pilule (couleur, corps,
-      // interlettrage, interligne) et celles déplacées vers la pilule
-      // (police, graisse, alignement) sont retirées du panneau.
-      expect(find.byKey(const ValueKey('text-font-size')), findsNothing);
-      expect(find.byKey(const ValueKey('text-tracking')), findsNothing);
-      expect(find.byKey(const ValueKey('text-line-height')), findsNothing);
-      expect(find.byKey(const ValueKey('text-color-open')), findsNothing);
-      expect(find.text('Couleur'), findsNothing);
-      expect(find.byKey(const ValueKey('text-content-field')), findsNothing);
-      expect(find.byKey(const ValueKey('text-font-search')), findsNothing);
-      expect(find.byKey(const ValueKey('text-font-dropdown')), findsNothing);
-      expect(find.byKey(const ValueKey('text-weight-dropdown')), findsNothing);
-      expect(find.byKey(const ValueKey('text-align-choice')), findsNothing);
-      expect(find.byType(DropdownButton<String>), findsNothing);
+      expect(find.byKey(const ValueKey('text-pos-x')), findsNothing);
+      expect(find.byKey(const ValueKey('text-pos-y')), findsNothing);
 
-      // Ligatures
-      expect(session.selectedLayer!.text!.ligatures, isTrue);
-      await _tapVisible(tester, find.byKey(const ValueKey('text-ligatures')));
+      // Ligatures : bascule dans la pilule.
+      final ligatures = find.byKey(const ValueKey('text-ligatures'));
+      expect(tester.widget<PillButton>(ligatures).active, isTrue);
+      await _tapVisible(tester, ligatures);
       expect(session.selectedLayer!.text!.ligatures, isFalse);
+      expect(tester.widget<PillButton>(ligatures).active, isFalse);
+      await _tapVisible(tester, ligatures);
+      expect(session.selectedLayer!.text!.ligatures, isTrue);
 
-      // Position
-      await _setSlider(tester, 'text-pos-x', 120);
-      await _setSlider(tester, 'text-pos-y', 240);
-      expect(session.selectedLayer!.text!.x, 120);
-      expect(session.selectedLayer!.text!.y, 240);
-
-      expect(find.text('Texte sur tracé'), findsNothing);
-      expect(find.byKey(const ValueKey('text-path-choice')), findsNothing);
-
-      // Convertir en contour
+      // Convertir en contour : action dans la pilule.
       await _tapVisible(
         tester,
         find.byKey(const ValueKey('text-convert-outline')),

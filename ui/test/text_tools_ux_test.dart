@@ -7,7 +7,6 @@ import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
-import 'package:pixelity/features/editor/panels/text_panel.dart';
 import 'package:pixelity/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -66,7 +65,6 @@ void main() {
       expect(created.text!.content, 'Texte');
 
       // L'édition s'ouvre directement dans le canevas, sans panneau.
-      expect(find.byType(TextPanel), findsNothing);
       expect(find.byKey(const ValueKey('canvas-text-editor')), findsOneWidget);
       final inline = find.byKey(const ValueKey('text-inline-field'));
       expect(inline, findsOneWidget);
@@ -80,7 +78,6 @@ void main() {
       await tester.enterText(inline, 'Bonjour');
       await tester.pumpAndSettle();
       expect(session.selectedLayer!.text!.content, 'Bonjour');
-      expect(find.byType(TextPanel), findsNothing);
       expect(find.byKey(const ValueKey('canvas-text-editor')), findsOneWidget);
 
       // Un tap dans une zone vide du canevas termine l'édition sans créer de
@@ -107,7 +104,6 @@ void main() {
         textLayersBefore,
       );
       expect(session.selectedLayer!.id, id);
-      expect(find.byType(TextPanel), findsNothing);
       final reopened = find.byKey(const ValueKey('text-inline-field'));
       expect(reopened, findsOneWidget);
       expect(
@@ -123,137 +119,113 @@ void main() {
         'Bonjour',
       );
 
-      // Le bouton « … » ouvre les options avancées dans le panneau dédié.
-      expect(find.byTooltip('Plus d\'options'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('text-edit-button')));
-      await tester.pumpAndSettle();
-      expect(find.byType(TextPanel), findsOneWidget);
+      // Toutes les options texte sont dans la pilule : plus de bouton
+      // « Plus d'options » ni de panneau dédié.
+      expect(find.byKey(const ValueKey('text-edit-button')), findsNothing);
+      expect(find.byTooltip('Plus d\'options'), findsNothing);
+      expect(find.byKey(const ValueKey('text-ligatures')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('photo-panel-sheet-Texte')),
+        find.byKey(const ValueKey('text-convert-outline')),
         findsOneWidget,
       );
-      expect(find.text('Plus d\'options'), findsOneWidget);
-      expect(find.byKey(const ValueKey('text-content-field')), findsNothing);
-      expect(find.byKey(const ValueKey('text-font-dropdown')), findsNothing);
-      expect(find.byKey(const ValueKey('text-weight-dropdown')), findsNothing);
-      expect(find.byKey(const ValueKey('text-align-choice')), findsNothing);
-      expect(find.byKey(const ValueKey('text-font-button')), findsOneWidget);
-      expect(find.byKey(const ValueKey('text-weight-button')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('photo-panel-close-Texte')));
-      await tester.pumpAndSettle();
-      expect(find.byType(TextPanel), findsNothing);
       expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
     },
   );
 
-  testWidgets(
-    'les pilules Texte pilotent le calque texte sélectionné et ouvrent le panneau',
-    (tester) async {
-      final session = MockSession();
-      addTearDown(session.dispose);
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1200, 900);
-      addTearDown(tester.view.reset);
-      session.addTextLayer(
-        const TextData(
-          content: 'Titre',
-          fontSize: 48,
-          tracking: 0,
-          lineHeight: 1.2,
-        ),
-      );
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: EditorScreen(session: session),
-        ),
-      );
-      await tester.pumpAndSettle();
+  testWidgets('les pilules Texte pilotent le calque texte sélectionné', (
+    tester,
+  ) async {
+    final session = MockSession();
+    addTearDown(session.dispose);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 900);
+    addTearDown(tester.view.reset);
+    session.addTextLayer(
+      const TextData(
+        content: 'Titre',
+        fontSize: 48,
+        tracking: 0,
+        lineHeight: 1.2,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
+    await tester.pumpAndSettle();
 
-      // Une seule pilule regroupe couleur, police, graisse, alignement,
-      // réglages typographiques puis le bouton Plus d'options ; les 4 options
-      // d'alignement ne s'affichent qu'après appui sur le bouton dédié.
-      expect(find.byType(BottomPill), findsOneWidget);
-      final textPill = find.byKey(const ValueKey('bottom-pill-text'));
-      expect(textPill, findsOneWidget);
-      expect(tester.getSize(textPill).width, 46);
-      expect(tester.getSize(textPill).height, 8 * 40 + 6);
-      expect(find.byKey(const ValueKey('text-align-button')), findsOneWidget);
-      for (final key in const [
-        'text-align-left',
-        'text-align-center',
-        'text-align-right',
-        'text-align-justify',
-      ]) {
-        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
-      }
-      final editButton = find.byKey(const ValueKey('text-edit-button'));
+    // Une seule pilule regroupe couleur, police, graisse, alignement,
+    // réglages typographiques, ligatures et conversion en contour ; les 4
+    // options d'alignement ne s'affichent qu'après appui sur le bouton dédié.
+    expect(find.byType(BottomPill), findsOneWidget);
+    final textPill = find.byKey(const ValueKey('bottom-pill-text'));
+    expect(textPill, findsOneWidget);
+    expect(tester.getSize(textPill).width, 46);
+    expect(tester.getSize(textPill).height, 9 * 40 + 6);
+    expect(find.byKey(const ValueKey('text-align-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('text-edit-button')), findsNothing);
+    expect(find.byKey(const ValueKey('text-ligatures')), findsOneWidget);
+    expect(find.byKey(const ValueKey('text-convert-outline')), findsOneWidget);
+    for (final key in const [
+      'text-align-left',
+      'text-align-center',
+      'text-align-right',
+      'text-align-justify',
+    ]) {
+      expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+    }
+    final convertCenter = tester.getCenter(
+      find.byKey(const ValueKey('text-convert-outline')),
+    );
+    for (final key in const [
+      'control-color-tool:text-color',
+      'text-font-button',
+      'text-weight-button',
+      'text-align-button',
+      'control-slider-tool:text-size',
+      'control-slider-tool:text-tracking',
+      'control-slider-tool:text-lineHeight',
+      'text-ligatures',
+    ]) {
       expect(
-        find.descendant(
-          of: editButton,
-          matching: find.byIcon(Icons.more_horiz),
-        ),
-        findsOneWidget,
+        convertCenter.dy,
+        greaterThan(tester.getCenter(find.byKey(ValueKey(key))).dy),
+        reason: 'Convertir en contour doit être sous $key',
       );
-      expect(
-        find.descendant(of: editButton, matching: find.byIcon(Icons.edit_note)),
-        findsNothing,
-      );
-      final editCenter = tester.getCenter(editButton);
-      for (final key in const [
-        'control-color-tool:text-color',
-        'text-font-button',
-        'text-weight-button',
-        'text-align-button',
-        'control-slider-tool:text-size',
-        'control-slider-tool:text-tracking',
-        'control-slider-tool:text-lineHeight',
-      ]) {
-        expect(
-          editCenter.dy,
-          greaterThan(tester.getCenter(find.byKey(ValueKey(key))).dy),
-          reason: 'Plus d\'options doit être sous $key',
-        );
-      }
+    }
 
-      final sizeTrigger = find.byKey(
-        const ValueKey('control-slider-tool:text-size'),
-      );
-      await tester.tap(sizeTrigger);
-      await tester.pumpAndSettle();
-      final sliderPill = find.byKey(const ValueKey('text-value-slider-pill'));
-      expect(sliderPill, findsOneWidget);
-      final slider = find.descendant(
-        of: sliderPill,
-        matching: find.byType(Slider),
-      );
-      tester.widget<Slider>(slider).onChanged!(96);
-      await tester.pump();
-      expect(session.selectedLayer!.text!.fontSize, 96);
-      expect(
-        session.numberValue(
-          'tool:text',
-          controlById(catalog.toolById('text')!.options, 'size')!,
-        ),
-        96,
-      );
+    final sizeTrigger = find.byKey(
+      const ValueKey('control-slider-tool:text-size'),
+    );
+    await tester.tap(sizeTrigger);
+    await tester.pumpAndSettle();
+    final sliderPill = find.byKey(const ValueKey('text-value-slider-pill'));
+    expect(sliderPill, findsOneWidget);
+    final slider = find.descendant(
+      of: sliderPill,
+      matching: find.byType(Slider),
+    );
+    tester.widget<Slider>(slider).onChanged!(96);
+    await tester.pump();
+    expect(session.selectedLayer!.text!.fontSize, 96);
+    expect(
+      session.numberValue(
+        'tool:text',
+        controlById(catalog.toolById('text')!.options, 'size')!,
+      ),
+      96,
+    );
 
-      // Le bouton « … » (Plus d'options) ouvre le panneau des options
-      // avancées, sans focaliser le contenu qui s'édite dans le canevas.
-      expect(find.byTooltip('Plus d\'options'), findsOneWidget);
-      await tester.tap(editButton);
-      await tester.pumpAndSettle();
-      expect(find.byType(TextPanel), findsOneWidget);
-      expect(find.text('Plus d\'options'), findsOneWidget);
-      expect(find.byKey(const ValueKey('text-content-field')), findsNothing);
-      expect(find.byKey(const ValueKey('text-font-dropdown')), findsNothing);
-      expect(find.byKey(const ValueKey('text-weight-dropdown')), findsNothing);
-      expect(find.byKey(const ValueKey('text-align-choice')), findsNothing);
-    },
-  );
+    // Le panneau « Plus d'options » n'existe plus.
+    expect(find.byKey(const ValueKey('photo-panel-sheet-Texte')), findsNothing);
+    expect(find.byKey(const ValueKey('text-edit-button')), findsNothing);
+    expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
+  });
 
   testWidgets(
     'pilule Texte : police et graisse en fenêtres flottantes, alignement en 4 icônes',
@@ -325,7 +297,6 @@ void main() {
       await tester.tap(fontButton);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('text-font-window')), findsOneWidget);
-      expect(find.byType(TextPanel), findsNothing);
       final fontDropdown = find.byKey(const ValueKey('text-font-dropdown'));
       expect(fontDropdown, findsOneWidget);
       await tester.tap(fontDropdown);
@@ -342,7 +313,6 @@ void main() {
       await tester.tap(weightButton);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('text-weight-window')), findsOneWidget);
-      expect(find.byType(TextPanel), findsNothing);
       final weightDropdown = find.byKey(const ValueKey('text-weight-dropdown'));
       expect(weightDropdown, findsOneWidget);
       await tester.tap(weightDropdown);

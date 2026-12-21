@@ -5,7 +5,6 @@ import 'package:pixelity/core/floating_window.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/panels/history_panel.dart';
-import 'package:pixelity/features/editor/panels/text_panel.dart';
 import 'package:pixelity/features/editor/tool_bottom_router.dart';
 import 'package:pixelity/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,20 +54,9 @@ void _expectFloatingPanel(WidgetTester tester, String panelId) {
 
 void main() {
   testWidgets(
-    'Texte, Historique et Outil utilisent la fenêtre flottante opaque commune',
+    'Historique et Outil utilisent la fenêtre flottante opaque commune',
     (tester) async {
       await _pumpEditor(tester);
-
-      // Texte : l'outil Texte puis son bouton Modifier le texte.
-      await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('text-edit-button')));
-      await tester.pumpAndSettle();
-      expect(find.byType(TextPanel), findsOneWidget);
-      _expectFloatingPanel(tester, 'Texte');
-      await tester.tap(find.byKey(const ValueKey('photo-panel-close-Texte')));
-      await tester.pumpAndSettle();
-      expect(find.byType(TextPanel), findsNothing);
 
       // Historique (appui long sur Annuler)
       await tester.longPress(find.byKey(const ValueKey('editor-undo-button')));
@@ -81,9 +69,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(HistoryPanel), findsNothing);
 
-      // L'outil Texte migré affiche déjà ses pilules dédiées.
+      // L'outil Texte migré affiche ses pilules dédiées, sans panneau.
+      await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
+      await tester.pumpAndSettle();
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
+      expect(find.byKey(const ValueKey('text-edit-button')), findsNothing);
     },
   );
 

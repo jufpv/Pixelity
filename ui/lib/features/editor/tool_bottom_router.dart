@@ -67,7 +67,6 @@ Widget? buildBottomToolPill(
   WarpToolController? warpController,
   VoidCallback? onEffects,
   ValueChanged<String>? onPanel,
-  VoidCallback? onEditText,
   Set<String> activePanels = const {},
   Axis axis = Axis.horizontal,
   Widget? header,
@@ -224,11 +223,7 @@ Widget? buildBottomToolPill(
     return zone([
       BottomPill(
         key: const ValueKey('bottom-pill-text'),
-        child: BottomTextControls(
-          session: session,
-          onEditText: onEditText,
-          textPanelActive: activePanels.contains('Texte'),
-        ),
+        child: BottomTextControls(session: session),
       ),
     ]);
   }

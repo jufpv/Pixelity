@@ -45,7 +45,6 @@ class CanvasPane extends StatefulWidget {
     this.frameReady,
     this.penDraftController,
     this.warpController,
-    this.onEditText,
   });
 
   final PixelitySession session;
@@ -68,10 +67,6 @@ class CanvasPane extends StatefulWidget {
 
   /// Mode et demandes de réinitialisation de la déformation par grille.
   final WarpToolController? warpController;
-
-  /// Ouvre le panneau Texte et focalise le champ de contenu après un tap sur
-  /// le canevas avec l'outil Texte.
-  final VoidCallback? onEditText;
 
   @override
   State<CanvasPane> createState() => _CanvasPaneState();

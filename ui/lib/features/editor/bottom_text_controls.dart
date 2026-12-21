@@ -129,6 +129,13 @@ void _applyTextAlign(PixelitySession session, String label, String value) {
   );
 }
 
+void _toggleTextLigatures(PixelitySession session) {
+  final layer = _selectedTextLayer(session);
+  if (layer == null) return;
+  final data = layer.text ?? const TextData();
+  session.updateTextLayer(layer.id, data.copyWith(ligatures: !data.ligatures));
+}
+
 String _currentTextAlign(PixelitySession session) {
   final layer = _selectedTextLayer(session);
   if (layer != null) return layer.text?.align ?? 'left';
@@ -141,20 +148,13 @@ String _currentTextAlign(PixelitySession session) {
   return 'left';
 }
 
-/// Pilule unique de l'outil Texte : couleur, police, graisse, réglages
-/// typographiques rapides (corps, interlettrage, interligne) puis bouton
-/// « Plus d'options » en bas, avec l'icône « … ».
+/// Pilule unique de l'outil Texte : couleur, police, graisse, alignement,
+/// réglages typographiques rapides (corps, interlettrage, interligne),
+/// ligatures et conversion en contour.
 class BottomTextControls extends StatefulWidget {
-  const BottomTextControls({
-    super.key,
-    required this.session,
-    this.onEditText,
-    this.textPanelActive = false,
-  });
+  const BottomTextControls({super.key, required this.session});
 
   final PixelitySession session;
-  final VoidCallback? onEditText;
-  final bool textPanelActive;
 
   @override
   State<BottomTextControls> createState() => _BottomTextControlsState();
@@ -267,11 +267,29 @@ class _BottomTextControlsState extends State<BottomTextControls> {
               SizedBox(
                 width: PillButton.width,
                 child: PillButton(
-                  key: const ValueKey('text-edit-button'),
-                  icon: Icons.more_horiz,
-                  tooltip: 'Plus d\'options',
-                  active: widget.textPanelActive,
-                  onTap: widget.onEditText,
+                  key: const ValueKey('text-ligatures'),
+                  icon: Icons.link,
+                  tooltip: 'Ligatures',
+                  active: layer?.text?.ligatures ?? true,
+                  onTap: () => _toggleTextLigatures(session),
+                ),
+              ),
+              SizedBox(
+                width: PillButton.width,
+                child: PillButton(
+                  key: const ValueKey('text-convert-outline'),
+                  icon: Icons.gesture,
+                  tooltip: 'Convertir en contour',
+                  active: false,
+                  onTap: layer == null
+                      ? null
+                      : () {
+                          session.convertTextToVector(layer.id);
+                          showToast(
+                            context,
+                            'Texte converti en contour vectoriel',
+                          );
+                        },
                 ),
               ),
             ],
