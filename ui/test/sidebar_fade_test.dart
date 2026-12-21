@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/widgets.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/sidebar_groups.dart';
@@ -93,9 +95,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-shape')));
+    await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-pen')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('rail-tool-shape')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('pen-mode-Formes')));
     await tester.pumpAndSettle();
 
     final row = tester.getRect(

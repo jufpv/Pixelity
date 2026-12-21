@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/vector_tools.dart';
 import 'package:material_ui/material_ui.dart';
 
 VectorData _twoSubpathsVector() => const VectorData(
@@ -33,11 +36,19 @@ Future<MockSession> _vectorSession() async {
     const NewDocumentSpec(name: 'Vecteurs', width: 100, height: 100),
   );
   session.addVectorLayer(_twoSubpathsVector(), name: 'Mon tracé');
-  session.selectTool('shape');
+  session.selectTool('pen');
   return session;
 }
 
 void main() {
+  setUp(() {
+    penShapeMode.value = false;
+  });
+
+  tearDown(() {
+    penShapeMode.value = false;
+  });
+
   test('les couleurs et le contour de l\'outil Forme modifient le calque vecteur actif', () async {
     final session = await _vectorSession();
     addTearDown(session.dispose);
@@ -100,7 +111,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-shape')));
+      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pen-mode-Formes')));
       await tester.pumpAndSettle();
 
       await tester.tap(
@@ -253,7 +266,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-shape')));
+      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pen-mode-Formes')));
       await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('control-color-tool:shape-fill')),
@@ -401,7 +416,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-shape')));
+      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pen-mode-Formes')));
       await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('control-color-tool:shape-stroke')),

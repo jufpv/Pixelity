@@ -25,6 +25,7 @@ import 'sidebar_groups.dart';
 import 'bottom_pen_controls.dart';
 import 'bottom_tool_pill.dart';
 import 'tool_bottom_router.dart';
+import 'vector_tools.dart';
 import 'warp_tool_controller.dart';
 
 enum _AddLayerAction { pixel, vector, text, importFile }
@@ -782,6 +783,7 @@ class _EditorScreenState extends State<EditorScreen> {
         });
         return;
       }
+      if (id == 'pen') penShapeMode.value = false;
       session.selectTool(id);
       setState(() {
         _panel = null;
@@ -869,11 +871,11 @@ class _EditorScreenState extends State<EditorScreen> {
         showToast(context, l10n.t('saveImpossible'));
         return;
       }
-      final name = '${session.document?.name ?? 'document'}.imgn';
+      final name = '${session.document?.name ?? 'document'}.pixelity';
       final saved = await PlatformIo.instance.saveDocument(
         name: name,
         bytes: bytes,
-        mimeType: 'application/octet-stream',
+        mimeType: 'application/x-pixelity',
       );
       if (!context.mounted) return;
       showToast(
@@ -946,7 +948,7 @@ class _EditorScreenState extends State<EditorScreen> {
               InfoRow(l10n.t('propHistory'), '${session.history.length}'),
               InfoRow(
                 l10n.t('propNativeFormat'),
-                '.imgn (conteneur ZIP versionné)',
+                '.pixelity (conteneur ZIP versionné)',
               ),
             ],
           ),

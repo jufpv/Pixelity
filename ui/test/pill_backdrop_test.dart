@@ -6,9 +6,12 @@ import 'package:pixelity/core/floating_window.dart';
 import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/vector_tools.dart';
 import 'package:material_ui/material_ui.dart';
 
 RenderBackdropFilter _backdropOf(WidgetTester tester, Finder scope) {
@@ -234,9 +237,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Popup curseur d'épaisseur de Forme et de Plume.
+      // Popup curseur d'épaisseur du mode Formes et de Plume.
       session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
-      session.selectTool('shape');
+      penShapeMode.value = true;
+      session.selectTool('pen');
       await tester.pumpAndSettle();
       expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-values')));
       await tester.tap(
@@ -249,6 +253,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      penShapeMode.value = false;
       session.selectTool('pen');
       await tester.pumpAndSettle();
       await tester.tap(

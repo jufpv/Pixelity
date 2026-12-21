@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart';
-import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'panels/color_picker.dart';
+import 'vector_tools.dart';
 
 /// Convertit le dégradé du sélecteur de couleur en spécification de
 /// remplissage de l'outil Forme. Le cœur vectoriel rastérise les dégradés
@@ -72,7 +72,7 @@ Gradient? shapeFillPreviewGradient(ShapeFillGradientData? spec) {
 }
 
 int _shapeControlFallbackColor(PixelitySession session, String controlId) {
-  final control = controlById(toolById('shape')?.options ?? const [], controlId);
+  final control = shapeControlById(controlId);
   return control == null
       ? defaultToolColor
       : session.numberValue('tool:shape', control).toInt();

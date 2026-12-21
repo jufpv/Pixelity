@@ -10,8 +10,10 @@ import '../../domain/controls.dart';
 import '../../domain/session.dart';
 import 'bottom_pill_layout.dart';
 import 'panels/color_picker.dart';
+import 'vector_tools.dart';
 
 ControlSpec? _toolControl(String ownerId, String id) {
+  if (ownerId == 'tool:shape') return shapeControlById(id);
   if (!ownerId.startsWith('tool:')) return null;
   return controlById(toolById(ownerId.substring(5))?.options ?? const [], id);
 }
@@ -24,7 +26,9 @@ Color previewColorForControl(
   required String toolId,
   required String controlId,
 }) {
-  final control = controlById(toolById(toolId)?.options ?? const [], controlId);
+  final control = toolId == 'shape'
+      ? shapeControlById(controlId)
+      : controlById(toolById(toolId)?.options ?? const [], controlId);
   final argb = control == null
       ? defaultToolColor
       : session.numberValue(ownerId, control).toInt();
@@ -259,8 +263,7 @@ class _BottomOptionSliderButtonsState extends State<BottomOptionSliderButtons>
     if (control == null || link == null || triggerKey == null) {
       return const SizedBox.shrink();
     }
-    final icon =
-        widget.icons[activeId] ?? control.icon ?? Icons.tune;
+    final icon = widget.icons[activeId] ?? control.icon ?? Icons.tune;
     final previewControlId = widget.previewControlId;
     final withSizePreview = activeId == previewControlId;
     final previewKey = widget.previewKey ?? '';

@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
 import 'package:pixelity/features/editor/canvas_zoom.dart';
+import 'package:pixelity/features/editor/vector_tools.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -34,12 +37,17 @@ void main() {
           fill: FillData.linear(
             start: VectorPointData(10, 30),
             end: VectorPointData(60, 30),
-            stops: [GradientStopData(0, 0xFFFF0000), GradientStopData(1, 0xFF0000FF)],
+            stops: [
+              GradientStopData(0, 0xFFFF0000),
+              GradientStopData(1, 0xFF0000FF),
+            ],
           ),
         ),
         name: 'Dégradé',
       );
-      session.selectTool('shape');
+      penShapeMode.value = true;
+      addTearDown(() => penShapeMode.value = false);
+      session.selectTool('pen');
       session.setShapeGradientOverlayVisible(true);
       session.toggleGrid();
 
@@ -56,9 +64,8 @@ void main() {
       );
       await tester.pump();
 
-      dynamic overlayPainter(String key) => tester
-          .widget<CustomPaint>(find.byKey(ValueKey(key)))
-          .painter;
+      dynamic overlayPainter(String key) =>
+          tester.widget<CustomPaint>(find.byKey(ValueKey(key))).painter;
 
       final overlay1 = overlayPainter('canvas-overlay');
       final gradient1 = overlayPainter('canvas-gradient-overlay');

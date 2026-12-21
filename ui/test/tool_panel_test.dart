@@ -21,6 +21,7 @@ import 'package:pixelity/features/editor/panels/effects_panel.dart';
 import 'package:pixelity/features/editor/panels/history_panel.dart';
 import 'package:pixelity/features/editor/panels/layers_panel.dart';
 import 'package:pixelity/features/editor/tool_bottom_router.dart';
+import 'package:pixelity/features/editor/vector_tools.dart';
 import 'package:pixelity/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -32,6 +33,14 @@ Future<void> _openPhotoPanel(WidgetTester tester, String panelId) async {
 }
 
 void main() {
+  setUp(() {
+    penShapeMode.value = false;
+  });
+
+  tearDown(() {
+    penShapeMode.value = false;
+  });
+
   testWidgets('les outils sont à droite en vertical et les calques à gauche', (
     tester,
   ) async {
@@ -413,7 +422,7 @@ void main() {
     // Les outils vectoriels restent disponibles sur un calque raster : une
     // forme crée toujours un nouveau calque vectoriel.
     expect(find.byKey(const ValueKey('rail-tool-pen')), findsOneWidget);
-    expect(find.byKey(const ValueKey('rail-tool-shape')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-tool-shape')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-text')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-tool-pathText')), findsNothing);
     // Les boutons inactifs ont une icône blanche ; l'outil actif (pinceau)
@@ -822,10 +831,12 @@ void main() {
       expect(catalog.toolById('pen')?.name, 'Plume');
       expect(catalog.toolById('freePen'), isNull);
       expect(catalog.toolById('nodes'), isNull);
+      expect(catalog.toolById('shape'), isNull);
 
       final pen = find.byKey(const ValueKey('rail-tool-pen'));
       expect(pen, findsOneWidget);
       expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
+      expect(find.byKey(const ValueKey('rail-tool-shape')), findsNothing);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('rail-pill-vector-tools')),
@@ -840,7 +851,9 @@ void main() {
     },
   );
 
-  testWidgets('la pilule vectorielle ordonne Forme puis Plume', (tester) async {
+  testWidgets('la pilule vectorielle expose uniquement la Plume', (
+    tester,
+  ) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1200, 900);
     addTearDown(tester.view.reset);
@@ -859,20 +872,15 @@ void main() {
 
     final pill = find.byKey(const ValueKey('rail-pill-vector-tools'));
     expect(pill, findsOneWidget);
-    final orderedKeys = const ['rail-tool-shape', 'rail-tool-pen'];
-    for (final key in orderedKeys) {
-      expect(
-        find.descendant(of: pill, matching: find.byKey(ValueKey(key))),
-        findsOneWidget,
-        reason: key,
-      );
-    }
+    expect(
+      find.descendant(
+        of: pill,
+        matching: find.byKey(const ValueKey('rail-tool-pen')),
+      ),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
-    final tops = [
-      for (final key in orderedKeys)
-        tester.getTopLeft(find.byKey(ValueKey(key))).dy,
-    ];
-    expect(tops[0], lessThan(tops[1]));
+    expect(find.byKey(const ValueKey('rail-tool-shape')), findsNothing);
   });
 
   testWidgets('le switch de mode Dessin utilise les icônes PhotoCraft', (
@@ -1443,22 +1451,22 @@ void main() {
       await tester.tap(find.byTooltip('Fermer').last);
       await tester.pumpAndSettle();
 
-      // La bibliothèque de formes n'est plus un panneau séparé : elle vit dans
-      // la pilule du bas de l'outil Forme.
+      // La bibliothèque de formes vit dans le mode Formes de la Plume.
       await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
       await tester.pumpAndSettle();
       expect(find.text('Bibliothèque de formes'), findsNothing);
       expect(find.text('Règles'), findsOneWidget);
       expect(find.text('Grille'), findsOneWidget);
 
-      // Les outils vectoriels n'apparaissent que pour un calque vectoriel.
       await tester.tap(
         find.byKey(const ValueKey('bottom-options-close-button')),
       );
       await tester.pumpAndSettle();
       session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-shape')));
+      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pen-mode-Formes')));
       await tester.pumpAndSettle();
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
@@ -1472,7 +1480,7 @@ void main() {
       );
       expect(find.byKey(const ValueKey('vector-boolean-union')), findsNothing);
 
-      // Fermer les options de Forme réaffiche la barre d'outils sans outil
+      // Fermer les options de Formes réaffiche la barre d'outils sans outil
       // Booléens dédié : les 4 opérations vivent dans Sélection de calque.
       await tester.tap(
         find.byKey(const ValueKey('bottom-options-close-button')),
@@ -1964,7 +1972,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('rail-tool-pen')), findsOneWidget);
-      expect(find.byKey(const ValueKey('rail-tool-shape')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rail-tool-shape')), findsNothing);
       for (final key in const [
         'rail-pill-selection-tools',
         'rail-pill-arrange-tools',
@@ -2043,7 +2051,7 @@ void main() {
         find.byKey(const ValueKey('rail-pill-text-tools')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('rail-tool-shape')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rail-tool-shape')), findsNothing);
 
       // Calque texte : pilules texte et vectorielle permanente.
       session.selectLayer('l-title');
@@ -2308,10 +2316,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsNWidgets(3));
+      expect(find.byType(BottomPill), findsNWidgets(4));
+      final modePill = find.byKey(const ValueKey('bottom-pill-pen-mode'));
       final controlsPill = find.byKey(const ValueKey('pen-bottom-pill'));
       final nodesPill = find.byKey(const ValueKey('bottom-pill-nodes'));
       final validatePill = find.byKey(const ValueKey('pen-validate-pill'));
+      expect(modePill, findsOneWidget);
       expect(controlsPill, findsOneWidget);
       expect(nodesPill, findsOneWidget);
       expect(validatePill, findsOneWidget);
@@ -2403,7 +2413,7 @@ void main() {
           .options
           .firstWhere((option) => option.id == 'fill');
       final shapeFill = catalog
-          .toolById('shape')!
+          .toolById('pen')!
           .options
           .firstWhere((option) => option.id == 'fill');
       final shapeFillBefore = session.numberValue('tool:shape', shapeFill);

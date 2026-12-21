@@ -7,7 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/floating_panel_transition.dart';
 import 'package:pixelity/core/screen_sampler.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/features/editor/panels/color_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1161,7 +1163,7 @@ void main() {
     addTearDown(session.dispose);
 
     expect(catalog.toolById('gradient'), isNull);
-    for (final id in ['draw', 'fill', 'pen', 'shape', 'text']) {
+    for (final id in ['draw', 'fill', 'pen', 'text']) {
       expect(
         catalog.toolById(id)!.options.where((o) => o.kind.name == 'color'),
         isNotEmpty,
@@ -1171,8 +1173,6 @@ void main() {
 
     session.setNumber('tool:draw', 'color', 0xFFFF0000);
     session.setNumber('tool:text', 'color', 0xFF00FF00);
-    session.setNumber('tool:shape', 'fill', 0xFF0000FF);
-    session.setNumber('tool:shape', 'stroke', 0xFFFFFFFF);
 
     final brushColor = catalog
         .toolById('draw')!
@@ -1182,18 +1182,7 @@ void main() {
         .toolById('text')!
         .options
         .firstWhere((o) => o.id == 'color');
-    final shapeFill = catalog
-        .toolById('shape')!
-        .options
-        .firstWhere((o) => o.id == 'fill');
-    final shapeStroke = catalog
-        .toolById('shape')!
-        .options
-        .firstWhere((o) => o.id == 'stroke');
-
     expect(session.numberValue('tool:draw', brushColor).toInt(), 0xFFFF0000);
     expect(session.numberValue('tool:text', textColor).toInt(), 0xFF00FF00);
-    expect(session.numberValue('tool:shape', shapeFill).toInt(), 0xFF0000FF);
-    expect(session.numberValue('tool:shape', shapeStroke).toInt(), 0xFFFFFFFF);
   });
 }

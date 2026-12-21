@@ -216,13 +216,19 @@ void main() {
   setUp(() {
     selectedShapeKind.value = 'rectangle';
     selectedNodeRef.value = null;
+    penShapeMode.value = false;
+  });
+
+  tearDown(() {
+    penShapeMode.value = false;
   });
 
   testWidgets('outil Forme : un glissement crée un rectangle vectoriel stylé', (
     tester,
   ) async {
     final session = await _pumpCanvas(tester);
-    session.selectTool('shape');
+    penShapeMode.value = true;
+    session.selectTool('pen');
     await tester.pump();
     session.setNumber('tool:shape', 'fill', 0xFF112233.toDouble());
     session.setNumber('tool:shape', 'stroke', 0xFF445566.toDouble());
@@ -253,7 +259,9 @@ void main() {
     'outil Forme : une nouvelle forme utilise le remplissage dégradé actif',
     (tester) async {
       final session = await _pumpCanvas(tester);
-      session.selectTool('shape');
+      penShapeMode.value = true;
+      session.selectTool('pen');
+      await tester.pump();
       session.setNumber('tool:shape', 'strokeWidth', 6);
       session.setShapeFillGradient(
         const ShapeFillGradientData(
@@ -299,7 +307,8 @@ void main() {
     tester,
   ) async {
     final session = await _pumpCanvas(tester);
-    session.selectTool('shape');
+    penShapeMode.value = true;
+    session.selectTool('pen');
     await tester.pump();
     await _pumpShapesPill(tester);
 
@@ -328,7 +337,8 @@ void main() {
     tester,
   ) async {
     final session = await _pumpCanvas(tester, rust: false);
-    session.selectTool('shape');
+    penShapeMode.value = true;
+    session.selectTool('pen');
     await tester.pump();
     await _dragDoc(tester, const Offset(10, 10), const Offset(60, 60));
     expect(session.addedVectors, hasLength(1));
@@ -350,7 +360,8 @@ void main() {
       final layerId = session.selectedLayer!.id;
       final countBefore = session.layers.length;
       final addedBefore = session.addedVectors.length;
-      session.selectTool('shape');
+      penShapeMode.value = true;
+      session.selectTool('pen');
       await tester.pump();
 
       await _dragDoc(tester, const Offset(40, 40), const Offset(80, 80));
@@ -376,7 +387,8 @@ void main() {
       session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
       final layerId = session.selectedLayer!.id;
       expect(session.selectedLayer!.vector, isNull);
-      session.selectTool('shape');
+      penShapeMode.value = true;
+      session.selectTool('pen');
       await tester.pump();
 
       await _dragDoc(tester, const Offset(20, 20), const Offset(60, 50));
@@ -651,13 +663,14 @@ void main() {
     'outil Plume (édition de nœuds) : éditer une forme paramétrique la convertit en tracé libre',
     (tester) async {
       final session = await _pumpCanvas(tester);
-      session.selectTool('shape');
+      penShapeMode.value = true;
+      session.selectTool('pen');
       await tester.pump();
       await _dragDoc(tester, const Offset(20, 20), const Offset(60, 60));
       final layerId = session.selectedLayer!.id;
       expect(session.selectedLayer!.vector!.shape, isNotNull);
 
-      session.selectTool('pen');
+      penShapeMode.value = false;
       await tester.pump();
       await _dragDoc(tester, const Offset(20, 20), const Offset(30, 30));
 

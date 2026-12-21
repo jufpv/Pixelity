@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/boolean_icons.dart';
 import '../../core/pill.dart';
-import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
@@ -13,10 +12,10 @@ import 'vector_tools.dart';
 
 const String _shapeOwnerId = 'tool:shape';
 
-ControlSpec? _shapeControl(String id) =>
-    controlById(toolById('shape')?.options ?? const [], id);
+ControlSpec? _shapeControl(String id) => shapeControlById(id);
 
-/// Pilule « Formes » : bibliothèque des dix formes, en icônes seules 40 × 40.
+/// Pilule « Formes » du mode Formes de la Plume : bibliothèque des neuf
+/// formes, en icônes seules 40 × 40.
 class BottomShapeShapesControls extends StatelessWidget {
   const BottomShapeShapesControls({super.key});
 
