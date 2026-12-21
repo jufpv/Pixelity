@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/boolean_icons.dart';
+import '../../core/floating_card.dart';
+import '../../core/floating_window.dart';
 import '../../core/pill.dart';
+import '../../core/theme.dart';
 import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
@@ -14,8 +17,8 @@ const String _shapeOwnerId = 'tool:shape';
 
 ControlSpec? _shapeControl(String id) => shapeControlById(id);
 
-/// Pilule « Formes » du mode Formes de la Plume : bibliothèque des neuf
-/// formes, en icônes seules 40 × 40.
+/// Pilule « Formes » du mode Formes de la Plume : les quatre formes
+/// principales, puis un bouton « … » ouvrant les autres formes.
 class BottomShapeShapesControls extends StatelessWidget {
   const BottomShapeShapesControls({super.key});
 
@@ -28,7 +31,7 @@ class BottomShapeShapesControls extends StatelessWidget {
         final shapesMode = penShapeMode.value;
         return BottomPillLayout(
           children: [
-            for (final spec in vectorShapeLibrary)
+            for (final spec in primaryShapeLibrary)
               SizedBox(
                 width: 40,
                 child: PillButton(
@@ -42,9 +45,175 @@ class BottomShapeShapesControls extends StatelessWidget {
                   },
                 ),
               ),
+            const _ShapeMoreButton(),
           ],
         );
       },
+    );
+  }
+}
+
+class _ShapeMoreButton extends StatefulWidget {
+  const _ShapeMoreButton();
+
+  @override
+  State<_ShapeMoreButton> createState() => _ShapeMoreButtonState();
+}
+
+class _ShapeMoreButtonState extends State<_ShapeMoreButton> {
+  final OverlayPortalController _portal = OverlayPortalController();
+  bool _open = false;
+
+  void _toggle() {
+    if (_open && _portal.isShowing) {
+      _close();
+      return;
+    }
+    setState(() => _open = true);
+    _portal.show();
+  }
+
+  void _close() {
+    if (!_open && !_portal.isShowing) return;
+    _portal.hide();
+    if (mounted) setState(() => _open = false);
+  }
+
+  void _select(VectorShapeSpec spec) {
+    selectedShapeKind.value = spec.kind;
+    penShapeMode.value = true;
+    _close();
+  }
+
+  Widget _popup(BuildContext overlayContext) {
+    if (!_open) return const SizedBox.shrink();
+    final sizing = FloatingCardSizing.compact(context);
+    final halfScreen = MediaQuery.sizeOf(context).height * 0.5;
+    final maxHeight = halfScreen < sizing.maxHeight
+        ? halfScreen
+        : sizing.maxHeight;
+    return FloatingWindow(
+      windowKey: const ValueKey('shape-more-window'),
+      surfaceBuilder: (context, child) => child,
+      child: FloatingCard(
+        title: 'Plus de formes',
+        width: sizing.width,
+        maxHeight: maxHeight,
+        dragHandleKey: const ValueKey('shape-more-window-drag-handle'),
+        closeButtonKey: const ValueKey('shape-more-window-close'),
+        onClose: _close,
+        contentPadding: const EdgeInsets.fromLTRB(Gaps.m, 0, Gaps.m, Gaps.m),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: Gaps.m),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final spec in moreShapeLibrary)
+                _ShapeMoreOption(
+                  key: ValueKey('shape-chip-${spec.kind}'),
+                  spec: spec,
+                  selected:
+                      penShapeMode.value &&
+                      selectedShapeKind.value == spec.kind,
+                  onTap: () => _select(spec),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([selectedShapeKind, penShapeMode]),
+      builder: (context, _) {
+        final selectedMore =
+            penShapeMode.value &&
+            moreShapeLibrary.any(
+              (spec) => spec.kind == selectedShapeKind.value,
+            );
+        return OverlayPortal(
+          controller: _portal,
+          overlayChildBuilder: _popup,
+          child: SizedBox(
+            width: 40,
+            child: PillButton(
+              key: const ValueKey('shape-more-button'),
+              icon: Icons.more_horiz,
+              tooltip: 'Plus de formes',
+              active: _open || selectedMore,
+              onTap: _toggle,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ShapeMoreOption extends StatelessWidget {
+  const _ShapeMoreOption({
+    super.key,
+    required this.spec,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final VectorShapeSpec spec;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? Pal.accentSoft : Colors.transparent,
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: selected
+              ? Pal.accent.withValues(alpha: 0.55)
+              : Colors.transparent,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        hoverColor: Colors.white.withValues(alpha: 0.12),
+        child: SizedBox(
+          height: 40,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                Icon(
+                  spec.icon,
+                  size: 20,
+                  color: selected ? Colors.white : Pal.text,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    spec.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: UiFont.family,
+                      fontSize: 12,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color: selected ? Colors.white : Pal.text,
+                    ),
+                  ),
+                ),
+                if (selected)
+                  const Icon(Icons.check, size: 15, color: Colors.white),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

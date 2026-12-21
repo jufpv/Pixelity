@@ -50,16 +50,26 @@ class VectorShapeSpec {
   final IconData icon;
 }
 
-/// Bibliothèque des huit formes de l'outil Forme, avec libellés français.
-const List<VectorShapeSpec> vectorShapeLibrary = [
-  VectorShapeSpec('rectangle', 'Rectangle', Icons.crop_square),
-  VectorShapeSpec('ellipse', 'Ellipse', Icons.circle_outlined),
+/// Formes principales affichées par défaut dans la pilule de la Plume.
+const List<VectorShapeSpec> primaryShapeLibrary = [
   VectorShapeSpec('line', 'Ligne', Icons.horizontal_rule),
+  VectorShapeSpec('rectangle', 'Carré', Icons.crop_square),
+  VectorShapeSpec('ellipse', 'Rond', Icons.circle_outlined),
   VectorShapeSpec('triangle', 'Triangle', Icons.change_history),
+];
+
+/// Autres formes, disponibles dans la fenêtre flottante du bouton « … ».
+const List<VectorShapeSpec> moreShapeLibrary = [
   VectorShapeSpec('pentagon', 'Pentagone', Icons.hexagon_outlined),
   VectorShapeSpec('star', 'Étoile', Icons.star_outline),
   VectorShapeSpec('arrow', 'Flèche', Icons.arrow_forward),
   VectorShapeSpec('heart', 'Cœur', Icons.favorite_outline),
+];
+
+/// Bibliothèque complète des huit formes de l'outil Forme.
+const List<VectorShapeSpec> vectorShapeLibrary = [
+  ...primaryShapeLibrary,
+  ...moreShapeLibrary,
 ];
 
 /// Forme sélectionnée dans la bibliothèque de l'outil Forme.

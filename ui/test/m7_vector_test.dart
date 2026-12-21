@@ -253,7 +253,7 @@ void main() {
     expect(data.stroke!.width, closeTo(4, 0.01));
     final layer = session.selectedLayer!;
     expect(layer.kind, LayerKind.vector);
-    expect(layer.name, 'Rectangle');
+    expect(layer.name, 'Carré');
     expect(layer.vector!.shape, isNull);
     expect(layer.vector!.path.subpaths, hasLength(1));
   });
@@ -315,12 +315,17 @@ void main() {
     await tester.pump();
     await _pumpShapesPill(tester);
 
+    // Les formes secondaires sont dans la fenêtre flottante « … ».
+    expect(find.byKey(const ValueKey('shape-chip-star')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('shape-more-button')));
+    await tester.pumpAndSettle();
     final chip = find.byKey(const ValueKey('shape-chip-star'));
     expect(chip, findsOneWidget);
-    expect(tester.getSize(chip), const Size(40, 40));
+    expect(tester.getSize(chip).height, 40);
     await tester.tap(chip);
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(selectedShapeKind.value, 'star');
+    expect(find.byKey(const ValueKey('shape-more-window')), findsNothing);
 
     await _pumpCanvasWith(tester, session);
     await _dragDoc(tester, const Offset(20, 20), const Offset(70, 70));

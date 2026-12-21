@@ -71,7 +71,7 @@ void main() {
       expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
     }
     expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);
-    expect(find.byKey(const ValueKey('shape-more-button')), findsNothing);
+    expect(find.byKey(const ValueKey('shape-more-button')), findsOneWidget);
 
     // Aucun texte visible dans la zone d'actions du bas.
     expect(
@@ -82,9 +82,10 @@ void main() {
       findsNothing,
     );
 
-    // Les 8 formes (sans losange ni rectangle arrondi), en boutons 40 × 40,
-    // directement sous le bouton Plume sans bouton « Formes » intermédiaire.
+    // Par défaut : Ligne, Carré, Rond, Triangle puis le bouton « … ».
+    // Les autres formes ne sont pas affichées directement.
     expect(vectorShapeLibrary, hasLength(8));
+    expect(primaryShapeLibrary, hasLength(4));
     expect(
       find.byKey(const ValueKey('shape-chip-roundedRectangle')),
       findsNothing,
@@ -102,7 +103,21 @@ void main() {
       findsOneWidget,
     );
     expect(find.descendant(of: modePill, matching: shapesPill), findsOneWidget);
-    for (final spec in vectorShapeLibrary) {
+    expect(
+      [
+        for (final spec in primaryShapeLibrary)
+          if (find
+              .descendant(
+                of: shapesPill,
+                matching: find.byKey(ValueKey('shape-chip-${spec.kind}')),
+              )
+              .evaluate()
+              .isNotEmpty)
+            spec.kind,
+      ],
+      ['line', 'rectangle', 'ellipse', 'triangle'],
+    );
+    for (final spec in primaryShapeLibrary) {
       final button = find.descendant(
         of: shapesPill,
         matching: find.byKey(ValueKey('shape-chip-${spec.kind}')),
@@ -110,6 +125,16 @@ void main() {
       expect(button, findsOneWidget, reason: spec.kind);
       expect(tester.getSize(button), const Size(40, 40), reason: spec.kind);
       expect(find.byTooltip(spec.label), findsOneWidget);
+    }
+    expect(find.byTooltip('Carré'), findsOneWidget);
+    expect(find.byTooltip('Rond'), findsOneWidget);
+    expect(find.byTooltip('Plus de formes'), findsOneWidget);
+    for (final spec in moreShapeLibrary) {
+      expect(
+        find.byKey(ValueKey('shape-chip-${spec.kind}')),
+        findsNothing,
+        reason: spec.kind,
+      );
     }
 
     // Pilule 2 : trait puis remplissage, en boutons 40 × 40.
@@ -250,10 +275,18 @@ void main() {
       expect(find.byKey(const ValueKey('pen-mode-Plume')), findsOneWidget);
       expect(find.byKey(const ValueKey('pen-mode-Formes')), findsNothing);
       expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsOneWidget);
-      for (final spec in vectorShapeLibrary) {
+      for (final spec in primaryShapeLibrary) {
         expect(
           find.byKey(ValueKey('shape-chip-${spec.kind}')),
           findsOneWidget,
+          reason: spec.kind,
+        );
+      }
+      expect(find.byKey(const ValueKey('shape-more-button')), findsOneWidget);
+      for (final spec in moreShapeLibrary) {
+        expect(
+          find.byKey(ValueKey('shape-chip-${spec.kind}')),
+          findsNothing,
           reason: spec.kind,
         );
       }
@@ -352,7 +385,8 @@ void main() {
         findsNothing,
       );
       final shapeY = [
-        for (final spec in vectorShapeLibrary) y('shape-chip-${spec.kind}'),
+        for (final spec in primaryShapeLibrary) y('shape-chip-${spec.kind}'),
+        y('shape-more-button'),
       ];
       for (var i = 1; i < shapeY.length; i++) {
         expect(shapeY[i - 1], lessThan(shapeY[i]));
@@ -436,7 +470,7 @@ void main() {
         find.descendant(of: shapes, matching: find.byType(Scrollable)),
         findsNothing,
       );
-      expect(tester.getSize(shapes).height, 8 * 40);
+      expect(tester.getSize(shapes).height, 5 * 40);
 
       // Même sur un petit écran, le bouton ouvre le curseur à droite et reste
       // manipulable.
@@ -519,7 +553,7 @@ void main() {
     expect(second.width, 46);
     expect(first.height, 2 * 40 + 6);
     expect(second.height, 1 * 40 + 6);
-    expect(shapes.height, 8 * 40);
+    expect(shapes.height, 5 * 40);
     expect(shapes.bottom, lessThanOrEqualTo(first.top + 0.5));
     expect(
       find.descendant(
