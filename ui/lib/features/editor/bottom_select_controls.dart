@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
-import '../../core/pill_switch.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
 import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
+import 'tool_choice_switch.dart';
 
 /// Interrupteur segmenté en tête de l'outil Sélection : forme de sélection
 /// Rectangle ou Couleur. La forme Couleur partage ensuite exactement les
@@ -19,45 +19,17 @@ class BottomSelectShapeSwitch extends StatelessWidget {
 
   static const String _ownerId = 'tool:$selectToolId';
 
-  String _shape() {
-    final control = controlById(
-      toolById(selectToolId)?.options ?? session.activeTool.options,
-      'shape',
-    );
-    if (control == null) return 'Rectangle';
-    final value = session.choiceValue(_ownerId, control);
-    return value.isEmpty ? control.defaultChoice : value;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final control = controlById(
-      toolById(selectToolId)?.options ?? session.activeTool.options,
-      'shape',
-    );
-    final options = control?.options ?? const ['Rectangle', 'Couleur'];
-    final axis = BottomPillAxisScope.of(context);
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        return PillSwitch<String>(
-          key: const ValueKey('select-shape-switch'),
-          value: _shape(),
-          axis: axis,
-          options: [
-            for (final option in options)
-              PillSwitchOption<String>(
-                value: option,
-                icon: option == 'Couleur'
-                    ? Icons.invert_colors
-                    : Icons.crop_square,
-                tooltip: option,
-                key: ValueKey('select-shape-$option'),
-              ),
-          ],
-          onChanged: (value) => session.setChoice(_ownerId, 'shape', value),
-        );
-      },
+    return ToolChoiceSwitch(
+      session: session,
+      ownerId: _ownerId,
+      controlId: 'shape',
+      toolId: selectToolId,
+      switchKey: const ValueKey('select-shape-switch'),
+      optionKeyPrefix: 'select-shape-',
+      fallbackOptions: const ['Rectangle', 'Couleur'],
+      fallbackChoice: 'Rectangle',
     );
   }
 }
@@ -72,11 +44,6 @@ class BottomSelectControls extends StatelessWidget {
   static const String _ownerId = 'tool:$selectToolId';
 
   static const List<String> _actionIds = ['invert', 'clearSelection'];
-
-  static const Map<String, IconData> _actionIcons = {
-    'invert': Icons.swap_horiz,
-    'clearSelection': Icons.deselect,
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +73,7 @@ class BottomSelectControls extends StatelessWidget {
                 width: 40,
                 child: PillButton(
                   key: ValueKey('control-action-$_ownerId-${spec.id}'),
-                  icon: _actionIcons[spec.id] ?? Icons.play_circle_outline,
+                  icon: spec.icon ?? Icons.play_circle_outline,
                   tooltip: spec.label,
                   active: false,
                   onTap: session.hasSelection

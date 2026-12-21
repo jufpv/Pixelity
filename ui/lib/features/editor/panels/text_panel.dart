@@ -1,35 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/choice_pill.dart';
+import '../../../core/session_listenable.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
+import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
 import 'color_picker.dart';
+import 'panel_scaffold.dart';
 
 /// Polices OFL disponibles pour les calques texte (M7).
-const List<String> kTextFontFamilies = <String>[
-  'Inter',
-  'Roboto',
-  'Open Sans',
-  'Lato',
-  'Montserrat',
-  'Poppins',
-  'Nunito',
-  'Raleway',
-  'Merriweather',
-  'Playfair Display',
-  'Source Serif 4',
-  'Libre Baskerville',
-  'JetBrains Mono',
-  'Fira Code',
-  'IBM Plex Mono',
-  'Space Grotesk',
-  'Work Sans',
-  'DM Sans',
-  'Oswald',
-  'Bebas Neue',
-];
+const List<String> kTextFontFamilies = catalog.textFontFamilies;
 
 const Map<String, int> _weightLabels = <String, int>{
   'Light 300': 300,
@@ -38,13 +20,6 @@ const Map<String, int> _weightLabels = <String, int>{
   'Semibold 600': 600,
   'Bold 700': 700,
   'Black 900': 900,
-};
-
-const Map<String, String> _alignLabels = <String, String>{
-  'Gauche': 'left',
-  'Centré': 'center',
-  'Droite': 'right',
-  'Justifié': 'justify',
 };
 
 /// Panneau d'édition des calques texte et du texte sur tracé.
@@ -69,7 +44,6 @@ class _TextPanelState extends State<TextPanel> {
   @override
   void initState() {
     super.initState();
-    _session.addListener(_onSessionChanged);
     _syncFromSession();
   }
 
@@ -77,8 +51,6 @@ class _TextPanelState extends State<TextPanel> {
   void didUpdateWidget(TextPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != widget.session) {
-      oldWidget.session.removeListener(_onSessionChanged);
-      widget.session.addListener(_onSessionChanged);
       _syncedLayerId = null;
       _syncFromSession();
     }
@@ -86,7 +58,6 @@ class _TextPanelState extends State<TextPanel> {
 
   @override
   void dispose() {
-    _session.removeListener(_onSessionChanged);
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -129,12 +100,6 @@ class _TextPanelState extends State<TextPanel> {
     _lastSentContent = data.content;
   }
 
-  void _onSessionChanged() {
-    if (!mounted) return;
-    _syncFromSession();
-    setState(() {});
-  }
-
   void _update(TextData data) {
     final layer = _selected;
     if (layer == null) return;
@@ -154,24 +119,25 @@ class _TextPanelState extends State<TextPanel> {
 
   @override
   Widget build(BuildContext context) {
+    return SessionListenableBuilder(
+      session: _session,
+      onSessionChanged: (_) => _syncFromSession(),
+      builder: _buildContent,
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final layer = _selected;
     final data = layer == null ? null : _dataOf(layer);
-    return Column(
-      children: [
-        PanelHeader(
-          title: 'Texte',
-          subtitle: layer == null
-              ? 'Typographie et texte sur tracé'
-              : '${data!.fontFamily} · ${data.fontSize.round()} px',
-          onClose: widget.onClose,
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child: layer == null || data == null
-              ? _NoTextLayer(onAdd: _addText)
-              : _buildEditor(context, layer, data),
-        ),
-      ],
+    return PanelScaffold(
+      title: 'Texte',
+      subtitle: layer == null
+          ? 'Typographie et texte sur tracé'
+          : '${data!.fontFamily} · ${data.fontSize.round()} px',
+      onClose: widget.onClose,
+      child: layer == null || data == null
+          ? _NoTextLayer(onAdd: _addText)
+          : _buildEditor(context, layer, data),
     );
   }
 
@@ -193,7 +159,7 @@ class _TextPanelState extends State<TextPanel> {
     final weightLabel = _weightLabels.entries
         .firstWhere((e) => e.value == data.fontWeight, orElse: () => const MapEntry<String, int>('Regular 400', 400))
         .key;
-    final alignLabel = _alignLabels.entries
+    final alignLabel = catalog.textAlignValues.entries
         .firstWhere((e) => e.value == data.align, orElse: () => const MapEntry<String, String>('Gauche', 'left'))
         .key;
 
@@ -291,11 +257,11 @@ class _TextPanelState extends State<TextPanel> {
                 const SizedBox(height: 6),
                 ChoicePillWrap(
                   key: const ValueKey('text-align-choice'),
-                  options: _alignLabels.keys.toList(),
+                  options: catalog.textAlignOptions,
                   value: alignLabel,
                   fontSize: 10.5,
                   onChanged: (label) {
-                    final align = _alignLabels[label];
+                    final align = catalog.textAlignValues[label];
                     if (align != null) {
                       _updateWith((d) => d.copyWith(align: align));
                     }

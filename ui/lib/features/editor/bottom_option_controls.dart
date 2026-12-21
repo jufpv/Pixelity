@@ -94,12 +94,25 @@ class BottomOptionColorButton extends StatelessWidget {
     required this.ownerId,
     required this.control,
     this.icon = Icons.format_color_fill,
+    this.stroke = false,
+    this.forceOpaqueInitial = false,
+    this.initialColorFor,
+    this.swatchBuilder,
+    this.onTap,
   });
 
   final PixelitySession session;
   final String ownerId;
   final ControlSpec control;
   final IconData icon;
+  final bool stroke;
+
+  /// Pour un remplissage transparent par défaut, ouvre le sélecteur sur une
+  /// couleur opaque afin qu'un choix de teinte soit réellement visible.
+  final bool forceOpaqueInitial;
+  final int Function(int argb)? initialColorFor;
+  final Widget Function(BuildContext context, int argb)? swatchBuilder;
+  final void Function(BuildContext context, int argb)? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +120,11 @@ class BottomOptionColorButton extends StatelessWidget {
       listenable: session,
       builder: (context, _) {
         final argb = session.numberValue(ownerId, control).toInt();
+        final initialColor =
+            initialColorFor?.call(argb) ??
+            (forceOpaqueInitial && ((argb >>> 24) & 0xFF) == 0
+                ? ((argb & 0x00FFFFFF) | 0xFF000000)
+                : argb);
         return SizedBox(
           width: PillButton.width,
           child: PillButton(
@@ -114,14 +132,18 @@ class BottomOptionColorButton extends StatelessWidget {
             icon: icon,
             tooltip: control.label,
             active: false,
-            iconBuilder: (_) => PillColorSwatch(argb: argb),
-            onTap: () => showColorPicker(
-              context,
-              title: control.label,
-              initialColor: argb,
-              onChanged: (value) =>
-                  session.setNumber(ownerId, control.id, value),
-            ),
+            iconBuilder: (_) =>
+                swatchBuilder?.call(context, argb) ??
+                PillColorSwatch(argb: argb, stroke: stroke),
+            onTap: onTap == null
+                ? () => showColorPicker(
+                    context,
+                    title: control.label,
+                    initialColor: initialColor,
+                    onChanged: (value) =>
+                        session.setNumber(ownerId, control.id, value),
+                  )
+                : () => onTap!(context, argb),
           ),
         );
       },
@@ -139,7 +161,7 @@ class BottomOptionSliderButtons extends StatefulWidget {
     required this.session,
     required this.ownerId,
     required this.controlIds,
-    required this.icons,
+    this.icons = const {},
     required this.keyPrefix,
     this.previewControlId,
     this.previewKey,
@@ -204,7 +226,7 @@ class _BottomOptionSliderButtonsState extends State<BottomOptionSliderButtons>
   }
 
   Widget _trigger(String id, ControlSpec control) {
-    final icon = widget.icons[id] ?? Icons.tune;
+    final icon = widget.icons[id] ?? control.icon ?? Icons.tune;
     final link = _links.putIfAbsent(id, LayerLink.new);
     final triggerKey = _triggerKeys.putIfAbsent(id, GlobalKey.new);
     return CompositedTransformTarget(
@@ -237,7 +259,8 @@ class _BottomOptionSliderButtonsState extends State<BottomOptionSliderButtons>
     if (control == null || link == null || triggerKey == null) {
       return const SizedBox.shrink();
     }
-    final icon = widget.icons[activeId] ?? Icons.tune;
+    final icon =
+        widget.icons[activeId] ?? control.icon ?? Icons.tune;
     final previewControlId = widget.previewControlId;
     final withSizePreview = activeId == previewControlId;
     final previewKey = widget.previewKey ?? '';
@@ -328,7 +351,7 @@ class BottomOptionToggleButtons extends StatelessWidget {
     required this.session,
     required this.ownerId,
     required this.controlIds,
-    required this.icons,
+    this.icons = const {},
   });
 
   final PixelitySession session;
@@ -348,7 +371,7 @@ class BottomOptionToggleButtons extends StatelessWidget {
                 width: PillButton.width,
                 child: PillButton(
                   key: ValueKey('control-toggle-$ownerId-$id'),
-                  icon: icons[id] ?? Icons.tune,
+                  icon: icons[id] ?? control.icon ?? Icons.tune,
                   tooltip: control.label,
                   active: session.numberValue(ownerId, control) > 0,
                   onTap: () => session.setNumber(
@@ -372,7 +395,7 @@ class BottomOptionChoiceButtons extends StatelessWidget {
     required this.session,
     required this.ownerId,
     required this.control,
-    required this.icons,
+    this.icons = const {},
   });
 
   final PixelitySession session;
@@ -400,6 +423,7 @@ class BottomOptionChoiceButtons extends StatelessWidget {
                   icon:
                       control.optionIcons[option] ??
                       icons[option] ??
+                      control.icon ??
                       Icons.circle_outlined,
                   tooltip: option,
                   active: option == value,

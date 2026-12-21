@@ -8,7 +8,6 @@ import '../../domain/controls.dart';
 import '../../domain/session.dart';
 import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
-import 'panels/color_picker.dart';
 
 /// État partagé de l'ébauche de Plume entre le canevas et la pilule du bas.
 ///
@@ -65,31 +64,26 @@ class BottomPenControls extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (fill != null)
-            SizedBox(
-              width: PillButton.width,
-              child: _PenColorButton(
-                session: session,
-                ownerId: ownerId,
-                control: fill,
-                stroke: false,
-              ),
+            BottomOptionColorButton(
+              session: session,
+              ownerId: ownerId,
+              control: fill,
+              icon: Icons.format_color_fill,
+              forceOpaqueInitial: true,
             ),
           if (stroke != null)
-            SizedBox(
-              width: PillButton.width,
-              child: _PenColorButton(
-                session: session,
-                ownerId: ownerId,
-                control: stroke,
-                stroke: true,
-              ),
+            BottomOptionColorButton(
+              session: session,
+              ownerId: ownerId,
+              control: stroke,
+              icon: Icons.border_color,
+              stroke: true,
             ),
           if (strokeWidth != null)
             BottomOptionSliderButtons(
               session: session,
               ownerId: ownerId,
               controlIds: const ['strokeWidth'],
-              icons: const {'strokeWidth': Icons.line_weight},
               keyPrefix: 'pen',
               previewControlId: 'strokeWidth',
               previewKey: 'pen-stroke-width-preview',
@@ -130,45 +124,6 @@ class PenDraftActions extends StatelessWidget {
               ? null
               : (_) => const Icon(Icons.done, size: 18, color: Pal.textFaint),
         ),
-      ),
-    );
-  }
-}
-
-class _PenColorButton extends StatelessWidget {
-  const _PenColorButton({
-    required this.session,
-    required this.ownerId,
-    required this.control,
-    required this.stroke,
-  });
-
-  final PixelitySession session;
-  final String ownerId;
-  final ControlSpec control;
-  final bool stroke;
-
-  @override
-  Widget build(BuildContext context) {
-    final argb = session.numberValue(ownerId, control).toInt();
-    // Le remplissage de la Plume est transparent par défaut (aucun
-    // remplissage). À l'ouverture du sélecteur, on part d'une couleur opaque
-    // pour que le choix d'une teinte remplisse réellement le tracé ; sans
-    // changement, la valeur transparente n'est pas réécrite.
-    final pickerInitial = !stroke && ((argb >>> 24) & 0xFF) == 0
-        ? ((argb & 0x00FFFFFF) | 0xFF000000)
-        : argb;
-    return PillButton(
-      key: ValueKey('control-color-$ownerId-${control.id}'),
-      icon: stroke ? Icons.border_color : Icons.format_color_fill,
-      tooltip: control.label,
-      active: false,
-      iconBuilder: (_) => PillColorSwatch(argb: argb, stroke: stroke),
-      onTap: () => showColorPicker(
-        context,
-        title: control.label,
-        initialColor: pickerInitial,
-        onChanged: (value) => session.setNumber(ownerId, control.id, value),
       ),
     );
   }

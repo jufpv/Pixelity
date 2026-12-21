@@ -602,7 +602,7 @@ fn sanitize_fill(fill: &Fill) -> Fill {
 }
 
 /// Interpolation linéaire en sRGB droit (cohérente avec `tiny-skia`).
-fn lerp_srgb(a: Rgba8, b: Rgba8, t: f32) -> Rgba8 {
+fn lerp_srgb_encoded(a: Rgba8, b: Rgba8, t: f32) -> Rgba8 {
     let t = t.clamp(0.0, 1.0);
     if t <= 0.0 {
         return a;
@@ -623,7 +623,7 @@ fn apply_fill(base: Rgba8, fill: &Fill, x: i32, y: i32) -> Rgba8 {
     if fill_color.a == 0 {
         return base;
     }
-    let mixed = lerp_srgb(base, fill_color, fill_color.a as f32 / 255.0);
+    let mixed = lerp_srgb_encoded(base, fill_color, fill_color.a as f32 / 255.0);
     Rgba8::new(mixed.r, mixed.g, mixed.b, base.a)
 }
 
@@ -675,7 +675,7 @@ fn evaluate_stops(stops: &[GradientStop], t: f32) -> Rgba8 {
             } else {
                 (t - a.offset) / span
             };
-            return lerp_srgb(a.color, b.color, local.clamp(0.0, 1.0));
+            return lerp_srgb_encoded(a.color, b.color, local.clamp(0.0, 1.0));
         }
     }
     stops[stops.len() - 1].color

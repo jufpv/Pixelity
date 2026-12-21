@@ -403,23 +403,52 @@ class PanelSearchField extends StatelessWidget {
     super.key,
     required this.hint,
     required this.onChanged,
-  });
+    this.fieldKey,
+    this.controller,
+    this.clearable = false,
+  }) : assert(!clearable || controller != null);
 
   final String hint;
   final ValueChanged<String> onChanged;
+  final Key? fieldKey;
+  final TextEditingController? controller;
+  final bool clearable;
 
   @override
   Widget build(BuildContext context) {
+    Widget? suffix;
+    if (clearable) {
+      final controller = this.controller!;
+      suffix = ValueListenableBuilder<TextEditingValue>(
+        valueListenable: controller,
+        builder: (context, value, _) {
+          if (value.text.isEmpty) return const SizedBox.shrink();
+          return IconButton(
+            tooltip: 'Effacer la recherche',
+            icon: const Icon(Icons.close, size: 16),
+            color: Pal.textFaint,
+            onPressed: () {
+              controller.clear();
+              onChanged('');
+            },
+          );
+        },
+      );
+    }
     return Padding(
       padding: const EdgeInsets.all(Gaps.m),
       child: TextField(
+        key: fieldKey,
+        controller: controller,
         onChanged: onChanged,
+        textInputAction: TextInputAction.search,
         style: const TextStyle(fontSize: 12.5),
         decoration: InputDecoration(
           isDense: true,
           hintText: hint,
           hintStyle: const TextStyle(fontSize: 12.5, color: Pal.textFaint),
           prefixIcon: const Icon(Icons.search, size: 17, color: Pal.textFaint),
+          suffixIcon: suffix,
           filled: true,
           fillColor: Pal.surfaceAlt,
           contentPadding: const EdgeInsets.symmetric(vertical: 10),

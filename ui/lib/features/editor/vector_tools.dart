@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -100,104 +99,13 @@ class ShapeDraftPreview {
 }
 
 /// Construit le chemin d'une forme de la bibliothèque en coordonnées document.
+///
+/// S'appuie sur la conversion unique [`ShapeGeometryData.toPathData`], alignée
+/// sur le cœur Rust (`VectorPath::from_shape`).
 ui.Path buildShapePath(ShapeGeometryData shape) {
-  final left = shape.x;
-  final top = shape.y;
-  final w = math.max(0.0, shape.width);
-  final h = math.max(0.0, shape.height);
-  final right = left + w;
-  final bottom = top + h;
-  final cx = left + w / 2;
-  final cy = top + h / 2;
   final path = ui.Path();
-
-  switch (shape.kind) {
-    case 'roundedRectangle':
-      final radius = shape.cornerRadius
-          .clamp(0.0, math.min(w, h) / 2)
-          .toDouble();
-      path.addRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(left, top, w, h),
-          Radius.circular(radius),
-        ),
-      );
-    case 'ellipse':
-      path.addOval(Rect.fromLTWH(left, top, w, h));
-    case 'line':
-      path
-        ..moveTo(left, top)
-        ..lineTo(right, bottom);
-    case 'triangle':
-      path
-        ..moveTo(cx, top)
-        ..lineTo(right, bottom)
-        ..lineTo(left, bottom)
-        ..close();
-    case 'diamond':
-      path
-        ..moveTo(cx, top)
-        ..lineTo(right, cy)
-        ..lineTo(cx, bottom)
-        ..lineTo(left, cy)
-        ..close();
-    case 'pentagon':
-      final sides = shape.sides < 3 ? 5 : shape.sides;
-      final points = <Offset>[];
-      for (var i = 0; i < sides; i++) {
-        final angle = -math.pi / 2 + i * 2 * math.pi / sides;
-        points.add(
-          Offset(cx + w / 2 * math.cos(angle), cy + h / 2 * math.sin(angle)),
-        );
-      }
-      path.addPolygon(points, true);
-    case 'star':
-      final sides = shape.sides < 3 ? 5 : shape.sides;
-      final inner = shape.innerRatio.clamp(0.05, 0.95);
-      final points = <Offset>[];
-      for (var i = 0; i < sides * 2; i++) {
-        final angle = -math.pi / 2 + i * math.pi / sides;
-        final factor = i.isEven ? 1.0 : inner;
-        points.add(
-          Offset(
-            cx + w / 2 * factor * math.cos(angle),
-            cy + h / 2 * factor * math.sin(angle),
-          ),
-        );
-      }
-      path.addPolygon(points, true);
-    case 'arrow':
-      path
-        ..moveTo(left, top + h * 0.25)
-        ..lineTo(left + w * 0.6, top + h * 0.25)
-        ..lineTo(left + w * 0.6, top)
-        ..lineTo(right, cy)
-        ..lineTo(left + w * 0.6, bottom)
-        ..lineTo(left + w * 0.6, top + h * 0.75)
-        ..lineTo(left, top + h * 0.75)
-        ..close();
-    case 'heart':
-      path
-        ..moveTo(cx, bottom)
-        ..cubicTo(
-          left - w * 0.08,
-          top + h * 0.62,
-          left + w * 0.1,
-          top - h * 0.06,
-          cx,
-          top + h * 0.24,
-        )
-        ..cubicTo(
-          right - w * 0.1,
-          top - h * 0.06,
-          right + w * 0.08,
-          top + h * 0.62,
-          cx,
-          bottom,
-        )
-        ..close();
-    default:
-      path.addRect(Rect.fromLTWH(left, top, w, h));
+  for (final subpath in shape.toPathData().subpaths) {
+    path.addPath(buildSubpathPath(subpath), Offset.zero);
   }
   return path;
 }

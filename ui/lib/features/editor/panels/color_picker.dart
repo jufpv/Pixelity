@@ -219,16 +219,7 @@ class _ColorPickerOverlayState extends State<_ColorPickerOverlay> {
       child: ValueListenableBuilder<_ColorPickerConfig>(
         valueListenable: widget.session.config,
         builder: (overlayContext, config, _) => _FloatingColorPickerWindow(
-          sessionId: config.sessionId,
-          title: config.title,
-          initialColor: config.initialColor,
-          onChanged: config.onChanged,
-          allowGradient: config.allowGradient,
-          initialGradient: config.initialGradient,
-          onGradientChanged: config.onGradientChanged,
-          onEyedropperSamplingChanged: config.onEyedropperSamplingChanged,
-          onSelectedGradientStopChanged: config.onSelectedGradientStopChanged,
-          screenCapture: config.screenCapture,
+          config: config,
           onClose: () {
             widget.session.closeRequested();
             FloatingPanelTransition.maybeClose(overlayContext);
@@ -243,30 +234,12 @@ class _ColorPickerOverlayState extends State<_ColorPickerOverlay> {
 /// l'ouverture puis suit le glissement de son en-tête, borné à l'écran.
 class _FloatingColorPickerWindow extends StatefulWidget {
   const _FloatingColorPickerWindow({
-    required this.sessionId,
-    required this.title,
-    required this.initialColor,
-    required this.onChanged,
+    required this.config,
     required this.onClose,
-    this.allowGradient = false,
-    this.initialGradient,
-    this.onGradientChanged,
-    this.onEyedropperSamplingChanged,
-    this.onSelectedGradientStopChanged,
-    this.screenCapture,
   });
 
-  final int sessionId;
-  final String title;
-  final int initialColor;
-  final ValueChanged<int> onChanged;
+  final _ColorPickerConfig config;
   final VoidCallback onClose;
-  final bool allowGradient;
-  final ColorPickerGradient? initialGradient;
-  final ValueChanged<ColorPickerGradient>? onGradientChanged;
-  final ValueChanged<bool>? onEyedropperSamplingChanged;
-  final ValueChanged<int>? onSelectedGradientStopChanged;
-  final Future<ColorPickerScreenSnapshot?> Function()? screenCapture;
 
   @override
   State<_FloatingColorPickerWindow> createState() =>
@@ -286,7 +259,7 @@ class _FloatingColorPickerWindowState
   @override
   void didUpdateWidget(_FloatingColorPickerWindow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.sessionId == widget.sessionId) return;
+    if (oldWidget.config.sessionId == widget.config.sessionId) return;
     // Rafraîchissement sur la même fenêtre : la pipette en cours appartient à
     // l'ancienne session et doit être annulée proprement.
     if (_sampling) {
@@ -295,7 +268,8 @@ class _FloatingColorPickerWindowState
       _snapshot?.dispose();
       _snapshot = null;
       _sampledColor = null;
-      final previousCallback = oldWidget.onEyedropperSamplingChanged;
+      final previousCallback =
+          oldWidget.config.onEyedropperSamplingChanged;
       scheduleMicrotask(() => previousCallback?.call(false));
     }
     _eyedropperColor.value = null;
@@ -303,7 +277,9 @@ class _FloatingColorPickerWindowState
 
   @override
   void dispose() {
-    if (_sampling) widget.onEyedropperSamplingChanged?.call(false);
+    if (_sampling) {
+      widget.config.onEyedropperSamplingChanged?.call(false);
+    }
     _samplingSession++;
     _snapshot?.dispose();
     _snapshot = null;
@@ -321,7 +297,7 @@ class _FloatingColorPickerWindowState
       _snapshot = null;
       _sampledColor = null;
     });
-    widget.onEyedropperSamplingChanged?.call(true);
+    widget.config.onEyedropperSamplingChanged?.call(true);
     unawaited(_captureForEyedropper(session));
   }
 
@@ -330,7 +306,8 @@ class _FloatingColorPickerWindowState
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_sampling || session != _samplingSession) return;
     final capture =
-        widget.screenCapture ?? () => captureColorPickerScreen(context);
+        widget.config.screenCapture ??
+        () => captureColorPickerScreen(context);
     ColorPickerScreenSnapshot? snapshot;
     try {
       snapshot = await capture();
@@ -347,7 +324,7 @@ class _FloatingColorPickerWindowState
         _snapshot = null;
         _sampledColor = null;
       });
-      widget.onEyedropperSamplingChanged?.call(false);
+      widget.config.onEyedropperSamplingChanged?.call(false);
       return;
     }
     final sampled = snapshot.colorAt(_sampleGlobal);
@@ -379,7 +356,7 @@ class _FloatingColorPickerWindowState
       _sampledColor = null;
     });
     snapshot?.dispose();
-    widget.onEyedropperSamplingChanged?.call(false);
+    widget.config.onEyedropperSamplingChanged?.call(false);
     if (color != null) {
       _eyedropperColor.value = null;
       _eyedropperColor.value = color;
@@ -424,15 +401,16 @@ class _FloatingColorPickerWindowState
               ),
             ),
       child: ColorPicker(
-        key: ValueKey('color-picker-content-${widget.sessionId}'),
-        title: widget.title,
-        initialColor: widget.initialColor,
-        onChanged: widget.onChanged,
-        allowGradient: widget.allowGradient,
-        initialGradient: widget.initialGradient,
-        onGradientChanged: widget.onGradientChanged,
+        key: ValueKey('color-picker-content-${widget.config.sessionId}'),
+        title: widget.config.title,
+        initialColor: widget.config.initialColor,
+        onChanged: widget.config.onChanged,
+        allowGradient: widget.config.allowGradient,
+        initialGradient: widget.config.initialGradient,
+        onGradientChanged: widget.config.onGradientChanged,
         onClose: widget.onClose,
-        onSelectedGradientStopChanged: widget.onSelectedGradientStopChanged,
+        onSelectedGradientStopChanged:
+            widget.config.onSelectedGradientStopChanged,
         eyedropperColor: _eyedropperColor,
         onEyedropperStart: _handleEyedropperStart,
         onEyedropperMove: _handleEyedropperMove,
@@ -985,9 +963,9 @@ class _ColorPickerState extends State<ColorPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final screen = MediaQuery.sizeOf(context);
-    final panelWidth = math.min(324.0, math.max(296.0, screen.width - 16));
-    final maxHeight = math.max(200.0, screen.height - 16);
+    final sizing = FloatingCardSizing.compact(context);
+    final panelWidth = sizing.width;
+    final maxHeight = sizing.maxHeight;
     final c = _color;
     return FloatingCard(
       title: widget.title,

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/session.dart';
+import 'panel_scaffold.dart';
 
 class HistoryPanel extends StatelessWidget {
   const HistoryPanel({super.key, required this.session, this.onClose});
@@ -12,28 +13,26 @@ class HistoryPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        PanelHeader(
-          title: 'Historique',
-          subtitle: '${session.history.length} états · annulation bornée à ${session.undoDepth}',
-          onClose: onClose,
-          actions: [
-            IconAction(
-              icon: Icons.undo,
-              tooltip: 'Annuler',
-              onPressed: session.canUndo ? session.undo : null,
-            ),
-            IconAction(
-              icon: Icons.redo,
-              tooltip: 'Rétablir',
-              onPressed: session.canRedo ? session.redo : null,
-            ),
-          ],
+    return PanelScaffold(
+      title: 'Historique',
+      subtitle: '${session.history.length} états · annulation bornée à ${session.undoDepth}',
+      onClose: onClose,
+      actions: [
+        IconAction(
+          icon: Icons.undo,
+          tooltip: 'Annuler',
+          onPressed: session.canUndo ? session.undo : null,
         ),
-        const Divider(height: 1),
-        Expanded(
-          child: ListView.builder(
+        IconAction(
+          icon: Icons.redo,
+          tooltip: 'Rétablir',
+          onPressed: session.canRedo ? session.redo : null,
+        ),
+      ],
+      child: Column(
+        children: [
+          Expanded(
+            child: ListView.builder(
             padding: const EdgeInsets.symmetric(vertical: 4),
             itemCount: session.history.length,
             itemBuilder: (context, i) {
@@ -105,6 +104,7 @@ class HistoryPanel extends StatelessWidget {
           ),
         ),
       ],
+    ),
     );
   }
 }

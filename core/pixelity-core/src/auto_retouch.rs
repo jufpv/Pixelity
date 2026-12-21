@@ -36,6 +36,7 @@ use std::sync::Arc;
 
 use crate::color::{srgb_u8_to_linear, LinRgba, Rgba8};
 use crate::geom::Rect;
+use crate::math::smoothstep;
 use crate::tile::{Tile, TileGrid, TileId, TILE_SIZE};
 
 /// Poids rouge de la luminance Rec. 709.
@@ -194,15 +195,6 @@ fn grid_from_dense(width: u32, height: u32, pixels: &[Rgba8]) -> TileGrid {
         }
     }
     grid
-}
-
-/// Lissage de Hermite borné.
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    if (edge1 - edge0).abs() <= f32::EPSILON {
-        return if x < edge0 { 0.0 } else { 1.0 };
-    }
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// Luminance linéaire Rec. 709 d'une couleur linéaire droite.

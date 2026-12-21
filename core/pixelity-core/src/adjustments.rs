@@ -40,6 +40,7 @@ use crate::blend::BlendMode;
 use crate::color::{linear_to_srgb, srgb_to_linear, LinRgba};
 use crate::controls::ControlStore;
 use crate::layer::AdjustmentInfo;
+use crate::math::smoothstep01;
 use crate::tile::TileGrid;
 
 pub use crate::adjustment_descriptors::{
@@ -1172,11 +1173,6 @@ fn luma(rgb: [f32; 3]) -> f32 {
     0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
 }
 
-fn smoothstep(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 fn map_straight(pixel: LinRgba, transform: impl FnOnce([f32; 3]) -> [f32; 3]) -> LinRgba {
     let alpha = pixel.a;
     if !alpha.is_finite() || alpha <= 0.0 {
@@ -1590,7 +1586,7 @@ fn apply_hsl(
     };
     let outer = 45.0 + overlap.clamp(0.0, 1.0) * 45.0;
     let inner = outer * 0.5;
-    let weight = smoothstep((outer - distance) / (outer - inner));
+    let weight = smoothstep01((outer - distance) / (outer - inner));
     if weight <= 0.0 {
         return rgb;
     }
@@ -1626,7 +1622,7 @@ fn skin_weight(hue: f32, saturation: f32, lightness: f32) -> f32 {
     if distance > 25.0 || saturation < 0.12 || !(0.15..=0.92).contains(&lightness) {
         return 0.0;
     }
-    smoothstep((25.0 - distance) / 25.0) * smoothstep((saturation - 0.12) / 0.2)
+    smoothstep01((25.0 - distance) / 25.0) * smoothstep01((saturation - 0.12) / 0.2)
 }
 
 /// Vibrance : espace HSL sur sRGB encodé. La vibrance renforce d'abord les
@@ -1817,7 +1813,7 @@ fn apply_color_replace(
         0.0
     } else {
         let t = (distance - tolerance) / softness;
-        1.0 - smoothstep(t)
+        1.0 - smoothstep01(t)
     };
     if weight <= 0.0 {
         return rgb;
@@ -2204,7 +2200,7 @@ fn deband_sobel(y_enc: &[f32], visible: &[bool], w: usize, h: usize, x: usize, y
 /// 1. carte de platitude par Sobel 3×3 sur
 ///    `Y_enc = 0,2126·R + 0,7152·G + 0,0722·B` :
 ///    `g = sqrt(Gx² + Gy²) / 4`, `seuil = 0,04 + 0,08·(1 − preserveDetail)`,
-///    `w_g = 1 − smoothstep(g / seuil)` ;
+///    `w_g = 1 − smoothstep01(g / seuil)` ;
 /// 2. lissage gaussien séparable `[1, 2, 1] / 4` (3×3) sur chaque canal
 ///    encodé, puis `x₁ = lerp(x, G_3(x), λ)` avec
 ///    `λ = 0,25·strength·w_g` ;
@@ -2268,7 +2264,7 @@ fn apply_deband_spatial(
                 continue;
             }
             let gradient = deband_sobel(&y_enc, &visible, w, h, x, y);
-            let w_g = 1.0 - smoothstep(gradient / threshold);
+            let w_g = 1.0 - smoothstep01(gradient / threshold);
             let lambda = 0.25 * strength * w_g;
             let mut sum = [0.0f32; 3];
             let mut weight_sum = 0.0f32;

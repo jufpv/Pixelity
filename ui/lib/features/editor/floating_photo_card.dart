@@ -30,13 +30,9 @@ class PhotoFloatingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final screen = MediaQuery.sizeOf(context);
-    final insets = MediaQuery.paddingOf(context);
-    final panelWidth = math.min(
-      324.0,
-      math.max(200.0, screen.width - insets.horizontal - 16),
-    );
-    final maxHeight = math.max(200.0, screen.height - insets.vertical - 16);
+    final sizing = FloatingCardSizing.insetAware(context);
+    final panelWidth = sizing.width;
+    final maxHeight = sizing.maxHeight;
     // Réserve la hauteur de l'en-tête (titre, sous-titre, actions et croix)
     // pour que le contenu tienne toujours dans la fenêtre, y compris en
     // paysage sur téléphone.

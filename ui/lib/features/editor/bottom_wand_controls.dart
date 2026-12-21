@@ -10,34 +10,6 @@ import 'bottom_option_controls.dart';
 
 const String _wandOwnerId = 'tool:wand';
 
-const Map<String, IconData> _wandSliderIcons = {
-  'tolerance': Icons.tune,
-  'smoothness': Icons.blur_on,
-  'feather': Icons.blur_circular,
-  'growRadius': Icons.open_in_full,
-};
-
-const Map<String, IconData> _wandToggleIcons = {
-  'contiguous': Icons.join_inner,
-  'sampleAll': Icons.layers_outlined,
-};
-
-const Map<String, IconData> _wandModeIcons = {
-  'Nouveau': Icons.drag_handle,
-  'Ajouter': Icons.add,
-  'Soustraire': Icons.remove,
-  'Intersection': Icons.join_inner,
-};
-
-const Map<String, IconData> _wandActionIcons = {
-  'invert': Icons.swap_horiz,
-  'grow': Icons.open_in_full,
-  'shrink': Icons.close_fullscreen,
-  'featherSelection': Icons.blur_on,
-  'mask': Icons.masks_outlined,
-  'clearSelection': Icons.deselect,
-};
-
 List<ControlSpec> _wandControls(PixelitySession session) =>
     toolById('wand')?.options ?? session.activeTool.options;
 
@@ -56,27 +28,23 @@ class BottomWandControls extends StatelessWidget {
           session: session,
           ownerId: _wandOwnerId,
           controlIds: const ['tolerance'],
-          icons: _wandSliderIcons,
           keyPrefix: 'wand',
         ),
         BottomOptionToggleButtons(
           session: session,
           ownerId: _wandOwnerId,
           controlIds: const ['contiguous'],
-          icons: _wandToggleIcons,
         ),
         BottomOptionSliderButtons(
           session: session,
           ownerId: _wandOwnerId,
           controlIds: const ['smoothness'],
-          icons: _wandSliderIcons,
           keyPrefix: 'wand',
         ),
         BottomOptionToggleButtons(
           session: session,
           ownerId: _wandOwnerId,
           controlIds: const ['sampleAll'],
-          icons: _wandToggleIcons,
         ),
       ],
     );
@@ -100,13 +68,11 @@ class BottomWandModeControls extends StatelessWidget {
             session: session,
             ownerId: _wandOwnerId,
             control: mode,
-            icons: _wandModeIcons,
           ),
         BottomOptionSliderButtons(
           session: session,
           ownerId: _wandOwnerId,
           controlIds: const ['feather', 'growRadius'],
-          icons: _wandSliderIcons,
           keyPrefix: 'wand',
         ),
       ],
@@ -144,7 +110,7 @@ class BottomWandActionControls extends StatelessWidget {
                   width: PillButton.width,
                   child: PillButton(
                     key: ValueKey('control-action-tool:wand-$id'),
-                    icon: _wandActionIcons[id] ?? Icons.play_circle_outline,
+                    icon: control.icon ?? Icons.play_circle_outline,
                     tooltip: control.label,
                     active: false,
                     onTap: () {

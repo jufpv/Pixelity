@@ -51,65 +51,9 @@ class BottomShapeColorsControls extends StatelessWidget {
 
   final PixelitySession session;
 
-  @override
-  Widget build(BuildContext context) {
-    final stroke = _shapeControl('stroke');
-    final fill = _shapeControl('fill');
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        return BottomPillLayout(
-          children: [
-            if (fill != null)
-              SizedBox(
-                width: 40,
-                child: _ShapeColorButton(
-                  buttonKey: const ValueKey('control-color-tool:shape-fill'),
-                  control: fill,
-                  ownerId: _shapeOwnerId,
-                  session: session,
-                  stroke: false,
-                ),
-              ),
-            if (stroke != null)
-              SizedBox(
-                width: 40,
-                child: _ShapeColorButton(
-                  buttonKey: const ValueKey('control-color-tool:shape-stroke'),
-                  control: stroke,
-                  ownerId: _shapeOwnerId,
-                  session: session,
-                  stroke: true,
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _ShapeColorButton extends StatelessWidget {
-  const _ShapeColorButton({
-    required this.buttonKey,
-    required this.control,
-    required this.ownerId,
-    required this.session,
-    required this.stroke,
-  });
-
-  final Key buttonKey;
-  final ControlSpec control;
-  final String ownerId;
-  final PixelitySession session;
-  final bool stroke;
-
-  @override
-  Widget build(BuildContext context) {
-    final argb = session.numberValue(ownerId, control).toInt();
-    final layer = session.selectedLayer;
+  Gradient? _gradientFor(bool stroke, PixelityLayer? layer) {
     final isVector = layer != null && layer.kind == LayerKind.vector;
-    final previewGradient = shapeFillPreviewGradient(
+    return shapeFillPreviewGradient(
       stroke
           ? (session.shapeStrokeGradient ??
                 ShapeFillGradientData.fromFill(
@@ -120,26 +64,54 @@ class _ShapeColorButton extends StatelessWidget {
                   isVector ? layer.vector?.fill : null,
                 )),
     );
-    return PillButton(
-      key: buttonKey,
-      icon: stroke ? Icons.border_color : Icons.format_color_fill,
-      tooltip: control.label,
-      active: false,
-      iconBuilder: (_) => PillColorSwatch(
-        argb: argb,
-        stroke: stroke,
-        gradient: previewGradient,
-      ),
-      onTap: () {
-        if (stroke) {
-          showShapeStrokePicker(
-            context,
-            session: session,
-            title: control.label,
-          );
-        } else {
-          showShapeFillPicker(context, session: session, title: control.label);
-        }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stroke = _shapeControl('stroke');
+    final fill = _shapeControl('fill');
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final layer = session.selectedLayer;
+        return BottomPillLayout(
+          children: [
+            if (fill != null)
+              BottomOptionColorButton(
+                session: session,
+                ownerId: _shapeOwnerId,
+                control: fill,
+                icon: Icons.format_color_fill,
+                swatchBuilder: (context, argb) => PillColorSwatch(
+                  argb: argb,
+                  gradient: _gradientFor(false, layer),
+                ),
+                onTap: (context, _) => showShapeFillPicker(
+                  context,
+                  session: session,
+                  title: fill.label,
+                ),
+              ),
+            if (stroke != null)
+              BottomOptionColorButton(
+                session: session,
+                ownerId: _shapeOwnerId,
+                control: stroke,
+                icon: Icons.border_color,
+                stroke: true,
+                swatchBuilder: (context, argb) => PillColorSwatch(
+                  argb: argb,
+                  stroke: true,
+                  gradient: _gradientFor(true, layer),
+                ),
+                onTap: (context, _) => showShapeStrokePicker(
+                  context,
+                  session: session,
+                  title: stroke.label,
+                ),
+              ),
+          ],
+        );
       },
     );
   }
@@ -159,10 +131,6 @@ class BottomShapeValuesControls extends StatelessWidget {
       session: session,
       ownerId: _shapeOwnerId,
       controlIds: const ['strokeWidth', 'cornerRadius'],
-      icons: const {
-        'strokeWidth': Icons.line_weight,
-        'cornerRadius': Icons.rounded_corner,
-      },
       keyPrefix: 'shape',
       previewControlId: 'strokeWidth',
       previewKey: 'shape-stroke-width-preview',

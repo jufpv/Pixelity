@@ -3,12 +3,13 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/choice_pill.dart';
+import '../../../core/session_listenable.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
-import '../floating_photo_card.dart';
 import 'color_picker.dart';
+import 'panel_scaffold.dart';
 
 const int _kDefaultStrokeColor = 0xFF7C5CFF;
 const int _kDefaultFillStart = 0xFF7C5CFF;
@@ -58,7 +59,6 @@ class _StylePanelState extends State<StylePanel> {
   @override
   void initState() {
     super.initState();
-    _session.addListener(_onSessionChanged);
     _syncFromSession(resetSelection: true);
   }
 
@@ -66,17 +66,9 @@ class _StylePanelState extends State<StylePanel> {
   void didUpdateWidget(StylePanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != widget.session) {
-      oldWidget.session.removeListener(_onSessionChanged);
-      widget.session.addListener(_onSessionChanged);
       _layerId = null;
       _syncFromSession(resetSelection: true);
     }
-  }
-
-  @override
-  void dispose() {
-    _session.removeListener(_onSessionChanged);
-    super.dispose();
   }
 
   void _syncFromSession({bool resetSelection = false}) {
@@ -93,11 +85,6 @@ class _StylePanelState extends State<StylePanel> {
             : _style.shadows.length - 1;
       }
     }
-  }
-
-  void _onSessionChanged() {
-    if (!mounted) return;
-    setState(_syncFromSession);
   }
 
   PixelityLayer? get _layer => _session.selectedLayer;
@@ -227,6 +214,14 @@ class _StylePanelState extends State<StylePanel> {
 
   @override
   Widget build(BuildContext context) {
+    return SessionListenableBuilder(
+      session: _session,
+      onSessionChanged: (_) => _syncFromSession(),
+      builder: _buildContent,
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final layer = _layer;
     final subtitle = layer == null ? 'Aucun calque sélectionné' : layer.name;
     final content = layer == null
@@ -236,25 +231,13 @@ class _StylePanelState extends State<StylePanel> {
             message: 'Sélectionnez un calque pour lui appliquer un contour, une ombre ou un remplissage.',
           )
         : _buildEditor(context);
-    if (widget.floating) {
-      return PhotoFloatingCard(
-        panelId: 'Styles',
-        title: 'Styles',
-        subtitle: subtitle,
-        onClose: widget.onClose,
-        child: content,
-      );
-    }
-    return Column(
-      children: [
-        PanelHeader(
-          title: 'Styles',
-          subtitle: subtitle,
-          onClose: widget.onClose,
-        ),
-        const Divider(height: 1),
-        Expanded(child: content),
-      ],
+    return PanelScaffold(
+      title: 'Styles',
+      subtitle: subtitle,
+      onClose: widget.onClose,
+      floating: widget.floating,
+      floatingPanelId: 'Styles',
+      child: content,
     );
   }
 

@@ -132,81 +132,79 @@ void _showShapeGradientPicker(
   );
 }
 
-/// Ouvre le sélecteur de couleur du remplissage de l'outil Forme, compatible
-/// couleur fixe et dégradés, en reflétant le remplissage du calque vecteur
-/// actif lorsqu'il existe.
-void showShapeFillPicker(
+/// Ouvre le sélecteur de couleur du remplissage ou du contour de l'outil
+/// Forme, compatible couleur fixe et dégradés, en reflétant le style du calque
+/// vecteur actif lorsqu'il existe.
+void _showShapePaintPicker(
   BuildContext context, {
   required PixelitySession session,
   required String title,
+  required bool stroke,
 }) {
   final layer = session.selectedLayer;
-  final activeFill = layer != null && layer.kind == LayerKind.vector
-      ? layer.vector?.fill
-      : null;
+  final isVector = layer != null && layer.kind == LayerKind.vector;
+  final activeFill = isVector ? layer.vector?.fill : null;
+  final activeStroke = isVector ? layer.vector?.stroke : null;
   final ShapeFillGradientData? spec;
   final int initialColor;
-  if (layer != null && layer.kind == LayerKind.vector && activeFill != null) {
+  final target = stroke ? 'stroke' : 'fill';
+  if (stroke && activeStroke != null) {
+    spec = ShapeFillGradientData.fromFill(activeStroke.gradient);
+    initialColor = spec != null && spec.stops.isNotEmpty
+        ? spec.stops.first.colorArgb
+        : activeStroke.colorArgb;
+  } else if (!stroke && activeFill != null) {
     spec = ShapeFillGradientData.fromFill(activeFill);
     initialColor = spec != null && spec.stops.isNotEmpty
         ? spec.stops.first.colorArgb
         : activeFill.colorArgb;
   } else {
-    spec = session.shapeFillGradient;
+    spec = stroke ? session.shapeStrokeGradient : session.shapeFillGradient;
     initialColor = spec != null && spec.stops.isNotEmpty
         ? spec.stops.first.colorArgb
-        : _shapeControlFallbackColor(session, 'fill');
+        : _shapeControlFallbackColor(session, target);
   }
   _showShapeGradientPicker(
     context,
     session: session,
     title: title,
-    overlayTarget: 'fill',
+    overlayTarget: target,
     spec: spec,
     initialColor: initialColor,
     onSolid: (picked) {
-      session.clearShapeFillGradient();
-      session.setNumber('tool:shape', 'fill', picked);
+      if (stroke) {
+        session.clearShapeStrokeGradient();
+      } else {
+        session.clearShapeFillGradient();
+      }
+      session.setNumber('tool:shape', target, picked);
     },
-    onGradient: session.setShapeFillGradient,
+    onGradient: stroke
+        ? session.setShapeStrokeGradient
+        : session.setShapeFillGradient,
   );
 }
 
-/// Ouvre le sélecteur de couleur du contour de l'outil Forme, compatible
-/// couleur fixe et dégradés, en reflétant le contour du calque actif.
+/// Ouvre le sélecteur de couleur du remplissage de l'outil Forme.
+void showShapeFillPicker(
+  BuildContext context, {
+  required PixelitySession session,
+  required String title,
+}) => _showShapePaintPicker(
+  context,
+  session: session,
+  title: title,
+  stroke: false,
+);
+
+/// Ouvre le sélecteur de couleur du contour de l'outil Forme.
 void showShapeStrokePicker(
   BuildContext context, {
   required PixelitySession session,
   required String title,
-}) {
-  final layer = session.selectedLayer;
-  final activeStroke = layer != null && layer.kind == LayerKind.vector
-      ? layer.vector?.stroke
-      : null;
-  final ShapeFillGradientData? spec;
-  final int initialColor;
-  if (layer != null && layer.kind == LayerKind.vector && activeStroke != null) {
-    spec = ShapeFillGradientData.fromFill(activeStroke.gradient);
-    initialColor = spec != null && spec.stops.isNotEmpty
-        ? spec.stops.first.colorArgb
-        : activeStroke.colorArgb;
-  } else {
-    spec = session.shapeStrokeGradient;
-    initialColor = spec != null && spec.stops.isNotEmpty
-        ? spec.stops.first.colorArgb
-        : _shapeControlFallbackColor(session, 'stroke');
-  }
-  _showShapeGradientPicker(
-    context,
-    session: session,
-    title: title,
-    overlayTarget: 'stroke',
-    spec: spec,
-    initialColor: initialColor,
-    onSolid: (picked) {
-      session.clearShapeStrokeGradient();
-      session.setNumber('tool:shape', 'stroke', picked);
-    },
-    onGradient: session.setShapeStrokeGradient,
-  );
-}
+}) => _showShapePaintPicker(
+  context,
+  session: session,
+  title: title,
+  stroke: true,
+);

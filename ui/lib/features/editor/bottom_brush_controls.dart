@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/eraser_icon.dart';
-import '../../core/pill_switch.dart';
 import '../../core/smudge_icon.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
@@ -9,6 +8,7 @@ import '../../domain/session.dart';
 import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
 import 'brush_type_selector.dart';
+import 'tool_choice_switch.dart';
 
 const String _drawOwnerId = 'tool:draw';
 
@@ -21,12 +21,6 @@ String _drawMode(PixelitySession session) {
   final value = session.choiceValue(_drawOwnerId, control);
   return value.isEmpty ? control.defaultChoice : value;
 }
-
-const Map<String, IconData> _drawControlIcons = {
-  'size': Icons.line_weight,
-  'hardness': Icons.blur_on,
-  'opacity': Icons.opacity,
-};
 
 /// Pilule des réglages principaux de l'outil Dessin, dans l'ordre : type de
 /// pinceau, taille, opacité, dureté puis couleur. Flux, stabilisation et
@@ -78,24 +72,11 @@ class BottomDrawControls extends StatelessWidget {
   }
 }
 
-/// Interrupteur segmenté du mode de dessin : Peinture, Estompe ou Gomme.
+/// Interrupteur segmenté du mode de dessin : Peinture, Estompe, Gomme, etc.
 class BottomDrawModeSwitch extends StatelessWidget {
   const BottomDrawModeSwitch({super.key, required this.session});
 
   final PixelitySession session;
-
-  IconData _icon(String option) => switch (option) {
-    'Estompe' => Icons.blur_on,
-    'Netteté' => Icons.details,
-    'Adoucir' => Icons.blur_circular,
-    'Exposition' => Icons.brightness_high,
-    'Saturer' => Icons.palette,
-    'Clonage' => Icons.content_copy,
-    'Réparation' => Icons.healing,
-    'Remplissage' => Icons.format_color_fill,
-    'Gomme' => Icons.cleaning_services_outlined,
-    _ => Icons.brush,
-  };
 
   Widget Function(Color)? _iconBuilder(String option) {
     if (option == 'Estompe') {
@@ -118,28 +99,23 @@ class BottomDrawModeSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final modeControl = _drawControl('mode');
-    final options =
-        modeControl?.options ?? const ['Peinture', 'Estompe', 'Gomme'];
-    final axis = BottomPillAxisScope.of(context);
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        return PillSwitch<String>(
-          key: const ValueKey('draw-mode-switch'),
-          value: _drawMode(session),
-          axis: axis,
-          options: [
-            for (final option in options)
-              PillSwitchOption<String>(
-                value: option,
-                icon: _icon(option),
-                tooltip: option,
-                key: ValueKey('draw-mode-$option'),
-                iconBuilder: _iconBuilder(option),
-              ),
-          ],
-          onChanged: (value) => session.setChoice(_drawOwnerId, 'mode', value),
-        );
+    return ToolChoiceSwitch(
+      session: session,
+      ownerId: _drawOwnerId,
+      controlId: 'mode',
+      switchKey: const ValueKey('draw-mode-switch'),
+      optionKeyPrefix: 'draw-mode-',
+      fallbackOptions: const ['Peinture', 'Estompe', 'Gomme'],
+      fallbackChoice: 'Peinture',
+      iconBuilderFor: (color, option) {
+        final builder = _iconBuilder(option);
+        return builder == null
+            ? Icon(
+                modeControl?.optionIcons[option] ?? Icons.brush,
+                size: 18,
+                color: color,
+              )
+            : builder(color);
       },
     );
   }
@@ -163,7 +139,6 @@ class BottomDrawSlidersControls extends StatelessWidget {
       session: session,
       ownerId: _drawOwnerId,
       controlIds: controlIds,
-      icons: _drawControlIcons,
       keyPrefix: 'draw',
       previewControlId: 'size',
       previewKey: 'draw-size-preview',

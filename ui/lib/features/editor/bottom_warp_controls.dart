@@ -9,19 +9,6 @@ import 'bottom_pill_layout.dart';
 import 'bottom_option_controls.dart';
 import 'warp_tool_controller.dart';
 
-const Map<String, IconData> _warpModeIcons = {
-  'Pousser': Icons.arrow_forward,
-  'Tirer': Icons.arrow_back,
-  'Contracter': Icons.unfold_less,
-  'Expanser': Icons.unfold_more,
-  'Tourner': Icons.rotate_right,
-};
-
-const Map<String, IconData> _warpSliderIcons = {
-  'size': Icons.line_weight,
-  'strength': Icons.water_drop_outlined,
-};
-
 /// Pilule de la **Déformation par pinceau** : conservée en second mode avec
 /// tous les réglages historiques convertis en boutons de pilule (taille,
 /// force, sens de déformation).
@@ -51,13 +38,11 @@ class BottomWarpOptionsControls extends StatelessWidget {
             session: session,
             ownerId: ownerId,
             control: mode,
-            icons: _warpModeIcons,
           ),
         BottomOptionSliderButtons(
           session: session,
           ownerId: ownerId,
           controlIds: const ['size', 'strength'],
-          icons: _warpSliderIcons,
           keyPrefix: 'warp',
         ),
       ],

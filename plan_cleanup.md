@@ -93,11 +93,11 @@ APK du répertoire de build, pas les anciennes versions de `dist/`.
 - [ ] Après nettoyage, prévoir le rebuild du pont FFI hôte avant les tests Dart
   FFI : `cd core && cargo build -p pixelity-ffi` (les tests FFI Dart se
   désactivent si `libpixelity_ffi.dylib`/`.so` est absent).
-- [ ] Branches Git : 26 branches locales non fusionnées (`m2-*` à `m9-gpu-*`)
+- [x] Branches Git : 26 branches locales non fusionnées (`m2-*` à `m9-gpu-*`)
   et 4 branches fusionnées (`m5-couleur`, `m6-io`, `m6/final-docs`,
-  `perf-integration`). Après vérification qu'elles sont archivées ou
-  obsolètes : `git branch -d` pour les fusionnées, `git branch -D` pour les
-  jalons consignés dans `docs/`, puis `git fetch --prune`.
+  `perf-integration`) supprimées après archivage dans
+  `../Pixelity-branches-archive-2026-12-21.bundle` ; seuls `main` et les
+  worktrees détachés historiques restent.
 - [ ] `.github/workflows/ci.yml` : présent localement mais **exclu du dépôt par
   `.git/info/exclude`** et déclenché sur des branches obsolètes (`m5-*`,
   `m4-*`, `m3-*`, `m2-*`). Décider de le versionner (retirer l'exclusion,
@@ -703,29 +703,66 @@ descripteurs plutôt que par des fichiers d'outils copiés.
 
 ### Phase 3 — Factorisation et composants configurables (3–5 jours, risque moyen)
 
-- [ ] `PanelScaffold`/`AdaptivePanel` + `SessionListenableBuilder`.
-- [ ] `CatalogBrowserPanel` + recherche partagée (Effets/Réglages).
-- [ ] Pilules du bas pilotées par descripteurs (icônes dans `ControlSpec`,
+- [x] `PanelScaffold`/`AdaptivePanel` + `SessionListenableBuilder`.
+  *Créés dans `core/session_listenable.dart` et
+  `panels/panel_scaffold.dart` ; utilisés par Effets, Réglages, Automatique,
+  Styles, Texte et Historique (et `SessionListenableBuilder` par le sélecteur
+  de pinceau).*
+- [x] `CatalogBrowserPanel` + recherche partagée (Effets/Réglages).
+  *`CatalogBrowserController` + `catalogCategories` + `foldForSearch`
+  partagés, `PanelSearchField` enrichi (contrôleur, bouton d'effacement) ;
+  les deux navigateurs utilisent le même filtrage et les mêmes catégories.*
+- [x] Pilules du bas pilotées par descripteurs (icônes dans `ControlSpec`,
   `ToolPillSpec`) ; fusionner les wrappers d'outils ; unifier
   `BottomOptionColorButton`.
-- [ ] `ToleranceGestureController` + overlay/HUD génériques pour Remplissage et
+  *Icônes et `optionIcons` ajoutés aux descripteurs ; `ToolChoiceSwitch`
+  générique remplace les trois interrupteurs ; cartes d'icônes supprimées des
+  wrappers ; `BottomOptionColorButton` absorbe les boutons couleur Plume et
+  Forme. Les wrappers restants sont réduits à des configurations de pilules.*
+- [x] `ToleranceGestureController` + overlay/HUD génériques pour Remplissage et
   Sélection couleur ; supprimer `colorSelect` et ses branches.
-- [ ] `FloatingPanelHost`/`showFloatingCard` pour `BrushTypeSelector`,
+  *`ToleranceGesture`, `ToleranceIndicatorOverlay` et
+  `ToleranceIndicatorPainter` dans `tolerance_gesture.dart` ; les deux gestes
+  du canevas partagent le même état et le même rendu (branches d'outil
+  `colorSelect` supprimées en Phase 2).*
+- [~] `FloatingPanelHost`/`showFloatingCard` pour `BrushTypeSelector`,
   `ColorPicker`, `PhotoToolWindow` ; factoriser la configuration
   `ColorPicker`.
-- [ ] `ShapePaintPicker` générique (`fill`/`stroke`) et réutilisation de
+  *Fait : `FloatingCardSizing` partagé et `_FloatingColorPickerWindow` ne
+  recopie plus les champs de `_ColorPickerConfig`. Reste à unifier le cycle
+  de vie OverlayPortal/OverlayEntry des trois hôtes flottants.*
+- [x] `ShapePaintPicker` générique (`fill`/`stroke`) et réutilisation de
   `ShapeFillGradientData`.
-- [ ] Unifier les aperçus/listes de pinceaux (`BrushList`, `BrushStrokeGlyph`).
-- [ ] `TextPanel`/`StylePanel` : générer les contrôles standards depuis les
+  *`_showShapePaintPicker` unique dans `shape_fill_picker.dart`.*
+- [x] Unifier les aperçus/listes de pinceaux (`BrushList`, `BrushStrokeGlyph`).
+  *Réalisé par la suppression de `BrushPresetPanel` (Phase 2) : il ne reste
+  qu'une liste et un peintre de glyphe dans `BrushTypeSelector`.*
+- [~] `TextPanel`/`StylePanel` : générer les contrôles standards depuis les
   `ControlSpec`/descripteurs ; garder les widgets spécifiques.
-- [ ] Remplacer les implémentations Dart des formes par une source unique
+  *Fait : familles de polices et alignements centralisés dans `catalog.dart`
+  (20 polices partagées), `PanelScaffold` et abonnement session factorisés.
+  Les curseurs/champs restent construits à la main car ils pilotent
+  `TextData`/`LayerStyleData` plutôt que le `ControlStore` ; un adaptateur
+  générique pourra être ajouté en Phase 4/5.*
+- [x] Remplacer les implémentations Dart des formes par une source unique
   (helper unique ou tracé fourni par le cœur) ; ajouter un test de parité de
   géométrie.
-- [ ] Rust : module `math` commun (`smoothstep`, `clamp_*`, `srgb_to_linear`),
+  *`vector_tools.buildShapePath` délègue désormais à
+  `ShapeGeometryData.toPathData()` (aligné sur `VectorPath::from_shape`) ; la
+  géométrie n'existe plus qu'en un seul endroit côté Dart.*
+- [x] Rust : module `math` commun (`smoothstep`, `clamp_*`, `srgb_to_linear`),
   harmoniser/nommer les `lerp`.
+  *`pixelity-core/src/math.rs` (`smoothstep`, `smoothstep01`, `clamp_coord`,
+  `clamp_unit`, `COORD_LIMIT`) utilisé par paint/retouch/adjustments/
+  effects/auto_retouch ; LUT GPU réutilise `pixelity_core::color::srgb_to_linear` ;
+  `lerp_srgb` renommé `lerp_srgb_encoded` pour distinguer le mélange sRGB codé
+  du `Rgba8::lerp` linéaire.*
 - **Tests** : tests widgets existants doivent passer (adapter les clés si
   nécessaire) ; ajouter des tests unitaires pour les contrôleurs extraits et
-  les conversions de géométrie/dégradés.
+  les conversions de géométrie/dégradés. *Vérifié : `flutter analyze` 0 issue,
+  419 tests Flutter passés / 69 ignorés, `cargo clippy --workspace --all-targets
+  -- -D warnings` vert, `cargo test --workspace` vert, tests Node 15/15,
+  `docs/PARITY.md` resynchronisé ; tests unitaires ajoutés pour `math`.*
 
 ### Phase 4 — Décisions hors des vues et performances (3–5 jours, risque moyen)
 

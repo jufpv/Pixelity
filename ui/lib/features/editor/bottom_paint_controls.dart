@@ -31,7 +31,6 @@ class BottomFillControls extends StatelessWidget {
           session: session,
           ownerId: _fillOwnerId,
           controlIds: const ['opacity'],
-          icons: const {'opacity': Icons.opacity},
           keyPrefix: 'fill',
         ),
       ],

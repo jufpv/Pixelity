@@ -20,6 +20,7 @@
 //!   netteté, débruitage, débanding, super-résolution locale) sont refusés
 //!   (`adjustment-spatial`), car ils nécessitent un voisinage de pixels.
 
+use pixelity_core::color::srgb_to_linear;
 use pixelity_core::{AdjustmentOp, LinRgba};
 
 use crate::error::GpuError;
@@ -34,14 +35,6 @@ struct LutEntry {
     op: AdjustmentOp,
     _texture: wgpu::Texture,
     view: wgpu::TextureView,
-}
-
-fn srgb_to_linear(value: f32) -> f32 {
-    if value <= 0.04045 {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).powf(2.4)
-    }
 }
 
 /// Cache borné (LRU grossier) des LUT de réglages.

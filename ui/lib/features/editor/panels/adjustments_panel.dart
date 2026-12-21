@@ -1,15 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/choice_pill.dart';
+import '../../../core/session_listenable.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/adjustment_clipboard.dart';
 import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/controls.dart';
 import '../../../domain/session.dart';
-import '../floating_photo_card.dart';
+import 'catalog_browser.dart';
 import 'category_icons.dart';
 import 'control_list.dart';
+import 'panel_scaffold.dart';
 import 'curve_editor.dart';
 import 'histogram_view.dart';
 
@@ -35,8 +37,7 @@ class AdjustmentsPanel extends StatefulWidget {
 class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
   AdjustmentSpec? _open;
   String? _openInstanceId;
-  String _category = 'Toutes';
-  String _query = '';
+  final CatalogBrowserController _browser = CatalogBrowserController();
   final List<catalog.AdjustmentPreset> _customPresets = [];
   int _customPresetSeq = 0;
   String? _activePresetId;
@@ -44,28 +45,9 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
   PixelitySession get _session => widget.session;
 
   @override
-  void initState() {
-    super.initState();
-    widget.session.addListener(_onSessionChanged);
-  }
-
-  @override
-  void didUpdateWidget(AdjustmentsPanel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.session != widget.session) {
-      oldWidget.session.removeListener(_onSessionChanged);
-      widget.session.addListener(_onSessionChanged);
-    }
-  }
-
-  @override
   void dispose() {
-    widget.session.removeListener(_onSessionChanged);
+    _browser.dispose();
     super.dispose();
-  }
-
-  void _onSessionChanged() {
-    if (mounted) setState(() {});
   }
 
   AppliedAdjustment? _findApplied(String? instanceId) {
@@ -151,6 +133,13 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
 
   @override
   Widget build(BuildContext context) {
+    return SessionListenableBuilder(
+      session: widget.session,
+      builder: _buildContent,
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final session = widget.session;
     final open = _open;
     final applied = _findApplied(_openInstanceId);
@@ -171,27 +160,14 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
         ),
       ];
       final content = _buildDetail(context, open, applied);
-      if (widget.floating) {
-        return PhotoFloatingCard(
-          panelId: 'Réglages',
-          title: open.name,
-          subtitle: subtitle,
-          actions: actions,
-          onClose: widget.onClose,
-          child: content,
-        );
-      }
-      return Column(
-        children: [
-          PanelHeader(
-            title: open.name,
-            subtitle: subtitle,
-            onClose: widget.onClose,
-            actions: actions,
-          ),
-          const Divider(height: 1),
-          Expanded(child: content),
-        ],
+      return PanelScaffold(
+        title: open.name,
+        subtitle: subtitle,
+        actions: actions,
+        onClose: widget.onClose,
+        floating: widget.floating,
+        floatingPanelId: 'Réglages',
+        child: content,
       );
     }
 
@@ -199,43 +175,30 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
     final subtitle =
         '${catalog.adjustments.length} disponibles · $appliedCount ${appliedCount > 1 ? 'appliqués' : 'appliqué'}';
     final content = _buildList(context);
-    if (widget.floating) {
-      return PhotoFloatingCard(
-        panelId: 'Réglages',
-        title: 'Réglages',
-        subtitle: subtitle,
-        onClose: widget.onClose,
-        child: content,
-      );
-    }
-    return Column(
-      children: [
-        PanelHeader(
-          title: 'Réglages',
-          subtitle: subtitle,
-          onClose: widget.onClose,
-        ),
-        const Divider(height: 1),
-        Expanded(child: content),
-      ],
+    return PanelScaffold(
+      title: 'Réglages',
+      subtitle: subtitle,
+      onClose: widget.onClose,
+      floating: widget.floating,
+      floatingPanelId: 'Réglages',
+      child: content,
     );
   }
 
   Widget _buildList(BuildContext context) {
     final session = widget.session;
-    final categories = [
-      'Toutes',
-      ...{for (final a in catalog.adjustments) a.category},
-    ];
-    final query = _query.trim().toLowerCase();
-    final filtered = catalog.adjustments.where((a) {
-      final byCategory = _category == 'Toutes' || a.category == _category;
-      final byQuery =
-          query.isEmpty ||
-          a.name.toLowerCase().contains(query) ||
-          a.summary.toLowerCase().contains(query);
-      return byCategory && byQuery;
-    }).toList();
+    final categories = catalogCategories(
+      catalog.adjustments.map((adjustment) => adjustment.category),
+    );
+    final filtered = catalog.adjustments
+        .where(
+          (adjustment) => _browser.matches(
+            name: adjustment.name,
+            category: adjustment.category,
+            summary: adjustment.summary,
+          ),
+        )
+        .toList();
     final presets = [...catalog.adjustmentPresets, ..._customPresets];
     final seenInstances = <String, int>{};
 
@@ -298,15 +261,17 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
         ),
         PanelSearchField(
           hint: 'Rechercher un réglage',
-          onChanged: (v) => setState(() => _query = v),
+          controller: _browser.searchController,
+          clearable: true,
+          onChanged: (v) => setState(() => _browser.query = v),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
           child: ChoicePillWrap(
             options: categories,
-            value: _category,
+            value: _browser.category,
             fontSize: 10.5,
-            onChanged: (c) => setState(() => _category = c),
+            onChanged: (c) => setState(() => _browser.category = c),
           ),
         ),
         if (session.appliedAdjustments.isNotEmpty) ...[

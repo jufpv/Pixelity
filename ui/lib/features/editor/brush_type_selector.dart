@@ -1,11 +1,10 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/floating_card.dart';
 import '../../core/floating_panel_transition.dart';
 import '../../core/floating_window.dart';
 import '../../core/pill.dart';
+import '../../core/session_listenable.dart';
 import '../../core/theme.dart';
 import '../../domain/brush_presets.dart';
 import '../../domain/catalog.dart' as catalog;
@@ -82,9 +81,9 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector> {
       child: FloatingWindow(
         windowKey: const ValueKey('brush-type-sheet'),
         surfaceBuilder: (context, child) => child,
-        child: ListenableBuilder(
-          listenable: widget.session,
-          builder: (context, _) => _BrushTypePanel(
+        child: SessionListenableBuilder(
+          session: widget.session,
+          builder: (context) => _BrushTypePanel(
             session: widget.session,
             onClose: _close,
             onSelected: _select,
@@ -132,9 +131,9 @@ class _BrushTypePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final screen = MediaQuery.sizeOf(context);
-    final panelWidth = math.min(324.0, math.max(296.0, screen.width - 16));
-    final maxHeight = math.max(200.0, screen.height - 16);
+    final sizing = FloatingCardSizing.compact(context);
+    final panelWidth = sizing.width;
+    final maxHeight = sizing.maxHeight;
     return FloatingCard(
       key: const ValueKey('brush-type-panel'),
       title: 'Type de pinceau',

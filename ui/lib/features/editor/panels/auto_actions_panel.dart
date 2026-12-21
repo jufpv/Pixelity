@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/session.dart';
-import '../floating_photo_card.dart';
+import 'panel_scaffold.dart';
 
 /// Panneau minimal des actions automatiques classiques M8 (AIM-01/02/03/05).
 class AutoActionsPanel extends StatefulWidget {
@@ -297,32 +297,15 @@ class _AutoActionsPanelState extends State<AutoActionsPanel> {
         ),
       ],
     );
-    if (widget.floating) {
-      return PhotoFloatingCard(
-        panelId: 'Automatique',
-        title: 'Actions automatiques',
-        subtitle: 'Traitements classiques locaux · déterministes',
-        onClose: widget.onClose,
-        child: Column(
-          children: [
-            if (_busy) const LinearProgressIndicator(minHeight: 2),
-            Expanded(child: content),
-          ],
-        ),
-      );
-    }
-    return Column(
+    return PanelScaffold(
       key: const ValueKey('auto-actions-panel'),
-      children: [
-        PanelHeader(
-          title: 'Actions automatiques',
-          subtitle: 'Traitements classiques locaux · déterministes',
-          onClose: widget.onClose,
-        ),
-        if (_busy) const LinearProgressIndicator(minHeight: 2),
-        const Divider(height: 1),
-        Expanded(child: content),
-      ],
+      title: 'Actions automatiques',
+      subtitle: 'Traitements classiques locaux · déterministes',
+      onClose: widget.onClose,
+      floating: widget.floating,
+      floatingPanelId: 'Automatique',
+      topBanner: _busy ? const LinearProgressIndicator(minHeight: 2) : null,
+      child: content,
     );
   }
 }

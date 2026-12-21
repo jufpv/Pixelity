@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'floating_window.dart';
@@ -9,6 +11,44 @@ import 'theme.dart';
 ///
 /// Le fond gris opaque évite le flou d'arrière-plan pour préserver les
 /// performances tout en gardant l'apparence des fenêtres flottantes.
+
+/// Dimensions partagées des cartes flottantes compactes.
+abstract final class FloatingCardSizing {
+  static const double maxCompactWidth = 324.0;
+  static const double minCompactHeight = 200.0;
+
+  /// Taille des fenêtres compactes centrées (couleur, type de pinceau).
+  static ({double width, double maxHeight}) compact(
+    BuildContext context, {
+    double minWidth = 296.0,
+  }) {
+    final screen = MediaQuery.sizeOf(context);
+    return (
+      width: math.min(maxCompactWidth, math.max(minWidth, screen.width - 16)),
+      maxHeight: math.max(minCompactHeight, screen.height - 16),
+    );
+  }
+
+  /// Taille des cartes qui tiennent compte des zones sûres (panneaux Photo).
+  static ({double width, double maxHeight}) insetAware(
+    BuildContext context, {
+    double minWidth = 200.0,
+  }) {
+    final screen = MediaQuery.sizeOf(context);
+    final insets = MediaQuery.paddingOf(context);
+    return (
+      width: math.min(
+        maxCompactWidth,
+        math.max(minWidth, screen.width - insets.horizontal - 16),
+      ),
+      maxHeight: math.max(
+        minCompactHeight,
+        screen.height - insets.vertical - 16,
+      ),
+    );
+  }
+}
+
 class FloatingCard extends StatelessWidget {
   const FloatingCard({
     super.key,

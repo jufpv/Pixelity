@@ -1,25 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
-import '../../core/pill_switch.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
 import 'bottom_pill_layout.dart';
+import 'tool_choice_switch.dart';
 import 'warp_tool_controller.dart';
 
 const String _arrangeOwnerId = 'tool:arrange';
-
-String _arrangeMode(PixelitySession session) {
-  final control = controlById(
-    toolById('arrange')?.options ?? session.activeTool.options,
-    'mode',
-  );
-  if (control == null) return 'Classique';
-  final value = session.choiceValue(_arrangeOwnerId, control);
-  return value.isEmpty ? control.defaultChoice : value;
-}
 
 /// Interrupteur segmenté en tête de l'outil Disposition : fonctionnement
 /// classique (déplacement, alignement, transformations) ou mode Déformation
@@ -38,33 +28,27 @@ class BottomArrangeModeSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     final controls = toolById('arrange')?.options ?? session.activeTool.options;
     final modeControl = controlById(controls, 'mode');
-    final options = modeControl?.options ?? const ['Classique', 'Déformation'];
-    final axis = BottomPillAxisScope.of(context);
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        return PillSwitch<String>(
-          key: const ValueKey('arrange-mode-switch'),
-          value: _arrangeMode(session),
-          axis: axis,
-          options: [
-            for (final option in options)
-              PillSwitchOption<String>(
-                value: option,
-                icon: option == 'Déformation' ? Icons.grid_on : Icons.open_with,
-                tooltip: option,
-                key: ValueKey('arrange-mode-$option'),
-              ),
-          ],
-          onChanged: (value) {
-            if (_arrangeMode(session) == value) return;
-            if (value == 'Classique') {
-              session.commitLayerWarp();
-            }
-            session.setChoice(_arrangeOwnerId, 'mode', value);
-            controller?.setMode(WarpToolMode.grid);
-          },
-        );
+    String currentMode() {
+      if (modeControl == null) return 'Classique';
+      final value = session.choiceValue(_arrangeOwnerId, modeControl);
+      return value.isEmpty ? modeControl.defaultChoice : value;
+    }
+
+    return ToolChoiceSwitch(
+      session: session,
+      ownerId: _arrangeOwnerId,
+      controlId: 'mode',
+      switchKey: const ValueKey('arrange-mode-switch'),
+      optionKeyPrefix: 'arrange-mode-',
+      fallbackOptions: const ['Classique', 'Déformation'],
+      fallbackChoice: 'Classique',
+      onChanged: (value) {
+        if (currentMode() == value) return;
+        if (value == 'Classique') {
+          session.commitLayerWarp();
+        }
+        session.setChoice(_arrangeOwnerId, 'mode', value);
+        controller?.setMode(WarpToolMode.grid);
       },
     );
   }

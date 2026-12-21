@@ -54,14 +54,12 @@ use std::sync::Arc;
 
 use crate::color::{linear_to_srgb_u8, srgb_u8_to_linear, LinRgba, Rgba8};
 use crate::geom::Rect;
+use crate::math::{clamp_coord, clamp_unit, smoothstep, COORD_LIMIT};
 use crate::paint::PointerSample;
 use crate::tile::{read_rgba, write_rgba, TileGrid, TileId, TILE_PIXELS, TILE_SIZE};
 
 /// Nombre d'itérations du mapping inverse de la déformation.
 const WARP_ITERATIONS: usize = 2;
-
-/// Borne des coordonnées manipulées (évite tout débordement entier).
-const COORD_LIMIT: f32 = 1.0e7;
 
 /// Distance minimale entre deux touches, en pixels.
 const MIN_SPACING: f32 = 0.5;
@@ -1917,15 +1915,6 @@ fn falloff(distance: f32, hardness: f32) -> f32 {
     1.0 - smooth
 }
 
-/// Rampe cubique douce entre `edge0` et `edge1`.
-fn smoothstep(edge0: f32, edge1: f32, value: f32) -> f32 {
-    if edge1 <= edge0 {
-        return if value >= edge1 { 1.0 } else { 0.0 };
-    }
-    let t = ((value - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// Canaux linéaires (sRGB décodé) d'un pixel opaque ou à alpha partiel.
 fn linear_rgb(pixel: Rgba8) -> [f32; 3] {
     [
@@ -3194,23 +3183,6 @@ fn finite_position(sample: &PointerSample) -> Option<(f32, f32)> {
         sample.x.clamp(-COORD_LIMIT, COORD_LIMIT),
         sample.y.clamp(-COORD_LIMIT, COORD_LIMIT),
     ))
-}
-
-/// Borne une coordonnée flottante avant conversion entière.
-fn clamp_coord(value: f32) -> i32 {
-    if value.is_nan() {
-        return 0;
-    }
-    value.clamp(-COORD_LIMIT, COORD_LIMIT) as i32
-}
-
-/// Borne une valeur finie dans `[0, 1]`.
-fn clamp_unit(value: f32) -> f32 {
-    if value.is_finite() {
-        value.clamp(0.0, 1.0)
-    } else {
-        0.0
-    }
 }
 
 /// Espacement borné `[0.01, 2]`.

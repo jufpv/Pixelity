@@ -58,6 +58,7 @@ use crate::color::{linear_to_srgb, linear_to_srgb_u8, srgb_to_linear, srgb_u8_to
 use crate::controls::ControlStore;
 use crate::error::CoreError;
 use crate::layer::EffectInstance;
+use crate::math::smoothstep;
 use crate::tile::{Tile, TileGrid, TileId, TILE_SIZE};
 
 /// Identifiants des 31 effets classiques pris en charge, dans l'ordre du
@@ -661,14 +662,6 @@ fn clamp_rgb(rgb: [f32; 3]) -> [f32; 3] {
         rgb[1].clamp(0.0, 1.0),
         rgb[2].clamp(0.0, 1.0),
     ]
-}
-
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    if edge1 <= edge0 {
-        return if x >= edge1 { 1.0 } else { 0.0 };
-    }
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 fn srgb_rgb_to_linear(rgb: [f32; 3]) -> [f32; 3] {

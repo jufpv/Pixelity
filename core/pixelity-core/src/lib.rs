@@ -23,6 +23,7 @@ pub mod geom;
 pub mod geometry;
 pub mod histogram;
 pub mod layer;
+pub mod math;
 pub mod metrics;
 pub mod paint;
 pub mod pixel;

@@ -19,16 +19,9 @@ import 'bottom_pen_controls.dart';
 import 'bottom_tool_pill.dart';
 import 'canvas_zoom.dart';
 import 'frame_pixels.dart';
+import 'tolerance_gesture.dart';
 import 'vector_tools.dart';
 import 'warp_tool_controller.dart';
-
-/// Nombre de pixels écran parcourus depuis le centroïde (point d'appui) pour
-/// faire varier la tolérance de 1 % lors du glissement de l'outil Remplissage.
-const double fillToleranceDragPixelsPerPercent = 2.0;
-
-/// Rayon écran correspondant à la tolérance maximale (100 %).
-const double fillToleranceMaxDragRadius =
-    fillToleranceDragPixelsPerPercent * 100.0;
 
 /// Surface de canevas.
 ///
@@ -260,23 +253,12 @@ class _CanvasPaneState extends State<CanvasPane> {
   // Outil Remplissage : le clic applique une tolérance de 100 % ; l'appui
   // suivi d'un glissement règle la tolérance selon la distance radiale au
   // centroïde (point d'appui) et met à jour un aperçu en direct.
-  Offset? _fillSeedDoc;
-  Offset? _fillDragStartLocal;
-  Offset? _fillDragCurrentLocal;
-  double _fillDragStartTolerance = 12;
-  double _fillDragTolerance = 0;
-  bool _fillDragStarted = false;
-  bool _fillPreviewActive = false;
+  final ToleranceGesture _fillGesture = ToleranceGesture();
   String _fillOwnerId = 'tool:fill';
 
   // Outil Sélection, forme Couleur : même geste que le remplissage
   // (appui-glissement avec aperçu live, relâchement pour valider).
-  Offset? _colorSelectionSeedDoc;
-  Offset? _colorSelectionDragStartLocal;
-  Offset? _colorSelectionDragCurrentLocal;
-  double _colorSelectionTolerance = 0;
-  bool _colorSelectionDragStarted = false;
-  bool _colorSelectionPreviewActive = false;
+  final ToleranceGesture _colorSelectionGesture = ToleranceGesture();
 
   // Aperçus locaux des gestes en cours (coordonnées document).
   Offset? _draftStart;
@@ -510,8 +492,8 @@ class _CanvasPaneState extends State<CanvasPane> {
       _strokeActive = false;
       widget.session.cancelStroke();
     }
-    if (_fillPreviewActive) {
-      _fillPreviewActive = false;
+    if (_fillGesture.previewActive) {
+      _fillGesture.previewActive = false;
       widget.session.cancelFloodFill();
     }
     if (_pointerTool == 'warp') {
@@ -919,109 +901,17 @@ class _CanvasPaneState extends State<CanvasPane> {
                   ),
                 ),
               ),
-            if (_pointerTool == 'fill' && _fillDragStarted)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: RepaintBoundary(
-                    child: CustomPaint(
-                      key: const ValueKey('fill-tolerance-indicator'),
-                      painter: _FillToleranceIndicatorPainter(
-                        centroid: _fillDragStartLocal ?? Offset.zero,
-                        pointer:
-                            _fillDragCurrentLocal ??
-                            _fillDragStartLocal ??
-                            Offset.zero,
-                        tolerance: _fillDragTolerance,
-                        accent: Pal.accent,
-                      ),
-                    ),
-                  ),
-                ),
+            if (_fillGesture.dragStarted)
+              ToleranceIndicatorOverlay(
+                gesture: _fillGesture,
+                keyPrefix: 'fill-tolerance',
+                rulerOffset: rulerOffset,
               ),
-            if (_pointerTool == 'fill' && _fillDragStarted)
-              Positioned(
-                top: rulerOffset + Gaps.m,
-                left: 0,
-                right: 0,
-                child: IgnorePointer(
-                  child: Center(
-                    child: Container(
-                      key: const ValueKey('fill-tolerance-hud'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Pal.surfaceHigh.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(Radii.pill),
-                        border: Border.all(
-                          color: Pal.accent.withValues(alpha: 0.7),
-                        ),
-                      ),
-                      child: Text(
-                        'Tolérance ${_fillDragTolerance.round()} %',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: Pal.text,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            if (_pointerTool == 'colorSelect' && _colorSelectionDragStarted)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: RepaintBoundary(
-                    child: CustomPaint(
-                      key: const ValueKey(
-                        'color-selection-tolerance-indicator',
-                      ),
-                      painter: _FillToleranceIndicatorPainter(
-                        centroid: _colorSelectionDragStartLocal ?? Offset.zero,
-                        pointer:
-                            _colorSelectionDragCurrentLocal ??
-                            _colorSelectionDragStartLocal ??
-                            Offset.zero,
-                        tolerance: _colorSelectionTolerance,
-                        accent: Pal.accent,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            if (_pointerTool == 'colorSelect' && _colorSelectionDragStarted)
-              Positioned(
-                top: rulerOffset + Gaps.m,
-                left: 0,
-                right: 0,
-                child: IgnorePointer(
-                  child: Center(
-                    child: Container(
-                      key: const ValueKey('color-selection-tolerance-hud'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Pal.surfaceHigh.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(Radii.pill),
-                        border: Border.all(
-                          color: Pal.accent.withValues(alpha: 0.7),
-                        ),
-                      ),
-                      child: Text(
-                        'Tolérance ${_colorSelectionTolerance.round()} %',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: Pal.text,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+            if (_colorSelectionGesture.dragStarted)
+              ToleranceIndicatorOverlay(
+                gesture: _colorSelectionGesture,
+                keyPrefix: 'color-selection-tolerance',
+                rulerOffset: rulerOffset,
               ),
             if (session.activeToolId == 'pen' &&
                 widget.penDraftController == null)
@@ -1160,10 +1050,10 @@ class _CanvasPaneState extends State<CanvasPane> {
         session.cancelStroke();
         _strokeActive = false;
       }
-      if (_pointerTool == 'fill' || _fillPreviewActive) {
+      if (_pointerTool == 'fill' || _fillGesture.previewActive) {
         _cancelFillGesture(session);
       }
-      if (_pointerTool == 'colorSelect' || _colorSelectionPreviewActive) {
+      if (_pointerTool == 'colorSelect' || _colorSelectionGesture.previewActive) {
         _cancelColorSelectionGesture(session);
       }
       _clearToolDrafts();
@@ -1186,7 +1076,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         session.cancelStroke();
         _strokeActive = false;
       }
-      if (_pointerTool == 'fill' || _fillPreviewActive) {
+      if (_pointerTool == 'fill' || _fillGesture.previewActive) {
         _cancelFillGesture(session);
       }
       _clearToolDrafts();
@@ -1206,7 +1096,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         session.cancelStroke();
         _strokeActive = false;
       }
-      if (_pointerTool == 'fill' || _fillPreviewActive) {
+      if (_pointerTool == 'fill' || _fillGesture.previewActive) {
         _cancelFillGesture(session);
       }
       _clearToolDrafts();
@@ -1219,7 +1109,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (selectShapeChanged) {
       // Rectangle ↔ Couleur : annule le geste de sélection en cours (tracé
       // rectangle ou aperçu couleur) avant de changer de forme.
-      if (_pointerTool == 'colorSelect' || _colorSelectionPreviewActive) {
+      if (_pointerTool == 'colorSelect' || _colorSelectionGesture.previewActive) {
         _cancelColorSelectionGesture(session);
       }
       _clearToolDrafts();
@@ -3469,37 +3359,29 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   void _clearFillGesture() {
-    _fillSeedDoc = null;
-    _fillDragStartLocal = null;
-    _fillDragCurrentLocal = null;
-    _fillDragStarted = false;
-    _fillPreviewActive = false;
+    _fillGesture.reset();
   }
 
   void _cancelFillGesture(PixelitySession session) {
-    if (_fillPreviewActive) {
+    if (_fillGesture.previewActive) {
       session.cancelFloodFill();
-      _fillPreviewActive = false;
+      _fillGesture.previewActive = false;
     }
-    if (_fillDragStarted && _fillDragTolerance != _fillDragStartTolerance) {
-      session.setNumber(_fillOwnerId, 'tolerance', _fillDragStartTolerance);
+    if (_fillGesture.dragStarted &&
+        _fillGesture.tolerance != _fillGesture.startTolerance) {
+      session.setNumber(_fillOwnerId, 'tolerance', _fillGesture.startTolerance);
     }
     _clearFillGesture();
   }
 
   void _clearColorSelectionGesture() {
-    _colorSelectionSeedDoc = null;
-    _colorSelectionDragStartLocal = null;
-    _colorSelectionDragCurrentLocal = null;
-    _colorSelectionTolerance = 0;
-    _colorSelectionDragStarted = false;
-    _colorSelectionPreviewActive = false;
+    _colorSelectionGesture.reset();
   }
 
   void _cancelColorSelectionGesture(PixelitySession session) {
-    if (_colorSelectionPreviewActive) {
+    if (_colorSelectionGesture.previewActive) {
       session.cancelColorSelection();
-      _colorSelectionPreviewActive = false;
+      _colorSelectionGesture.previewActive = false;
     }
     _clearColorSelectionGesture();
   }
@@ -3544,10 +3426,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       session.cancelStroke();
       _strokeActive = false;
     }
-    if (_pointerTool == 'fill' || _fillPreviewActive) {
+    if (_pointerTool == 'fill' || _fillGesture.previewActive) {
       _cancelFillGesture(session);
     }
-    if (_pointerTool == 'colorSelect' || _colorSelectionPreviewActive) {
+    if (_pointerTool == 'colorSelect' || _colorSelectionGesture.previewActive) {
       _cancelColorSelectionGesture(session);
     }
     if (_pointerTool == 'arrange' &&
@@ -3645,18 +3527,18 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_isFillTool(session)) {
       _pointerTool = 'fill';
       _fillOwnerId = _fillToleranceOwner(session);
-      _fillSeedDoc = point;
-      _fillDragStartLocal = event.localPosition;
-      _fillDragCurrentLocal = event.localPosition;
+      _fillGesture.seedDoc = point;
+      _fillGesture.dragStartLocal = event.localPosition;
+      _fillGesture.dragCurrentLocal = event.localPosition;
       final tolerance = _optionNumber(
         session,
         'tolerance',
         12,
       ).clamp(0.0, 100.0).toDouble();
-      _fillDragStartTolerance = tolerance;
-      _fillDragTolerance = 0;
-      _fillDragStarted = false;
-      _fillPreviewActive = false;
+      _fillGesture.startTolerance = tolerance;
+      _fillGesture.tolerance = 0;
+      _fillGesture.dragStarted = false;
+      _fillGesture.previewActive = false;
       return;
     }
     if (tool == 'crop') {
@@ -3674,12 +3556,12 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
     if (_isColorSelectionShape(session)) {
       _pointerTool = 'colorSelect';
-      _colorSelectionSeedDoc = point;
-      _colorSelectionDragStartLocal = event.localPosition;
-      _colorSelectionDragCurrentLocal = event.localPosition;
-      _colorSelectionTolerance = 0;
-      _colorSelectionDragStarted = false;
-      _colorSelectionPreviewActive = false;
+      _colorSelectionGesture.seedDoc = point;
+      _colorSelectionGesture.dragStartLocal = event.localPosition;
+      _colorSelectionGesture.dragCurrentLocal = event.localPosition;
+      _colorSelectionGesture.tolerance = 0;
+      _colorSelectionGesture.dragStarted = false;
+      _colorSelectionGesture.previewActive = false;
       return;
     }
     if (tool == catalog.selectToolId ||
@@ -4137,78 +4019,66 @@ class _CanvasPaneState extends State<CanvasPane> {
       _moveNodeDrag(session, doc, point);
     }
     if (_pointerTool == 'fill') {
-      final start = _fillDragStartLocal;
+      final start = _fillGesture.dragStartLocal;
       if (start == null) return;
-      _fillDragCurrentLocal = event.localPosition;
+      _fillGesture.dragCurrentLocal = event.localPosition;
       final distance = (event.localPosition - start).distance;
-      if (!_fillDragStarted) {
+      if (!_fillGesture.dragStarted) {
         if (distance < 4) return;
-        _fillDragStarted = true;
-        _fillDragTolerance = (distance / fillToleranceDragPixelsPerPercent)
-            .round()
-            .clamp(0, 100)
-            .toDouble();
-        final seed = _fillSeedDoc;
-        session.setNumber(_fillOwnerId, 'tolerance', _fillDragTolerance);
+        _fillGesture.dragStarted = true;
+        _fillGesture.tolerance = _fillGesture.toleranceFor(distance);
+        final seed = _fillGesture.seedDoc;
+        session.setNumber(_fillOwnerId, 'tolerance', _fillGesture.tolerance);
         if (seed != null && _insideDoc(seed, doc)) {
           session.beginFloodFill(
             x: seed.dx,
             y: seed.dy,
-            tolerance: _fillDragTolerance,
+            tolerance: _fillGesture.tolerance,
             contiguous: true,
             sampleAll: false,
           );
-          _fillPreviewActive = true;
+          _fillGesture.previewActive = true;
         }
         if (mounted) setState(() {});
         return;
       }
-      final tolerance = (distance / fillToleranceDragPixelsPerPercent)
-          .round()
-          .clamp(0, 100)
-          .toDouble();
-      if (tolerance != _fillDragTolerance) {
-        _fillDragTolerance = tolerance;
+      final tolerance = _fillGesture.toleranceFor(distance);
+      if (tolerance != _fillGesture.tolerance) {
+        _fillGesture.tolerance = tolerance;
         session.setNumber(_fillOwnerId, 'tolerance', tolerance);
-        if (_fillPreviewActive) {
+        if (_fillGesture.previewActive) {
           session.updateFloodFill(tolerance);
         }
       }
       if (mounted) setState(() {});
     }
     if (_pointerTool == 'colorSelect') {
-      final start = _colorSelectionDragStartLocal;
+      final start = _colorSelectionGesture.dragStartLocal;
       if (start == null) return;
-      _colorSelectionDragCurrentLocal = event.localPosition;
+      _colorSelectionGesture.dragCurrentLocal = event.localPosition;
       final distance = (event.localPosition - start).distance;
-      if (!_colorSelectionDragStarted) {
+      if (!_colorSelectionGesture.dragStarted) {
         if (distance < 4) return;
-        _colorSelectionDragStarted = true;
-        _colorSelectionTolerance =
-            (distance / fillToleranceDragPixelsPerPercent)
-                .round()
-                .clamp(0, 100)
-                .toDouble();
-        final seed = _colorSelectionSeedDoc;
+        _colorSelectionGesture.dragStarted = true;
+        _colorSelectionGesture.tolerance = _colorSelectionGesture
+            .toleranceFor(distance);
+        final seed = _colorSelectionGesture.seedDoc;
         if (seed != null && _insideDoc(seed, doc)) {
           session.beginColorSelection(
             x: seed.dx,
             y: seed.dy,
-            tolerance: _colorSelectionTolerance,
+            tolerance: _colorSelectionGesture.tolerance,
             mode: _selectionModeChoice(session),
           );
-          _colorSelectionPreviewActive = true;
+          _colorSelectionGesture.previewActive = true;
         }
         if (mounted) setState(() {});
         return;
       }
-      final tolerance = (distance / fillToleranceDragPixelsPerPercent)
-          .round()
-          .clamp(0, 100)
-          .toDouble();
-      if (tolerance != _colorSelectionTolerance) {
-        _colorSelectionTolerance = tolerance;
-        if (_colorSelectionPreviewActive) {
+      final tolerance = _colorSelectionGesture.toleranceFor(distance);
+      if (tolerance != _colorSelectionGesture.tolerance) {
+        _colorSelectionGesture.tolerance = tolerance;
+        if (_colorSelectionGesture.previewActive) {
           session.updateColorSelection(tolerance);
         }
       }
@@ -4346,10 +4216,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       }
       _clearArrangeGesture();
     } else if (tool == 'fill') {
-      final seed = _fillSeedDoc;
-      final dragged = _fillDragStarted;
-      final tolerance = _fillDragTolerance;
-      final preview = _fillPreviewActive;
+      final seed = _fillGesture.seedDoc;
+      final dragged = _fillGesture.dragStarted;
+      final tolerance = _fillGesture.tolerance;
+      final preview = _fillGesture.previewActive;
       _clearFillGesture();
       if (dragged) {
         if (preview) session.endFloodFill(tolerance);
@@ -4363,10 +4233,10 @@ class _CanvasPaneState extends State<CanvasPane> {
         );
       }
     } else if (tool == 'colorSelect') {
-      final seed = _colorSelectionSeedDoc;
-      final dragged = _colorSelectionDragStarted;
-      final tolerance = _colorSelectionTolerance;
-      final preview = _colorSelectionPreviewActive;
+      final seed = _colorSelectionGesture.seedDoc;
+      final dragged = _colorSelectionGesture.dragStarted;
+      final tolerance = _colorSelectionGesture.tolerance;
+      final preview = _colorSelectionGesture.previewActive;
       final mode = _selectionModeChoice(session);
       _clearColorSelectionGesture();
       if (dragged) {
@@ -4517,79 +4387,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       );
     }
   }
-}
-
-/// Indicateur visuel du réglage radial de tolérance du remplissage.
-///
-/// Le centre marque le centroïde (point d'appui) et l'anneau grandit avec la
-/// distance parcourue, donc avec la tolérance appliquée en direct.
-class _FillToleranceIndicatorPainter extends CustomPainter {
-  const _FillToleranceIndicatorPainter({
-    required this.centroid,
-    required this.pointer,
-    required this.tolerance,
-    required this.accent,
-  });
-
-  final Offset centroid;
-  final Offset pointer;
-  final double tolerance;
-  final Color accent;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final radius =
-        tolerance.clamp(0.0, 100.0) * fillToleranceDragPixelsPerPercent;
-    final maxRing = Paint()
-      ..color = accent.withValues(alpha: 0.16)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    canvas.drawCircle(centroid, fillToleranceMaxDragRadius, maxRing);
-    if (radius > 0.5) {
-      canvas.drawLine(
-        centroid,
-        pointer,
-        Paint()
-          ..color = accent.withValues(alpha: 0.55)
-          ..strokeWidth = 1.5,
-      );
-      canvas.drawCircle(
-        centroid,
-        radius,
-        Paint()..color = accent.withValues(alpha: 0.12),
-      );
-      canvas.drawCircle(
-        centroid,
-        radius,
-        Paint()
-          ..color = Colors.black.withValues(alpha: 0.45)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 4,
-      );
-      canvas.drawCircle(
-        centroid,
-        radius,
-        Paint()
-          ..color = accent
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
-      );
-    }
-    canvas.drawCircle(
-      centroid,
-      5,
-      Paint()..color = Colors.black.withValues(alpha: 0.5),
-    );
-    canvas.drawCircle(centroid, 4, Paint()..color = accent);
-    canvas.drawCircle(pointer, 3, Paint()..color = Colors.white);
-  }
-
-  @override
-  bool shouldRepaint(_FillToleranceIndicatorPainter old) =>
-      old.centroid != centroid ||
-      old.pointer != pointer ||
-      old.tolerance != tolerance ||
-      old.accent != accent;
 }
 
 /// Fenêtre visible du document demandée au cœur (M3).

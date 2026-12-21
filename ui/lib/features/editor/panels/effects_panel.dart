@@ -1,15 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/choice_pill.dart';
+import '../../../core/session_listenable.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/controls.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
-import '../floating_photo_card.dart';
+import 'catalog_browser.dart';
 import 'category_icons.dart';
 import 'control_list.dart';
+import 'panel_scaffold.dart';
 
 /// Options communes à tous les effets (propriétaire `effectMeta:<id>`).
 const List<ControlSpec> _effectMetaControls = [
@@ -38,49 +40,6 @@ const List<ControlSpec> _effectMetaControls = [
   ),
 ];
 
-const Map<String, String> _foldMap = {
-  'à': 'a',
-  'á': 'a',
-  'â': 'a',
-  'ä': 'a',
-  'ã': 'a',
-  'å': 'a',
-  'æ': 'ae',
-  'ç': 'c',
-  'è': 'e',
-  'é': 'e',
-  'ê': 'e',
-  'ë': 'e',
-  'ì': 'i',
-  'í': 'i',
-  'î': 'i',
-  'ï': 'i',
-  'ñ': 'n',
-  'ò': 'o',
-  'ó': 'o',
-  'ô': 'o',
-  'ö': 'o',
-  'õ': 'o',
-  'œ': 'oe',
-  'ù': 'u',
-  'ú': 'u',
-  'û': 'u',
-  'ü': 'u',
-  'ý': 'y',
-  'ÿ': 'y',
-};
-
-/// Minuscule et sans accents, pour une recherche tolérante (« sepia » trouve
-/// « Sépia »).
-String _fold(String value) {
-  final buffer = StringBuffer();
-  for (final rune in value.toLowerCase().runes) {
-    final ch = String.fromCharCode(rune);
-    buffer.write(_foldMap[ch] ?? ch);
-  }
-  return buffer.toString();
-}
-
 class EffectsPanel extends StatefulWidget {
   const EffectsPanel({
     super.key,
@@ -101,41 +60,17 @@ class EffectsPanel extends StatefulWidget {
 }
 
 class _EffectsPanelState extends State<EffectsPanel> {
-  final TextEditingController _searchController = TextEditingController();
+  final CatalogBrowserController _browser = CatalogBrowserController();
   EffectSpec? _open;
-  String _category = 'Toutes';
-  String _query = '';
-
-  @override
-  void initState() {
-    super.initState();
-    widget.session.addListener(_onSessionChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant EffectsPanel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.session != widget.session) {
-      oldWidget.session.removeListener(_onSessionChanged);
-      widget.session.addListener(_onSessionChanged);
-    }
-  }
 
   @override
   void dispose() {
-    widget.session.removeListener(_onSessionChanged);
-    _searchController.dispose();
+    _browser.dispose();
     super.dispose();
   }
 
-  void _onSessionChanged() {
-    if (mounted) setState(() {});
-  }
-
   void _resetBrowserFilters() {
-    _category = 'Toutes';
-    _query = '';
-    _searchController.clear();
+    _browser.reset();
   }
 
   /// Revient au navigateur en gardant champ et filtres synchronisés.
@@ -148,6 +83,13 @@ class _EffectsPanelState extends State<EffectsPanel> {
 
   @override
   Widget build(BuildContext context) {
+    return SessionListenableBuilder(
+      session: widget.session,
+      builder: _buildContent,
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final title = _open?.name ?? 'Effets';
     final subtitle = _open == null
         ? '${catalog.effects.length} effets · ${catalog.effects.map((e) => e.category).toSet().length} catégories'
@@ -163,41 +105,27 @@ class _EffectsPanelState extends State<EffectsPanel> {
     final content = _open == null
         ? _buildBrowser(context)
         : _buildDetail(context, _open!);
-    if (widget.floating) {
-      return PhotoFloatingCard(
-        panelId: 'Effets',
-        title: title,
-        subtitle: subtitle,
-        actions: actions,
-        onClose: widget.onClose,
-        child: content,
-      );
-    }
-    return Column(
-      children: [
-        PanelHeader(
-          title: title,
-          subtitle: subtitle,
-          onClose: widget.onClose,
-          actions: actions,
-        ),
-        const Divider(height: 1),
-        Expanded(child: content),
-      ],
+    return PanelScaffold(
+      title: title,
+      subtitle: subtitle,
+      actions: actions,
+      onClose: widget.onClose,
+      floating: widget.floating,
+      floatingPanelId: 'Effets',
+      child: content,
     );
   }
 
   Widget _buildBrowser(BuildContext context) {
-    final categories = [
-      'Toutes',
-      ...{for (final e in catalog.effects) e.category},
-    ];
-    final q = _fold(_query.trim());
+    final categories = catalogCategories(
+      catalog.effects.map((effect) => effect.category),
+    );
     final filtered = catalog.effects
         .where(
-          (e) =>
-              (_category == 'Toutes' || e.category == _category) &&
-              (q.isEmpty || _fold(e.name).contains(q)),
+          (effect) => _browser.matches(
+            name: effect.name,
+            category: effect.category,
+          ),
         )
         .toList();
 
@@ -205,49 +133,18 @@ class _EffectsPanelState extends State<EffectsPanel> {
       children: [
         _buildEffectStack(context),
         const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.all(Gaps.m),
-          child: TextField(
-            key: const ValueKey('effects-search-field'),
-            controller: _searchController,
-            onChanged: (v) => setState(() => _query = v),
-            textInputAction: TextInputAction.search,
-            style: const TextStyle(fontSize: 12.5),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: 'Rechercher un effet',
-              hintStyle: const TextStyle(fontSize: 12.5, color: Pal.textFaint),
-              prefixIcon: const Icon(
-                Icons.search,
-                size: 17,
-                color: Pal.textFaint,
-              ),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Effacer la recherche',
-                      icon: const Icon(Icons.close, size: 16),
-                      color: Pal.textFaint,
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() => _query = '');
-                      },
-                    ),
-              filled: true,
-              fillColor: Pal.surfaceAlt,
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(Radii.s),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
+        PanelSearchField(
+          fieldKey: const ValueKey('effects-search-field'),
+          controller: _browser.searchController,
+          clearable: true,
+          hint: 'Rechercher un effet',
+          onChanged: (v) => setState(() => _browser.query = v),
         ),
         ChoicePillScroller(
           options: categories,
-          value: _category,
+          value: _browser.category,
           fontSize: 10.5,
-          onChanged: (c) => setState(() => _category = c),
+          onChanged: (c) => setState(() => _browser.category = c),
         ),
         const SizedBox(height: Gaps.s),
         Expanded(
