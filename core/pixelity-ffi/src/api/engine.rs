@@ -30,11 +30,11 @@ use crate::renderer::RendererConfig;
 #[cfg(test)]
 use super::dto::EventKindDto;
 use super::dto::{
-    AdjustmentInfoDto, ControlChoiceDto, ControlNumberDto, ExportFileDto, ExportResultDto,
-    ExportSettingsDto, FillDto, FrameDto, HistogramDto, LayerKindDto, LayerStyleDto,
-    NewDocumentSpecDto, PathStrokeDto, PixelityError, PointDto, RecentDocumentDto, RectDto,
-    RendererDiagnosticsDto, SessionEventDto, SessionSnapshotDto, ShapeGeometryDto, TextDataDto,
-    TransformDto, VectorDataDto, ViewportPresentDto, ViewportRequestDto,
+    AdjustmentInfoDto, ControlChoiceDto, ControlNumberDto, ExportFileDto, ExportSettingsDto,
+    FillDto, FrameDto, HistogramDto, LayerKindDto, LayerStyleDto, NewDocumentSpecDto,
+    PathStrokeDto, PixelityError, PointDto, RecentDocumentDto, RectDto, RendererDiagnosticsDto,
+    SessionEventDto, SessionSnapshotDto, ShapeGeometryDto, TextDataDto, TransformDto,
+    VectorDataDto, ViewportPresentDto, ViewportRequestDto,
 };
 
 type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
@@ -348,12 +348,6 @@ impl SessionHandle {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .generation
-    }
-
-    /// Demande un export réel et retourne uniquement le libellé et les
-    /// dimensions (compatibilité avec le contrat 0.5.0).
-    pub fn export(&self, settings: ExportSettingsDto) -> Result<ExportResultDto, PixelityError> {
-        self.export_document_bytes(settings).map(Into::into)
     }
 
     /// Encode réellement le document courant dans le format demandé (M6).
@@ -3270,7 +3264,7 @@ mod tests {
         small_document(&handle, "Petit", 16, 16);
         paint_red(&handle);
         let result = handle
-            .export(export_settings("png", 1.0, "sRGB"))
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
             .expect("export réel");
         assert!(result.message.starts_with("Export — Petit.png "));
         assert!(!result.message.contains("simulé"));
@@ -3323,7 +3317,7 @@ mod tests {
         handle.close_document().expect("fermeture");
         assert!(handle.snapshot().document.is_none());
         let error = handle
-            .export(ExportSettingsDto {
+            .export_document_bytes(ExportSettingsDto {
                 format: "png".to_string(),
                 quality: 1.0,
                 scale: 1.0,

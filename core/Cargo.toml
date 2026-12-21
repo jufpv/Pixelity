@@ -7,7 +7,6 @@ members = [
     "pixelity-render-gpu",
     "pixelity-io",
     "pixelity-color",
-    "pixelity-ml",
     "pixelity-ffi",
     "pixelity-bench",
 ]

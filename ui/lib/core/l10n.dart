@@ -147,11 +147,12 @@ class AppStrings {
     'settingsAboutNotice':
         'Pixelity est un éditeur d\'images par calques. '
         'Aucun code, asset ou format propriétaire n\'est utilisé.',
-    'aboutEngineSummary': 'Moteur Rust · wgpu opt-in',
+    'aboutEngineSummary': 'Moteur Rust · GPU wgpu actif par défaut',
     'aboutDescription':
         'Cœur Rust (architecture hexagonale) et interface Flutter. '
-        'Cible Android puis macOS. Le viewport peut utiliser wgpu (opt-in) ; '
-        'export et composition restent en CPU déterministe.',
+        'Cible Android puis macOS. Le viewport utilise wgpu (GPU actif par '
+        'défaut, repli CPU automatique sur hôte) ; export et composition '
+        'restent en CPU déterministe.',
     'aboutEngineLabel': 'Moteur',
     'aboutEngineValue': 'Rust · wgpu · tiny-skia · lcms2 · cosmic-text',
     'aboutRenderLabel': 'Rendu',
@@ -328,11 +329,12 @@ class AppStrings {
     'settingsAboutNotice':
         'Pixelity is an independent project, not affiliated with Apple. '
         'No proprietary code, asset or format is used.',
-    'aboutEngineSummary': 'Rust engine · wgpu opt-in',
+    'aboutEngineSummary': 'Rust engine · wgpu GPU enabled by default',
     'aboutDescription':
         'Rust core (hexagonal architecture) and Flutter interface. '
-        'Android target first, then macOS. The viewport may use wgpu (opt-in); '
-        'export and composition remain deterministic CPU paths.',
+        'Android target first, then macOS. The viewport uses wgpu (GPU '
+        'enabled by default, automatic CPU fallback on host); export and '
+        'composition remain deterministic CPU paths.',
     'aboutEngineLabel': 'Engine',
     'aboutEngineValue': 'Rust · wgpu · tiny-skia · lcms2 · cosmic-text',
     'aboutRenderLabel': 'Renderer',

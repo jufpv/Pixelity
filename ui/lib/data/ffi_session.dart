@@ -1251,16 +1251,6 @@ class FfiSession extends PixelitySession {
       );
 
   @override
-  Future<String> exportDocument(ExportSettings settings) async {
-    if (document == null) return 'Aucun document ouvert.';
-    final artifact = await exportDocumentFile(settings);
-    if (artifact != null) return artifact.message;
-    final error = _lastError;
-    if (error is ffi.PixelityError) return error.message;
-    return 'Export impossible.';
-  }
-
-  @override
   Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) =>
       _enqueueResult<ExportArtifact?>(
         () async {
@@ -2288,7 +2278,6 @@ class FfiSession extends PixelitySession {
     'lasso',
     'polygon',
     'wand',
-    'colorSelect',
   };
 
   @override

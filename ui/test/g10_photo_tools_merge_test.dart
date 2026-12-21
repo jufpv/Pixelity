@@ -43,14 +43,6 @@ void main() {
       );
 
       for (final legacy in const [
-        'colorSelect',
-        'clone',
-        'repair',
-        'dodge',
-        'burn',
-        'sharpenBrush',
-        'softenBrush',
-        'saturate',
         'warp',
         'fill',
         'detailBrush',
@@ -62,6 +54,18 @@ void main() {
           isTrue,
           reason: '$legacy doit rester hors rail',
         );
+      }
+      for (final removed in const [
+        'colorSelect',
+        'clone',
+        'repair',
+        'dodge',
+        'burn',
+        'sharpenBrush',
+        'softenBrush',
+        'saturate',
+      ]) {
+        expect(catalog.toolById(removed), isNull, reason: removed);
       }
     },
   );

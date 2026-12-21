@@ -10,21 +10,21 @@ use pixelity_app::{
 };
 use pixelity_core::{
     AdjustmentInfo, Affine, AppliedAdjustment, ControlValue, Document, DropShadow, EffectInstance,
-    ExportResult, ExportSettings, Fill, FillRule, GradientStop, Histogram, HistoryEntry, Layer,
-    LayerKind, LayerStyle, LineCap, LineJoin, NewDocumentSpec, PathNode, PathStroke, Preview,
-    RecentDocument, Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke, Subpath,
-    TextAlign, TextData, Vec2, VectorData, VectorPath, Viewport,
+    ExportSettings, Fill, FillRule, GradientStop, Histogram, HistoryEntry, Layer, LayerKind,
+    LayerStyle, LineCap, LineJoin, NewDocumentSpec, PathNode, PathStroke, Preview, RecentDocument,
+    Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke, Subpath, TextAlign,
+    TextData, Vec2, VectorData, VectorPath, Viewport,
 };
 
 use super::dto::{
     AdjustmentInfoDto, AppliedAdjustmentDto, ControlChoiceDto, ControlEntryDto, ControlNumberDto,
-    CropInfoDto, DocumentDto, DropShadowDto, EffectInstanceDto, EventKindDto, ExportFileDto,
-    ExportResultDto, ExportSettingsDto, FillDto, FrameDto, GradientStopDto, HistogramDto,
-    HistoryEntryDto, LayerDto, LayerKindDto, LayerStyleDto, NewDocumentSpecDto, PathNodeDto,
-    PathStrokeDto, PixelityError, PointDto, PreferencesDto, PreviewDto, RecentDocumentDto, RectDto,
-    RendererDiagnosticsDto, SelectionInfoDto, SessionEventDto, SessionSnapshotDto,
-    ShapeGeometryDto, StyleStrokeDto, SubpathDto, TextDataDto, TransformDto, Vec2Dto,
-    VectorDataDto, VectorPathDto, ViewportRequestDto,
+    CropInfoDto, DocumentDto, DropShadowDto, EffectInstanceDto, EventKindDto, ExportSettingsDto,
+    FillDto, FrameDto, GradientStopDto, HistogramDto, HistoryEntryDto, LayerDto, LayerKindDto,
+    LayerStyleDto, NewDocumentSpecDto, PathNodeDto, PathStrokeDto, PixelityError, PointDto,
+    PreferencesDto, PreviewDto, RecentDocumentDto, RectDto, RendererDiagnosticsDto,
+    SelectionInfoDto, SessionEventDto, SessionSnapshotDto, ShapeGeometryDto, StyleStrokeDto,
+    SubpathDto, TextDataDto, TransformDto, Vec2Dto, VectorDataDto, VectorPathDto,
+    ViewportRequestDto,
 };
 
 /// Construit le DTO de diagnostic renderer à partir du diagnostic vivant et de
@@ -834,26 +834,6 @@ impl From<ExportSettingsDto> for ExportSettings {
     }
 }
 
-impl From<ExportResult> for ExportResultDto {
-    fn from(result: ExportResult) -> Self {
-        Self {
-            message: result.message,
-            width: result.width,
-            height: result.height,
-        }
-    }
-}
-
-impl From<ExportFileDto> for ExportResultDto {
-    fn from(file: ExportFileDto) -> Self {
-        Self {
-            message: file.message,
-            width: file.width,
-            height: file.height,
-        }
-    }
-}
-
 impl From<pixelity_io::IoError> for PixelityError {
     fn from(error: pixelity_io::IoError) -> Self {
         Self {
@@ -1151,21 +1131,6 @@ mod tests {
         let core: ExportSettings = settings.into();
         assert_eq!(core.format, "jpeg");
         assert_eq!(core.scale, 0.5);
-    }
-
-    #[test]
-    fn fichier_export_devient_resultat() {
-        let file = ExportFileDto {
-            bytes: vec![1, 2, 3],
-            file_name: "Test.png".into(),
-            mime_type: "image/png".into(),
-            message: "Export — Test.png".into(),
-            width: 32,
-            height: 16,
-        };
-        let result: ExportResultDto = file.into();
-        assert_eq!(result.message, "Export — Test.png");
-        assert_eq!((result.width, result.height), (32, 16));
     }
 
     #[test]

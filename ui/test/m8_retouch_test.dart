@@ -49,17 +49,30 @@ class _PlainCoreSession extends MockSession {
 
 const Size _canvasSize = Size(400, 400);
 
-const List<String> _retouchTools = [
-  'clone',
-  'repair',
-  'dodge',
-  'burn',
-  'sharpenBrush',
-  'softenBrush',
-  'saturate',
+const List<({String tool, String? mode, String label})> _retouchCases = [
+  (tool: 'patch', mode: 'Clonage', label: 'Clonage'),
+  (tool: 'patch', mode: 'Réparation', label: 'Réparation'),
+  (tool: 'draw', mode: 'Estompe', label: 'Estompe'),
+  (tool: 'draw', mode: 'Netteté', label: 'Netteté'),
+  (tool: 'draw', mode: 'Adoucir', label: 'Adoucir'),
+  (tool: 'draw', mode: 'Exposition', label: 'Exposition'),
+  (tool: 'draw', mode: 'Saturer', label: 'Saturer'),
+  (tool: 'draw', mode: 'Clonage', label: 'Clonage'),
+  (tool: 'draw', mode: 'Réparation', label: 'Réparation'),
+  (tool: 'detailBrush', mode: null, label: 'Saturer'),
 ];
 
-const List<String> _allRetouchTools = [..._retouchTools, 'warp'];
+const List<String> _allRetouchTools = ['patch', 'detailBrush', 'warp'];
+
+void _selectRetouch(
+  MockSession session,
+  ({String tool, String? mode, String label}) entry,
+) {
+  session.selectTool(entry.tool);
+  if (entry.mode != null) {
+    session.setChoice('tool:${entry.tool}', 'mode', entry.mode!);
+  }
+}
 
 Future<void> _pumpCanvasWith(WidgetTester tester, MockSession session) async {
   tester.view.devicePixelRatio = 1;
@@ -97,9 +110,10 @@ void main() {
     'chaque outil de retouche streame begin/update/end sans aperçu local',
     (tester) async {
       final session = await _pumpCanvas(tester);
-      for (final tool in _retouchTools) {
+      for (final entry in _retouchCases) {
+        final tool = entry.label;
         session.calls.clear();
-        session.selectTool(tool);
+        _selectRetouch(session, entry);
         await tester.pump();
 
         final gesture = await tester.startGesture(
@@ -147,9 +161,10 @@ void main() {
     'un appui simple avec chaque outil de retouche produit un geste complet',
     (tester) async {
       final session = await _pumpCanvas(tester);
-      for (final tool in _retouchTools) {
+      for (final entry in _retouchCases) {
+        final tool = entry.label;
         session.calls.clear();
-        session.selectTool(tool);
+        _selectRetouch(session, entry);
         await tester.pump();
 
         final gesture = await tester.startGesture(
@@ -170,13 +185,14 @@ void main() {
   );
 
   testWidgets(
-    'un second doigt annule le geste de retouche sans le valider (7 outils)',
+    'un second doigt annule le geste de retouche sans le valider',
     (tester) async {
       final session = await _pumpCanvas(tester);
       var pointer = 10;
-      for (final tool in _retouchTools) {
+      for (final entry in _retouchCases) {
+        final tool = entry.label;
         session.calls.clear();
-        session.selectTool(tool);
+        _selectRetouch(session, entry);
         await tester.pump();
 
         final first = await tester.startGesture(
@@ -207,14 +223,15 @@ void main() {
     },
   );
 
-  testWidgets('un pointer cancel annule le geste de retouche (7 outils)', (
+  testWidgets('un pointer cancel annule le geste de retouche', (
     tester,
   ) async {
     final session = await _pumpCanvas(tester);
     var pointer = 30;
-    for (final tool in _retouchTools) {
+    for (final entry in _retouchCases) {
+      final tool = entry.label;
       session.calls.clear();
-      session.selectTool(tool);
+      _selectRetouch(session, entry);
       await tester.pump();
 
       final gesture = await tester.startGesture(
@@ -235,13 +252,14 @@ void main() {
   });
 
   testWidgets(
-    'changer d\'outil pendant un geste de retouche annule proprement (7 outils)',
+    'changer d\'outil pendant un geste de retouche annule proprement',
     (tester) async {
       final session = await _pumpCanvas(tester);
       var pointer = 50;
-      for (final tool in _retouchTools) {
+      for (final entry in _retouchCases) {
+        final tool = entry.label;
         session.calls.clear();
-        session.selectTool(tool);
+        _selectRetouch(session, entry);
         await tester.pump();
 
         final gesture = await tester.startGesture(
@@ -253,9 +271,11 @@ void main() {
         expect(session.calls.first, startsWith('begin:'), reason: tool);
         expect(session.calls.last, startsWith('update:'), reason: tool);
 
-        // Bascule vers un autre outil de retouche (ou vers un outil distinct).
-        final target = tool == 'repair' ? 'dodge' : 'repair';
-        session.selectTool(target);
+        // Bascule vers un autre outil de retouche.
+        final target = _retouchCases.firstWhere(
+          (other) => other.tool != entry.tool,
+        );
+        _selectRetouch(session, target);
         await tester.pump();
         expect(session.calls.last, 'cancel', reason: tool);
         expect(session.calls.contains('end'), isFalse, reason: tool);
@@ -274,7 +294,7 @@ void main() {
     tester,
   ) async {
     final session = await _pumpCanvas(tester);
-    session.selectTool('clone');
+    _selectRetouch(session, _retouchCases.first);
     await tester.pump();
 
     final gesture = await tester.startGesture(
@@ -306,8 +326,9 @@ void main() {
       );
       await _pumpCanvasWith(tester, session);
 
-      for (final tool in _retouchTools) {
-        session.selectTool(tool);
+      for (final entry in _retouchCases) {
+        final tool = entry.label;
+        _selectRetouch(session, entry);
         await tester.pump();
         final before = session.history.length;
         final gesture = await tester.startGesture(
@@ -318,15 +339,11 @@ void main() {
         await gesture.up();
         await tester.pump();
         expect(session.history.length, before + 1, reason: tool);
-        expect(
-          session.history.last.label,
-          catalog.toolById(tool)!.name,
-          reason: tool,
-        );
+        expect(session.history.last.label, tool, reason: tool);
       }
 
       final base = session.history.length;
-      session.selectTool('clone');
+      _selectRetouch(session, _retouchCases.first);
       await tester.pump();
 
       // Multi-touch : aucun historique, l'annulation n'ajoute pas d'entrée.
@@ -363,7 +380,10 @@ void main() {
       );
       await switched.moveBy(const Offset(40, 0));
       await tester.pump();
-      session.selectTool('dodge');
+      _selectRetouch(
+        session,
+        _retouchCases.firstWhere((entry) => entry.tool != 'patch'),
+      );
       await tester.pump();
       await switched.up();
       await tester.pump();
@@ -373,7 +393,7 @@ void main() {
       session.addLayer(kind: LayerKind.text, name: 'Texte');
       await tester.pump();
       final afterAddLayer = session.history.length;
-      session.selectTool('repair');
+      _selectRetouch(session, _retouchCases[1]);
       await tester.pump();
       var ignored = await tester.startGesture(
         _screenOf(tester, const Offset(20, 20)),
@@ -414,7 +434,7 @@ void main() {
     },
   );
 
-  test('les huit outils de retouche du catalogue ont des options valides', () {
+  test('les outils de retouche canoniques du catalogue ont des options valides', () {
     final seen = <String>{};
     for (final id in _allRetouchTools) {
       final tool = catalog.toolById(id);

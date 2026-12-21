@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use pixelity_core::{CoreError, ExportResult, ExportSettings, Histogram, Rect};
+use pixelity_core::{CoreError, Histogram, Rect};
 
 use crate::archive::SessionArchive;
 use crate::command::{EventKind, SessionCommand};
@@ -23,10 +23,6 @@ enum ActorRequest {
     Apply {
         command: SessionCommand,
         reply: Sender<Result<(), SessionError>>,
-    },
-    Export {
-        settings: ExportSettings,
-        reply: Sender<Result<ExportResult, SessionError>>,
     },
     Viewport {
         request: RenderRequest,
@@ -542,15 +538,6 @@ impl SessionActor {
         response.recv().map_err(|_| session_closed())
     }
 
-    /// Demande un export (simulé en M2).
-    pub fn export(&self, settings: ExportSettings) -> Result<ExportResult, SessionError> {
-        let (reply, response) = mpsc::channel();
-        self.tx
-            .send(ActorRequest::Export { settings, reply })
-            .map_err(|_| session_closed())?;
-        response.recv().map_err(|_| session_closed())?
-    }
-
     /// Demande une frame du viewport.
     ///
     /// Bloque le thread appelant (thread de travail FFI) jusqu'à ce que
@@ -755,9 +742,6 @@ fn run<F>(
                             last_kind = Some(kind);
                         }
                     }
-                }
-                ActorRequest::Export { settings, reply } => {
-                    let _ = reply.send(state.export(&settings));
                 }
                 ActorRequest::Viewport { request, reply } => {
                     // `render_frame` peut générer les tuiles de démonstration
@@ -1012,15 +996,6 @@ mod tests {
         assert!(!actor.snapshot().show_grid);
         actor.dispatch(SessionCommand::ToggleGrid).unwrap();
         assert!(actor.snapshot().show_grid);
-        actor.shutdown();
-    }
-
-    #[test]
-    fn export_sans_document_est_type() {
-        let (mut actor, _events) = actor();
-        actor.dispatch(SessionCommand::CloseDocument).unwrap();
-        let error = actor.export(ExportSettings::default()).unwrap_err();
-        assert_eq!(error.code, "no_document");
         actor.shutdown();
     }
 

@@ -236,8 +236,6 @@ class MockSession extends PixelitySession {
   }
 
   (String, IconData)? _retouchStrokeStyle(String tool) => switch (tool) {
-    'clone' => ('Tampon de clonage', Icons.content_copy),
-    'repair' => ('Réparation', Icons.healing),
     'draw' => switch (_toolChoice('draw', 'mode', 'Peinture')) {
       'Estompe' => ('Estompe', Icons.blur_on),
       'Netteté' => ('Netteté', Icons.details),
@@ -252,11 +250,6 @@ class MockSession extends PixelitySession {
       _toolChoice('arrange', 'mode', 'Classique') == 'Déformation'
           ? ('Déformation', Icons.waves)
           : null,
-    'dodge' => ('Éclaircir', Icons.brightness_high),
-    'burn' => ('Assombrir', Icons.brightness_low),
-    'sharpenBrush' => ('Netteté', Icons.details),
-    'softenBrush' => ('Adoucir', Icons.blur_circular),
-    'saturate' => ('Saturer', Icons.palette),
     'warp' => ('Déformation', Icons.waves),
     'patch' =>
       _toolChoice(tool, 'mode', 'Réparation') == 'Clonage'
@@ -3009,7 +3002,6 @@ class MockSession extends PixelitySession {
     'lasso',
     'polygon',
     'wand',
-    'colorSelect',
   };
 
   ControlSpec? _toolOption(String ownerId, String controlId) {
@@ -3097,15 +3089,6 @@ class MockSession extends PixelitySession {
   }
 
   // --- export -------------------------------------------------------------
-  @override
-  Future<String> exportDocument(ExportSettings settings) async {
-    final doc = _document;
-    if (doc == null) return 'Aucun document ouvert.';
-    final artifact = await exportDocumentFile(settings);
-    if (artifact != null) return artifact.message;
-    return 'Format non pris en charge : ${settings.format}';
-  }
-
   static String _mockSvgColor(int argb) {
     final rgb = argb & 0x00FFFFFF;
     return '#${rgb.toRadixString(16).padLeft(6, '0')}';

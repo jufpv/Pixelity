@@ -93,7 +93,7 @@ fn stroke_points(state: &mut SessionState, points: &[(f32, f32)]) {
 }
 
 fn paint_brush(state: &mut SessionState, color: u32, size: f64, points: &[(f32, f32)]) {
-    apply(state, SessionCommand::SelectTool("brush".to_string()));
+    apply(state, SessionCommand::SelectTool("draw".to_string()));
     set_number(state, "tool:draw", "color", color as f64);
     set_number(state, "tool:draw", "size", size);
     set_number(state, "tool:draw", "hardness", 1.0);
@@ -137,8 +137,13 @@ fn outils_fusionnes_resolvent_la_variante_et_l_historique() {
         ("patch", "Objet", "Réparation"),
         ("patch", "Réparation", "Réparation"),
         ("patch", "Correcteur", "Réparation"),
-        ("lightBrush", "Éclaircir", "Éclaircir"),
-        ("lightBrush", "Assombrir", "Assombrir"),
+        ("draw", "Estompe", "Estompe"),
+        ("draw", "Netteté", "Netteté"),
+        ("draw", "Adoucir", "Adoucir"),
+        ("draw", "Saturer", "Saturer"),
+        ("draw", "Clonage", "Clonage"),
+        ("draw", "Réparation", "Réparation"),
+        ("draw", "Exposition", "Exposition"),
         ("detailBrush", "Netteté", "Netteté"),
         ("detailBrush", "Adoucir", "Adoucir"),
         ("detailBrush", "Saturer", "Saturer"),

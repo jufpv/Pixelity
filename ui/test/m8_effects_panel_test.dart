@@ -128,12 +128,12 @@ void main() {
     expect(gaussianQuality.defaultChoice, 'Normale');
     expect(session.choiceValue('effect:gaussian', gaussianQuality), 'Normale');
 
-    final repairMode = catalog
-        .toolById('repair')!
+    final patchMode = catalog
+        .toolById('patch')!
         .options
         .firstWhere((control) => control.id == 'mode');
-    expect(repairMode.defaultChoice, 'Réparation');
-    expect(session.choiceValue('tool:repair', repairMode), 'Réparation');
+    expect(patchMode.defaultChoice, 'Réparation');
+    expect(session.choiceValue('tool:patch', patchMode), 'Réparation');
   });
 
   testWidgets(

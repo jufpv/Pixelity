@@ -39,7 +39,7 @@ Import réel JPEG/PNG/WebP/TIFF/HEIC (EXIF, orientation, ICC ; HEIC décodé via
 
 ### M7 — Vecteur, texte et styles
 
-Formes vectorielles (10 formes), plume et plume libre, édition de nœuds et de poignées, opérations booléennes, texte façonné par `cosmic-text`/`swash` avec **20 polices OFL embarquées**, formatage, texte sur tracé et conversion en contour, styles de calque non destructifs (contour, ombres portées, remplissage uni ou dégradés), rendu CPU par assets et extension additive du format `.imgn` 1.0, pont FFI **0.7.0**. Vérifié localement par **564 tests Rust** et **128 tests Flutter** (+6 captures ignorées), incluant 35 tests FFI Dart. Détails et limites dans [`docs/M7.md`](docs/M7.md).
+Formes vectorielles (10 formes), plume et plume libre, édition de nœuds et de poignées, opérations booléennes, texte façonné par `cosmic-text`/`swash` avec **20 polices OFL embarquées**, formatage, texte sur tracé et conversion en contour, styles de calque non destructifs (contour, ombres portées, remplissage uni ou dégradés), rendu CPU par assets et extension additive du format `.imgn` 1.0, pont FFI **0.7.0**. Vérifié par la suite Rust (`cargo test --workspace`) et Flutter (`flutter test`), incluant les tests FFI Dart. Détails et limites dans [`docs/M7.md`](docs/M7.md).
 
 ### M8 — Effets, retouche et automatisation
 

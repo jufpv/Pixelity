@@ -316,7 +316,7 @@ void main() {
         expect(usesBottomToolPill('draw'), isTrue);
         expect(usesBottomToolPill('draw', migrated: {'crop'}), isFalse);
         expect(usesBottomToolPill('fill'), isTrue);
-        expect(usesBottomToolPill('clone'), isFalse);
+        expect(usesBottomToolPill('text'), isFalse);
 
         Widget? built;
         Future<void> buildFor(Set<String> migrated) async {
@@ -439,7 +439,7 @@ void main() {
       final session = MockSession();
       addTearDown(session.dispose);
       session.selectLayer('l-bg');
-      session.selectTool('clone');
+      session.selectTool('text');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -449,7 +449,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(session.activeToolId, 'clone');
+      expect(session.activeToolId, 'text');
       expect(find.byType(ToolSettingsPanel), findsOneWidget);
       expect(find.byType(BottomToolPill), findsNothing);
     });

@@ -288,8 +288,6 @@ abstract class PixelitySession extends ChangeNotifier {
   void pushHistory(String label, IconData icon);
 
   // --- export / réglages --------------------------------------------------
-  Future<String> exportDocument(ExportSettings settings);
-
   /// Encode réellement le document dans le format demandé (M6).
   Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) async =>
       null;

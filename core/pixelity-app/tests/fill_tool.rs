@@ -137,7 +137,7 @@ fn remplissage_respecte_selection_et_opacite() {
 #[test]
 fn remplissage_limite_au_calque_actif_et_ignore_sample_all() {
     let mut state = new_state(16, 16, "Transparent");
-    apply(&mut state, SessionCommand::SelectTool("brush".to_string()));
+    apply(&mut state, SessionCommand::SelectTool("draw".to_string()));
     set_number(&mut state, "tool:draw", "color", f64::from(0xFFFF_0000u32));
     for (id, value) in [
         ("size", 4.0),

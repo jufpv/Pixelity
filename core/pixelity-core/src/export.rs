@@ -1,10 +1,4 @@
-//! Export : paramètres, résumé et simulation M2.
-//!
-//! L'encodage réel arrive en M6 ; d'ici là, le cœur produit le même libellé de
-//! résultat que la session locale, ce qui permet de brancher l'écran d'export
-//! sans changer son contrat.
-
-use crate::document::Document;
+//! Export : paramètres et résumé.
 
 /// Paramètres d'export choisis dans l'interface.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,38 +49,6 @@ impl ExportSettings {
     }
 }
 
-/// Résultat d'export exposé à l'interface.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ExportResult {
-    /// Message affiché (simulation M2, chemin réel en M6).
-    pub message: String,
-    /// Largeur effective en pixels.
-    pub width: u32,
-    /// Hauteur effective en pixels.
-    pub height: u32,
-}
-
-impl ExportResult {
-    /// Simule un export pour un document et des paramètres donnés.
-    ///
-    /// Reproduit mot pour mot le libellé de M1 afin de ne pas régresser l'UI.
-    pub fn simulate(document: &Document, settings: &ExportSettings) -> Self {
-        let width = ((document.width as f64 * settings.scale).round() as u32).max(1);
-        let height = ((document.height as f64 * settings.scale).round() as u32).max(1);
-        Self {
-            message: format!(
-                "Export simulé — {}.{} ({} px de large, {})",
-                document.name,
-                settings.format,
-                width,
-                settings.summary()
-            ),
-            width,
-            height,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,30 +71,6 @@ mod tests {
             ..ExportSettings::default()
         };
         assert_eq!(settings.summary(), "JPEG · qualité 80 % · 50 % · sRGB");
-    }
-
-    #[test]
-    fn simulation_reprend_le_libelle_m1() {
-        let doc = Document::new("Painted Hills", 5472, 2736);
-        let result = ExportResult::simulate(&doc, &ExportSettings::default());
-        assert_eq!(
-            result.message,
-            "Export simulé — Painted Hills.png (5472 px de large, PNG · qualité 90 % · taille d'origine · sRGB)"
-        );
-        assert_eq!(result.width, 5472);
-        assert_eq!(result.height, 2736);
-    }
-
-    #[test]
-    fn echelle_minimale_un_pixel() {
-        let doc = Document::new("Petit", 10, 10);
-        let settings = ExportSettings {
-            scale: 0.01,
-            ..ExportSettings::default()
-        };
-        let result = ExportResult::simulate(&doc, &settings);
-        assert_eq!(result.width, 1);
-        assert_eq!(result.height, 1);
     }
 
     #[test]
@@ -174,34 +112,5 @@ mod tests {
             ..ExportSettings::default()
         };
         assert_eq!(settings.summary(), "PNG · qualité 90 % · 33 % · sRGB");
-    }
-
-    #[test]
-    fn simulation_agrandit_les_deux_dimensions() {
-        let doc = Document::new("Grand", 1920, 1080);
-        let settings = ExportSettings {
-            scale: 2.0,
-            ..ExportSettings::default()
-        };
-        let result = ExportResult::simulate(&doc, &settings);
-        assert_eq!((result.width, result.height), (3840, 2160));
-        assert_eq!(
-            result.message,
-            "Export simulé — Grand.png (3840 px de large, PNG · qualité 90 % · 200 % · sRGB)"
-        );
-    }
-
-    #[test]
-    fn simulation_d_arrondi_la_largeur() {
-        let doc = Document::new("Banc", 1001, 3);
-        let settings = ExportSettings {
-            format: "tiff".to_string(),
-            scale: 0.5,
-            ..ExportSettings::default()
-        };
-        let result = ExportResult::simulate(&doc, &settings);
-        // 500,5 arrondit à 501 (au plus loin de zéro), 1,5 à 2.
-        assert_eq!((result.width, result.height), (501, 2));
-        assert!(result.message.contains(".tiff (501 px de large"));
     }
 }

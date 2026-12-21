@@ -25,9 +25,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/brand/app_icon.png
-    - assets/icons/pen-tool.svg
-    - assets/icons/eraser.svg
-    - assets/icons/smudge.svg
   fonts:
     - family: Inter
       fonts:

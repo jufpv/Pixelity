@@ -52,13 +52,12 @@ fn parse_dependencies(manifest: &str) -> Vec<String> {
     dependencies
 }
 
-/// Crates d'adaptation (rendu, E/S, couleur, ML).
-const ADAPTERS: [&str; 5] = [
+/// Crates d'adaptation (rendu, E/S, couleur).
+const ADAPTERS: [&str; 4] = [
     "pixelity-render-cpu",
     "pixelity-render-gpu",
     "pixelity-io",
     "pixelity-color",
-    "pixelity-ml",
 ];
 
 /// Bibliothèques tierces autorisées dans les adaptateurs (licences permissives
@@ -219,7 +218,6 @@ fn le_workspace_declare_toutes_les_crates() {
         "pixelity-render-gpu",
         "pixelity-io",
         "pixelity-color",
-        "pixelity-ml",
         "pixelity-ffi",
         "pixelity-bench",
     ] {

@@ -5,7 +5,6 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
-import 'panels/brush_preset_panel.dart';
 import 'panels/control_list.dart';
 
 /// Réglages de l'outil actif, en volet vertical défilant.
@@ -52,9 +51,6 @@ class ToolSettingsPanel extends StatelessWidget {
   }
 
   Widget _content(ToolSpec tool, String owner) {
-    if (tool.id == 'draw') {
-      return BrushPresetPanel(session: session);
-    }
     final options = tool.options;
     return ListView(
       padding: const EdgeInsets.only(top: Gaps.xs, bottom: Gaps.l),

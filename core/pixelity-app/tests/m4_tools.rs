@@ -627,12 +627,20 @@ fn gomme_reduit_alpha_et_la_selection_clippe() {
             antialias: false,
         },
     );
-    apply(&mut state, SessionCommand::SelectTool("erase".to_string()));
-    set_number(&mut state, "tool:erase", "size", 200.0);
-    set_number(&mut state, "tool:erase", "hardness", 1.0);
-    set_number(&mut state, "tool:erase", "opacity", 1.0);
-    set_number(&mut state, "tool:erase", "flow", 1.0);
-    set_number(&mut state, "tool:erase", "smoothing", 0.0);
+    apply(&mut state, SessionCommand::SelectTool("draw".to_string()));
+    apply(
+        &mut state,
+        SessionCommand::SetChoice {
+            owner_id: "tool:draw".to_string(),
+            control_id: "mode".to_string(),
+            value: "Gomme".to_string(),
+        },
+    );
+    set_number(&mut state, "tool:draw", "size", 200.0);
+    set_number(&mut state, "tool:draw", "hardness", 1.0);
+    set_number(&mut state, "tool:draw", "opacity", 1.0);
+    set_number(&mut state, "tool:draw", "flow", 1.0);
+    set_number(&mut state, "tool:draw", "smoothing", 0.0);
     apply(
         &mut state,
         SessionCommand::BeginStroke {

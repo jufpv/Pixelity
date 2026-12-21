@@ -28,7 +28,6 @@
 │  │pixelity-core │ │render-cpu   │ │   pixelity-io  │ │ pixelity-color │              │
 │  │ (domaine)  │ │render-gpu   │ │ codecs/RAW   │ │ ICC, LUT     │              │
 │  └────────────┘ └─────────────┘ └──────────────┘ └──────────────┘              │
-│                        └────────── pixelity-ml (ONNX) ───────────┘              │
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -36,7 +35,7 @@ Règles de dépendance (vérifiées en CI par `cargo-deny` + un test d'architect
 
 - `pixelity-core` : **zéro dépendance** à l'OS, au GPU, au FS, au temps. Pur, testable, `no_std`-compatible si possible.
 - `pixelity-app` dépend de `core` uniquement + définit les **ports** (traits).
-- Les adaptateurs (`render-*`, `io`, `color`, `ml`) dépendent de `app` (pour implémenter les ports) et de leurs bibliothèques tierces.
+- Les adaptateurs (`render-*`, `io`, `color`) dépendent de `app` (pour implémenter les ports) et de leurs bibliothèques tierces.
 - `pixelity-ffi` est le seul crate à parler à Dart ; il ne contient aucune règle métier.
 
 ---
@@ -51,7 +50,6 @@ Règles de dépendance (vérifiées en CI par `cargo-deny` + un test d'architect
 | `pixelity-render-gpu` | Viewport temps réel `wgpu` (calques, masques, groupes, 27 modes de fusion, réglages ponctuels, effets/texte/vecteur/styles), surface Android, diagnostics et repli hôte | `wgpu`, `bytemuck` |
 | `pixelity-io` | **Codecs réels** PNG/JPEG/WebP/TIFF (`image = 0.25.8`), HEIC en lecture (`heif-oxide`), EXIF/orientation/DPI/ICC, conteneur `.imgn` 1.0 (ZIP/DEFLATE déterministe, `.imgnr`), WAL `WalJournal` (M6) | `image`, `heif-oxide`, `kamadak-exif`, `zip = 9.9`, `crc32fast`, `serde`, `serde_json` |
 | `pixelity-color` | **Profils ICC, conversions RGBA8 via `lcms2`, validation ΔE00** (M5) ; LUT 3D différée (non livrée en M6) | `lcms2` |
-| `pixelity-ml` | Super-résolution, débruitage, segmentation (M11 facultative) | `ort` (ONNX Runtime Mobile), *feature-gated* |
 | `pixelity-ffi` | API Dart (contrat **0.7.0**), DTO, mapping d'erreurs, frames, histogramme, export réel, `.imgn`, ouverture d'octets, stockage/reprise WAL, **sélection GPU, diagnostic renderer, présentation directe zéro-copie Android** (feature `gpu` active par défaut) | `flutter_rust_bridge`, `pixelity-io`, `pixelity-color`, `pixelity-render-gpu` (optionnel, défaut) |
 | `pixelity-bench` | Mesures de latence reproductibles (std) ; campagnes M9 (`pixelity-bench/m9`, `gpu_drag`) | aucune (std) |
 

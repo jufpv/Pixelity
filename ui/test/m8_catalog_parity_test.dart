@@ -11,13 +11,8 @@ import 'package:pixelity/domain/controls.dart';
 /// UI et les contrôles des outils de retouche attendus par les fiches M8.
 
 const _retouchTools = [
-  'clone',
-  'repair',
-  'dodge',
-  'burn',
-  'sharpenBrush',
-  'softenBrush',
-  'saturate',
+  'patch',
+  'detailBrush',
   'warp',
 ];
 
@@ -174,36 +169,21 @@ void main() {
         }
       }
 
-      // RTC-01 / RTC-02
-      expectSlider('repair', 'size', 1, 300, 48);
-      expectChoice('repair', 'mode', [
+      // RTC-01 / RTC-02 : outil Tampon & réparation fusionné à modes.
+      expectSlider('patch', 'size', 1, 300, 50);
+      expectSlider('patch', 'hardness', 0, 1, 0.5);
+      expectChoice('patch', 'mode', [
+        'Clonage',
         'Objet',
         'Réparation',
         'Correcteur',
       ], 'Réparation');
-      expectToggle('repair', 'sampleAll', 0);
+      expectToggle('patch', 'aligned', 1);
+      expectToggle('patch', 'sampleAll', 0);
 
-      expectSlider('clone', 'size', 1, 300, 50);
-      expectSlider('clone', 'hardness', 0, 1, 0.5);
-      expectToggle('clone', 'aligned', 1);
-      expectToggle('clone', 'sampleAll', 0);
-
-      // RTC-03 / RTC-04 / RTC-06
-      for (final tool in ['dodge', 'burn']) {
-        expectSlider(tool, 'size', 1, 300, 60);
-        expectSlider(tool, 'exposure', 0, 1, 0.3);
-        expectChoice(tool, 'range', [
-          'Tons moyens',
-          'Ombres',
-          'Hautes lumières',
-        ], 'Tons moyens');
-      }
-      expectSlider('sharpenBrush', 'size', 1, 300, 50);
-      expectSlider('sharpenBrush', 'strength', 0, 1, 0.4);
-      expectSlider('softenBrush', 'size', 1, 300, 50);
-      expectSlider('softenBrush', 'strength', 0, 1, 0.4);
-      expectSlider('saturate', 'size', 1, 300, 60);
-      expectSlider('saturate', 'strength', 0, 1, 0.4);
+      // RTC-03 / RTC-04 / RTC-06 : Saturer (et modes Dessin fusionnés).
+      expectSlider('detailBrush', 'size', 1, 300, 60);
+      expectSlider('detailBrush', 'strength', 0, 1, 0.4);
 
       // Outil Dessin fusionné : modes Peinture, Estompe et Gomme sur les
       // mêmes réglages partagés.
@@ -256,9 +236,22 @@ void main() {
           errors.add('outil $tool absent du catalogue');
           continue;
         }
-        final group = tool == 'clone' ? 'Peinture' : 'Retouche';
-        if (spec.group != group) {
-          errors.add('$tool : groupe ${spec.group} au lieu de $group');
+        if (spec.group != 'Retouche') {
+          errors.add('$tool : groupe ${spec.group} au lieu de Retouche');
+        }
+      }
+      for (final legacy in const [
+        'colorSelect',
+        'clone',
+        'repair',
+        'dodge',
+        'burn',
+        'sharpenBrush',
+        'softenBrush',
+        'saturate',
+      ]) {
+        if (catalog.toolById(legacy) != null) {
+          errors.add('ancien outil $legacy encore présent dans le catalogue');
         }
       }
 

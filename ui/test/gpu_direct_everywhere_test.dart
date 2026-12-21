@@ -716,7 +716,7 @@ void main() {
       await _pumpDirect(tester);
 
       session.selectLayer('l-bg');
-      session.selectTool('clone');
+      session.selectTool('patch');
       await tester.pump();
       before = session.presented.length;
       final retouch = await tester.startGesture(const Offset(400, 300));

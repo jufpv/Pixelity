@@ -321,8 +321,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   Duration _lastPenTapAt = Duration.zero;
   Offset? _lastPenTapPos;
 
-  List<Offset> _freePenDraft = [];
-
   /// Nœud en cours de glissement : simple aperçu local (aucune copie de
   /// `VectorData` par déplacement ou par paint). Le cœur reste propriétaire
   /// de la géométrie et de l'historique.
@@ -2093,13 +2091,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// Outils de retouche M8 : leurs gestes sont streamés directement au cœur
   /// (begin/update/end), comme le pinceau et la gomme.
   static const Set<String> _retouchToolIds = {
-    'clone',
-    'repair',
-    'dodge',
-    'burn',
-    'sharpenBrush',
-    'softenBrush',
-    'saturate',
     'warp',
     'patch',
     'detailBrush',
@@ -2226,7 +2217,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   static bool _isM7Tool(String tool) => const {
     'shape',
     'pen',
-    'freePen',
     'nodes',
     'text',
     'pathText',
@@ -2259,9 +2249,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   ({FillData? fill, PathStrokeData? stroke}) _penStyle(
-    PixelitySession session, {
-    required bool freehand,
-  }) {
+    PixelitySession session,
+  ) {
     final mode = _optionChoice(session, 'mode', 'Tracé');
     final isForm = mode == 'Forme';
     final fillColor = _colorOption(session, 'fill', fallback: 0);
@@ -2277,8 +2266,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     double strokeWidth;
     if (isForm) {
       strokeWidth = widthOption;
-    } else if (freehand) {
-      strokeWidth = widthOption > 0 ? widthOption : 2.0;
     } else {
       strokeWidth = widthOption > 0 ? widthOption : 2.0;
     }
@@ -2303,7 +2290,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final nodes = List<PathNodeData>.of(_penDraft);
     if (nodes.length < 2) return;
     final path = VectorPathData([SubpathData(nodes: nodes, closed: closed)]);
-    final style = _penStyle(session, freehand: false);
+    final style = _penStyle(session);
     session.addVectorLayer(
       VectorData(path: path, fill: style.fill, stroke: style.stroke),
     );
@@ -3261,9 +3248,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     final penDraftNodes = _penDraft.isEmpty
         ? null
         : List<PathNodeData>.of(_penDraft);
-    final freePenDraft = _freePenDraft.isEmpty
-        ? null
-        : List<Offset>.of(_freePenDraft);
     final nodeEditing = session.activeToolId == 'nodes';
     final nodeVector = nodeEditing ? _selectedVector(session) : null;
     final legacySelection = !session.usesRustCore;
@@ -3285,7 +3269,6 @@ class _CanvasPaneState extends State<CanvasPane> {
         (handles && !selectedBounds.isEmpty) ||
         shapeDraft != null ||
         (penDraftNodes != null && penDraftNodes.isNotEmpty) ||
-        (freePenDraft != null && freePenDraft.length >= 2) ||
         (nodeEditing && nodeVector != null);
     final Widget? overlay = overlayNeeded
         ? IgnorePointer(
@@ -3314,7 +3297,6 @@ class _CanvasPaneState extends State<CanvasPane> {
                       : (selectedLayer?.transform ?? LayerTransform.identity),
                   shapeDraft: shapeDraft,
                   penDraftNodes: penDraftNodes,
-                  freePenDraft: freePenDraft,
                   nodeEditing: nodeEditing,
                   nodeVector: nodeVector,
                   nodeTransform: selectedLayer == null
@@ -3465,7 +3447,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_isFillTool(session)) return;
     if (const {
       'wand',
-      'colorSelect',
       'crop',
       'arrange',
       'fill',
@@ -3539,7 +3520,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastPenTapAt = Duration.zero;
     _lastPenTapPos = null;
     widget.penDraftController?.clear();
-    _freePenDraft = [];
     if (_nodeEditActive) {
       widget.session.cancelNodeEdit();
       _nodeEditActive = false;
@@ -3813,7 +3793,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       _pointerTool = '';
       return;
     }
-    if (tool == 'wand' || tool == 'colorSelect') {
+    if (tool == 'wand') {
       _pointerTool = 'click';
       return;
     }
@@ -3843,12 +3823,6 @@ class _CanvasPaneState extends State<CanvasPane> {
         PathNodeData(point: VectorPointData(clamped.dx, clamped.dy)),
       ];
       _syncPenDraftController(session);
-      if (mounted) setState(() {});
-      return;
-    }
-    if (tool == 'freePen') {
-      _pointerTool = 'freePen';
-      _freePenDraft = [_clampDoc(point, doc)];
       if (mounted) setState(() {});
       return;
     }
@@ -4159,15 +4133,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       _movePenDraft(doc, point);
       return;
     }
-    if (_pointerTool == 'freePen') {
-      final clamped = _clampDoc(point, doc);
-      final step = 0.6 / _safeDisplayScale;
-      if (_freePenDraft.isEmpty ||
-          (_freePenDraft.last - clamped).distance >= step) {
-        setState(() => _freePenDraft = [..._freePenDraft, clamped]);
-      }
-      return;
-    }
     if (_pointerTool == 'nodes') {
       _moveNodeDrag(session, doc, point);
     }
@@ -4423,27 +4388,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       _createShape(session);
     } else if (tool == 'pen') {
       _handlePenPointerUp(session, doc, point, moved, event.timeStamp);
-    } else if (tool == 'freePen') {
-      final end = _clampDoc(point, doc);
-      if (_freePenDraft.isEmpty ||
-          (_freePenDraft.last - end).distance >= 0.05) {
-        _freePenDraft = [..._freePenDraft, end];
-      }
-      if (_freePenDraft.length >= 3) {
-        final smoothing = _optionNumber(session, 'smoothing', 0.5).toDouble();
-        final nodes = smoothFreehandNodes(_freePenDraft, smoothing);
-        if (nodes.length >= 3) {
-          final style = _penStyle(session, freehand: true);
-          session.addVectorLayer(
-            VectorData(
-              path: VectorPathData([SubpathData(nodes: nodes, closed: false)]),
-              fill: style.fill,
-              stroke: style.stroke,
-            ),
-          );
-        }
-      }
-      _freePenDraft = [];
     } else if (tool == 'nodes') {
       _handleNodesPointerUp(session, point, event.timeStamp);
     } else if (tool == 'text') {
@@ -4569,15 +4513,6 @@ class _CanvasPaneState extends State<CanvasPane> {
         contiguous: _optionBool(session, 'contiguous', true),
         sampleAll: _optionBool(session, 'sampleAll', false),
         feather: _optionNumber(session, 'feather', 0),
-        mode: _optionChoice(session, 'mode', 'Nouveau'),
-      );
-    } else if (tool == 'colorSelect') {
-      session.colorRangeSelect(
-        x: point.dx,
-        y: point.dy,
-        range: _optionNumber(session, 'range', 30),
-        smoothness: _optionNumber(session, 'smoothness', 20),
-        sampleAll: _optionBool(session, 'sampleAll', false),
         mode: _optionChoice(session, 'mode', 'Nouveau'),
       );
     }
@@ -5252,9 +5187,8 @@ class _OverlayPainter extends CustomPainter {
     required this.handleTransform,
     this.handleBounds,
     required this.accent,
-    this.shapeDraft,
+    required this.shapeDraft,
     this.penDraftNodes,
-    this.freePenDraft,
     this.nodeEditing = false,
     this.nodeVector,
     this.nodeTransform = LayerTransform.identity,
@@ -5283,7 +5217,6 @@ class _OverlayPainter extends CustomPainter {
   final Color accent;
   final ShapeDraftPreview? shapeDraft;
   final List<PathNodeData>? penDraftNodes;
-  final List<Offset>? freePenDraft;
   final bool nodeEditing;
   final VectorData? nodeVector;
   final LayerTransform nodeTransform;
@@ -5678,24 +5611,6 @@ class _OverlayPainter extends CustomPainter {
       }
     }
 
-    final freehand = freePenDraft;
-    if (freehand != null && freehand.length >= 2) {
-      final scale = math.max(sx, 1e-6);
-      final path = buildPolylinePath(freehand);
-      canvas.save();
-      canvas.scale(sx, sy);
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = accent
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.0 / scale
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      );
-      canvas.restore();
-    }
-
     final vector = nodeVector;
     if (nodeEditing && vector != null) {
       final scale = math.max(sx, 1e-6);
@@ -5994,7 +5909,6 @@ class _OverlayPainter extends CustomPainter {
       old.handleBounds != handleBounds ||
       old.shapeDraft != shapeDraft ||
       !identical(old.penDraftNodes, penDraftNodes) ||
-      !identical(old.freePenDraft, freePenDraft) ||
       old.nodeEditing != nodeEditing ||
       !identical(old.nodeVector, nodeVector) ||
       old.nodeTransform != nodeTransform ||

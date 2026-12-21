@@ -10,7 +10,7 @@ use pixelity_app::ports::{DocumentJournal, PortResult};
 use pixelity_app::{
     EventKind, SessionActor, SessionArchive, SessionCommand, SessionError, SessionEvent,
 };
-use pixelity_core::{ExportSettings, LayerKind, NewDocumentSpec};
+use pixelity_core::{LayerKind, NewDocumentSpec};
 
 // --- helpers --------------------------------------------------------------
 
@@ -222,32 +222,7 @@ fn dispatch_batch_retourne_la_premiere_erreur_et_applique_le_reste() {
     actor.shutdown();
 }
 
-// --- export et arrêt ------------------------------------------------------
-
-#[test]
-fn export_traverse_la_file_de_commandes() {
-    let (mut actor, _events) = actor();
-    actor
-        .dispatch(SessionCommand::CreateDocument(NewDocumentSpec::square(
-            "Après", 128,
-        )))
-        .expect("document créé");
-    let result = actor
-        .export(ExportSettings::default())
-        .expect("export simulé");
-    assert_eq!(result.width, 128);
-    assert!(result.message.starts_with("Export simulé — Après.png"));
-
-    actor
-        .dispatch(SessionCommand::CloseDocument)
-        .expect("document fermé");
-    let error = actor
-        .export(ExportSettings::default())
-        .expect_err("aucun document");
-    assert_eq!(error.code, "no_document");
-    assert_eq!(error.message, "Aucun document ouvert.");
-    actor.shutdown();
-}
+// --- arrêt ----------------------------------------------------------------
 
 #[test]
 fn shutdown_puis_dispatch_renvoie_session_closed() {
@@ -263,11 +238,6 @@ fn shutdown_puis_dispatch_renvoie_session_closed() {
         .dispatch_batch([SessionCommand::Redo])
         .expect_err("session fermée");
     assert_eq!(batch_error.code, "session_closed");
-
-    let export_error = actor
-        .export(ExportSettings::default())
-        .expect_err("session fermée");
-    assert_eq!(export_error.code, "session_closed");
 
     // L'instantané reste lisible après l'arrêt.
     assert_eq!(actor.snapshot().layers.len(), 5);

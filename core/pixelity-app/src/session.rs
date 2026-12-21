@@ -23,12 +23,11 @@ use pixelity_core::selection::{self, SelectionMode};
 use pixelity_core::{
     layer_frame_in, AdjustmentInfo, AdjustmentOp, Affine, AppliedAdjustment, BooleanOp,
     ColorProfile, ContentMap, ControlStore, ControlValue, CoreError, DirtyRegion, DocHistory,
-    DocModel, Document, EffectInstance, ExportResult, ExportSettings, Fill, FillRule,
-    FloodFillRequest, HistoryEntry, Layer, LayerFrame, LayerKind, LayerStyle, LineCap, LineJoin,
-    NewDocumentSpec, PaintStrokeRequest, PathNode, PathStroke, PixelResolver, PixelStrokeRequest,
-    PixelStrokeSession, Preview, RasterWarpRequest, RecentDocument, Rect, RetouchStrokeRequest,
-    Rgba8, ShapeGeometry, ShapeKind, Subpath, TextData, TileGrid, TileId, Vec2, VectorData,
-    VectorPath,
+    DocModel, Document, EffectInstance, Fill, FillRule, FloodFillRequest, HistoryEntry, Layer,
+    LayerFrame, LayerKind, LayerStyle, LineCap, LineJoin, NewDocumentSpec, PaintStrokeRequest,
+    PathNode, PathStroke, PixelResolver, PixelStrokeRequest, PixelStrokeSession, Preview,
+    RasterWarpRequest, RecentDocument, Rect, RetouchStrokeRequest, Rgba8, ShapeGeometry, ShapeKind,
+    Subpath, TextData, TileGrid, TileId, Vec2, VectorData, VectorPath,
 };
 
 use crate::archive::{PersistedPreferences, SessionArchive};
@@ -1855,12 +1854,6 @@ impl SessionState {
         }
     }
 
-    /// Simule un export (encodage réel en M6 dans `pixelity-ffi`).
-    pub fn export(&self, settings: &ExportSettings) -> Result<ExportResult, SessionError> {
-        let document = self.document.as_ref().ok_or(CoreError::NoDocument)?;
-        Ok(ExportResult::simulate(document, settings))
-    }
-
     /// Archive documentaire complète et sans perte de la session (M6).
     ///
     /// Capture le document, les calques, leur contenu, les réglages et
@@ -2063,19 +2056,14 @@ impl SessionState {
         }
     }
 
-    /// Couleur de l'outil Dessin (`tool:draw/color`), avec repli sur
-    /// `tool:brush/color` pour les anciens identifiants.
+    /// Couleur de l'outil Dessin (`tool:draw/color`), avec repli en lecture sur
+    /// `tool:brush/color` pour les anciens documents.
     fn brush_color(&self) -> Rgba8 {
         const DEFAULT_BRUSH_COLOR: u32 = 0xFFF2_E6D8;
-        let owner = if self.active_tool == "brush" {
-            "tool:brush"
-        } else {
-            "tool:draw"
-        };
         let raw = self
             .controls
-            .number(owner, "color")
-            .or_else(|| self.controls.number("tool:draw", "color"))
+            .number("tool:draw", "color")
+            .or_else(|| self.controls.number("tool:brush", "color"))
             .filter(|value| value.is_finite())
             .map(|value| value.round().clamp(0.0, u32::MAX as f64) as u32)
             .unwrap_or(DEFAULT_BRUSH_COLOR);
@@ -3060,32 +3048,22 @@ impl SessionState {
     }
 
     fn build_brush_settings(&self) -> BrushSettings {
-        let legacy_brush = self.active_tool == "brush";
-        let legacy_erase = self.active_tool == "erase";
-        let draw_erase = self.active_tool == "draw" && self.draw_mode() == "Gomme";
-        let erase = legacy_erase || draw_erase;
-        let owner = if legacy_erase {
-            "tool:erase"
-        } else if legacy_brush {
-            "tool:brush"
-        } else {
-            "tool:draw"
-        };
+        let erase = self.active_tool == "draw" && self.draw_mode() == "Gomme";
         let number = |id: &str, default: f64| -> f32 {
             self.controls
-                .number(owner, id)
-                .or_else(|| self.controls.number("tool:draw", id))
+                .number("tool:draw", id)
+                .or_else(|| self.controls.number("tool:brush", id))
                 .unwrap_or(default) as f32
         };
-        let size = number("size", if legacy_erase { 60.0 } else { 40.0 }).max(1.0);
-        let hardness = number("hardness", if legacy_erase { 0.6 } else { 0.7 }).clamp(0.0, 1.0);
+        let size = number("size", 40.0).max(1.0);
+        let hardness = number("hardness", 0.7).clamp(0.0, 1.0);
         let opacity = number("opacity", 1.0).clamp(0.0, 1.0);
-        let flow = number("flow", if legacy_erase { 1.0 } else { 0.8 }).clamp(0.0, 1.0);
+        let flow = number("flow", 0.8).clamp(0.0, 1.0);
         let spacing = number("spacing", 0.08).clamp(0.01, 2.0);
         // La sensibilité à la pression n'est plus gérée par la Gomme ni le
         // pinceau : le trait reste insensible à la pression du stylet.
         let pressure_sensitivity = 0.0;
-        let smoothing = number("smoothing", if legacy_erase { 0.1 } else { 0.2 }).clamp(0.0, 1.0);
+        let smoothing = number("smoothing", 0.2).clamp(0.0, 1.0);
         BrushSettings {
             size,
             hardness,
@@ -3129,11 +3107,8 @@ impl SessionState {
 
     /// Point source utilisateur du clone en repère local du calque cible.
     fn clone_source_point(&self, layer_id: &str) -> Option<(f32, f32)> {
-        let owners: [&str; 2] = if self.active_tool == "patch" {
-            ["tool:patch", "tool:clone"]
-        } else {
-            ["tool:clone", "tool:patch"]
-        };
+        // `tool:clone` reste lu en second pour les anciens documents.
+        let owners: [&str; 2] = ["tool:patch", "tool:clone"];
         let mut x = None;
         let mut y = None;
         for owner in owners {
@@ -3166,30 +3141,9 @@ impl SessionState {
         Arc::new(PixelResolver::compose_source_grid(&model))
     }
 
-    /// Décrit l'outil de retouche associé à un identifiant d'outil actif :
-    /// nature, libellé d'historique, icône et taille par défaut du catalogue.
-    fn retouch_tool(tool: &str) -> Option<(RetouchKind, &'static str, &'static str, f64)> {
-        match tool {
-            "clone" => Some((
-                RetouchKind::Clone,
-                "Tampon de clonage",
-                "content_copy",
-                50.0,
-            )),
-            "repair" => Some((RetouchKind::Repair, "Réparation", "healing", 48.0)),
-            "smudge" => Some((RetouchKind::Smudge, "Estompe", "blur_on", 50.0)),
-            "dodge" => Some((RetouchKind::Dodge, "Éclaircir", "brightness_high", 60.0)),
-            "burn" => Some((RetouchKind::Burn, "Assombrir", "brightness_low", 60.0)),
-            "sharpenBrush" => Some((RetouchKind::Sharpen, "Netteté", "details", 50.0)),
-            "softenBrush" => Some((RetouchKind::Soften, "Adoucir", "blur_circular", 50.0)),
-            "saturate" => Some((RetouchKind::Saturate, "Saturer", "palette", 60.0)),
-            "warp" => Some((RetouchKind::Warp, "Déformation", "waves", 150.0)),
-            _ => None,
-        }
-    }
-
-    /// Décrit l'outil de retouche fusionné à modes (`patch`, `lightBrush`,
-    /// `detailBrush`) : la variante active est lue dans le choix `mode`.
+    /// Décrit l'outil de retouche fusionné à modes (`patch`, `detailBrush`,
+    /// `draw`, `arrange`, `warp`) : la variante active est lue dans le choix
+    /// `mode`.
     fn merged_retouch_tool(&self) -> Option<(RetouchKind, &'static str, &'static str, f64)> {
         let owner = format!("tool:{}", self.active_tool);
         let mode = self.controls.choice(&owner, "mode");
@@ -3198,15 +3152,12 @@ impl SessionState {
                 "Clonage" => Some((RetouchKind::Clone, "Clonage", "content_copy", 50.0)),
                 _ => Some((RetouchKind::Repair, "Réparation", "healing", 50.0)),
             },
-            "lightBrush" => match mode.unwrap_or("Éclaircir") {
-                "Assombrir" => Some((RetouchKind::Burn, "Assombrir", "brightness_low", 60.0)),
-                _ => Some((RetouchKind::Dodge, "Éclaircir", "brightness_high", 60.0)),
-            },
             "detailBrush" => match mode.unwrap_or("Saturer") {
                 "Netteté" => Some((RetouchKind::Sharpen, "Netteté", "details", 50.0)),
                 "Adoucir" => Some((RetouchKind::Soften, "Adoucir", "blur_circular", 50.0)),
                 _ => Some((RetouchKind::Saturate, "Saturer", "palette", 60.0)),
             },
+            "warp" => Some((RetouchKind::Warp, "Déformation", "waves", 150.0)),
             "draw" => match mode.unwrap_or("Peinture") {
                 "Estompe" => Some((RetouchKind::Smudge, "Estompe", "blur_on", 40.0)),
                 "Netteté" => Some((RetouchKind::Sharpen, "Netteté", "details", 40.0)),
@@ -3371,10 +3322,7 @@ impl SessionState {
             Retouch(RetouchSettings),
         }
         let (prepared, label, icon, stroke_size): (PreparedStroke, String, String, f32) =
-            if let Some((kind, _catalog_label, icon, default_size)) = self
-                .merged_retouch_tool()
-                .or_else(|| Self::retouch_tool(&self.active_tool))
-            {
+            if let Some((kind, _catalog_label, icon, default_size)) = self.merged_retouch_tool() {
                 let settings = self.build_retouch_settings(&self.active_tool, kind, default_size);
                 let size = settings.size;
                 let history_action =
@@ -7453,7 +7401,7 @@ mod tests {
     fn ouverture_document_selectionne_l_outil_main() {
         let mut state = state();
         state
-            .apply(SessionCommand::SelectTool("brush".into()))
+            .apply(SessionCommand::SelectTool("draw".into()))
             .unwrap();
         state
             .apply(SessionCommand::OpenRecent(RecentDocument::new(
@@ -7473,7 +7421,7 @@ mod tests {
         assert_eq!(state.snapshot().active_tool, "hand");
 
         state
-            .apply(SessionCommand::SelectTool("brush".into()))
+            .apply(SessionCommand::SelectTool("draw".into()))
             .unwrap();
         state
             .apply(SessionCommand::CreateDocument(NewDocumentSpec {
@@ -7886,17 +7834,6 @@ mod tests {
         assert!(snapshot.layers.is_empty());
         assert!(snapshot.history.is_empty());
         assert_eq!(snapshot.history_index, -1);
-        assert!(state.export(&ExportSettings::default()).is_err());
-    }
-
-    #[test]
-    fn export_reprend_le_libelle() {
-        let state = state();
-        let result = state.export(&ExportSettings::default()).unwrap();
-        assert!(result
-            .message
-            .starts_with("Export simulé — Painted Hills.png"));
-        assert_eq!(result.width, 5472);
     }
 
     #[test]

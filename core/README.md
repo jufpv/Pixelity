@@ -15,7 +15,6 @@ core/
 ├── pixelity-render-gpu/  # viewport temps réel wgpu, surface Android zéro-copie (M9)
 ├── pixelity-io/          # codecs réels PNG/JPEG/WebP/TIFF + HEIC, EXIF/orientation/ICC, .imgn 1.0, WAL (M6)
 ├── pixelity-color/       # profils ICC (lcms2), conversions RGBA8, validation ΔE00 (M5)
-├── pixelity-ml/          # ONNX (feature-gated, M8+)
 ├── pixelity-ffi/         # pont Flutter (seul crate exposé à Dart), contrat 0.7.0
 ├── pixelity-bench/       # mesures de latence du cœur
 └── pixelity-render-cpu/tests/golden/  # corpus et images attendues (M3 + M4 + 8 M5 = 24)
@@ -31,7 +30,6 @@ core/
 | `pixelity-render-gpu` | Viewport temps réel `wgpu` : calques, masques, groupes, 27 modes de fusion, réglages ponctuels, effets/texte/vecteur/styles, surface Android zéro-copie, diagnostics. | implémenté (feature `gpu` active par défaut dans `pixelity-ffi`) |
 | `pixelity-io` | Codecs réels PNG/JPEG/WebP/TIFF via `image = 0.25.8`, HEIC en lecture via `heif-oxide`, EXIF/orientation/DPI/ICC (`kamadak-exif`), conteneur `.imgn` 1.0 (ZIP/DEFLATE déterministe, tuiles brutes `.imgnr`, atomique), WAL `WalJournal`. | livré ; 26 tests d'intégration (17 codec, 5 imgn, 4 wal), `io_bench` |
 | `pixelity-color` | Profils ICC, conversions `lcms2`, validation ΔE00 ; port `ColorEngine` (`LcmsColorEngine`). LUT 3D non livrée (reste différée). | inchangé (7 tests d'intégration, ΔE00 moyen ≤ 0,005 vs `lcms2`) |
-| `pixelity-ml` | Inférence ONNX optionnelle (M11). | squelette compilant |
 | `pixelity-ffi` | Seul crate à parler à Dart : `SessionHandle` opaque, méthodes typées, stream d'événements, frames de viewport, DTO plats, `PixelityError` (**contrat 0.7.0**). | M6 : export réel, `.imgn`, import, WAL ; M7 : vecteur/texte/styles ; M9 : sélection GPU, diagnostic renderer, `presentViewport`, surface zéro-copie Android (`android_surface.rs`, exception `unsafe` ADR-0035) |
 | `pixelity-bench` | Mesure p50/p95/p99 de l'aller-retour commande → instantané. | inchangé ; performances mesurées par `compose_bench.rs`, `stroke_bench.rs`, `adjustment_bench.rs` et `io_bench.rs` |
 

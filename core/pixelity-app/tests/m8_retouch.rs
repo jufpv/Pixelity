@@ -4,16 +4,17 @@
 use pixelity_app::{SessionActor, SessionCommand, SessionState};
 use pixelity_core::{compose_document, NewDocumentSpec};
 
-const RETOUCH_TOOLS: [(&str, &str, &str); 9] = [
-    ("clone", "Tampon de clonage", "content_copy"),
-    ("repair", "Réparation", "healing"),
-    ("smudge", "Estompe", "blur_on"),
-    ("dodge", "Éclaircir", "brightness_high"),
-    ("burn", "Assombrir", "brightness_low"),
-    ("sharpenBrush", "Netteté", "details"),
-    ("softenBrush", "Adoucir", "blur_circular"),
-    ("saturate", "Saturer", "palette"),
-    ("warp", "Déformation", "waves"),
+const RETOUCH_CASES: [(&str, Option<&str>, &str, &str); 10] = [
+    ("patch", Some("Clonage"), "Clonage", "content_copy"),
+    ("patch", Some("Réparation"), "Réparation", "healing"),
+    ("draw", Some("Estompe"), "Estompe", "blur_on"),
+    ("draw", Some("Netteté"), "Netteté", "details"),
+    ("draw", Some("Adoucir"), "Adoucir", "blur_circular"),
+    ("draw", Some("Exposition"), "Exposition", "exposure"),
+    ("draw", Some("Saturer"), "Saturer", "palette"),
+    ("draw", Some("Clonage"), "Clonage", "content_copy"),
+    ("draw", Some("Réparation"), "Réparation", "healing"),
+    ("warp", None, "Déformation", "waves"),
 ];
 
 fn apply(state: &mut SessionState, command: SessionCommand) {
@@ -103,7 +104,7 @@ fn stroke_points(state: &mut SessionState, points: &[(f32, f32)]) {
 }
 
 fn paint_brush(state: &mut SessionState, color: u32, size: f64, points: &[(f32, f32)]) {
-    apply(state, SessionCommand::SelectTool("brush".to_string()));
+    apply(state, SessionCommand::SelectTool("draw".to_string()));
     set_number(state, "tool:draw", "color", color as f64);
     set_number(state, "tool:draw", "size", size);
     set_number(state, "tool:draw", "hardness", 1.0);
@@ -134,8 +135,18 @@ fn patterned_state() -> SessionState {
     state
 }
 
-fn retouch_gesture(state: &mut SessionState, tool: &str) {
+fn select_retouch(state: &mut SessionState, tool: &str, mode: Option<&str>) {
     apply(state, SessionCommand::SelectTool(tool.to_string()));
+    if let Some(mode) = mode {
+        set_choice(state, &format!("tool:{tool}"), "mode", mode);
+    }
+    if tool == "draw" {
+        set_number(state, "tool:draw", "size", 40.0);
+    }
+}
+
+fn retouch_gesture(state: &mut SessionState, tool: &str, mode: Option<&str>) {
+    select_retouch(state, tool, mode);
     stroke_points(
         state,
         &[
@@ -148,58 +159,43 @@ fn retouch_gesture(state: &mut SessionState, tool: &str) {
     );
 }
 
-fn history_action(tool: &str) -> &'static str {
-    match tool {
-        "clone" => "Clonage",
-        "repair" => "Réparation",
-        "smudge" => "Estompe",
-        "dodge" => "Éclaircir",
-        "burn" => "Assombrir",
-        "sharpenBrush" => "Netteté",
-        "softenBrush" => "Adoucir",
-        "saturate" => "Saturer",
-        "warp" => "Déformation",
-        _ => panic!("outil inconnu"),
-    }
-}
-
 #[test]
 fn chaque_outil_modifie_les_pixels_et_cree_une_entree_annulable() {
-    for (tool, _catalog_label, icon) in RETOUCH_TOOLS {
+    for (tool, mode, label, icon) in RETOUCH_CASES {
         let mut state = patterned_state();
         let baseline = frame_pixels(&state);
         let history_before = state.snapshot().history.len();
 
-        retouch_gesture(&mut state, tool);
+        retouch_gesture(&mut state, tool, mode);
 
         let snapshot = state.snapshot();
         assert_eq!(
             snapshot.history.len(),
             history_before + 1,
-            "{tool} doit créer une seule entrée d'historique"
+            "{tool}/{mode:?} doit créer une seule entrée d'historique"
         );
         let entry = snapshot.history.last().expect("entrée d'historique");
         assert_eq!(
             entry.label,
-            format!("{} — Calque 1", history_action(tool)),
-            "libellé {tool}"
+            format!("{label} — Calque 1"),
+            "libellé {tool}/{mode:?}"
         );
-        assert_eq!(entry.icon, icon, "icône {tool}");
+        assert_eq!(entry.icon, icon, "icône {tool}/{mode:?}");
 
         let after = frame_pixels(&state);
-        assert_ne!(after, baseline, "{tool} doit modifier des pixels");
+        assert_ne!(after, baseline, "{tool}/{mode:?} doit modifier des pixels");
 
         apply(&mut state, SessionCommand::Undo);
         assert_eq!(
             frame_pixels(&state),
             baseline,
-            "{tool} : annuler doit restaurer le calque de base"
+            "{tool}/{mode:?} : annuler doit restaurer le calque de base"
         );
         apply(&mut state, SessionCommand::Redo);
         assert_eq!(
             frame_pixels(&state),
             after,
-            "{tool} : rétablir doit restaurer le geste"
+            "{tool}/{mode:?} : rétablir doit restaurer le geste"
         );
     }
 }
@@ -210,8 +206,8 @@ fn annuler_un_geste_de_retouche_ne_laisse_aucune_trace() {
     let baseline = frame_pixels(&state);
     let history_before = state.snapshot().history.len();
 
-    for (tool, _, _) in RETOUCH_TOOLS {
-        apply(&mut state, SessionCommand::SelectTool(tool.to_string()));
+    for (tool, mode, _, _) in RETOUCH_CASES {
+        select_retouch(&mut state, tool, mode);
 
         // Annulation après le seul début du geste.
         apply(
@@ -225,8 +221,12 @@ fn annuler_un_geste_de_retouche_ne_laisse_aucune_trace() {
             },
         );
         apply(&mut state, SessionCommand::CancelStroke);
-        assert_eq!(state.snapshot().history.len(), history_before, "{tool}");
-        assert_eq!(frame_pixels(&state), baseline, "{tool}");
+        assert_eq!(
+            state.snapshot().history.len(),
+            history_before,
+            "{tool}/{mode:?}"
+        );
+        assert_eq!(frame_pixels(&state), baseline, "{tool}/{mode:?}");
 
         // Annulation après déplacements.
         apply(
@@ -260,15 +260,19 @@ fn annuler_un_geste_de_retouche_ne_laisse_aucune_trace() {
             },
         );
         apply(&mut state, SessionCommand::CancelStroke);
-        assert_eq!(state.snapshot().history.len(), history_before, "{tool}");
-        assert_eq!(frame_pixels(&state), baseline, "{tool}");
+        assert_eq!(
+            state.snapshot().history.len(),
+            history_before,
+            "{tool}/{mode:?}"
+        );
+        assert_eq!(frame_pixels(&state), baseline, "{tool}/{mode:?}");
     }
 }
 
 #[test]
 fn calque_verrouille_masque_ou_non_raster_est_sans_effet() {
     // Calque raster cible : verrouillé puis masqué.
-    for (tool, _, _) in RETOUCH_TOOLS {
+    for (tool, mode, _, _) in RETOUCH_CASES {
         let mut state = new_state(64, 64);
         let layer_id = state.snapshot().selected_layer.expect("calque");
         paint_brush(&mut state, 0xFF7A5A3C, 12.0, &[(20.0, 20.0)]);
@@ -279,7 +283,7 @@ fn calque_verrouille_masque_ou_non_raster_est_sans_effet() {
             &mut state,
             SessionCommand::ToggleLayerLock(layer_id.clone()),
         );
-        retouch_gesture(&mut state, tool);
+        retouch_gesture(&mut state, tool, mode);
         assert_eq!(
             state.snapshot().history.len(),
             history_before,
@@ -294,7 +298,7 @@ fn calque_verrouille_masque_ou_non_raster_est_sans_effet() {
         apply(&mut state, SessionCommand::ToggleLayerVisibility(layer_id));
         let masked_baseline = frame_pixels(&state);
         let history_masked = state.snapshot().history.len();
-        retouch_gesture(&mut state, tool);
+        retouch_gesture(&mut state, tool, mode);
         assert_eq!(
             state.snapshot().history.len(),
             history_masked,
@@ -311,8 +315,8 @@ fn calque_verrouille_masque_ou_non_raster_est_sans_effet() {
     );
     let history_before = seeded.snapshot().history.len();
     let revision_before = seeded.snapshot().render_revision;
-    for (tool, _, _) in RETOUCH_TOOLS {
-        apply(&mut seeded, SessionCommand::SelectTool(tool.to_string()));
+    for (tool, mode, _, _) in RETOUCH_CASES {
+        select_retouch(&mut seeded, tool, mode);
         stroke_points(&mut seeded, &[(16.0, 16.0), (32.0, 32.0)]);
     }
     assert_eq!(seeded.snapshot().history.len(), history_before);
@@ -368,12 +372,13 @@ fn commit_en_lot_via_l_acteur_coalesce_en_une_entree() {
 }
 
 fn set_clone_controls(state: &mut SessionState, size: f64) {
-    apply(state, SessionCommand::SelectTool("clone".to_string()));
-    set_number(state, "tool:clone", "size", size);
-    set_number(state, "tool:clone", "hardness", 1.0);
-    set_number(state, "tool:clone", "spacing", 0.1);
-    set_number(state, "tool:clone", "smoothing", 0.0);
-    set_number(state, "tool:clone", "pressure", 0.0);
+    apply(state, SessionCommand::SelectTool("patch".to_string()));
+    set_choice(state, "tool:patch", "mode", "Clonage");
+    set_number(state, "tool:patch", "size", size);
+    set_number(state, "tool:patch", "hardness", 1.0);
+    set_number(state, "tool:patch", "spacing", 0.1);
+    set_number(state, "tool:patch", "smoothing", 0.0);
+    set_number(state, "tool:patch", "pressure", 0.0);
 }
 
 #[test]
@@ -390,9 +395,9 @@ fn source_clone_utilisateur_et_persistance_aligned_dans_la_session() {
     assert_ne!(source_green, source_red);
 
     set_clone_controls(&mut state, 6.0);
-    set_number(&mut state, "tool:clone", "aligned", 1.0);
-    set_number(&mut state, "tool:clone", "sourceX", 10.5);
-    set_number(&mut state, "tool:clone", "sourceY", 10.5);
+    set_number(&mut state, "tool:patch", "aligned", 1.0);
+    set_number(&mut state, "tool:patch", "sourceX", 10.5);
+    set_number(&mut state, "tool:patch", "sourceY", 10.5);
 
     // Premier geste : destination (40,40) → source explicite (10,10).
     stroke_points(&mut state, &[(40.5, 40.5)]);
@@ -409,14 +414,14 @@ fn source_clone_utilisateur_et_persistance_aligned_dans_la_session() {
     assert_ne!(pixel_at(&state, 45, 45), source_red);
 
     // aligned = 0 : ré-ancrage sur la nouvelle destination (35,35) → (10,10).
-    set_number(&mut state, "tool:clone", "aligned", 0.0);
+    set_number(&mut state, "tool:patch", "aligned", 0.0);
     stroke_points(&mut state, &[(35.5, 35.5)]);
     assert_eq!(pixel_at(&state, 35, 35), source_red);
 
     // Redéfinir la source ré-ancre aussi le premier geste aligné.
-    set_number(&mut state, "tool:clone", "aligned", 1.0);
-    set_number(&mut state, "tool:clone", "sourceX", 15.5);
-    set_number(&mut state, "tool:clone", "sourceY", 15.5);
+    set_number(&mut state, "tool:patch", "aligned", 1.0);
+    set_number(&mut state, "tool:patch", "sourceX", 15.5);
+    set_number(&mut state, "tool:patch", "sourceY", 15.5);
     stroke_points(&mut state, &[(25.5, 25.5)]);
     assert_eq!(pixel_at(&state, 25, 25), source_green);
 }
@@ -444,12 +449,12 @@ fn sample_all_clone_et_reparation_lisent_le_composite_et_ecrivent_le_calque_acti
 
     apply(&mut state, SessionCommand::SelectLayer(bottom.clone()));
     set_clone_controls(&mut state, 6.0);
-    set_number(&mut state, "tool:clone", "aligned", 1.0);
-    set_number(&mut state, "tool:clone", "sourceX", 10.5);
-    set_number(&mut state, "tool:clone", "sourceY", 10.5);
+    set_number(&mut state, "tool:patch", "aligned", 1.0);
+    set_number(&mut state, "tool:patch", "sourceX", 10.5);
+    set_number(&mut state, "tool:patch", "sourceY", 10.5);
 
     // sampleAll = 1 : la source est le composite visible (jaune du calque haut).
-    set_number(&mut state, "tool:clone", "sampleAll", 1.0);
+    set_number(&mut state, "tool:patch", "sampleAll", 1.0);
     stroke_points(&mut state, &[(40.5, 40.5)]);
     assert_eq!(pixel_at(&state, 40, 40), top_spot);
 
@@ -480,8 +485,8 @@ fn sample_all_clone_et_reparation_lisent_le_composite_et_ecrivent_le_calque_acti
     );
 
     // sampleAll = 0 : même source explicite, mais lecture du calque actif seul.
-    set_number(&mut state, "tool:clone", "aligned", 0.0);
-    set_number(&mut state, "tool:clone", "sampleAll", 0.0);
+    set_number(&mut state, "tool:patch", "aligned", 0.0);
+    set_number(&mut state, "tool:patch", "sampleAll", 0.0);
     stroke_points(&mut state, &[(50.5, 50.5)]);
     apply(
         &mut state,
@@ -505,13 +510,12 @@ fn sample_all_clone_et_reparation_lisent_le_composite_et_ecrivent_le_calque_acti
         let top = state.snapshot().selected_layer.expect("calque haut");
         paint_brush(&mut state, 0xFF2040E0, 500.0, &[(32.0, 32.0)]);
         apply(&mut state, SessionCommand::SelectLayer(bottom));
-        apply(&mut state, SessionCommand::SelectTool("repair".to_string()));
-        set_number(&mut state, "tool:repair", "size", 16.0);
-        set_number(&mut state, "tool:repair", "hardness", 1.0);
-        set_number(&mut state, "tool:repair", "spacing", 0.1);
-        set_number(&mut state, "tool:repair", "smoothing", 0.0);
-        set_number(&mut state, "tool:repair", "sampleAll", sample_all);
-        set_choice(&mut state, "tool:repair", "mode", "Réparation");
+        select_retouch(&mut state, "patch", Some("Réparation"));
+        set_number(&mut state, "tool:patch", "size", 16.0);
+        set_number(&mut state, "tool:patch", "hardness", 1.0);
+        set_number(&mut state, "tool:patch", "spacing", 0.1);
+        set_number(&mut state, "tool:patch", "smoothing", 0.0);
+        set_number(&mut state, "tool:patch", "sampleAll", sample_all);
         stroke_points(&mut state, &[(32.5, 32.5)]);
         let label = state
             .snapshot()
@@ -558,13 +562,12 @@ fn modes_reparation_transmis_par_la_session() {
 
     let run = |mode: &str| -> Vec<u8> {
         let mut state = base.clone();
-        apply(&mut state, SessionCommand::SelectTool("repair".to_string()));
-        set_number(&mut state, "tool:repair", "size", 20.0);
-        set_number(&mut state, "tool:repair", "hardness", 1.0);
-        set_number(&mut state, "tool:repair", "spacing", 0.1);
-        set_number(&mut state, "tool:repair", "smoothing", 0.0);
-        set_number(&mut state, "tool:repair", "sampleAll", 0.0);
-        set_choice(&mut state, "tool:repair", "mode", mode);
+        select_retouch(&mut state, "patch", Some(mode));
+        set_number(&mut state, "tool:patch", "size", 20.0);
+        set_number(&mut state, "tool:patch", "hardness", 1.0);
+        set_number(&mut state, "tool:patch", "spacing", 0.1);
+        set_number(&mut state, "tool:patch", "smoothing", 0.0);
+        set_number(&mut state, "tool:patch", "sampleAll", 0.0);
         stroke_points(&mut state, &[(32.5, 32.5)]);
         assert_eq!(
             state.snapshot().history.last().expect("entrée").label,

@@ -107,7 +107,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.text('$appVersion · Moteur Rust · wgpu opt-in'),
+          find.text(
+            '$appVersion · Moteur Rust · GPU wgpu actif par défaut',
+          ),
           findsOneWidget,
         );
         expect(
@@ -462,7 +464,9 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          find.text('$appVersion · Rust engine · wgpu opt-in'),
+          find.text(
+            '$appVersion · Rust engine · wgpu GPU enabled by default',
+          ),
           findsOneWidget,
         );
         expect(find.text('Renderer'), findsOneWidget);

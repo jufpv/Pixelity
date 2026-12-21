@@ -243,63 +243,6 @@ ui.Path buildVectorPath(VectorData data) {
   return path;
 }
 
-/// Chemin d'une ébauche de plume libre (points bruts).
-ui.Path buildPolylinePath(List<Offset> points) {
-  final path = ui.Path();
-  if (points.isEmpty) return path;
-  path.moveTo(points.first.dx, points.first.dy);
-  for (final p in points.skip(1)) {
-    path.lineTo(p.dx, p.dy);
-  }
-  return path;
-}
-
-/// Lisse les points capturés par la plume libre en nœuds de Bézier.
-List<PathNodeData> smoothFreehandNodes(
-  List<Offset> rawPoints,
-  double smoothing,
-) {
-  final points = <Offset>[];
-  for (final p in rawPoints) {
-    if (points.isEmpty || (points.last - p).distance >= 0.05) {
-      points.add(p);
-    }
-  }
-  if (points.length < 2) {
-    return [
-      for (final p in points) PathNodeData(point: VectorPointData(p.dx, p.dy)),
-    ];
-  }
-  final s = smoothing.clamp(0.0, 1.0);
-  final smooth = s > 0.01;
-  final factor = (1 / 6) * (0.4 + 1.2 * s);
-  final nodes = <PathNodeData>[];
-  for (var i = 0; i < points.length; i++) {
-    final p = points[i];
-    if (!smooth) {
-      nodes.add(PathNodeData(point: VectorPointData(p.dx, p.dy)));
-      continue;
-    }
-    Offset tangent;
-    if (i == 0) {
-      tangent = (points[1] - p) * factor;
-    } else if (i == points.length - 1) {
-      tangent = (p - points[i - 1]) * factor;
-    } else {
-      tangent = (points[i + 1] - points[i - 1]) * factor;
-    }
-    nodes.add(
-      PathNodeData(
-        point: VectorPointData(p.dx, p.dy),
-        inHandle: VectorPointData(-tangent.dx, -tangent.dy),
-        outHandle: VectorPointData(tangent.dx, tangent.dy),
-        smooth: true,
-      ),
-    );
-  }
-  return nodes;
-}
-
 /// Supprime le nœud sélectionné s'il reste au moins deux nœuds.
 bool deleteSelectedNode(PixelitySession session) {
   final layer = session.selectedLayer;

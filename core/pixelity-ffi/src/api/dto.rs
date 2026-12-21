@@ -651,17 +651,6 @@ pub struct ExportSettingsDto {
     pub transparent: bool,
 }
 
-/// Résultat d'export exposé à l'interface.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ExportResultDto {
-    /// Message affiché.
-    pub message: String,
-    /// Largeur effective en pixels.
-    pub width: u32,
-    /// Hauteur effective en pixels.
-    pub height: u32,
-}
-
 /// Fichier encodé produit par un export réel (M6).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExportFileDto {

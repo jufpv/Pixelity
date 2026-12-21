@@ -6,7 +6,7 @@
 
 use pixelity_app::{ControlEntry, EventKind, SessionCommand, SessionSnapshot, SessionState};
 use pixelity_core::{
-    AdjustmentInfo, ControlValue, ExportSettings, Layer, LayerKind, NewDocumentSpec, RecentDocument,
+    AdjustmentInfo, ControlValue, Layer, LayerKind, NewDocumentSpec, RecentDocument,
 };
 
 // --- helpers --------------------------------------------------------------
@@ -233,13 +233,6 @@ fn close_document_vide_la_session_mais_garde_les_recents() {
     assert!(snapshot.preview.is_neutral());
     assert_eq!(snapshot.recents.len(), 0);
     assert!(snapshot.effective_selected_layer().is_none());
-
-    // L'export est refusé avec le message exact de M1.
-    let error = state
-        .export(&ExportSettings::default())
-        .expect_err("aucun document");
-    assert_eq!(error.code, "no_document");
-    assert_eq!(error.message, "Aucun document ouvert.");
 
     // Une annulation sur un historique vide reste sans effet.
     apply(&mut state, SessionCommand::Undo);
@@ -1494,16 +1487,6 @@ fn scenario_creation_calques_reglages_historique() {
     assert_eq!(snapshot.history.len(), 4);
     assert_eq!(snapshot.history_index, 3);
     assert!(!snapshot.can_redo);
-
-    // Export du document courant.
-    let result = state
-        .export(&ExportSettings::default())
-        .expect("export simulé");
-    assert_eq!(
-        result.message,
-        "Export simulé — Maquette.png (2048 px de large, PNG · qualité 90 % · taille d'origine · sRGB)"
-    );
-    assert_eq!((result.width, result.height), (2048, 2048));
 }
 
 #[test]
@@ -1522,7 +1505,6 @@ fn scenario_fermeture_puis_reouverture_conserve_la_sequence() {
     let snapshot = state.snapshot();
     assert_eq!(ids(&snapshot), ["l-1", "l-2"]);
     assert_eq!(snapshot.document.expect("document").seed, 5);
-    assert!(state.export(&ExportSettings::default()).is_ok());
 
     apply(&mut state, SessionCommand::CloseDocument);
     apply(
@@ -1532,27 +1514,6 @@ fn scenario_fermeture_puis_reouverture_conserve_la_sequence() {
     let snapshot = state.snapshot();
     assert_eq!(ids(&snapshot), ["l-3"]);
     assert_eq!(snapshot.document.expect("document").seed, 4);
-}
-
-#[test]
-fn export_hors_document_puis_apres_creation() {
-    let mut state = seeded();
-    apply(&mut state, SessionCommand::CloseDocument);
-    let error = state
-        .export(&ExportSettings::default())
-        .expect_err("aucun document");
-    assert_eq!(error.code, "no_document");
-    assert_eq!(error.detail.as_deref(), Some("aucun document ouvert"));
-
-    apply(
-        &mut state,
-        SessionCommand::CreateDocument(NewDocumentSpec::square("Après", 128)),
-    );
-    let result = state
-        .export(&ExportSettings::default())
-        .expect("export simulé");
-    assert_eq!(result.width, 128);
-    assert!(result.message.starts_with("Export simulé — Après.png"));
 }
 
 #[test]

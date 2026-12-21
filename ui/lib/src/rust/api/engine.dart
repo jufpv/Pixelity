@@ -249,10 +249,6 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Termine le trait en cours.
   Future<void> endStroke();
 
-  /// Demande un export réel et retourne uniquement le libellé et les
-  /// dimensions (compatibilité avec le contrat 0.5.0).
-  Future<ExportResultDto> export_({required ExportSettingsDto settings});
-
   /// Encode réellement le document courant dans le format demandé (M6).
   ///
   /// Compose le document à l'échelle 1:1 via l'acteur, rééchantillonne à

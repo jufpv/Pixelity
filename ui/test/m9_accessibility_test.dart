@@ -229,7 +229,7 @@ void main() {
     _useSurface(tester, const Size(1200, 900));
     final session = MockSession();
     addTearDown(session.dispose);
-    session.selectTool('clone');
+    session.selectTool('text');
     session.addLayer(name: 'Calque test');
 
     await tester.pumpWidget(

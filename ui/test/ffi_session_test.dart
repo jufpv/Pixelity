@@ -960,7 +960,7 @@ void main() {
       expect(p95, lessThan(16000));
     });
 
-    test('M6 : exportDocumentFile PNG réel et exportDocument', () async {
+    test('M6 : exportDocumentFile PNG réel', () async {
       // Dépend des codecs réels de pixelity-io (stubs dans ce worktree).
       session.createDocument(
         NewDocumentSpec(
@@ -1000,11 +1000,6 @@ void main() {
         startsWith('Export — Export.png (32 px de large, PNG'),
       );
       expect(artifact.message.contains('simulé'), isFalse);
-
-      final message = await session.exportDocument(
-        ExportSettings(format: 'png'),
-      );
-      expect(message, startsWith('Export — Export.png (32 px de large, PNG'));
     });
 
     test('M6 : formats expérimentaux rejetés de façon typée', () async {
@@ -1026,10 +1021,6 @@ void main() {
         final error = session.lastError;
         expect(error, isA<ffi.PixelityError>(), reason: format);
         expect((error! as ffi.PixelityError).code, 'unsupported_format');
-        final message = await session.exportDocument(
-          ExportSettings(format: format),
-        );
-        expect(message, contains('non pris en charge'));
       }
       // SVG est exporté comme format vectoriel natif.
       final svg = await session.exportDocumentFile(
@@ -1138,14 +1129,6 @@ void main() {
       expect(recovered, isTrue);
       expect(recoveredSession.document?.name, 'WAL');
       expect(recoveredSession.layers.length, 2);
-    });
-
-    test('exportDocument sans document retourne le message du cœur', () async {
-      session.closeDocument();
-      await session.flush();
-      expect(session.document, isNull);
-      final message = await session.exportDocument(ExportSettings());
-      expect(message, 'Aucun document ouvert.');
     });
 
     test('pushHistory convertit l\'icône en nom stable', () async {

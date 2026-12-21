@@ -74,7 +74,8 @@ case "${1:-}" in
 esac
 
 mkdir -p "$DIST"
-rm -f "$DIST/SHA256SUMS"
+# Ne conserve que les artefacts de la version en cours de construction.
+rm -f "$DIST/SHA256SUMS" "$DIST"/pixelity-*.apk "$DIST"/pixelity-*.aab
 
 shopt -s nullglob
 if [[ "${1:-}" == "--appbundle" ]]; then

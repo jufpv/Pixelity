@@ -49,7 +49,7 @@ pub use controls::{ControlStore, ControlValue};
 pub use crop::CropSpec;
 pub use document::{Document, NewDocumentSpec, RecentDocument};
 pub use error::CoreError;
-pub use export::{ExportResult, ExportSettings};
+pub use export::ExportSettings;
 pub use geom::{Affine, Rect};
 pub use geometry::{layer_frame_in, LayerFrame, ResolvedVector};
 pub use histogram::Histogram;
