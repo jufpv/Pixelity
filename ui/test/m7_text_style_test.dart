@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/theme.dart';
 
 import 'support/mock_session.dart';
@@ -63,7 +64,7 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
-  testWidgets('la pillule d\'outils texte ouvre Texte et typographie', (
+  testWidgets('la pillule texte expose uniquement Texte et Texte sur tracé', (
     tester,
   ) async {
     final session = MockSession();
@@ -71,11 +72,30 @@ void main() {
     session.selectLayer('l-title');
 
     await _pumpEditor(tester, session);
-    expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsOneWidget);
-    final textPanelButton = find.byKey(const ValueKey('rail-panel-Texte'));
-    expect(textPanelButton, findsOneWidget);
-    expect(find.byTooltip('Texte et typographie'), findsOneWidget);
-    await tester.tap(textPanelButton);
+    final textPill = find.byKey(const ValueKey('rail-pill-text-tools'));
+    expect(textPill, findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-panel-Texte')), findsNothing);
+    expect(
+      find.descendant(of: textPill, matching: find.byType(PillButton)),
+      findsNWidgets(2),
+    );
+    expect(
+      find.descendant(
+        of: textPill,
+        matching: find.byKey(const ValueKey('rail-tool-text')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: textPill,
+        matching: find.byKey(const ValueKey('rail-tool-pathText')),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('text-edit-button')));
     await tester.pumpAndSettle();
 
     expect(find.byType(TextPanel), findsOneWidget);

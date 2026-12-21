@@ -59,8 +59,10 @@ void main() {
     (tester) async {
       await _pumpEditor(tester);
 
-      // Texte
-      await tester.tap(find.byKey(const ValueKey('rail-panel-Texte')));
+      // Texte : l'outil Texte puis son bouton Modifier le texte.
+      await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('text-edit-button')));
       await tester.pumpAndSettle();
       expect(find.byType(TextPanel), findsOneWidget);
       _expectFloatingPanel(tester, 'Texte');
@@ -79,9 +81,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(HistoryPanel), findsNothing);
 
-      // L'outil Texte migré affiche désormais ses pilules dédiées.
-      await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
-      await tester.pumpAndSettle();
+      // L'outil Texte migré affiche déjà ses pilules dédiées.
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(
         find.byKey(const ValueKey('bottom-pill-text-actions')),
