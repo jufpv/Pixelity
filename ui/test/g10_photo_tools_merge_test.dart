@@ -110,7 +110,7 @@ void main() {
       toolButtons.map(
         (element) => (element.widget.key! as ValueKey<String>).value,
       ),
-      isEmpty,
+      ['rail-tool-photo'],
     );
     // La Déformation n'est plus un outil racine : elle est intégrée à la
     // pilule Disposition par son interrupteur de mode.
@@ -144,6 +144,32 @@ void main() {
         reason: '$hidden ne doit plus apparaître dans le rail',
       );
     }
+
+    // Le bouton Photo ouvre ses options (Effets, Styles, Automatique,
+    // Réglages) dans la pilule du bas.
+    await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
+    await tester.pumpAndSettle();
+    final photoOptions = find.byKey(const ValueKey('bottom-pill-photo'));
+    expect(photoOptions, findsOneWidget);
+    for (final panelId in const [
+      'Effets',
+      'Styles',
+      'Automatique',
+      'Réglages',
+    ]) {
+      expect(
+        find.descendant(
+          of: photoOptions,
+          matching: find.byKey(ValueKey('rail-panel-$panelId')),
+        ),
+        findsOneWidget,
+        reason: panelId,
+      );
+    }
+
+    // Fermer les options réaffiche le rail d'outils.
+    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
+    await tester.pumpAndSettle();
 
     // L'outil Dessin fusionné (Peinture, Estompe, Gomme) vit dans la pilule
     // des outils de dessin, sans les anciens boutons séparés.

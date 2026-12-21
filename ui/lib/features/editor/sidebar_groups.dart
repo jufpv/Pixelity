@@ -16,18 +16,12 @@ class ToolRailSidebar extends StatelessWidget {
     super.key,
     required this.session,
     this.onTool,
-    this.onEffects,
-    this.effectsActive = false,
-    this.panelActions = const [],
     this.activePanels = const {},
     this.onPanel,
   });
 
   final ImaginSession session;
   final ValueChanged<String>? onTool;
-  final VoidCallback? onEffects;
-  final bool effectsActive;
-  final List<RailPanelAction> panelActions;
   final Set<String> activePanels;
   final ValueChanged<String>? onPanel;
 
@@ -39,9 +33,6 @@ class ToolRailSidebar extends StatelessWidget {
         session: session,
         axis: Axis.vertical,
         onTool: onTool,
-        onEffects: onEffects,
-        effectsActive: effectsActive,
-        panelActions: panelActions,
         activePanels: activePanels,
         onPanel: onPanel,
       ),
@@ -62,7 +53,8 @@ class LayersSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final expandedWidth = constraints.maxWidth + pillColumnShadowOverflow * 2;
+        final expandedWidth =
+            constraints.maxWidth + pillColumnShadowOverflow * 2;
         // La zone de scroll ne prend que la hauteur réelle des calques tant
         // qu'ils tiennent dans l'espace disponible : les zones vides au-dessus
         // et au-dessous laissent passer les gestes vers le canevas. Elle ne

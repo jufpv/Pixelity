@@ -57,19 +57,6 @@ bool _hasToolRailPills(ImaginSession session) {
   );
 }
 
-/// Panneau déclenché depuis le rail (remplace le dock).
-class RailPanelAction {
-  const RailPanelAction({
-    required this.id,
-    required this.icon,
-    required this.tooltip,
-  });
-
-  final String id;
-  final IconData icon;
-  final String tooltip;
-}
-
 /// Rail d'outils flottant, découpé en pilules en verre :
 /// 1. les outils principaux (Main puis Sélection de calque) ;
 /// 2. Disposition puis Recadrage ;
@@ -80,8 +67,8 @@ class RailPanelAction {
 ///    formes) puis une pilule dédiée à l'outil Booléens ;
 /// 6. l'outil de dessin : Dessin (Peinture, Estompe, Netteté, Adoucir,
 ///    Exposition, Saturer, Clonage, Réparation, Remplissage, Gomme) ;
-/// 7. les outils plutôt photo : bouton du panneau Effets, sélection
-///    automatique, clonage et retouche.
+/// 7. l'outil Photo : un bouton unique (icône photo) dont les options
+///    regroupent Effets, Styles, Automatique et Réglages.
 ///
 /// La Déformation n'est plus un outil racine : elle est accessible dans la
 /// pilule de Disposition par son interrupteur de mode (Classique /
@@ -100,9 +87,6 @@ class ToolRail extends StatelessWidget {
     super.key,
     required this.session,
     this.onTool,
-    this.onEffects,
-    this.effectsActive = false,
-    this.panelActions = const [],
     this.activePanels = const {},
     this.onPanel,
     this.axis = Axis.vertical,
@@ -117,12 +101,6 @@ class ToolRail extends StatelessWidget {
   /// détails de l'outil, ou le ferme si c'est déjà l'outil actif affiché.
   final ValueChanged<String>? onTool;
 
-  /// Ouvre/ferme le panneau Effets depuis la pilule photo.
-  final VoidCallback? onEffects;
-  final bool effectsActive;
-
-  /// Actions de panneaux secondaires affichées dans la pilule photo.
-  final List<RailPanelAction> panelActions;
   final Set<String> activePanels;
   final ValueChanged<String>? onPanel;
 
@@ -195,7 +173,6 @@ class ToolRail extends StatelessWidget {
             !catalog.hiddenRailToolIds.contains(tool.id))
           tool,
     ];
-    final photoGroups = <String, List<ToolSpec>>{};
     final vectorGroups = <String, List<ToolSpec>>{
       if (orderedVectorTools.isNotEmpty) 'Vecteur': orderedVectorTools,
     };
@@ -206,8 +183,8 @@ class ToolRail extends StatelessWidget {
       if (catalog.hiddenRailToolIds.contains(tool.id)) continue;
       if (pinnedDrawingToolIds.contains(tool.id)) continue;
       if (_isVectorTool(tool)) continue;
-      final groups = _isTextTool(tool) ? textGroups : photoGroups;
-      groups.putIfAbsent(tool.group, () => []).add(tool);
+      if (!_isTextTool(tool)) continue;
+      textGroups.putIfAbsent(tool.group, () => []).add(tool);
     }
 
     Widget toolButton(ToolSpec tool) => buttonSlot(
@@ -357,29 +334,16 @@ class ToolRail extends StatelessWidget {
           leading: [for (final tool in pinnedDrawingTools) toolButton(tool)],
         ),
       );
-      addPill(
-        toolList(
-          key: const ValueKey('rail-pill-photo-tools'),
-          groups: photoGroups,
-          leading: [
-            PillButton(
-              key: const ValueKey('rail-panel-Effets'),
-              icon: Icons.auto_awesome,
-              tooltip: AppStrings.of(context).t('effects'),
-              active: effectsActive,
-              onTap: onEffects,
-            ),
-            for (final action in panelActions)
-              PillButton(
-                key: ValueKey('rail-panel-${action.id}'),
-                icon: action.icon,
-                tooltip: action.tooltip,
-                active: activePanels.contains(action.id),
-                onTap: onPanel == null ? null : () => onPanel!(action.id),
-              ),
-          ],
-        ),
-      );
+      final photoTool = toolsById['photo'];
+      if (photoTool != null) {
+        addPill(
+          toolList(
+            key: const ValueKey('rail-pill-photo-tools'),
+            groups: const {},
+            leading: [toolButton(photoTool)],
+          ),
+        );
+      }
     }
 
     if (horizontal) {

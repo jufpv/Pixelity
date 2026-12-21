@@ -9,6 +9,7 @@ import 'bottom_crop_controls.dart';
 import 'bottom_nodes_controls.dart';
 import 'bottom_paint_controls.dart';
 import 'bottom_pen_controls.dart';
+import 'bottom_photo_controls.dart';
 import 'bottom_retouch_controls.dart';
 import 'bottom_select_controls.dart';
 import 'bottom_shape_controls.dart';
@@ -29,6 +30,7 @@ const Set<String> kMigratedBottomPillTools = <String>{
   'crop',
   'arrange',
   'nodes',
+  'photo',
   'select',
   'wand',
   'shape',
@@ -62,6 +64,9 @@ Widget? buildBottomToolPill(
   VoidCallback? onValidateCrop,
   PenDraftController? penDraft,
   WarpToolController? warpController,
+  VoidCallback? onEffects,
+  ValueChanged<String>? onPanel,
+  Set<String> activePanels = const {},
   Axis axis = Axis.horizontal,
 }) {
   final tool = session.activeTool;
@@ -137,6 +142,18 @@ Widget? buildBottomToolPill(
       BottomPill(
         key: const ValueKey('bottom-pill-nodes'),
         child: BottomNodesControls(session: session),
+      ),
+    ]);
+  }
+  if (tool.id == 'photo') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-photo'),
+        child: BottomPhotoOptionsControls(
+          onEffects: onEffects,
+          onPanel: onPanel,
+          activePanels: activePanels,
+        ),
       ),
     ]);
   }

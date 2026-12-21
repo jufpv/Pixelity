@@ -153,6 +153,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-panel-Effets')));
       await tester.pumpAndSettle();
 

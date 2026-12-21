@@ -77,7 +77,7 @@ void main() {
   const leftTools = <String>['arrange', 'select', 'hand'];
 
   testWidgets(
-    'les outils de gauche n\'ouvrent plus de panneau latéral et Réglages se referme au suivant',
+    'les outils de gauche n\'ouvrent plus de panneau latéral et Réglages se referme avec les options',
     (tester) async {
       final session = await _pumpEditor(tester, const Size(1200, 900));
 
@@ -104,21 +104,18 @@ void main() {
         // Fermer les options de l'outil courant ramène la barre d'outils.
         await _closeOptions(tester);
 
-        // Un panneau non lié à un outil s'ouvre correctement...
+        // Un panneau non lié à un outil s'ouvre correctement depuis Photo...
+        await _tapKey(tester, 'rail-tool-photo');
         await _tapKey(tester, 'rail-panel-Réglages');
         expect(find.byType(AdjustmentsPanel), findsOneWidget);
         expect(find.byType(ToolSettingsPanel), findsNothing);
 
-        // ...puis se referme dès qu'on sélectionne l'outil de gauche suivant.
-        final nextId = leftTools[i + 1];
-        await _tapKey(tester, 'rail-tool-$nextId');
-        expect(
-          find.byType(AdjustmentsPanel),
-          findsNothing,
-          reason: 'Réglages doit se fermer en sélectionnant $nextId',
-        );
-        expect(session.activeToolId, nextId);
-        _expectLeftToolState(tester, session, nextId);
+        // ...puis se referme à la fermeture des options, qui sélectionne la
+        // Main et réaffiche la barre d'outils.
+        await _closeOptions(tester);
+        expect(find.byType(AdjustmentsPanel), findsNothing);
+        expect(session.activeToolId, 'hand');
+        _expectLeftToolState(tester, session, 'hand');
       }
     },
   );

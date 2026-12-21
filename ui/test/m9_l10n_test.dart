@@ -95,6 +95,9 @@ void main() {
     expect(find.byTooltip('Back to documents'), findsOneWidget);
     expect(find.byTooltip('Undo · long press: history'), findsOneWidget);
     expect(find.byTooltip('More'), findsOneWidget);
+    expect(find.byTooltip('Photo'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
+    await tester.pumpAndSettle();
     expect(find.byTooltip('Effects'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
@@ -131,6 +134,9 @@ void main() {
 
     expect(find.byTooltip('Retour aux documents'), findsOneWidget);
     expect(find.byTooltip('Plus'), findsOneWidget);
+    expect(find.byTooltip('Photo'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
+    await tester.pumpAndSettle();
     expect(find.byTooltip('Effets'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('editor-document-pill')));

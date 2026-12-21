@@ -28,7 +28,6 @@ import 'sidebar_groups.dart';
 import 'bottom_pen_controls.dart';
 import 'bottom_tool_pill.dart';
 import 'tool_bottom_router.dart';
-import 'tool_rail.dart';
 import 'tool_settings_panel.dart';
 import 'warp_tool_controller.dart';
 
@@ -431,6 +430,9 @@ class _EditorScreenState extends State<EditorScreen> {
                 onValidateCrop: _requestCropValidation,
                 penDraft: _penDraftController,
                 warpController: _warpController,
+                onEffects: () => _selectPanel('Effets', left: true),
+                onPanel: _onRailPanel,
+                activePanels: _activePanels(),
                 axis: Axis.vertical,
               );
               return pill ?? const SizedBox.shrink();
@@ -676,8 +678,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 blur: 22,
                 child: ListenableBuilder(
                   listenable: session,
-                  builder: (context, _) =>
-                      _panelWidget(panel),
+                  builder: (context, _) => _panelWidget(panel),
                 ),
               ),
             ),
@@ -707,7 +708,10 @@ class _EditorScreenState extends State<EditorScreen> {
                   ),
                 );
               },
-              child: _optionsExpanded && bottomPill != null && panel == null
+              child:
+                  _optionsExpanded &&
+                      bottomPill != null &&
+                      (panel == null || session.activeToolId == 'photo')
                   ? KeyedSubtree(
                       key: const ValueKey('editor-options-row'),
                       child: Column(
@@ -723,9 +727,6 @@ class _EditorScreenState extends State<EditorScreen> {
                       child: ToolRailSidebar(
                         session: session,
                         onTool: _onToolSelected,
-                        onEffects: () => _selectPanel('Effets', left: true),
-                        effectsActive: _panel == 'Effets' && _panelOnLeft,
-                        panelActions: _railPanelActions(l10n),
                         activePanels: _activePanels(),
                         onPanel: _onRailPanel,
                       ),
@@ -779,24 +780,6 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
     );
   }
-
-  List<RailPanelAction> _railPanelActions(AppStrings l10n) => [
-    RailPanelAction(
-      id: 'Styles',
-      icon: Icons.auto_awesome,
-      tooltip: l10n.t('moreStyles'),
-    ),
-    RailPanelAction(
-      id: 'Automatique',
-      icon: Icons.auto_fix_high,
-      tooltip: l10n.t('moreAuto'),
-    ),
-    RailPanelAction(
-      id: 'Réglages',
-      icon: Icons.tune,
-      tooltip: l10n.t('settings'),
-    ),
-  ];
 
   Set<String> _activePanels() => {?_panel};
 
@@ -920,7 +903,8 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  Future<void> _export(BuildContext context) => showExportSheet(context, session);
+  Future<void> _export(BuildContext context) =>
+      showExportSheet(context, session);
 
   /// Sérialise le document au format natif et ouvre l'enregistrement natif.
   Future<void> _saveNative(BuildContext context) async {

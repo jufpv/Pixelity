@@ -67,6 +67,8 @@ void main() {
         home: EditorScreen(session: session),
       ),
     );
+    await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();
     await _capture(tester, '04-reglages.png');
@@ -83,6 +85,8 @@ void main() {
         home: EditorScreen(session: session),
       ),
     );
+    await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-panel-Effets')));
     await tester.pumpAndSettle();
     await _capture(tester, '05-effets.png');

@@ -435,6 +435,42 @@ const List<ToolSpec> tools = [
     ],
   ),
   ToolSpec(
+    id: 'photo',
+    name: 'Photo',
+    group: 'Photo',
+    icon: Icons.photo_outlined,
+    options: [
+      ControlSpec(
+        id: 'effects',
+        label: 'Effets',
+        kind: ControlKind.action,
+        icon: Icons.auto_awesome,
+        iconOnly: true,
+      ),
+      ControlSpec(
+        id: 'styles',
+        label: 'Styles',
+        kind: ControlKind.action,
+        icon: Icons.auto_awesome,
+        iconOnly: true,
+      ),
+      ControlSpec(
+        id: 'automatic',
+        label: 'Automatique',
+        kind: ControlKind.action,
+        icon: Icons.auto_fix_high,
+        iconOnly: true,
+      ),
+      ControlSpec(
+        id: 'settings',
+        label: 'Réglages',
+        kind: ControlKind.action,
+        icon: Icons.tune,
+        iconOnly: true,
+      ),
+    ],
+  ),
+  ToolSpec(
     id: 'patch',
     name: 'Tampon & réparation',
     group: 'Retouche',

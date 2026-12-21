@@ -65,11 +65,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Painted Hills'), findsWidgets);
-    expect(find.byKey(const ValueKey('rail-panel-Réglages')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-panel-Réglages')), findsNothing);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('rail-pill-photo-tools')),
-        matching: find.byKey(const ValueKey('rail-panel-Effets')),
+        matching: find.byKey(const ValueKey('rail-tool-photo')),
       ),
       findsOneWidget,
     );
@@ -86,9 +86,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('rail-panel-Réglages')),
-    );
+    await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-photo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
     await tester.pumpAndSettle();

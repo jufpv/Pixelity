@@ -75,12 +75,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Un panneau non-outil s'ouvre depuis le rail, puis la Main le
-        // referme et la barre d'outils reste visible.
+        // Un panneau non-outil s'ouvre depuis les options de Photo, puis la
+        // Main le referme et la barre d'outils reste visible.
+        await _tapKey(tester, const ValueKey('rail-tool-photo'));
         await _tapKey(tester, const ValueKey('rail-panel-Réglages'));
         expect(find.byType(AdjustmentsPanel), findsOneWidget);
 
-        await _tapKey(tester, const ValueKey('rail-tool-hand'));
+        // Fermer les options sélectionne la Main et referme le panneau.
+        await _tapKey(tester, const ValueKey('bottom-options-close-button'));
         expect(session.activeToolId, 'hand');
         expect(find.byType(AdjustmentsPanel), findsNothing);
         expect(find.byType(ToolSettingsPanel), findsNothing);

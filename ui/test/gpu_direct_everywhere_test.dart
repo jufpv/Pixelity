@@ -1071,6 +1071,8 @@ void main() {
         find.byKey(const ValueKey('bottom-options-close-button')),
       );
       await _pumpDirect(tester);
+      await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
+      await _pumpDirect(tester);
       await tester.tap(find.byKey(const ValueKey('rail-panel-Effets')));
       await _pumpDirect(tester);
       expect(find.byType(EffectsPanel), findsOneWidget);

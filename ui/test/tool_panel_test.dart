@@ -22,6 +22,13 @@ import 'package:imagin/features/editor/tool_bottom_router.dart';
 import 'package:imagin/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
+Future<void> _openPhotoPanel(WidgetTester tester, String panelId) async {
+  await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(ValueKey('rail-panel-$panelId')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('les outils sont à droite en vertical et les calques à gauche', (
     tester,
@@ -59,15 +66,14 @@ void main() {
     expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
     expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
 
-    // Avec les calques à gauche, un panneau d'outil s'ouvre à droite, sans
-    // recouvrir les calques ni la barre d'outils horizontale.
-    await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
-    await tester.pumpAndSettle();
+    // Photo est une option de l'outil Photo : le sélectionner masque les
+    // calques et libère la gauche pour le panneau.
+    await _openPhotoPanel(tester, 'Réglages');
     final panel = tester.getRect(
-      find.byKey(const ValueKey('editor-panel-right')),
+      find.byKey(const ValueKey('editor-panel-left')),
     );
-    expect(panel.right, closeTo(rail.left - 6, 0.5));
-    expect(panel.left, greaterThanOrEqualTo(layers.right));
+    expect(panel.left, closeTo(8, 0.5));
+    expect(panel.right, lessThanOrEqualTo(rail.left));
     expect(panel.top, greaterThanOrEqualTo(62));
     expect(panel.bottom, lessThanOrEqualTo(900 - 8 + 0.5));
   });
@@ -159,7 +165,7 @@ void main() {
     expect(selectionSize.width, 46);
     expect(selectionSize.height, 40 + 6);
     expect(drawingSize.height, 40 + 6);
-    expect(photoSize.height, 4 * 40 + 6);
+    expect(photoSize.height, 40 + 6);
     expect(cropSize.height, 2 * 40 + 6);
     // Ordre vertical à droite : Disposition + Recadrage, sélection pixel,
     // dessin puis photo.
@@ -233,27 +239,27 @@ void main() {
       find.descendant(of: primaryPill, matching: find.byType(PillButton)),
       findsNothing,
     );
+    // La pilule photo ne contient plus qu'un bouton Photo : Effets, Styles,
+    // Automatique et Réglages sont désormais ses options.
     expect(
       find.descendant(
         of: photoPill,
-        matching: find.byKey(const ValueKey('rail-panel-Réglages')),
+        matching: find.byKey(const ValueKey('rail-tool-photo')),
       ),
       findsOneWidget,
     );
-    expect(
-      find.descendant(
-        of: photoPill,
-        matching: find.byKey(const ValueKey('rail-panel-Styles')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: photoPill,
-        matching: find.byKey(const ValueKey('rail-panel-Automatique')),
-      ),
-      findsOneWidget,
-    );
+    for (final panelId in const [
+      'Effets',
+      'Styles',
+      'Automatique',
+      'Réglages',
+    ]) {
+      expect(
+        find.byKey(ValueKey('rail-panel-$panelId')),
+        findsNothing,
+        reason: '$panelId doit être une option de Photo',
+      );
+    }
     final cropPill = find.byKey(const ValueKey('rail-pill-crop-tools'));
     for (final id in const ['arrange', 'crop']) {
       expect(
@@ -312,14 +318,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    // Le panneau Effets est dans la pilule photo, plus à gauche.
-    expect(
-      find.descendant(
-        of: photoPill,
-        matching: find.byKey(const ValueKey('rail-panel-Effets')),
-      ),
-      findsOneWidget,
-    );
+    // Le panneau Effets est une option de Photo, plus un bouton du rail.
+    expect(find.byKey(const ValueKey('rail-panel-Effets')), findsNothing);
     // La pilule dessin contient Dessin et tous ses modes ; Tampon &
     // réparation n'est plus un outil du rail.
     final drawingToolButtons =
@@ -355,7 +355,7 @@ void main() {
     expect(find.byKey(const ValueKey('rail-tool-pathText')), findsNothing);
     // Les boutons inactifs ont une icône blanche ; l'outil actif (pinceau)
     // a un fond rond blanc et une icône noire.
-    for (final key in const ['rail-tool-hand', 'rail-panel-Effets']) {
+    for (final key in const ['rail-tool-hand', 'rail-tool-photo']) {
       final icon = tester.widget<Icon>(
         find.descendant(
           of: find.byKey(ValueKey(key)),
@@ -382,7 +382,7 @@ void main() {
     for (final key in const [
       'rail-tool-arrange',
       'rail-tool-draw',
-      'rail-panel-Réglages',
+      'rail-tool-photo',
     ]) {
       final size = tester.getSize(find.byKey(ValueKey(key)));
       expect(size, handSize, reason: 'taille de bouton différente pour $key');
@@ -527,14 +527,16 @@ void main() {
     // ferme, les réglages du pinceau s'ouvrent.
     session.selectLayer('l-bg');
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
-    await tester.pumpAndSettle();
+    await _openPhotoPanel(tester, 'Réglages');
     expect(find.byType(AdjustmentsPanel), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    // Réglages vit dans la pilule photo : son panneau s'ouvre à gauche.
+    // Réglages vit dans les options de Photo : son panneau s'ouvre à gauche.
     expect(tester.getCenter(find.byType(AdjustmentsPanel)).dx, lessThan(600));
 
-    // Un outil encore dans le panneau latéral (Texte) remplace Réglages.
+    // Fermer les options réaffiche le rail, puis un outil encore dans le
+    // panneau latéral (Texte) ouvre son volet.
+    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
+    await tester.pumpAndSettle();
     session.selectLayer('l-title');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
@@ -667,9 +669,10 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
     await tester.pumpAndSettle();
-    // Un panneau ouvert est remplacé par la pilule de l'outil cliqué, même
-    // s'il s'agit de l'outil déjà actif.
-    await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
+    // Fermer les options de Photo, puis choisir un outil migré ouvre sa
+    // pilule du bas, sans panneau latéral.
+    await _openPhotoPanel(tester, 'Réglages');
+    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-tool-arrange')));
     await tester.pumpAndSettle();
@@ -931,13 +934,12 @@ void main() {
       find.byKey(const ValueKey('rail-pill-drawing-tools')),
       findsOneWidget,
     );
-    await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
-    await tester.pumpAndSettle();
+    await _openPhotoPanel(tester, 'Réglages');
     expect(find.byType(AdjustmentsPanel), findsOneWidget);
 
-    // Cliquer la Main la sélectionne, referme le panneau et laisse la barre
-    // d'outils visible.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-hand')));
+    // Fermer les options sélectionne la Main, referme le panneau et laisse
+    // la barre d'outils visible.
+    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
     await tester.pumpAndSettle();
     expect(session.activeToolId, 'hand');
     expect(find.byType(AdjustmentsPanel), findsNothing);
@@ -1038,7 +1040,7 @@ void main() {
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(500, 480);
+    tester.view.physicalSize = const Size(500, 400);
     addTearDown(tester.view.reset);
 
     final session = MockSession();
@@ -1447,8 +1449,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('rail-panel-Effets')));
-    await tester.pumpAndSettle();
+    await _openPhotoPanel(tester, 'Effets');
     expect(find.byType(EffectsPanel), findsOneWidget);
     expect(find.byKey(const ValueKey('editor-panel-left')), findsOneWidget);
     expect(tester.getCenter(find.byType(EffectsPanel)).dx, lessThan(600));

@@ -83,9 +83,11 @@ void main() {
       // Un panneau latéral conserve son propre BackdropFilter autonome ; les
       // pilules de choix qu'il contient rejoignent le groupe partagé de
       // l'éditeur avec la même teinte et le même flou.
+      await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
       await tester.pumpAndSettle();
-      final panel = find.byKey(const ValueKey('editor-panel-right'));
+      final panel = find.byKey(const ValueKey('editor-panel-left'));
       expect(panel, findsOneWidget);
       final panelFilters = find.descendant(
         of: panel,

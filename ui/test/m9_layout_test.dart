@@ -76,21 +76,29 @@ void main() {
       expect(layersPanel.left, lessThan(44 + 8 + 160));
       expect(layersPanel.top, closeTo(24 + 8 + 48 + 6, 0.5));
 
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('rail-panel-Réglages')),
-      );
+      // Réglages est une option de l'outil Photo : la sélection de Photo
+      // masque les calques et libère la gauche pour le panneau.
+      await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-photo')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
       final panel = tester.getRect(
-        find.byKey(const ValueKey('editor-panel-right')),
+        find.byKey(const ValueKey('editor-panel-left')),
       );
-      expect(panel.left, greaterThan(layersPanel.right));
+      expect(panel.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(panel.right, lessThanOrEqualTo(rail.left));
       expect(panel.top, greaterThanOrEqualTo(24 + 48 + 8));
       expect(panel.bottom, closeTo(390 - 20 - 8, 0.5));
+
+      // Fermer les options réaffiche le rail d'outils.
+      await tester.tap(
+        find.byKey(const ValueKey('bottom-options-close-button')),
+      );
+      await tester.pumpAndSettle();
 
       // La rangée d'options (Recadrage) est ancrée en bas de l'écran, dans
       // les zones sûres. Les calques, réservés à l'outil Sélection de calque,
