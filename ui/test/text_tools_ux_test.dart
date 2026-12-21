@@ -269,9 +269,16 @@ void main() {
       expect(leftButton, findsOneWidget);
       expect(centerButton, findsOneWidget);
       expect(tester.widget<PillButton>(leftButton).active, isTrue);
+      final beforeAlign = session.selectedLayer!.text!;
+      final blockWidth = session.selectedLayer!.width.toDouble();
       await tester.tap(centerButton);
       await tester.pumpAndSettle();
       expect(session.selectedLayer!.text!.align, 'center');
+      // L'alignement déplace visiblement le bloc autour de son ancre.
+      expect(
+        session.selectedLayer!.text!.x,
+        closeTo(beforeAlign.x - blockWidth / 2, 1),
+      );
       expect(find.byKey(const ValueKey('text-align-center')), findsNothing);
       expect(
         find.descendant(
@@ -305,9 +312,20 @@ void main() {
       );
       expect(find.byType(DropdownButton<String>), findsNothing);
       expect(find.byKey(const ValueKey('text-font-dropdown')), findsNothing);
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('text-font-option-Roboto')),
+      // Chaque nom de police est prévisualisé avec sa propre police.
+      final robotoOption = find.byKey(
+        const ValueKey('text-font-option-Roboto'),
       );
+      expect(
+        tester
+            .widget<Text>(
+              find.descendant(of: robotoOption, matching: find.text('Roboto')),
+            )
+            .style
+            ?.fontFamily,
+        'Roboto',
+      );
+      await tester.ensureVisible(robotoOption);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('text-font-option-Roboto')));
       await tester.pumpAndSettle();

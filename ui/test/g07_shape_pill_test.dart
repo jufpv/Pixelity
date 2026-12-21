@@ -37,7 +37,7 @@ Future<MockSession> _pumpShapeEditor(
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const ValueKey('pen-mode-Formes')));
+  await tester.tap(find.byKey(const ValueKey('shape-chip-rectangle')));
   await tester.pumpAndSettle();
   return session;
 }
@@ -82,12 +82,16 @@ void main() {
       findsNothing,
     );
 
-    // Les 9 formes, en boutons standard 40 × 40, sans rectangle arrondi.
-    expect(vectorShapeLibrary, hasLength(9));
+    // Les 8 formes (sans losange ni rectangle arrondi), en boutons 40 × 40,
+    // directement sous le bouton Plume sans bouton « Formes » intermédiaire.
+    expect(vectorShapeLibrary, hasLength(8));
     expect(
       find.byKey(const ValueKey('shape-chip-roundedRectangle')),
       findsNothing,
     );
+    expect(find.byKey(const ValueKey('shape-chip-diamond')), findsNothing);
+    expect(find.byKey(const ValueKey('pen-mode-Formes')), findsNothing);
+    expect(find.byKey(const ValueKey('pen-mode-Plume')), findsOneWidget);
     final modePill = find.byKey(const ValueKey('bottom-pill-pen-mode'));
     final shapesPill = find.byKey(const ValueKey('bottom-pill-shapes'));
     expect(
@@ -226,6 +230,38 @@ void main() {
   });
 
   testWidgets(
+    'la première pilule affiche directement les formes sous la Plume',
+    (tester) async {
+      _useSurface(tester, const Size(1200, 900));
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+      await tester.pumpAndSettle();
+
+      expect(penShapeMode.value, isFalse);
+      expect(find.byKey(const ValueKey('pen-mode-Plume')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pen-mode-Formes')), findsNothing);
+      expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsOneWidget);
+      for (final spec in vectorShapeLibrary) {
+        expect(
+          find.byKey(ValueKey('shape-chip-${spec.kind}')),
+          findsOneWidget,
+          reason: spec.kind,
+        );
+      }
+      expect(find.byKey(const ValueKey('shape-chip-diamond')), findsNothing);
+    },
+  );
+
+  testWidgets(
     'Sélection de calque expose la pilule Booléens avec les 4 opérations',
     (tester) async {
       final session = await _pumpShapeEditor(tester);
@@ -302,7 +338,7 @@ void main() {
     (tester) async {
       final session = await _pumpShapeEditor(tester);
 
-      // La pillule de mode regroupe le switch et les formes, suivie des
+      // La première pilule regroupe le bouton Plume et les formes, suivie des
       // pilules couleurs puis valeurs.
       double y(String key) => tester.getCenter(find.byKey(ValueKey(key))).dy;
       expect(y('bottom-pill-pen-mode'), lessThan(y('bottom-pill-colors')));
@@ -400,7 +436,7 @@ void main() {
         find.descendant(of: shapes, matching: find.byType(Scrollable)),
         findsNothing,
       );
-      expect(tester.getSize(shapes).height, 9 * 40);
+      expect(tester.getSize(shapes).height, 8 * 40);
 
       // Même sur un petit écran, le bouton ouvre le curseur à droite et reste
       // manipulable.
@@ -483,7 +519,7 @@ void main() {
     expect(second.width, 46);
     expect(first.height, 2 * 40 + 6);
     expect(second.height, 1 * 40 + 6);
-    expect(shapes.height, 9 * 40);
+    expect(shapes.height, 8 * 40);
     expect(shapes.bottom, lessThanOrEqualTo(first.top + 0.5));
     expect(
       find.descendant(

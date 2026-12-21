@@ -50,13 +50,12 @@ class VectorShapeSpec {
   final IconData icon;
 }
 
-/// Bibliothèque des neuf formes de l'outil Forme, avec libellés français.
+/// Bibliothèque des huit formes de l'outil Forme, avec libellés français.
 const List<VectorShapeSpec> vectorShapeLibrary = [
   VectorShapeSpec('rectangle', 'Rectangle', Icons.crop_square),
   VectorShapeSpec('ellipse', 'Ellipse', Icons.circle_outlined),
   VectorShapeSpec('line', 'Ligne', Icons.horizontal_rule),
   VectorShapeSpec('triangle', 'Triangle', Icons.change_history),
-  VectorShapeSpec('diamond', 'Losange', Icons.hexagon_outlined),
   VectorShapeSpec('pentagon', 'Pentagone', Icons.hexagon_outlined),
   VectorShapeSpec('star', 'Étoile', Icons.star_outline),
   VectorShapeSpec('arrow', 'Flèche', Icons.arrow_forward),

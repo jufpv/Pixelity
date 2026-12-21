@@ -119,14 +119,37 @@ void _applyTextWeight(PixelitySession session, String label, int weight) {
   );
 }
 
+double _alignmentOffset(String align, double width) => switch (align) {
+  'center' => width / 2,
+  'right' => width,
+  _ => 0,
+};
+
+double _alignmentBlockWidth(PixelityLayer layer, TextData data) {
+  final maxWidth = data.maxWidth;
+  if (maxWidth != null && maxWidth.isFinite && maxWidth > 0) return maxWidth;
+  if (layer.width > 0) return layer.width.toDouble();
+  final lines = data.content.split('\n');
+  final maxChars = lines
+      .map((line) => line.runes.length)
+      .fold<int>(1, (max, count) => count > max ? count : max)
+      .toDouble();
+  final fontSize = data.fontSize > 0 ? data.fontSize : 48.0;
+  return (maxChars * fontSize * 0.55 +
+          (maxChars - 1) * data.tracking * fontSize)
+      .clamp(0.0, double.infinity)
+      .toDouble();
+}
+
 void _applyTextAlign(PixelitySession session, String label, String value) {
   session.setChoice(_textOwnerId, 'align', label);
   final layer = _selectedTextLayer(session);
   if (layer == null) return;
-  session.updateTextLayer(
-    layer.id,
-    (layer.text ?? const TextData()).copyWith(align: value),
-  );
+  final data = layer.text ?? const TextData();
+  final width = _alignmentBlockWidth(layer, data);
+  final anchorX = data.x + _alignmentOffset(data.align, width);
+  final nextX = anchorX - _alignmentOffset(value, width);
+  session.updateTextLayer(layer.id, data.copyWith(align: value, x: nextX));
 }
 
 void _toggleTextLigatures(PixelitySession session) {

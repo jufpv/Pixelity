@@ -237,13 +237,10 @@ Widget? buildBottomToolPill(
           child: BottomPillLayout(
             children: [
               const BottomPenModeSwitch(),
-              if (shapesMode) ...[
-                const BottomControlDivider(),
-                const KeyedSubtree(
-                  key: ValueKey('bottom-pill-shapes'),
-                  child: BottomShapeShapesControls(),
-                ),
-              ],
+              const KeyedSubtree(
+                key: ValueKey('bottom-pill-shapes'),
+                child: BottomShapeShapesControls(),
+              ),
             ],
           ),
         );

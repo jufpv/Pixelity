@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/l10n.dart';
 import '../../core/pen_tool_icon.dart';
 import '../../core/pill.dart';
-import '../../core/pill_switch.dart';
 import '../../core/theme.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
@@ -56,7 +55,8 @@ class PenDraftController extends ChangeNotifier {
   }
 }
 
-/// Interrupteur segmenté de la Plume : dessin de tracés/nœuds ou formes.
+/// Bouton Plume de la première pilule : désactive le mode Formes. Les formes
+/// sont affichées directement sous ce bouton.
 class BottomPenModeSwitch extends StatelessWidget {
   const BottomPenModeSwitch({super.key});
 
@@ -64,26 +64,19 @@ class BottomPenModeSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<bool>(
       valueListenable: penShapeMode,
-      builder: (context, shapesMode, _) => PillSwitch<bool>(
+      builder: (context, shapesMode, _) => KeyedSubtree(
         key: const ValueKey('pen-mode-switch'),
-        value: shapesMode,
-        axis: BottomPillAxisScope.of(context),
-        options: [
-          PillSwitchOption<bool>(
-            value: false,
+        child: SizedBox(
+          width: PillButton.width,
+          child: PillButton(
+            key: const ValueKey('pen-mode-Plume'),
             icon: Icons.draw,
             tooltip: 'Plume',
-            key: const ValueKey('pen-mode-Plume'),
+            active: !shapesMode,
             iconBuilder: (color) => PenToolIcon(size: 18, color: color),
+            onTap: () => penShapeMode.value = false,
           ),
-          const PillSwitchOption<bool>(
-            value: true,
-            icon: Icons.category_outlined,
-            tooltip: 'Formes',
-            key: ValueKey('pen-mode-Formes'),
-          ),
-        ],
-        onChanged: (value) => penShapeMode.value = value,
+        ),
       ),
     );
   }
