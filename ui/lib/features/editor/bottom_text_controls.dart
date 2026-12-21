@@ -62,11 +62,11 @@ void _setTextNumericValue(
   session.updateTextLayer(layer.id, next);
 }
 
-/// Première pilule de l'outil Texte : modifier le contenu et choisir la
-/// couleur (celle du calque texte sélectionné, sinon la valeur par défaut de
-/// l'outil pour le prochain texte).
-class BottomTextActions extends StatelessWidget {
-  const BottomTextActions({
+/// Pilule unique de l'outil Texte : couleur du texte, réglages typographiques
+/// rapides (corps, interlettrage, interligne) puis bouton « Modifier le
+/// texte » en bas, avec l'icône « … ».
+class BottomTextControls extends StatelessWidget {
+  const BottomTextControls({
     super.key,
     required this.session,
     this.onEditText,
@@ -91,16 +91,6 @@ class BottomTextActions extends StatelessWidget {
                 : session.numberValue(_textOwnerId, colorControl).toInt());
         return BottomPillLayout(
           children: [
-            SizedBox(
-              width: PillButton.width,
-              child: PillButton(
-                key: const ValueKey('text-edit-button'),
-                icon: Icons.edit_note,
-                tooltip: 'Modifier le texte',
-                active: textPanelActive,
-                onTap: onEditText,
-              ),
-            ),
             if (colorControl != null)
               BottomOptionColorButton(
                 session: session,
@@ -127,32 +117,30 @@ class BottomTextActions extends StatelessWidget {
                   },
                 ),
               ),
+            _BottomTextSliderButtons(
+              session: session,
+              ownerId: _textOwnerId,
+              controlIds: const ['size', 'tracking', 'lineHeight'],
+              icons: const {
+                'size': Icons.format_size,
+                'tracking': Icons.space_bar,
+                'lineHeight': Icons.format_line_spacing,
+              },
+              keyPrefix: 'text',
+            ),
+            SizedBox(
+              width: PillButton.width,
+              child: PillButton(
+                key: const ValueKey('text-edit-button'),
+                icon: Icons.more_horiz,
+                tooltip: 'Modifier le texte',
+                active: textPanelActive,
+                onTap: onEditText,
+              ),
+            ),
           ],
         );
       },
-    );
-  }
-}
-
-/// Seconde pilule de l'outil Texte : réglages typographiques rapides (corps,
-/// interlettrage, interligne), chaque bouton ouvrant son curseur flottant.
-class BottomTextValues extends StatelessWidget {
-  const BottomTextValues({super.key, required this.session});
-
-  final PixelitySession session;
-
-  @override
-  Widget build(BuildContext context) {
-    return _BottomTextSliderButtons(
-      session: session,
-      ownerId: _textOwnerId,
-      controlIds: const ['size', 'tracking', 'lineHeight'],
-      icons: const {
-        'size': Icons.format_size,
-        'tracking': Icons.space_bar,
-        'lineHeight': Icons.format_line_spacing,
-      },
-      keyPrefix: 'text',
     );
   }
 }

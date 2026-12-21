@@ -42,13 +42,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(find.byType(BottomPill), findsOneWidget);
+      expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
       expect(
         find.byKey(const ValueKey('bottom-pill-text-actions')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('bottom-pill-text-values')),
-        findsOneWidget,
+        findsNothing,
       );
 
       final layersBefore = session.layers.length;
@@ -81,10 +83,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('photo-panel-close-Texte')));
       await tester.pumpAndSettle();
       expect(find.byType(TextPanel), findsNothing);
-      expect(
-        find.byKey(const ValueKey('bottom-pill-text-actions')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
 
       // Un tap sur le texte existant le sélectionne sans créer de doublon et
       // rouvre le panneau.
@@ -129,6 +128,39 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
       await tester.pumpAndSettle();
+
+      // Une seule pilule regroupe couleur, réglages typographiques puis le
+      // bouton Modifier le texte en bas, avec l'icône « … ».
+      expect(find.byType(BottomPill), findsOneWidget);
+      final textPill = find.byKey(const ValueKey('bottom-pill-text'));
+      expect(textPill, findsOneWidget);
+      expect(tester.getSize(textPill).width, 46);
+      expect(tester.getSize(textPill).height, 5 * 40 + 6);
+      final editButton = find.byKey(const ValueKey('text-edit-button'));
+      expect(
+        find.descendant(
+          of: editButton,
+          matching: find.byIcon(Icons.more_horiz),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: editButton, matching: find.byIcon(Icons.edit_note)),
+        findsNothing,
+      );
+      final editCenter = tester.getCenter(editButton);
+      for (final key in const [
+        'control-color-tool:text-color',
+        'control-slider-tool:text-size',
+        'control-slider-tool:text-tracking',
+        'control-slider-tool:text-lineHeight',
+      ]) {
+        expect(
+          editCenter.dy,
+          greaterThan(tester.getCenter(find.byKey(ValueKey(key))).dy),
+          reason: 'Modifier le texte doit être sous $key',
+        );
+      }
 
       final sizeTrigger = find.byKey(
         const ValueKey('control-slider-tool:text-size'),

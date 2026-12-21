@@ -588,10 +588,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byType(BottomToolPill), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('bottom-pill-text-actions')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
     final textColorRow = find.byKey(
       const ValueKey('control-color-tool:text-color'),
     );
@@ -654,14 +651,13 @@ void main() {
     expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
     expect(find.byKey(const ValueKey('photo-panel-sheet-Outil')), findsNothing);
     expect(find.byType(BottomToolPill), findsOneWidget);
+    expect(find.byType(BottomPill), findsOneWidget);
+    expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('bottom-pill-text-actions')),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(
-      find.byKey(const ValueKey('bottom-pill-text-values')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('bottom-pill-text-values')), findsNothing);
     expect(session.activeToolId, 'text');
 
     // Fermer les options restaure le rail ; cliquer ensuite Disposition

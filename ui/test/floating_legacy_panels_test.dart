@@ -83,10 +83,7 @@ void main() {
 
       // L'outil Texte migré affiche déjà ses pilules dédiées.
       expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(
-        find.byKey(const ValueKey('bottom-pill-text-actions')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
     },
   );
 

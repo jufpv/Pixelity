@@ -223,16 +223,12 @@ Widget? buildBottomToolPill(
   if (tool.id == 'text') {
     return zone([
       BottomPill(
-        key: const ValueKey('bottom-pill-text-actions'),
-        child: BottomTextActions(
+        key: const ValueKey('bottom-pill-text'),
+        child: BottomTextControls(
           session: session,
           onEditText: onEditText,
           textPanelActive: activePanels.contains('Texte'),
         ),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-text-values'),
-        child: BottomTextValues(session: session),
       ),
     ]);
   }
