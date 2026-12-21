@@ -6,6 +6,6 @@ library;
 
 const String appName = 'Pixelity';
 // À maintenir synchronisée avec `version:` dans `ui/pubspec.yaml`.
-const String appVersion = '0.8.274+325';
+const String appVersion = '0.8.275+326';
 const String appTagline = 'Éditeur d\'images par calques';
 const String projectNotice = 'Pixelity — éditeur d\'images par calques.';
