@@ -168,19 +168,10 @@ const ControlSpec _fillModeControl = ControlSpec(
 
 /// Panneau des styles non destructifs (contour, ombres, remplissage).
 class StylePanel extends StatefulWidget {
-  const StylePanel({
-    super.key,
-    required this.session,
-    this.onClose,
-    this.floating = false,
-  });
+  const StylePanel({super.key, required this.session, this.onClose});
 
   final PixelitySession session;
   final VoidCallback? onClose;
-
-  /// Rend le panneau sous forme de carte flottante (sans en-tête de panneau
-  /// latéral) pour être hébergé dans une `FloatingWindow`.
-  final bool floating;
 
   @override
   State<StylePanel> createState() => _StylePanelState();
@@ -380,8 +371,7 @@ class _StylePanelState extends State<StylePanel> {
       title: 'Styles',
       subtitle: subtitle,
       onClose: widget.onClose,
-      floating: widget.floating,
-      floatingPanelId: 'Styles',
+      panelId: 'Styles',
       child: content,
     );
   }

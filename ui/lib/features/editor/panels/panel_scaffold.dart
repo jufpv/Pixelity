@@ -1,21 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/widgets.dart';
-import '../floating_photo_card.dart';
+import '../floating_panel_card.dart';
 
-/// Cadre commun des panneaux de l'éditeur : en-tête latéral standard ou carte
-/// flottante opaque pour les panneaux Photo.
+/// Cadre commun des panneaux de l'éditeur : carte flottante opaque avec
+/// en-tête déplaçable (titre, sous-titre, actions et fermeture).
 class PanelScaffold extends StatelessWidget {
   const PanelScaffold({
     super.key,
     required this.title,
     required this.child,
+    this.panelId,
     this.subtitle,
     this.leading,
     this.actions = const [],
     this.onClose,
-    this.floating = false,
-    this.floatingPanelId,
     this.topBanner,
   });
 
@@ -24,8 +22,7 @@ class PanelScaffold extends StatelessWidget {
   final Widget? leading;
   final List<Widget> actions;
   final VoidCallback? onClose;
-  final bool floating;
-  final String? floatingPanelId;
+  final String? panelId;
   final Widget? topBanner;
   final Widget child;
 
@@ -39,29 +36,14 @@ class PanelScaffold extends StatelessWidget {
               Expanded(child: child),
             ],
           );
-    if (floating) {
-      return PhotoFloatingCard(
-        panelId: floatingPanelId ?? title,
-        title: title,
-        subtitle: subtitle,
-        actions: actions,
-        onClose: onClose,
-        child: body,
-      );
-    }
-    return Column(
-      children: [
-        PanelHeader(
-          leading: leading,
-          title: title,
-          subtitle: subtitle,
-          onClose: onClose,
-          actions: actions,
-        ),
-        ?topBanner,
-        const Divider(height: 1),
-        Expanded(child: child),
-      ],
+    return FloatingPanelCard(
+      panelId: panelId ?? title,
+      title: title,
+      subtitle: subtitle,
+      leading: leading,
+      actions: actions,
+      onClose: onClose,
+      child: body,
     );
   }
 }

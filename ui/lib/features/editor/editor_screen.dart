@@ -18,19 +18,12 @@ import '../../domain/session.dart';
 import 'canvas_view.dart';
 import 'canvas_zoom.dart';
 import 'export_sheet.dart';
-import 'panels/adjustments_panel.dart';
-import 'panels/auto_actions_panel.dart';
-import 'panels/effects_panel.dart';
-import 'panels/history_panel.dart';
+import 'editor_panel_window.dart';
 import 'panels/layers_panel.dart';
-import 'panels/style_panel.dart';
-import 'panels/text_panel.dart';
-import 'photo_tool_window.dart';
 import 'sidebar_groups.dart';
 import 'bottom_pen_controls.dart';
 import 'bottom_tool_pill.dart';
 import 'tool_bottom_router.dart';
-import 'tool_settings_panel.dart';
 import 'warp_tool_controller.dart';
 
 enum _AddLayerAction { pixel, vector, text, importFile }
@@ -64,21 +57,9 @@ class _EditorScreenState extends State<EditorScreen> {
   /// dédié dans le rail : il s'ouvre en cliquant sur l'outil lui-même).
   static const String _toolPanel = 'Outil';
 
-  /// Panneaux Photo affichés dans une fenêtre flottante (même composant que
-  /// le sélecteur de couleur et le type de pinceau), pas dans le panneau
-  /// latéral.
-  static const Set<String> _photoFloatingPanels = {
-    'Effets',
-    'Styles',
-    'Automatique',
-    'Réglages',
-  };
-
-  /// Panneau actif et son côté : les panneaux s'ouvrent à gauche, sauf
-  /// lorsque les calques sont affichés à gauche (outil Sélection de calque
-  /// actif) : le panneau bascule alors à droite pour ne pas les recouvrir.
+  /// Panneau actif : tous les panneaux de l'éditeur s'ouvrent dans la même
+  /// fenêtre flottante opaque.
   String? _panel = _toolPanel;
-  bool _panelOnLeft = true;
 
   /// Vrai quand les options de l'outil actif remplacent complètement la
   /// colonne d'outils à droite ; « Fermer » sélectionne la Main et réaffiche
@@ -427,10 +408,7 @@ class _EditorScreenState extends State<EditorScreen> {
           _railColumnWidth -
           8.0,
     );
-    final layersSidebarWidth = math.min(
-      _layersWidth,
-      availableLayersWidth,
-    );
+    final layersSidebarWidth = math.min(_layersWidth, availableLayersWidth);
     final hasBottomPill =
         usesBottomToolPill(
           session.activeToolId,
@@ -448,7 +426,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 onValidateCrop: _requestCropValidation,
                 penDraft: _penDraftController,
                 warpController: _warpController,
-                onEffects: () => _selectPanel('Effets', left: true),
+                onEffects: () => _selectPanel('Effets'),
                 onPanel: _onRailPanel,
                 activePanels: _activePanels(),
                 axis: Axis.vertical,
@@ -457,44 +435,15 @@ class _EditorScreenState extends State<EditorScreen> {
             },
           )
         : null;
-    // Un seul type de panneau : même largeur, même position, même mécanique.
-    // Sur téléphone, le panneau occupe l'espace utile entre les zones fixes ;
-    // sur tablette il reste borné à 340 px pour préserver le canevas.
-    final requestedPanelWidth = (screenSize.width * 0.70).clamp(240.0, 340.0);
     final panel = _panel == 'Plus'
         ? null
         : (_panel == _toolPanel &&
                   (hasBottomPill || !_toolHasOptions(session.activeToolId))
               ? null
               : _panel);
-    final floatingPhotoPanel =
-        panel != null && _photoFloatingPanels.contains(panel);
     final showLayersPanel = session.activeToolId == catalog.layerSelectToolId;
-    // Les calques occupent la gauche : un panneau ouvert passe à droite pour
-    // rester visible sans les recouvrir, et s'arrête avant le dock d'outils.
-    final panelOnLeft = _panelOnLeft && !showLayersPanel;
     final bottomInset = 8.0 + navBottom;
     final toolRight = 8.0 + safeRight;
-    final panelRight = toolRight + _railColumnWidth + 6.0;
-    final availablePanelWidth = math.max(
-      120.0,
-      panelOnLeft
-          ? screenSize.width -
-                safeLeft -
-                safeRight -
-                8.0 -
-                8.0 -
-                _railColumnWidth -
-                6.0
-          : screenSize.width -
-                safeLeft -
-                safeRight -
-                8.0 -
-                layersSidebarWidth -
-                6.0 -
-                panelRight,
-    );
-    final panelWidth = math.min(requestedPanelWidth, availablePanelWidth);
 
     final scaffold = Scaffold(
       backgroundColor: Pal.bg,
@@ -549,7 +498,7 @@ class _EditorScreenState extends State<EditorScreen> {
                           ),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(23),
-                            onTap: () => _selectPanel('Plus', left: true),
+                            onTap: () => _selectPanel('Plus'),
                             child: Pill(
                               key: const ValueKey('editor-document-pill'),
                               axis: Axis.horizontal,
@@ -563,8 +512,7 @@ class _EditorScreenState extends State<EditorScreen> {
                                     icon: Icons.insert_drive_file_outlined,
                                     tooltip: l10n.t('more'),
                                     active: _panel == 'Plus',
-                                    onTap: () =>
-                                        _selectPanel('Plus', left: true),
+                                    onTap: () => _selectPanel('Plus'),
                                   ),
                                 ),
                                 if (showFileDetails) ...[
@@ -647,7 +595,6 @@ class _EditorScreenState extends State<EditorScreen> {
                                 onTap: session.canUndo ? session.undo : null,
                                 onLongPress: () => setState(() {
                                   _panel = 'Historique';
-                                  _panelOnLeft = true;
                                 }),
                               ),
                             ),
@@ -681,25 +628,6 @@ class _EditorScreenState extends State<EditorScreen> {
               child: LayersSidebar(
                 session: session,
                 onAddLayer: _addLayerWithTypeChoice,
-              ),
-            ),
-          if (panel != null && !floatingPhotoPanel)
-            Positioned(
-              key: ValueKey(
-                panelOnLeft ? 'editor-panel-left' : 'editor-panel-right',
-              ),
-              left: panelOnLeft ? 8.0 + safeLeft : null,
-              right: panelOnLeft ? null : panelRight,
-              top: panelTop,
-              bottom: bottomInset,
-              width: panelWidth,
-              child: GlassPanel(
-                radius: Radii.m,
-                blur: 22,
-                child: ListenableBuilder(
-                  listenable: session,
-                  builder: (context, _) => _panelWidget(panel),
-                ),
               ),
             ),
           Positioned(
@@ -753,10 +681,10 @@ class _EditorScreenState extends State<EditorScreen> {
                     ),
             ),
           ),
-          if (floatingPhotoPanel)
+          if (panel != null)
             Positioned.fill(
-              child: PhotoToolWindow(
-                key: ValueKey('photo-tool-window-$panel'),
+              child: EditorPanelWindow(
+                key: ValueKey('editor-panel-window-$panel'),
                 panelId: panel,
                 session: session,
                 onClosed: _closePanel,
@@ -812,7 +740,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Set<String> _activePanels() => {?_panel};
 
-  void _onRailPanel(String id) => _selectPanel(id, left: true);
+  void _onRailPanel(String id) => _selectPanel(id);
 
   /// Cliquer un outil ouvre systématiquement son volet de détails (en
   /// remplaçant tout autre panneau ouvert). Cliquer à nouveau sur l'outil
@@ -853,13 +781,9 @@ class _EditorScreenState extends State<EditorScreen> {
       });
       return;
     }
-    // Les panneaux d'outils s'ouvrent à gauche, sauf quand les calques sont
-    // affichés à gauche : ils passent alors à droite. Un seul panneau à la
-    // fois : un autre panneau ouvert est remplacé.
-    const panelOnLeft = true;
+    // Un seul panneau à la fois : un autre panneau ouvert est remplacé.
     final sameTool = session.activeToolId == id;
-    final showingToolPanel =
-        _panel == _toolPanel && _panelOnLeft == panelOnLeft;
+    final showingToolPanel = _panel == _toolPanel;
     if (sameTool && showingToolPanel) {
       setState(() => _panel = null);
       return;
@@ -867,38 +791,16 @@ class _EditorScreenState extends State<EditorScreen> {
     session.selectTool(id);
     setState(() {
       _panel = _toolPanel;
-      _panelOnLeft = panelOnLeft;
       _optionsExpanded = false;
     });
   }
 
-  /// Bascule un panneau sur le côté demandé ; ouvrir un panneau d'un côté
-  /// referme automatiquement celui qui était ouvert de l'autre.
-  void _selectPanel(String id, {required bool left}) {
-    setState(() {
-      if (_panel == id && _panelOnLeft == left) {
-        _panel = null;
-      } else {
-        _panel = id;
-        _panelOnLeft = left;
-      }
-    });
+  /// Bascule le panneau demandé dans la fenêtre flottante commune.
+  void _selectPanel(String id) {
+    setState(() => _panel = _panel == id ? null : id);
   }
 
   void _closePanel() => setState(() => _panel = null);
-
-  Widget _panelWidget(String id) {
-    final close = _closePanel;
-    return switch (id) {
-      'Réglages' => AdjustmentsPanel(session: session, onClose: close),
-      'Effets' => EffectsPanel(session: session, onClose: close),
-      'Automatique' => AutoActionsPanel(session: session, onClose: close),
-      'Historique' => HistoryPanel(session: session, onClose: close),
-      'Texte' => TextPanel(session: session, onClose: close),
-      'Styles' => StylePanel(session: session, onClose: close),
-      _ => ToolSettingsPanel(session: session, onClose: close),
-    };
-  }
 
   void _onMoreAction(BuildContext context, String action) {
     switch (action) {
@@ -924,10 +826,9 @@ class _EditorScreenState extends State<EditorScreen> {
         session.toggleSnap();
       default:
         // Le panneau Plus est ouvert depuis la pastille du document : ses
-        // sous-panneaux s'ouvrent à gauche, comme les autres panneaux.
+        // sous-panneaux s'ouvrent dans la fenêtre flottante commune.
         setState(() {
           _panel = action;
-          _panelOnLeft = true;
         });
     }
   }

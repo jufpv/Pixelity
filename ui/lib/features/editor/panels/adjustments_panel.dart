@@ -16,19 +16,10 @@ import 'curve_editor.dart';
 import 'histogram_view.dart';
 
 class AdjustmentsPanel extends StatefulWidget {
-  const AdjustmentsPanel({
-    super.key,
-    required this.session,
-    this.onClose,
-    this.floating = false,
-  });
+  const AdjustmentsPanel({super.key, required this.session, this.onClose});
 
   final PixelitySession session;
   final VoidCallback? onClose;
-
-  /// Rend le panneau sous forme de carte flottante (sans en-tête de panneau
-  /// latéral) pour être hébergé dans une `FloatingWindow`.
-  final bool floating;
 
   @override
   State<AdjustmentsPanel> createState() => _AdjustmentsPanelState();
@@ -167,9 +158,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
       ..write('bypass:${session.previewBypass ? 1 : 0}|')
       ..write('clip:${AdjustmentClipboard.hasData ? 1 : 0}|');
     for (final row in session.appliedAdjustments) {
-      buffer.write(
-        '${row.instanceId}:${row.spec.id}:${row.enabled ? 1 : 0};',
-      );
+      buffer.write('${row.instanceId}:${row.spec.id}:${row.enabled ? 1 : 0};');
     }
     final open = _open;
     if (open != null && (_openInstanceId == null || applied != null)) {
@@ -180,7 +169,12 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
           ? 'adjLayer:${applied.instanceId}'
           : 'draftLayer:${open.id}';
       _writeControlSignature(buffer, session, owner, open.controls);
-      _writeControlSignature(buffer, session, layerOwner, _adjustmentLayerControls);
+      _writeControlSignature(
+        buffer,
+        session,
+        layerOwner,
+        _adjustmentLayerControls,
+      );
     }
     return buffer.toString();
   }
@@ -241,8 +235,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
         subtitle: subtitle,
         actions: actions,
         onClose: widget.onClose,
-        floating: widget.floating,
-        floatingPanelId: 'Réglages',
+        panelId: 'Réglages',
         child: content,
       );
     }
@@ -255,8 +248,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
       title: 'Réglages',
       subtitle: subtitle,
       onClose: widget.onClose,
-      floating: widget.floating,
-      floatingPanelId: 'Réglages',
+      panelId: 'Réglages',
       child: content,
     );
   }

@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/floating_card.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/core/eraser_icon.dart';
 import 'package:pixelity/core/pen_tool_icon.dart';
 import 'package:pixelity/core/smudge_icon.dart';
@@ -600,8 +602,8 @@ void main() {
     );
     expect(tester.getCenter(find.byType(AdjustmentsPanel)).dx, closeTo(600, 2));
 
-    // Fermer les options réaffiche le rail, puis un outil encore dans le
-    // panneau latéral (Texte) ouvre son volet.
+    // Fermer les options réaffiche le rail, puis un outil encore dans
+    // l'ancien panneau latéral (Texte) ouvre désormais la fenêtre flottante.
     await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
     await tester.pumpAndSettle();
     session.selectLayer('l-title');
@@ -610,8 +612,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsNothing);
     expect(find.byType(ToolSettingsPanel), findsOneWidget);
-    // Le panneau d'outil s'ouvre à gauche.
-    expect(tester.getCenter(find.byType(ToolSettingsPanel)).dx, lessThan(600));
+    // Le panneau d'outil s'ouvre dans la fenêtre flottante centrée.
+    expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('photo-panel-sheet-Outil')),
+      findsOneWidget,
+    );
+    expect(
+      tester.getCenter(find.byType(ToolSettingsPanel)).dx,
+      closeTo(600, 2),
+    );
     expect(session.activeToolId, 'text');
 
     // Deuxième clic sur l'outil : le volet se ferme, l'outil reste actif.
@@ -620,11 +630,14 @@ void main() {
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(session.activeToolId, 'text');
 
-    // Rouvrir un panneau à gauche puis cliquer Disposition (migrée) :
+    // Rouvrir le panneau d'outil puis cliquer Disposition (migrée) :
     // le panneau se ferme et la pilule du bas affiche son interrupteur de mode.
     await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
     await tester.pumpAndSettle();
-    expect(tester.getCenter(find.byType(ToolSettingsPanel)).dx, lessThan(600));
+    expect(
+      tester.getCenter(find.byType(ToolSettingsPanel)).dx,
+      closeTo(600, 2),
+    );
     session.selectLayer('l-bg');
     await tester.pumpAndSettle();
     final arrangeButton = find.byKey(const ValueKey('rail-tool-arrange'));

@@ -6,12 +6,10 @@ import '../../core/widgets.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'panels/control_list.dart';
+import 'panels/panel_scaffold.dart';
 
-/// Réglages de l'outil actif, en volet vertical défilant.
-///
-/// Remplace la barre contextuelle horizontale : les contrôles sont empilés
-/// (sliders, bascules, choix) et défilent verticalement dans le panneau
-/// flottant unique, à droite du rail d'outils (ADR-0014).
+/// Réglages de l'outil actif, dans la carte flottante opaque commune aux
+/// autres panneaux de l'éditeur.
 class ToolSettingsPanel extends StatelessWidget {
   const ToolSettingsPanel({super.key, required this.session, this.onClose});
 
@@ -24,29 +22,23 @@ class ToolSettingsPanel extends StatelessWidget {
     final owner = 'tool:${tool.id}';
     final options = tool.options;
 
-    return Column(
-      children: [
-        PanelHeader(
-          leading: PanelIconBadge(icon: tool.icon),
-          title: tool.name,
-          subtitle: [
-            tool.group,
-            if (tool.shortcut != null) 'Raccourci ${tool.shortcut}',
-          ].join(' · '),
-          onClose: onClose,
-          actions: [
-            IconAction(
-              icon: Icons.restart_alt,
-              tooltip: AppStrings.of(context).t('resetToolSettings'),
-              onPressed: options.isEmpty
-                  ? null
-                  : () => session.resetOwner(owner),
-            ),
-          ],
+    return PanelScaffold(
+      panelId: 'Outil',
+      leading: PanelIconBadge(icon: tool.icon),
+      title: tool.name,
+      subtitle: [
+        tool.group,
+        if (tool.shortcut != null) 'Raccourci ${tool.shortcut}',
+      ].join(' · '),
+      onClose: onClose,
+      actions: [
+        IconAction(
+          icon: Icons.restart_alt,
+          tooltip: AppStrings.of(context).t('resetToolSettings'),
+          onPressed: options.isEmpty ? null : () => session.resetOwner(owner),
         ),
-        const Divider(height: 1),
-        Expanded(child: _content(tool, owner)),
       ],
+      child: _content(tool, owner),
     );
   }
 

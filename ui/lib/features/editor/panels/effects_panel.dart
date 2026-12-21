@@ -41,19 +41,10 @@ const List<ControlSpec> _effectMetaControls = [
 ];
 
 class EffectsPanel extends StatefulWidget {
-  const EffectsPanel({
-    super.key,
-    required this.session,
-    this.onClose,
-    this.floating = false,
-  });
+  const EffectsPanel({super.key, required this.session, this.onClose});
 
   final PixelitySession session;
   final VoidCallback? onClose;
-
-  /// Rend le panneau sous forme de carte flottante (sans en-tête de panneau
-  /// latéral) pour être hébergé dans une `FloatingWindow`.
-  final bool floating;
 
   @override
   State<EffectsPanel> createState() => _EffectsPanelState();
@@ -99,7 +90,12 @@ class _EffectsPanelState extends State<EffectsPanel> {
     }
     final open = _open;
     if (open != null) {
-      _writeControlSignature(buffer, session, 'effect:${open.id}', open.controls);
+      _writeControlSignature(
+        buffer,
+        session,
+        'effect:${open.id}',
+        open.controls,
+      );
       _writeControlSignature(
         buffer,
         session,
@@ -161,8 +157,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
       subtitle: subtitle,
       actions: actions,
       onClose: widget.onClose,
-      floating: widget.floating,
-      floatingPanelId: 'Effets',
+      panelId: 'Effets',
       child: content,
     );
   }
@@ -173,10 +168,8 @@ class _EffectsPanelState extends State<EffectsPanel> {
       _filterKey = key;
       _filteredEffects = catalog.effects
           .where(
-            (effect) => _browser.matches(
-              name: effect.name,
-              category: effect.category,
-            ),
+            (effect) =>
+                _browser.matches(name: effect.name, category: effect.category),
           )
           .toList(growable: false);
     }

@@ -54,6 +54,7 @@ class FloatingCard extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.leading,
     this.actions = const [],
     required this.child,
     this.onClose,
@@ -71,6 +72,9 @@ class FloatingCard extends StatelessWidget {
 
   /// Sous-titre facultatif affiché sous le titre.
   final String? subtitle;
+
+  /// Icône facultative affichée avant le titre.
+  final Widget? leading;
 
   /// Actions facultatives insérées dans l'en-tête avant la croix de fermeture.
   final List<Widget> actions;
@@ -141,6 +145,10 @@ class FloatingCard extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
+                          if (leading != null) ...[
+                            leading!,
+                            const SizedBox(width: Gaps.s),
+                          ],
                           Expanded(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,

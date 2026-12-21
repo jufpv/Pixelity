@@ -7,19 +7,10 @@ import 'panel_scaffold.dart';
 
 /// Panneau minimal des actions automatiques classiques M8 (AIM-01/02/03/05).
 class AutoActionsPanel extends StatefulWidget {
-  const AutoActionsPanel({
-    super.key,
-    required this.session,
-    this.onClose,
-    this.floating = false,
-  });
+  const AutoActionsPanel({super.key, required this.session, this.onClose});
 
   final PixelitySession session;
   final VoidCallback? onClose;
-
-  /// Rend le panneau sous forme de carte flottante (sans en-tête de panneau
-  /// latéral) pour être hébergé dans une `FloatingWindow`.
-  final bool floating;
 
   @override
   State<AutoActionsPanel> createState() => _AutoActionsPanelState();
@@ -302,8 +293,7 @@ class _AutoActionsPanelState extends State<AutoActionsPanel> {
       title: 'Actions automatiques',
       subtitle: 'Traitements classiques locaux · déterministes',
       onClose: widget.onClose,
-      floating: widget.floating,
-      floatingPanelId: 'Automatique',
+      panelId: 'Automatique',
       topBanner: _busy ? const LinearProgressIndicator(minHeight: 2) : null,
       child: content,
     );
