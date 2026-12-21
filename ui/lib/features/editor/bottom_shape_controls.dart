@@ -117,9 +117,8 @@ class BottomShapeColorsControls extends StatelessWidget {
   }
 }
 
-/// Pilule « Valeurs » : boutons d'icônes pour l'épaisseur du trait et
-/// l'arrondi. Le curseur n'apparaît qu'après appui, dans une petite pilule
-/// flottante sous le bouton.
+/// Pilule « Valeurs » : bouton d'icône pour l'épaisseur du trait. Le curseur
+/// n'apparaît qu'après appui, dans une petite pilule flottante sous le bouton.
 class BottomShapeValuesControls extends StatelessWidget {
   const BottomShapeValuesControls({super.key, required this.session});
 
@@ -130,7 +129,7 @@ class BottomShapeValuesControls extends StatelessWidget {
     return BottomOptionSliderButtons(
       session: session,
       ownerId: _shapeOwnerId,
-      controlIds: const ['strokeWidth', 'cornerRadius'],
+      controlIds: const ['strokeWidth'],
       keyPrefix: 'shape',
       previewControlId: 'strokeWidth',
       previewKey: 'shape-stroke-width-preview',

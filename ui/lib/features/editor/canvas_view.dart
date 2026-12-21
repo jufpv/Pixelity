@@ -2074,7 +2074,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     return ShapeDraftPreview(
       kind: currentShapeKind,
       rect: Rect.fromPoints(start, end),
-      cornerRadius: _optionNumber(session, 'cornerRadius', 0).toDouble(),
       fillArgb: _colorOption(session, 'fill'),
       strokeArgb: _colorOption(session, 'stroke'),
       strokeWidth: _optionNumber(session, 'strokeWidth', 0).toDouble(),
@@ -2153,7 +2152,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       y: rect.top,
       width: width,
       height: height,
-      cornerRadius: _optionNumber(session, 'cornerRadius', 0).toDouble(),
     );
     final fillColor = _colorOption(session, 'fill');
     final fillGradient = session.shapeFillGradient;
@@ -4967,7 +4965,6 @@ class _OverlayPainter extends CustomPainter {
         y: preview.rect.top,
         width: preview.rect.width,
         height: preview.rect.height,
-        cornerRadius: preview.cornerRadius,
       );
       final path = buildShapePath(geometry);
       canvas.save();

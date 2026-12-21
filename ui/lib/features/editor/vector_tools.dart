@@ -13,14 +13,9 @@ class VectorShapeSpec {
   final IconData icon;
 }
 
-/// Bibliothèque des dix formes de l'outil Forme, avec libellés français.
+/// Bibliothèque des neuf formes de l'outil Forme, avec libellés français.
 const List<VectorShapeSpec> vectorShapeLibrary = [
   VectorShapeSpec('rectangle', 'Rectangle', Icons.crop_square),
-  VectorShapeSpec(
-    'roundedRectangle',
-    'Rectangle arrondi',
-    Icons.rounded_corner,
-  ),
   VectorShapeSpec('ellipse', 'Ellipse', Icons.circle_outlined),
   VectorShapeSpec('line', 'Ligne', Icons.horizontal_rule),
   VectorShapeSpec('triangle', 'Triangle', Icons.change_history),
@@ -70,7 +65,6 @@ class ShapeDraftPreview {
   const ShapeDraftPreview({
     required this.kind,
     required this.rect,
-    required this.cornerRadius,
     required this.fillArgb,
     required this.strokeArgb,
     required this.strokeWidth,
@@ -78,7 +72,6 @@ class ShapeDraftPreview {
 
   final String kind;
   final Rect rect;
-  final double cornerRadius;
   final int fillArgb;
   final int strokeArgb;
   final double strokeWidth;
@@ -88,14 +81,13 @@ class ShapeDraftPreview {
       other is ShapeDraftPreview &&
       other.kind == kind &&
       other.rect == rect &&
-      other.cornerRadius == cornerRadius &&
       other.fillArgb == fillArgb &&
       other.strokeArgb == strokeArgb &&
       other.strokeWidth == strokeWidth;
 
   @override
   int get hashCode =>
-      Object.hash(kind, rect, cornerRadius, fillArgb, strokeArgb, strokeWidth);
+      Object.hash(kind, rect, fillArgb, strokeArgb, strokeWidth);
 }
 
 /// Construit le chemin d'une forme de la bibliothèque en coordonnées document.

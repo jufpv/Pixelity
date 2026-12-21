@@ -776,17 +776,6 @@ const List<ToolSpec> tools = [
         step: 1,
         unit: 'px',
       ),
-      ControlSpec(
-        id: 'cornerRadius',
-        label: 'Arrondi',
-        kind: ControlKind.slider,
-        icon: Icons.rounded_corner,
-        min: 0,
-        max: 100,
-        defaultValue: 0,
-        step: 1,
-        unit: 'px',
-      ),
     ],
   ),
   ToolSpec(

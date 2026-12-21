@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/boolean_icons.dart';
+import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/pill_slider.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
@@ -74,7 +77,12 @@ void main() {
         findsNothing,
       );
 
-      // Les 10 formes, en boutons standard 40 × 40.
+      // Les 9 formes, en boutons standard 40 × 40, sans rectangle arrondi.
+      expect(vectorShapeLibrary, hasLength(9));
+      expect(
+        find.byKey(const ValueKey('shape-chip-roundedRectangle')),
+        findsNothing,
+      );
       final shapesPill = find.byKey(const ValueKey('bottom-pill-shapes'));
       for (final spec in vectorShapeLibrary) {
         final button = find.descendant(
@@ -99,29 +107,25 @@ void main() {
       expect(tester.getCenter(fill).dy, lessThan(tester.getCenter(stroke).dy));
       expect(colorsPill, findsOneWidget);
 
-      // Pilule 3 : deux boutons d'icônes ; les curseurs sont masqués.
+      // Pilule 3 : un seul bouton d'épaisseur, sans réglage d'arrondi.
       final valuesPill = find.byKey(const ValueKey('bottom-pill-values'));
       final strokeWidth = find.byKey(
         const ValueKey('control-slider-tool:shape-strokeWidth'),
       );
-      final cornerRadius = find.byKey(
-        const ValueKey('control-slider-tool:shape-cornerRadius'),
-      );
       expect(strokeWidth, findsOneWidget);
-      expect(cornerRadius, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('control-slider-tool:shape-cornerRadius')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: valuesPill, matching: find.byType(PillButton)),
+        findsOneWidget,
+      );
       expect(tester.getSize(strokeWidth), const Size(40, 40));
-      expect(tester.getSize(cornerRadius), const Size(40, 40));
       expect(
         find.descendant(
           of: strokeWidth,
           matching: find.byIcon(Icons.line_weight),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: cornerRadius,
-          matching: find.byIcon(Icons.rounded_corner),
         ),
         findsOneWidget,
       );
@@ -192,28 +196,8 @@ void main() {
       );
       expect(painterAfter.diameter, greaterThan(thicknessBefore));
 
-      // Fermer le curseur d'épaisseur puis appui sur l'arrondi : le curseur
-      // change de cible dans la même pilule.
-      await tester.tap(strokeWidth);
-      await tester.pumpAndSettle();
-      expect(sliderPill, findsNothing);
-      await tester.tap(cornerRadius);
-      await tester.pumpAndSettle();
-      expect(sliderPill, findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('shape-value-slider-cornerRadius')),
-        findsOneWidget,
-      );
-      expect(preview, findsNothing);
-      expect(
-        find.descendant(
-          of: sliderPill,
-          matching: find.byIcon(Icons.rounded_corner),
-        ),
-        findsOneWidget,
-      );
       // Second appui : la pilule de curseur se referme.
-      await tester.tap(cornerRadius);
+      await tester.tap(strokeWidth);
       await tester.pumpAndSettle();
       expect(sliderPill, findsNothing);
       expect(find.byType(PillSlider), findsNothing);
@@ -315,8 +299,8 @@ void main() {
         lessThan(y('control-color-tool:shape-stroke')),
       );
       expect(
-        y('control-slider-tool:shape-strokeWidth'),
-        lessThan(y('control-slider-tool:shape-cornerRadius')),
+        find.byKey(const ValueKey('control-slider-tool:shape-cornerRadius')),
+        findsNothing,
       );
       final shapeY = [
         for (final spec in vectorShapeLibrary) y('shape-chip-${spec.kind}'),
@@ -394,7 +378,7 @@ void main() {
         find.byKey(const ValueKey('bottom-pill-shapes')),
       );
       expect(shapes.width, 46);
-      expect(shapes.height, 10 * 40 + 6);
+      expect(shapes.height, 9 * 40 + 6);
 
       // Même sur un petit écran, le bouton ouvre le curseur à droite et reste
       // manipulable.
@@ -464,8 +448,8 @@ void main() {
     expect(second.width, 46);
     expect(third.width, 46);
     expect(first.height, 2 * 40 + 6);
-    expect(second.height, 2 * 40 + 6);
-    expect(third.height, 10 * 40 + 6);
+    expect(second.height, 1 * 40 + 6);
+    expect(third.height, 9 * 40 + 6);
     expect(
       find.descendant(
         of: find.byType(BottomToolPill),
