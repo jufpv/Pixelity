@@ -412,7 +412,7 @@ void main() {
     expect(find.byKey(const ValueKey('rail-tool-pen')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-shape')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-text')), findsOneWidget);
-    expect(find.byKey(const ValueKey('rail-tool-pathText')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-tool-pathText')), findsNothing);
     // Les boutons inactifs ont une icône blanche ; l'outil actif (pinceau)
     // a un fond rond blanc et une icône noire.
     for (final key in const ['rail-tool-arrange', 'rail-tool-photo']) {

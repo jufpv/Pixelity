@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
 import '../../core/pill_popup.dart';
+import '../../core/pill_switch.dart';
 import '../../core/pill_slider.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
@@ -14,6 +15,42 @@ import 'panels/color_picker.dart';
 
 const String _textOwnerId = 'tool:text';
 const String _pathTextOwnerId = 'tool:pathText';
+
+/// Interrupteur segmenté de l'outil Texte : texte libre ou texte attaché à un
+/// tracé vectoriel, derrière un seul bouton dans le rail.
+class BottomTextModeSwitch extends StatelessWidget {
+  const BottomTextModeSwitch({super.key, required this.session});
+
+  final PixelitySession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final onPath = session.activeToolId == 'pathText';
+    return PillSwitch<String>(
+      key: const ValueKey('text-mode-switch'),
+      value: onPath ? 'Texte sur tracé' : 'Texte',
+      axis: BottomPillAxisScope.of(context),
+      options: const [
+        PillSwitchOption<String>(
+          value: 'Texte',
+          icon: Icons.title,
+          tooltip: 'Texte',
+          key: ValueKey('text-mode-Texte'),
+        ),
+        PillSwitchOption<String>(
+          value: 'Texte sur tracé',
+          icon: Icons.text_rotation_none,
+          tooltip: 'Texte sur tracé',
+          key: ValueKey('text-mode-Texte sur tracé'),
+        ),
+      ],
+      onChanged: (value) {
+        final next = value == 'Texte sur tracé' ? 'pathText' : 'text';
+        if (session.activeToolId != next) session.selectTool(next);
+      },
+    );
+  }
+}
 
 PixelityLayer? _selectedTextLayer(PixelitySession session) {
   final layer = session.selectedLayer;

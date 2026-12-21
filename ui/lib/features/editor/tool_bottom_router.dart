@@ -260,35 +260,40 @@ Widget? buildBottomToolPill(
       ),
     ]);
   }
-  if (tool.id == 'text') {
+  if (tool.id == 'text' || tool.id == 'pathText') {
+    final onPath = tool.id == 'pathText';
     return zone([
       BottomPill(
-        key: const ValueKey('bottom-pill-text-actions'),
-        child: BottomTextActions(
-          session: session,
-          onEditText: onEditText,
-          textPanelActive: activePanels.contains('Texte'),
+        key: const ValueKey('bottom-pill-text-mode'),
+        child: BottomTextModeSwitch(session: session),
+      ),
+      if (onPath)
+        BottomPill(
+          key: const ValueKey('bottom-pill-path-text-actions'),
+          child: BottomPathTextActions(
+            onEditText: onEditText,
+            textPanelActive: activePanels.contains('Texte'),
+          ),
+        )
+      else
+        BottomPill(
+          key: const ValueKey('bottom-pill-text-actions'),
+          child: BottomTextActions(
+            session: session,
+            onEditText: onEditText,
+            textPanelActive: activePanels.contains('Texte'),
+          ),
         ),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-text-values'),
-        child: BottomTextValues(session: session),
-      ),
-    ]);
-  }
-  if (tool.id == 'pathText') {
-    return zone([
-      BottomPill(
-        key: const ValueKey('bottom-pill-path-text-actions'),
-        child: BottomPathTextActions(
-          onEditText: onEditText,
-          textPanelActive: activePanels.contains('Texte'),
+      if (onPath)
+        BottomPill(
+          key: const ValueKey('bottom-pill-path-text-values'),
+          child: BottomPathTextValues(session: session),
+        )
+      else
+        BottomPill(
+          key: const ValueKey('bottom-pill-text-values'),
+          child: BottomTextValues(session: session),
         ),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-path-text-values'),
-        child: BottomPathTextValues(session: session),
-      ),
     ]);
   }
   if (tool.id == 'pen') {

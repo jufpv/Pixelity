@@ -35,7 +35,7 @@ void main() {
     (tester) async {
       final session = await _pumpEditor(tester);
       expect(find.byKey(const ValueKey('rail-tool-text')), findsOneWidget);
-      expect(find.byKey(const ValueKey('rail-tool-pathText')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rail-tool-pathText')), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
       await tester.pumpAndSettle();
@@ -106,10 +106,21 @@ void main() {
     'les pilules Texte sur tracé exposent départ, espacement et inversion',
     (tester) async {
       final session = await _pumpEditor(tester);
-      await tester.tap(find.byKey(const ValueKey('rail-tool-pathText')));
+      await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('bottom-pill-text-mode')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('text-mode-Texte sur tracé')));
+      await tester.pumpAndSettle();
+      expect(session.activeToolId, 'pathText');
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-text-mode')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('bottom-pill-path-text-actions')),
         findsOneWidget,

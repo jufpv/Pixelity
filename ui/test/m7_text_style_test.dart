@@ -77,7 +77,7 @@ void main() {
     expect(find.byKey(const ValueKey('rail-panel-Texte')), findsNothing);
     expect(
       find.descendant(of: textPill, matching: find.byType(PillButton)),
-      findsNWidgets(2),
+      findsOneWidget,
     );
     expect(
       find.descendant(
@@ -86,15 +86,15 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(
-      find.descendant(
-        of: textPill,
-        matching: find.byKey(const ValueKey('rail-tool-pathText')),
-      ),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('rail-tool-pathText')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bottom-pill-text-mode')), findsOneWidget);
+    expect(find.byKey(const ValueKey('text-mode-Texte')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('text-mode-Texte sur tracé')),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('text-edit-button')));
     await tester.pumpAndSettle();
 

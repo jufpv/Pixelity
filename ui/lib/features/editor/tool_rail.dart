@@ -179,7 +179,7 @@ class ToolRail extends StatelessWidget {
       if (catalog.hiddenRailToolIds.contains(tool.id)) continue;
       if (pinnedDrawingToolIds.contains(tool.id)) continue;
       if (_isVectorTool(tool)) continue;
-      if (!_isTextTool(tool)) continue;
+      if (!_isTextTool(tool) || tool.id == 'pathText') continue;
       textGroups.putIfAbsent(tool.group, () => []).add(tool);
     }
 
@@ -191,7 +191,9 @@ class ToolRail extends StatelessWidget {
         tooltip: tool.shortcut == null
             ? tool.name
             : '${tool.name}  ·  ${tool.shortcut}',
-        active: session.activeToolId == tool.id,
+        active:
+            session.activeToolId == tool.id ||
+            (tool.id == 'text' && session.activeToolId == 'pathText'),
         onTap: () {
           final handler = onTool;
           if (handler != null) {
