@@ -288,6 +288,20 @@ struct ActiveStroke {
     clone_aligned: Option<bool>,
 }
 
+/// Sélection par couleur interactive en cours : la source est figée pour le
+/// geste et chaque changement de tolérance recalcule l'aperçu depuis la
+/// sélection de base, sans toucher à l'historique.
+#[derive(Clone, Debug)]
+struct ActiveColorSelection {
+    x: i32,
+    y: i32,
+    seed: (i32, i32),
+    source: Option<TileGrid>,
+    base_selection: Option<Arc<TileGrid>>,
+    mode: String,
+    tolerance: f32,
+}
+
 /// Remplissage interactif en cours : la base reste immuable et chaque
 /// changement de tolérance recalcule la prévisualisation depuis cette base.
 #[derive(Clone, Debug)]
@@ -418,6 +432,7 @@ pub struct SessionState {
     mask_clips: BTreeMap<String, Rect>,
     geometry: GeometryPort,
     active_stroke: Option<ActiveStroke>,
+    active_color_selection: Option<ActiveColorSelection>,
     active_fill: Option<ActiveFill>,
     active_transform: Option<ActiveTransform>,
     active_node_edit: Option<ActiveNodeEdit>,
@@ -515,6 +530,7 @@ impl SessionState {
             mask_clips: BTreeMap::new(),
             geometry: GeometryPort(Arc::new(UnsupportedGeometryKernel)),
             active_stroke: None,
+            active_color_selection: None,
             active_fill: None,
             active_transform: None,
             active_node_edit: None,
@@ -921,6 +937,18 @@ impl SessionState {
         );
         if self.active_fill.is_some() && !keeps_active_fill {
             self.cancel_flood_fill();
+        }
+        // Une prévisualisation de sélection couleur n'est valide que pour son
+        // geste : toute autre commande la restaure avant de s'appliquer.
+        let keeps_active_color_selection = matches!(
+            &command,
+            C::BeginColorSelection { .. }
+                | C::UpdateColorSelection { .. }
+                | C::EndColorSelection { .. }
+                | C::CancelColorSelection
+        );
+        if self.active_color_selection.is_some() && !keeps_active_color_selection {
+            self.cancel_color_selection();
         }
         // Les états de geste différés doivent être reportés avant toute
         // commande qui pourrait lire ou modifier l'historique. Les commandes
@@ -1376,6 +1404,27 @@ impl SessionState {
                 self.color_range_select(x, y, range, smoothness, sample_all, &mode);
                 Ok(EventKind::Selection)
             }
+            C::BeginColorSelection {
+                x,
+                y,
+                tolerance,
+                mode,
+            } => {
+                self.begin_color_selection(x, y, tolerance, &mode);
+                Ok(EventKind::Selection)
+            }
+            C::UpdateColorSelection { tolerance } => {
+                self.update_color_selection(tolerance);
+                Ok(EventKind::Selection)
+            }
+            C::EndColorSelection { tolerance } => {
+                self.end_color_selection(tolerance);
+                Ok(EventKind::Selection)
+            }
+            C::CancelColorSelection => {
+                self.cancel_color_selection();
+                Ok(EventKind::Selection)
+            }
             C::InvertSelection => {
                 self.invert_selection();
                 Ok(EventKind::Selection)
@@ -1606,10 +1655,7 @@ impl SessionState {
                 if owner_id == "tool:patch" && control_id == "mode" {
                     self.retouch_clone_deltas.clear();
                 }
-                if owner_id == "tool:arrange"
-                    && control_id == "mode"
-                    && value == "Classique"
-                {
+                if owner_id == "tool:arrange" && control_id == "mode" && value == "Classique" {
                     self.commit_layer_warp();
                 }
                 self.controls.set_choice(&owner_id, &control_id, value);
@@ -1732,6 +1778,7 @@ impl SessionState {
             C::Undo => {
                 self.active_stroke = None;
                 self.active_fill = None;
+                self.active_color_selection = None;
                 self.active_transform = None;
                 self.active_node_edit = None;
                 self.active_warp = None;
@@ -1744,6 +1791,7 @@ impl SessionState {
             C::Redo => {
                 self.active_stroke = None;
                 self.active_fill = None;
+                self.active_color_selection = None;
                 self.active_transform = None;
                 self.active_node_edit = None;
                 self.active_warp = None;
@@ -1756,6 +1804,7 @@ impl SessionState {
             C::JumpHistory(index) => {
                 self.active_stroke = None;
                 self.active_fill = None;
+                self.active_color_selection = None;
                 self.active_transform = None;
                 self.active_node_edit = None;
                 self.active_warp = None;
@@ -1915,6 +1964,7 @@ impl SessionState {
         self.preview_bypass = archive.preview_bypass;
         self.active_stroke = None;
         self.active_fill = None;
+        self.active_color_selection = None;
         self.active_transform = None;
         self.active_node_edit = None;
         self.active_warp = None;
@@ -2425,6 +2475,7 @@ impl SessionState {
         self.source_height = state.source_height;
         self.active_stroke = None;
         self.active_fill = None;
+        self.active_color_selection = None;
         self.active_transform = None;
         self.active_node_edit = None;
         self.active_warp = None;
@@ -2801,6 +2852,98 @@ impl SessionState {
             "Sélection — Plage de couleurs",
             "invert_colors",
         );
+    }
+
+    fn apply_color_selection_preview(&mut self, tolerance: f32) {
+        let Some(mut active) = self.active_color_selection.take() else {
+            return;
+        };
+        let tolerance = if tolerance.is_finite() {
+            tolerance.clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+        if active.tolerance.is_finite() && (active.tolerance - tolerance).abs() < f32::EPSILON {
+            self.active_color_selection = Some(active);
+            return;
+        }
+        let width = self.source_width;
+        let height = self.source_height;
+        let shape = match active.source.as_ref() {
+            Some(source) => {
+                selection::from_magic_wand(source, width, height, active.seed, tolerance, true)
+            }
+            None => TileGrid::new(width, height),
+        };
+        let combined = selection::combine(
+            active.base_selection.as_deref(),
+            &shape,
+            SelectionMode::parse(&active.mode),
+        );
+        let summary = selection::summary(&combined);
+        self.selection = if summary.bounds.is_empty() {
+            None
+        } else {
+            Some(Arc::new(combined))
+        };
+        *self.selection_cache.borrow_mut() = None;
+        active.tolerance = tolerance;
+        self.active_color_selection = Some(active);
+    }
+
+    fn begin_color_selection(&mut self, x: i32, y: i32, tolerance: f32, mode: &str) {
+        if self.document.is_none() {
+            return;
+        }
+        if self.active_color_selection.is_some() {
+            self.cancel_color_selection();
+        }
+        let (sx, sy) = self.output_to_source_point(x as f32, y as f32);
+        let seed = (sx.floor() as i32, sy.floor() as i32);
+        let source = self.sample_source_grid(false);
+        let base_selection = self.selection.clone();
+        self.active_color_selection = Some(ActiveColorSelection {
+            x,
+            y,
+            seed,
+            source,
+            base_selection,
+            mode: mode.to_string(),
+            tolerance: f32::NAN,
+        });
+        self.apply_color_selection_preview(tolerance);
+    }
+
+    fn update_color_selection(&mut self, tolerance: f32) {
+        if self.active_color_selection.is_none() {
+            return;
+        }
+        self.apply_color_selection_preview(tolerance);
+    }
+
+    fn end_color_selection(&mut self, tolerance: f32) {
+        let Some(active) = self.active_color_selection.take() else {
+            return;
+        };
+        self.selection = active.base_selection;
+        *self.selection_cache.borrow_mut() = None;
+        self.magic_wand(
+            active.x,
+            active.y,
+            tolerance,
+            true,
+            false,
+            0.0,
+            &active.mode,
+        );
+    }
+
+    fn cancel_color_selection(&mut self) {
+        let Some(active) = self.active_color_selection.take() else {
+            return;
+        };
+        self.selection = active.base_selection;
+        *self.selection_cache.borrow_mut() = None;
     }
 
     fn invert_selection(&mut self) {
@@ -3421,14 +3564,7 @@ impl SessionState {
     /// respectés. Le remplissage est toujours contigu et limité au calque
     /// actif : `contiguous` et `sample_all` sont ignorés. Une seule entrée
     /// d'historique est créée si au moins un pixel change.
-    fn flood_fill(
-        &mut self,
-        x: f32,
-        y: f32,
-        tolerance: f32,
-        _contiguous: bool,
-        _sample_all: bool,
-    ) {
+    fn flood_fill(&mut self, x: f32, y: f32, tolerance: f32, _contiguous: bool, _sample_all: bool) {
         if self.document.is_none() {
             return;
         }
@@ -4138,6 +4274,7 @@ impl SessionState {
         self.source_height = new_height;
         self.active_stroke = None;
         self.active_fill = None;
+        self.active_color_selection = None;
         self.active_transform = None;
         self.active_node_edit = None;
         self.active_warp = None;
@@ -5027,6 +5164,7 @@ impl SessionState {
         self.mask_clips.clear();
         self.active_stroke = None;
         self.active_fill = None;
+        self.active_color_selection = None;
         self.active_transform = None;
         self.active_node_edit = None;
         self.active_warp = None;
@@ -5148,6 +5286,7 @@ impl SessionState {
         self.mask_clips.clear();
         self.active_stroke = None;
         self.active_fill = None;
+        self.active_color_selection = None;
         self.active_transform = None;
         self.active_node_edit = None;
         self.active_warp = None;
@@ -5179,6 +5318,7 @@ impl SessionState {
         self.mask_clips.clear();
         self.active_stroke = None;
         self.active_fill = None;
+        self.active_color_selection = None;
         self.active_transform = None;
         self.active_node_edit = None;
         self.active_warp = None;

@@ -1764,6 +1764,37 @@ impl SessionHandle {
         })
     }
 
+    /// Démarre une sélection par couleur interactive (aperçu live).
+    pub fn begin_color_selection(
+        &self,
+        x: i32,
+        y: i32,
+        tolerance: f32,
+        mode: String,
+    ) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::BeginColorSelection {
+            x,
+            y,
+            tolerance,
+            mode,
+        })
+    }
+
+    /// Met à jour la tolérance de la sélection par couleur interactive.
+    pub fn update_color_selection(&self, tolerance: f32) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::UpdateColorSelection { tolerance })
+    }
+
+    /// Valide la sélection par couleur interactive.
+    pub fn end_color_selection(&self, tolerance: f32) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::EndColorSelection { tolerance })
+    }
+
+    /// Annule la prévisualisation de sélection par couleur.
+    pub fn cancel_color_selection(&self) -> Result<(), ImaginError> {
+        self.dispatch(SessionCommand::CancelColorSelection)
+    }
+
     /// Inverse la sélection active.
     pub fn invert_selection(&self) -> Result<(), ImaginError> {
         self.dispatch(SessionCommand::InvertSelection)

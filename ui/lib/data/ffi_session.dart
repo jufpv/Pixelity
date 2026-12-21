@@ -744,33 +744,22 @@ class FfiSession extends ImaginSession {
   @override
   void deleteNode(String layerId, int subpath, int node) => unawaited(
     _enqueue(
-      () => _handle.deleteNode(
-        layerId: layerId,
-        subpath: subpath,
-        node: node,
-      ),
+      () => _handle.deleteNode(layerId: layerId, subpath: subpath, node: node),
     ),
   );
 
   @override
   void insertNode(String layerId, int subpath, int node) => unawaited(
     _enqueue(
-      () => _handle.insertNode(
-        layerId: layerId,
-        subpath: subpath,
-        node: node,
-      ),
+      () => _handle.insertNode(layerId: layerId, subpath: subpath, node: node),
     ),
   );
 
   @override
   void setNodeSmooth(String layerId, int subpath, int node) => unawaited(
     _enqueue(
-      () => _handle.setNodeSmooth(
-        layerId: layerId,
-        subpath: subpath,
-        node: node,
-      ),
+      () =>
+          _handle.setNodeSmooth(layerId: layerId, subpath: subpath, node: node),
     ),
   );
 
@@ -1839,6 +1828,37 @@ class FfiSession extends ImaginSession {
       ),
     ),
   );
+
+  @override
+  void beginColorSelection({
+    required double x,
+    required double y,
+    double tolerance = 0,
+    String mode = 'Nouveau',
+  }) => unawaited(
+    _enqueue(
+      () => _handle.beginColorSelection(
+        x: x.round(),
+        y: y.round(),
+        tolerance: tolerance,
+        mode: mode,
+      ),
+    ),
+  );
+
+  @override
+  void updateColorSelection(double tolerance) => unawaited(
+    _enqueue(() => _handle.updateColorSelection(tolerance: tolerance)),
+  );
+
+  @override
+  void endColorSelection(double tolerance) => unawaited(
+    _enqueue(() => _handle.endColorSelection(tolerance: tolerance)),
+  );
+
+  @override
+  void cancelColorSelection() =>
+      unawaited(_enqueue(_handle.cancelColorSelection));
 
   @override
   void invertSelection() => unawaited(_enqueue(_handle.invertSelection));

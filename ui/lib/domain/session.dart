@@ -468,6 +468,27 @@ abstract class ImaginSession extends ChangeNotifier {
     bool sampleAll = false,
     String mode = 'Nouveau',
   }) {}
+
+  /// Démarre une sélection par couleur interactive : la forme est calculée et
+  /// prévisualisée immédiatement, puis recalculée à chaque mise à jour de
+  /// tolérance. Aucune entrée d'historique n'est créée avant la validation.
+  void beginColorSelection({
+    required double x,
+    required double y,
+    double tolerance = 0,
+    String mode = 'Nouveau',
+  }) {}
+
+  /// Met à jour la tolérance et la prévisualisation de la sélection couleur.
+  void updateColorSelection(double tolerance) {}
+
+  /// Valide la sélection couleur en cours (une seule entrée d'historique).
+  void endColorSelection(double tolerance) {}
+
+  /// Annule la prévisualisation de sélection couleur et restaure la sélection
+  /// précédente.
+  void cancelColorSelection() {}
+
   void invertSelection() {}
   void featherSelection(double radius) {}
   void growSelection(int radius) {}

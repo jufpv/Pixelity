@@ -269,6 +269,15 @@ class _CanvasPaneState extends State<CanvasPane> {
   bool _fillPreviewActive = false;
   String _fillOwnerId = 'tool:fill';
 
+  // Outil Sélection, forme Couleur : même geste que le remplissage
+  // (appui-glissement avec aperçu live, relâchement pour valider).
+  Offset? _colorSelectionSeedDoc;
+  Offset? _colorSelectionDragStartLocal;
+  Offset? _colorSelectionDragCurrentLocal;
+  double _colorSelectionTolerance = 0;
+  bool _colorSelectionDragStarted = false;
+  bool _colorSelectionPreviewActive = false;
+
   // Aperçus locaux des gestes en cours (coordonnées document).
   Offset? _draftStart;
   Offset? _draftCurrent;
@@ -283,6 +292,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   String? _arrangeLayerId;
   String? _lastArrangeMode;
   String? _lastDrawMode;
+  String? _lastSelectShape;
+  String? _lastSelectionKey;
   Offset _arrangeDelta = Offset.zero;
   _ArrangeHandle? _arrangeHandle;
   Rect? _arrangeStartBounds;
@@ -404,6 +415,10 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastDrawMode = session.activeToolId == 'draw'
         ? _optionChoice(session, 'mode', 'Peinture')
         : null;
+    _lastSelectShape = session.activeToolId == catalog.selectToolId
+        ? _optionChoice(session, 'shape', 'Rectangle')
+        : null;
+    _lastSelectionKey = _selectionSignature(session);
     _lastSelectedLayerId = session.selectedLayer?.id;
     _lastSelectedLayerIdsKey = _selectionIdsKey(session);
     _lastSelectedVector = session.selectedLayer?.vector;
@@ -957,6 +972,59 @@ class _CanvasPaneState extends State<CanvasPane> {
                   ),
                 ),
               ),
+            if (_pointerTool == 'colorSelect' && _colorSelectionDragStarted)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      key: const ValueKey(
+                        'color-selection-tolerance-indicator',
+                      ),
+                      painter: _FillToleranceIndicatorPainter(
+                        centroid: _colorSelectionDragStartLocal ?? Offset.zero,
+                        pointer:
+                            _colorSelectionDragCurrentLocal ??
+                            _colorSelectionDragStartLocal ??
+                            Offset.zero,
+                        tolerance: _colorSelectionTolerance,
+                        accent: Pal.accent,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_pointerTool == 'colorSelect' && _colorSelectionDragStarted)
+              Positioned(
+                top: rulerOffset + Gaps.m,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: Center(
+                    child: Container(
+                      key: const ValueKey('color-selection-tolerance-hud'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Pal.surfaceHigh.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(Radii.pill),
+                        border: Border.all(
+                          color: Pal.accent.withValues(alpha: 0.7),
+                        ),
+                      ),
+                      child: Text(
+                        'Tolérance ${_colorSelectionTolerance.round()} %',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Pal.text,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (session.activeToolId == 'pen' &&
                 widget.penDraftController == null)
               _buildPenOverlayButtons(session),
@@ -1097,6 +1165,9 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (_pointerTool == 'fill' || _fillPreviewActive) {
         _cancelFillGesture(session);
       }
+      if (_pointerTool == 'colorSelect' || _colorSelectionPreviewActive) {
+        _cancelColorSelectionGesture(session);
+      }
       _clearToolDrafts();
       _warpPoints = null;
       _warpLayerId = null;
@@ -1139,6 +1210,19 @@ class _CanvasPaneState extends State<CanvasPane> {
       }
       if (_pointerTool == 'fill' || _fillPreviewActive) {
         _cancelFillGesture(session);
+      }
+      _clearToolDrafts();
+    }
+    final selectShape = toolId == catalog.selectToolId
+        ? _optionChoice(session, 'shape', 'Rectangle')
+        : null;
+    final selectShapeChanged = !toolChanged && selectShape != _lastSelectShape;
+    _lastSelectShape = selectShape;
+    if (selectShapeChanged) {
+      // Rectangle ↔ Couleur : annule le geste de sélection en cours (tracé
+      // rectangle ou aperçu couleur) avant de changer de forme.
+      if (_pointerTool == 'colorSelect' || _colorSelectionPreviewActive) {
+        _cancelColorSelectionGesture(session);
       }
       _clearToolDrafts();
     }
@@ -1189,6 +1273,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     final multiSelectionChanged = selectionIdsKey != _lastSelectedLayerIdsKey;
     final selectionChanged =
         selectedLayerChanged || !identical(selectedVector, _lastSelectedVector);
+    final selectionKey = _selectionSignature(session);
+    final pixelSelectionChanged = selectionKey != _lastSelectionKey;
+    _lastSelectionKey = selectionKey;
     if (toolId == 'crop' && selectedLayerChanged) {
       _cropFrame = _initialCropFrame(session);
     }
@@ -1209,6 +1296,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (mounted &&
         (arrangeModeChanged ||
             drawModeChanged ||
+            selectShapeChanged ||
+            pixelSelectionChanged ||
             (toolChanged &&
                 (previousToolId == 'pen' ||
                     toolId == 'pen' ||
@@ -1974,12 +2063,26 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   // --- gestes d'outils M4 -------------------------------------------------
 
+  /// Empreinte compacte de la sélection active pour redessiner son contour dès
+  /// qu'elle change (y compris pendant l'aperçu live de la sélection couleur).
+  static String? _selectionSignature(ImaginSession session) {
+    final s = session.selection;
+    if (s == null) return null;
+    return '${s.x}:${s.y}:${s.width}:${s.height}:'
+        '${s.coverage}:${s.outlines.length}';
+  }
+
   /// Remplissage : outil historique `fill` ou mode `Remplissage` de Dessin.
   bool _isFillTool(ImaginSession session) {
     if (session.activeToolId == 'fill') return true;
     return session.activeToolId == 'draw' &&
         _optionChoice(session, 'mode', 'Peinture') == 'Remplissage';
   }
+
+  /// Sélection de pixels, forme Couleur.
+  bool _isColorSelectionShape(ImaginSession session) =>
+      session.activeToolId == catalog.selectToolId &&
+      _optionChoice(session, 'shape', 'Rectangle') == 'Couleur';
 
   bool _isBrushTool(ImaginSession session) =>
       session.activeToolId == 'draw' && !_isFillTool(session);
@@ -3403,6 +3506,23 @@ class _CanvasPaneState extends State<CanvasPane> {
     _clearFillGesture();
   }
 
+  void _clearColorSelectionGesture() {
+    _colorSelectionSeedDoc = null;
+    _colorSelectionDragStartLocal = null;
+    _colorSelectionDragCurrentLocal = null;
+    _colorSelectionTolerance = 0;
+    _colorSelectionDragStarted = false;
+    _colorSelectionPreviewActive = false;
+  }
+
+  void _cancelColorSelectionGesture(ImaginSession session) {
+    if (_colorSelectionPreviewActive) {
+      session.cancelColorSelection();
+      _colorSelectionPreviewActive = false;
+    }
+    _clearColorSelectionGesture();
+  }
+
   void _clearToolDrafts() {
     _draftStart = null;
     _draftCurrent = null;
@@ -3434,6 +3554,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastNodeTapRef = null;
     selectedNodeRef.value = null;
     _clearFillGesture();
+    _clearColorSelectionGesture();
     _pointerTool = '';
   }
 
@@ -3445,6 +3566,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
     if (_pointerTool == 'fill' || _fillPreviewActive) {
       _cancelFillGesture(session);
+    }
+    if (_pointerTool == 'colorSelect' || _colorSelectionPreviewActive) {
+      _cancelColorSelectionGesture(session);
     }
     if (_pointerTool == 'arrange' &&
         _arrangeLayerId != null &&
@@ -3566,6 +3690,16 @@ class _CanvasPaneState extends State<CanvasPane> {
       _cropDragStartRect = frame;
       _cropDragStartDoc = clamped;
       if (mounted) setState(() {});
+      return;
+    }
+    if (_isColorSelectionShape(session)) {
+      _pointerTool = 'colorSelect';
+      _colorSelectionSeedDoc = point;
+      _colorSelectionDragStartLocal = event.localPosition;
+      _colorSelectionDragCurrentLocal = event.localPosition;
+      _colorSelectionTolerance = 0;
+      _colorSelectionDragStarted = false;
+      _colorSelectionPreviewActive = false;
       return;
     }
     if (tool == catalog.selectToolId ||
@@ -4077,6 +4211,44 @@ class _CanvasPaneState extends State<CanvasPane> {
       }
       if (mounted) setState(() {});
     }
+    if (_pointerTool == 'colorSelect') {
+      final start = _colorSelectionDragStartLocal;
+      if (start == null) return;
+      _colorSelectionDragCurrentLocal = event.localPosition;
+      final distance = (event.localPosition - start).distance;
+      if (!_colorSelectionDragStarted) {
+        if (distance < 4) return;
+        _colorSelectionDragStarted = true;
+        _colorSelectionTolerance =
+            (distance / fillToleranceDragPixelsPerPercent)
+                .round()
+                .clamp(0, 100)
+                .toDouble();
+        final seed = _colorSelectionSeedDoc;
+        if (seed != null && _insideDoc(seed, doc)) {
+          session.beginColorSelection(
+            x: seed.dx,
+            y: seed.dy,
+            tolerance: _colorSelectionTolerance,
+            mode: _selectionModeChoice(session),
+          );
+          _colorSelectionPreviewActive = true;
+        }
+        if (mounted) setState(() {});
+        return;
+      }
+      final tolerance = (distance / fillToleranceDragPixelsPerPercent)
+          .round()
+          .clamp(0, 100)
+          .toDouble();
+      if (tolerance != _colorSelectionTolerance) {
+        _colorSelectionTolerance = tolerance;
+        if (_colorSelectionPreviewActive) {
+          session.updateColorSelection(tolerance);
+        }
+      }
+      if (mounted) setState(() {});
+    }
   }
 
   void _onPointerUp(PointerEvent event, {required bool cancelled}) {
@@ -4223,6 +4395,26 @@ class _CanvasPaneState extends State<CanvasPane> {
           tolerance: 100.0,
           contiguous: true,
           sampleAll: false,
+        );
+      }
+    } else if (tool == 'colorSelect') {
+      final seed = _colorSelectionSeedDoc;
+      final dragged = _colorSelectionDragStarted;
+      final tolerance = _colorSelectionTolerance;
+      final preview = _colorSelectionPreviewActive;
+      final mode = _selectionModeChoice(session);
+      _clearColorSelectionGesture();
+      if (dragged) {
+        if (preview) session.endColorSelection(tolerance);
+      } else if (seed != null && _insideDoc(seed, doc)) {
+        session.magicWand(
+          x: seed.dx,
+          y: seed.dy,
+          tolerance: 100.0,
+          contiguous: true,
+          sampleAll: false,
+          feather: 0,
+          mode: mode,
         );
       }
     } else if (tool == 'click') {

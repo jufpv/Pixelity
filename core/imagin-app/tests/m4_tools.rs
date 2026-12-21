@@ -266,6 +266,92 @@ fn baguette_magique_et_plage_de_couleurs() {
 }
 
 #[test]
+fn selection_couleur_interactive_apercu_puis_validation_et_annulation() {
+    let mut state = new_state(64, 64);
+    set_number(&mut state, "tool:draw", "color", 0xFFFF0000u32 as f64);
+    paint_full(&mut state, 64, 64);
+    set_number(&mut state, "tool:draw", "color", 0xFF00FF00u32 as f64);
+    set_number(&mut state, "tool:draw", "size", 12.0);
+    paint_dab(&mut state, 32.0, 32.0);
+    let history_before = state.snapshot().history.len();
+
+    apply(
+        &mut state,
+        SessionCommand::BeginColorSelection {
+            x: 2,
+            y: 2,
+            tolerance: 0.0,
+            mode: "Nouveau".to_string(),
+        },
+    );
+    let preview_small = state.snapshot().selection.expect("aperçu initial");
+    assert_eq!(state.snapshot().history.len(), history_before);
+
+    apply(
+        &mut state,
+        SessionCommand::UpdateColorSelection { tolerance: 100.0 },
+    );
+    let preview_large = state.snapshot().selection.expect("aperçu élargi");
+    assert!(
+        preview_large.coverage > preview_small.coverage,
+        "la tolérance pilotée par le glissement doit élargir l'aperçu"
+    );
+    assert_eq!(
+        state.snapshot().history.len(),
+        history_before,
+        "aucune entrée d'historique pendant l'aperçu"
+    );
+
+    apply(
+        &mut state,
+        SessionCommand::EndColorSelection { tolerance: 100.0 },
+    );
+    let final_selection = state.snapshot().selection.expect("sélection validée");
+    assert!((final_selection.coverage - preview_large.coverage).abs() < 0.002);
+    assert_eq!(state.snapshot().history.len(), history_before + 1);
+    let entry = state.snapshot().history.last().expect("entrée").clone();
+    assert_eq!(entry.label, "Sélection — Baguette magique");
+    assert_eq!(entry.icon, "auto_fix_high");
+
+    // Annulation : restaure exactement la sélection de base et l'historique.
+    apply(
+        &mut state,
+        SessionCommand::SelectRectangle {
+            x: 4,
+            y: 4,
+            width: 12,
+            height: 10,
+            feather: 0.0,
+            mode: "Nouveau".to_string(),
+            antialias: false,
+        },
+    );
+    let base = state.snapshot().selection.expect("base");
+    let before_cancel_history = state.snapshot().history.len();
+    apply(
+        &mut state,
+        SessionCommand::BeginColorSelection {
+            x: 32,
+            y: 32,
+            tolerance: 20.0,
+            mode: "Nouveau".to_string(),
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::UpdateColorSelection { tolerance: 80.0 },
+    );
+    apply(&mut state, SessionCommand::CancelColorSelection);
+    let restored = state.snapshot().selection.expect("base restaurée");
+    assert_eq!(restored.bounds.x, base.bounds.x);
+    assert_eq!(restored.bounds.y, base.bounds.y);
+    assert_eq!(restored.bounds.width, base.bounds.width);
+    assert_eq!(restored.bounds.height, base.bounds.height);
+    assert!((restored.coverage - base.coverage).abs() < 0.002);
+    assert_eq!(state.snapshot().history.len(), before_cancel_history);
+}
+
+#[test]
 fn trait_annule_restaure_contenu_et_branche_future() {
     let mut state = new_state(64, 64);
     set_number(&mut state, "tool:draw", "color", 0xFFFF0000u32 as f64);

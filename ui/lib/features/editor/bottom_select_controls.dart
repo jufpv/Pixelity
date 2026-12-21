@@ -1,12 +1,66 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
+import '../../core/pill_switch.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
 import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
+
+/// Interrupteur segmenté en tête de l'outil Sélection : forme de sélection
+/// Rectangle ou Couleur. La forme Couleur partage ensuite exactement les
+/// contrôles de mode (=, +, -) et les actions de la sélection.
+class BottomSelectShapeSwitch extends StatelessWidget {
+  const BottomSelectShapeSwitch({super.key, required this.session});
+
+  final ImaginSession session;
+
+  static const String _ownerId = 'tool:$selectToolId';
+
+  String _shape() {
+    final control = controlById(
+      toolById(selectToolId)?.options ?? session.activeTool.options,
+      'shape',
+    );
+    if (control == null) return 'Rectangle';
+    final value = session.choiceValue(_ownerId, control);
+    return value.isEmpty ? control.defaultChoice : value;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final control = controlById(
+      toolById(selectToolId)?.options ?? session.activeTool.options,
+      'shape',
+    );
+    final options = control?.options ?? const ['Rectangle', 'Couleur'];
+    final axis = BottomPillAxisScope.of(context);
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        return PillSwitch<String>(
+          key: const ValueKey('select-shape-switch'),
+          value: _shape(),
+          axis: axis,
+          options: [
+            for (final option in options)
+              PillSwitchOption<String>(
+                value: option,
+                icon: option == 'Couleur'
+                    ? Icons.invert_colors
+                    : Icons.crop_square,
+                tooltip: option,
+                key: ValueKey('select-shape-$option'),
+              ),
+          ],
+          onChanged: (value) => session.setChoice(_ownerId, 'shape', value),
+        );
+      },
+    );
+  }
+}
 
 /// Contrôles de l'outil Sélection dans la pilule du bas : modes (=, +, -) et
 /// actions contextuelles en boutons standard de pilule, icônes seules.

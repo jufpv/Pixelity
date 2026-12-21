@@ -143,6 +143,10 @@ Widget? buildBottomToolPill(
   if (tool.id == 'select') {
     return zone([
       BottomPill(
+        key: const ValueKey('bottom-pill-select-shape'),
+        child: BottomSelectShapeSwitch(session: session),
+      ),
+      BottomPill(
         key: const ValueKey('bottom-pill-select'),
         child: BottomSelectControls(session: session),
       ),

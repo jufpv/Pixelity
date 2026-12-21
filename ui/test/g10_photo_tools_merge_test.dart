@@ -55,6 +55,7 @@ void main() {
         'fill',
         'detailBrush',
         'patch',
+        'wand',
       ]) {
         expect(
           catalog.hiddenRailToolIds.contains(legacy),
@@ -135,6 +136,7 @@ void main() {
       'fill',
       'detailBrush',
       'patch',
+      'wand',
     ]) {
       expect(
         find.byKey(ValueKey('rail-tool-$hidden')),
@@ -161,21 +163,20 @@ void main() {
       );
     }
 
-    // La Sélection par couleur suit l'outil Sélection dans la pilule de
-    // sélection, et n'apparaît plus dans la pilule photo.
+    // La Sélection par couleur est intégrée comme forme Couleur de l'outil
+    // Sélection : l'ancien bouton wand disparaît du rail.
     final selectionPill = find.byKey(
       const ValueKey('rail-pill-selection-tools'),
     );
-    final wandButton = find.byKey(const ValueKey('rail-tool-wand'));
     final selectButton = find.byKey(const ValueKey('rail-tool-select'));
     expect(
-      find.descendant(of: selectionPill, matching: wandButton),
+      find.descendant(of: selectionPill, matching: selectButton),
       findsOneWidget,
     );
-    expect(find.descendant(of: photoPill, matching: wandButton), findsNothing);
+    expect(find.byKey(const ValueKey('rail-tool-wand')), findsNothing);
     expect(
-      tester.getCenter(wandButton).dy,
-      greaterThan(tester.getCenter(selectButton).dy),
+      find.descendant(of: photoPill, matching: selectButton),
+      findsNothing,
     );
 
     // Éclaircir / Assombrir et les modes Netteté/Adoucir sont désormais des

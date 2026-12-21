@@ -222,6 +222,19 @@ pub enum SessionCommand {
         sample_all: bool,
         mode: String,
     },
+    /// Début d'une sélection par couleur interactive (aperçu live).
+    BeginColorSelection {
+        x: i32,
+        y: i32,
+        tolerance: f32,
+        mode: String,
+    },
+    /// Met à jour la tolérance de la sélection par couleur interactive.
+    UpdateColorSelection { tolerance: f32 },
+    /// Valide la sélection par couleur interactive (une seule entrée).
+    EndColorSelection { tolerance: f32 },
+    /// Annule la prévisualisation de sélection par couleur.
+    CancelColorSelection,
     /// Inverse la sélection active.
     InvertSelection,
     /// Adoucit le contour de la sélection active.

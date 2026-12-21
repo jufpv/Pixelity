@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive_from_svg`, `create_session_with_renderer`, `crop_pixels_to_region_in_place`, `dirty_bounds`, `dispatch`, `fit_transform`, `imported_layer_name`, `imported_point`, `latest_generation`, `looks_like_svg`, `no_document`, `persist_recents`, `premultiply_rgba_in_place`, `prepare_viewport_frame`, `registered_surface_size`, `renderer_dto`, `restore_persisted_recents`, `session_closed`, `transform_imported_fill`, `transform_imported_vector`, `viewport_key`, `viewport_surface_target`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AttachedSurfaceState`, `RenderCpuGeometryKernel`, `ViewportCache`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `boolean_paths`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `merge_subpaths`, `text_to_path`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `boolean_paths`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `merge_subpaths`, `rasterize_vector`, `text_to_path`
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///
@@ -101,6 +101,14 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required bool preserveTone,
   });
 
+  /// Démarre une sélection par couleur interactive (aperçu live).
+  Future<void> beginColorSelection({
+    required int x,
+    required int y,
+    required double tolerance,
+    required String mode,
+  });
+
   /// Démarre un remplissage interactif avec une première prévisualisation.
   Future<void> beginFloodFill({
     required double x,
@@ -143,6 +151,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required String otherId,
     required String operation,
   });
+
+  /// Annule la prévisualisation de sélection par couleur.
+  Future<void> cancelColorSelection();
 
   /// Annule le remplissage interactif en cours.
   Future<void> cancelFloodFill();
@@ -222,6 +233,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Duplique plusieurs calques en une seule intention d'historique.
   Future<void> duplicateLayers({required List<String> ids});
+
+  /// Valide la sélection par couleur interactive.
+  Future<void> endColorSelection({required double tolerance});
 
   /// Valide le remplissage interactif en cours.
   Future<void> endFloodFill({required double tolerance});
@@ -643,6 +657,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Annule la dernière commande.
   Future<void> undo();
+
+  /// Met à jour la tolérance de la sélection par couleur interactive.
+  Future<void> updateColorSelection({required double tolerance});
 
   /// Met à jour la prévisualisation du remplissage interactif.
   Future<void> updateFloodFill({required double tolerance});

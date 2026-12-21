@@ -157,7 +157,7 @@ void main() {
     expect(primarySize.width, 46);
     expect(primarySize.height, 2 * 40 + 6);
     expect(selectionSize.width, 46);
-    expect(selectionSize.height, 2 * 40 + 6);
+    expect(selectionSize.height, 40 + 6);
     expect(drawingSize.height, 40 + 6);
     expect(photoSize.height, 4 * 40 + 6);
     expect(cropSize.height, 2 * 40 + 6);
@@ -303,32 +303,15 @@ void main() {
       ),
       findsNothing,
     );
-    for (final id in const ['wand']) {
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('rail-pill-selection-tools')),
-          matching: find.byKey(ValueKey('rail-tool-$id')),
-        ),
-        findsOneWidget,
-        reason: '$id doit être dans la pilule de sélection, sous Sélection',
-      );
-      expect(
-        find.descendant(
-          of: photoPill,
-          matching: find.byKey(ValueKey('rail-tool-$id')),
-        ),
-        findsNothing,
-        reason: '$id ne doit plus être dans la pilule photo',
-      );
-      expect(
-        find.descendant(
-          of: drawingPill,
-          matching: find.byKey(ValueKey('rail-tool-$id')),
-        ),
-        findsNothing,
-        reason: '$id ne doit pas être dans la pilule dessin',
-      );
-    }
+    // La Sélection par couleur est intégrée dans Sélection : pas de bouton wand.
+    expect(find.byKey(const ValueKey('rail-tool-wand')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-pill-selection-tools')),
+        matching: find.byKey(const ValueKey('rail-tool-select')),
+      ),
+      findsOneWidget,
+    );
     // Le panneau Effets est dans la pilule photo, plus à gauche.
     expect(
       find.descendant(
@@ -405,11 +388,12 @@ void main() {
       expect(size, handSize, reason: 'taille de bouton différente pour $key');
     }
     // La pilule principale contient Main puis Sélection de calque ; la
-    // seconde pilule principale contient Sélection puis Sélection par couleur.
+    // seconde pilule principale contient la seule Sélection de pixels.
     final selectionPill = find.byKey(
       const ValueKey('rail-pill-selection-tools'),
     );
-    final primaryIds = ['hand', 'layerSelect', 'select', 'wand'];
+    final primaryIds = ['hand', 'layerSelect', 'select'];
+    expect(find.byKey(const ValueKey('rail-tool-wand')), findsNothing);
     const layerIds = {'hand', 'layerSelect'};
     expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
     for (final id in primaryIds) {
@@ -454,7 +438,7 @@ void main() {
       );
     }
     // Chaque pilule respecte son ordre interne : Main puis Sélection de
-    // calque dans l'en-tête, Sélection puis Sélection par couleur en bas.
+    // calque dans l'en-tête ; la Sélection de pixels est seule en bas.
     expect(
       tester.getTopLeft(find.byKey(const ValueKey('rail-tool-hand'))).dy,
       lessThan(
@@ -463,12 +447,8 @@ void main() {
             .dy,
       ),
     );
-    expect(
-      tester.getTopLeft(find.byKey(const ValueKey('rail-tool-select'))).dy,
-      lessThan(
-        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-wand'))).dy,
-      ),
-    );
+    expect(find.byKey(const ValueKey('rail-tool-select')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-tool-wand')), findsNothing);
     expect(
       find.descendant(
         of: primaryPill,
@@ -650,6 +630,16 @@ void main() {
       findsNothing,
     );
     expect(find.text('Forme'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('bottom-pill-select-shape')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('select-shape-switch')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('select-shape-Rectangle')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('select-shape-Couleur')), findsOneWidget);
     final modeChoice = find.byKey(
       const ValueKey('control-choice-tool:select-mode'),
     );
@@ -1108,7 +1098,7 @@ void main() {
       );
     }
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('rail-tool-wand')),
+      find.byKey(const ValueKey('rail-tool-select')),
       120,
       scrollable: scrollable,
     );
@@ -1117,9 +1107,9 @@ void main() {
     expect(before, greaterThan(0));
 
     // Sélectionner l'outil remplace la colonne d'outils par ses options.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-wand')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
     await tester.pumpAndSettle();
-    expect(session.activeToolId, 'wand');
+    expect(session.activeToolId, 'select');
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byKey(const ValueKey('editor-options-row')), findsOneWidget);
@@ -1642,7 +1632,7 @@ void main() {
       expect(primaryRect.right, closeTo(1200 - 8, 0.5));
       expect(primaryRect.top, greaterThan(60));
       expect(selectionRect.width, 46);
-      expect(selectionRect.height, 2 * 40 + 6);
+      expect(selectionRect.height, 40 + 6);
       expect(cropRect.width, 46);
       expect(cropRect.height, 2 * 40 + 6);
       expect(primaryRect.bottom, lessThan(cropRect.top));

@@ -81,8 +81,18 @@ const List<ControlSpec> _selectionActions = [
   ),
 ];
 
-/// Outil de sélection : rectangle uniquement, avec trois modes (=, +, -).
+/// Outil de sélection de pixels : forme Rectangle ou Couleur, avec trois
+/// modes (=, +, -) pour chaque forme.
 const String selectToolId = 'select';
+const _selectShape = ControlSpec(
+  id: 'shape',
+  label: 'Forme',
+  kind: ControlKind.choice,
+  options: ['Rectangle', 'Couleur'],
+  optionIcons: {'Rectangle': Icons.crop_square, 'Couleur': Icons.invert_colors},
+  hideLabel: true,
+  defaultChoice: 'Rectangle',
+);
 const _selectMode = ControlSpec(
   id: 'mode',
   label: 'Mode',
@@ -110,11 +120,12 @@ const String layerSelectToolId = 'layerSelect';
 /// Première pilule principale : Main puis Sélection de calque.
 const List<String> primaryLayerToolIds = ['hand', layerSelectToolId];
 
-/// Seconde pilule principale : Sélection puis Sélection par couleur.
-const List<String> primarySelectionToolIds = [selectToolId, 'wand'];
+/// Seconde pilule principale : Sélection de pixels (forme Rectangle ou
+/// Couleur intégrée).
+const List<String> primarySelectionToolIds = [selectToolId];
 
 /// Outils épinglés dans les pilules principales, dans cet ordre : Main,
-/// Sélection de calque, Sélection puis Sélection par couleur.
+/// Sélection de calque, puis Sélection de pixels.
 const List<String> primaryToolIds = [
   ...primaryLayerToolIds,
   ...primarySelectionToolIds,
@@ -126,8 +137,8 @@ const List<String> primaryToolIds = [
 const List<String> topRightToolIds = ['arrange', 'crop'];
 
 /// Outils historiques conservés pour compatibilité mais retirés des rails :
-/// leurs variantes sont fusionnées dans des outils à modes (`wand`, `draw`,
-/// `arrange` en mode Déformation).
+/// leurs variantes sont fusionnées dans des outils à modes (`draw`,
+/// `select`, `arrange` en mode Déformation).
 const Set<String> hiddenRailToolIds = <String>{
   'colorSelect',
   'clone',
@@ -141,6 +152,7 @@ const Set<String> hiddenRailToolIds = <String>{
   'fill',
   'detailBrush',
   'patch',
+  'wand',
 };
 
 const List<ToolSpec> tools = [
@@ -224,6 +236,7 @@ const List<ToolSpec> tools = [
     icon: Icons.crop_square,
     shortcut: 'M',
     options: [
+      _selectShape,
       _selectMode,
       ControlSpec(
         id: 'invert',

@@ -223,6 +223,8 @@ class MockSession extends ImaginSession {
   // --- traits de retouche (M8) --------------------------------------------
   String? _strokeTool;
   String? _floodFillLayerName;
+  Offset? _colorSelectionSeed;
+  String _colorSelectionMode = 'Nouveau';
 
   /// Libellé et icône d'historique des outils de retouche, alignés sur le
   /// cœur Rust (`SessionState`). Nul pour les autres outils.
@@ -310,6 +312,61 @@ class MockSession extends ImaginSession {
   @override
   void cancelStroke() {
     _strokeTool = null;
+  }
+
+  @override
+  void beginColorSelection({
+    required double x,
+    required double y,
+    double tolerance = 0,
+    String mode = 'Nouveau',
+  }) {
+    _colorSelectionSeed = Offset(x, y);
+    _colorSelectionMode = mode;
+    notifyListeners();
+  }
+
+  @override
+  void updateColorSelection(double tolerance) {
+    if (_colorSelectionSeed == null) return;
+    notifyListeners();
+  }
+
+  @override
+  void endColorSelection(double tolerance) {
+    final seed = _colorSelectionSeed;
+    final mode = _colorSelectionMode;
+    _colorSelectionSeed = null;
+    if (seed == null) return;
+    magicWand(
+      x: seed.dx,
+      y: seed.dy,
+      tolerance: tolerance,
+      contiguous: true,
+      sampleAll: false,
+      feather: 0,
+      mode: mode,
+    );
+  }
+
+  @override
+  void cancelColorSelection() {
+    if (_colorSelectionSeed == null) return;
+    _colorSelectionSeed = null;
+    notifyListeners();
+  }
+
+  @override
+  void magicWand({
+    required double x,
+    required double y,
+    double tolerance = 15,
+    bool contiguous = true,
+    bool sampleAll = false,
+    double feather = 0,
+    String mode = 'Nouveau',
+  }) {
+    pushHistory('Sélection — Baguette magique', Icons.auto_fix_high);
   }
 
   @override
