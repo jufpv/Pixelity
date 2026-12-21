@@ -9,7 +9,7 @@
 # La feature Cargo `gpu` (wgpu) est compilée par défaut par cargokit via
 # `core/pixelity-ffi/Cargo.toml` (`default = ["gpu"]`). Le repli CPU reste
 # automatique à l'exécution ; pour forcer le CPU au lancement :
-#   adb shell am start -n com.jufpv.pixelity/.MainActivity --es pixelity_renderer cpu
+#   adb shell am start -n fr.dynatech.pixelity/.MainActivity --es pixelity_renderer cpu
 #
 # Prérequis : JDK 17, Android SDK + NDK, keystore configuré
 # (voir docs/ANDROID.md). Sans ui/android/key.properties, le build signe en debug.

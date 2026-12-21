@@ -244,7 +244,7 @@ void main() {
     'reprise WAL : stockage configuré et bannière de session récupérée',
     (tester) async {
       _useSurface(tester, const Size(430, 900));
-      fake.storageDir = '/data/user/0/com.jufpv.pixelity/files/autosave';
+      fake.storageDir = '/data/user/0/fr.dynatech.pixelity/files/autosave';
       final session = _TrackingSession()..recoverResult = true;
       addTearDown(session.dispose);
 

@@ -2,7 +2,7 @@
 
 Cible : Samsung Galaxy Z Fold 8 (`SM-F971B`), Android 17, écran déplié
 `2448 × 1848` à `420 dpi`, 120 Hz, Adreno 840. Package
-`com.jufpv.pixelity`.
+`fr.dynatech.pixelity`.
 
 > **État des résultats** : ce document décrit le protocole et le modèle de
 > rapport. Aucun chiffre réel n'est inventé ici ; l'agent principal
@@ -50,7 +50,7 @@ l'appareil).
    produit un avertissement (pas un échec).
 2. **Installation / lancement** : `adb install -r` si `--install`,
    `am force-stop`, `logcat -c`, lancement par
-   `monkey -p com.jufpv.pixelity -c android.intent.category.LAUNCHER 1`,
+   `monkey -p fr.dynatech.pixelity -c android.intent.category.LAUNCHER 1`,
    attente, capture du PID et des lignes logcat de démarrage.
 3. **Vérification GPU / zéro-copie** : le script lit la ligne
    `PIXELITY_RENDERER=...` et échoue (code 1, sauf `--no-fail`) si :
@@ -69,7 +69,7 @@ l'appareil).
    déplié (carte récente de l'accueil, rail pinceau, outil Main). Le layer
    SurfaceFlinger est résolu dynamiquement après lancement :
    `dumpsys SurfaceFlinger --list`, filtre
-   `SurfaceView[com.jufpv.pixelity` hors `Background`, extraction de `#<id>`.
+   `SurfaceView[fr.dynatech.pixelity` hors `Background`, extraction de `#<id>`.
    Un nouveau processus donne un nouveau layer ID ; ne pas réutiliser un ID
    d'une session précédente.
 5. **Mesures** : `dumpsys SurfaceFlinger --timestats -enable`, puis pour
@@ -160,7 +160,7 @@ absent, APK introuvable) sortent en erreur sans attendre.
 
 - Appareil : `SM-F971B`, sérial `<serial>`, Android <version> / API <sdk>,
   ABI `<abi>`, écran `<wm size>` / `<density>`, pic refresh `<valeur> Hz`
-- APK : `<chemin>` (installé : oui/non), package `com.jufpv.pixelity`
+- APK : `<chemin>` (installé : oui/non), package `fr.dynatech.pixelity`
 - Conditions : <luminosité, mode avion/Wi-Fi, batterie, température, écran
   déplié, aucune mesure concurrente>
 - Commande : `./tools/fold8_perf.sh --serial <serial> --out <dir> --runs <n>

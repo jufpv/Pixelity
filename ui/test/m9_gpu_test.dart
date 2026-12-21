@@ -68,7 +68,7 @@ void main() {
     });
 
     test('le canal zéro-copie expose capacités et redimensionnement', () async {
-      const channel = MethodChannel('com.jufpv.pixelity/zero_copy');
+      const channel = MethodChannel('fr.dynatech.pixelity/zero_copy');
       final calls = <String>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
@@ -130,7 +130,7 @@ void main() {
     test(
       'la poignée canevas expose textureId, resize et release idempotent',
       () async {
-        const channel = MethodChannel('com.jufpv.pixelity/zero_copy');
+        const channel = MethodChannel('fr.dynatech.pixelity/zero_copy');
         final calls = <String>[];
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {

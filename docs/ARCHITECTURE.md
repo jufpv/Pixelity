@@ -699,12 +699,12 @@ lib/
   ni de panneau Couleur autonome dans le rail.
 - **I/O et persistance M6** :
   - `PlatformIo` (`lib/data/platform_io.dart`) encapsule le `MethodChannel`
-    `com.jufpv.pixelity/io` (`getStorageDir`, `pickDocument`, `saveDocument`,
+    `fr.dynatech.pixelity/io` (`getStorageDir`, `pickDocument`, `saveDocument`,
     `shareDocument`) et capture `MissingPluginException`/`PlatformException` en
     repli neutre (`null`/`false`) hors Android/test. `MainActivity.kt` implémente
     SAF (`ACTION_OPEN_DOCUMENT`/`ACTION_CREATE_DOCUMENT`, `ContentResolver` sur
     executor), le partage (`cacheDir/shared` + `FileProvider`
-    `com.jufpv.pixelity.fileprovider` + `ACTION_SEND`) ; aucune permission de
+    `fr.dynatech.pixelity.fileprovider` + `ACTION_SEND`) ; aucune permission de
     stockage, `res/xml/file_paths.xml` limite le cache partagé.
   - Démarrage : `initializeSessionStorage` (`lib/core/startup.dart`) appelle
     `getStorageDir` → `configureStorage` → `recoverAutosave` ; si une session est
@@ -758,7 +758,7 @@ lib/
 | 0025 | Codecs images Rust purs (`image`, `heif-oxide`, `kamadak-exif`), HEIC lecture seule, EXIF/orientation/ICC (M6) |
 | 0026 | Format `.imgn` : ZIP DEFLATE déterministe schema 1.0, manifeste JSON, tuiles brutes `.imgnr`, écriture atomique (M6) |
 | 0027 | Autosave WAL : port `DocumentJournal`, trames `.imgn` CRC32 (`IMGWAL1\n`, 24 o), reprise tolérante (M6) |
-| 0028 | Android SAF/partage via `MethodChannel com.jufpv.pixelity/io`, `FileProvider`, échange d'octets Flutter (M6) |
+| 0028 | Android SAF/partage via `MethodChannel fr.dynatech.pixelity/io`, `FileProvider`, échange d'octets Flutter (M6) |
 
 Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, conséquences, réversibilité.
 

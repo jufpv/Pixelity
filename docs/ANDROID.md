@@ -1,6 +1,6 @@
 # Android — build et signature
 
-Cible actuelle : `com.jufpv.pixelity`, `minSdk 24` (Android 7.0), `targetSdk 36`, Flutter 3.50.
+Cible actuelle : `fr.dynatech.pixelity`, `minSdk 24` (Android 7.0), `targetSdk 36`, Flutter 3.50.
 
 ## Prérequis (machine de build)
 
@@ -107,4 +107,4 @@ Ou transfert manuel : autoriser l'installation depuis une source inconnue, ouvri
   PLAN §6. L'APK debug universel (arm64 + x86_64) mesure **166 Mo** (165 543 625 octets,
   artefact du 2026-12-14) et n'est pas représentatif.
 - En cas d'installation refusée pour signature différente : désinstaller l'ancienne version de
-  debug (`adb uninstall com.jufpv.pixelity`) avant d'installer la release.
+  debug (`adb uninstall fr.dynatech.pixelity`) avant d'installer la release.

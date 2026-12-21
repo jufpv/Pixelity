@@ -25,7 +25,7 @@ usage() {
 Usage : tools/android_metrics.sh [options]
 
   --serial <id>             Sérial adb (défaut : premier appareil prêt)
-  --package <pkg>           Package mesuré (défaut : com.jufpv.pixelity)
+  --package <pkg>           Package mesuré (défaut : fr.dynatech.pixelity)
   --activity <nom>          Activité (défaut : .MainActivity)
   --apk <chemin>            APK à mesurer (sinon détection ui/build/app/outputs/flutter-apk)
   --runs <n>                Lancements à froid (défaut : 5)
@@ -95,7 +95,7 @@ num_from_gfx() {
 }
 
 SERIAL="${ANDROID_SERIAL:-}"
-PACKAGE="com.jufpv.pixelity"
+PACKAGE="fr.dynatech.pixelity"
 ACTIVITY=".MainActivity"
 APK=""
 OUT="$ROOT/dist/android-metrics"

@@ -181,9 +181,9 @@ Côté Dart (`lib/domain/session.dart`) :
 
      ```bash
      # forcer le CPU sur l'APK sans reconstruire
-     adb shell am start -n com.jufpv.pixelity/.MainActivity --es pixelity_renderer cpu
+     adb shell am start -n fr.dynatech.pixelity/.MainActivity --es pixelity_renderer cpu
      # forcer une tentative GPU explicite
-     adb shell am start -n com.jufpv.pixelity/.MainActivity --es pixelity_renderer gpu
+     adb shell am start -n fr.dynatech.pixelity/.MainActivity --es pixelity_renderer gpu
      ```
 
      Le diagnostic est journalisé au démarrage (`PIXELITY_RENDERER=... backend=... gpu_feature=...
@@ -244,10 +244,10 @@ Livré sous forme d'interfaces + squelette, sans brancher le canevas :
 - **Port Rust** : `pixelity_app::ports::{ExternalSurfaceKind, ExternalSurfaceDescriptor,
   ZeroCopySurface}` (surface `SurfaceTexture`/`ImageReader`/`HardwareBuffer`, `attach`,
   `present`, `detach`).
-- **Kotlin** : `ui/android/app/src/main/kotlin/com/jufpv/pixelity/ZeroCopyTexturePlugin.kt`,
+- **Kotlin** : `ui/android/app/src/main/kotlin/fr/dynatech/pixelity/ZeroCopyTexturePlugin.kt`,
   enregistré dans `MainActivity.configureFlutterEngine`. Il crée des
   `TextureRegistry.SurfaceProducer`, expose `isSupported`/`capabilities`/`createSurface`/
-  `resize`/`present`/`releaseSurface` sur le canal `com.jufpv.pixelity/zero_copy`.
+  `resize`/`present`/`releaseSurface` sur le canal `fr.dynatech.pixelity/zero_copy`.
   `ENABLE_ZERO_COPY_PRESENTATION` reste `false` en production tant que le hook natif n'est pas
   validé, mais le plugin est conditionnellement activable pour les essais de protocole avec
   `--ez pixelity_zero_copy true` (le canal rapporte alors `presentationEnabled=true` et

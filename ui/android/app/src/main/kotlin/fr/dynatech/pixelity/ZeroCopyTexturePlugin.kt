@@ -1,4 +1,4 @@
-package com.jufpv.pixelity
+package fr.dynatech.pixelity
 
 import android.util.Log
 import android.view.Surface
@@ -28,7 +28,7 @@ import io.flutter.view.TextureRegistry
  * diagnostic précis (`Log.w`/`Log.e`) et `createSurface` retourne `null` ;
  * le démarrage Dart strict (GPU + zéro-copie) refuse alors de fonctionner
  * plutôt que de basculer silencieusement en readback CPU. Le canal
- * `com.jufpv.pixelity/zero_copy` est consommé par `PlatformZeroCopySurface`
+ * `fr.dynatech.pixelity/zero_copy` est consommé par `PlatformZeroCopySurface`
  * côté Dart.
  */
 @Suppress("OVERRIDE_DEPRECATION")
@@ -69,9 +69,9 @@ class ZeroCopyTexturePlugin(
     private val sessions = mutableMapOf<Long, SurfaceProducerSession>()
 
     // Contrat JNI attendu côté Rust :
-    // Java_com_jufpv_pixelity_ZeroCopyTexturePlugin_nativeRegisterSurface
-    // Java_com_jufpv_pixelity_ZeroCopyTexturePlugin_nativeResizeSurface
-    // Java_com_jufpv_pixelity_ZeroCopyTexturePlugin_nativeUnregisterSurface
+    // Java_fr_dynatech_pixelity_ZeroCopyTexturePlugin_nativeRegisterSurface
+    // Java_fr_dynatech_pixelity_ZeroCopyTexturePlugin_nativeResizeSurface
+    // Java_fr_dynatech_pixelity_ZeroCopyTexturePlugin_nativeUnregisterSurface
     private external fun nativeRegisterSurface(
         surfaceId: Long,
         surface: Surface,
@@ -440,7 +440,7 @@ class ZeroCopyTexturePlugin(
 
     companion object {
         private const val TAG = "ZeroCopyTexturePlugin"
-        const val CHANNEL = "com.jufpv.pixelity/zero_copy"
+        const val CHANNEL = "fr.dynatech.pixelity/zero_copy"
         const val EXTRA_ZERO_COPY = "pixelity_zero_copy"
         const val PROTOCOL_VERSION = "zero_copy_protocol_v1"
 

@@ -155,7 +155,7 @@ FallbackRenderer (pixelity-ffi)
 
 - Kotlin : `ZeroCopyTexturePlugin` (`TextureRegistry.SurfaceProducer`,
   `createSurface`/`resize`/`present`/`releaseSurface`, canal
-  `com.jufpv.pixelity/zero_copy`), toujours activé en mode strict (l'extra
+  `fr.dynatech.pixelity/zero_copy`), toujours activé en mode strict (l'extra
   `pixelity_zero_copy=false` est ignoré et journalisé) ; `System.loadLibrary("pixelity_ffi")`
   est chargé dans le plugin pour résoudre les méthodes JNI ; `capabilities` expose
   `nativeLibraryLoaded` ; un échec de création retourne `null` et alimente l'écran
@@ -554,18 +554,18 @@ d'environnement `PIXELITY_RENDERER` avant `createSession` :
 
 ```bash
 "$ADB_BIN" -s <serial> logcat -c
-"$ADB_BIN" -s <serial> shell am force-stop com.jufpv.pixelity
+"$ADB_BIN" -s <serial> shell am force-stop fr.dynatech.pixelity
 
 # auto (défaut), puis comparer avec cpu et gpu
-"$ADB_BIN" -s <serial> shell am start -W -n com.jufpv.pixelity/.MainActivity \
+"$ADB_BIN" -s <serial> shell am start -W -n fr.dynatech.pixelity/.MainActivity \
   --es pixelity_renderer auto
 "$ADB_BIN" -s <serial> logcat -d -v threadtime | grep -E \
   "PIXELITY_RENDERER|Cœur Rust actif|Pont Rust indisponible"
 
 # Forcer CPU ou GPU sans reconstruire
-"$ADB_BIN" -s <serial> shell am start -W -n com.jufpv.pixelity/.MainActivity \
+"$ADB_BIN" -s <serial> shell am start -W -n fr.dynatech.pixelity/.MainActivity \
   --es pixelity_renderer cpu
-"$ADB_BIN" -s <serial> shell am start -W -n com.jufpv.pixelity/.MainActivity \
+"$ADB_BIN" -s <serial> shell am start -W -n fr.dynatech.pixelity/.MainActivity \
   --es pixelity_renderer gpu
 ```
 
@@ -592,7 +592,7 @@ glissement fixe), la mémoire PSS/RSS, la taille de l'APK et une trace Perfetto 
 # Mesure complète avec APK release
 ./tools/android_metrics.sh \
   --serial <serial> \
-  --package com.jufpv.pixelity \
+  --package fr.dynatech.pixelity \
   --apk dist/pixelity-<version>-arm64-v8a-release.apk \
   --runs 5 \
   --perfetto-seconds 10 \
@@ -643,7 +643,7 @@ Sorties : `metrics.json`, `summary.txt`, `cold_start_run_<i>.txt`, `gfxinfo.txt`
 Procédure manuelle reproductible (ou automatisée par instrumentation UI) :
 
 ```bash
-PKG=com.jufpv.pixelity
+PKG=fr.dynatech.pixelity
 "$ADB_BIN" -s <serial> shell dumpsys gfxinfo "$PKG" reset
 
 # 1) Ouvrir un document de test (idéalement ≥ 12 MP, plusieurs calques ;
@@ -843,7 +843,7 @@ sans bibliothèque FFI, les tests FFI de `performance_regression_test.dart` sont
   `core/pixelity-ffi/src/api/engine.rs`, `core/pixelity-app/src/session.rs`,
   `core/pixelity-app/src/actor.rs`, `ui/lib/data/ffi_session.dart`,
   `ui/lib/features/editor/canvas_view.dart`,
-  `ui/android/app/src/main/kotlin/com/jufpv/pixelity/{MainActivity,ZeroCopyTexturePlugin}.kt`
+  `ui/android/app/src/main/kotlin/fr/dynatech/pixelity/{MainActivity,ZeroCopyTexturePlugin}.kt`
 - Outils : `tools/android_metrics.sh`, `tools/android_soak.sh`,
   `tools/android_integration.sh`, `tools/android_ci.sh`, `tools/m9_bench.py`,
   `tools/m9_gate.py`, `tools/gpu_drag_gate.py`

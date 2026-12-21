@@ -57,7 +57,7 @@ PIXELITY_FFI_LIB="$PWD/../core/target/debug/libpixelity_ffi.dylib" \
 
 # Sur appareil : profil de l'application debug
 flutter run --profile -d <device>
-adb shell dumpsys gfxinfo com.jufpv.pixelity framestats
+adb shell dumpsys gfxinfo fr.dynatech.pixelity framestats
 ```
 
 ## 4. Résultats — cœur (`pixelity-bench`)

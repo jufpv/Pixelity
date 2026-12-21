@@ -161,12 +161,12 @@ performance Android, et sont testables sur nos propres mires et documents.
 
 ### Stockage Android, partage et contrat Dart
 
-- Canal natif unique **`com.jufpv.pixelity/io`** dans `MainActivity.kt`, sans
+- Canal natif unique **`fr.dynatech.pixelity/io`** dans `MainActivity.kt`, sans
   greffon tiers (`file_picker`, `share_plus`, `path_provider` non utilisés) :
   `pickDocument` (`ACTION_OPEN_DOCUMENT` + `ContentResolver.openInputStream`),
   `saveDocument` (`ACTION_CREATE_DOCUMENT` + `openOutputStream(uri, "w")`),
   `shareDocument` (cache `cacheDir/shared` + `FileProvider`
-  `com.jufpv.pixelity.fileprovider` + `ACTION_SEND` avec
+  `fr.dynatech.pixelity.fileprovider` + `ACTION_SEND` avec
   `FLAG_GRANT_READ_URI_PERMISSION`), `getStorageDir` =
   `filesDir/autosave`. SAF et `ShareSheet` ne sont pas testés sur appareil réel
   en M6 (APK debug compilé, tests Flutter avec canal mocké).

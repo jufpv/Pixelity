@@ -16,7 +16,7 @@
 | SRC-05 | `docs/FEATURES.md` §1 (DOC-18) et §13 (PLT-01) | 2026-12-14 | DOC-18 partager (feuille de partage, MVP) ; PLT-01 stockage Android (SAF) et partage (source O, MVP). |
 | SRC-06 | `docs/PLAN.md` §5 (M6), `docs/ARCHITECTURE.md` §5, §8.2 | 2026-12-14 | M6 : partage Android (SAF, `ShareSheet`), import/export via stockage système. |
 | SRC-07 | Android Developers — Storage Access Framework et FileProvider (documentation publique) | 2026-12-14 | `ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`, `ContentResolver.openInputStream` / `openOutputStream`, `OpenableColumns.DISPLAY_NAME`, `FileProvider.getUriForFile`, `ACTION_SEND` avec `FLAG_GRANT_READ_URI_PERMISSION`, aucune permission de stockage requise pour SAF. |
-| SRC-08 | `ui/android/app/src/main/AndroidManifest.xml`, `ui/android/app/src/main/kotlin/com/jufpv/pixelity/MainActivity.kt`, `ui/lib/domain/session.dart` | 2026-12-14 | Manifeste sans permission de stockage ; `MainActivity` expose désormais le canal `com.jufpv.pixelity/io` (`getStorageDir`, `pickDocument`, `saveDocument`, `shareDocument`) et le `FileProvider` ; contrat Dart `configureStorage(String directory)`, `openDocumentBytes`, `saveNativeDocument`, `exportDocumentFile`. |
+| SRC-08 | `ui/android/app/src/main/AndroidManifest.xml`, `ui/android/app/src/main/kotlin/fr/dynatech/pixelity/MainActivity.kt`, `ui/lib/domain/session.dart` | 2026-12-14 | Manifeste sans permission de stockage ; `MainActivity` expose désormais le canal `fr.dynatech.pixelity/io` (`getStorageDir`, `pickDocument`, `saveDocument`, `shareDocument`) et le `FileProvider` ; contrat Dart `configureStorage(String directory)`, `openDocumentBytes`, `saveNativeDocument`, `exportDocumentFile`. |
 
 Aucune capture de l'application de référence n'a été ouverte pour cette fiche.
 
@@ -29,7 +29,7 @@ Le comportement hors Android reste proprement dégradé (erreur typée ou repli)
 
 ## Comportement attendu
 
-- Entrées : appels Flutter sur le canal `MethodChannel('com.jufpv.pixelity/io')` :
+- Entrées : appels Flutter sur le canal `MethodChannel('fr.dynatech.pixelity/io')` :
   `getStorageDir`, `pickDocument`, `saveDocument`, `shareDocument` ; octets, nom de fichier,
   type MIME ; intentions système Android.
 - Sorties : répertoire de stockage interne (`filesDir/autosave`), document sélectionné
@@ -45,7 +45,7 @@ Le comportement hors Android reste proprement dégradé (erreur typée ou repli)
 
 ## Paramètres
 
-### Canal `com.jufpv.pixelity/io`
+### Canal `fr.dynatech.pixelity/io`
 
 | Méthode | Arguments | Résultat | Annulation | Erreurs typées |
 |---|---|---|---|---|
@@ -78,7 +78,7 @@ Le comportement hors Android reste proprement dégradé (erreur typée ou repli)
   sans plafond 512 Mio ni code `payload_too_large`).
 - Cache de partage : `context.cacheDir/shared/<nom nettoyé>` (écrasement du même nom) ;
   **pas de purge ni de plafond global en M6**.
-- `FileProvider` : autorité `${applicationId}.fileprovider` (ici `com.jufpv.pixelity.fileprovider`),
+- `FileProvider` : autorité `${applicationId}.fileprovider` (ici `fr.dynatech.pixelity.fileprovider`),
   `android:exported="false"`, `android:grantUriPermissions="true"`, `meta-data` pointant vers
   `res/xml/file_paths.xml` déclarant `<cache-path name="shared" path="shared/"/>` et `<files-path name="files" path="."/>`.
 - Requêtes de permission : **aucune** (`READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`,
@@ -86,8 +86,8 @@ Le comportement hors Android reste proprement dégradé (erreur typée ou repli)
 
 ### Implémentation Android livrée
 
-- `MainActivity.kt` configure le canal `com.jufpv.pixelity/io` dans `configureFlutterEngine`
-  (`MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.jufpv.pixelity/io")`) et
+- `MainActivity.kt` configure le canal `fr.dynatech.pixelity/io` dans `configureFlutterEngine`
+  (`MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fr.dynatech.pixelity/io")`) et
   gère `onActivityResult` pour `ACTION_OPEN_DOCUMENT`/`ACTION_CREATE_DOCUMENT` ; les lectures,
   écritures et copies cache s'exécutent sur un `Executors.newSingleThreadExecutor()` dédié,
   les réponses sont renvoyées sur le thread UI.
@@ -160,7 +160,7 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
      type transmis à SAF est cohérent avec l'extension ; le décodeur Rust reste l'autorité
      finale sur le format par signature.
 6. **Repli hors Android (macOS, web, tests)** :
-   - si le canal `com.jufpv.pixelity/io` n'est pas enregistré (`MissingPluginException`) ou en
+   - si le canal `fr.dynatech.pixelity/io` n'est pas enregistré (`MissingPluginException`) ou en
      cas de `PlatformException`, `PlatformIo` capture l'erreur et renvoie une valeur neutre :
      `getStorageDir` → `null`, `pickDocument` → `null`, `saveDocument` → `null`,
      `shareDocument` → `false` ; l'interface affiche « Enregistrement annulé »/« Partage
@@ -215,7 +215,7 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
 - [x] Le manifeste Android ne déclare aucune permission de stockage (`READ_EXTERNAL_STORAGE`,
       `WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES` absentes) et
       aucun dialogue de permission n'apparaît à l'import, l'enregistrement ou le partage.
-- [x] Le canal `MethodChannel('com.jufpv.pixelity/io')` expose exactement `getStorageDir`,
+- [x] Le canal `MethodChannel('fr.dynatech.pixelity/io')` expose exactement `getStorageDir`,
       `pickDocument`, `saveDocument`, `shareDocument` (canal Kotlin + tests Flutter mockés) ;
       signatures réelles : `{name, bytes}` pour pick, nom pour save, booléen pour share.
 - [ ] `pickDocument` ouvre `ACTION_OPEN_DOCUMENT`, lit le flux via `ContentResolver`, renvoie
@@ -224,7 +224,7 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
       `ContentResolver.openOutputStream`, renvoie l'URI et le nom ; annuler ne crée aucun
       fichier ; les octets relus par le décodeur Rust redonnent un document/une image identique.
 - [x] `shareDocument` écrit le cache (`cacheDir/shared`), obtient une URI `FileProvider`
-      (`com.jufpv.pixelity.fileprovider`, `cache-path shared/`), lance `ACTION_SEND` avec
+      (`fr.dynatech.pixelity.fileprovider`, `cache-path shared/`), lance `ACTION_SEND` avec
       `FLAG_GRANT_READ_URI_PERMISSION` et le MIME demandé ; aucune URI `file://` exposée ;
       cache non purgé/plafonné en M6 (limite).
 - [x] Aller-retour logique sans perte au niveau octets/session (export réel, `.imgn` FFI, canal
@@ -247,7 +247,7 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
 
 - La référence macOS utilise son propre modèle de documents/partage ; nous adoptons
   exclusivement les mécanismes Android standards (SAF et `ShareSheet` système) et un canal
-  MethodChannel propre (`com.jufpv.pixelity/io`), sans équivalent Apple.
+  MethodChannel propre (`fr.dynatech.pixelity/io`), sans équivalent Apple.
 - Aucune permission de stockage large n'est demandée : l'application ne liste jamais le
   stockage de l'appareil ; seul le sélecteur système accorde l'accès aux fichiers choisis.
   Le répertoire de travail et l'autosave restent dans le stockage privé de l'application.
@@ -294,4 +294,4 @@ ACTION_SEND) ; aucune bibliothèque ni composant propriétaire.
 
 | Date | Jalon | Résultat | Preuve |
 |---|---|---|---|
-| 2026-12-14 | M6 | Livré et vérifié localement (hôte + APK debug compilé ; **appareil réel à tester**) | `ui/android/app/src/main/kotlin/com/jufpv/pixelity/MainActivity.kt` (canal `com.jufpv.pixelity/io` : `getStorageDir` = `filesDir/autosave`, `pickDocument` `ACTION_OPEN_DOCUMENT`, `saveDocument` `ACTION_CREATE_DOCUMENT`, `shareDocument` `FileProvider` + `ACTION_SEND`, executor dédié) ; `ui/android/app/src/main/AndroidManifest.xml` (`FileProvider`, aucune permission de stockage) ; `res/xml/file_paths.xml` (`cache-path shared/`) ; `ui/lib/data/platform_io.dart` ; `ui/test/m6_io_test.dart` (15 tests avec `PlatformIo` mocké). Limites : test sur appareil/émulateur SAF et `ShareSheet` non fait, cache non purgé, pas de plafond 512 Mio, codes d'erreur secondaires non implémentés, copie presse-papiers V1. |
+| 2026-12-14 | M6 | Livré et vérifié localement (hôte + APK debug compilé ; **appareil réel à tester**) | `ui/android/app/src/main/kotlin/fr/dynatech/pixelity/MainActivity.kt` (canal `fr.dynatech.pixelity/io` : `getStorageDir` = `filesDir/autosave`, `pickDocument` `ACTION_OPEN_DOCUMENT`, `saveDocument` `ACTION_CREATE_DOCUMENT`, `shareDocument` `FileProvider` + `ACTION_SEND`, executor dédié) ; `ui/android/app/src/main/AndroidManifest.xml` (`FileProvider`, aucune permission de stockage) ; `res/xml/file_paths.xml` (`cache-path shared/`) ; `ui/lib/data/platform_io.dart` ; `ui/test/m6_io_test.dart` (15 tests avec `PlatformIo` mocké). Limites : test sur appareil/émulateur SAF et `ShareSheet` non fait, cache non purgé, pas de plafond 512 Mio, codes d'erreur secondaires non implémentés, copie presse-papiers V1. |

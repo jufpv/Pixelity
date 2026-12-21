@@ -29,7 +29,7 @@ livraison et considère la mention M8 comme un libellé anticipé.
   à 2048 px (1024 px pendant un trait) et ne demande qu'une frame en vol. **Une copie par
   frame** est donc assumée aujourd'hui.
 - Android : `minSdk 24`, `targetSdk 36`, `MainActivity.kt` ne porte que le canal
-  `com.jufpv.pixelity/io` (SAF/partage, ADR-0028). Aucun `TextureRegistry`, `SurfaceTexture`,
+  `fr.dynatech.pixelity/io` (SAF/partage, ADR-0028). Aucun `TextureRegistry`, `SurfaceTexture`,
   `ImageReader` ni surface native n'est branché ; Flutter n'affiche le canevas que sous forme
   d'`ui.Image` décodée.
 - Sécurité : le workspace déclare `unsafe_code = "forbid"` dans `[workspace.lints.rust]` et
@@ -340,10 +340,10 @@ externe est indispensable (nouvel ADR requis).
 - ADR-0001 (pont FFI), ADR-0002 (rendu CPU/GPU), ADR-0003/0022 (couleur linéaire),
   ADR-0007 (tuiles/cache), ADR-0017 (historique COW), ADR-0018 (modèle de rendu),
   ADR-0019 (sélections/masques), ADR-0021 (recadrage/transformations), ADR-0023/0024
-  (réglages, aperçu temps réel), ADR-0028 (canal Android `com.jufpv.pixelity/io`),
+  (réglages, aperçu temps réel), ADR-0028 (canal Android `fr.dynatech.pixelity/io`),
   ADR-0029/0030/0031 (assets vecteur/texte/styles CPU), ADR-0032 (perf 60 fps),
   ADR-0033 (effets/retouche M8)
 - `core/pixelity-render-gpu/src/lib.rs`, `core/pixelity-render-cpu/src/{renderer.rs,cache.rs}`,
   `core/pixelity-core/src/{render.rs,blend.rs,adjustments.rs,effects.rs,metrics.rs}`,
   `core/pixelity-ffi/src/api/{engine.rs,dto.rs}`, `ui/lib/features/editor/canvas_view.dart`,
-  `ui/lib/data/ffi_session.dart`, `ui/android/app/src/main/kotlin/com/jufpv/pixelity/MainActivity.kt`
+  `ui/lib/data/ffi_session.dart`, `ui/android/app/src/main/kotlin/fr/dynatech/pixelity/MainActivity.kt`

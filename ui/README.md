@@ -13,7 +13,7 @@ en S »), le sélecteur de profil dans le panneau Couleur, l'anti-rebond 16 ms e
 le retrait du filtre Dart sur les frames Rust, avec le pont FFI 0.5.0.
 **M6** branche l'import/export réel (`exportDocumentFile`, `saveNativeDocument`,
 `openDocumentBytes`), le stockage/reprise autosave (`configureStorage`,
-`recoverAutosave`), le canal natif Android `com.jufpv.pixelity/io` (`PlatformIo` :
+`recoverAutosave`), le canal natif Android `fr.dynatech.pixelity/io` (`PlatformIo` :
 `getStorageDir`, `pickDocument`, `saveDocument`, `shareDocument`), le choix
 `.imgn`/image par signature dans Rust et la bannière « Session récupérée », avec
 le pont FFI 0.6.0. `MockSession` reste le double de test.
@@ -75,7 +75,7 @@ lib/
   data/
     mock_session.dart      implémentation locale (double de test, M6 en mémoire)
     ffi_session.dart       adaptateur du pont Rust (contrat 0.6.0)
-    platform_io.dart       canal natif Android com.jufpv.pixelity/io
+    platform_io.dart       canal natif Android fr.dynatech.pixelity/io
   src/rust/                bindings Dart générés par flutter_rust_bridge (ne pas éditer)
   features/
     documents/             écran d'accueil, nouveau document
@@ -111,11 +111,11 @@ rust_builder/              intégration Gradle (cargokit) de core/pixelity-ffi
 - **`rust_builder/`** (cargokit) est branché au projet Android : Gradle compile
   `core/pixelity-ffi` pour les ABI demandées (`arm64-v8a`, `x86_64`), sans script manuel.
   En cas d'échec, `../tools/build_rust_android.sh` isole le problème NDK/Rust.
-- **Canal Android M6** : `MainActivity.kt` expose `MethodChannel('com.jufpv.pixelity/io')`
+- **Canal Android M6** : `MainActivity.kt` expose `MethodChannel('fr.dynatech.pixelity/io')`
   avec `getStorageDir` (`filesDir/autosave`), `pickDocument`
   (`ACTION_OPEN_DOCUMENT`, lecture `ContentResolver`), `saveDocument`
   (`ACTION_CREATE_DOCUMENT`), `shareDocument` (cache privé + `FileProvider`
-  `com.jufpv.pixelity.fileprovider` + `ACTION_SEND`). Aucune permission de
+  `fr.dynatech.pixelity.fileprovider` + `ACTION_SEND`). Aucune permission de
   stockage ; `AndroidManifest.xml` déclare le `FileProvider` et
   `res/xml/file_paths.xml` limite le partage. Hors Android/test, `PlatformIo`
   retombe proprement sur `null`/`false` (`MissingPluginException` capturée).

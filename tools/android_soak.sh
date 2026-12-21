@@ -22,7 +22,7 @@ usage() {
 Usage : tools/android_soak.sh [options]
 
   --serial <id>             Sérial adb (défaut : premier appareil prêt)
-  --package <pkg>           Package testé (défaut : com.jufpv.pixelity)
+  --package <pkg>           Package testé (défaut : fr.dynatech.pixelity)
   --duration <durée>        8h, 30m, 120s ou entier en secondes (défaut : 8h)
   --hours <n> / --minutes <n> / --seconds <n>
   --short                   Raccourci CI : durée 120 s (sauf --duration explicite)
@@ -88,7 +88,7 @@ json_escape() {
 }
 
 SERIAL="${ANDROID_SERIAL:-}"
-PACKAGE="com.jufpv.pixelity"
+PACKAGE="fr.dynatech.pixelity"
 DURATION_RAW=""
 SHORT=0
 THROTTLE=300

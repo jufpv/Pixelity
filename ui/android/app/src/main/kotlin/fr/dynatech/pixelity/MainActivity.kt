@@ -1,4 +1,4 @@
-package com.jufpv.pixelity
+package fr.dynatech.pixelity
 
 import android.app.Activity
 import android.content.ClipData
@@ -17,7 +17,7 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
 
     private companion object {
-        const val CHANNEL = "com.jufpv.pixelity/io"
+        const val CHANNEL = "fr.dynatech.pixelity/io"
         const val EXTRA_RENDERER = "pixelity_renderer"
         const val REQUEST_PICK = 4101
         const val REQUEST_SAVE = 4102
@@ -101,7 +101,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         // Permet de forcer le moteur de rendu depuis adb sans reconstruire :
-        //   adb shell am start -n com.jufpv.pixelity/.MainActivity \
+        //   adb shell am start -n fr.dynatech.pixelity/.MainActivity \
         //       --es pixelity_renderer cpu
         // `Os.setenv` est une API publique Android ; le cœur Rust lit
         // `PIXELITY_RENDERER` à la création de session (auto/cpu/gpu).

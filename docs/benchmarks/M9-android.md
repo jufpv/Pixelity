@@ -66,7 +66,7 @@ Ou via le script (gère l'absence d'appareil et journalise) :
 ```bash
 ./tools/android_metrics.sh \
   --serial emulator-5554 \
-  --package com.jufpv.pixelity \
+  --package fr.dynatech.pixelity \
   --apk dist/pixelity-<version>-arm64-v8a-release.apk \
   --runs 5 \
   --out dist/android-metrics

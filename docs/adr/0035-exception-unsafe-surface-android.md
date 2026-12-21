@@ -57,4 +57,4 @@ et `ANativeWindow_release` pour obtenir et conserver le handle natif.
 - ADR-0034 (rendu GPU `wgpu` et zéro-copie Android, clause de sécurité amendée)
 - `core/pixelity-ffi/src/android_surface.rs`
 - `core/pixelity-render-gpu/src/surface.rs`
-- `ui/android/app/src/main/kotlin/com/jufpv/pixelity/ZeroCopyTexturePlugin.kt`
+- `ui/android/app/src/main/kotlin/fr/dynatech/pixelity/ZeroCopyTexturePlugin.kt`

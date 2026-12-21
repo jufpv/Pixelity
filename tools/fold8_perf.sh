@@ -31,7 +31,7 @@ Usage : tools/fold8_perf.sh [options]
   --runs <n>             Nombre de passes pinceau + pan (défaut : 3)
   --stroke-ms <ms>       Durée des gestes `input swipe` en ms (défaut : 2000)
   --startup-wait <s>     Attente après lancement avant lecture logcat (défaut : 5)
-  --package <pkg>        Package mesuré (défaut : com.jufpv.pixelity)
+  --package <pkg>        Package mesuré (défaut : fr.dynatech.pixelity)
   --no-zoom              Désactive les sauts de zoom (uiautomator)
   --no-fail              Sort 0 même en cas d'échec critique (renderer/erreurs)
   -h, --help             Cette aide
@@ -83,7 +83,7 @@ now_ms() {
   python3 -c 'import time; print(int(time.time() * 1000))'
 }
 
-PACKAGE="com.jufpv.pixelity"
+PACKAGE="fr.dynatech.pixelity"
 SERIAL="${ANDROID_SERIAL:-}"
 OUT="$ROOT/dist/fold8-perf"
 APK=""

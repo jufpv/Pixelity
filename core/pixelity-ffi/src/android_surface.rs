@@ -102,7 +102,7 @@ fn surface_key(surface_id: jlong) -> Option<u64> {
 /// Correspond à `nativeRegisterSurface(surfaceId: Long, surface: Surface, width: Int, height: Int): Boolean`.
 /// Retourne vrai si la fenêtre native a été acquise et enregistrée.
 #[no_mangle]
-pub extern "system" fn Java_com_jufpv_pixelity_ZeroCopyTexturePlugin_nativeRegisterSurface<
+pub extern "system" fn Java_fr_dynatech_pixelity_ZeroCopyTexturePlugin_nativeRegisterSurface<
     'local,
 >(
     env: JNIEnv<'local>,
@@ -148,7 +148,9 @@ pub extern "system" fn Java_com_jufpv_pixelity_ZeroCopyTexturePlugin_nativeRegis
 ///
 /// Correspond à `nativeResizeSurface(surfaceId: Long, width: Int, height: Int)`.
 #[no_mangle]
-pub extern "system" fn Java_com_jufpv_pixelity_ZeroCopyTexturePlugin_nativeResizeSurface<'local>(
+pub extern "system" fn Java_fr_dynatech_pixelity_ZeroCopyTexturePlugin_nativeResizeSurface<
+    'local,
+>(
     _env: JNIEnv<'local>,
     _class: JObject<'local>,
     surface_id: jlong,
@@ -172,7 +174,7 @@ pub extern "system" fn Java_com_jufpv_pixelity_ZeroCopyTexturePlugin_nativeResiz
 ///
 /// Correspond à `nativeUnregisterSurface(surfaceId: Long)`.
 #[no_mangle]
-pub extern "system" fn Java_com_jufpv_pixelity_ZeroCopyTexturePlugin_nativeUnregisterSurface<
+pub extern "system" fn Java_fr_dynatech_pixelity_ZeroCopyTexturePlugin_nativeUnregisterSurface<
     'local,
 >(
     _env: JNIEnv<'local>,
