@@ -203,4 +203,68 @@ void main() {
       expect(tester.getRect(tools).left, closeTo(toolsBefore.left, 1));
     },
   );
+
+  testWidgets(
+    'la zone de scroll des outils laisse passer les gestes au-dessus et en dessous',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(500, 900);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
+      var backgroundTaps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned.fill(
+                  child: GestureDetector(
+                    key: const ValueKey('tools-background'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => backgroundTaps++,
+                    child: const ColoredBox(color: Colors.black),
+                  ),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 46,
+                  child: ToolRailSidebar(session: session),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final scroll = tester.getRect(
+        find.byKey(const ValueKey('tool-rail-scroll')),
+      );
+      expect(scroll.top, greaterThan(20));
+      expect(scroll.bottom, lessThan(880));
+      final centerX = scroll.center.dx;
+
+      // Au-dessus et en dessous des outils : le geste traverse jusqu'au fond.
+      await tester.tapAt(Offset(centerX, scroll.top - 30));
+      await tester.pump();
+      expect(backgroundTaps, 1);
+      await tester.tapAt(Offset(centerX, scroll.bottom + 30));
+      await tester.pump();
+      expect(backgroundTaps, 2);
+
+      // Sur un bouton d'outil : le geste est bien intercepté par le bouton.
+      await tester.tapAt(
+        tester.getCenter(find.byKey(const ValueKey('rail-tool-photo'))),
+      );
+      await tester.pump();
+      expect(backgroundTaps, 2);
+      expect(session.activeToolId, 'photo');
+    },
+  );
 }

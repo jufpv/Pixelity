@@ -15,16 +15,17 @@ const double pillColumnShadowOverflow = 96;
 ///
 /// Le contenu est centré verticalement quand il tient dans la hauteur
 /// disponible, puis défile en bloc (sans liste interne scrollable) lorsqu'il la
-/// dépasse. Les ombres débordent horizontalement, tandis que le `ClipRect`
-/// limite le débordement vertical au viewport de la colonne pour ne jamais
-/// recouvrir l'en-tête ou le pied de l'écran.
+/// dépasse. La zone de scroll ne prend que la hauteur réelle du contenu tant
+/// qu'il tient : les zones vides au-dessus et au-dessous laissent passer les
+/// gestes vers le canevas. Les ombres débordent horizontalement, tandis que le
+/// `ClipRect` limite le débordement vertical au viewport de la colonne pour ne
+/// jamais recouvrir l'en-tête ou le pied de l'écran.
 class FlexiblePillColumn extends StatefulWidget {
   const FlexiblePillColumn({
     super.key,
     required this.child,
     this.scrollKey,
     this.width = pillColumnWidth,
-    this.alignment = Alignment.center,
   });
 
   final Widget child;
@@ -34,10 +35,6 @@ class FlexiblePillColumn extends StatefulWidget {
 
   /// Largeur cible de la colonne ; bornée par l'espace disponible.
   final double width;
-
-  /// Alignement du contenu lorsqu'il tient dans la hauteur disponible :
-  /// centré verticalement comme le rail d'outils.
-  final AlignmentGeometry alignment;
 
   @override
   State<FlexiblePillColumn> createState() => _FlexiblePillColumnState();
@@ -77,12 +74,7 @@ class _FlexiblePillColumnState extends State<FlexiblePillColumn> {
               physics: const ClampingScrollPhysics(),
               clipBehavior: Clip.none,
               padding: const EdgeInsets.symmetric(vertical: 28),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: height > 56 ? height - 56 : 0,
-                ),
-                child: Align(alignment: widget.alignment, child: content),
-              ),
+              child: content,
             ),
           ),
         );
@@ -108,7 +100,6 @@ class _FlexiblePillColumnState extends State<FlexiblePillColumn> {
                     child: SizedBox(
                       key: _viewportKey,
                       width: columnWidth,
-                      height: height,
                       child: scroll,
                     ),
                   ),

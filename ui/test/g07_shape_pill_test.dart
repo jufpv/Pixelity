@@ -536,8 +536,13 @@ void main() {
     );
     expect(zone.right, closeTo(1200 - 8, 1));
     expect(zone.left, closeTo(1200 - 8 - 46, 1));
-    expect(zone.top, closeTo(62, 1));
-    expect(zone.bottom, closeTo(900 - 8, 1));
+    // La zone de scroll prend la hauteur réelle du contenu (et non toute la
+    // colonne) et reste centrée verticalement : les zones vides au-dessus et
+    // au-dessous laissent passer les gestes.
+    expect(zone.top, greaterThan(62));
+    expect(zone.bottom, lessThan(900 - 8));
+    expect(zone.center.dy, closeTo((62 + 900 - 8) / 2, 1));
+    expect(zone.height, closeTo(second.bottom - close.top + 56, 1));
     // La croix de fermeture est en tête du contenu scrollable, suivie des
     // pilules d'options ; le groupe est centré verticalement dans la colonne
     // comme la colonne des outils de base.
