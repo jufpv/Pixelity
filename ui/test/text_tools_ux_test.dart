@@ -43,12 +43,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsNWidgets(2));
+      expect(find.byType(BottomPill), findsOneWidget);
       expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('bottom-pill-text-align')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('text-align-button')), findsOneWidget);
+      expect(find.byKey(const ValueKey('text-align-left')), findsNothing);
       expect(
         find.byKey(const ValueKey('bottom-pill-text-actions')),
         findsNothing,
@@ -175,25 +173,22 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
       await tester.pumpAndSettle();
 
-      // Une pilule principale regroupe couleur, police, graisse, réglages
-      // typographiques puis le bouton Plus d'options ; une petite pilule
-      // distincte porte les 4 icônes d'alignement.
-      expect(find.byType(BottomPill), findsNWidgets(2));
+      // Une seule pilule regroupe couleur, police, graisse, alignement,
+      // réglages typographiques puis le bouton Plus d'options ; les 4 options
+      // d'alignement ne s'affichent qu'après appui sur le bouton dédié.
+      expect(find.byType(BottomPill), findsOneWidget);
       final textPill = find.byKey(const ValueKey('bottom-pill-text'));
       expect(textPill, findsOneWidget);
       expect(tester.getSize(textPill).width, 46);
-      expect(tester.getSize(textPill).height, 7 * 40 + 6);
-      final alignPill = find.byKey(const ValueKey('bottom-pill-text-align'));
-      expect(alignPill, findsOneWidget);
-      expect(tester.getSize(alignPill).width, 46);
-      expect(tester.getSize(alignPill).height, 4 * 40 + 6);
+      expect(tester.getSize(textPill).height, 8 * 40 + 6);
+      expect(find.byKey(const ValueKey('text-align-button')), findsOneWidget);
       for (final key in const [
         'text-align-left',
         'text-align-center',
         'text-align-right',
         'text-align-justify',
       ]) {
-        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
       }
       final editButton = find.byKey(const ValueKey('text-edit-button'));
       expect(
@@ -212,6 +207,7 @@ void main() {
         'control-color-tool:text-color',
         'text-font-button',
         'text-weight-button',
+        'text-align-button',
         'control-slider-tool:text-size',
         'control-slider-tool:text-tracking',
         'control-slider-tool:text-lineHeight',
@@ -286,7 +282,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
       await tester.pumpAndSettle();
 
-      // Alignement : 4 icônes dans une petite pilule dédiée.
+      // Alignement : un seul bouton ouvre la pilule des 4 options.
+      final alignButton = find.byKey(const ValueKey('text-align-button'));
+      expect(alignButton, findsOneWidget);
+      expect(find.byKey(const ValueKey('text-align-left')), findsNothing);
+      await tester.tap(alignButton);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('bottom-pill-text-align')),
+        findsOneWidget,
+      );
       final leftButton = find.byKey(const ValueKey('text-align-left'));
       final centerButton = find.byKey(const ValueKey('text-align-center'));
       expect(leftButton, findsOneWidget);
@@ -295,8 +300,25 @@ void main() {
       await tester.tap(centerButton);
       await tester.pumpAndSettle();
       expect(session.selectedLayer!.text!.align, 'center');
-      expect(tester.widget<PillButton>(centerButton).active, isTrue);
-      expect(tester.widget<PillButton>(leftButton).active, isFalse);
+      expect(find.byKey(const ValueKey('text-align-center')), findsNothing);
+      expect(
+        find.descendant(
+          of: alignButton,
+          matching: find.byIcon(Icons.format_align_center),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(alignButton);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<PillButton>(find.byKey(const ValueKey('text-align-center')))
+            .active,
+        isTrue,
+      );
+      await tester.tap(alignButton);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('text-align-center')), findsNothing);
 
       // Police : fenêtre flottante avec menu déroulant.
       final fontButton = find.byKey(const ValueKey('text-font-button'));

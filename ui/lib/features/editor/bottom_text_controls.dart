@@ -65,6 +65,20 @@ void _setTextNumericValue(
   session.updateTextLayer(layer.id, next);
 }
 
+const List<(String, String, IconData)> _textAlignments = [
+  ('left', 'Gauche', Icons.format_align_left),
+  ('center', 'Centré', Icons.format_align_center),
+  ('right', 'Droite', Icons.format_align_right),
+  ('justify', 'Justifié', Icons.format_align_justify),
+];
+
+IconData _alignmentIcon(String value) {
+  for (final (alignValue, _, icon) in _textAlignments) {
+    if (alignValue == value) return icon;
+  }
+  return Icons.format_align_left;
+}
+
 const Map<String, int> _textWeightLabels = <String, int>{
   'Light 300': 300,
   'Regular 400': 400,
@@ -238,6 +252,7 @@ class _BottomTextControlsState extends State<BottomTextControls> {
                   onTap: () => _toggleWindow('weight'),
                 ),
               ),
+              _BottomTextAlignButton(session: session),
               _BottomTextSliderButtons(
                 session: session,
                 ownerId: _textOwnerId,
@@ -267,42 +282,125 @@ class _BottomTextControlsState extends State<BottomTextControls> {
   }
 }
 
-/// Petite pilule d'alignement du texte : quatre boutons-icônes.
-class BottomTextAlignControls extends StatelessWidget {
-  const BottomTextAlignControls({super.key, required this.session});
+/// Bouton unique d'alignement : ouvre une petite pilule avec les 4 options.
+class _BottomTextAlignButton extends StatefulWidget {
+  const _BottomTextAlignButton({required this.session});
 
   final PixelitySession session;
 
-  static const List<(String, String, IconData)> _alignments = [
-    ('left', 'Gauche', Icons.format_align_left),
-    ('center', 'Centré', Icons.format_align_center),
-    ('right', 'Droite', Icons.format_align_right),
-    ('justify', 'Justifié', Icons.format_align_justify),
-  ];
+  @override
+  State<_BottomTextAlignButton> createState() => _BottomTextAlignButtonState();
+}
+
+class _BottomTextAlignButtonState extends State<_BottomTextAlignButton>
+    with SharedBackdropGroupState<_BottomTextAlignButton> {
+  final OverlayPortalController _portal = OverlayPortalController();
+  final LayerLink _link = LayerLink();
+  final GlobalKey _triggerKey = GlobalKey();
+  final Object _tapGroup = Object();
+  bool _open = false;
+
+  void _toggle() {
+    if (_open && _portal.isShowing) {
+      _close();
+      return;
+    }
+    setState(() => _open = true);
+    _portal.show();
+  }
+
+  void _close() {
+    if (!_open && !_portal.isShowing) return;
+    _portal.hide();
+    if (mounted) setState(() => _open = false);
+  }
+
+  void _select(String label, String value) {
+    _applyTextAlign(widget.session, label, value);
+    _close();
+  }
+
+  Widget _popup(BuildContext overlayContext) {
+    if (!_open) return const SizedBox.shrink();
+    const popupWidth = 4 * PillButton.width + 6;
+    const popupHeight = PillButton.height + 6;
+    return Align(
+      alignment: Alignment.topLeft,
+      child: PillPopupFollower(
+        link: _link,
+        triggerKey: _triggerKey,
+        popupWidth: popupWidth,
+        popupHeight: popupHeight,
+        child: TapRegion(
+          groupId: _tapGroup,
+          onTapOutside: (_) => _close(),
+          child: ListenableBuilder(
+            listenable: widget.session,
+            builder: (context, _) {
+              final current = _currentTextAlign(widget.session);
+              return inSharedBackdropGroup(
+                KeyedSubtree(
+                  key: const ValueKey('text-align-popup'),
+                  child: Pill(
+                    key: const ValueKey('bottom-pill-text-align'),
+                    axis: Axis.horizontal,
+                    child: BottomPillAxisScope(
+                      axis: Axis.horizontal,
+                      child: BottomPillLayout(
+                        children: [
+                          for (final (value, label, icon) in _textAlignments)
+                            KeyedSubtree(
+                              key: ValueKey('text-align-$label'),
+                              child: SizedBox(
+                                width: PillButton.width,
+                                child: PillButton(
+                                  key: ValueKey('text-align-$value'),
+                                  icon: icon,
+                                  tooltip: label,
+                                  active: current == value,
+                                  onTap: () => _select(label, value),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: session,
+      listenable: widget.session,
       builder: (context, _) {
-        final current = _currentTextAlign(session);
-        return BottomPillLayout(
-          children: [
-            for (final (value, label, icon) in _alignments)
-              KeyedSubtree(
-                key: ValueKey('text-align-$label'),
-                child: SizedBox(
-                  width: PillButton.width,
-                  child: PillButton(
-                    key: ValueKey('text-align-$value'),
-                    icon: icon,
-                    tooltip: label,
-                    active: current == value,
-                    onTap: () => _applyTextAlign(session, label, value),
-                  ),
+        final current = _currentTextAlign(widget.session);
+        return OverlayPortal(
+          controller: _portal,
+          overlayChildBuilder: _popup,
+          child: CompositedTransformTarget(
+            key: _triggerKey,
+            link: _link,
+            child: TapRegion(
+              groupId: _tapGroup,
+              child: SizedBox(
+                width: PillButton.width,
+                child: PillButton(
+                  key: const ValueKey('text-align-button'),
+                  icon: _alignmentIcon(current),
+                  tooltip: 'Alignement',
+                  active: _open,
+                  onTap: _toggle,
                 ),
               ),
-          ],
+            ),
+          ),
         );
       },
     );

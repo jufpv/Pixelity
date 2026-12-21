@@ -105,10 +105,8 @@ void main() {
     expect(find.byKey(const ValueKey('text-align-choice')), findsNothing);
     expect(find.byKey(const ValueKey('text-font-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('text-weight-button')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('bottom-pill-text-align')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('text-align-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('text-align-left')), findsNothing);
   });
 
   testWidgets(
