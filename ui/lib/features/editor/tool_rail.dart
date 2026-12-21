@@ -135,10 +135,7 @@ class ToolRail extends StatelessWidget {
     final hasSelection = selectedKinds.isNotEmpty;
     final allRaster =
         hasSelection && selectedKinds.every((kind) => kind == LayerKind.raster);
-    final allVector =
-        hasSelection && selectedKinds.every((kind) => kind == LayerKind.vector);
     final showRasterTools = allRaster;
-    final showVectorTools = allVector;
     final sharedContentTools =
         hasSelection &&
         selectedKinds.every(
@@ -299,14 +296,15 @@ class ToolRail extends StatelessWidget {
         ),
       );
     }
-    if (showPills && showVectorTools) {
-      addPill(
-        toolList(
-          key: const ValueKey('rail-pill-vector-tools'),
-          groups: vectorGroups,
-        ),
-      );
-    }
+    // La pilule vectorielle reste affichée en permanence, quel que soit le
+    // type de calque actif : une forme crée toujours un nouveau calque
+    // vectoriel.
+    addPill(
+      toolList(
+        key: const ValueKey('rail-pill-vector-tools'),
+        groups: vectorGroups,
+      ),
+    );
     if (showPills && showRasterTools) {
       // Sélection de pixels et Sélection par couleur : réservées au calque
       // pixel actif, juste avant les outils de dessin.

@@ -3,7 +3,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
 import 'package:pixelity/features/editor/canvas_zoom.dart';
@@ -91,6 +93,60 @@ void main() {
       image.dispose();
     });
   });
+
+  testWidgets(
+    'le cadre du calque sélectionné reste visible en Main et avec l\'outil Texte',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 400);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(name: 'Cadre', width: 100, height: 100),
+      );
+      session.addVectorLayer(
+        const VectorData(
+          path: VectorPathData([
+            SubpathData(
+              nodes: [
+                PathNodeData(point: VectorPointData(20, 20)),
+                PathNodeData(point: VectorPointData(70, 20)),
+                PathNodeData(point: VectorPointData(70, 70)),
+                PathNodeData(point: VectorPointData(20, 70)),
+              ],
+              closed: true,
+            ),
+          ]),
+        ),
+        name: 'Rectangle',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CanvasPane(session: session, zoom: CanvasZoom()),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      for (final tool in const ['hand', 'text']) {
+        session.selectTool(tool);
+        await tester.pump();
+        final overlay = find.byKey(const ValueKey('canvas-overlay'));
+        expect(overlay, findsOneWidget, reason: tool);
+        final painter = tester.widget<CustomPaint>(overlay).painter as dynamic;
+        expect(
+          (painter.selectedLayerOutlines as List).length,
+          1,
+          reason: 'cadre visible pour $tool',
+        );
+      }
+    },
+  );
 
   testWidgets(
     'le débordement d\'un tracé vectoriel est masqué hors du document',

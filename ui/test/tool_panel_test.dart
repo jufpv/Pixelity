@@ -100,8 +100,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Sur un calque raster : pilule principale, Disposition + Recadrage,
-    // outils texte, sélection pixel, dessin puis photo ; les pilules
-    // vectorielle et booléenne ne sont pas proposées.
+    // outils texte, pilule vectorielle permanente, sélection pixel, dessin
+    // puis photo ; la pilule booléenne n'est pas proposée.
     expect(
       find.byKey(const ValueKey('rail-pill-drawing-tools')),
       findsOneWidget,
@@ -112,7 +112,10 @@ void main() {
     );
     expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-image-tools')), findsNothing);
-    expect(find.byKey(const ValueKey('rail-pill-vector-tools')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('rail-pill-vector-tools')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-crop-tools')), findsOneWidget);
     expect(
@@ -407,10 +410,10 @@ void main() {
     expect(find.byKey(const ValueKey('rail-tool-fill')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-detailBrush')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-patch')), findsNothing);
-    // Les outils vectoriels sont masqués sur un calque raster, mais les
-    // outils texte restent disponibles pour créer un texte sur ce calque.
-    expect(find.byKey(const ValueKey('rail-tool-pen')), findsNothing);
-    expect(find.byKey(const ValueKey('rail-tool-shape')), findsNothing);
+    // Les outils vectoriels restent disponibles sur un calque raster : une
+    // forme crée toujours un nouveau calque vectoriel.
+    expect(find.byKey(const ValueKey('rail-tool-pen')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-tool-shape')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-tool-text')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-tool-pathText')), findsNothing);
     // Les boutons inactifs ont une icône blanche ; l'outil actif (pinceau)
@@ -460,7 +463,7 @@ void main() {
     final primaryIds = ['layerSelect', 'select'];
     expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-wand')), findsNothing);
-    expect(find.byKey(const ValueKey('rail-tool-nodes')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-tool-nodes')), findsOneWidget);
     for (final id in primaryIds) {
       final expectedPill = pillById[id]!;
       expect(
@@ -1713,12 +1716,15 @@ void main() {
       final textRect = tester.getRect(
         find.byKey(const ValueKey('rail-pill-text-tools')),
       );
+      final vectorRect = tester.getRect(
+        find.byKey(const ValueKey('rail-pill-vector-tools')),
+      );
       final drawingRect = tester.getRect(
         find.byKey(const ValueKey('rail-pill-drawing-tools')),
       );
       // La pilule Sélection de calque est en tête (la Main n'a pas de
-      // bouton), suivie de Disposition, Recadrage, outils texte, sélection
-      // pixel puis dessin.
+      // bouton), suivie de Disposition, Recadrage, outils texte, outils
+      // vectoriels, sélection pixel puis dessin.
       expect(layerSelectRect.width, 46);
       expect(layerSelectRect.height, 40 + 6);
       expect(layerSelectRect.right, closeTo(1200 - 8, 0.5));
@@ -1732,12 +1738,14 @@ void main() {
       expect(layerSelectRect.bottom, lessThan(arrangeRect.top));
       expect(arrangeRect.bottom, lessThan(cropRect.top));
       expect(cropRect.top, lessThan(textRect.top));
-      expect(textRect.top, lessThan(selectionRect.top));
+      expect(textRect.top, lessThan(vectorRect.top));
+      expect(vectorRect.top, lessThan(selectionRect.top));
       expect(selectionRect.top, lessThan(drawingRect.top));
       expect(arrangeRect.top - layerSelectRect.bottom, closeTo(6, 0.5));
       expect(cropRect.top - arrangeRect.bottom, closeTo(6, 0.5));
       expect(textRect.top - cropRect.bottom, closeTo(6, 0.5));
-      expect(selectionRect.top - textRect.bottom, closeTo(6, 0.5));
+      expect(vectorRect.top - textRect.bottom, closeTo(6, 0.5));
+      expect(selectionRect.top - vectorRect.bottom, closeTo(6, 0.5));
       expect(docRect.center.dx, lessThan(600));
       for (final key in const [
         'rail-pill-layer-select-tools',
@@ -1960,12 +1968,15 @@ void main() {
         findsNothing,
       );
       expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('rail-pill-vector-tools')),
+        findsOneWidget,
+      );
       for (final key in const [
         'rail-pill-selection-tools',
         'rail-pill-arrange-tools',
         'rail-pill-crop-tools',
         'rail-pill-text-tools',
-        'rail-pill-vector-tools',
         'rail-pill-drawing-tools',
         'rail-pill-photo-tools',
       ]) {
@@ -2009,7 +2020,7 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('rail-pill-vector-tools')),
-        findsNothing,
+        findsOneWidget,
       );
 
       // Calque vectoriel : pilules vectorielle et texte, sans bouton Booléens
@@ -2042,7 +2053,7 @@ void main() {
       );
       expect(find.byKey(const ValueKey('rail-tool-shape')), findsOneWidget);
 
-      // Calque texte : seule la pilule texte est proposée.
+      // Calque texte : pilules texte et vectorielle permanente.
       session.selectLayer('l-title');
       await tester.pumpAndSettle();
       expect(
@@ -2051,7 +2062,7 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('rail-pill-vector-tools')),
-        findsNothing,
+        findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey('rail-pill-drawing-tools')),
@@ -2069,7 +2080,8 @@ void main() {
       expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
       expect(find.byKey(const ValueKey('rail-tool-crop')), findsOneWidget);
 
-      // Calque de réglage sans type de contenu : pilules principales seules.
+      // Calque de réglage sans type de contenu : pilules principales et
+      // vectorielle permanente.
       session.selectLayer('l-adjust');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('rail-pill-crop-tools')), findsNothing);
@@ -2085,7 +2097,7 @@ void main() {
       expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
       expect(
         find.byKey(const ValueKey('rail-pill-vector-tools')),
-        findsNothing,
+        findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey('rail-pill-selection-tools')),
@@ -2116,7 +2128,7 @@ void main() {
       expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
       expect(
         find.byKey(const ValueKey('rail-pill-vector-tools')),
-        findsNothing,
+        findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey('rail-pill-selection-tools')),

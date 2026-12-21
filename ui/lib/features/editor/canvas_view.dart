@@ -1158,6 +1158,8 @@ class _CanvasPaneState extends State<CanvasPane> {
                     toolId == 'warp' ||
                     _isM7Tool(toolId) ||
                     toolId == 'crop' ||
+                    toolId == 'hand' ||
+                    previousToolId == 'hand' ||
                     toolId == catalog.layerSelectToolId)) ||
             (_isWarpMode(session) && selectedLayerChanged) ||
             (toolId == 'nodes' && selectionChanged) ||
@@ -1166,6 +1168,8 @@ class _CanvasPaneState extends State<CanvasPane> {
             (toolId == 'arrange' && selectionChanged) ||
             (toolId == catalog.layerSelectToolId &&
                 (selectionChanged || multiSelectionChanged)) ||
+            (toolId == 'hand' && (selectionChanged || multiSelectionChanged)) ||
+            (toolId == 'text' && (selectionChanged || multiSelectionChanged)) ||
             (toolId == 'crop' && selectedLayerChanged))) {
       setState(() {});
     }
@@ -2169,19 +2173,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     final fill = fillGradient != null
         ? fillGradient.toFillData(shapeRect)
         : FillData.solid(fillColor);
-    final selected = session.selectedLayer;
-    if (selected != null && selected.kind == LayerKind.vector) {
-      // Sur un calque vectoriel sélectionné, la nouvelle forme est ajoutée
-      // comme sous-tracé du même calque via une commande sémantique : le cœur
-      // résout le repère du calque et fusionne la forme dans le tracé local.
-      session.appendShapeToVectorLayer(
-        selected.id,
-        geometry,
-        fill: fill,
-        stroke: stroke,
-      );
-      return;
-    }
+    // Chaque nouvelle forme crée son propre calque vectoriel, même lorsqu'un
+    // calque vectoriel est déjà sélectionné.
     session.addVectorLayer(
       VectorData(
         shape: geometry,
@@ -3052,6 +3045,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     final layerBandRect = _layerBandRect();
     final selectedLayerOutlines = <Rect>[];
     if (session.activeToolId == catalog.layerSelectToolId ||
+        session.activeToolId == 'hand' ||
+        session.activeToolId == 'text' ||
         session.selectedLayerIds.length > 1) {
       for (final layer in session.layers) {
         if (!session.selectedLayerIds.contains(layer.id)) continue;

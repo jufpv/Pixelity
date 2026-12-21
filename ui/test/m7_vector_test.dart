@@ -336,7 +336,7 @@ void main() {
   });
 
   testWidgets(
-    'outil Forme sur un calque vectoriel sélectionné ajoute un sous-tracé au même calque',
+    'outil Forme sur un calque vectoriel sélectionné crée un nouveau calque',
     (tester) async {
       final session = await _pumpCanvas(tester);
       session.addVectorLayer(
@@ -356,35 +356,43 @@ void main() {
       await _dragDoc(tester, const Offset(40, 40), const Offset(80, 80));
       await tester.pump();
 
-      expect(session.layers.length, countBefore);
-      expect(session.addedVectors.length, addedBefore);
-      expect(session.updatedVectorIds, contains(layerId));
-      final layer = session.layers.firstWhere((l) => l.id == layerId);
-      expect(layer.vector!.shape, isNull);
-      expect(layer.vector!.path.subpaths, hasLength(2));
+      expect(session.layers.length, countBefore + 1);
+      expect(session.addedVectors.length, addedBefore + 1);
+      expect(session.updatedVectorIds, isNot(contains(layerId)));
+      final previous = session.layers.firstWhere((l) => l.id == layerId);
+      expect(previous.vector!.shape, isNull);
+      expect(previous.vector!.path.subpaths, hasLength(1));
+      final created = session.selectedLayer!;
+      expect(created.id, isNot(layerId));
+      expect(created.kind, LayerKind.vector);
+      expect(created.vector!.shape!.kind, 'rectangle');
     },
   );
 
-  testWidgets('outil Forme : initialise un calque vectoriel vide sélectionné', (
-    tester,
-  ) async {
-    final session = await _pumpCanvas(tester);
-    session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
-    final layerId = session.selectedLayer!.id;
-    expect(session.selectedLayer!.vector, isNull);
-    session.selectTool('shape');
-    await tester.pump();
+  testWidgets(
+    'outil Forme : un calque vectoriel vide sélectionné reçoit un nouveau calque',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+      final layerId = session.selectedLayer!.id;
+      expect(session.selectedLayer!.vector, isNull);
+      session.selectTool('shape');
+      await tester.pump();
 
-    await _dragDoc(tester, const Offset(20, 20), const Offset(60, 50));
-    await tester.pump();
+      await _dragDoc(tester, const Offset(20, 20), const Offset(60, 50));
+      await tester.pump();
 
-    final layer = session.layers.firstWhere((l) => l.id == layerId);
-    expect(layer.vector, isNotNull);
-    expect(layer.vector!.shape, isNull);
-    expect(layer.vector!.path.subpaths, hasLength(1));
-    expect(layer.vector!.fill, isNotNull);
-    expect(session.calls, contains('appendShape:$layerId:rectangle'));
-  });
+      final previous = session.layers.firstWhere((l) => l.id == layerId);
+      expect(previous.vector, isNull);
+      final created = session.selectedLayer!;
+      expect(created.id, isNot(layerId));
+      expect(created.kind, LayerKind.vector);
+      expect(created.vector!.shape!.kind, 'rectangle');
+      expect(session.addedVectors, hasLength(1));
+      expect(session.calls, contains('addVector:rectangle'));
+      expect(session.calls, isNot(contains('appendShape:$layerId:rectangle')));
+    },
+  );
 
   testWidgets('outil Plume : trois taps puis Terminer crée un tracé ouvert', (
     tester,
