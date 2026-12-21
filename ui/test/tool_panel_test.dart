@@ -1976,6 +1976,8 @@ void main() {
         find.byKey(const ValueKey('rail-pill-text-tools')),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('rail-tool-pen')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rail-tool-shape')), findsOneWidget);
       for (final key in const [
         'rail-pill-selection-tools',
         'rail-pill-arrange-tools',
