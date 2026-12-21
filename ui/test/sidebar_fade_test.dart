@@ -122,9 +122,9 @@ void main() {
     final position = tester.state<ScrollableState>(scrollable).position;
     expect(position.maxScrollExtent, greaterThan(0));
     for (final key in const [
+      'bottom-pill-pen-mode',
       'bottom-pill-colors',
       'bottom-pill-values',
-      'bottom-pill-shapes',
     ]) {
       final pill = find.byKey(ValueKey(key));
       expect(pill, findsOneWidget, reason: key);
@@ -135,6 +135,7 @@ void main() {
         reason: key,
       );
     }
+    expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsOneWidget);
     final glass = tester.widget<GlassPanel>(
       find.descendant(
         of: find.byKey(const ValueKey('bottom-pill-colors')),

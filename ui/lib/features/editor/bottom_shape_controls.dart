@@ -21,9 +21,11 @@ class BottomShapeShapesControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<String>(
-      valueListenable: selectedShapeKind,
-      builder: (context, selected, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([selectedShapeKind, penShapeMode]),
+      builder: (context, _) {
+        final selected = selectedShapeKind.value;
+        final shapesMode = penShapeMode.value;
         return BottomPillLayout(
           children: [
             for (final spec in vectorShapeLibrary)
@@ -33,8 +35,11 @@ class BottomShapeShapesControls extends StatelessWidget {
                   key: ValueKey('shape-chip-${spec.kind}'),
                   icon: spec.icon,
                   tooltip: spec.label,
-                  active: selected == spec.kind,
-                  onTap: () => selectedShapeKind.value = spec.kind,
+                  active: shapesMode && selected == spec.kind,
+                  onTap: () {
+                    selectedShapeKind.value = spec.kind;
+                    penShapeMode.value = true;
+                  },
                 ),
               ),
           ],

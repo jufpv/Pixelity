@@ -10,6 +10,7 @@ import 'bottom_nodes_controls.dart';
 import 'bottom_paint_controls.dart';
 import 'bottom_pen_controls.dart';
 import 'bottom_photo_controls.dart';
+import 'bottom_pill_layout.dart';
 import 'bottom_retouch_controls.dart';
 import 'bottom_select_controls.dart';
 import 'bottom_shape_controls.dart';
@@ -257,7 +258,18 @@ Widget? buildBottomToolPill(
       builder: (context, shapesMode, _) {
         final modePill = BottomPill(
           key: const ValueKey('bottom-pill-pen-mode'),
-          child: const BottomPenModeSwitch(),
+          child: BottomPillLayout(
+            children: [
+              const BottomPenModeSwitch(),
+              if (shapesMode) ...[
+                const BottomControlDivider(),
+                const KeyedSubtree(
+                  key: ValueKey('bottom-pill-shapes'),
+                  child: BottomShapeShapesControls(),
+                ),
+              ],
+            ],
+          ),
         );
         if (shapesMode) {
           return zone([
@@ -269,10 +281,6 @@ Widget? buildBottomToolPill(
             BottomPill(
               key: const ValueKey('bottom-pill-values'),
               child: BottomShapeValuesControls(session: session),
-            ),
-            const BottomPill(
-              key: ValueKey('bottom-pill-shapes'),
-              child: BottomShapeShapesControls(),
             ),
           ]);
         }

@@ -61,7 +61,7 @@ void main() {
     expect(session.activeToolId, 'pen');
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(find.byType(BottomPill), findsNWidgets(4));
+    expect(find.byType(BottomPill), findsNWidgets(3));
     for (final key in const [
       'bottom-pill-pen-mode',
       'bottom-pill-colors',
@@ -88,7 +88,16 @@ void main() {
       find.byKey(const ValueKey('shape-chip-roundedRectangle')),
       findsNothing,
     );
+    final modePill = find.byKey(const ValueKey('bottom-pill-pen-mode'));
     final shapesPill = find.byKey(const ValueKey('bottom-pill-shapes'));
+    expect(
+      find.descendant(
+        of: modePill,
+        matching: find.byKey(const ValueKey('pen-mode-switch')),
+      ),
+      findsOneWidget,
+    );
+    expect(find.descendant(of: modePill, matching: shapesPill), findsOneWidget);
     for (final spec in vectorShapeLibrary) {
       final button = find.descendant(
         of: shapesPill,
@@ -293,11 +302,11 @@ void main() {
     (tester) async {
       final session = await _pumpShapeEditor(tester);
 
-      // Les pilules sont empilées verticalement dans l'ordre demandé :
-      // couleurs, valeurs puis formes.
+      // La pillule de mode regroupe le switch et les formes, suivie des
+      // pilules couleurs puis valeurs.
       double y(String key) => tester.getCenter(find.byKey(ValueKey(key))).dy;
+      expect(y('bottom-pill-pen-mode'), lessThan(y('bottom-pill-colors')));
       expect(y('bottom-pill-colors'), lessThan(y('bottom-pill-values')));
-      expect(y('bottom-pill-values'), lessThan(y('bottom-pill-shapes')));
       expect(
         y('control-color-tool:shape-fill'),
         lessThan(y('control-color-tool:shape-stroke')),
@@ -365,9 +374,9 @@ void main() {
       expect(viewport.top, closeTo(62 + 46 + 8, 1));
       expect(viewport.bottom, closeTo(480 - 8, 1));
       for (final key in const [
+        'bottom-pill-pen-mode',
         'bottom-pill-colors',
         'bottom-pill-values',
-        'bottom-pill-shapes',
       ]) {
         final pill = find.byKey(ValueKey(key));
         expect(pill, findsOneWidget, reason: key);
@@ -378,11 +387,13 @@ void main() {
           reason: '$key : contenu vertical sans défilement interne',
         );
       }
-      final shapes = tester.getRect(
-        find.byKey(const ValueKey('bottom-pill-shapes')),
+      final shapes = find.byKey(const ValueKey('bottom-pill-shapes'));
+      expect(shapes, findsOneWidget);
+      expect(
+        find.descendant(of: shapes, matching: find.byType(Scrollable)),
+        findsNothing,
       );
-      expect(shapes.width, 46);
-      expect(shapes.height, 9 * 40 + 6);
+      expect(tester.getSize(shapes).height, 9 * 40);
 
       // Même sur un petit écran, le bouton ouvre le curseur à droite et reste
       // manipulable.
@@ -431,29 +442,33 @@ void main() {
     final zone = tester.getRect(
       find.byKey(const ValueKey('bottom-tool-pill-scroll')),
     );
+    final mode = tester.getRect(
+      find.byKey(const ValueKey('bottom-pill-pen-mode')),
+    );
     final first = tester.getRect(
       find.byKey(const ValueKey('bottom-pill-colors')),
     );
     final second = tester.getRect(
       find.byKey(const ValueKey('bottom-pill-values')),
     );
-    final third = tester.getRect(
+    final shapes = tester.getRect(
       find.byKey(const ValueKey('bottom-pill-shapes')),
     );
     expect(zone.right, closeTo(1200 - 8, 1));
     expect(zone.left, closeTo(1200 - 8 - 46, 1));
     expect(zone.top, closeTo(62 + 46 + 8, 1));
     expect(zone.bottom, closeTo(900 - 8, 1));
+    expect(mode.top, lessThan(first.top));
     expect(first.top, lessThan(second.top));
-    expect(second.top, lessThan(third.top));
+    expect(mode.center.dx, closeTo(first.center.dx, 0.5));
     expect(first.center.dx, closeTo(second.center.dx, 0.5));
-    expect(second.center.dx, closeTo(third.center.dx, 0.5));
+    expect(mode.width, 46);
     expect(first.width, 46);
     expect(second.width, 46);
-    expect(third.width, 46);
     expect(first.height, 2 * 40 + 6);
     expect(second.height, 1 * 40 + 6);
-    expect(third.height, 9 * 40 + 6);
+    expect(shapes.height, 9 * 40);
+    expect(shapes.bottom, lessThanOrEqualTo(first.top + 0.5));
     expect(
       find.descendant(
         of: find.byType(BottomToolPill),
