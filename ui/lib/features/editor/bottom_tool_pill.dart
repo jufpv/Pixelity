@@ -191,7 +191,6 @@ class BottomToolPill extends StatelessWidget {
           return FlexiblePillColumn(
             scrollKey: const ValueKey('bottom-tool-pill-scroll'),
             width: width,
-            alignment: header == null ? Alignment.center : Alignment.topCenter,
             child: content,
           );
         },

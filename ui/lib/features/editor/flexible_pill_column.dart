@@ -36,7 +36,7 @@ class FlexiblePillColumn extends StatefulWidget {
   final double width;
 
   /// Alignement du contenu lorsqu'il tient dans la hauteur disponible :
-  /// centré pour le rail d'outils, en haut pour la colonne d'options.
+  /// centré verticalement comme le rail d'outils.
   final AlignmentGeometry alignment;
 
   @override

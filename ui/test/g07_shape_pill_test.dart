@@ -468,12 +468,13 @@ void main() {
     expect(zone.left, closeTo(1200 - 8 - 46, 1));
     expect(zone.top, closeTo(62, 1));
     expect(zone.bottom, closeTo(900 - 8, 1));
-    // La croix de fermeture est en tête de la zone scrollable, suivie des
-    // pilules d'options.
-    expect(close.top, closeTo(zone.top + 28, 1));
+    // La croix de fermeture est en tête du contenu scrollable, suivie des
+    // pilules d'options ; le groupe est centré verticalement dans la colonne
+    // comme la colonne des outils de base.
     expect(close.bottom, lessThan(mode.top));
     expect(mode.top - close.bottom, closeTo(8, 1));
     expect(mode.top, lessThan(first.top));
+    expect((close.top + second.bottom) / 2, closeTo(zone.center.dy, 1));
     expect(first.top, lessThan(second.top));
     expect(mode.center.dx, closeTo(first.center.dx, 0.5));
     expect(first.center.dx, closeTo(second.center.dx, 0.5));
