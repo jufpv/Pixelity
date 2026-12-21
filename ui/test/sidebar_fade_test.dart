@@ -267,4 +267,71 @@ void main() {
       expect(session.activeToolId, 'photo');
     },
   );
+
+  testWidgets(
+    'les libellés des outils sont à gauche, lisibles sur fond blanc et sans intercepter les gestes',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(500, 900);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
+      session.selectTool('hand');
+      var backgroundTaps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned.fill(
+                  child: GestureDetector(
+                    key: const ValueKey('white-background'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => backgroundTaps++,
+                    child: const ColoredBox(color: Colors.white),
+                  ),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 46,
+                  child: ToolRailSidebar(session: session),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final label = find.text('Photo');
+      expect(label, findsOneWidget);
+      final button = find.byKey(const ValueKey('rail-tool-photo'));
+      final labelRect = tester.getRect(label);
+      final buttonRect = tester.getRect(button);
+      expect(labelRect.right, lessThanOrEqualTo(buttonRect.left));
+      expect((labelRect.center.dy - buttonRect.center.dy).abs(), lessThan(2));
+
+      // Pastille sombre à contraste élevé autour du texte blanc : lisible sur
+      // un fond blanc.
+      final chip = tester.widget<DecoratedBox>(
+        find.ancestor(of: label, matching: find.byType(DecoratedBox)).first,
+      );
+      final decoration = chip.decoration as BoxDecoration;
+      expect(decoration.color, isNotNull);
+      expect(decoration.color!.computeLuminance(), lessThan(0.2));
+      expect(tester.widget<Text>(label).style?.color, Colors.white);
+
+      // Le libellé est IgnorePointer : le geste traverse jusqu'au fond et ne
+      // sélectionne pas l'outil.
+      await tester.tapAt(labelRect.center);
+      await tester.pump();
+      expect(backgroundTaps, 1);
+      expect(session.activeToolId, 'hand');
+    },
+  );
 }

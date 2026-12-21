@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'pill.dart';
+import 'pill_side_label.dart';
 import 'theme.dart';
 
 /// Option d'un [PillSwitch] : valeur métier, icône, info-bulle et clé
@@ -64,6 +65,32 @@ class PillSwitch<T> extends StatelessWidget {
     Widget optionWidget(PillSwitchOption<T> option) {
       final selected = option.value == value;
       final color = selected ? Colors.black : Colors.white;
+      Widget widget = Tooltip(
+        message: option.tooltip,
+        child: Material(
+          type: MaterialType.transparency,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => onChanged(option.value),
+            customBorder: const CircleBorder(),
+            focusColor: Pal.accent.withValues(alpha: 0.48),
+            hoverColor: Colors.white.withValues(alpha: 0.14),
+            child: SizedBox(
+              width: PillButton.width,
+              height: PillButton.height,
+              child: Center(
+                child: option.iconBuilder != null
+                    ? option.iconBuilder!(color)
+                    : Icon(option.icon, size: 18, color: color),
+              ),
+            ),
+          ),
+        ),
+      );
+      if (PillLabelScope.enabledOf(context)) {
+        widget = PillSideLabelWrapper(label: option.tooltip, child: widget);
+      }
       return Semantics(
         key: option.key,
         container: true,
@@ -72,29 +99,7 @@ class PillSwitch<T> extends StatelessWidget {
         enabled: true,
         label: option.tooltip,
         excludeSemantics: true,
-        child: Tooltip(
-          message: option.tooltip,
-          child: Material(
-            type: MaterialType.transparency,
-            shape: const CircleBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => onChanged(option.value),
-              customBorder: const CircleBorder(),
-              focusColor: Pal.accent.withValues(alpha: 0.48),
-              hoverColor: Colors.white.withValues(alpha: 0.14),
-              child: SizedBox(
-                width: PillButton.width,
-                height: PillButton.height,
-                child: Center(
-                  child: option.iconBuilder != null
-                      ? option.iconBuilder!(color)
-                      : Icon(option.icon, size: 18, color: color),
-                ),
-              ),
-            ),
-          ),
-        ),
+        child: widget,
       );
     }
 

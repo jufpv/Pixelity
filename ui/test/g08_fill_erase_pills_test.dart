@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/pill_slider.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
@@ -62,7 +64,7 @@ void main() {
           of: find.byType(BottomToolPill),
           matching: find.byType(Text),
         ),
-        findsNothing,
+        findsWidgets,
       );
 
       final draw = catalog.toolById('draw')!;
@@ -166,7 +168,7 @@ void main() {
           of: find.byType(BottomToolPill),
           matching: find.byType(Text),
         ),
-        findsNothing,
+        findsWidgets,
       );
 
       final tool = catalog.toolById('draw')!;

@@ -33,7 +33,7 @@ Future<void> _tapChoiceOption(
     await tester.pumpAndSettle();
     inControl = find.text(option);
   }
-  final target = inControl.last;
+  final target = inControl.first;
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
   await tester.tap(target);
@@ -144,7 +144,7 @@ void main() {
         for (final option in const ['1:1', '4:3', '3:2', '16:9', '9:16']) {
           expect(
             find.descendant(of: ratioControl, matching: find.text(option)),
-            findsOneWidget,
+            findsNWidgets(2),
           );
         }
         // La pilule du Rognage utilise les mêmes boutons circulaires 40×40
@@ -192,9 +192,10 @@ void main() {
         // Libre et Original n'affichent que leur icône, avec un libellé
         // accessible en infobulle.
         for (final hidden in const ['Libre', 'Original']) {
+          // Le libellé latéral est affiché à gauche ; le bouton reste en icône.
           expect(
             find.descendant(of: ratioControl, matching: find.text(hidden)),
-            findsNothing,
+            findsOneWidget,
           );
           expect(find.byTooltip(hidden), findsOneWidget);
         }
@@ -412,7 +413,7 @@ void main() {
         );
         expect(
           find.descendant(of: button, matching: find.text(entry.value.$2)),
-          findsNothing,
+          findsOneWidget,
         );
         expect(find.byTooltip(entry.value.$2), findsOneWidget);
         final material = tester.widget<Material>(

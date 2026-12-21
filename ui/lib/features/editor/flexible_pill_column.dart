@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/pill_side_label.dart';
+
 import 'sidebar_fade.dart';
 
 /// Largeur commune des colonnes de pilules de l'éditeur.
@@ -59,7 +61,9 @@ class _FlexiblePillColumnState extends State<FlexiblePillColumn> {
             ? constraints.maxWidth
             : widget.width;
         final columnWidth = math.min(widget.width, availableWidth);
-        final content = SizedBox(width: columnWidth, child: widget.child);
+        final content = PillLabelScope(
+          child: SizedBox(width: columnWidth, child: widget.child),
+        );
         final scroll = NotificationListener<OverscrollIndicatorNotification>(
           onNotification: (notification) {
             notification.disallowIndicator();

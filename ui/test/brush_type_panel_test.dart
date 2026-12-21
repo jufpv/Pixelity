@@ -4,7 +4,9 @@ import 'package:pixelity/core/floating_panel_transition.dart';
 import 'package:pixelity/core/floating_window.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,7 +47,10 @@ void main() {
       final card = tester.widget<FloatingCard>(panel);
       expect(card.title, 'Type de pinceau');
       expect(card.backgroundColor, Pal.surfaceAlt);
-      expect(find.text('Type de pinceau'), findsOneWidget);
+      expect(
+        find.descendant(of: panel, matching: find.text('Type de pinceau')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('brush-type-close')), findsOneWidget);
       expect(
         find.byKey(const ValueKey('brush-type-drag-handle')),
