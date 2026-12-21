@@ -36,23 +36,50 @@ Widget Function(Color)? _toolIconBuilder(String toolId) {
   return null;
 }
 
-/// Indique si la colonne d'outils à droite doit afficher au moins une pilule
-/// complémentaire (hors pilule principale Sélection de calque, qui vit en
-/// tête de cette colonne). Masquée sur un calque sans outils (réglage seul ou
-/// aucune sélection).
-bool _hasToolRailPills(PixelitySession session) {
+/// Types des calques actuellement sélectionnés.
+Set<LayerKind> _selectedLayerKinds(PixelitySession session) {
   final selectedIds = session.selectedLayerIds;
-  final selectedKinds = <LayerKind>{
+  return <LayerKind>{
     for (final layer in session.layers)
       if (selectedIds.contains(layer.id)) layer.kind,
   };
-  if (selectedKinds.isEmpty) return false;
-  return selectedKinds.every(
-    (kind) =>
-        kind == LayerKind.raster ||
-        kind == LayerKind.vector ||
-        kind == LayerKind.text,
-  );
+}
+
+bool _isContentKind(LayerKind kind) =>
+    kind == LayerKind.raster ||
+    kind == LayerKind.vector ||
+    kind == LayerKind.text;
+
+/// Vrai si l'outil [toolId] peut être utilisé avec les types de calques
+/// sélectionnés. Les outils de base restent toujours affichés dans le rail ;
+/// ceux qui ne s'appliquent pas à la sélection sont désactivés.
+bool _isToolAvailableForKinds(String toolId, Set<LayerKind> selectedKinds) {
+  switch (toolId) {
+    case 'arrange':
+    case 'crop':
+      return selectedKinds.isNotEmpty && selectedKinds.every(_isContentKind);
+    case catalog.selectToolId:
+    case 'draw':
+    case 'photo':
+      return selectedKinds.isNotEmpty &&
+          selectedKinds.every((kind) => kind == LayerKind.raster);
+    default:
+      // Sélection de calque, Texte et Plume restent toujours disponibles :
+      // ils créent leur propre calque ou n'agissent pas sur le contenu.
+      return true;
+  }
+}
+
+Widget Function(Color)? _railIconBuilder(
+  ToolSpec tool, {
+  required bool enabled,
+}) {
+  final custom = _toolIconBuilder(tool.id);
+  if (enabled) return custom;
+  if (custom != null) {
+    return (_) => custom(Pal.textFaint);
+  }
+  return (_) => Icon(tool.icon, size: 18, color: Pal.textFaint);
 }
 
 /// Rail d'outils flottant, découpé en pilules en verre :
@@ -60,15 +87,17 @@ bool _hasToolRailPills(PixelitySession session) {
 ///    de bouton ni de pilule : c'est le mode racine quand on revient en
 ///    arrière ;
 /// 2. Disposition puis Recadrage, chacun dans sa propre pilule ;
-/// 3. sur calque pixel uniquement, juste avant le dessin : Sélection de
-///    pixels (formes Rectangle ou Couleur) ;
-/// 4. l'outil texte, sur tout calque de contenu ;
-/// 5. sur calque vectoriel uniquement : les outils vectoriels (plumes et
-///    formes) puis une pilule dédiée à l'outil Booléens ;
-/// 6. l'outil de dessin : Dessin (Peinture, Estompe, Netteté, Adoucir,
-///    Exposition, Saturer, Clonage, Réparation, Remplissage, Gomme) ;
-/// 7. l'outil Photo : un bouton unique (icône photo) dont les options
-///    regroupent Effets, Styles, Automatique et Réglages.
+/// 3. outils texte et vectoriels (Plume / Formes), toujours accessibles ;
+/// 4. Sélection de pixels (formes Rectangle ou Couleur) ;
+/// 5. Dessin (Peinture, Estompe, Netteté, Adoucir, Exposition, Saturer,
+///    Clonage, Réparation, Remplissage, Gomme) ;
+/// 6. Photo : un bouton unique (icône photo) dont les options regroupent
+///    Effets, Styles, Automatique et Réglages.
+///
+/// Tous les outils de base sont affichés en permanence, quel que soit le type
+/// de calque actif. Ceux qui ne s'appliquent pas à la sélection active sont
+/// désactivés (par exemple Dessin, Photo et Sélection de pixels sur un calque
+/// vectoriel ou texte).
 ///
 /// La Déformation n'est plus un outil racine : elle est accessible dans la
 /// pilule de Disposition par son interrupteur de mode (Classique /
@@ -124,30 +153,10 @@ class ToolRail extends StatelessWidget {
     // Ordre imposé de la pilule vectorielle : Forme, Plume, Édition de tracé.
     const vectorToolOrder = ['pen'];
     final toolsById = {for (final tool in catalog.tools) tool.id: tool};
-    final selectedIds = session.selectedLayerIds;
-    final selectedKinds = <LayerKind>{
-      for (final layer in session.layers)
-        if (selectedIds.contains(layer.id)) layer.kind,
-    };
-    // Les groupes affichés sont l'intersection des outils partagés par tous
-    // les calques sélectionnés : un outil n'est proposé que s'il convient à
-    // chaque type présent dans la sélection.
-    final hasSelection = selectedKinds.isNotEmpty;
-    final allRaster =
-        hasSelection && selectedKinds.every((kind) => kind == LayerKind.raster);
-    final showRasterTools = allRaster;
-    final sharedContentTools =
-        hasSelection &&
-        selectedKinds.every(
-          (kind) =>
-              kind == LayerKind.raster ||
-              kind == LayerKind.vector ||
-              kind == LayerKind.text,
-        );
+    final selectedKinds = _selectedLayerKinds(session);
     final topTools = [
-      if (sharedContentTools)
-        for (final id in catalog.topRightToolIds)
-          if (toolsById[id] != null) toolsById[id]!,
+      for (final id in catalog.topRightToolIds)
+        if (toolsById[id] != null) toolsById[id]!,
     ];
     final pinnedDrawingTools = [
       for (final id in pinnedDrawingToolIds)
@@ -180,25 +189,30 @@ class ToolRail extends StatelessWidget {
       textGroups.putIfAbsent(tool.group, () => []).add(tool);
     }
 
-    Widget toolButton(ToolSpec tool) => buttonSlot(
-      PillButton(
-        key: ValueKey('rail-tool-${tool.id}'),
-        icon: tool.icon,
-        iconBuilder: _toolIconBuilder(tool.id),
-        tooltip: tool.shortcut == null
-            ? tool.name
-            : '${tool.name}  ·  ${tool.shortcut}',
-        active: session.activeToolId == tool.id,
-        onTap: () {
-          final handler = onTool;
-          if (handler != null) {
-            handler(tool.id);
-          } else {
-            session.selectTool(tool.id);
-          }
-        },
-      ),
-    );
+    Widget toolButton(ToolSpec tool) {
+      final enabled = _isToolAvailableForKinds(tool.id, selectedKinds);
+      return buttonSlot(
+        PillButton(
+          key: ValueKey('rail-tool-${tool.id}'),
+          icon: tool.icon,
+          iconBuilder: _railIconBuilder(tool, enabled: enabled),
+          tooltip: tool.shortcut == null
+              ? tool.name
+              : '${tool.name}  ·  ${tool.shortcut}',
+          active: enabled && session.activeToolId == tool.id,
+          onTap: enabled
+              ? () {
+                  final handler = onTool;
+                  if (handler != null) {
+                    handler(tool.id);
+                  } else {
+                    session.selectTool(tool.id);
+                  }
+                }
+              : null,
+        ),
+      );
+    }
 
     Widget groupDivider() => horizontal
         ? Padding(
@@ -272,21 +286,21 @@ class ToolRail extends StatelessWidget {
         toolIds: catalog.primaryLayerSelectionToolIds,
       ),
     );
-    final showPills = _hasToolRailPills(session);
-    if (showPills && topTools.isNotEmpty) {
-      // Disposition et Recadrage ont chacun leur pilule indépendante.
-      for (final tool in topTools) {
-        addPill(
-          toolList(
-            key: ValueKey('rail-pill-${tool.id}-tools'),
-            groups: const {},
-            leading: [toolButton(tool)],
-          ),
-        );
-      }
+    // Disposition et Recadrage ont chacun leur pilule indépendante. Ils
+    // restent affichés en permanence et sont désactivés sans calque de
+    // contenu sélectionné.
+    for (final tool in topTools) {
+      addPill(
+        toolList(
+          key: ValueKey('rail-pill-${tool.id}-tools'),
+          groups: const {},
+          leading: [toolButton(tool)],
+        ),
+      );
     }
-    // La pilule texte reste visible en permanence : l'outil Texte crée lui-
-    // même son calque, y compris sans calque sélectionné.
+    // Les pilules texte et vectorielle restent visibles en permanence : ces
+    // outils créent eux-mêmes leur propre calque, y compris sans calque
+    // sélectionné.
     if (textGroups.isNotEmpty) {
       addPill(
         toolList(
@@ -295,9 +309,6 @@ class ToolRail extends StatelessWidget {
         ),
       );
     }
-    // La pilule vectorielle reste affichée en permanence, quel que soit le
-    // type de calque actif : une forme crée toujours un nouveau calque
-    // vectoriel.
     if (vectorGroups.isNotEmpty) {
       addPill(
         toolList(
@@ -306,33 +317,31 @@ class ToolRail extends StatelessWidget {
         ),
       );
     }
-    if (showPills && showRasterTools) {
-      // Sélection de pixels et Sélection par couleur : réservées au calque
-      // pixel actif, juste avant les outils de dessin.
-      addPill(
-        primaryPill(
-          key: const ValueKey('editor-primary-selection-pill'),
-          pillKey: const ValueKey('rail-pill-selection-tools'),
-          toolIds: catalog.primarySelectionToolIds,
-        ),
-      );
+    // Sélection de pixels, Dessin et Photo restent affichés en permanence ;
+    // ils sont désactivés hors calque pixel.
+    addPill(
+      primaryPill(
+        key: const ValueKey('editor-primary-selection-pill'),
+        pillKey: const ValueKey('rail-pill-selection-tools'),
+        toolIds: catalog.primarySelectionToolIds,
+      ),
+    );
+    addPill(
+      toolList(
+        key: const ValueKey('rail-pill-drawing-tools'),
+        groups: const {},
+        leading: [for (final tool in pinnedDrawingTools) toolButton(tool)],
+      ),
+    );
+    final photoTool = toolsById['photo'];
+    if (photoTool != null) {
       addPill(
         toolList(
-          key: const ValueKey('rail-pill-drawing-tools'),
+          key: const ValueKey('rail-pill-photo-tools'),
           groups: const {},
-          leading: [for (final tool in pinnedDrawingTools) toolButton(tool)],
+          leading: [toolButton(photoTool)],
         ),
       );
-      final photoTool = toolsById['photo'];
-      if (photoTool != null) {
-        addPill(
-          toolList(
-            key: const ValueKey('rail-pill-photo-tools'),
-            groups: const {},
-            leading: [toolButton(photoTool)],
-          ),
-        );
-      }
     }
 
     if (horizontal) {
@@ -344,7 +353,6 @@ class ToolRail extends StatelessWidget {
     }
     return Column(
       // Toutes les pilules occupent exactement la même largeur que le rail.
-      // Chaque groupe n'est affiché que pour les types de calques concernés.
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: pills,
@@ -383,6 +391,7 @@ class PrimaryToolsPill extends StatelessWidget {
       for (final id in toolIds)
         if (toolsById[id] != null) toolsById[id]!,
     ];
+    final selectedKinds = _selectedLayerKinds(session);
 
     void selectTool(String id) {
       final onToolHandler = onTool;
@@ -403,17 +412,22 @@ class PrimaryToolsPill extends StatelessWidget {
       blurFactor: blurFactor,
       children: [
         for (final tool in primaryTools)
-          SizedBox(
-            width: PillButton.width,
-            height: PillButton.height,
-            child: PillButton(
-              key: ValueKey('rail-tool-${tool.id}'),
-              icon: tool.icon,
-              iconBuilder: _toolIconBuilder(tool.id),
-              tooltip: tooltipFor(tool),
-              active: session.activeToolId == tool.id,
-              onTap: () => selectTool(tool.id),
-            ),
+          Builder(
+            builder: (context) {
+              final enabled = _isToolAvailableForKinds(tool.id, selectedKinds);
+              return SizedBox(
+                width: PillButton.width,
+                height: PillButton.height,
+                child: PillButton(
+                  key: ValueKey('rail-tool-${tool.id}'),
+                  icon: tool.icon,
+                  iconBuilder: _railIconBuilder(tool, enabled: enabled),
+                  tooltip: tooltipFor(tool),
+                  active: enabled && session.activeToolId == tool.id,
+                  onTap: enabled ? () => selectTool(tool.id) : null,
+                ),
+              );
+            },
           ),
       ],
     );

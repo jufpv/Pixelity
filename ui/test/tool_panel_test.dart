@@ -1935,7 +1935,7 @@ void main() {
   );
 
   testWidgets(
-    'le rail gauche n\'affiche que les outils du type de calque sélectionné',
+    'tous les outils de base restent affichés et sont désactivés si indisponibles',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -1951,202 +1951,195 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Aucun calque sélectionné : seule la pilule Sélection de calque
-      // reste disponible (la Main n'a pas de bouton).
-      session.clearLayerSelection();
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('rail-pill-layer-select-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-primary-tools')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('rail-pill-vector-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-text-tools')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('rail-tool-pen')), findsOneWidget);
-      expect(find.byKey(const ValueKey('rail-tool-shape')), findsNothing);
-      for (final key in const [
-        'rail-pill-selection-tools',
+      const basePillKeys = [
+        'rail-pill-layer-select-tools',
         'rail-pill-arrange-tools',
         'rail-pill-crop-tools',
+        'rail-pill-text-tools',
+        'rail-pill-vector-tools',
+        'rail-pill-selection-tools',
         'rail-pill-drawing-tools',
         'rail-pill-photo-tools',
-      ]) {
-        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+      ];
+      const baseToolIds = [
+        'layerSelect',
+        'arrange',
+        'crop',
+        'text',
+        'pen',
+        'select',
+        'draw',
+        'photo',
+      ];
+
+      void expectBaseToolsVisible() {
+        for (final key in basePillKeys) {
+          expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+        }
+        for (final id in baseToolIds) {
+          expect(
+            find.byKey(ValueKey('rail-tool-$id')),
+            findsOneWidget,
+            reason: id,
+          );
+        }
+        expect(find.byKey(const ValueKey('rail-tool-hand')), findsNothing);
+        // Les options de deuxième niveau et les anciens outils fusionnés ne
+        // reviennent pas dans le rail.
+        for (final id in const [
+          'shape',
+          'pathText',
+          'boolean',
+          'warp',
+          'fill',
+          'patch',
+          'detailBrush',
+          'wand',
+        ]) {
+          expect(
+            find.byKey(ValueKey('rail-tool-$id')),
+            findsNothing,
+            reason: id,
+          );
+        }
+        for (final key in const [
+          'rail-pill-primary-tools',
+          'rail-pill-boolean-tools',
+          'rail-pill-warp-tools',
+        ]) {
+          expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+        }
       }
 
-      // Calque raster : dessin + photo + Disposition/Rognage + outils texte +
-      // sélection pixel, sans pilule booléenne.
+      void expectToolEnabled(String id, bool enabled) {
+        final button = tester.widget<PillButton>(
+          find.byKey(ValueKey('rail-tool-$id')),
+        );
+        expect(
+          button.onTap != null,
+          enabled,
+          reason: '$id disponible=$enabled',
+        );
+        if (!enabled) {
+          expect(button.active, isFalse, reason: '$id ne doit pas être actif');
+        }
+      }
+
+      // Aucun calque sélectionné : tous les outils restent visibles, seuls
+      // Sélection de calque, Texte et Plume sont disponibles.
+      session.clearLayerSelection();
+      session.selectTool('hand');
+      await tester.pumpAndSettle();
+      expectBaseToolsVisible();
+      for (final id in const ['layerSelect', 'text', 'pen']) {
+        expectToolEnabled(id, true);
+      }
+      for (final id in const ['arrange', 'crop', 'select', 'draw', 'photo']) {
+        expectToolEnabled(id, false);
+      }
+      await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
+      await tester.pumpAndSettle();
+      expect(session.activeToolId, 'hand');
+
+      // Calque raster : tous les outils de base sont disponibles.
       session.selectLayer('l-bg');
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('rail-pill-drawing-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-photo-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-arrange-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-crop-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-selection-tools')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('rail-pill-warp-tools')), findsNothing);
-      expect(find.byKey(const ValueKey('rail-tool-warp')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('rail-pill-boolean-tools')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('rail-pill-text-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-vector-tools')),
-        findsOneWidget,
-      );
+      expectBaseToolsVisible();
+      for (final id in baseToolIds) {
+        expectToolEnabled(id, true);
+      }
 
-      // Calque vectoriel : pilules vectorielle et texte, sans bouton Booléens
-      // dédié ; dessin et sélection pixel disparaissent.
+      // Calque vectoriel : Disposition/Recadrage restent disponibles, Dessin,
+      // Photo et Sélection de pixels sont désactivés.
       session.addLayer(kind: LayerKind.vector, name: 'Forme');
       final vectorId = session.selectedLayer!.id;
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('rail-pill-vector-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-boolean-tools')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('rail-pill-drawing-tools')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-selection-tools')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('rail-pill-warp-tools')), findsNothing);
-      expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('rail-pill-text-tools')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('rail-tool-shape')), findsNothing);
+      expectBaseToolsVisible();
+      for (final id in const [
+        'layerSelect',
+        'arrange',
+        'crop',
+        'text',
+        'pen',
+      ]) {
+        expectToolEnabled(id, true);
+      }
+      for (final id in const ['select', 'draw', 'photo']) {
+        expectToolEnabled(id, false);
+      }
 
-      // Calque texte : pilules texte et vectorielle permanente.
+      // Calque texte : mêmes disponibilités que le calque vectoriel.
       session.selectLayer('l-title');
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('rail-pill-text-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-vector-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-drawing-tools')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-selection-tools')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-boolean-tools')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
-      expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
-      expect(find.byKey(const ValueKey('rail-tool-crop')), findsOneWidget);
+      expectBaseToolsVisible();
+      for (final id in const [
+        'layerSelect',
+        'arrange',
+        'crop',
+        'text',
+        'pen',
+      ]) {
+        expectToolEnabled(id, true);
+      }
+      for (final id in const ['select', 'draw', 'photo']) {
+        expectToolEnabled(id, false);
+      }
 
-      // Calque de réglage sans type de contenu : pilules principales, texte
-      // et vectorielle permanentes.
+      // Calque de réglage : seuls Sélection de calque, Texte et Plume restent
+      // disponibles.
       session.selectLayer('l-adjust');
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('rail-pill-crop-tools')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('rail-pill-arrange-tools')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-drawing-tools')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('rail-pill-text-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-vector-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-selection-tools')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-boolean-tools')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
+      expectBaseToolsVisible();
+      for (final id in const ['layerSelect', 'text', 'pen']) {
+        expectToolEnabled(id, true);
+      }
+      for (final id in const ['arrange', 'crop', 'select', 'draw', 'photo']) {
+        expectToolEnabled(id, false);
+      }
+      await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
+      await tester.pumpAndSettle();
+      expect(session.activeToolId, 'hand');
 
-      // Sélection mixte raster + vectoriel : seuls les outils partagés par
-      // les deux types restent (pilules principales + Disposition/Recadrage).
+      // Calque de groupe : pas une cible d'outil de contenu.
+      session.selectLayer('l-group');
+      await tester.pumpAndSettle();
+      expectBaseToolsVisible();
+      for (final id in const ['layerSelect', 'text', 'pen']) {
+        expectToolEnabled(id, true);
+      }
+      for (final id in const ['arrange', 'crop', 'select', 'draw', 'photo']) {
+        expectToolEnabled(id, false);
+      }
+
+      // Sélection mixte raster + vectoriel : Disposition/Recadrage restent
+      // disponibles, les outils réservés au pixel sont désactivés.
       session.selectLayers({'l-bg', vectorId}, primary: 'l-bg');
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('rail-pill-arrange-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-crop-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-drawing-tools')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('rail-pill-vector-tools')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-selection-tools')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('rail-pill-boolean-tools')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('rail-pill-text-tools')),
-        findsOneWidget,
-      );
+      expectBaseToolsVisible();
+      for (final id in const [
+        'layerSelect',
+        'arrange',
+        'crop',
+        'text',
+        'pen',
+      ]) {
+        expectToolEnabled(id, true);
+      }
+      for (final id in const ['select', 'draw', 'photo']) {
+        expectToolEnabled(id, false);
+      }
+
+      // Sélection mixte raster + réglage : Disposition/Recadrage ne sont plus
+      // applicables non plus.
+      session.selectLayers({'l-bg', 'l-adjust'}, primary: 'l-bg');
+      await tester.pumpAndSettle();
+      expectBaseToolsVisible();
+      for (final id in const ['layerSelect', 'text', 'pen']) {
+        expectToolEnabled(id, true);
+      }
+      for (final id in const ['arrange', 'crop', 'select', 'draw', 'photo']) {
+        expectToolEnabled(id, false);
+      }
     },
   );
 
