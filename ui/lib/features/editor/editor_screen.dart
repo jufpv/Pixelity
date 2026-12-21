@@ -624,18 +624,44 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
             ),
           ),
-          if (showLayersPanel)
-            Positioned(
-              key: const ValueKey('editor-layers-panel'),
-              left: 8.0 + safeLeft,
-              top: panelTop,
-              bottom: bottomInset,
-              width: layersSidebarWidth,
-              child: LayersSidebar(
-                session: session,
-                onAddLayer: _addLayerWithTypeChoice,
-              ),
+          Positioned(
+            left: 8.0 + safeLeft,
+            top: panelTop,
+            bottom: bottomInset,
+            width: layersSidebarWidth,
+            child: AnimatedSwitcher(
+              duration: _dockAnimationDuration,
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) {
+                final isLayers =
+                    child.key == const ValueKey('editor-layers-panel');
+                final begin = isLayers ? const Offset(-1, 0) : Offset.zero;
+                return FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: begin,
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                );
+              },
+              child: showLayersPanel
+                  ? KeyedSubtree(
+                      key: const ValueKey('editor-layers-panel'),
+                      child: LayersSidebar(
+                        session: session,
+                        onAddLayer: _addLayerWithTypeChoice,
+                      ),
+                    )
+                  : const KeyedSubtree(
+                      key: ValueKey('editor-layers-panel-hidden'),
+                      child: SizedBox.shrink(),
+                    ),
             ),
+          ),
           Positioned(
             right: toolRight,
             top: panelTop,

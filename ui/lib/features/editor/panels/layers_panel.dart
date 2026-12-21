@@ -194,8 +194,8 @@ class _LayersPanelState extends State<LayersPanel> {
 
 /// Grande tuile vide « + » en tête de la liste des calques.
 ///
-/// Style distinctif : verre teinté accent, bordure accent et grand signe
-/// plus, sans texte visible (libellé accessible et infobulle).
+/// Même style qu'un calque non sélectionné : fond gris de pilule, fine
+/// bordure blanchâtre et grand signe plus blanc, sans texte visible.
 class _AddLayerTile extends StatelessWidget {
   const _AddLayerTile({required this.width, this.onTap});
 
@@ -232,10 +232,7 @@ class _AddLayerTile extends StatelessWidget {
                     key: const ValueKey('layer-add-button-surface'),
                     radius: 12,
                     blur: Pal.pillBlur,
-                    tint: Pal.blue.withValues(alpha: 0.18),
-                    borderColor: Pal.blueSoft.withValues(
-                      alpha: enabled ? 0.85 : 0.35,
-                    ),
+                    tint: Pal.pillTint,
                     grouped: true,
                     child: Material(
                       color: Colors.transparent,
@@ -250,8 +247,8 @@ class _AddLayerTile extends StatelessWidget {
                               Icons.add_rounded,
                               size: 34,
                               color: enabled
-                                  ? Pal.blue
-                                  : Pal.blue.withValues(alpha: 0.45),
+                                  ? Colors.white
+                                  : Colors.white.withValues(alpha: 0.45),
                             ),
                           ),
                         ),

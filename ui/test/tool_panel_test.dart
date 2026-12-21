@@ -1816,11 +1816,21 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final appearingRect = tester.getRect(
+        find.byKey(const ValueKey('editor-layers-panel')),
+      );
       await tester.pumpAndSettle();
       expect(session.activeToolId, catalog.layerSelectToolId);
       expect(find.byType(LayersPanel), findsOneWidget);
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byType(ToolSettingsPanel), findsNothing);
+      final layersPanelRect = tester.getRect(
+        find.byKey(const ValueKey('editor-layers-panel')),
+      );
+      // Transition latérale depuis la gauche, comme les outils à droite.
+      expect(appearingRect.left, lessThan(layersPanelRect.left - 1));
 
       // Le grand bouton « + » distinctif est en tête de la liste.
       final addButton = find.byKey(const ValueKey('layer-add-button'));
@@ -1853,8 +1863,10 @@ void main() {
       final addGlass = tester.widget<GlassPanel>(
         find.byKey(const ValueKey('layer-add-button-surface')),
       );
-      expect(addGlass.tint, Pal.blue.withValues(alpha: 0.18));
-      expect(addGlass.borderColor, Pal.blueSoft.withValues(alpha: 0.85));
+      // Le « + » reprend le style standard d'un calque non sélectionné :
+      // fond gris de pilule, bordure fine par défaut, grand plus blanc.
+      expect(addGlass.tint, Pal.pillTint);
+      expect(addGlass.borderColor, isNull);
       expect(addGlass.grouped, isTrue);
       final addIcon = tester.widget<Icon>(
         find.descendant(
@@ -1862,7 +1874,7 @@ void main() {
           matching: find.byIcon(Icons.add_rounded),
         ),
       );
-      expect(addIcon.color, Pal.blue);
+      expect(addIcon.color, Colors.white);
 
       // Le « + » ouvre le choix du type et ajoute le calque.
       final layerCount = session.layers.length;
@@ -1883,11 +1895,17 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey('bottom-options-close-button')),
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final disappearingRect = tester.getRect(
+        find.byKey(const ValueKey('editor-layers-panel')),
+      );
+      expect(disappearingRect.left, lessThan(layersPanelRect.left - 1));
       await tester.pumpAndSettle();
+      expect(find.byType(LayersPanel), findsNothing);
       await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
       await tester.pumpAndSettle();
       expect(session.activeToolId, 'draw');
-      expect(find.byType(LayersPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byType(ToolSettingsPanel), findsNothing);
 
