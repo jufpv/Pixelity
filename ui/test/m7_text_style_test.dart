@@ -97,10 +97,18 @@ void main() {
 
     expect(find.byType(TextPanel), findsOneWidget);
     expect(find.text('Plus d\'options'), findsOneWidget);
-    // Le texte s'édite uniquement dans le canevas : pas de zone de texte ici.
+    // Le texte s'édite uniquement dans le canevas ; police, graisse et
+    // alignement vivent désormais dans la pilule de l'outil.
     expect(find.byKey(const ValueKey('text-content-field')), findsNothing);
-    expect(find.byKey(const ValueKey('text-font-dropdown')), findsOneWidget);
-    expect(find.byKey(const ValueKey('text-weight-dropdown')), findsOneWidget);
+    expect(find.byKey(const ValueKey('text-font-dropdown')), findsNothing);
+    expect(find.byKey(const ValueKey('text-weight-dropdown')), findsNothing);
+    expect(find.byKey(const ValueKey('text-align-choice')), findsNothing);
+    expect(find.byKey(const ValueKey('text-font-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('text-weight-button')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('bottom-pill-text-align')),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -113,7 +121,9 @@ void main() {
 
       await _pumpPanel(tester, TextPanel(session: session));
 
-      // Les options déjà présentes dans la pilule sont retirées du panneau.
+      // Les options déjà présentes dans la pilule (couleur, corps,
+      // interlettrage, interligne) et celles déplacées vers la pilule
+      // (police, graisse, alignement) sont retirées du panneau.
       expect(find.byKey(const ValueKey('text-font-size')), findsNothing);
       expect(find.byKey(const ValueKey('text-tracking')), findsNothing);
       expect(find.byKey(const ValueKey('text-line-height')), findsNothing);
@@ -121,31 +131,10 @@ void main() {
       expect(find.text('Couleur'), findsNothing);
       expect(find.byKey(const ValueKey('text-content-field')), findsNothing);
       expect(find.byKey(const ValueKey('text-font-search')), findsNothing);
-      expect(find.byType(DropdownButton<String>), findsNWidgets(2));
-
-      // Police : menu déroulant.
-      final fontDropdown = find.byKey(const ValueKey('text-font-dropdown'));
-      expect(fontDropdown, findsOneWidget);
-      await tester.tap(fontDropdown);
-      await tester.pumpAndSettle();
-      expect(find.text('Roboto'), findsOneWidget);
-      await tester.tap(find.text('Roboto').last);
-      await tester.pumpAndSettle();
-      expect(session.selectedLayer!.text!.fontFamily, 'Roboto');
-
-      // Graisse : menu déroulant.
-      final weightDropdown = find.byKey(const ValueKey('text-weight-dropdown'));
-      expect(weightDropdown, findsOneWidget);
-      await tester.tap(weightDropdown);
-      await tester.pumpAndSettle();
-      expect(find.text('Bold 700'), findsOneWidget);
-      await tester.tap(find.text('Bold 700').last);
-      await tester.pumpAndSettle();
-      expect(session.selectedLayer!.text!.fontWeight, 700);
-
-      // Alignement
-      await _tapVisible(tester, find.text('Centré'));
-      expect(session.selectedLayer!.text!.align, 'center');
+      expect(find.byKey(const ValueKey('text-font-dropdown')), findsNothing);
+      expect(find.byKey(const ValueKey('text-weight-dropdown')), findsNothing);
+      expect(find.byKey(const ValueKey('text-align-choice')), findsNothing);
+      expect(find.byType(DropdownButton<String>), findsNothing);
 
       // Ligatures
       expect(session.selectedLayer!.text!.ligatures, isTrue);

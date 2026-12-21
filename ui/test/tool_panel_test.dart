@@ -651,8 +651,12 @@ void main() {
     expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
     expect(find.byKey(const ValueKey('photo-panel-sheet-Outil')), findsNothing);
     expect(find.byType(BottomToolPill), findsOneWidget);
-    expect(find.byType(BottomPill), findsOneWidget);
+    expect(find.byType(BottomPill), findsNWidgets(2));
     expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('bottom-pill-text-align')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('bottom-pill-text-actions')),
       findsNothing,

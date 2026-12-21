@@ -15,23 +15,7 @@ import 'panel_scaffold.dart';
 /// Polices OFL disponibles pour les calques texte (M7).
 const List<String> kTextFontFamilies = catalog.textFontFamilies;
 
-const Map<String, int> _weightLabels = <String, int>{
-  'Light 300': 300,
-  'Regular 400': 400,
-  'Medium 500': 500,
-  'Semibold 600': 600,
-  'Bold 700': 700,
-  'Black 900': 900,
-};
-
 final List<ControlSpec> _textTypographyControls = [
-  const ControlSpec(
-    id: 'align',
-    label: 'Alignement',
-    kind: ControlKind.choice,
-    options: catalog.textAlignOptions,
-    defaultChoice: 'Gauche',
-  ),
   const ControlSpec(
     id: 'ligatures',
     label: 'Ligatures',
@@ -66,9 +50,9 @@ final List<ControlSpec> _textPositionControls = [
 
 /// Panneau des options avancées des calques texte (« Plus d'options »).
 ///
-/// La couleur, le corps, l'interlettrage et l'interligne sont édités depuis la
-/// pilule de l'outil, le contenu directement dans le canevas ; le panneau ne
-/// répète pas ces contrôles.
+/// La couleur, la police, la graisse, l'alignement, le corps, l'interlettrage
+/// et l'interligne sont édités depuis la pilule de l'outil, le contenu
+/// directement dans le canevas ; le panneau ne répète pas ces contrôles.
 class TextPanel extends StatefulWidget {
   const TextPanel({
     super.key,
@@ -162,16 +146,7 @@ class _TextPanelState extends State<TextPanel> {
         'pos-y' => data.y,
         _ => 0,
       },
-      choiceValue: (id) => switch (id) {
-        'align' =>
-          catalog.textAlignValues.entries
-              .firstWhere(
-                (entry) => entry.value == data.align,
-                orElse: () => const MapEntry('Gauche', 'left'),
-              )
-              .key,
-        _ => '',
-      },
+      choiceValue: (id) => '',
       setNumber: (id, value) {
         switch (id) {
           case 'ligatures':
@@ -182,14 +157,7 @@ class _TextPanelState extends State<TextPanel> {
             _updateWith((d) => d.copyWith(y: value.roundToDouble()));
         }
       },
-      setChoice: (id, value) {
-        if (id == 'align') {
-          final align = catalog.textAlignValues[value];
-          if (align != null) {
-            _updateWith((d) => d.copyWith(align: align));
-          }
-        }
-      },
+      setChoice: (id, value) {},
     );
   }
 
@@ -216,32 +184,10 @@ class _TextPanelState extends State<TextPanel> {
         children: [
           const SizedBox(height: Gaps.s),
           const SectionTitle('Typographie'),
-          _TextSelectDropdown(
-            fieldKey: const ValueKey('text-font-choice'),
-            dropdownKey: const ValueKey('text-font-dropdown'),
-            label: 'Police',
-            value: data.fontFamily,
-            options: kTextFontFamilies,
-            onChanged: (v) => _updateWith((d) => d.copyWith(fontFamily: v)),
-          ),
-          _TextSelectDropdown(
-            fieldKey: const ValueKey('text-weight-choice'),
-            dropdownKey: const ValueKey('text-weight-dropdown'),
-            label: 'Graisse',
-            value: _weightLabelFor(data.fontWeight),
-            options: _weightLabels.keys.toList(growable: false),
-            onChanged: (v) {
-              final weight = _weightLabels[v];
-              if (weight != null) {
-                _updateWith((d) => d.copyWith(fontWeight: weight));
-              }
-            },
-          ),
           ModelControlList(
             controls: _textTypographyControls,
             binding: _bindingFor(data),
             keyPrefix: 'text',
-            choiceKeySuffix: '-choice',
             displayFor: _displayFor,
           ),
           const SectionTitle('Position'),
@@ -285,97 +231,6 @@ class _TextPanelState extends State<TextPanel> {
                 _session.convertTextToVector(layer.id);
                 showToast(context, 'Texte converti en contour vectoriel');
               },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-String _weightLabelFor(int weight) => _weightLabels.entries
-    .firstWhere(
-      (entry) => entry.value == weight,
-      orElse: () => const MapEntry('Regular 400', 400),
-    )
-    .key;
-
-class _TextSelectDropdown extends StatelessWidget {
-  const _TextSelectDropdown({
-    required this.fieldKey,
-    required this.dropdownKey,
-    required this.label,
-    required this.value,
-    required this.options,
-    required this.onChanged,
-  });
-
-  final Key fieldKey;
-  final Key dropdownKey;
-  final String label;
-  final String value;
-  final List<String> options;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final selected = options.contains(value) ? value : options.first;
-    return Padding(
-      key: fieldKey,
-      padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.xs, Gaps.m, Gaps.xs),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 11, color: Pal.textDim)),
-          const SizedBox(height: 6),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: Pal.surfaceAlt,
-              borderRadius: BorderRadius.circular(Radii.s),
-              border: Border.all(color: Pal.border),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Gaps.s),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  key: dropdownKey,
-                  value: selected,
-                  isExpanded: true,
-                  isDense: true,
-                  dropdownColor: Pal.surfaceHigh,
-                  borderRadius: BorderRadius.circular(Radii.s),
-                  menuMaxHeight: 480,
-                  icon: const Icon(
-                    Icons.expand_more,
-                    size: 18,
-                    color: Pal.textDim,
-                  ),
-                  style: const TextStyle(
-                    fontFamily: UiFont.family,
-                    fontSize: 12,
-                    color: Pal.text,
-                  ),
-                  items: [
-                    for (final option in options)
-                      DropdownMenuItem<String>(
-                        value: option,
-                        child: Text(
-                          option,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: UiFont.family,
-                            fontSize: 12,
-                            color: Pal.text,
-                          ),
-                        ),
-                      ),
-                  ],
-                  onChanged: (next) {
-                    if (next != null) onChanged(next);
-                  },
-                ),
-              ),
             ),
           ),
         ],

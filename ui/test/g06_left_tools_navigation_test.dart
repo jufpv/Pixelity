@@ -181,8 +181,12 @@ void main() {
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(AdjustmentsPanel), findsNothing);
-      expect(find.byType(BottomPill), findsOneWidget);
+      expect(find.byType(BottomPill), findsNWidgets(2));
       expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-text-align')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('bottom-pill-text-actions')),
         findsNothing,

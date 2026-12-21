@@ -230,6 +230,10 @@ Widget? buildBottomToolPill(
           textPanelActive: activePanels.contains('Texte'),
         ),
       ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-text-align'),
+        child: BottomTextAlignControls(session: session),
+      ),
     ]);
   }
   if (tool.id == 'pen') {

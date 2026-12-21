@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/controls.dart';
@@ -42,8 +43,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsOneWidget);
+      expect(find.byType(BottomPill), findsNWidgets(2));
       expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-text-align')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('bottom-pill-text-actions')),
         findsNothing,
@@ -131,11 +136,11 @@ void main() {
       );
       expect(find.text('Plus d\'options'), findsOneWidget);
       expect(find.byKey(const ValueKey('text-content-field')), findsNothing);
-      expect(find.byKey(const ValueKey('text-font-dropdown')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('text-weight-dropdown')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('text-font-dropdown')), findsNothing);
+      expect(find.byKey(const ValueKey('text-weight-dropdown')), findsNothing);
+      expect(find.byKey(const ValueKey('text-align-choice')), findsNothing);
+      expect(find.byKey(const ValueKey('text-font-button')), findsOneWidget);
+      expect(find.byKey(const ValueKey('text-weight-button')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('photo-panel-close-Texte')));
       await tester.pumpAndSettle();
       expect(find.byType(TextPanel), findsNothing);
@@ -170,13 +175,26 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
       await tester.pumpAndSettle();
 
-      // Une seule pilule regroupe couleur, réglages typographiques puis le
-      // bouton Plus d'options en bas, avec l'icône « … ».
-      expect(find.byType(BottomPill), findsOneWidget);
+      // Une pilule principale regroupe couleur, police, graisse, réglages
+      // typographiques puis le bouton Plus d'options ; une petite pilule
+      // distincte porte les 4 icônes d'alignement.
+      expect(find.byType(BottomPill), findsNWidgets(2));
       final textPill = find.byKey(const ValueKey('bottom-pill-text'));
       expect(textPill, findsOneWidget);
       expect(tester.getSize(textPill).width, 46);
-      expect(tester.getSize(textPill).height, 5 * 40 + 6);
+      expect(tester.getSize(textPill).height, 7 * 40 + 6);
+      final alignPill = find.byKey(const ValueKey('bottom-pill-text-align'));
+      expect(alignPill, findsOneWidget);
+      expect(tester.getSize(alignPill).width, 46);
+      expect(tester.getSize(alignPill).height, 4 * 40 + 6);
+      for (final key in const [
+        'text-align-left',
+        'text-align-center',
+        'text-align-right',
+        'text-align-justify',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
       final editButton = find.byKey(const ValueKey('text-edit-button'));
       expect(
         find.descendant(
@@ -192,6 +210,8 @@ void main() {
       final editCenter = tester.getCenter(editButton);
       for (final key in const [
         'control-color-tool:text-color',
+        'text-font-button',
+        'text-weight-button',
         'control-slider-tool:text-size',
         'control-slider-tool:text-tracking',
         'control-slider-tool:text-lineHeight',
@@ -233,11 +253,84 @@ void main() {
       expect(find.byType(TextPanel), findsOneWidget);
       expect(find.text('Plus d\'options'), findsOneWidget);
       expect(find.byKey(const ValueKey('text-content-field')), findsNothing);
-      expect(find.byKey(const ValueKey('text-font-dropdown')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('text-weight-dropdown')),
-        findsOneWidget,
+      expect(find.byKey(const ValueKey('text-font-dropdown')), findsNothing);
+      expect(find.byKey(const ValueKey('text-weight-dropdown')), findsNothing);
+      expect(find.byKey(const ValueKey('text-align-choice')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'pilule Texte : police et graisse en fenêtres flottantes, alignement en 4 icônes',
+    (tester) async {
+      final session = MockSession();
+      addTearDown(session.dispose);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+      session.addTextLayer(
+        const TextData(
+          content: 'Titre',
+          fontFamily: 'Inter',
+          fontWeight: 400,
+          align: 'left',
+        ),
       );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
+      await tester.pumpAndSettle();
+
+      // Alignement : 4 icônes dans une petite pilule dédiée.
+      final leftButton = find.byKey(const ValueKey('text-align-left'));
+      final centerButton = find.byKey(const ValueKey('text-align-center'));
+      expect(leftButton, findsOneWidget);
+      expect(centerButton, findsOneWidget);
+      expect(tester.widget<PillButton>(leftButton).active, isTrue);
+      await tester.tap(centerButton);
+      await tester.pumpAndSettle();
+      expect(session.selectedLayer!.text!.align, 'center');
+      expect(tester.widget<PillButton>(centerButton).active, isTrue);
+      expect(tester.widget<PillButton>(leftButton).active, isFalse);
+
+      // Police : fenêtre flottante avec menu déroulant.
+      final fontButton = find.byKey(const ValueKey('text-font-button'));
+      await tester.tap(fontButton);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('text-font-window')), findsOneWidget);
+      expect(find.byType(TextPanel), findsNothing);
+      final fontDropdown = find.byKey(const ValueKey('text-font-dropdown'));
+      expect(fontDropdown, findsOneWidget);
+      await tester.tap(fontDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Roboto').last);
+      await tester.pumpAndSettle();
+      expect(session.selectedLayer!.text!.fontFamily, 'Roboto');
+      await tester.tap(find.byKey(const ValueKey('text-font-window-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('text-font-window')), findsNothing);
+
+      // Graisse : fenêtre flottante avec menu déroulant.
+      final weightButton = find.byKey(const ValueKey('text-weight-button'));
+      await tester.tap(weightButton);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('text-weight-window')), findsOneWidget);
+      expect(find.byType(TextPanel), findsNothing);
+      final weightDropdown = find.byKey(const ValueKey('text-weight-dropdown'));
+      expect(weightDropdown, findsOneWidget);
+      await tester.tap(weightDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bold 700').last);
+      await tester.pumpAndSettle();
+      expect(session.selectedLayer!.text!.fontWeight, 700);
+      await tester.tap(find.byKey(const ValueKey('text-weight-window-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('text-weight-window')), findsNothing);
     },
   );
 }

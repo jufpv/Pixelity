@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/floating_card.dart';
+import '../../core/floating_window.dart';
 import '../../core/pill.dart';
+import '../../core/theme.dart';
 import '../../core/pill_popup.dart';
 import '../../core/pill_slider.dart';
 import '../../core/widgets.dart';
@@ -62,10 +65,72 @@ void _setTextNumericValue(
   session.updateTextLayer(layer.id, next);
 }
 
-/// Pilule unique de l'outil Texte : couleur du texte, réglages typographiques
-/// rapides (corps, interlettrage, interligne) puis bouton « Plus d'options »
-/// en bas, avec l'icône « … ».
-class BottomTextControls extends StatelessWidget {
+const Map<String, int> _textWeightLabels = <String, int>{
+  'Light 300': 300,
+  'Regular 400': 400,
+  'Medium 500': 500,
+  'Semibold 600': 600,
+  'Bold 700': 700,
+  'Black 900': 900,
+};
+
+String _weightLabelFor(int weight) => _textWeightLabels.entries
+    .firstWhere(
+      (entry) => entry.value == weight,
+      orElse: () => const MapEntry('Regular 400', 400),
+    )
+    .key;
+
+TextData _currentTextData(PixelitySession session) =>
+    _selectedTextLayer(session)?.text ?? const TextData();
+
+void _applyTextFont(PixelitySession session, String font) {
+  session.setChoice(_textOwnerId, 'font', font);
+  final layer = _selectedTextLayer(session);
+  if (layer == null) return;
+  session.updateTextLayer(
+    layer.id,
+    (layer.text ?? const TextData()).copyWith(fontFamily: font),
+  );
+}
+
+void _applyTextWeight(PixelitySession session, String label, int weight) {
+  final simple = label.split(' ').first;
+  session.setChoice(_textOwnerId, 'weight', simple);
+  final layer = _selectedTextLayer(session);
+  if (layer == null) return;
+  session.updateTextLayer(
+    layer.id,
+    (layer.text ?? const TextData()).copyWith(fontWeight: weight),
+  );
+}
+
+void _applyTextAlign(PixelitySession session, String label, String value) {
+  session.setChoice(_textOwnerId, 'align', label);
+  final layer = _selectedTextLayer(session);
+  if (layer == null) return;
+  session.updateTextLayer(
+    layer.id,
+    (layer.text ?? const TextData()).copyWith(align: value),
+  );
+}
+
+String _currentTextAlign(PixelitySession session) {
+  final layer = _selectedTextLayer(session);
+  if (layer != null) return layer.text?.align ?? 'left';
+  final control = _controlFor(_textOwnerId, 'align');
+  if (control != null) {
+    final label = session.choiceValue(_textOwnerId, control);
+    final value = textAlignValues[label];
+    if (value != null) return value;
+  }
+  return 'left';
+}
+
+/// Pilule unique de l'outil Texte : couleur, police, graisse, réglages
+/// typographiques rapides (corps, interlettrage, interligne) puis bouton
+/// « Plus d'options » en bas, avec l'icône « … ».
+class BottomTextControls extends StatefulWidget {
   const BottomTextControls({
     super.key,
     required this.session,
@@ -78,69 +143,314 @@ class BottomTextControls extends StatelessWidget {
   final bool textPanelActive;
 
   @override
+  State<BottomTextControls> createState() => _BottomTextControlsState();
+}
+
+class _BottomTextControlsState extends State<BottomTextControls> {
+  final OverlayPortalController _windowPortal = OverlayPortalController();
+  String? _openWindow;
+
+  PixelitySession get session => widget.session;
+
+  void _toggleWindow(String kind) {
+    if (_openWindow == kind && _windowPortal.isShowing) {
+      _closeWindow();
+      return;
+    }
+    setState(() => _openWindow = kind);
+    if (!_windowPortal.isShowing) _windowPortal.show();
+  }
+
+  void _closeWindow() {
+    if (_openWindow == null && !_windowPortal.isShowing) return;
+    _windowPortal.hide();
+    if (mounted) setState(() => _openWindow = null);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colorControl = _controlFor(_textOwnerId, 'color');
+    return OverlayPortal(
+      controller: _windowPortal,
+      overlayChildBuilder: (context) {
+        final kind = _openWindow;
+        if (kind == null) return const SizedBox.shrink();
+        return _TextOptionWindow(
+          session: session,
+          kind: kind,
+          onClose: _closeWindow,
+        );
+      },
+      child: ListenableBuilder(
+        listenable: session,
+        builder: (context, _) {
+          final layer = _selectedTextLayer(session);
+          final colorArgb =
+              layer?.text?.colorArgb ??
+              (colorControl == null
+                  ? defaultToolColor
+                  : session.numberValue(_textOwnerId, colorControl).toInt());
+          return BottomPillLayout(
+            children: [
+              if (colorControl != null)
+                BottomOptionColorButton(
+                  session: session,
+                  ownerId: _textOwnerId,
+                  control: colorControl,
+                  icon: Icons.format_color_text,
+                  swatchBuilder: (_, argb) => PillColorSwatch(argb: argb),
+                  initialColorFor: (_) => colorArgb,
+                  onTap: (context, _) => showColorPicker(
+                    context,
+                    title: colorControl.label,
+                    initialColor: colorArgb,
+                    onChanged: (value) {
+                      session.setNumber(_textOwnerId, colorControl.id, value);
+                      final target = _selectedTextLayer(session);
+                      if (target != null) {
+                        session.updateTextLayer(
+                          target.id,
+                          (target.text ?? const TextData()).copyWith(
+                            colorArgb: value,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ),
+              SizedBox(
+                width: PillButton.width,
+                child: PillButton(
+                  key: const ValueKey('text-font-button'),
+                  icon: Icons.text_format,
+                  tooltip: 'Police',
+                  active: _openWindow == 'font',
+                  onTap: () => _toggleWindow('font'),
+                ),
+              ),
+              SizedBox(
+                width: PillButton.width,
+                child: PillButton(
+                  key: const ValueKey('text-weight-button'),
+                  icon: Icons.format_bold,
+                  tooltip: 'Graisse',
+                  active: _openWindow == 'weight',
+                  onTap: () => _toggleWindow('weight'),
+                ),
+              ),
+              _BottomTextSliderButtons(
+                session: session,
+                ownerId: _textOwnerId,
+                controlIds: const ['size', 'tracking', 'lineHeight'],
+                icons: const {
+                  'size': Icons.format_size,
+                  'tracking': Icons.space_bar,
+                  'lineHeight': Icons.format_line_spacing,
+                },
+                keyPrefix: 'text',
+              ),
+              SizedBox(
+                width: PillButton.width,
+                child: PillButton(
+                  key: const ValueKey('text-edit-button'),
+                  icon: Icons.more_horiz,
+                  tooltip: 'Plus d\'options',
+                  active: widget.textPanelActive,
+                  onTap: widget.onEditText,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Petite pilule d'alignement du texte : quatre boutons-icônes.
+class BottomTextAlignControls extends StatelessWidget {
+  const BottomTextAlignControls({super.key, required this.session});
+
+  final PixelitySession session;
+
+  static const List<(String, String, IconData)> _alignments = [
+    ('left', 'Gauche', Icons.format_align_left),
+    ('center', 'Centré', Icons.format_align_center),
+    ('right', 'Droite', Icons.format_align_right),
+    ('justify', 'Justifié', Icons.format_align_justify),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
-        final layer = _selectedTextLayer(session);
-        final colorArgb =
-            layer?.text?.colorArgb ??
-            (colorControl == null
-                ? defaultToolColor
-                : session.numberValue(_textOwnerId, colorControl).toInt());
+        final current = _currentTextAlign(session);
         return BottomPillLayout(
           children: [
-            if (colorControl != null)
-              BottomOptionColorButton(
-                session: session,
-                ownerId: _textOwnerId,
-                control: colorControl,
-                icon: Icons.format_color_text,
-                swatchBuilder: (_, argb) => PillColorSwatch(argb: argb),
-                initialColorFor: (_) => colorArgb,
-                onTap: (context, _) => showColorPicker(
-                  context,
-                  title: colorControl.label,
-                  initialColor: colorArgb,
-                  onChanged: (value) {
-                    session.setNumber(_textOwnerId, colorControl.id, value);
-                    final target = _selectedTextLayer(session);
-                    if (target != null) {
-                      session.updateTextLayer(
-                        target.id,
-                        (target.text ?? const TextData()).copyWith(
-                          colorArgb: value,
-                        ),
-                      );
-                    }
-                  },
+            for (final (value, label, icon) in _alignments)
+              KeyedSubtree(
+                key: ValueKey('text-align-$label'),
+                child: SizedBox(
+                  width: PillButton.width,
+                  child: PillButton(
+                    key: ValueKey('text-align-$value'),
+                    icon: icon,
+                    tooltip: label,
+                    active: current == value,
+                    onTap: () => _applyTextAlign(session, label, value),
+                  ),
                 ),
               ),
-            _BottomTextSliderButtons(
-              session: session,
-              ownerId: _textOwnerId,
-              controlIds: const ['size', 'tracking', 'lineHeight'],
-              icons: const {
-                'size': Icons.format_size,
-                'tracking': Icons.space_bar,
-                'lineHeight': Icons.format_line_spacing,
-              },
-              keyPrefix: 'text',
-            ),
-            SizedBox(
-              width: PillButton.width,
-              child: PillButton(
-                key: const ValueKey('text-edit-button'),
-                icon: Icons.more_horiz,
-                tooltip: 'Plus d\'options',
-                active: textPanelActive,
-                onTap: onEditText,
-              ),
-            ),
           ],
         );
       },
+    );
+  }
+}
+
+class _TextOptionWindow extends StatelessWidget {
+  const _TextOptionWindow({
+    required this.session,
+    required this.kind,
+    required this.onClose,
+  });
+
+  final PixelitySession session;
+  final String kind;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final sizing = FloatingCardSizing.compact(context);
+    return FloatingWindow(
+      windowKey: ValueKey('text-$kind-window'),
+      surfaceBuilder: (context, child) => child,
+      child: FloatingCard(
+        title: kind == 'font' ? 'Police' : 'Graisse',
+        width: sizing.width,
+        maxHeight: sizing.maxHeight,
+        dragHandleKey: ValueKey('text-$kind-window-drag-handle'),
+        closeButtonKey: ValueKey('text-$kind-window-close'),
+        onClose: onClose,
+        contentPadding: const EdgeInsets.fromLTRB(Gaps.m, 0, Gaps.m, Gaps.m),
+        child: ListenableBuilder(
+          listenable: session,
+          builder: (context, _) {
+            final data = _currentTextData(session);
+            if (kind == 'font') {
+              return _TextSelectDropdown(
+                fieldKey: const ValueKey('text-font-choice'),
+                dropdownKey: const ValueKey('text-font-dropdown'),
+                label: 'Police',
+                value: data.fontFamily,
+                options: textFontFamilies,
+                onChanged: (v) => _applyTextFont(session, v),
+              );
+            }
+            return _TextSelectDropdown(
+              fieldKey: const ValueKey('text-weight-choice'),
+              dropdownKey: const ValueKey('text-weight-dropdown'),
+              label: 'Graisse',
+              value: _weightLabelFor(data.fontWeight),
+              options: _textWeightLabels.keys.toList(growable: false),
+              onChanged: (v) {
+                final weight = _textWeightLabels[v];
+                if (weight != null) {
+                  _applyTextWeight(session, v, weight);
+                }
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _TextSelectDropdown extends StatelessWidget {
+  const _TextSelectDropdown({
+    required this.fieldKey,
+    required this.dropdownKey,
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final Key fieldKey;
+  final Key dropdownKey;
+  final String label;
+  final String value;
+  final List<String> options;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = options.contains(value) ? value : options.first;
+    return Padding(
+      key: fieldKey,
+      padding: const EdgeInsets.fromLTRB(0, Gaps.s, 0, Gaps.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 11, color: Pal.textDim)),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Pal.surfaceAlt,
+                borderRadius: BorderRadius.circular(Radii.s),
+                border: Border.all(color: Pal.border),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Gaps.s),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    key: dropdownKey,
+                    value: selected,
+                    isExpanded: true,
+                    isDense: true,
+                    dropdownColor: Pal.surfaceHigh,
+                    borderRadius: BorderRadius.circular(Radii.s),
+                    menuMaxHeight: 480,
+                    icon: const Icon(
+                      Icons.expand_more,
+                      size: 18,
+                      color: Pal.textDim,
+                    ),
+                    style: const TextStyle(
+                      fontFamily: UiFont.family,
+                      fontSize: 12,
+                      color: Pal.text,
+                    ),
+                    items: [
+                      for (final option in options)
+                        DropdownMenuItem<String>(
+                          value: option,
+                          child: Text(
+                            option,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontFamily: UiFont.family,
+                              fontSize: 12,
+                              color: Pal.text,
+                            ),
+                          ),
+                        ),
+                    ],
+                    onChanged: (next) {
+                      if (next != null) onChanged(next);
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
