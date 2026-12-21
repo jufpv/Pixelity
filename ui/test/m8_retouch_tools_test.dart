@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
@@ -35,7 +37,7 @@ Future<MockSession> _pumpEditor(
 
 void main() {
   testWidgets(
-    'les outils déplacés dans Dessin disparaissent du rail et Déformation reste sans options',
+    'les outils déplacés dans Dessin disparaissent du rail ; Déformation est un outil racine',
     (tester) async {
       final session = await _pumpEditor(tester);
       final scrollable = find.descendant(
@@ -44,7 +46,7 @@ void main() {
       );
       expect(scrollable, findsOneWidget);
 
-      for (final hidden in const ['detailBrush', 'patch', 'fill', 'warp']) {
+      for (final hidden in const ['detailBrush', 'patch', 'fill']) {
         expect(
           find.byKey(ValueKey('rail-tool-$hidden')),
           findsNothing,
@@ -52,30 +54,37 @@ void main() {
         );
       }
 
-      // La Déformation n'est plus un outil racine : elle est portée par le
-      // mode Déformation de Disposition, sans options hors canevas.
-      final arrangeButton = find.byKey(const ValueKey('rail-tool-arrange'));
-      await tester.ensureVisible(arrangeButton);
+      // La Déformation est un outil racine, avec sa pilule et ses options
+      // dédiées dans le bas de l'écran.
+      final warpButton = find.byKey(const ValueKey('rail-tool-warp'));
+      expect(warpButton, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('rail-pill-warp-tools')),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(warpButton);
       await tester.pumpAndSettle();
-      await tester.tap(arrangeButton);
+      await tester.tap(warpButton);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('arrange-mode-Déformation')));
-      await tester.pumpAndSettle();
-      expect(session.activeToolId, 'arrange');
+      expect(session.activeToolId, 'warp');
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsOneWidget);
-      expect(find.byKey(const ValueKey('bottom-pill-warp')), findsNothing);
+      expect(find.byType(BottomPill), findsNWidgets(2));
       expect(
         find.byKey(const ValueKey('bottom-pill-warp-actions')),
-        findsNothing,
+        findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('bottom-pill-warp')), findsOneWidget);
       for (final key in const [
-        'control-choice-tool:arrange-warpMode',
-        'control-slider-tool:arrange-size',
-        'control-slider-tool:arrange-strength',
+        'warp-mode-grid',
+        'warp-mode-brush',
+        'warp-reset-button',
+        'warp-validate-button',
+        'control-choice-tool:warp-mode',
+        'control-slider-tool:warp-size',
+        'control-slider-tool:warp-strength',
       ]) {
-        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
       expect(find.byKey(const ValueKey('canvas-overlay')), findsOneWidget);
 

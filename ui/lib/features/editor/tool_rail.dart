@@ -61,6 +61,7 @@ bool _isToolAvailableForKinds(String toolId, Set<LayerKind> selectedKinds) {
     case catalog.selectToolId:
     case 'draw':
     case 'photo':
+    case 'warp':
       return selectedKinds.isNotEmpty &&
           selectedKinds.every((kind) => kind == LayerKind.raster);
     default:
@@ -88,20 +89,17 @@ Widget Function(Color)? _railIconBuilder(
 ///    arrière ;
 /// 2. Disposition puis Recadrage, chacun dans sa propre pilule ;
 /// 3. outils texte et vectoriels (Plume / Formes), toujours accessibles ;
-/// 4. Sélection de pixels (formes Rectangle ou Couleur) ;
-/// 5. Dessin (Peinture, Estompe, Netteté, Adoucir, Exposition, Saturer,
+/// 4. Déformation, entre la Plume et la Sélection de pixels ;
+/// 5. Sélection de pixels (formes Rectangle ou Couleur) ;
+/// 6. Dessin (Peinture, Estompe, Netteté, Adoucir, Exposition, Saturer,
 ///    Clonage, Réparation, Remplissage, Gomme) ;
-/// 6. Photo : un bouton unique (icône photo) dont les options regroupent
+/// 7. Photo : un bouton unique (icône photo) dont les options regroupent
 ///    Effets, Styles, Automatique et Réglages.
 ///
 /// Tous les outils de base sont affichés en permanence, quel que soit le type
 /// de calque actif. Ceux qui ne s'appliquent pas à la sélection active sont
-/// désactivés (par exemple Dessin, Photo et Sélection de pixels sur un calque
-/// vectoriel ou texte).
-///
-/// La Déformation n'est plus un outil racine : elle est accessible dans la
-/// pilule de Disposition par son interrupteur de mode (Classique /
-/// Déformation).
+/// désactivés (par exemple Dessin, Photo, Déformation et Sélection de pixels
+/// sur un calque vectoriel ou texte).
 ///
 /// En [Axis.horizontal] (barre du bas), chaque pilule aligne ses boutons
 /// horizontalement et les groupes défilent ensemble de gauche à droite. En
@@ -314,6 +312,19 @@ class ToolRail extends StatelessWidget {
         toolList(
           key: const ValueKey('rail-pill-vector-tools'),
           groups: vectorGroups,
+        ),
+      );
+    }
+    // La Déformation est un outil racine, placé entre la Plume et la
+    // Sélection de pixels. Elle reste affichée en permanence et n'est
+    // disponible que sur un calque pixel.
+    final warpTool = toolsById['warp'];
+    if (warpTool != null) {
+      addPill(
+        toolList(
+          key: const ValueKey('rail-pill-warp-tools'),
+          groups: const {},
+          leading: [toolButton(warpTool)],
         ),
       );
     }

@@ -9,9 +9,8 @@ import 'bottom_pill_layout.dart';
 import 'bottom_option_controls.dart';
 import 'warp_tool_controller.dart';
 
-/// Pilule de la **Déformation par pinceau** : conservée en second mode avec
-/// tous les réglages historiques convertis en boutons de pilule (taille,
-/// force, sens de déformation).
+/// Pilule d'options de l'outil racine **Déformation** : sens de déformation,
+/// taille et force du pinceau.
 class BottomWarpOptionsControls extends StatelessWidget {
   const BottomWarpOptionsControls({super.key, required this.session});
 
@@ -19,18 +18,9 @@ class BottomWarpOptionsControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // La Déformation vit désormais dans Disposition (mode Déformation) ; on
-    // conserve le propriétaire historique `tool:warp` pour les appels
-    // programmatiques hérités.
-    final ownerId = session.activeToolId == 'warp'
-        ? 'tool:warp'
-        : 'tool:arrange';
-    final toolId = ownerId.substring('tool:'.length);
-    final controls = toolById(toolId)?.options ?? session.activeTool.options;
-    final mode = controlById(
-      controls,
-      ownerId == 'tool:arrange' ? 'warpMode' : 'mode',
-    );
+    const ownerId = 'tool:warp';
+    final controls = toolById('warp')?.options ?? session.activeTool.options;
+    final mode = controlById(controls, 'mode');
     return BottomPillLayout(
       children: [
         if (mode != null)

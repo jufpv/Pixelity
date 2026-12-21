@@ -145,9 +145,8 @@ const List<String> topRightToolIds = ['arrange', 'crop'];
 
 /// Outils historiques conservés pour compatibilité mais retirés des rails :
 /// leurs variantes sont fusionnées dans des outils à modes (`draw`,
-/// `select`, `arrange` en mode Déformation).
+/// `select`). La Déformation est de nouveau un outil racine.
 const Set<String> hiddenRailToolIds = <String>{
-  'warp',
   'fill',
   'detailBrush',
   'patch',
@@ -214,19 +213,6 @@ const List<ToolSpec> tools = [
     icon: Icons.open_with,
     shortcut: 'V',
     options: [
-      ControlSpec(
-        id: 'mode',
-        optionIcons: {
-          'Classique': Icons.open_with,
-          'Déformation': Icons.grid_on,
-        },
-        label: 'Mode',
-        kind: ControlKind.choice,
-        icon: Icons.open_with,
-        options: ['Classique', 'Déformation'],
-        hideLabel: true,
-        defaultChoice: 'Classique',
-      ),
       ControlSpec(
         id: 'align',
         label: 'Aligner',

@@ -128,6 +128,8 @@ void main() {
     );
     expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-crop-tools')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-pill-warp-tools')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-tool-warp')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('rail-pill-layer-select-tools')),
       findsOneWidget,
@@ -177,12 +179,15 @@ void main() {
     final selectionSize = tester.getSize(
       find.byKey(const ValueKey('rail-pill-selection-tools')),
     );
+    final warpSize = tester.getSize(
+      find.byKey(const ValueKey('rail-pill-warp-tools')),
+    );
     expect(drawingSize.width, 46);
     expect(photoSize.width, drawingSize.width);
     expect(cropSize.width, drawingSize.width);
     expect(arrangeSize.width, drawingSize.width);
     expect(layerSelectSize.width, drawingSize.width);
-    expect(find.byKey(const ValueKey('rail-pill-warp-tools')), findsNothing);
+    expect(warpSize.width, drawingSize.width);
     // Dans l'en-tête, les pilules d'outils sont verticales dans la colonne
     // de droite.
     expect(layerSelectSize.width, 46);
@@ -193,8 +198,9 @@ void main() {
     expect(photoSize.height, 40 + 6);
     expect(arrangeSize.height, 40 + 6);
     expect(cropSize.height, 40 + 6);
+    expect(warpSize.height, 40 + 6);
     // Ordre vertical à droite : Sélection de calque, Disposition, Recadrage,
-    // sélection pixel, dessin puis photo.
+    // texte, Plume, Déformation, sélection pixel, dessin puis photo.
     final photoTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-photo-tools')))
         .dy;
@@ -203,6 +209,15 @@ void main() {
         .dy;
     final selectionTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-selection-tools')))
+        .dy;
+    final warpTop = tester
+        .getTopLeft(find.byKey(const ValueKey('rail-pill-warp-tools')))
+        .dy;
+    final vectorTop = tester
+        .getTopLeft(find.byKey(const ValueKey('rail-pill-vector-tools')))
+        .dy;
+    final textTop = tester
+        .getTopLeft(find.byKey(const ValueKey('rail-pill-text-tools')))
         .dy;
     final cropTop = tester
         .getTopLeft(find.byKey(const ValueKey('rail-pill-crop-tools')))
@@ -215,7 +230,10 @@ void main() {
         .dy;
     expect(layerSelectTop, lessThan(arrangeTop));
     expect(arrangeTop, lessThan(cropTop));
-    expect(cropTop, lessThan(selectionTop));
+    expect(cropTop, lessThan(textTop));
+    expect(textTop, lessThan(vectorTop));
+    expect(vectorTop, lessThan(warpTop));
+    expect(warpTop, lessThan(selectionTop));
     expect(selectionTop, lessThan(drawingTop));
     expect(drawingTop, lessThan(photoTop));
     // La barre d'outils est en bas ; dans l'en-tête, la pilule principale
@@ -661,20 +679,16 @@ void main() {
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(
       find.byKey(const ValueKey('bottom-pill-arrange-mode')),
-      findsOneWidget,
+      findsNothing,
     );
     expect(session.activeToolId, 'arrange');
-    await tester.tap(find.byKey(const ValueKey('arrange-mode-Déformation')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bottom-pill-arrange')), findsOneWidget);
     expect(find.byKey(const ValueKey('bottom-pill-warp')), findsNothing);
     expect(
       find.byKey(const ValueKey('bottom-pill-warp-actions')),
       findsNothing,
     );
     expect(find.byType(BottomPill), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('arrange-mode-Classique')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('bottom-pill-arrange')), findsOneWidget);
 
     // Fermer les options réaffiche la barre d'outils : l'outil de sélection
     // y est distinct dans la pilule principale ; Disposition n'a plus de
@@ -1715,12 +1729,15 @@ void main() {
       final vectorRect = tester.getRect(
         find.byKey(const ValueKey('rail-pill-vector-tools')),
       );
+      final warpRect = tester.getRect(
+        find.byKey(const ValueKey('rail-pill-warp-tools')),
+      );
       final drawingRect = tester.getRect(
         find.byKey(const ValueKey('rail-pill-drawing-tools')),
       );
       // La pilule Sélection de calque est en tête (la Main n'a pas de
       // bouton), suivie de Disposition, Recadrage, outils texte, outils
-      // vectoriels, sélection pixel puis dessin.
+      // vectoriels, Déformation, sélection pixel puis dessin.
       expect(layerSelectRect.width, 46);
       expect(layerSelectRect.height, 40 + 6);
       expect(layerSelectRect.right, closeTo(1200 - 8, 0.5));
@@ -1731,17 +1748,21 @@ void main() {
       expect(arrangeRect.height, 40 + 6);
       expect(cropRect.width, 46);
       expect(cropRect.height, 40 + 6);
+      expect(warpRect.width, 46);
+      expect(warpRect.height, 40 + 6);
       expect(layerSelectRect.bottom, lessThan(arrangeRect.top));
       expect(arrangeRect.bottom, lessThan(cropRect.top));
       expect(cropRect.top, lessThan(textRect.top));
       expect(textRect.top, lessThan(vectorRect.top));
-      expect(vectorRect.top, lessThan(selectionRect.top));
+      expect(vectorRect.top, lessThan(warpRect.top));
+      expect(warpRect.top, lessThan(selectionRect.top));
       expect(selectionRect.top, lessThan(drawingRect.top));
       expect(arrangeRect.top - layerSelectRect.bottom, closeTo(6, 0.5));
       expect(cropRect.top - arrangeRect.bottom, closeTo(6, 0.5));
       expect(textRect.top - cropRect.bottom, closeTo(6, 0.5));
       expect(vectorRect.top - textRect.bottom, closeTo(6, 0.5));
-      expect(selectionRect.top - vectorRect.bottom, closeTo(6, 0.5));
+      expect(warpRect.top - vectorRect.bottom, closeTo(6, 0.5));
+      expect(selectionRect.top - warpRect.bottom, closeTo(6, 0.5));
       expect(docRect.center.dx, lessThan(600));
       for (final key in const [
         'rail-pill-layer-select-tools',
@@ -1957,6 +1978,7 @@ void main() {
         'rail-pill-crop-tools',
         'rail-pill-text-tools',
         'rail-pill-vector-tools',
+        'rail-pill-warp-tools',
         'rail-pill-selection-tools',
         'rail-pill-drawing-tools',
         'rail-pill-photo-tools',
@@ -1967,6 +1989,7 @@ void main() {
         'crop',
         'text',
         'pen',
+        'warp',
         'select',
         'draw',
         'photo',
@@ -1990,7 +2013,6 @@ void main() {
           'shape',
           'pathText',
           'boolean',
-          'warp',
           'fill',
           'patch',
           'detailBrush',
@@ -2005,10 +2027,24 @@ void main() {
         for (final key in const [
           'rail-pill-primary-tools',
           'rail-pill-boolean-tools',
-          'rail-pill-warp-tools',
         ]) {
           expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
         }
+        // La Déformation est à la racine, entre la Plume et la Sélection de
+        // pixels.
+        final penPill = find.byKey(const ValueKey('rail-pill-vector-tools'));
+        final warpPill = find.byKey(const ValueKey('rail-pill-warp-tools'));
+        final selectPill = find.byKey(
+          const ValueKey('rail-pill-selection-tools'),
+        );
+        expect(
+          tester.getTopLeft(penPill).dy,
+          lessThan(tester.getTopLeft(warpPill).dy),
+        );
+        expect(
+          tester.getTopLeft(warpPill).dy,
+          lessThan(tester.getTopLeft(selectPill).dy),
+        );
       }
 
       void expectToolEnabled(String id, bool enabled) {
@@ -2034,7 +2070,14 @@ void main() {
       for (final id in const ['layerSelect', 'text', 'pen']) {
         expectToolEnabled(id, true);
       }
-      for (final id in const ['arrange', 'crop', 'select', 'draw', 'photo']) {
+      for (final id in const [
+        'arrange',
+        'crop',
+        'select',
+        'draw',
+        'photo',
+        'warp',
+      ]) {
         expectToolEnabled(id, false);
       }
       await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
@@ -2050,7 +2093,7 @@ void main() {
       }
 
       // Calque vectoriel : Disposition/Recadrage restent disponibles, Dessin,
-      // Photo et Sélection de pixels sont désactivés.
+      // Photo, Déformation et Sélection de pixels sont désactivés.
       session.addLayer(kind: LayerKind.vector, name: 'Forme');
       final vectorId = session.selectedLayer!.id;
       await tester.pumpAndSettle();
@@ -2064,7 +2107,7 @@ void main() {
       ]) {
         expectToolEnabled(id, true);
       }
-      for (final id in const ['select', 'draw', 'photo']) {
+      for (final id in const ['select', 'draw', 'photo', 'warp']) {
         expectToolEnabled(id, false);
       }
 
@@ -2081,7 +2124,7 @@ void main() {
       ]) {
         expectToolEnabled(id, true);
       }
-      for (final id in const ['select', 'draw', 'photo']) {
+      for (final id in const ['select', 'draw', 'photo', 'warp']) {
         expectToolEnabled(id, false);
       }
 
@@ -2093,7 +2136,14 @@ void main() {
       for (final id in const ['layerSelect', 'text', 'pen']) {
         expectToolEnabled(id, true);
       }
-      for (final id in const ['arrange', 'crop', 'select', 'draw', 'photo']) {
+      for (final id in const [
+        'arrange',
+        'crop',
+        'select',
+        'draw',
+        'photo',
+        'warp',
+      ]) {
         expectToolEnabled(id, false);
       }
       await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
@@ -2107,7 +2157,14 @@ void main() {
       for (final id in const ['layerSelect', 'text', 'pen']) {
         expectToolEnabled(id, true);
       }
-      for (final id in const ['arrange', 'crop', 'select', 'draw', 'photo']) {
+      for (final id in const [
+        'arrange',
+        'crop',
+        'select',
+        'draw',
+        'photo',
+        'warp',
+      ]) {
         expectToolEnabled(id, false);
       }
 
@@ -2125,7 +2182,7 @@ void main() {
       ]) {
         expectToolEnabled(id, true);
       }
-      for (final id in const ['select', 'draw', 'photo']) {
+      for (final id in const ['select', 'draw', 'photo', 'warp']) {
         expectToolEnabled(id, false);
       }
 
@@ -2137,7 +2194,14 @@ void main() {
       for (final id in const ['layerSelect', 'text', 'pen']) {
         expectToolEnabled(id, true);
       }
-      for (final id in const ['arrange', 'crop', 'select', 'draw', 'photo']) {
+      for (final id in const [
+        'arrange',
+        'crop',
+        'select',
+        'draw',
+        'photo',
+        'warp',
+      ]) {
         expectToolEnabled(id, false);
       }
     },

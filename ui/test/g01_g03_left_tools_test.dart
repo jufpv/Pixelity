@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/controls.dart';
 import 'package:pixelity/features/editor/bottom_tool_controls.dart';
@@ -432,50 +434,29 @@ void main() {
           findsNothing,
         );
       }
+      // La Déformation est désormais un outil racine distinct : Disposition
+      // n'expose plus de mode ni de pilule Déformation.
       expect(
         find.byKey(const ValueKey('bottom-pill-arrange-mode')),
-        findsOneWidget,
+        findsNothing,
       );
-      expect(find.byKey(const ValueKey('arrange-mode-switch')), findsOneWidget);
+      expect(find.byKey(const ValueKey('arrange-mode-switch')), findsNothing);
       expect(
         find.byKey(const ValueKey('arrange-mode-Classique')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('arrange-mode-Déformation')),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .getTopLeft(find.byKey(const ValueKey('bottom-pill-arrange-mode')))
-            .dy,
-        lessThan(
-          tester
-              .getTopLeft(find.byKey(const ValueKey('bottom-pill-arrange')))
-              .dy,
-        ),
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('arrange-mode-Déformation')),
-          matching: find.byIcon(Icons.grid_on),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('arrange-mode-Déformation')),
-          matching: find.byIcon(Icons.waves),
-        ),
         findsNothing,
       );
+      expect(find.byType(BottomPill), findsOneWidget);
+      expect(find.byKey(const ValueKey('bottom-pill-arrange')), findsOneWidget);
       expect(find.byKey(const ValueKey('bottom-pill-warp')), findsNothing);
       expect(
         find.byKey(const ValueKey('bottom-pill-warp-actions')),
         findsNothing,
       );
       expect(catalog.toolById('arrange')!.options.map((o) => o.id), [
-        'mode',
         'align',
         'distribute',
         'flipH',

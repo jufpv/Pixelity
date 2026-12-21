@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart' as catalog;
-import '../../domain/controls.dart';
 import '../../domain/session.dart';
 import 'bottom_arrange_controls.dart';
 import 'bottom_brush_controls.dart';
@@ -118,26 +117,11 @@ Widget? buildBottomToolPill(
     ]);
   }
   if (tool.id == 'arrange') {
-    final modeControl = controlById(tool.options, 'mode');
-    final rawMode = modeControl == null
-        ? ''
-        : session.choiceValue('tool:arrange', modeControl);
-    final mode = rawMode.isEmpty
-        ? (modeControl?.defaultChoice ?? 'Classique')
-        : rawMode;
     return zone([
       BottomPill(
-        key: const ValueKey('bottom-pill-arrange-mode'),
-        child: BottomArrangeModeSwitch(
-          session: session,
-          controller: warpController,
-        ),
+        key: const ValueKey('bottom-pill-arrange'),
+        child: BottomArrangeControls(session: session),
       ),
-      if (mode != 'Déformation')
-        BottomPill(
-          key: const ValueKey('bottom-pill-arrange'),
-          child: BottomArrangeControls(session: session),
-        ),
     ]);
   }
   if (tool.id == 'photo') {

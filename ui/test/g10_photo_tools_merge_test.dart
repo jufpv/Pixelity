@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
@@ -42,19 +44,18 @@ void main() {
         reason: 'la sélection couleur unifiée expose l’adoucissement',
       );
 
-      for (final legacy in const [
-        'warp',
-        'fill',
-        'detailBrush',
-        'patch',
-        'wand',
-      ]) {
+      for (final legacy in const ['fill', 'detailBrush', 'patch', 'wand']) {
         expect(
           catalog.hiddenRailToolIds.contains(legacy),
           isTrue,
           reason: '$legacy doit rester hors rail',
         );
       }
+      expect(
+        catalog.hiddenRailToolIds.contains('warp'),
+        isFalse,
+        reason: 'la Déformation est de nouveau un outil racine',
+      );
       for (final removed in const [
         'colorSelect',
         'clone',
@@ -116,10 +117,9 @@ void main() {
       ),
       ['rail-tool-photo'],
     );
-    // La Déformation n'est plus un outil racine : elle est intégrée à la
-    // pilule Disposition par son interrupteur de mode.
-    expect(find.byKey(const ValueKey('rail-pill-warp-tools')), findsNothing);
-    expect(find.byKey(const ValueKey('rail-tool-warp')), findsNothing);
+    // La Déformation est un outil racine distinct, dans sa propre pilule.
+    expect(find.byKey(const ValueKey('rail-pill-warp-tools')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-tool-warp')), findsOneWidget);
     expect(
       find.descendant(
         of: photoPill,
@@ -136,7 +136,6 @@ void main() {
       'sharpenBrush',
       'softenBrush',
       'saturate',
-      'warp',
       'fill',
       'detailBrush',
       'patch',

@@ -6,8 +6,9 @@ import 'panels/layers_panel.dart';
 import 'tool_rail.dart';
 
 /// Barre verticale des pilules d'outils complémentaires à droite de
-/// l'écran (Disposition, sélection, texte, vectoriel, dessin, Déformation puis
-/// photo/retouche). La pilule principale Main / Sélection de calque vit en
+/// l'écran (Disposition, Rognage, texte, vectoriel, Déformation, sélection
+/// pixel, dessin puis photo/retouche). La pilule principale Main / Sélection
+/// de calque vit en
 /// tête de cette colonne. Les pilules sont centrées verticalement quand elles
 /// tiennent dans la hauteur disponible, puis défilent en bloc de haut en bas
 /// sans liste interne scrollable.

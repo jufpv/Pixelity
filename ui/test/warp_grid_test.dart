@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
@@ -71,13 +74,19 @@ Future<MockSession> _pumpWarp(
     ),
   );
   await tester.pumpAndSettle();
-  await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-arrange')));
+  await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-warp')));
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const ValueKey('rail-tool-arrange')));
-  await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const ValueKey('arrange-mode-Déformation')));
+  await tester.tap(find.byKey(const ValueKey('rail-tool-warp')));
   await tester.pumpAndSettle();
   return effective;
+}
+
+Future<void> _tapWarpControl(WidgetTester tester, String key) async {
+  final finder = find.byKey(ValueKey(key));
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
 }
 
 Offset _docToScreen(Offset doc, {Size size = const Size(1200, 900)}) {
@@ -92,49 +101,68 @@ Offset _docToScreen(Offset doc, {Size size = const Size(1200, 900)}) {
 }
 
 void main() {
-  test('la Déformation vit dans la pilule du bas de Disposition', () {
-    expect(usesBottomToolPill('arrange'), isTrue);
+  test('la Déformation est un outil racine migré vers la pilule du bas', () {
+    expect(usesBottomToolPill('warp'), isTrue);
     expect(kMigratedBottomPillTools.contains('warp'), isTrue);
-    expect(catalog.hiddenRailToolIds.contains('warp'), isTrue);
+    expect(catalog.hiddenRailToolIds.contains('warp'), isFalse);
+    expect(catalog.toolById('warp'), isNotNull);
+    expect(
+      catalog.toolById('arrange')!.options.any((o) => o.id == 'mode'),
+      isFalse,
+      reason: 'Disposition ne porte plus le mode Déformation',
+    );
   });
 
   testWidgets(
-    'Disposition expose Classique par défaut puis Déformation sans options',
+    'Déformation racine expose ses actions, ses réglages et sa grille',
     (tester) async {
       final session = await _pumpWarp(tester);
 
+      expect(session.activeToolId, 'warp');
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
-      // En Déformation, seule la pilule switch reste : la grille se manipule
-      // directement sur le canevas.
-      expect(find.byType(BottomPill), findsOneWidget);
-      final modeSwitch = find.byKey(const ValueKey('bottom-pill-arrange-mode'));
-      expect(modeSwitch, findsOneWidget);
-      expect(tester.getSize(modeSwitch).width, 46);
-      expect(tester.getSize(modeSwitch).height, 2 * 40 + 6);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('arrange-mode-Déformation')),
-          matching: find.byIcon(Icons.grid_on),
-        ),
-        findsOneWidget,
-      );
+      expect(find.byType(BottomPill), findsNWidgets(2));
       expect(
         find.byKey(const ValueKey('bottom-pill-warp-actions')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('bottom-pill-warp')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-arrange-mode')),
         findsNothing,
       );
-      expect(find.byKey(const ValueKey('bottom-pill-warp')), findsNothing);
+      expect(find.byKey(const ValueKey('arrange-mode-switch')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('arrange-mode-Déformation')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('arrange-mode-Classique')),
+        findsNothing,
+      );
       for (final key in const [
         'warp-mode-grid',
         'warp-mode-brush',
         'warp-reset-button',
         'warp-validate-button',
-        'control-choice-tool:arrange-warpMode',
-        'control-slider-tool:arrange-size',
-        'control-slider-tool:arrange-strength',
+        'control-choice-tool:warp-mode',
+        'control-slider-tool:warp-size',
+        'control-slider-tool:warp-strength',
       ]) {
-        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
+      expect(
+        find.byKey(const ValueKey('control-choice-tool:arrange-warpMode')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('control-slider-tool:arrange-size')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('control-slider-tool:arrange-strength')),
+        findsNothing,
+      );
       expect(
         find.descendant(
           of: find.byType(BottomToolPill),
@@ -143,12 +171,46 @@ void main() {
         findsNothing,
       );
       expect(find.byKey(const ValueKey('canvas-overlay')), findsOneWidget);
+      expect(
+        tester
+            .widget<PillButton>(find.byKey(const ValueKey('warp-mode-grid')))
+            .active,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<PillButton>(find.byKey(const ValueKey('warp-mode-brush')))
+            .active,
+        isFalse,
+      );
 
-      final tool = catalog.toolById('arrange')!;
+      // Le mode pinceau reste accessible depuis la pilule d'actions.
+      await _tapWarpControl(tester, 'warp-mode-brush');
+      expect(
+        tester
+            .widget<PillButton>(find.byKey(const ValueKey('warp-mode-brush')))
+            .active,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<PillButton>(find.byKey(const ValueKey('warp-mode-grid')))
+            .active,
+        isFalse,
+      );
+      await _tapWarpControl(tester, 'warp-mode-grid');
+      expect(
+        tester
+            .widget<PillButton>(find.byKey(const ValueKey('warp-mode-grid')))
+            .active,
+        isTrue,
+      );
+
+      final tool = catalog.toolById('warp')!;
+      expect(tool.options.map((o) => o.id), ['size', 'strength', 'mode']);
       final modeSpec = tool.options.firstWhere((o) => o.id == 'mode');
-      expect(session.choiceValue('tool:arrange', modeSpec), 'Déformation');
-      expect(tool.options.map((o) => o.id), [
-        'mode',
+      expect(session.choiceValue('tool:warp', modeSpec), 'Pousser');
+      expect(catalog.toolById('arrange')!.options.map((o) => o.id), [
         'align',
         'distribute',
         'flipH',
@@ -156,18 +218,6 @@ void main() {
         'rotate90',
         'resetTransform',
       ]);
-
-      // Retour mode Classique : la pilule des actions remplace la Déformation.
-      await tester.tap(find.byKey(const ValueKey('arrange-mode-Classique')));
-      await tester.pumpAndSettle();
-      expect(session.choiceValue('tool:arrange', modeSpec), 'Classique');
-      expect(find.byType(BottomPill), findsNWidgets(2));
-      expect(find.byKey(const ValueKey('bottom-pill-arrange')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('bottom-pill-warp-actions')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('bottom-pill-warp')), findsNothing);
     },
   );
 
@@ -200,17 +250,15 @@ void main() {
       expect(points[1], const Offset(450, 0));
       expect(points[3], const Offset(0, 450));
 
-      // Retour en mode Classique : la déformation est validée en une entrée.
+      // Valider la déformation depuis la pilule d'actions l'enregistre en une
+      // seule entrée d'historique et réinitialise la grille.
       session.calls.clear();
-      await tester.tap(find.byKey(const ValueKey('arrange-mode-Classique')));
-      await tester.pumpAndSettle();
+      await _tapWarpControl(tester, 'warp-validate-button');
       expect(session.calls, contains('commit'));
       expect(session.history.last.label, 'Déformation — Calque 1');
 
-      // Retour en Déformation : la grille repart du contenu mis à jour et les
-      // points internes suivent la déformation du quadrilatère.
-      await tester.tap(find.byKey(const ValueKey('arrange-mode-Déformation')));
-      await tester.pumpAndSettle();
+      // La grille repart du contenu mis à jour et les points internes suivent
+      // la déformation du quadrilatère.
       session.calls.clear();
       final cornerGesture = await tester.startGesture(
         _docToScreen(const Offset(0, 900)),
@@ -232,10 +280,9 @@ void main() {
         reason: 'le centre suit partiellement le coin déplacé',
       );
 
-      // Le changement de mode valide aussi la seconde déformation.
+      // La seconde déformation est validée de la même manière.
       session.calls.clear();
-      await tester.tap(find.byKey(const ValueKey('arrange-mode-Classique')));
-      await tester.pumpAndSettle();
+      await _tapWarpControl(tester, 'warp-validate-button');
       expect(session.calls, contains('commit'));
       expect(session.history.last.label, 'Déformation — Calque 1');
     },
@@ -264,8 +311,7 @@ void main() {
       session.createDocument(
         const NewDocumentSpec(name: 'Warp', width: 900, height: 900),
       );
-      session.selectTool('arrange');
-      session.setChoice('tool:arrange', 'mode', 'Déformation');
+      session.selectTool('warp');
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
