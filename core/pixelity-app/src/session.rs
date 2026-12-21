@@ -1644,8 +1644,12 @@ impl SessionState {
                     let region = self.adjustment_owner_region(&owner_id);
                     self.touch_region(region);
                 } else {
-                    if owner_id == "tool:shape" {
-                        self.apply_shape_tool_style_to_selected_vector(&control_id, value);
+                    if owner_id == "tool:shape" || owner_id == "tool:pen" {
+                        self.apply_shape_tool_style_to_selected_vector(
+                            &owner_id,
+                            &control_id,
+                            value,
+                        );
                     }
                     self.mark_document_dirty();
                 }
@@ -5358,10 +5362,15 @@ impl SessionState {
         Ok(())
     }
 
-    /// Applique une modification de style de l'outil Forme au calque vecteur
-    /// actif : couleur de remplissage, couleur/épaisseur de contour et arrondi
-    /// s'appliquent à tous ses tracés.
-    fn apply_shape_tool_style_to_selected_vector(&mut self, control_id: &str, value: f64) -> bool {
+    /// Applique une modification de style de l'outil Forme ou Plume au calque
+    /// vecteur actif (forme ou tracé) : couleur de remplissage, couleur et
+    /// épaisseur de contour s'appliquent à tous ses tracés.
+    fn apply_shape_tool_style_to_selected_vector(
+        &mut self,
+        owner_id: &str,
+        control_id: &str,
+        value: f64,
+    ) -> bool {
         let Some(id) = self
             .effective_selected_layer()
             .filter(|layer| layer.kind == LayerKind::Vector && layer.vector.is_some())
@@ -5399,10 +5408,7 @@ impl SessionState {
                         true
                     }
                 } else {
-                    let width = self
-                        .controls
-                        .number("tool:shape", "strokeWidth")
-                        .unwrap_or(0.0);
+                    let width = self.controls.number(owner_id, "strokeWidth").unwrap_or(0.0);
                     if width.is_finite() && width > 0.0 {
                         data.stroke = Some(PathStroke {
                             color,
@@ -5442,7 +5448,7 @@ impl SessionState {
                 } else {
                     let color = argb_to_rgba(
                         self.controls
-                            .number("tool:shape", "stroke")
+                            .number(owner_id, "stroke")
                             .unwrap_or(shape_default_color),
                     );
                     data.stroke = Some(PathStroke {

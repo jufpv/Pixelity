@@ -20,15 +20,33 @@ import 'vector_tools.dart';
 class PenDraftController extends ChangeNotifier {
   int _pointCount = 0;
   VoidCallback? _onFinish;
+  VoidCallback? _onUndoLastPoint;
 
   /// Action du bouton unique Valider, nulle tant que le tracé est trop court.
   VoidCallback? get onValidate => _pointCount >= 2 ? _onFinish : null;
 
+  /// Vrai lorsqu'une ébauche possède au moins un nœud annulable.
+  bool get hasDraft => _pointCount > 0 && _onUndoLastPoint != null;
+
+  /// Retire le dernier nœud de l'ébauche en cours. Retourne `false` si aucune
+  /// ébauche n'est active, afin que l'appelant puisse annuler l'historique.
+  bool undoLastPoint() {
+    final callback = _onUndoLastPoint;
+    if (_pointCount <= 0 || callback == null) return false;
+    callback();
+    return true;
+  }
+
   /// Met à jour l'état publié par le canevas.
-  void sync({required int pointCount, VoidCallback? onFinish}) {
+  void sync({
+    required int pointCount,
+    VoidCallback? onFinish,
+    VoidCallback? onUndoLastPoint,
+  }) {
     final changed = _pointCount != pointCount;
     _pointCount = pointCount;
     _onFinish = onFinish;
+    _onUndoLastPoint = onUndoLastPoint;
     if (changed) notifyListeners();
   }
 

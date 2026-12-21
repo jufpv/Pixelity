@@ -252,6 +252,68 @@ fn style_forme_modifie_tous_les_traces_du_calque_vecteur_actif() {
 }
 
 #[test]
+fn style_plume_modifie_le_trace_vecteur_actif() {
+    let mut state = SessionState::seeded();
+    let path = VectorPath {
+        subpaths: vec![Subpath {
+            nodes: vec![
+                PathNode::corner(Vec2::new(10.0, 10.0)),
+                PathNode::corner(Vec2::new(40.0, 10.0)),
+                PathNode::corner(Vec2::new(40.0, 40.0)),
+            ],
+            closed: false,
+        }],
+    };
+    apply(
+        &mut state,
+        SessionCommand::AddVectorLayer {
+            data: VectorData {
+                shape: None,
+                path: path.clone(),
+                fill: None,
+                stroke: None,
+                fill_rule: FillRule::NonZero,
+            },
+            name: Some("Tracé".to_string()),
+        },
+    );
+    let vector_id = state.snapshot().selected_layer.expect("calque vecteur");
+    let set = |state: &mut SessionState, control: &str, value: f64| {
+        apply(
+            state,
+            SessionCommand::SetNumber {
+                owner_id: "tool:pen".to_string(),
+                control_id: control.to_string(),
+                value,
+            },
+        );
+    };
+    let vector = |state: &SessionState| {
+        state
+            .snapshot()
+            .layers
+            .into_iter()
+            .find(|layer| layer.id == vector_id)
+            .expect("calque")
+            .vector
+            .expect("vecteur")
+    };
+
+    set(&mut state, "fill", 0xFF00FF00u32 as f64);
+    assert_eq!(
+        vector(&state).fill,
+        Some(Fill::Solid(Rgba8::rgb(0, 255, 0)))
+    );
+
+    set(&mut state, "stroke", 0xFF0000FFu32 as f64);
+    set(&mut state, "strokeWidth", 4.0);
+    let stroke = vector(&state).stroke.expect("contour");
+    assert_eq!(stroke.color, Rgba8::rgb(0, 0, 255));
+    assert_eq!(stroke.width, 4.0);
+    assert_eq!(vector(&state).path, path);
+}
+
+#[test]
 fn ajout_raster_importe_applique_transformation_et_historique() {
     let mut state = SessionState::seeded();
     let grid = TileGrid::from_fn(4, 2, |_, _| Rgba8::rgb(255, 0, 0));

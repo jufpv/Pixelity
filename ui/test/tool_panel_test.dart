@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/floating_card.dart';
 import 'package:pixelity/core/theme.dart';
@@ -2287,6 +2288,67 @@ void main() {
   );
 
   testWidgets(
+    'EditorScreen Plume : Annuler retire le dernier nœud de l\'ébauche',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(
+          name: 'Plume',
+          width: 100,
+          height: 100,
+          background: 'Transparent',
+        ),
+      );
+      session.selectTool('layerSelect');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+      await tester.pumpAndSettle();
+
+      const fit = (900.0 - 56.0) / 100.0;
+      Offset screenOf(double x, double y) =>
+          Offset(178.0 + x * fit, 28.0 + y * fit);
+      for (final point in const [
+        Offset(50, 20),
+        Offset(70, 30),
+        Offset(60, 60),
+      ]) {
+        await tester.tapAt(screenOf(point.dx, point.dy));
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      final historyBefore = session.history.length;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(session.history.length, historyBefore);
+
+      await tester.tap(find.byKey(const ValueKey('pen-validate-path')));
+      await tester.pumpAndSettle();
+      final vectors = session.layers
+          .where((layer) => layer.kind == LayerKind.vector)
+          .toList();
+      expect(vectors, hasLength(1));
+      final nodes = vectors.single.vector!.path.subpaths.single.nodes;
+      expect(nodes, hasLength(2));
+      expect(nodes.first.point.x, closeTo(50, 2));
+      expect(nodes.last.point.x, closeTo(70, 2));
+    },
+  );
+
+  testWidgets(
     'pilule du bas Plume : contrôles, nœuds et bouton Valider permanents',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -2398,7 +2460,7 @@ void main() {
   );
 
   testWidgets(
-    'pilule Plume : Remplissage modifie tool:pen/fill et pas le remplissage de Forme',
+    'pilule Plume : couleurs et trait modifient le tracé sélectionné',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -2406,7 +2468,24 @@ void main() {
 
       final session = MockSession();
       addTearDown(session.dispose);
-      session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+      session.addVectorLayer(
+        const VectorData(
+          path: VectorPathData([
+            SubpathData(
+              nodes: [
+                PathNodeData(point: VectorPointData(20, 20)),
+                PathNodeData(point: VectorPointData(50, 20)),
+                PathNodeData(point: VectorPointData(50, 50)),
+              ],
+              closed: false,
+            ),
+          ]),
+          fill: FillData.solid(0xFFFFFFFF),
+          stroke: PathStrokeData(colorArgb: 0xFFFFFFFF, width: 2),
+        ),
+        name: 'Tracé',
+      );
+      final layerId = session.selectedLayer!.id;
       session.selectTool('pen');
       final penFill = catalog
           .toolById('pen')!
@@ -2417,7 +2496,6 @@ void main() {
           .options
           .firstWhere((option) => option.id == 'fill');
       final shapeFillBefore = session.numberValue('tool:shape', shapeFill);
-      final layerFillBefore = session.selectedLayer!.vector?.fill;
 
       await tester.pumpWidget(
         MaterialApp(
@@ -2452,9 +2530,49 @@ void main() {
         shapeFillBefore,
         reason: 'le remplissage de Forme ne doit pas changer',
       );
-      expect(session.selectedLayer!.vector?.fill, layerFillBefore);
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      expect(layer.vector!.fill!.colorArgb, 0xFFE4572E);
       await tester.tap(find.byTooltip('Fermer').last);
       await tester.pumpAndSettle();
+
+      // Contour : la couleur choisie s'applique au tracé sélectionné.
+      await tester.tap(
+        find.byKey(const ValueKey('control-color-tool:pen-stroke')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('color-picker-swatch-${0xFF3F88C5}')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        session.layers
+            .firstWhere((l) => l.id == layerId)
+            .vector!
+            .stroke!
+            .colorArgb,
+        0xFF3F88C5,
+      );
+      await tester.tap(find.byTooltip('Fermer').last);
+      await tester.pumpAndSettle();
+
+      // Épaisseur : le curseur s'applique au contour du tracé sélectionné.
+      final strokeWidth = find.byKey(
+        const ValueKey('control-slider-tool:pen-strokeWidth'),
+      );
+      await tester.ensureVisible(strokeWidth);
+      await tester.pumpAndSettle();
+      await tester.tap(strokeWidth);
+      await tester.pumpAndSettle();
+      final slider = find.descendant(
+        of: find.byKey(const ValueKey('pen-value-slider-strokeWidth')),
+        matching: find.byType(Slider),
+      );
+      tester.widget<Slider>(slider).onChanged!(7);
+      await tester.pumpAndSettle();
+      expect(
+        session.layers.firstWhere((l) => l.id == layerId).vector!.stroke!.width,
+        7,
+      );
     },
   );
 

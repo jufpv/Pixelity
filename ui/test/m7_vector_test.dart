@@ -239,12 +239,13 @@ void main() {
 
     expect(session.addedVectors, hasLength(1));
     final data = session.addedVectors.single;
-    expect(data.shape, isNotNull);
-    expect(data.shape!.kind, 'rectangle');
-    expect(data.shape!.x, closeTo(20, 2));
-    expect(data.shape!.y, closeTo(30, 2));
-    expect(data.shape!.width, closeTo(30, 2));
-    expect(data.shape!.height, closeTo(30, 2));
+    // La forme est matérialisée directement en tracé vectoriel.
+    expect(data.shape, isNull);
+    final bounds = vectorPathBounds(data.path)!;
+    expect(bounds.left, closeTo(20, 2));
+    expect(bounds.top, closeTo(30, 2));
+    expect(bounds.width, closeTo(30, 2));
+    expect(bounds.height, closeTo(30, 2));
     expect(data.fill, isNotNull);
     expect(data.fill!.colorArgb, 0xFF112233);
     expect(data.stroke, isNotNull);
@@ -252,7 +253,9 @@ void main() {
     expect(data.stroke!.width, closeTo(4, 0.01));
     final layer = session.selectedLayer!;
     expect(layer.kind, LayerKind.vector);
-    expect(layer.vector!.shape!.kind, 'rectangle');
+    expect(layer.name, 'Rectangle');
+    expect(layer.vector!.shape, isNull);
+    expect(layer.vector!.path.subpaths, hasLength(1));
   });
 
   testWidgets(
@@ -324,10 +327,10 @@ void main() {
 
     expect(session.addedVectors, hasLength(1));
     final data = session.addedVectors.single;
-    expect(data.shape, isNotNull);
-    expect(data.shape!.kind, 'star');
-    expect(data.shape!.width, closeTo(50, 2));
-    expect(data.shape!.height, closeTo(50, 2));
+    expect(data.shape, isNull);
+    final bounds = vectorPathBounds(data.path)!;
+    expect(bounds.width, closeTo(50, 2));
+    expect(bounds.height, closeTo(50, 2));
     expect(data.fill, isNotNull);
     // Remplissage par défaut visible même sans réglage explicite.
     expect((data.fill!.colorArgb >> 24) & 0xFF, greaterThan(0));
@@ -342,7 +345,8 @@ void main() {
     await tester.pump();
     await _dragDoc(tester, const Offset(10, 10), const Offset(60, 60));
     expect(session.addedVectors, hasLength(1));
-    expect(session.addedVectors.single.shape!.kind, 'rectangle');
+    expect(session.addedVectors.single.shape, isNull);
+    expect(session.addedVectors.single.path.subpaths, hasLength(1));
   });
 
   testWidgets(
@@ -376,7 +380,8 @@ void main() {
       final created = session.selectedLayer!;
       expect(created.id, isNot(layerId));
       expect(created.kind, LayerKind.vector);
-      expect(created.vector!.shape!.kind, 'rectangle');
+      expect(created.vector!.shape, isNull);
+      expect(created.vector!.path.subpaths, hasLength(1));
     },
   );
 
@@ -399,9 +404,10 @@ void main() {
       final created = session.selectedLayer!;
       expect(created.id, isNot(layerId));
       expect(created.kind, LayerKind.vector);
-      expect(created.vector!.shape!.kind, 'rectangle');
+      expect(created.vector!.shape, isNull);
+      expect(created.vector!.path.subpaths, hasLength(1));
       expect(session.addedVectors, hasLength(1));
-      expect(session.calls, contains('addVector:rectangle'));
+      expect(session.calls, contains('addVector:path'));
       expect(session.calls, isNot(contains('appendShape:$layerId:rectangle')));
     },
   );
@@ -668,7 +674,8 @@ void main() {
       await tester.pump();
       await _dragDoc(tester, const Offset(20, 20), const Offset(60, 60));
       final layerId = session.selectedLayer!.id;
-      expect(session.selectedLayer!.vector!.shape, isNotNull);
+      expect(session.selectedLayer!.vector!.shape, isNull);
+      expect(session.selectedLayer!.vector!.path.subpaths, isNotEmpty);
 
       penShapeMode.value = false;
       await tester.pump();

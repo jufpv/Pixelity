@@ -1297,11 +1297,17 @@ class MockSession extends PixelitySessionBase {
   void setNumber(String ownerId, String controlId, num value) {
     _values[_key(ownerId, controlId)] = value;
     _syncEffectValue(ownerId, controlId, value);
-    if (ownerId == 'tool:shape') {
-      if (controlId == 'fill') clearShapeFillGradient();
-      if (controlId == 'stroke') clearShapeStrokeGradient();
-      _applyShapeToolStyleToSelectedVector(controlId, value);
-      if (controlId == 'strokeWidth' && shapeStrokeGradient != null) {
+    if (ownerId == 'tool:shape' || ownerId == 'tool:pen') {
+      if (ownerId == 'tool:shape' && controlId == 'fill') {
+        clearShapeFillGradient();
+      }
+      if (ownerId == 'tool:shape' && controlId == 'stroke') {
+        clearShapeStrokeGradient();
+      }
+      _applyShapeToolStyleToSelectedVector(ownerId, controlId, value);
+      if (ownerId == 'tool:shape' &&
+          controlId == 'strokeWidth' &&
+          shapeStrokeGradient != null) {
         applyShapeStrokeGradientWithWidth(
           value.toDouble(),
           colorArgb: _argbColor(
@@ -1322,8 +1328,13 @@ class MockSession extends PixelitySessionBase {
     return number.round() & 0xFFFFFFFF;
   }
 
-  /// Applique les réglages de style de l'outil Forme au calque vecteur actif.
-  void _applyShapeToolStyleToSelectedVector(String controlId, num value) {
+  /// Applique les réglages de style de l'outil Forme ou Plume au calque
+  /// vecteur actif (forme ou tracé).
+  void _applyShapeToolStyleToSelectedVector(
+    String ownerId,
+    String controlId,
+    num value,
+  ) {
     final layer = selectedLayer;
     if (layer == null || layer.kind != LayerKind.vector) return;
     final data = layer.vector;
@@ -1365,7 +1376,7 @@ class MockSession extends PixelitySessionBase {
           }
         } else {
           final width =
-              (_values['tool:shape/strokeWidth'] as num?)?.toDouble() ?? 0;
+              (_values['$ownerId/strokeWidth'] as num?)?.toDouble() ?? 0;
           if (width > 0) {
             updated = VectorData(
               shape: data.shape,
@@ -1415,7 +1426,7 @@ class MockSession extends PixelitySessionBase {
           }
         } else {
           final color =
-              (_values['tool:shape/stroke'] as num?)?.toInt() ??
+              (_values['$ownerId/stroke'] as num?)?.toInt() ??
               _shapeDefaultColor;
           updated = VectorData(
             shape: data.shape,
@@ -1426,7 +1437,9 @@ class MockSession extends PixelitySessionBase {
               width: width,
               cap: 'round',
               join: 'round',
-              gradient: shapeStrokeGradient?.toFillData(vectorDataBounds(data)),
+              gradient: ownerId == 'tool:shape'
+                  ? shapeStrokeGradient?.toFillData(vectorDataBounds(data))
+                  : null,
             ),
             fillRule: data.fillRule,
           );

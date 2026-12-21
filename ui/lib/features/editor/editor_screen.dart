@@ -336,10 +336,14 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Map<ShortcutActivator, VoidCallback> _keyboardShortcuts() => {
     const SingleActivator(LogicalKeyboardKey.keyZ, control: true): () {
-      if (!_isEditingText && session.canUndo) session.undo();
+      if (_isEditingText) return;
+      if (_penDraftController.undoLastPoint()) return;
+      if (session.canUndo) session.undo();
     },
     const SingleActivator(LogicalKeyboardKey.keyZ, meta: true): () {
-      if (!_isEditingText && session.canUndo) session.undo();
+      if (_isEditingText) return;
+      if (_penDraftController.undoLastPoint()) return;
+      if (session.canUndo) session.undo();
     },
     const SingleActivator(
       LogicalKeyboardKey.keyZ,

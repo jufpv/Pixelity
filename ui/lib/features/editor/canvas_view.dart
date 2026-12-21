@@ -982,7 +982,19 @@ class _CanvasPaneState extends State<CanvasPane> {
     controller.sync(
       pointCount: count,
       onFinish: count > 0 ? () => _finishPen(session, closed: false) : null,
+      onUndoLastPoint: count > 0 ? () => _undoLastPenPoint(session) : null,
     );
+  }
+
+  void _undoLastPenPoint(PixelitySession session) {
+    if (_penDraft.isEmpty) return;
+    _penDraft = _penDraft.sublist(0, _penDraft.length - 1);
+    _penPendingClose = false;
+    _penDownDoc = null;
+    _lastPenTapAt = Duration.zero;
+    _lastPenTapPos = null;
+    _syncPenDraftController(session);
+    if (mounted) setState(() {});
   }
 
   static Rect _frameRectForGeometry(
@@ -2210,15 +2222,18 @@ class _CanvasPaneState extends State<CanvasPane> {
     final fill = fillGradient != null
         ? fillGradient.toFillData(shapeRect)
         : FillData.solid(fillColor);
-    // Chaque nouvelle forme crée son propre calque vectoriel, même lorsqu'un
-    // calque vectoriel est déjà sélectionné.
+    var shapeName = 'Forme';
+    for (final spec in vectorShapeLibrary) {
+      if (spec.kind == geometry.kind) {
+        shapeName = spec.label;
+        break;
+      }
+    }
+    // Une forme est un tracé vectoriel comme un autre : sa géométrie
+    // paramétrique est convertie immédiatement en nœuds de tracé.
     session.addVectorLayer(
-      VectorData(
-        shape: geometry,
-        fill: fill,
-        stroke: stroke,
-        path: const VectorPathData([]),
-      ),
+      VectorData(path: geometry.toPathData(), fill: fill, stroke: stroke),
+      name: shapeName,
     );
   }
 
