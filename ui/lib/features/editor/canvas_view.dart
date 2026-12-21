@@ -1,27 +1,31 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
+    show TargetPlatform, defaultTargetPlatform, listEquals;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/controls.dart';
+import '../../domain/model_digest.dart';
 import '../../domain/models.dart';
+import '../../data/frame_compare.dart';
 import '../../data/frame_transport.dart';
 import '../../data/zero_copy_surface.dart';
 import '../../domain/session.dart';
 import 'bottom_pen_controls.dart';
+import 'canvas_controller.dart';
 import 'bottom_tool_pill.dart';
 import 'canvas_zoom.dart';
 import 'frame_pixels.dart';
 import 'tolerance_gesture.dart';
 import 'vector_tools.dart';
 import 'warp_tool_controller.dart';
+
+typedef _ViewportGeometry = CanvasViewportGeometry;
 
 /// Surface de canevas.
 ///
@@ -114,9 +118,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// changent pas l'échelle affichée (ex. publication de `fitScale`).
   double? _builtZoomFactor;
 
-  /// Fit dont la publication post-frame est déjà programmée.
-  double? _scheduledFit;
-
   /// Géométrie différée pendant un pincement : aucune demande de viewport
   /// n'est envoyée tant que les doigts sont posés, pour ne pas reconfigurer
   /// la surface native sous le geste.
@@ -205,9 +206,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   String _adjustmentState = '';
   int _lastContentRevision = 0;
 
-  /// Dernière géométrie calculée dans `build`, utilisée par l'écouteur.
-  _ViewportGeometry? _currentGeometry;
-
   /// Dernière demande réellement envoyée (géométrie + révision connue).
   _ViewportGeometry? _lastRequestedGeometry;
   String? _lastRequestedKey;
@@ -233,9 +231,14 @@ class _CanvasPaneState extends State<CanvasPane> {
   bool _contentChanged = false;
 
   // --- outils M4 : géométrie et gestes ------------------------------------
-  Offset _displayOrigin = Offset.zero;
-  double _displayScale = 1;
-  Size _viewportSize = Size.zero;
+  final CanvasController _canvas = CanvasController();
+
+  _ViewportGeometry? get _currentGeometry => _canvas.currentGeometry;
+  set _currentGeometry(_ViewportGeometry? value) =>
+      _canvas.currentGeometry = value;
+  Offset get _displayOrigin => _canvas.displayOrigin;
+  double get _displayScale => _canvas.displayScale;
+  Size get _viewportSize => _canvas.viewportSize;
 
   /// Pointeurs actifs (identifiant → position locale au canevas).
   final Map<int, Offset> _pointers = {};
@@ -504,6 +507,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _frameImage = null;
     _framePatchImage?.dispose();
     _framePatchImage = null;
+    _canvas.dispose();
     unawaited(_releaseDirectSurface(notify: false));
     super.dispose();
   }
@@ -692,25 +696,19 @@ class _CanvasPaneState extends State<CanvasPane> {
             (viewport.height - 56) / doc.height,
           ),
         );
-        // Le fit est publié pour l'indicateur de zoom de l'en-tête, une seule
-        // fois pour une valeur donnée (pas de callbacks empilés par tick).
-        if (widget.zoom.fitScale <= 0 ||
-            (widget.zoom.fitScale - fit).abs() >= 0.000001) {
-          if (_scheduledFit == null ||
-              (_scheduledFit! - fit).abs() >= 0.000001) {
-            _scheduledFit = fit;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              _scheduledFit = null;
-              if (widget.zoom.fitScale <= 0 ||
-                  (widget.zoom.fitScale - fit).abs() >= 0.000001) {
-                widget.zoom.setFit(fit);
-              }
-            });
-          }
-        } else {
-          _scheduledFit = null;
-        }
+        // Le fit est publié hors build pour l'indicateur de zoom de l'en-tête,
+        // une seule fois par valeur.
+        _canvas.publishFit(
+          fit: fit,
+          currentFit: widget.zoom.fitScale,
+          onPublish: (value) {
+            if (!mounted) return;
+            if (widget.zoom.fitScale <= 0 ||
+                (widget.zoom.fitScale - value).abs() >= 0.000001) {
+              widget.zoom.setFit(value);
+            }
+          },
+        );
         final zoomFactor = widget.zoom.factor;
         _builtZoomFactor = zoomFactor;
         final display = fit * zoomFactor;
@@ -720,10 +718,12 @@ class _CanvasPaneState extends State<CanvasPane> {
           (viewport.height - canvasSize.height) / 2 + _pan.dy,
         );
 
-        // M3 : demande au cœur la fenêtre visible, en coordonnées document.
-        _displayOrigin = origin;
-        _displayScale = display;
-        _viewportSize = Size(constraints.maxWidth, constraints.maxHeight);
+        // M3 : décrit la fenêtre visible, en coordonnées document. Les effets
+        // de bord (surface directe, demande de frame) partent après la frame.
+        _canvas
+          ..displayOrigin = origin
+          ..displayScale = display
+          ..viewportSize = Size(constraints.maxWidth, constraints.maxHeight);
 
         final geometry = _geometryFor(
           doc: doc,
@@ -740,14 +740,17 @@ class _CanvasPaneState extends State<CanvasPane> {
             // post-geste, sans attacher/dimensionner de surface native.
             _pinchDeferredGeometry = geometry;
           } else {
-            if (_directSurface == null &&
-                !_directSurfacePending &&
-                !_directSurfaceAttempted) {
-              unawaited(_maybeAttachDirectSurface(geometry));
-            }
-            if (!_requiresDirectViewport || !_directUnavailable) {
-              _scheduleFrameRequest(geometry);
-            }
+            _canvas.schedulePostBuild(() {
+              if (!mounted || widget.session != session) return;
+              if (_directSurface == null &&
+                  !_directSurfacePending &&
+                  !_directSurfaceAttempted) {
+                unawaited(_maybeAttachDirectSurface(geometry));
+              }
+              if (!_requiresDirectViewport || !_directUnavailable) {
+                _scheduleFrameRequest(geometry);
+              }
+            });
           }
         }
 
@@ -924,14 +927,14 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   Widget _buildPenOverlayButtons(PixelitySession session) {
     final canValidate = _penDraft.length >= 2;
-    final media = MediaQuery.of(context);
+    final padding = MediaQuery.paddingOf(context);
     return Positioned.fill(
       child: Padding(
         padding: EdgeInsets.only(
-          left: media.padding.left + 8 + 46 + 8,
-          top: media.padding.top + 8 + 48 + 6,
-          right: media.padding.right + 8,
-          bottom: media.padding.bottom + 8,
+          left: padding.left + 8 + 46 + 8,
+          top: padding.top + 8 + 48 + 6,
+          right: padding.right + 8,
+          bottom: padding.bottom + 8,
         ),
         child: Align(
           alignment: Alignment.centerLeft,
@@ -1037,6 +1040,25 @@ class _CanvasPaneState extends State<CanvasPane> {
         '${_adjustmentStateOf(session)}';
   }
 
+  /// Annule tout geste d'outil en cours et efface ses aperçus locaux.
+  void _cancelActiveGesture(PixelitySession session, {bool resetWarp = false}) {
+    if (_strokeActive) {
+      session.cancelStroke();
+      _strokeActive = false;
+    }
+    if (_pointerTool == 'fill' || _fillGesture.previewActive) {
+      _cancelFillGesture(session);
+    }
+    if (_pointerTool == 'colorSelect' || _colorSelectionGesture.previewActive) {
+      _cancelColorSelectionGesture(session);
+    }
+    _clearToolDrafts();
+    if (resetWarp) {
+      _warpPoints = null;
+      _warpLayerId = null;
+    }
+  }
+
   void _onSessionChanged() {
     final session = widget.session;
     final toolId = session.activeToolId;
@@ -1046,19 +1068,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       // Quitter le rognage sans validation annule le cadre en cours.
       _lastToolId = toolId;
       toolChanged = true;
-      if (_strokeActive) {
-        session.cancelStroke();
-        _strokeActive = false;
-      }
-      if (_pointerTool == 'fill' || _fillGesture.previewActive) {
-        _cancelFillGesture(session);
-      }
-      if (_pointerTool == 'colorSelect' || _colorSelectionGesture.previewActive) {
-        _cancelColorSelectionGesture(session);
-      }
-      _clearToolDrafts();
-      _warpPoints = null;
-      _warpLayerId = null;
+      _cancelActiveGesture(session, resetWarp: true);
       _lastCropRatio = toolId == 'crop'
           ? _optionChoice(session, 'ratio', 'Libre')
           : null;
@@ -1072,16 +1082,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (arrangeModeChanged) {
       // Bascule Classique ↔ Déformation dans Disposition : mêmes nettoyages
       // qu'un changement d'outil pour ne pas conserver un geste en cours.
-      if (_strokeActive) {
-        session.cancelStroke();
-        _strokeActive = false;
-      }
-      if (_pointerTool == 'fill' || _fillGesture.previewActive) {
-        _cancelFillGesture(session);
-      }
-      _clearToolDrafts();
-      _warpPoints = null;
-      _warpLayerId = null;
+      _cancelActiveGesture(session, resetWarp: true);
     }
     final drawMode = toolId == 'draw'
         ? _optionChoice(session, 'mode', 'Peinture')
@@ -1092,14 +1093,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       // Changement de mode dans Dessin (ex. Remplissage → Peinture) : annule
       // le geste de remplissage ou de trait en cours avant de changer de
       // comportement.
-      if (_strokeActive) {
-        session.cancelStroke();
-        _strokeActive = false;
-      }
-      if (_pointerTool == 'fill' || _fillGesture.previewActive) {
-        _cancelFillGesture(session);
-      }
-      _clearToolDrafts();
+      _cancelActiveGesture(session);
     }
     final selectShape = toolId == catalog.selectToolId
         ? _optionChoice(session, 'shape', 'Rectangle')
@@ -1109,10 +1103,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (selectShapeChanged) {
       // Rectangle ↔ Couleur : annule le geste de sélection en cours (tracé
       // rectangle ou aperçu couleur) avant de changer de forme.
-      if (_pointerTool == 'colorSelect' || _colorSelectionGesture.previewActive) {
-        _cancelColorSelectionGesture(session);
-      }
-      _clearToolDrafts();
+      _cancelActiveGesture(session);
     }
     if (toolId == 'crop') {
       final ratioLabel = _optionChoice(session, 'ratio', 'Libre');
@@ -1283,34 +1274,13 @@ class _CanvasPaneState extends State<CanvasPane> {
     // identiques à la frame affichée/en cours de décodage.
     if (frame.revision < _frameRevision) return;
     final displayed = _displayedFrame;
-    if (displayed != null && _sameFrameContent(frame, displayed)) return;
+    if (displayed != null && sameCanvasFrame(frame, displayed)) return;
     final queued = _queuedFrame;
-    if (queued != null && _sameFrameContent(frame, queued)) return;
+    if (queued != null && sameCanvasFrame(frame, queued)) return;
     final docId = _docIdOf(widget.session.document);
     if (docId == null) return;
     _queuedFrame = frame;
     _decodeFrame(frame, docId, _lastRequestedGeometry);
-  }
-
-  static bool _sameFrameContent(CanvasFrame a, CanvasFrame b) {
-    if (a.revision != b.revision ||
-        a.width != b.width ||
-        a.height != b.height ||
-        a.viewport != b.viewport ||
-        a.updatedRegion != b.updatedRegion ||
-        isFramePremultiplied(a) != isFramePremultiplied(b)) {
-      return false;
-    }
-    if (identical(a.pixels, b.pixels)) return true;
-    if (a.pixels.length != b.pixels.length) return false;
-    return _samePixels(a.pixels, b.pixels);
-  }
-
-  static bool _samePixels(Uint8List a, Uint8List b) {
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
   }
 
   void _decodeFrame(
@@ -1692,6 +1662,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     scheduleMicrotask(() {
       _directDispatchScheduled = false;
       if (!mounted) return;
+      _canvas.flushPendingPostBuild();
+      if (!mounted) return;
       _dispatchFrameRequest();
     });
   }
@@ -1706,6 +1678,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     final binding = SchedulerBinding.instance;
     binding.addPostFrameCallback((_) {
       _frameDispatchScheduled = false;
+      if (!mounted) return;
+      _canvas.flushPendingPostBuild();
       if (!mounted) return;
       _dispatchFrameRequest();
     });
@@ -3119,7 +3093,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         ? (_cropFrame ?? _initialCropFrame(session))
         : null;
     final warpPoints = _isWarpGridTool(session)
-        ? (_warpPoints ??= _initialWarpPoints(session))
+        ? (_warpPoints ?? _initialWarpPoints(session))
         : null;
     final brushCursor =
         session.usesRustCore &&
@@ -4393,40 +4367,6 @@ class _CanvasPaneState extends State<CanvasPane> {
 ///
 /// La clé de déduplication inclut la révision : une frame reçue ne relance pas
 /// de demande tant que la géométrie n'a pas changé.
-class _ViewportGeometry {
-  const _ViewportGeometry({
-    required this.docId,
-    required this.x,
-    required this.y,
-    required this.width,
-    required this.height,
-    required this.outWidth,
-    required this.outHeight,
-  });
-
-  final String docId;
-  final double x;
-  final double y;
-  final double width;
-  final double height;
-  final int outWidth;
-  final int outHeight;
-
-  String keyWith(int revision) =>
-      '$docId|${x.toStringAsFixed(3)}|${y.toStringAsFixed(3)}|'
-      '${width.toStringAsFixed(3)}|${height.toStringAsFixed(3)}|'
-      '${outWidth}x$outHeight@$revision';
-
-  CanvasViewportRequest toRequest() => CanvasViewportRequest(
-    x: x,
-    y: y,
-    width: width,
-    height: height,
-    outWidth: outWidth,
-    outHeight: outHeight,
-  );
-}
-
 class _CanvasLoadingView extends StatelessWidget {
   const _CanvasLoadingView();
 
@@ -5689,30 +5629,62 @@ class _OverlayPainter extends CustomPainter {
     }
   }
 
+  static bool _sameSelection(SelectionSummary? a, SelectionSummary? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    if (a.x != b.x ||
+        a.y != b.y ||
+        a.width != b.width ||
+        a.height != b.height ||
+        a.coverage != b.coverage ||
+        a.outlines.length != b.outlines.length) {
+      return false;
+    }
+    for (var i = 0; i < a.outlines.length; i++) {
+      final left = a.outlines[i];
+      final right = b.outlines[i];
+      if (left.length != right.length) return false;
+      for (var j = 0; j < left.length; j++) {
+        if (left[j].x != right[j].x || left[j].y != right[j].y) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  static bool _sameTransform(LayerTransform a, LayerTransform b) =>
+      a.a == b.a &&
+      a.b == b.b &&
+      a.c == b.c &&
+      a.d == b.d &&
+      a.e == b.e &&
+      a.f == b.f;
+
   @override
   bool shouldRepaint(_OverlayPainter old) =>
       old.showGrid != showGrid ||
       old.showGuides != showGuides ||
       old.legacySelection != legacySelection ||
-      old.selection != selection ||
+      !_sameSelection(old.selection, selection) ||
       old.draftRect != draftRect ||
       old.layerBandRect != layerBandRect ||
-      old.selectedLayerOutlines != selectedLayerOutlines ||
+      !listEquals(old.selectedLayerOutlines, selectedLayerOutlines) ||
       old.cropFrame != cropFrame ||
       old.brushCursor != brushCursor ||
       old.brushRadiusDoc != brushRadiusDoc ||
       old.handles != handles ||
-      old.handleTransform != handleTransform ||
+      !_sameTransform(old.handleTransform, handleTransform) ||
       old.handleBounds != handleBounds ||
       old.shapeDraft != shapeDraft ||
-      !identical(old.penDraftNodes, penDraftNodes) ||
+      !listEquals(old.penDraftNodes, penDraftNodes) ||
       old.nodeEditing != nodeEditing ||
       !identical(old.nodeVector, nodeVector) ||
-      old.nodeTransform != nodeTransform ||
+      !_sameTransform(old.nodeTransform, nodeTransform) ||
       old.showNodeHandles != showNodeHandles ||
       old.selectedNode != selectedNode ||
       old.nodeDragOverride != nodeDragOverride ||
-      !identical(old.warpPoints, warpPoints) ||
+      !listEquals(old.warpPoints, warpPoints) ||
       old.warpActiveHandle != warpActiveHandle;
 }
 
@@ -5864,8 +5836,11 @@ _GradientOverlay? _gradientOverlayFor(
       if (angle < 0) angle += 360;
     }
   }
+  final sortedStops = [...fill.stops]
+    ..sort((a, b) => a.offset.compareTo(b.offset));
   return _GradientOverlay(
     fill: fill,
+    sortedStops: sortedStops,
     transform: layer.transform,
     angleDegrees: angle,
     selectedStopIndex: session.shapeGradientSelectedStop,
@@ -5873,17 +5848,21 @@ _GradientOverlay? _gradientOverlayFor(
 }
 
 class _GradientOverlay {
-  const _GradientOverlay({
+  _GradientOverlay({
     required this.fill,
+    required List<GradientStopData> sortedStops,
     required this.transform,
     required this.angleDegrees,
     required this.selectedStopIndex,
-  });
+  }) : sortedStops = List.unmodifiable(sortedStops),
+       fillDigestValue = fillDigest(fill);
 
   final FillData fill;
+  final List<GradientStopData> sortedStops;
   final LayerTransform transform;
   final double angleDegrees;
   final int selectedStopIndex;
+  final int fillDigestValue;
 }
 
 /// Visualise sur le canvas l'angle d'un dégradé de remplissage de forme et
@@ -5910,7 +5889,7 @@ class _GradientOverlayPainter extends CustomPainter {
     }
 
     final fill = overlay.fill;
-    final stops = [...fill.stops]..sort((a, b) => a.offset.compareTo(b.offset));
+    final stops = overlay.sortedStops;
     if (stops.isEmpty) return;
 
     if (fill.kind == 'linear' && fill.start != null && fill.end != null) {
@@ -6107,12 +6086,20 @@ class _GradientOverlayPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_GradientOverlayPainter old) =>
-      old.overlay.fill != overlay.fill ||
-      old.overlay.transform != overlay.transform ||
+      old.overlay.fillDigestValue != overlay.fillDigestValue ||
+      !_sameTransform(old.overlay.transform, overlay.transform) ||
       old.overlay.angleDegrees != overlay.angleDegrees ||
       old.overlay.selectedStopIndex != overlay.selectedStopIndex ||
       old.docWidth != docWidth ||
       old.docHeight != docHeight;
+
+  static bool _sameTransform(LayerTransform a, LayerTransform b) =>
+      a.a == b.a &&
+      a.b == b.b &&
+      a.c == b.c &&
+      a.d == b.d &&
+      a.e == b.e &&
+      a.f == b.f;
 }
 
 enum _ArrangeHandle {

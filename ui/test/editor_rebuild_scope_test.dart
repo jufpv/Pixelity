@@ -9,6 +9,8 @@ import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/sidebar_groups.dart';
+import 'package:pixelity/features/editor/panels/panel_scaffold.dart';
+import 'package:pixelity/features/editor/panels/style_panel.dart';
 import 'package:pixelity/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -411,6 +413,58 @@ void main() {
         ),
         isTrue,
         reason: 'l\'en-tête ne dépend pas des règles',
+      );
+    },
+  );
+
+  testWidgets(
+    'StylePanel ignore les ticks de session sans rapport avec le style',
+    (tester) async {
+      _configureView(tester);
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(name: 'Styles', width: 200, height: 200),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(body: StylePanel(session: session)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final before = tester.widget<PanelScaffold>(find.byType(PanelScaffold));
+
+      session.setNumber('tool:text', 'size', 42);
+      await tester.pump();
+      expect(
+        identical(
+          tester.widget<PanelScaffold>(find.byType(PanelScaffold)),
+          before,
+        ),
+        isTrue,
+        reason: 'un curseur d\'outil ne doit pas reconstruire le panneau Styles',
+      );
+
+      session.setLayerStyle(
+        session.selectedLayer!.id,
+        const LayerStyleData(
+          stroke: StyleStrokeData(
+            colorArgb: 0xFF000000,
+            width: 2,
+            position: 'outside',
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        identical(
+          tester.widget<PanelScaffold>(find.byType(PanelScaffold)),
+          before,
+        ),
+        isFalse,
+        reason: 'un changement de style reconstruit le panneau',
       );
     },
   );

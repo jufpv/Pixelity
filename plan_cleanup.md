@@ -766,26 +766,57 @@ descripteurs plutôt que par des fichiers d'outils copiés.
 
 ### Phase 4 — Décisions hors des vues et performances (3–5 jours, risque moyen)
 
-- [ ] `CanvasController` + déplacement des effets de bord hors de `build` ;
+- [x] `CanvasController` + déplacement des effets de bord hors de `build` ;
   nettoyage des blocs dupliqués de `_onSessionChanged` ; suppression des
   copies de listes dans les painters et correction des `shouldRepaint`.
-- [ ] Remplacer `_samePixels` par une comparaison cheap (identité/révision/
+  *`CanvasController` (`canvas_controller.dart`) porte la géométrie de vue,
+  la publication différée du fit et les actions post-build (attache de la
+  surface directe, demande de frame) ; `_cancelActiveGesture` factorise les
+  nettoyages de changement d'outil/mode ; `_GradientOverlayPainter` trie les
+  arrêts une seule fois et les `shouldRepaint` comparent listes, sélection,
+  transformations et dégradés par valeur.*
+- [x] Remplacer `_samePixels` par une comparaison cheap (identité/révision/
   hash) ; garder le test de comparaison profonde en test.
-- [ ] Sélecteurs de session pour `EffectsPanel`, `AdjustmentsPanel`,
+  *`sameCanvasFrame` (`data/frame_compare.dart`) compare identité et
+  métadonnées de transport sans balayer le tampon ; `sameCanvasPixels` reste
+  disponible et couvert par `frame_compare_test.dart`.*
+- [x] Sélecteurs de session pour `EffectsPanel`, `AdjustmentsPanel`,
   `StylePanel`, `TextPanel`, `DocumentsScreen`, `BrushTypeSelector` ;
   mémoïsation des filtres/catégories.
-- [ ] Signature par calque pour `LayerThumbnailCache` + `sync` hors `build` ;
+  *Signatures dédiées par panneau (valeurs de contrôles incluses pour les
+  détails), cache des catégories/filtres, cache borné de `foldForSearch` et
+  empreinte des réglages de pinceau pour ne reconstruire que la liste
+  concernée.*
+- [x] Signature par calque pour `LayerThumbnailCache` + `sync` hors `build` ;
   cache du surlignage de groupes et de `layersPanelWidth`.
-- [ ] Remplacer `_computeShellSignature` / `_computeSignature` par des
+  *La révision globale de contenu n'est ajoutée qu'aux calques raster,
+  groupes et calques masqués/à effets ; vecteurs/textes/styles utilisent leur
+  empreinte de modèle (`model_digest.dart`). `sync` et les états dérivés sont
+  recalculés dans `initState`/`didUpdateWidget`, et `layersPanelWidth` est
+  mémorisé côté panneau et coque.*
+- [x] Remplacer `_computeShellSignature` / `_computeSignature` par des
   révisions/`ValueNotifier` dédiés.
-- [ ] `MediaQuery.of` → `MediaQuery.sizeOf`/`paddingOf`/`viewPaddingOf`.
-- [ ] Ajouter/mettre à jour les tests de performance et de portée de rebuild
+  *`SessionValueNotifier<T>` + états typés `_EditorShellState` /
+  `_CanvasHostState` remplacent les signatures chaînes de l'éditeur et de
+  l'hôte du canevas.*
+- [x] `MediaQuery.of` → `MediaQuery.sizeOf`/`paddingOf`/`viewPaddingOf`.
+  *Plus aucun `MediaQuery.of` dans `ui/lib`.*
+- [x] Ajouter/mettre à jour les tests de performance et de portée de rebuild
   (`editor_rebuild_scope_test.dart`, `performance_regression_test.dart`,
   `layer_thumbnail_test.dart`, `canvas_*`), plus un test de repaint des
   overlay painters.
+  *Ajouts : `frame_compare_test.dart`, `canvas_controller_test.dart`,
+  `canvas_overlay_repaint_test.dart`, test de signature par calque dans
+  `layer_thumbnail_test.dart` et test de portée `StylePanel` dans
+  `editor_rebuild_scope_test.dart`.*
 - **Garde-fous** : conserver les budgets Rust et les validations de
   `docs/PERFORMANCE.md` ; mesurer avant/après sur hôte et vérifier que le
-  chemin GPU zéro-copie/coalescing n'est pas modifié.
+  chemin GPU zéro-copie/coalescing n'est pas modifié. *Budgets Rust et
+  `docs/PERFORMANCE.md` inchangés ; le chemin zéro-copie/coalescing du canevas
+  reste couvert par `canvas_direct_gesture_test.dart` (dont le test de
+  stabilité de géométrie pendant trait/drag) et `performance_regression_test.dart`.
+  Vérifié : `flutter analyze` 0 issue, 425 tests Flutter passés / 69 ignorés,
+  tests Node 15/15 verts, `docs/PARITY.md` resynchronisé.*
 
 ### Phase 5 — Dette structurelle profonde (1–2 semaines, risque élevé)
 

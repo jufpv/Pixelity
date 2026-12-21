@@ -32,3 +32,23 @@ void applyBrushPreset(PixelitySession session, String ownerId, BrushSpec brush) 
   session.setNumber(ownerId, 'smoothing', brush.smoothing);
   session.setNumber(ownerId, 'spacing', brush.spacing);
 }
+
+/// Empreinte des réglages de pinceau qui déterminent le préréglage coché.
+String brushPresetSignature(PixelitySession session, String ownerId) {
+  final options = toolById('draw')!.options;
+  final buffer = StringBuffer();
+  for (final id in const [
+    'size',
+    'hardness',
+    'opacity',
+    'flow',
+    'smoothing',
+    'spacing',
+  ]) {
+    final control = options.firstWhere((c) => c.id == id);
+    buffer
+      ..write(session.numberValue(ownerId, control))
+      ..write('|');
+  }
+  return buffer.toString();
+}

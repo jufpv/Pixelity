@@ -6,6 +6,7 @@ import '../../../core/choice_pill.dart';
 import '../../../core/session_listenable.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
+import '../../../domain/model_digest.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
 import 'color_picker.dart';
@@ -212,10 +213,17 @@ class _StylePanelState extends State<StylePanel> {
     );
   }
 
+  String _signature(PixelitySession session) {
+    final layer = session.selectedLayer;
+    return '${layer?.id ?? ''}|${layer?.name ?? ''}|'
+        '${layerStyleDigest(layer?.styles)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     return SessionListenableBuilder(
       session: _session,
+      signature: _signature,
       onSessionChanged: (_) => _syncFromSession(),
       builder: _buildContent,
     );

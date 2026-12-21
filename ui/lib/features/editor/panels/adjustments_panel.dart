@@ -34,6 +34,24 @@ class AdjustmentsPanel extends StatefulWidget {
   State<AdjustmentsPanel> createState() => _AdjustmentsPanelState();
 }
 
+final List<String> _adjustmentCategories = List<String>.unmodifiable(
+  catalogCategories(
+    catalog.adjustments.map((adjustment) => adjustment.category),
+  ),
+);
+
+final List<ControlSpec> _adjustmentLayerControls = [
+  ControlSpec(
+    id: 'blend',
+    label: 'Mode de fusion',
+    kind: ControlKind.choice,
+    options: catalog.blendModes,
+    defaultChoice: 'Normal',
+  ),
+  sld('opacity', 'Opacité', 0, 1, 1, unit: '%'),
+  tog('clip', 'Écréter sur le calque inférieur'),
+];
+
 class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
   AdjustmentSpec? _open;
   String? _openInstanceId;
@@ -41,6 +59,8 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
   final List<catalog.AdjustmentPreset> _customPresets = [];
   int _customPresetSeq = 0;
   String? _activePresetId;
+  String _filterKey = '';
+  List<AdjustmentSpec> _filteredAdjustments = const [];
 
   PixelitySession get _session => widget.session;
 
@@ -131,10 +151,66 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
     );
   }
 
+  AppliedAdjustment? _appliedFor(PixelitySession session, String? instanceId) {
+    if (instanceId == null) return null;
+    for (final applied in session.appliedAdjustments) {
+      if (applied.instanceId == instanceId) return applied;
+    }
+    return null;
+  }
+
+  String _signature(PixelitySession session) {
+    final applied = _appliedFor(session, _openInstanceId);
+    final buffer = StringBuffer()
+      ..write('open:${_open?.id ?? ''}/${_openInstanceId ?? ''}|')
+      ..write('doc:${session.document?.colorSpace ?? ''}|')
+      ..write('bypass:${session.previewBypass ? 1 : 0}|')
+      ..write('clip:${AdjustmentClipboard.hasData ? 1 : 0}|');
+    for (final row in session.appliedAdjustments) {
+      buffer.write(
+        '${row.instanceId}:${row.spec.id}:${row.enabled ? 1 : 0};',
+      );
+    }
+    final open = _open;
+    if (open != null && (_openInstanceId == null || applied != null)) {
+      final owner = applied != null
+          ? 'adj:${applied.instanceId}'
+          : 'draft:${open.id}';
+      final layerOwner = applied != null
+          ? 'adjLayer:${applied.instanceId}'
+          : 'draftLayer:${open.id}';
+      _writeControlSignature(buffer, session, owner, open.controls);
+      _writeControlSignature(buffer, session, layerOwner, _adjustmentLayerControls);
+    }
+    return buffer.toString();
+  }
+
+  static void _writeControlSignature(
+    StringBuffer buffer,
+    PixelitySession session,
+    String ownerId,
+    List<ControlSpec> controls,
+  ) {
+    for (final control in controls) {
+      buffer
+        ..write(ownerId)
+        ..write('/')
+        ..write(control.id)
+        ..write('=');
+      if (control.kind == ControlKind.choice) {
+        buffer.write(session.choiceValue(ownerId, control));
+      } else if (control.kind != ControlKind.action) {
+        buffer.write(session.numberValue(ownerId, control));
+      }
+      buffer.write(';');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return SessionListenableBuilder(
       session: widget.session,
+      signature: _signature,
       builder: _buildContent,
     );
   }
@@ -185,20 +261,27 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
     );
   }
 
+  List<AdjustmentSpec> _filtered() {
+    final key = '${_browser.category}\u0001${_browser.query}';
+    if (key != _filterKey) {
+      _filterKey = key;
+      _filteredAdjustments = catalog.adjustments
+          .where(
+            (adjustment) => _browser.matches(
+              name: adjustment.name,
+              category: adjustment.category,
+              summary: adjustment.summary,
+            ),
+          )
+          .toList(growable: false);
+    }
+    return _filteredAdjustments;
+  }
+
   Widget _buildList(BuildContext context) {
     final session = widget.session;
-    final categories = catalogCategories(
-      catalog.adjustments.map((adjustment) => adjustment.category),
-    );
-    final filtered = catalog.adjustments
-        .where(
-          (adjustment) => _browser.matches(
-            name: adjustment.name,
-            category: adjustment.category,
-            summary: adjustment.summary,
-          ),
-        )
-        .toList();
+    final categories = _adjustmentCategories;
+    final filtered = _filtered();
     final presets = [...catalog.adjustmentPresets, ..._customPresets];
     final seenInstances = <String, int>{};
 
@@ -414,17 +497,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
               ControlList(
                 session: session,
                 ownerId: layerOwner,
-                controls: [
-                  ControlSpec(
-                    id: 'blend',
-                    label: 'Mode de fusion',
-                    kind: ControlKind.choice,
-                    options: catalog.blendModes,
-                    defaultChoice: 'Normal',
-                  ),
-                  sld('opacity', 'Opacité', 0, 1, 1, unit: '%'),
-                  tog('clip', 'Écréter sur le calque inférieur'),
-                ],
+                controls: _adjustmentLayerControls,
               ),
             ],
           ),

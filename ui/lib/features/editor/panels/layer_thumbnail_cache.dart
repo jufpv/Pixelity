@@ -3,15 +3,16 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../domain/model_digest.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
 
 class _ThumbnailEntry {
-  String signature = '';
+  int? signature;
   Uint8List? bytes;
   bool loaded = false;
   int token = 0;
-  String? loadingSignature;
+  int? loadingSignature;
 }
 
 /// Cache différé des vignettes de calques.
@@ -87,28 +88,39 @@ class LayerThumbnailCache extends ChangeNotifier {
     _session = null;
   }
 
-  String _signature(PixelityLayer layer, PixelitySession session) {
+  /// Signature propre au calque : les données vectorielles/texte/style sont
+  /// prises en compte finement. La révision globale de contenu n'est ajoutée
+  /// que pour les calques dont les pixels peuvent changer sans que leur modèle
+  /// Dart ne bouge (raster, groupe et calques masqués/à effets).
+  int _signature(PixelityLayer layer, PixelitySession session) {
     final t = layer.transform;
-    return [
+    final pixelDependent =
+        layer.kind == LayerKind.raster ||
+        layer.kind == LayerKind.group ||
+        layer.hasMask ||
+        layer.effects.isNotEmpty;
+    return Object.hash(
       layer.id,
       layer.kind.index,
-      session.contentRevision,
-      layer.hasMask ? 1 : 0,
-      layer.styles != null ? 1 : 0,
-      layer.effects
-          .map((fx) => '${fx.id}:${fx.effectId}:${fx.enabled ? 1 : 0}')
-          .join(','),
-      t.a.toStringAsFixed(4),
-      t.b.toStringAsFixed(4),
-      t.c.toStringAsFixed(4),
-      t.d.toStringAsFixed(4),
-      t.e.toStringAsFixed(4),
-      t.f.toStringAsFixed(4),
-      layer.opacity.toStringAsFixed(3),
+      pixelDependent ? session.contentRevision : 0,
+      layer.hasMask,
+      layer.styles != null,
+      effectsDigest(layer.effects),
+      t.a,
+      t.b,
+      t.c,
+      t.d,
+      t.e,
+      t.f,
+      layer.opacity,
+      layer.boundsX,
+      layer.boundsY,
       layer.width,
       layer.height,
-      layer.subtitle ?? '',
-    ].join('|');
+      layerStyleDigest(layer.styles),
+      vectorDigest(layer.vector),
+      textDigest(layer.text),
+    );
   }
 
   void _scheduleImmediate(PixelitySession session) {
@@ -138,7 +150,7 @@ class LayerThumbnailCache extends ChangeNotifier {
       final entry = _entries[id];
       if (entry == null) continue;
       final signature = entry.signature;
-      if (entry.loadingSignature == signature) continue;
+      if (signature == null || entry.loadingSignature == signature) continue;
       entry.loadingSignature = signature;
       entry.token++;
       final token = entry.token;
@@ -149,7 +161,7 @@ class LayerThumbnailCache extends ChangeNotifier {
   Future<void> _load(
     PixelitySession session,
     String id,
-    String signature,
+    int signature,
     int token,
   ) async {
     Uint8List? bytes;

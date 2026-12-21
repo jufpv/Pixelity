@@ -19,6 +19,18 @@ class _CountingSession extends MockSession {
   }
 }
 
+class _RevisionSession extends _CountingSession {
+  int _revision = 0;
+
+  @override
+  int get contentRevision => _revision;
+
+  void bumpContent() {
+    _revision++;
+    notifyListeners();
+  }
+}
+
 void main() {
   testWidgets('les vignettes de calques affichent les aperçus générés', (
     tester,
@@ -163,4 +175,65 @@ void main() {
     await tester.pump(const Duration(milliseconds: 120));
     expect(session.thumbnailCalls, 1);
   });
+
+  testWidgets(
+    'une révision de contenu ne rafraîchit que les calques dépendant des pixels',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 700);
+      addTearDown(tester.view.reset);
+
+      final session = _RevisionSession();
+      addTearDown(session.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 320,
+              child: ListenableBuilder(
+                listenable: session,
+                builder: (_, _) => LayersPanel(
+                  session: session,
+                  thumbnailDebounce: const Duration(milliseconds: 100),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+      session.thumbnailCalls = 0;
+      session.requested.clear();
+
+      session.bumpContent();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pump();
+
+      expect(session.thumbnailCalls, greaterThan(0));
+      expect(
+        session.requested,
+        containsAll(<String>['l-bg', 'l-group', 'l-cutout']),
+        reason: 'raster, groupes et masques suivent la révision de contenu',
+      );
+      expect(
+        session.requested,
+        isNot(contains('l-title')),
+        reason: 'un calque texte sans effet garde son modèle inchangé',
+      );
+      expect(
+        session.requested,
+        isNot(contains('l-adjust')),
+        reason: 'un calque de réglage sans pixels n\'est pas redemandé',
+      );
+      expect(
+        session.requested.toSet().length,
+        session.requested.length,
+        reason: 'chaque calque n\'est demandé qu\'une fois',
+      );
+    },
+  );
 }

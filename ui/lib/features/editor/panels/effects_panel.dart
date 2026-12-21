@@ -59,9 +59,15 @@ class EffectsPanel extends StatefulWidget {
   State<EffectsPanel> createState() => _EffectsPanelState();
 }
 
+final List<String> _effectCategories = List<String>.unmodifiable(
+  catalogCategories(catalog.effects.map((effect) => effect.category)),
+);
+
 class _EffectsPanelState extends State<EffectsPanel> {
   final CatalogBrowserController _browser = CatalogBrowserController();
   EffectSpec? _open;
+  String _filterKey = '';
+  List<EffectSpec> _filteredEffects = const [];
 
   @override
   void dispose() {
@@ -81,10 +87,55 @@ class _EffectsPanelState extends State<EffectsPanel> {
     });
   }
 
+  String _signature(PixelitySession session) {
+    final layer = session.selectedLayer;
+    final buffer = StringBuffer()
+      ..write('open:${_open?.id ?? ''}|')
+      ..write('layer:${layer?.id ?? ''}:${layer?.name ?? ''}|');
+    if (layer != null) {
+      for (final fx in layer.effects) {
+        buffer.write('${fx.id}:${fx.effectId}:${fx.enabled ? 1 : 0};');
+      }
+    }
+    final open = _open;
+    if (open != null) {
+      _writeControlSignature(buffer, session, 'effect:${open.id}', open.controls);
+      _writeControlSignature(
+        buffer,
+        session,
+        'effectMeta:${open.id}',
+        _effectMetaControls,
+      );
+    }
+    return buffer.toString();
+  }
+
+  static void _writeControlSignature(
+    StringBuffer buffer,
+    PixelitySession session,
+    String ownerId,
+    List<ControlSpec> controls,
+  ) {
+    for (final control in controls) {
+      buffer
+        ..write(ownerId)
+        ..write('/')
+        ..write(control.id)
+        ..write('=');
+      if (control.kind == ControlKind.choice) {
+        buffer.write(session.choiceValue(ownerId, control));
+      } else if (control.kind != ControlKind.action) {
+        buffer.write(session.numberValue(ownerId, control));
+      }
+      buffer.write(';');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return SessionListenableBuilder(
       session: widget.session,
+      signature: _signature,
       builder: _buildContent,
     );
   }
@@ -116,18 +167,25 @@ class _EffectsPanelState extends State<EffectsPanel> {
     );
   }
 
+  List<EffectSpec> _filtered() {
+    final key = '${_browser.category}\u0001${_browser.query}';
+    if (key != _filterKey) {
+      _filterKey = key;
+      _filteredEffects = catalog.effects
+          .where(
+            (effect) => _browser.matches(
+              name: effect.name,
+              category: effect.category,
+            ),
+          )
+          .toList(growable: false);
+    }
+    return _filteredEffects;
+  }
+
   Widget _buildBrowser(BuildContext context) {
-    final categories = catalogCategories(
-      catalog.effects.map((effect) => effect.category),
-    );
-    final filtered = catalog.effects
-        .where(
-          (effect) => _browser.matches(
-            name: effect.name,
-            category: effect.category,
-          ),
-        )
-        .toList();
+    final categories = _effectCategories;
+    final filtered = _filtered();
 
     return Column(
       children: [

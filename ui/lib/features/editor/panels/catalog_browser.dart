@@ -75,11 +75,21 @@ const Map<String, String> _foldMap = {
 };
 
 /// Minuscule et sans accents, pour une recherche tolérante.
+///
+/// Les libellés du catalogue sont repliés de nombreuses fois pendant une
+/// frappe : un cache borné évite les allocations répétées.
+final Map<String, String> _foldCache = <String, String>{};
+
 String foldForSearch(String value) {
+  final cached = _foldCache[value];
+  if (cached != null) return cached;
   final buffer = StringBuffer();
   for (final rune in value.toLowerCase().runes) {
     final ch = String.fromCharCode(rune);
     buffer.write(_foldMap[ch] ?? ch);
   }
-  return buffer.toString();
+  final folded = buffer.toString();
+  if (_foldCache.length >= 512) _foldCache.clear();
+  _foldCache[value] = folded;
+  return folded;
 }

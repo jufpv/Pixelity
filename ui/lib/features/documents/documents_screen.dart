@@ -32,10 +32,24 @@ class DocumentsScreen extends StatefulWidget {
 
 class _DocumentsScreenState extends State<DocumentsScreen> {
   PixelitySession get session => widget.session;
+  late String _signature;
+
+  String _computeSignature() {
+    final s = session;
+    final buffer = StringBuffer()
+      ..write(s.language)
+      ..write('|')
+      ..write(s.usesRustCore ? 1 : 0);
+    for (final recent in s.recents) {
+      buffer.write('|${recent.name}:${recent.size}:${recent.age}:${recent.seed}');
+    }
+    return buffer.toString();
+  }
 
   @override
   void initState() {
     super.initState();
+    _signature = _computeSignature();
     widget.session.addListener(_onSessionChanged);
   }
 
@@ -45,6 +59,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     if (oldWidget.session != widget.session) {
       oldWidget.session.removeListener(_onSessionChanged);
       widget.session.addListener(_onSessionChanged);
+      _signature = _computeSignature();
     }
   }
 
@@ -54,11 +69,15 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     super.dispose();
   }
 
-  /// L'accueil ne se met à jour que lorsqu'il est la route visible ; l'éditeur
-  /// et les préférences le rafraîchissent à leur retour.
+  /// L'accueil ne se met à jour que lorsqu'il est la route visible et que les
+  /// données affichées (langue, récents) ont réellement changé ; l'éditeur et
+  /// les préférences le rafraîchissent à leur retour.
   void _onSessionChanged() {
     if (!mounted) return;
     if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final next = _computeSignature();
+    if (next == _signature) return;
+    _signature = next;
     setState(() {});
   }
 

@@ -83,6 +83,8 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector> {
         surfaceBuilder: (context, child) => child,
         child: SessionListenableBuilder(
           session: widget.session,
+          signature: (session) =>
+              brushPresetSignature(session, _BrushTypeSelectorState._ownerId),
           builder: (context) => _BrushTypePanel(
             session: widget.session,
             onClose: _close,
@@ -300,5 +302,7 @@ class _BrushStrokeGlyphPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BrushStrokeGlyphPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.brush.name != brush.name;
+      oldDelegate.color != color ||
+      oldDelegate.brush.name != brush.name ||
+      oldDelegate.brush.size != brush.size;
 }

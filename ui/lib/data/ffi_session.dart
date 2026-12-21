@@ -10,6 +10,7 @@ import '../domain/models.dart';
 import '../domain/session.dart';
 import '../src/rust/api/dto.dart' as ffi;
 import '../src/rust/api/engine.dart' as ffi;
+import 'frame_compare.dart';
 import 'frame_transport.dart';
 import 'session_icons.dart';
 
@@ -1563,43 +1564,16 @@ class FfiSession extends PixelitySession {
           final current = _frame;
           if (current != null && revision < current.revision) continue;
           final region = frame.region;
-          final Uint8List pixels;
-          Rect? updatedRegion;
-          if (region != null) {
-            // Mise à jour partielle : le cœur a déjà cumulé la dirty-rect
-            // depuis la dernière frame complète et ne transfère que ce patch.
-            // Aucune reconstruction plein tampon n'est faite côté Dart.
-            pixels = frame.pixels;
-            updatedRegion = Rect.fromLTWH(
-              region.x.toDouble(),
-              region.y.toDouble(),
-              region.width.toDouble(),
-              region.height.toDouble(),
-            );
-            if (current != null &&
-                current.updatedRegion == updatedRegion &&
-                current.width == frame.width &&
-                current.height == frame.height &&
-                current.revision == revision &&
-                current.viewport == request &&
-                isFramePremultiplied(current) == frame.premultiplied &&
-                _samePixels(current.pixels, pixels)) {
-              continue;
-            }
-          } else {
-            if (current != null &&
-                current.updatedRegion == null &&
-                current.width == frame.width &&
-                current.height == frame.height &&
-                current.revision == revision &&
-                current.viewport == request &&
-                isFramePremultiplied(current) == frame.premultiplied &&
-                _samePixels(current.pixels, frame.pixels)) {
-              continue;
-            }
-            // Le buffer FRB est déjà un Uint8List : aucune copie supplémentaire.
-            pixels = frame.pixels;
-          }
+          // Le buffer FRB est déjà un Uint8List : aucune copie supplémentaire.
+          final Uint8List pixels = frame.pixels;
+          final Rect? updatedRegion = region == null
+              ? null
+              : Rect.fromLTWH(
+                  region.x.toDouble(),
+                  region.y.toDouble(),
+                  region.width.toDouble(),
+                  region.height.toDouble(),
+                );
           final canvasFrame = CanvasFrame(
             width: frame.width,
             height: frame.height,
@@ -1609,6 +1583,11 @@ class FfiSession extends PixelitySession {
             updatedRegion: updatedRegion,
           );
           markFramePremultiplied(canvasFrame, frame.premultiplied);
+          // Comparaison bon marché : la révision de contenu et les métadonnées
+          // de transport suffisent à reconnaître une frame déjà publiée.
+          if (current != null && sameCanvasFrame(canvasFrame, current)) {
+            continue;
+          }
           _frame = canvasFrame;
           _frameSignal.emit();
         } catch (error) {
@@ -1667,15 +1646,6 @@ class FfiSession extends PixelitySession {
       return false;
     }
     return frame.pixels.length == region.width * region.height * 4;
-  }
-
-  /// Compare deux tampons RGBA sans copie ni allocation.
-  static bool _samePixels(Uint8List a, Uint8List b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
   }
 
   // --- outils M4 ----------------------------------------------------------

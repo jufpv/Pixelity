@@ -5,6 +5,7 @@ import '../../../core/session_listenable.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/catalog.dart' as catalog;
+import '../../../domain/model_digest.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
 import 'color_picker.dart';
@@ -117,10 +118,28 @@ class _TextPanelState extends State<TextPanel> {
     showToast(context, 'Calque texte ajouté');
   }
 
+  String _signature(PixelitySession session) {
+    final layer = session.selectedLayer;
+    final selected = layer != null && layer.kind == LayerKind.text
+        ? layer
+        : null;
+    final doc = session.document;
+    final buffer = StringBuffer()
+      ..write(selected?.id ?? '')
+      ..write('|')
+      ..write(textDigest(selected?.text))
+      ..write('|doc:${doc?.width ?? 0}x${doc?.height ?? 0}|vectors:');
+    for (final l in session.layers) {
+      if (l.kind == LayerKind.vector) buffer.write('${l.id}:${l.name};');
+    }
+    return buffer.toString();
+  }
+
   @override
   Widget build(BuildContext context) {
     return SessionListenableBuilder(
       session: _session,
+      signature: _signature,
       onSessionChanged: (_) => _syncFromSession(),
       builder: _buildContent,
     );

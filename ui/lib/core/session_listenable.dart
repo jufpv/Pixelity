@@ -68,3 +68,47 @@ class _SessionListenableBuilderState extends State<SessionListenableBuilder> {
   @override
   Widget build(BuildContext context) => widget.builder(context);
 }
+
+
+/// Valeur dérivée d'une session, notifiée uniquement lorsque la sélection
+/// change. Sert aux états d'écran qui ne doivent reconstruire que sur une
+/// tranche précise de la session.
+class SessionValueNotifier<T> extends ChangeNotifier {
+  SessionValueNotifier({
+    required PixelitySession session,
+    required T Function(PixelitySession session) select,
+  }) : _session = session,
+       _select = select,
+       _value = select(session) {
+    _session.addListener(_onSessionChanged);
+  }
+
+  PixelitySession _session;
+  final T Function(PixelitySession session) _select;
+  T _value;
+
+  T get value => _value;
+
+  /// Change la session observée sans notifier (le widget appelant se
+  /// reconstruit déjà dans `didUpdateWidget`).
+  void updateSession(PixelitySession session) {
+    if (identical(session, _session)) return;
+    _session.removeListener(_onSessionChanged);
+    _session = session;
+    _value = _select(session);
+    _session.addListener(_onSessionChanged);
+  }
+
+  void _onSessionChanged() {
+    final next = _select(_session);
+    if (next == _value) return;
+    _value = next;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _session.removeListener(_onSessionChanged);
+    super.dispose();
+  }
+}

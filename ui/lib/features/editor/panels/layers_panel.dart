@@ -51,13 +51,26 @@ class _LayersPanelState extends State<LayersPanel> {
   late final LayerThumbnailCache _thumbnails = LayerThumbnailCache(
     debounce: widget.thumbnailDebounce,
   );
+  String _layoutSignature = '';
+  double _layersWidth = 72.0;
+  Set<String> _highlightedIds = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _syncDerivedState(widget.session);
+    _thumbnails.sync(widget.session);
+  }
 
   @override
   void didUpdateWidget(covariant LayersPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != widget.session) {
       _thumbnails.reset();
+      _layoutSignature = '';
     }
+    _syncDerivedState(widget.session);
+    _thumbnails.sync(widget.session);
   }
 
   @override
@@ -66,15 +79,27 @@ class _LayersPanelState extends State<LayersPanel> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final session = widget.session;
-    _thumbnails.sync(session);
+  /// Recalcule largeur de pilule et surbrillance de groupes uniquement quand
+  /// la structure de la pile ou la sélection change, hors du `build`.
+  void _syncDerivedState(PixelitySession session) {
+    final layers = session.layers;
     final selectedIds = session.selectedLayerIds;
+    final selectedKey = (selectedIds.toList()..sort()).join(',');
+    final buffer = StringBuffer(selectedKey);
+    for (final layer in layers) {
+      buffer
+        ..write('|${layer.id}:${layer.depth}:${layer.isGroup ? 1 : 0}:')
+        ..write('${layer.hasMask ? 1 : 0}:${layer.styles != null ? 1 : 0}:')
+        ..write('${layer.effects.isNotEmpty ? 1 : 0}:')
+        ..write('${layer.locked ? 1 : 0}');
+    }
+    final signature = buffer.toString();
+    if (signature == _layoutSignature) return;
+    _layoutSignature = signature;
+    _layersWidth = layersPanelWidth(layers);
     // La surbrillance blanche d'un groupe s'étend à tous ses descendants
     // (calques de profondeur supérieure qui le suivent dans la pile).
     final highlightedIds = <String>{...selectedIds};
-    final layers = session.layers;
     for (final layer in layers) {
       if (!layer.isGroup) continue;
       final children = session.descendantLayerIds(layer.id);
@@ -89,13 +114,22 @@ class _LayersPanelState extends State<LayersPanel> {
         highlightedIds.add(layer.id);
       }
     }
+    _highlightedIds = highlightedIds;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final selectedIds = session.selectedLayerIds;
+    final highlightedIds = _highlightedIds;
+    final layers = session.layers;
 
     return ReorderableListView.builder(
       shrinkWrap: widget.shrinkWrap,
       header: Padding(
         padding: const EdgeInsets.only(bottom: 6),
         child: _AddLayerTile(
-          width: layersPanelWidth(layers) - 8.0,
+          width: _layersWidth - 8.0,
           onTap: widget.onAddLayer,
         ),
       ),

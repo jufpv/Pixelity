@@ -8,6 +8,7 @@ import '../../core/floating_card.dart';
 import '../../core/floating_window.dart';
 import '../../core/l10n.dart';
 import '../../core/pill.dart';
+import '../../core/session_listenable.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/platform_io.dart';
@@ -103,11 +104,11 @@ class _EditorScreenState extends State<EditorScreen> {
   static const double _filePillMinExpandedWidth = 130;
   static const Duration _dockAnimationDuration = Duration(milliseconds: 220);
 
-  /// Dernière empreinte de l'état qui pilote la coque (en-tête, rails et
-  /// présence de la pilule du bas). Les réglages de panneau et les valeurs de
-  /// contrôles n'en font pas partie : seuls les sous-arbres concernés écoutent
-  /// la session.
-  late String _shellSignature;
+  /// État dérivé qui pilote la coque (en-tête, rails et présence de la pilule
+  /// du bas). Les réglages de panneau et les valeurs de contrôles n'en font
+  /// pas partie : seuls les sous-arbres concernés écoutent la session.
+  late final SessionValueNotifier<_EditorShellState> _shellState;
+  double _layersWidth = 72.0;
 
   /// Clé partagée par toutes les surfaces en verre de l'éditeur (y compris
   /// les popups des pilules du bas rendues via `OverlayPortal`).
@@ -116,9 +117,12 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   void initState() {
     super.initState();
-    _shellSignature = _computeShellSignature();
+    _shellState = SessionValueNotifier(
+      session: widget.session,
+      select: _computeShellState,
+    )..addListener(_onShellStateChanged);
+    _layersWidth = layersPanelWidth(widget.session.layers);
     _lastActiveToolId = widget.session.activeToolId;
-    widget.session.addListener(_onSessionChanged);
     _canvasReady.addListener(_onCanvasReadyChanged);
     final loadCanvas =
         (widget.initialRecent != null || widget.waitForCanvasFrame) &&
@@ -156,17 +160,17 @@ class _EditorScreenState extends State<EditorScreen> {
   void didUpdateWidget(covariant EditorScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != widget.session) {
-      oldWidget.session.removeListener(_onSessionChanged);
-      widget.session.addListener(_onSessionChanged);
+      _shellState.updateSession(widget.session);
       _optionsExpanded = false;
       _lastActiveToolId = widget.session.activeToolId;
+      _layersWidth = layersPanelWidth(widget.session.layers);
     }
-    _shellSignature = _computeShellSignature();
   }
 
   @override
   void dispose() {
-    widget.session.removeListener(_onSessionChanged);
+    _shellState.removeListener(_onShellStateChanged);
+    _shellState.dispose();
     _canvasReady.removeListener(_onCanvasReadyChanged);
     _canvasReady.dispose();
     _cropValidation.dispose();
@@ -178,43 +182,46 @@ class _EditorScreenState extends State<EditorScreen> {
 
   PixelitySession get session => widget.session;
 
-  String _computeShellSignature() {
-    final s = session;
+  _EditorShellState _computeShellState(PixelitySession s) {
     final doc = s.document;
-    final document = doc == null
-        ? '∅'
-        : [
-            doc.name,
-            doc.dirty,
-            doc.width,
-            doc.height,
-            doc.resolution,
-            doc.colorSpace,
-            doc.bitDepth,
-            doc.seed,
-          ].join('\u0001');
     final toolId = s.activeToolId;
-    final hasBottomPill =
-        usesBottomToolPill(toolId, migrated: widget.migratedBottomPillTools) &&
-        _toolHasOptions(toolId);
-    final layersLayout = s.layers
-        .map(
-          (l) =>
-              '${l.id}:${l.depth}:${l.isGroup ? 1 : 0}:${l.hasMask ? 1 : 0}:'
-              '${l.styles != null ? 1 : 0}:${l.effects.isNotEmpty ? 1 : 0}:'
-              '${l.locked ? 1 : 0}',
-        )
-        .join(',');
-    return [
-      s.language,
-      document,
-      toolId,
-      hasBottomPill ? 'bottom' : 'panel',
-      s.canUndo ? 'undo' : '-',
-      s.canRedo ? 'redo' : '-',
-      layersLayout,
-      (s.selectedLayerIds.toList()..sort()).join(','),
-    ].join('\u0002');
+    return _EditorShellState(
+      language: s.language,
+      documentKey: doc == null
+          ? null
+          : Object.hash(
+              doc.name,
+              doc.dirty,
+              doc.width,
+              doc.height,
+              doc.resolution,
+              doc.colorSpace,
+              doc.bitDepth,
+              doc.seed,
+            ),
+      toolId: toolId,
+      hasBottomPill:
+          usesBottomToolPill(
+            toolId,
+            migrated: widget.migratedBottomPillTools,
+          ) &&
+          _toolHasOptions(toolId),
+      canUndo: s.canUndo,
+      canRedo: s.canRedo,
+      layersDigest: Object.hashAll([
+        for (final layer in s.layers)
+          Object.hash(
+            layer.id,
+            layer.depth,
+            layer.isGroup,
+            layer.hasMask,
+            layer.styles != null,
+            layer.effects.isNotEmpty,
+            layer.locked,
+          ),
+      ]),
+      selectedLayerIdsKey: (s.selectedLayerIds.toList()..sort()).join(','),
+    );
   }
 
   bool _toolHasOptions(String id) =>
@@ -226,16 +233,14 @@ class _EditorScreenState extends State<EditorScreen> {
         _toolHasOptions(id);
   }
 
-  void _onSessionChanged() {
+  void _onShellStateChanged() {
     if (!mounted) return;
     final activeToolId = session.activeToolId;
     if (activeToolId != _lastActiveToolId) {
       _lastActiveToolId = activeToolId;
       _optionsExpanded = _toolShowsOptions(activeToolId);
     }
-    final signature = _computeShellSignature();
-    if (signature == _shellSignature) return;
-    _shellSignature = signature;
+    _layersWidth = layersPanelWidth(session.layers);
     setState(() {});
   }
 
@@ -386,11 +391,13 @@ class _EditorScreenState extends State<EditorScreen> {
       );
     }
 
-    final media = MediaQuery.of(context);
-    final statusTop = media.padding.top;
-    final navBottom = media.viewPadding.bottom;
-    final safeLeft = media.padding.left;
-    final safeRight = media.padding.right;
+    final viewInsets = MediaQuery.paddingOf(context);
+    final viewPadding = MediaQuery.viewPaddingOf(context);
+    final screenSize = MediaQuery.sizeOf(context);
+    final statusTop = viewInsets.top;
+    final navBottom = viewPadding.bottom;
+    final safeLeft = viewInsets.left;
+    final safeRight = viewInsets.right;
     // La première rangée de pastilles vit dans la zone d'en-tête, collée
     // sous la barre d'état ; les rails et panneaux commencent en dessous.
     final controlsTop = statusTop + Gaps.s;
@@ -402,7 +409,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final filePillLeft = safeLeft + 8.0 + _pillWidth + 6.0;
     final undoPillRight = 8.0 + safeRight;
     final undoPillLeft =
-        media.size.width - undoPillRight - _rightHeaderPillWidth;
+        screenSize.width - undoPillRight - _rightHeaderPillWidth;
     final filePillAvailableWidth = math.max(
       _pillWidth,
       undoPillLeft - 6.0 - filePillLeft,
@@ -412,7 +419,7 @@ class _EditorScreenState extends State<EditorScreen> {
     // sans dépasser l'espace utile de l'écran.
     final availableLayersWidth = math.max(
       72.0,
-      media.size.width -
+      screenSize.width -
           safeLeft -
           safeRight -
           8.0 -
@@ -421,7 +428,7 @@ class _EditorScreenState extends State<EditorScreen> {
           8.0,
     );
     final layersSidebarWidth = math.min(
-      layersPanelWidth(session.layers),
+      _layersWidth,
       availableLayersWidth,
     );
     final hasBottomPill =
@@ -453,7 +460,7 @@ class _EditorScreenState extends State<EditorScreen> {
     // Un seul type de panneau : même largeur, même position, même mécanique.
     // Sur téléphone, le panneau occupe l'espace utile entre les zones fixes ;
     // sur tablette il reste borné à 340 px pour préserver le canevas.
-    final requestedPanelWidth = (media.size.width * 0.70).clamp(240.0, 340.0);
+    final requestedPanelWidth = (screenSize.width * 0.70).clamp(240.0, 340.0);
     final panel = _panel == 'Plus'
         ? null
         : (_panel == _toolPanel &&
@@ -472,14 +479,14 @@ class _EditorScreenState extends State<EditorScreen> {
     final availablePanelWidth = math.max(
       120.0,
       panelOnLeft
-          ? media.size.width -
+          ? screenSize.width -
                 safeLeft -
                 safeRight -
                 8.0 -
                 8.0 -
                 _railColumnWidth -
                 6.0
-          : media.size.width -
+          : screenSize.width -
                 safeLeft -
                 safeRight -
                 8.0 -
@@ -765,11 +772,11 @@ class _EditorScreenState extends State<EditorScreen> {
                   onClose: _closePanel,
                   width: math.min(
                     320.0,
-                    math.max(240.0, media.size.width - 24),
+                    math.max(240.0, screenSize.width - 24),
                   ),
                   maxHeight: math.max(
                     180.0,
-                    media.size.height - media.padding.vertical - 16,
+                    screenSize.height - viewInsets.vertical - 16,
                   ),
                   dragHandleKey: const ValueKey('plus-window-drag-handle'),
                   closeButtonKey: const ValueKey('plus-window-close'),
@@ -1066,80 +1073,34 @@ class _CanvasSessionHost extends StatefulWidget {
 }
 
 class _CanvasSessionHostState extends State<_CanvasSessionHost> {
-  late String _signature;
+  late final SessionValueNotifier<_CanvasHostState> _state;
 
   @override
   void initState() {
     super.initState();
-    _signature = _computeSignature();
-    widget.session.addListener(_onSessionChanged);
+    _state = SessionValueNotifier(
+      session: widget.session,
+      select: _CanvasHostState.of,
+    )..addListener(_onStateChanged);
   }
 
   @override
   void didUpdateWidget(covariant _CanvasSessionHost oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != widget.session) {
-      oldWidget.session.removeListener(_onSessionChanged);
-      widget.session.addListener(_onSessionChanged);
+      _state.updateSession(widget.session);
     }
-    _signature = _computeSignature();
   }
 
   @override
   void dispose() {
-    widget.session.removeListener(_onSessionChanged);
+    _state.removeListener(_onStateChanged);
+    _state.dispose();
     super.dispose();
   }
 
-  String _computeSignature() {
-    final s = widget.session;
-    final doc = s.document;
-    final preview = s.preview;
-    final selection = s.selection;
-    final crop = s.crop;
-    final buffer = StringBuffer()
-      ..write(
-        doc == null
-            ? '∅'
-            : '${doc.name}|${doc.width}|${doc.height}|'
-                  '${doc.resolution}|${doc.colorSpace}|${doc.bitDepth}|'
-                  '${doc.seed}',
-      )
-      ..write('|tool:${s.activeToolId}')
-      ..write(
-        '|preview:${preview.exposure},${preview.contrast},'
-        '${preview.saturation},${preview.temperature}',
-      )
-      ..write('|bypass:${s.previewBypass ? 1 : 0}')
-      ..write(
-        '|view:${s.showRulers ? 1 : 0}${s.showGrid ? 1 : 0}'
-        '${s.showGuides ? 1 : 0}${s.brushCursor ? 1 : 0}',
-      );
-    if (selection == null) {
-      buffer.write('|sel:-');
-    } else {
-      buffer.write(
-        '|sel:${selection.x},${selection.y},${selection.width},'
-        '${selection.height},${selection.coverage}',
-      );
-    }
-    if (crop == null) {
-      buffer.write('|crop:-');
-    } else {
-      buffer.write(
-        '|crop:${crop.x},${crop.y},${crop.width},${crop.height},'
-        '${crop.angleDegrees}',
-      );
-    }
-    return buffer.toString();
-  }
-
-  void _onSessionChanged() {
-    if (!mounted) return;
-    final signature = _computeSignature();
-    if (signature == _signature) return;
-    _signature = signature;
-    setState(() {});
+  void _onStateChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -1154,6 +1115,146 @@ class _CanvasSessionHostState extends State<_CanvasSessionHost> {
       warpController: widget.warpController,
     );
   }
+}
+
+class _EditorShellState {
+  const _EditorShellState({
+    required this.language,
+    required this.documentKey,
+    required this.toolId,
+    required this.hasBottomPill,
+    required this.canUndo,
+    required this.canRedo,
+    required this.layersDigest,
+    required this.selectedLayerIdsKey,
+  });
+
+  final String language;
+  final int? documentKey;
+  final String toolId;
+  final bool hasBottomPill;
+  final bool canUndo;
+  final bool canRedo;
+  final int layersDigest;
+  final String selectedLayerIdsKey;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _EditorShellState &&
+      other.language == language &&
+      other.documentKey == documentKey &&
+      other.toolId == toolId &&
+      other.hasBottomPill == hasBottomPill &&
+      other.canUndo == canUndo &&
+      other.canRedo == canRedo &&
+      other.layersDigest == layersDigest &&
+      other.selectedLayerIdsKey == selectedLayerIdsKey;
+
+  @override
+  int get hashCode => Object.hash(
+    language,
+    documentKey,
+    toolId,
+    hasBottomPill,
+    canUndo,
+    canRedo,
+    layersDigest,
+    selectedLayerIdsKey,
+  );
+}
+
+class _CanvasHostState {
+  const _CanvasHostState({
+    required this.documentKey,
+    required this.toolId,
+    required this.previewKey,
+    required this.previewBypass,
+    required this.viewFlags,
+    required this.selectionKey,
+    required this.cropKey,
+  });
+
+  factory _CanvasHostState.of(PixelitySession s) {
+    final doc = s.document;
+    final preview = s.preview;
+    final selection = s.selection;
+    final crop = s.crop;
+    return _CanvasHostState(
+      documentKey: doc == null
+          ? null
+          : Object.hash(
+              doc.name,
+              doc.width,
+              doc.height,
+              doc.resolution,
+              doc.colorSpace,
+              doc.bitDepth,
+              doc.seed,
+            ),
+      toolId: s.activeToolId,
+      previewKey: Object.hash(
+        preview.exposure,
+        preview.contrast,
+        preview.saturation,
+        preview.temperature,
+      ),
+      previewBypass: s.previewBypass,
+      viewFlags:
+          (s.showRulers ? 1 : 0) |
+          (s.showGrid ? 2 : 0) |
+          (s.showGuides ? 4 : 0) |
+          (s.brushCursor ? 8 : 0),
+      selectionKey: selection == null
+          ? null
+          : Object.hash(
+              selection.x,
+              selection.y,
+              selection.width,
+              selection.height,
+              selection.coverage,
+              selection.outlines.length,
+            ),
+      cropKey: crop == null
+          ? null
+          : Object.hash(
+              crop.x,
+              crop.y,
+              crop.width,
+              crop.height,
+              crop.angleDegrees,
+            ),
+    );
+  }
+
+  final int? documentKey;
+  final String toolId;
+  final int previewKey;
+  final bool previewBypass;
+  final int viewFlags;
+  final int? selectionKey;
+  final int? cropKey;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _CanvasHostState &&
+      other.documentKey == documentKey &&
+      other.toolId == toolId &&
+      other.previewKey == previewKey &&
+      other.previewBypass == previewBypass &&
+      other.viewFlags == viewFlags &&
+      other.selectionKey == selectionKey &&
+      other.cropKey == cropKey;
+
+  @override
+  int get hashCode => Object.hash(
+    documentKey,
+    toolId,
+    previewKey,
+    previewBypass,
+    viewFlags,
+    selectionKey,
+    cropKey,
+  );
 }
 
 // ---------------------------------------------------------------------------
