@@ -8,6 +8,7 @@ import 'panels/effects_panel.dart';
 import 'panels/history_panel.dart';
 import 'panels/style_panel.dart';
 import 'panels/text_panel.dart';
+import 'text_tool_controller.dart';
 import 'tool_settings_panel.dart';
 
 /// Panneaux de l'éditeur hébergés dans la même fenêtre flottante que le
@@ -19,6 +20,7 @@ class EditorPanelWindow extends StatefulWidget {
     required this.panelId,
     required this.session,
     required this.onClosed,
+    this.textController,
   });
 
   /// Identifiant du panneau : `Effets`, `Styles`, `Automatique`, `Réglages`,
@@ -27,6 +29,9 @@ class EditorPanelWindow extends StatefulWidget {
 
   final PixelitySession session;
   final VoidCallback onClosed;
+
+  /// Contrôleur partagé avec le canevas pour focaliser le champ de contenu.
+  final TextToolController? textController;
 
   @override
   State<EditorPanelWindow> createState() => _EditorPanelWindowState();
@@ -45,7 +50,11 @@ class _EditorPanelWindowState extends State<EditorPanelWindow> {
       'Styles' => StylePanel(session: session, onClose: onClose),
       'Automatique' => AutoActionsPanel(session: session, onClose: onClose),
       'Réglages' => AdjustmentsPanel(session: session, onClose: onClose),
-      'Texte' => TextPanel(session: session, onClose: onClose),
+      'Texte' => TextPanel(
+        session: session,
+        onClose: onClose,
+        controller: widget.textController,
+      ),
       'Historique' => HistoryPanel(session: session, onClose: onClose),
       _ => ToolSettingsPanel(session: session, onClose: onClose),
     };

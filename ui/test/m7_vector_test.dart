@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/bottom_nodes_controls.dart';
 import 'package:pixelity/features/editor/bottom_shape_controls.dart';
@@ -887,7 +889,7 @@ void main() {
   });
 
   testWidgets(
-    'outil Texte sur tracé : sélectionne le tracé sous le point et informe',
+    'outil Texte sur tracé : crée un texte attaché au tracé sous le point',
     (tester) async {
       final session = await _pumpCanvas(tester);
       session.addVectorLayer(
@@ -908,17 +910,58 @@ void main() {
           .firstWhere((l) => l.kind == LayerKind.raster)
           .id;
       session.selectLayer(rasterId);
+      session.setNumber('tool:pathText', 'startOffset', 0.25);
+      session.setNumber('tool:pathText', 'spacing', 0.1);
+      session.setNumber('tool:pathText', 'flip', 1);
       session.selectTool('pathText');
       await tester.pump();
 
       await tester.tapAt(_screenOf(tester, const Offset(25, 25)));
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(session.selectedLayer?.id, vectorId);
-      expect(
-        find.text('Tracé sélectionné — éditez le texte dans le panneau Texte'),
-        findsOneWidget,
+      final layer = session.selectedLayer!;
+      expect(layer.kind, LayerKind.text);
+      expect(layer.text!.pathLayerId, vectorId);
+      expect(layer.text!.pathOffset, closeTo(0.25, 1e-9));
+      expect(layer.text!.pathSpacing, closeTo(0.1, 1e-9));
+      expect(layer.text!.pathFlip, isTrue);
+      expect(find.text('Texte placé sur le tracé'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+    },
+  );
+
+  testWidgets(
+    'outil Texte sur tracé : attache le calque texte sélectionné sans en créer un autre',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addVectorLayer(
+        const VectorData(
+          shape: ShapeGeometryData(
+            kind: 'rectangle',
+            x: 10,
+            y: 10,
+            width: 50,
+            height: 50,
+          ),
+          fill: FillData.solid(0xFFFFFFFF),
+          path: VectorPathData([]),
+        ),
       );
+      final vectorId = session.selectedLayer!.id;
+      session.addTextLayer(const TextData(content: 'Titre', x: 5, y: 5));
+      final textId = session.selectedLayer!.id;
+      final addedBefore = session.addedTexts.length;
+      session.setNumber('tool:pathText', 'startOffset', 0.5);
+      session.selectTool('pathText');
+      await tester.pump();
+
+      await tester.tapAt(_screenOf(tester, const Offset(25, 25)));
+      await tester.pump();
+
+      expect(session.selectedLayer!.id, textId);
+      expect(session.selectedLayer!.text!.pathLayerId, vectorId);
+      expect(session.selectedLayer!.text!.pathOffset, closeTo(0.5, 1e-9));
+      expect(session.addedTexts.length, addedBefore);
       await tester.pump(const Duration(seconds: 4));
     },
   );

@@ -100,8 +100,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Sur un calque raster : pilule principale, Disposition + Recadrage,
-    // sélection pixel, dessin puis photo ; les pilules texte, vectorielle et
-    // booléenne ne sont pas proposées.
+    // outils texte, sélection pixel, dessin puis photo ; les pilules
+    // vectorielle et booléenne ne sont pas proposées.
     expect(
       find.byKey(const ValueKey('rail-pill-drawing-tools')),
       findsOneWidget,
@@ -113,7 +113,7 @@ void main() {
     expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-image-tools')), findsNothing);
     expect(find.byKey(const ValueKey('rail-pill-vector-tools')), findsNothing);
-    expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-pill-crop-tools')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('rail-pill-layer-select-tools')),
@@ -407,11 +407,12 @@ void main() {
     expect(find.byKey(const ValueKey('rail-tool-fill')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-detailBrush')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-patch')), findsNothing);
-    // Les outils vectoriels et texte sont masqués sur un calque raster.
+    // Les outils vectoriels sont masqués sur un calque raster, mais les
+    // outils texte restent disponibles pour créer un texte sur ce calque.
     expect(find.byKey(const ValueKey('rail-tool-pen')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-shape')), findsNothing);
-    expect(find.byKey(const ValueKey('rail-tool-text')), findsNothing);
-    expect(find.byKey(const ValueKey('rail-tool-pathText')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-tool-text')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-tool-pathText')), findsOneWidget);
     // Les boutons inactifs ont une icône blanche ; l'outil actif (pinceau)
     // a un fond rond blanc et une icône noire.
     for (final key in const ['rail-tool-arrange', 'rail-tool-photo']) {
@@ -554,7 +555,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
     await tester.pumpAndSettle();
-    expect(find.byType(ToolSettingsPanel), findsOneWidget);
+    expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(find.byType(BottomToolPill), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('bottom-pill-text-actions')),
+      findsOneWidget,
+    );
     final textColorRow = find.byKey(
       const ValueKey('control-color-tool:text-color'),
     );
@@ -588,6 +594,8 @@ void main() {
 
     // Ouvrir un autre panneau puis cliquer sur le pinceau : l'autre panneau
     // ferme, les réglages du pinceau s'ouvrent.
+    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
+    await tester.pumpAndSettle();
     session.selectLayer('l-bg');
     await tester.pumpAndSettle();
     await _openPhotoPanel(tester, 'Réglages');
@@ -602,8 +610,8 @@ void main() {
     );
     expect(tester.getCenter(find.byType(AdjustmentsPanel)).dx, closeTo(600, 2));
 
-    // Fermer les options réaffiche le rail, puis un outil encore dans
-    // l'ancien panneau latéral (Texte) ouvre désormais la fenêtre flottante.
+    // Fermer les options réaffiche le rail, puis l'outil Texte (migré) ouvre
+    // ses pilules dédiées dans la colonne du bas, sans panneau latéral.
     await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
     await tester.pumpAndSettle();
     session.selectLayer('l-title');
@@ -611,33 +619,24 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
     await tester.pumpAndSettle();
     expect(find.byType(AdjustmentsPanel), findsNothing);
-    expect(find.byType(ToolSettingsPanel), findsOneWidget);
-    // Le panneau d'outil s'ouvre dans la fenêtre flottante centrée.
+    expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
+    expect(find.byKey(const ValueKey('photo-panel-sheet-Outil')), findsNothing);
+    expect(find.byType(BottomToolPill), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('photo-panel-sheet-Outil')),
+      find.byKey(const ValueKey('bottom-pill-text-actions')),
       findsOneWidget,
     );
     expect(
-      tester.getCenter(find.byType(ToolSettingsPanel)).dx,
-      closeTo(600, 2),
+      find.byKey(const ValueKey('bottom-pill-text-values')),
+      findsOneWidget,
     );
     expect(session.activeToolId, 'text');
 
-    // Deuxième clic sur l'outil : le volet se ferme, l'outil reste actif.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
+    // Fermer les options restaure le rail ; cliquer ensuite Disposition
+    // remplace les pilules Texte par celles de Disposition.
+    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
     await tester.pumpAndSettle();
-    expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(session.activeToolId, 'text');
-
-    // Rouvrir le panneau d'outil puis cliquer Disposition (migrée) :
-    // le panneau se ferme et la pilule du bas affiche son interrupteur de mode.
-    await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
-    await tester.pumpAndSettle();
-    expect(
-      tester.getCenter(find.byType(ToolSettingsPanel)).dx,
-      closeTo(600, 2),
-    );
     session.selectLayer('l-bg');
     await tester.pumpAndSettle();
     final arrangeButton = find.byKey(const ValueKey('rail-tool-arrange'));
@@ -1711,12 +1710,15 @@ void main() {
       final cropRect = tester.getRect(
         find.byKey(const ValueKey('rail-pill-crop-tools')),
       );
+      final textRect = tester.getRect(
+        find.byKey(const ValueKey('rail-pill-text-tools')),
+      );
       final drawingRect = tester.getRect(
         find.byKey(const ValueKey('rail-pill-drawing-tools')),
       );
       // La pilule Sélection de calque est en tête (la Main n'a pas de
-      // bouton), suivie de Disposition, Recadrage, sélection pixel puis
-      // dessin.
+      // bouton), suivie de Disposition, Recadrage, outils texte, sélection
+      // pixel puis dessin.
       expect(layerSelectRect.width, 46);
       expect(layerSelectRect.height, 40 + 6);
       expect(layerSelectRect.right, closeTo(1200 - 8, 0.5));
@@ -1729,11 +1731,13 @@ void main() {
       expect(cropRect.height, 40 + 6);
       expect(layerSelectRect.bottom, lessThan(arrangeRect.top));
       expect(arrangeRect.bottom, lessThan(cropRect.top));
-      expect(cropRect.top, lessThan(selectionRect.top));
+      expect(cropRect.top, lessThan(textRect.top));
+      expect(textRect.top, lessThan(selectionRect.top));
       expect(selectionRect.top, lessThan(drawingRect.top));
       expect(arrangeRect.top - layerSelectRect.bottom, closeTo(6, 0.5));
       expect(cropRect.top - arrangeRect.bottom, closeTo(6, 0.5));
-      expect(selectionRect.top - cropRect.bottom, closeTo(6, 0.5));
+      expect(textRect.top - cropRect.bottom, closeTo(6, 0.5));
+      expect(selectionRect.top - textRect.bottom, closeTo(6, 0.5));
       expect(docRect.center.dx, lessThan(600));
       for (final key in const [
         'rail-pill-layer-select-tools',
@@ -1968,8 +1972,8 @@ void main() {
         expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
       }
 
-      // Calque raster : dessin + photo + Disposition/Rognage + sélection
-      // pixel, sans pilule booléenne.
+      // Calque raster : dessin + photo + Disposition/Rognage + outils texte +
+      // sélection pixel, sans pilule booléenne.
       session.selectLayer('l-bg');
       await tester.pumpAndSettle();
       expect(
@@ -1999,14 +2003,17 @@ void main() {
         findsNothing,
       );
       expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
-      expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('rail-pill-text-tools')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('rail-pill-vector-tools')),
         findsNothing,
       );
 
-      // Calque vectoriel : pilule vectorielle sans bouton Booléens dédié ;
-      // dessin et sélection pixel disparaissent.
+      // Calque vectoriel : pilules vectorielle et texte, sans bouton Booléens
+      // dédié ; dessin et sélection pixel disparaissent.
       session.addLayer(kind: LayerKind.vector, name: 'Forme');
       final vectorId = session.selectedLayer!.id;
       await tester.pumpAndSettle();
@@ -2029,7 +2036,10 @@ void main() {
       );
       expect(find.byKey(const ValueKey('rail-pill-warp-tools')), findsNothing);
       expect(find.byKey(const ValueKey('rail-pill-photo-tools')), findsNothing);
-      expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('rail-pill-text-tools')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('rail-tool-shape')), findsOneWidget);
 
       // Calque texte : seule la pilule texte est proposée.
@@ -2117,7 +2127,10 @@ void main() {
         findsNothing,
       );
       expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
-      expect(find.byKey(const ValueKey('rail-pill-text-tools')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('rail-pill-text-tools')),
+        findsOneWidget,
+      );
     },
   );
 

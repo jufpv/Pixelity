@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/features/editor/bottom_crop_controls.dart';
 import 'package:pixelity/features/editor/bottom_tool_controls.dart';
@@ -154,9 +156,7 @@ void main() {
         ? layerSelect.name
         : '${layerSelect.name}  ·  ${layerSelect.shortcut}';
     expect(
-      tester.getSemantics(
-        find.byKey(const ValueKey('rail-tool-layerSelect')),
-      ),
+      tester.getSemantics(find.byKey(const ValueKey('rail-tool-layerSelect'))),
       isSemantics(
         label: handTooltip,
         isButton: true,
@@ -235,7 +235,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: buildTheme(),
-        home: EditorScreen(session: session),
+        home: EditorScreen(session: session, migratedBottomPillTools: const {}),
       ),
     );
     await tester.pumpAndSettle();

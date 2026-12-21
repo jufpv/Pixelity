@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/panels/adjustments_panel.dart';
@@ -161,12 +163,10 @@ void main() {
   );
 
   testWidgets(
-    'un outil non migré conserve son panneau latéral et ferme la pilule du bas',
+    'l\'outil Texte utilise ses pilules dédiées sans panneau latéral',
     (tester) async {
       final session = await _pumpEditor(tester, const Size(1200, 900));
 
-      // On part d'un outil à pilule du bas pour éviter que le pinceau, déjà
-      // actif au démarrage, ne referme simplement son panneau.
       await _tapKey(tester, 'rail-tool-select');
       _expectLeftToolState(tester, session, 'select');
 
@@ -178,9 +178,17 @@ void main() {
       await tester.pumpAndSettle();
       await _tapKey(tester, 'rail-tool-text');
       expect(session.activeToolId, 'text');
-      expect(find.byType(BottomToolPill), findsNothing);
-      expect(find.byType(ToolSettingsPanel), findsOneWidget);
+      expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(AdjustmentsPanel), findsNothing);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-text-actions')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('bottom-pill-text-values')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('control-choice-tool:crop-ratio')),
         findsNothing,

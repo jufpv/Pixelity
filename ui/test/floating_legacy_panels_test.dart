@@ -6,12 +6,16 @@ import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/panels/history_panel.dart';
 import 'package:pixelity/features/editor/panels/text_panel.dart';
+import 'package:pixelity/features/editor/tool_bottom_router.dart';
 import 'package:pixelity/features/editor/tool_settings_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/mock_session.dart';
 
-Future<MockSession> _pumpEditor(WidgetTester tester) async {
+Future<MockSession> _pumpEditor(
+  WidgetTester tester, {
+  bool legacyToolPanel = false,
+}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(1200, 900);
   addTearDown(tester.view.reset);
@@ -21,7 +25,12 @@ Future<MockSession> _pumpEditor(WidgetTester tester) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: buildTheme(),
-      home: EditorScreen(session: session),
+      home: EditorScreen(
+        session: session,
+        migratedBottomPillTools: legacyToolPanel
+            ? const {}
+            : kMigratedBottomPillTools,
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -70,7 +79,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(HistoryPanel), findsNothing);
 
-      // Réglages de l'outil actif
+      // L'outil Texte migré affiche désormais ses pilules dédiées.
+      await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ToolSettingsPanel), findsNothing);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-text-actions')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'le panneau de repli Outil reste dans la fenêtre flottante opaque',
+    (tester) async {
+      await _pumpEditor(tester, legacyToolPanel: true);
       await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
       await tester.pumpAndSettle();
       expect(find.byType(ToolSettingsPanel), findsOneWidget);

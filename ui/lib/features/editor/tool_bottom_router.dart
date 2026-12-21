@@ -13,6 +13,7 @@ import 'bottom_photo_controls.dart';
 import 'bottom_retouch_controls.dart';
 import 'bottom_select_controls.dart';
 import 'bottom_shape_controls.dart';
+import 'bottom_text_controls.dart';
 import 'bottom_tool_controls.dart';
 import 'bottom_tool_pill.dart';
 import 'bottom_wand_controls.dart';
@@ -41,6 +42,8 @@ const Set<String> kMigratedBottomPillTools = <String>{
   'patch',
   'layerSelect',
   'warp',
+  'text',
+  'pathText',
 };
 
 /// Indique si l'outil [toolId] utilise déjà la pastille d'outils en bas.
@@ -66,6 +69,7 @@ Widget? buildBottomToolPill(
   WarpToolController? warpController,
   VoidCallback? onEffects,
   ValueChanged<String>? onPanel,
+  VoidCallback? onEditText,
   Set<String> activePanels = const {},
   Axis axis = Axis.horizontal,
 }) {
@@ -253,6 +257,37 @@ Widget? buildBottomToolPill(
       BottomPill(
         key: const ValueKey('bottom-pill-warp'),
         child: BottomWarpOptionsControls(session: session),
+      ),
+    ]);
+  }
+  if (tool.id == 'text') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-text-actions'),
+        child: BottomTextActions(
+          session: session,
+          onEditText: onEditText,
+          textPanelActive: activePanels.contains('Texte'),
+        ),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-text-values'),
+        child: BottomTextValues(session: session),
+      ),
+    ]);
+  }
+  if (tool.id == 'pathText') {
+    return zone([
+      BottomPill(
+        key: const ValueKey('bottom-pill-path-text-actions'),
+        child: BottomPathTextActions(
+          onEditText: onEditText,
+          textPanelActive: activePanels.contains('Texte'),
+        ),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-path-text-values'),
+        child: BottomPathTextValues(session: session),
       ),
     ]);
   }

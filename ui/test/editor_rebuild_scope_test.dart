@@ -3,7 +3,9 @@ import 'package:pixelity/app.dart';
 import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
@@ -32,7 +34,10 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(),
-          home: EditorScreen(session: session),
+          home: EditorScreen(
+            session: session,
+            migratedBottomPillTools: const {},
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -222,14 +227,21 @@ void main() {
       final docPillBefore = tester.widget<Pill>(
         find.byKey(const ValueKey('editor-document-pill')),
       );
-      final slider = find.byKey(
+      final sliderTrigger = find.byKey(
         const ValueKey('control-slider-tool:text-size'),
       );
+      await tester.tap(sliderTrigger);
+      await tester.pumpAndSettle();
+      final slider = find.descendant(
+        of: find.byKey(const ValueKey('text-value-slider-size')),
+        matching: find.byType(Slider),
+      );
+      expect(tester.widget<Slider>(slider).value, 55);
 
       session.setNumber('tool:text', 'size', 140);
       await tester.pumpAndSettle();
 
-      expect(tester.widget<SliderRow>(slider).value, 140);
+      expect(tester.widget<Slider>(slider).value, 140);
       expect(
         identical(
           tester.widget<MaterialApp>(find.byType(MaterialApp)),
@@ -444,7 +456,8 @@ void main() {
           before,
         ),
         isTrue,
-        reason: 'un curseur d\'outil ne doit pas reconstruire le panneau Styles',
+        reason:
+            'un curseur d\'outil ne doit pas reconstruire le panneau Styles',
       );
 
       session.setLayerStyle(

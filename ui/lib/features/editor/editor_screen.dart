@@ -20,6 +20,7 @@ import 'canvas_zoom.dart';
 import 'export_sheet.dart';
 import 'editor_panel_window.dart';
 import 'panels/layers_panel.dart';
+import 'text_tool_controller.dart';
 import 'sidebar_groups.dart';
 import 'bottom_pen_controls.dart';
 import 'bottom_tool_pill.dart';
@@ -69,6 +70,7 @@ class _EditorScreenState extends State<EditorScreen> {
   final CanvasZoom _zoom = CanvasZoom();
   final PenDraftController _penDraftController = PenDraftController();
   final WarpToolController _warpController = WarpToolController();
+  final TextToolController _textController = TextToolController();
   final ValueNotifier<int> _cropValidation = ValueNotifier<int>(0);
   final ValueNotifier<bool> _canvasReady = ValueNotifier<bool>(false);
   bool _canvasLoading = false;
@@ -157,6 +159,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _cropValidation.dispose();
     _penDraftController.dispose();
     _warpController.dispose();
+    _textController.dispose();
     _zoom.dispose();
     super.dispose();
   }
@@ -428,6 +431,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 warpController: _warpController,
                 onEffects: () => _selectPanel('Effets'),
                 onPanel: _onRailPanel,
+                onEditText: _toggleTextEditor,
                 activePanels: _activePanels(),
                 axis: Axis.vertical,
               );
@@ -459,6 +463,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 frameReady: _canvasReady,
                 penDraftController: _penDraftController,
                 warpController: _warpController,
+                onEditText: _onCanvasEditText,
               ),
             ),
           ),
@@ -659,7 +664,10 @@ class _EditorScreenState extends State<EditorScreen> {
               child:
                   _optionsExpanded &&
                       bottomPill != null &&
-                      (panel == null || session.activeToolId == 'photo')
+                      (panel == null ||
+                          session.activeToolId == 'photo' ||
+                          session.activeToolId == 'text' ||
+                          session.activeToolId == 'pathText')
                   ? KeyedSubtree(
                       key: const ValueKey('editor-options-row'),
                       child: Column(
@@ -688,6 +696,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 panelId: panel,
                 session: session,
                 onClosed: _closePanel,
+                textController: _textController,
               ),
             ),
           if (_panel == 'Plus')
@@ -801,6 +810,21 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _closePanel() => setState(() => _panel = null);
+
+  void _showTextEditor({bool focusContent = true}) {
+    if (focusContent) _textController.requestContentEdit();
+    if (_panel != 'Texte') setState(() => _panel = 'Texte');
+  }
+
+  void _onCanvasEditText() => _showTextEditor();
+
+  void _toggleTextEditor() {
+    if (_panel == 'Texte') {
+      setState(() => _panel = null);
+      return;
+    }
+    _showTextEditor();
+  }
 
   void _onMoreAction(BuildContext context, String action) {
     switch (action) {
@@ -959,6 +983,7 @@ class _CanvasSessionHost extends StatefulWidget {
     required this.frameReady,
     required this.penDraftController,
     required this.warpController,
+    this.onEditText,
   });
 
   final PixelitySession session;
@@ -968,6 +993,7 @@ class _CanvasSessionHost extends StatefulWidget {
   final ValueNotifier<bool> frameReady;
   final PenDraftController penDraftController;
   final WarpToolController warpController;
+  final VoidCallback? onEditText;
 
   @override
   State<_CanvasSessionHost> createState() => _CanvasSessionHostState();
@@ -1014,6 +1040,7 @@ class _CanvasSessionHostState extends State<_CanvasSessionHost> {
       frameReady: widget.frameReady,
       penDraftController: widget.penDraftController,
       warpController: widget.warpController,
+      onEditText: widget.onEditText,
     );
   }
 }

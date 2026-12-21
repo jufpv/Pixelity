@@ -63,7 +63,7 @@ bool _hasToolRailPills(PixelitySession session) {
 /// 2. Disposition puis Recadrage, chacun dans sa propre pilule ;
 /// 3. sur calque pixel uniquement, juste avant le dessin : Sélection de
 ///    pixels (formes Rectangle ou Couleur) ;
-/// 4. les outils texte (texte et texte sur tracé) ;
+/// 4. les outils texte (texte et texte sur tracé), sur tout calque de contenu ;
 /// 5. sur calque vectoriel uniquement : les outils vectoriels (plumes et
 ///    formes) puis une pilule dédiée à l'outil Booléens ;
 /// 6. l'outil de dessin : Dessin (Peinture, Estompe, Netteté, Adoucir,
@@ -136,12 +136,9 @@ class ToolRail extends StatelessWidget {
     final hasSelection = selectedKinds.isNotEmpty;
     final allRaster =
         hasSelection && selectedKinds.every((kind) => kind == LayerKind.raster);
-    final allText =
-        hasSelection && selectedKinds.every((kind) => kind == LayerKind.text);
     final allVector =
         hasSelection && selectedKinds.every((kind) => kind == LayerKind.vector);
     final showRasterTools = allRaster;
-    final showTextTools = allText;
     final showVectorTools = allVector;
     final sharedContentTools =
         hasSelection &&
@@ -292,7 +289,10 @@ class ToolRail extends StatelessWidget {
         );
       }
     }
-    if (showPills && showTextTools) {
+    // Les outils texte sont disponibles pour tout calque de contenu : créer
+    // un texte sur un calque pixel ou attacher un texte à un tracé vectoriel
+    // ne doit pas exiger de sélectionner d'abord un calque texte.
+    if (showPills && sharedContentTools) {
       addPill(
         toolList(
           key: const ValueKey('rail-pill-text-tools'),

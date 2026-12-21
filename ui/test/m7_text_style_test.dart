@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/panels/style_panel.dart';
@@ -109,6 +111,15 @@ void main() {
     await tester.enterText(field, 'Titre');
     await tester.pump();
     expect(session.selectedLayer!.text!.content, 'Titre');
+
+    // Recherche de police
+    final fontSearch = find.byKey(const ValueKey('text-font-search'));
+    await tester.enterText(fontSearch, 'jetbrains');
+    await tester.pump();
+    expect(find.text('JetBrains Mono'), findsOneWidget);
+    expect(find.text('Roboto'), findsNothing);
+    await tester.enterText(fontSearch, '');
+    await tester.pump();
 
     // Police
     await _tapVisible(tester, find.text('Roboto'));

@@ -9,6 +9,7 @@ import '../../../domain/controls.dart';
 import '../../../domain/model_digest.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
+import '../text_tool_controller.dart';
 import 'model_controls.dart';
 import 'panel_scaffold.dart';
 
@@ -143,10 +144,18 @@ const List<ControlSpec> _textPathControls = [
 
 /// Panneau d'édition des calques texte et du texte sur tracé.
 class TextPanel extends StatefulWidget {
-  const TextPanel({super.key, required this.session, this.onClose});
+  const TextPanel({
+    super.key,
+    required this.session,
+    this.onClose,
+    this.controller,
+  });
 
   final PixelitySession session;
   final VoidCallback? onClose;
+
+  /// Demandes d'édition de contenu (création au tap, double-tap…).
+  final TextToolController? controller;
 
   @override
   State<TextPanel> createState() => _TextPanelState();
@@ -154,9 +163,11 @@ class TextPanel extends StatefulWidget {
 
 class _TextPanelState extends State<TextPanel> {
   final TextEditingController _controller = TextEditingController();
+  final TextEditingController _fontSearchController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   String? _syncedLayerId;
   String? _lastSentContent;
+  String _fontQuery = '';
 
   PixelitySession get _session => widget.session;
 
@@ -164,11 +175,22 @@ class _TextPanelState extends State<TextPanel> {
   void initState() {
     super.initState();
     _syncFromSession();
+    widget.controller?.addListener(_onEditRequested);
+    if (widget.controller?.consumeContentEdit() ?? false) {
+      _scheduleFocus();
+    }
   }
 
   @override
   void didUpdateWidget(TextPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?.removeListener(_onEditRequested);
+      widget.controller?.addListener(_onEditRequested);
+      if (widget.controller?.consumeContentEdit() ?? false) {
+        _scheduleFocus();
+      }
+    }
     if (oldWidget.session != widget.session) {
       _syncedLayerId = null;
       _syncFromSession();
@@ -177,9 +199,30 @@ class _TextPanelState extends State<TextPanel> {
 
   @override
   void dispose() {
+    widget.controller?.removeListener(_onEditRequested);
+    _fontSearchController.dispose();
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  void _onEditRequested() {
+    if (widget.controller?.consumeContentEdit() ?? false) {
+      _scheduleFocus();
+    }
+  }
+
+  void _scheduleFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncFromSession();
+      final text = _controller.text;
+      _controller.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: text.length,
+      );
+      _focusNode.requestFocus();
+    });
   }
 
   PixelityLayer? get _selected {
@@ -234,6 +277,7 @@ class _TextPanelState extends State<TextPanel> {
   void _addText() {
     _session.addTextLayer(const TextData(x: 40, y: 80));
     showToast(context, 'Calque texte ajouté');
+    _scheduleFocus();
   }
 
   String _signature(PixelitySession session) {
@@ -426,10 +470,51 @@ class _TextPanelState extends State<TextPanel> {
           ),
           const SectionTitle('Typographie'),
           Padding(
+            padding: const EdgeInsets.fromLTRB(Gaps.m, 0, Gaps.m, Gaps.xs),
+            child: TextField(
+              key: const ValueKey('text-font-search'),
+              controller: _fontSearchController,
+              onChanged: (value) => setState(() => _fontQuery = value),
+              style: const TextStyle(fontSize: 12),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: 'Rechercher une police',
+                hintStyle: const TextStyle(fontSize: 12, color: Pal.textFaint),
+                prefixIcon: const Icon(
+                  Icons.search,
+                  size: 16,
+                  color: Pal.textFaint,
+                ),
+                filled: true,
+                fillColor: Pal.surfaceAlt,
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(Radii.s),
+                  borderSide: const BorderSide(color: Pal.border),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(Radii.s),
+                  borderSide: const BorderSide(color: Pal.border),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(Radii.s),
+                  borderSide: const BorderSide(color: Pal.accent),
+                ),
+              ),
+            ),
+          ),
+          Padding(
             padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
             child: ChoicePillWrap(
               key: const ValueKey('text-font-choice'),
-              options: kTextFontFamilies,
+              options: [
+                for (final family in kTextFontFamilies)
+                  if (_fontQuery.trim().isEmpty ||
+                      family.toLowerCase().contains(
+                        _fontQuery.trim().toLowerCase(),
+                      ))
+                    family,
+              ],
               value: data.fontFamily,
               fontSize: 10.5,
               onChanged: (v) => _updateWith((d) => d.copyWith(fontFamily: v)),

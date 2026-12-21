@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/controls.dart';
 import 'package:pixelity/features/editor/bottom_tool_controls.dart';
@@ -316,7 +318,8 @@ void main() {
         expect(usesBottomToolPill('draw'), isTrue);
         expect(usesBottomToolPill('draw', migrated: {'crop'}), isFalse);
         expect(usesBottomToolPill('fill'), isTrue);
-        expect(usesBottomToolPill('text'), isFalse);
+        expect(usesBottomToolPill('text'), isTrue);
+        expect(usesBottomToolPill('pathText'), isTrue);
 
         Widget? built;
         Future<void> buildFor(Set<String> migrated) async {
@@ -383,6 +386,8 @@ void main() {
         'detailBrush',
         'patch',
         'layerSelect',
+        'text',
+        'pathText',
       ]) {
         session.selectTool(id);
         await tester.pumpWidget(
@@ -432,7 +437,7 @@ void main() {
   );
 
   group('EditorScreen en mode migration progressive', () {
-    testWidgets('garde le panneau latéral pour un outil non migré par défaut', (
+    testWidgets('garde le panneau de repli pour un outil non migré', (
       tester,
     ) async {
       _useSurface(tester, const Size(1200, 1200));
@@ -444,7 +449,10 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(),
-          home: EditorScreen(session: session),
+          home: EditorScreen(
+            session: session,
+            migratedBottomPillTools: const {},
+          ),
         ),
       );
       await tester.pumpAndSettle();

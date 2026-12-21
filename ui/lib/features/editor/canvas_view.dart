@@ -45,6 +45,7 @@ class CanvasPane extends StatefulWidget {
     this.frameReady,
     this.penDraftController,
     this.warpController,
+    this.onEditText,
   });
 
   final PixelitySession session;
@@ -67,6 +68,10 @@ class CanvasPane extends StatefulWidget {
 
   /// Mode et demandes de réinitialisation de la déformation par grille.
   final WarpToolController? warpController;
+
+  /// Ouvre le panneau Texte et focalise le champ de contenu après un tap sur
+  /// le canevas avec les outils Texte ou Texte sur tracé.
+  final VoidCallback? onEditText;
 
   @override
   State<CanvasPane> createState() => _CanvasPaneState();
@@ -108,6 +113,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   static const double _maxDragFramePixels = 262144;
 
   Offset _pan = Offset.zero;
+
   /// Vrai pendant une mise à jour de pincement qui va elle-même déclencher le
   /// rebuild : l'écouteur de zoom évite alors un `setState` redondant.
   bool _pinchUpdating = false;
@@ -2186,10 +2192,33 @@ class _CanvasPaneState extends State<CanvasPane> {
     );
   }
 
-  void _createTextLayer(PixelitySession session, Offset position) {
-    final fontFamily = _optionChoice(session, 'font', 'Inter');
-    final fontSize = _optionNumber(session, 'size', 48).toDouble();
-    final weightLabel = _optionChoice(session, 'weight', 'Regular');
+  /// Lit une option de l'outil Texte (même quand l'outil actif est Texte sur
+  /// tracé) afin de créer un nouveau calque avec le style courant.
+  TextData _textDataFromOptions(
+    PixelitySession session, {
+    required Offset position,
+    String? pathLayerId,
+    double pathOffset = 0,
+    bool pathFlip = false,
+    double pathSpacing = 0,
+  }) {
+    final tool = catalog.toolById('text');
+    final options = tool?.options ?? const <ControlSpec>[];
+    const owner = 'tool:text';
+    String choice(String id, String fallback) {
+      final control = controlById(options, id);
+      if (control == null) return fallback;
+      final value = session.choiceValue(owner, control);
+      return value.isEmpty ? fallback : value;
+    }
+
+    double number(String id, double fallback) {
+      final control = controlById(options, id);
+      if (control == null) return fallback;
+      return session.numberValue(owner, control).toDouble();
+    }
+
+    final weightLabel = choice('weight', 'Regular');
     final weight = switch (weightLabel.toLowerCase()) {
       'light' => 300,
       'medium' => 500,
@@ -2198,38 +2227,87 @@ class _CanvasPaneState extends State<CanvasPane> {
       'black' => 900,
       _ => 400,
     };
-    final alignLabel = _optionChoice(session, 'align', 'Gauche');
+    final alignLabel = choice('align', 'Gauche');
     final align = switch (alignLabel.toLowerCase()) {
       'centré' || 'centre' || 'center' => 'center',
       'droite' || 'right' => 'right',
       'justifié' || 'justify' => 'justify',
       _ => 'left',
     };
-    final tracking = _optionNumber(session, 'tracking', 0).toDouble();
-    final lineHeight = _optionNumber(session, 'lineHeight', 1.2).toDouble();
-    session.addTextLayer(
-      TextData(
-        content: 'Texte',
-        fontFamily: fontFamily,
-        fontSize: fontSize,
-        fontWeight: weight,
-        colorArgb: _colorOption(session, 'color'),
-        align: align,
-        tracking: tracking,
-        lineHeight: lineHeight,
-        x: position.dx,
-        y: position.dy,
-      ),
+    final colorControl = controlById(options, 'color');
+    final colorArgb = colorControl == null
+        ? catalog.defaultToolColor
+        : session.numberValue(owner, colorControl).toInt();
+    return TextData(
+      content: 'Texte',
+      fontFamily: choice('font', 'Inter'),
+      fontSize: number('size', 48),
+      fontWeight: weight,
+      colorArgb: colorArgb,
+      align: align,
+      tracking: number('tracking', 0),
+      lineHeight: number('lineHeight', 1.2),
+      x: position.dx,
+      y: position.dy,
+      pathLayerId: pathLayerId,
+      pathOffset: pathOffset,
+      pathFlip: pathFlip,
+      pathSpacing: pathSpacing,
     );
+  }
+
+  void _createTextLayer(PixelitySession session, Offset position) {
+    session.addTextLayer(_textDataFromOptions(session, position: position));
+  }
+
+  PixelityLayer? _hitTestTextLayer(PixelitySession session, Offset point) {
+    final tolerance = 6 / _safeDisplayScale;
+    for (final layer in session.layers) {
+      if (layer.kind != LayerKind.text ||
+          layer.isGroup ||
+          !layer.visible ||
+          layer.locked) {
+        continue;
+      }
+      final bounds = _layerContentBounds(session, layer);
+      if (bounds == null) continue;
+      final local = layer.transform.inversePoint(point);
+      if (local != null && bounds.inflate(tolerance).contains(local)) {
+        return layer;
+      }
+    }
+    return null;
+  }
+
+  double _pathTextNumber(PixelitySession session, String id, double fallback) {
+    final options = catalog.toolById('pathText')?.options ?? const [];
+    final control = controlById(options, id);
+    if (control == null) return fallback;
+    return session.numberValue('tool:pathText', control).toDouble();
+  }
+
+  bool _pathTextFlipOption(PixelitySession session) {
+    final options = catalog.toolById('pathText')?.options ?? const [];
+    final control = controlById(options, 'flip');
+    if (control == null) return false;
+    return session.numberValue('tool:pathText', control) > 0.5;
   }
 
   void _handlePathTextTap(PixelitySession session, Offset point) {
     PixelityLayer? target;
-    final hitMargin = 4.0 / _safeDisplayScale;
+    final hitMargin = 8.0 / _safeDisplayScale;
     for (final layer in session.layers) {
-      if (layer.kind != LayerKind.vector || layer.vector == null) continue;
+      if (layer.kind != LayerKind.vector ||
+          layer.vector == null ||
+          layer.isGroup ||
+          !layer.visible ||
+          layer.locked) {
+        continue;
+      }
+      final local = layer.transform.inversePoint(point);
+      if (local == null) continue;
       final path = buildVectorPath(layer.vector!);
-      if (path.getBounds().inflate(hitMargin).contains(point)) {
+      if (path.getBounds().inflate(hitMargin).contains(local)) {
         target = layer;
         break;
       }
@@ -2238,23 +2316,53 @@ class _CanvasPaneState extends State<CanvasPane> {
       final selected = session.selectedLayer;
       if (selected != null &&
           selected.kind == LayerKind.vector &&
-          selected.vector != null) {
+          selected.vector != null &&
+          selected.visible &&
+          !selected.locked) {
         return selected;
       }
       return null;
     }();
-    if (target != null) {
-      if (session.selectedLayer?.id != target.id) {
-        session.selectLayer(target.id);
-      }
+    if (target == null) {
       if (mounted) {
-        showVectorToast(
-          context,
-          'Tracé sélectionné — éditez le texte dans le panneau Texte',
+        showVectorToast(context, 'Sélectionnez un tracé vectoriel');
+      }
+      return;
+    }
+    final pathOffset = _pathTextNumber(session, 'startOffset', 0);
+    final pathSpacing = _pathTextNumber(session, 'spacing', 0);
+    final pathFlip = _pathTextFlipOption(session);
+    final selected = session.selectedLayer;
+    final selectedText = selected != null && selected.kind == LayerKind.text
+        ? selected.text
+        : null;
+    if (selected != null && selectedText != null) {
+      if (selectedText.pathLayerId != target.id) {
+        session.updateTextLayer(
+          selected.id,
+          selectedText.copyWith(
+            pathLayerId: target.id,
+            pathOffset: pathOffset,
+            pathFlip: pathFlip,
+            pathSpacing: pathSpacing,
+          ),
         );
       }
-    } else if (mounted) {
-      showVectorToast(context, 'Sélectionnez un tracé vectoriel');
+    } else {
+      session.addTextLayer(
+        _textDataFromOptions(
+          session,
+          position: Offset.zero,
+          pathLayerId: target.id,
+          pathOffset: pathOffset,
+          pathFlip: pathFlip,
+          pathSpacing: pathSpacing,
+        ),
+      );
+    }
+    if (mounted) {
+      showVectorToast(context, 'Texte placé sur le tracé');
+      widget.onEditText?.call();
     }
   }
 
@@ -4152,7 +4260,15 @@ class _CanvasPaneState extends State<CanvasPane> {
       _handleNodesPointerUp(session, point, event.timeStamp);
     } else if (tool == 'text') {
       if (!moved && _insideDoc(point, doc)) {
-        _createTextLayer(session, _clampDoc(point, doc));
+        final existing = _hitTestTextLayer(session, point);
+        if (existing != null) {
+          if (session.selectedLayer?.id != existing.id) {
+            session.selectLayer(existing.id);
+          }
+        } else {
+          _createTextLayer(session, _clampDoc(point, doc));
+        }
+        widget.onEditText?.call();
       }
     } else if (tool == 'pathText') {
       if (!moved && _insideDoc(point, doc)) {
