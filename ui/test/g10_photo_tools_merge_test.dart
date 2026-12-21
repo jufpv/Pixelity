@@ -24,6 +24,7 @@ void main() {
         'Netteté',
         'Adoucir',
         'Exposition',
+        'Remplissage',
         'Gomme',
       ]);
 
@@ -48,6 +49,7 @@ void main() {
         'softenBrush',
         'saturate',
         'warp',
+        'fill',
       ]) {
         expect(
           catalog.hiddenRailToolIds.contains(legacy),
@@ -125,6 +127,7 @@ void main() {
       'softenBrush',
       'saturate',
       'warp',
+      'fill',
     ]) {
       expect(
         find.byKey(ValueKey('rail-tool-$hidden')),
@@ -172,6 +175,9 @@ void main() {
     // modes de Dessin : l'ancien bouton lightBrush disparaît du rail.
     expect(find.byKey(const ValueKey('rail-tool-lightBrush')), findsNothing);
 
+    // Remplissage est désormais un mode de Dessin, plus un outil du rail.
+    expect(find.byKey(const ValueKey('rail-tool-fill')), findsNothing);
+
     // Saturer reste un outil dédié dans la pilule de dessin, sous Dessin.
     final drawButton = find.byKey(const ValueKey('rail-tool-draw'));
     final detailButton = find.byKey(const ValueKey('rail-tool-detailBrush'));
@@ -187,12 +193,6 @@ void main() {
       tester.getCenter(detailButton).dy,
       greaterThan(tester.getCenter(drawButton).dy),
     );
-    expect(
-      tester.getTopLeft(detailButton).dy,
-      lessThan(
-        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
-      ),
-    );
 
     // Tampon & réparation rejoint la pilule de dessin, sous Saturer, et
     // quitte la pilule photo.
@@ -205,12 +205,6 @@ void main() {
     expect(
       tester.getCenter(patchButton).dy,
       greaterThan(tester.getCenter(detailButton).dy),
-    );
-    expect(
-      tester.getTopLeft(patchButton).dy,
-      lessThan(
-        tester.getTopLeft(find.byKey(const ValueKey('rail-tool-fill'))).dy,
-      ),
     );
   });
 

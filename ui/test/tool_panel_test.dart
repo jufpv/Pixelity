@@ -158,7 +158,7 @@ void main() {
     expect(primarySize.height, 2 * 40 + 6);
     expect(selectionSize.width, 46);
     expect(selectionSize.height, 2 * 40 + 6);
-    expect(drawingSize.height, 4 * 40 + 6);
+    expect(drawingSize.height, 3 * 40 + 6);
     expect(photoSize.height, 4 * 40 + 6);
     expect(cropSize.height, 2 * 40 + 6);
     // Ordre vertical à droite : Disposition + Recadrage, sélection pixel,
@@ -337,8 +337,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    // La pilule dessin contient Dessin (tous les modes), Saturer,
-    // Tampon & réparation puis Remplissage.
+    // La pilule dessin contient Dessin (tous les modes), Saturer puis
+    // Tampon & réparation ; Remplissage vit dans Dessin.
     final drawingToolButtons =
         find
             .descendant(
@@ -363,8 +363,8 @@ void main() {
       const ValueKey('rail-tool-draw'),
       const ValueKey('rail-tool-detailBrush'),
       const ValueKey('rail-tool-patch'),
-      const ValueKey('rail-tool-fill'),
     ]);
+    expect(find.byKey(const ValueKey('rail-tool-fill')), findsNothing);
     // Les outils vectoriels et texte sont masqués sur un calque raster.
     expect(find.byKey(const ValueKey('rail-tool-pen')), findsNothing);
     expect(find.byKey(const ValueKey('rail-tool-shape')), findsNothing);
@@ -592,7 +592,12 @@ void main() {
     expect(session.activeToolId, 'arrange');
     await tester.tap(find.byKey(const ValueKey('arrange-mode-Déformation')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('bottom-pill-warp')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bottom-pill-warp')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('bottom-pill-warp-actions')),
+      findsNothing,
+    );
+    expect(find.byType(BottomPill), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('arrange-mode-Classique')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('bottom-pill-arrange')), findsOneWidget);
@@ -1183,6 +1188,7 @@ void main() {
         'Netteté',
         'Adoucir',
         'Exposition',
+        'Remplissage',
         'Gomme',
       ]) {
         expect(find.byKey(ValueKey('draw-mode-$mode')), findsOneWidget);

@@ -92,8 +92,9 @@ void main() {
     session.createDocument(
       const NewDocumentSpec(name: 'Fill', width: 100, height: 100),
     );
-    session.selectTool('fill');
-    session.setNumber('tool:fill', 'tolerance', 12);
+    session.selectTool('draw');
+    session.setChoice('tool:draw', 'mode', 'Remplissage');
+    session.setNumber('tool:draw', 'tolerance', 12);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -110,7 +111,7 @@ void main() {
   ) async {
     final session = await pumpFill(tester);
     final toleranceOption = catalog
-        .toolById('fill')!
+        .toolById('draw')!
         .options
         .firstWhere((option) => option.id == 'tolerance');
 
@@ -119,7 +120,7 @@ void main() {
 
     expect(session.calls, ['flood:30.0,30.0:100:1:0']);
     // Le clic ponctuel n'altère pas la tolérance enregistrée dans la pilule.
-    expect(session.numberValue('tool:fill', toleranceOption), 12);
+    expect(session.numberValue('tool:draw', toleranceOption), 12);
     expect(
       find.byKey(const ValueKey('fill-tolerance-indicator')),
       findsNothing,
@@ -133,7 +134,7 @@ void main() {
     (tester) async {
       final session = await pumpFill(tester);
       final toleranceOption = catalog
-          .toolById('fill')!
+          .toolById('draw')!
           .options
           .firstWhere((option) => option.id == 'tolerance');
 
@@ -151,7 +152,7 @@ void main() {
       await gesture.moveBy(const Offset(100, 0));
       await tester.pump();
       expect(session.calls, ['begin:20.0,20.0:50:1:0']);
-      expect(session.numberValue('tool:fill', toleranceOption), 50);
+      expect(session.numberValue('tool:draw', toleranceOption), 50);
       expect(
         find.byKey(const ValueKey('fill-tolerance-indicator')),
         findsOneWidget,
@@ -163,7 +164,7 @@ void main() {
       await gesture.moveBy(const Offset(0, 50));
       await tester.pump();
       expect(session.calls.last, 'update:56');
-      expect(session.numberValue('tool:fill', toleranceOption), 56);
+      expect(session.numberValue('tool:draw', toleranceOption), 56);
       expect(find.text('Tolérance 56 %'), findsOneWidget);
       expect(session.history.last.label, 'Nouveau document');
 
@@ -171,21 +172,21 @@ void main() {
       await gesture.moveBy(const Offset(-100, 0));
       await tester.pump();
       expect(session.calls.last, 'update:25');
-      expect(session.numberValue('tool:fill', toleranceOption), 25);
+      expect(session.numberValue('tool:draw', toleranceOption), 25);
       expect(find.text('Tolérance 25 %'), findsOneWidget);
 
       // Retour au centroïde : tolérance nulle.
       await gesture.moveBy(const Offset(0, -50));
       await tester.pump();
       expect(session.calls.last, 'update:0');
-      expect(session.numberValue('tool:fill', toleranceOption), 0);
+      expect(session.numberValue('tool:draw', toleranceOption), 0);
       expect(find.text('Tolérance 0 %'), findsOneWidget);
 
       // 150 px du centroïde = 75 %.
       await gesture.moveBy(const Offset(150, 0));
       await tester.pump();
       expect(session.calls.last, 'update:75');
-      expect(session.numberValue('tool:fill', toleranceOption), 75);
+      expect(session.numberValue('tool:draw', toleranceOption), 75);
 
       await gesture.up();
       await tester.pump();
@@ -206,7 +207,7 @@ void main() {
     (tester) async {
       final session = await pumpFill(tester);
       final toleranceOption = catalog
-          .toolById('fill')!
+          .toolById('draw')!
           .options
           .firstWhere((option) => option.id == 'tolerance');
 
@@ -218,7 +219,7 @@ void main() {
       await first.moveBy(const Offset(100, 0));
       await tester.pump();
       expect(session.calls, ['begin:20.0,20.0:50:1:0']);
-      expect(session.numberValue('tool:fill', toleranceOption), 50);
+      expect(session.numberValue('tool:draw', toleranceOption), 50);
 
       final second = await tester.startGesture(
         screenOf(tester, const Offset(70, 70)),
@@ -227,7 +228,7 @@ void main() {
       await tester.pump();
       expect(session.calls.last, 'cancel');
       expect(session.calls.contains('end:50'), isFalse);
-      expect(session.numberValue('tool:fill', toleranceOption), 12);
+      expect(session.numberValue('tool:draw', toleranceOption), 12);
       expect(
         find.byKey(const ValueKey('fill-tolerance-indicator')),
         findsNothing,
@@ -239,7 +240,7 @@ void main() {
       await second.up();
       await tester.pump();
       expect(session.calls.length, countAfterCancel);
-      expect(session.numberValue('tool:fill', toleranceOption), 12);
+      expect(session.numberValue('tool:draw', toleranceOption), 12);
       await tester.pump(const Duration(milliseconds: 400));
     },
   );
@@ -249,7 +250,7 @@ void main() {
     (tester) async {
       final session = await pumpFill(tester);
       final toleranceOption = catalog
-          .toolById('fill')!
+          .toolById('draw')!
           .options
           .firstWhere((option) => option.id == 'tolerance');
 
@@ -259,13 +260,13 @@ void main() {
       await tester.pump();
       await gesture.moveBy(const Offset(100, 0));
       await tester.pump();
-      expect(session.numberValue('tool:fill', toleranceOption), 50);
+      expect(session.numberValue('tool:draw', toleranceOption), 50);
 
       await gesture.cancel();
       await tester.pump();
       expect(session.calls.last, 'cancel');
       expect(session.calls.contains('end:50'), isFalse);
-      expect(session.numberValue('tool:fill', toleranceOption), 12);
+      expect(session.numberValue('tool:draw', toleranceOption), 12);
       expect(
         find.byKey(const ValueKey('fill-tolerance-indicator')),
         findsNothing,

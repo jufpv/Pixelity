@@ -217,11 +217,13 @@ void main() {
           'Netteté',
           'Adoucir',
           'Exposition',
+          'Remplissage',
           'Gomme',
         ], 'Peinture');
         expectSlider('draw', 'size', 1, 500, 40);
         expectSlider('draw', 'hardness', 0, 1, 0.7);
         expectSlider('draw', 'opacity', 0, 1, 1);
+        expectSlider('draw', 'tolerance', 0, 100, 12);
         expectSlider('draw', 'flow', 0, 1, 0.8);
         expectSlider('draw', 'smoothing', 0, 1, 0.2);
         expectSlider('draw', 'spacing', 0.01, 1, 0.08);

@@ -23,7 +23,7 @@ String _arrangeMode(ImaginSession session) {
 
 /// Interrupteur segmenté en tête de l'outil Disposition : fonctionnement
 /// classique (déplacement, alignement, transformations) ou mode Déformation
-/// (grille/pinceau, auparavant outil racine distinct).
+/// par grille manipulable directement sur le canevas.
 class BottomArrangeModeSwitch extends StatelessWidget {
   const BottomArrangeModeSwitch({
     super.key,
@@ -51,7 +51,7 @@ class BottomArrangeModeSwitch extends StatelessWidget {
             for (final option in options)
               PillSwitchOption<String>(
                 value: option,
-                icon: option == 'Déformation' ? Icons.waves : Icons.open_with,
+                icon: option == 'Déformation' ? Icons.grid_on : Icons.open_with,
                 tooltip: option,
                 key: ValueKey('arrange-mode-$option'),
               ),

@@ -267,6 +267,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   double _fillDragTolerance = 0;
   bool _fillDragStarted = false;
   bool _fillPreviewActive = false;
+  String _fillOwnerId = 'tool:fill';
 
   // Aperçus locaux des gestes en cours (coordonnées document).
   Offset? _draftStart;
@@ -281,6 +282,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   Offset? _arrangeStart;
   String? _arrangeLayerId;
   String? _lastArrangeMode;
+  String? _lastDrawMode;
   Offset _arrangeDelta = Offset.zero;
   _ArrangeHandle? _arrangeHandle;
   Rect? _arrangeStartBounds;
@@ -398,6 +400,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastToolId = session.activeToolId;
     _lastArrangeMode = session.activeToolId == 'arrange'
         ? _optionChoice(session, 'mode', 'Classique')
+        : null;
+    _lastDrawMode = session.activeToolId == 'draw'
+        ? _optionChoice(session, 'mode', 'Peinture')
         : null;
     _lastSelectedLayerId = session.selectedLayer?.id;
     _lastSelectedLayerIdsKey = _selectionIdsKey(session);
@@ -1085,13 +1090,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       // Quitter le rognage sans validation annule le cadre en cours.
       _lastToolId = toolId;
       toolChanged = true;
-      _clearToolDrafts();
-      _warpPoints = null;
-      _warpLayerId = null;
-      _lastCropRatio = toolId == 'crop'
-          ? _optionChoice(session, 'ratio', 'Libre')
-          : null;
-      _cropFrame = _initialCropFrame(session);
       if (_strokeActive) {
         session.cancelStroke();
         _strokeActive = false;
@@ -1099,6 +1097,13 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (_pointerTool == 'fill' || _fillPreviewActive) {
         _cancelFillGesture(session);
       }
+      _clearToolDrafts();
+      _warpPoints = null;
+      _warpLayerId = null;
+      _lastCropRatio = toolId == 'crop'
+          ? _optionChoice(session, 'ratio', 'Libre')
+          : null;
+      _cropFrame = _initialCropFrame(session);
     }
     final arrangeMode = toolId == 'arrange'
         ? _optionChoice(session, 'mode', 'Classique')
@@ -1108,9 +1113,6 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (arrangeModeChanged) {
       // Bascule Classique ↔ Déformation dans Disposition : mêmes nettoyages
       // qu'un changement d'outil pour ne pas conserver un geste en cours.
-      _clearToolDrafts();
-      _warpPoints = null;
-      _warpLayerId = null;
       if (_strokeActive) {
         session.cancelStroke();
         _strokeActive = false;
@@ -1118,6 +1120,27 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (_pointerTool == 'fill' || _fillPreviewActive) {
         _cancelFillGesture(session);
       }
+      _clearToolDrafts();
+      _warpPoints = null;
+      _warpLayerId = null;
+    }
+    final drawMode = toolId == 'draw'
+        ? _optionChoice(session, 'mode', 'Peinture')
+        : null;
+    final drawModeChanged = !toolChanged && drawMode != _lastDrawMode;
+    _lastDrawMode = drawMode;
+    if (drawModeChanged) {
+      // Changement de mode dans Dessin (ex. Remplissage → Peinture) : annule
+      // le geste de remplissage ou de trait en cours avant de changer de
+      // comportement.
+      if (_strokeActive) {
+        session.cancelStroke();
+        _strokeActive = false;
+      }
+      if (_pointerTool == 'fill' || _fillPreviewActive) {
+        _cancelFillGesture(session);
+      }
+      _clearToolDrafts();
     }
     if (toolId == 'crop') {
       final ratioLabel = _optionChoice(session, 'ratio', 'Libre');
@@ -1185,6 +1208,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastShapeGradientSelectedStop = session.shapeGradientSelectedStop;
     if (mounted &&
         (arrangeModeChanged ||
+            drawModeChanged ||
             (toolChanged &&
                 (previousToolId == 'pen' ||
                     toolId == 'pen' ||
@@ -1249,7 +1273,7 @@ class _CanvasPaneState extends State<CanvasPane> {
             (_isBrushTool(session) ||
                 _isRetouchTool(session) ||
                 _isWarpGridTool(session) ||
-                session.activeToolId == 'fill');
+                _isFillTool(session));
         // En présentation directe zéro-copie, la frame Rust est déjà sur le
         // GPU et `presentViewport` coalesce latest-wins : inutile d'attendre
         // un anti-rebond de 16 ms. Le chemin readback garde ses délais.
@@ -1950,7 +1974,18 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   // --- gestes d'outils M4 -------------------------------------------------
 
-  bool _isBrushTool(ImaginSession session) => session.activeToolId == 'draw';
+  /// Remplissage : outil historique `fill` ou mode `Remplissage` de Dessin.
+  bool _isFillTool(ImaginSession session) {
+    if (session.activeToolId == 'fill') return true;
+    return session.activeToolId == 'draw' &&
+        _optionChoice(session, 'mode', 'Peinture') == 'Remplissage';
+  }
+
+  bool _isBrushTool(ImaginSession session) =>
+      session.activeToolId == 'draw' && !_isFillTool(session);
+
+  String _fillToleranceOwner(ImaginSession session) =>
+      session.activeToolId == 'draw' ? 'tool:draw' : 'tool:fill';
 
   /// Outils de retouche M8 : leurs gestes sont streamés directement au cœur
   /// (begin/update/end), comme le pinceau et la gomme.
@@ -3324,6 +3359,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_isWarpGridTool(session)) return;
     if (_isM7Tool(tool)) return;
     if (_isSelectionTool(session)) return;
+    if (_isFillTool(session)) return;
     if (const {
       'wand',
       'colorSelect',
@@ -3362,7 +3398,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       _fillPreviewActive = false;
     }
     if (_fillDragStarted && _fillDragTolerance != _fillDragStartTolerance) {
-      session.setNumber('tool:fill', 'tolerance', _fillDragStartTolerance);
+      session.setNumber(_fillOwnerId, 'tolerance', _fillDragStartTolerance);
     }
     _clearFillGesture();
   }
@@ -3502,8 +3538,9 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (mounted) setState(() {});
       return;
     }
-    if (tool == 'fill') {
+    if (_isFillTool(session)) {
       _pointerTool = 'fill';
+      _fillOwnerId = _fillToleranceOwner(session);
       _fillSeedDoc = point;
       _fillDragStartLocal = event.localPosition;
       _fillDragCurrentLocal = event.localPosition;
@@ -4013,7 +4050,7 @@ class _CanvasPaneState extends State<CanvasPane> {
             .clamp(0, 100)
             .toDouble();
         final seed = _fillSeedDoc;
-        session.setNumber('tool:fill', 'tolerance', _fillDragTolerance);
+        session.setNumber(_fillOwnerId, 'tolerance', _fillDragTolerance);
         if (seed != null && _insideDoc(seed, doc)) {
           session.beginFloodFill(
             x: seed.dx,
@@ -4033,7 +4070,7 @@ class _CanvasPaneState extends State<CanvasPane> {
           .toDouble();
       if (tolerance != _fillDragTolerance) {
         _fillDragTolerance = tolerance;
-        session.setNumber('tool:fill', 'tolerance', tolerance);
+        session.setNumber(_fillOwnerId, 'tolerance', tolerance);
         if (_fillPreviewActive) {
           session.updateFloodFill(tolerance);
         }

@@ -79,7 +79,7 @@ class RailPanelAction {
 /// 5. sur calque vectoriel uniquement : les outils vectoriels (plumes et
 ///    formes) puis une pilule dédiée à l'outil Booléens ;
 /// 6. les outils de dessin : Dessin (Peinture, Estompe, Netteté, Adoucir,
-///    Exposition, Gomme), Saturer, Tampon & réparation puis Remplissage ;
+///    Exposition, Remplissage, Gomme), Saturer puis Tampon & réparation ;
 /// 7. les outils plutôt photo : bouton du panneau Effets, sélection
 ///    automatique, clonage et retouche.
 ///
@@ -141,10 +141,10 @@ class ToolRail extends StatelessWidget {
       child: child,
     );
     // Les outils de dessin sont épinglés dans la pilule de dessin dans cet
-    // ordre : Dessin (tous les modes), Saturer, Tampon & réparation puis
-    // Remplissage. Les outils photo/retouche restants vivent dans la pilule
+    // ordre : Dessin (tous les modes dont Remplissage), Saturer puis Tampon
+    // & réparation. Les outils photo/retouche restants vivent dans la pilule
     // juste en dessous.
-    const pinnedDrawingToolIds = ['draw', 'detailBrush', 'patch', 'fill'];
+    const pinnedDrawingToolIds = ['draw', 'detailBrush', 'patch'];
     // Ordre imposé de la pilule vectorielle : Forme, Plume, Édition de tracé.
     const vectorToolOrder = ['shape', 'pen', 'nodes'];
     final toolsById = {for (final tool in catalog.tools) tool.id: tool};

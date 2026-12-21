@@ -2037,12 +2037,20 @@ impl SessionState {
         )
     }
 
-    /// Couleur de l'outil Remplissage (`tool:fill/color`).
+    /// Couleur du remplissage : contrôle partagé `tool:draw/color` lorsque le
+    /// Remplissage est un mode de Dessin ; l'outil historique `fill` conserve
+    /// son propre contrôle en repli.
     fn fill_color(&self) -> Rgba8 {
         const DEFAULT_FILL_COLOR: u32 = 0xFFF2_E6D8;
-        let raw = self
-            .controls
-            .number("tool:fill", "color")
+        let shared_draw_fill = self.active_tool == "draw" && self.draw_mode() == "Remplissage";
+        let value = if shared_draw_fill {
+            self.controls.number("tool:draw", "color")
+        } else {
+            self.controls
+                .number("tool:fill", "color")
+                .or_else(|| self.controls.number("tool:draw", "color"))
+        };
+        let raw = value
             .filter(|value| value.is_finite())
             .map(|value| value.round().clamp(0.0, u32::MAX as f64) as u32)
             .unwrap_or(DEFAULT_FILL_COLOR);
@@ -2054,10 +2062,17 @@ impl SessionState {
         )
     }
 
-    /// Opacité de l'outil Remplissage (`tool:fill/opacity`, bornée `[0, 1]`).
+    /// Opacité du remplissage, partagée avec Dessin (`tool:draw/opacity`).
     fn fill_opacity(&self) -> f32 {
-        self.controls
-            .number("tool:fill", "opacity")
+        let shared_draw_fill = self.active_tool == "draw" && self.draw_mode() == "Remplissage";
+        let value = if shared_draw_fill {
+            self.controls.number("tool:draw", "opacity")
+        } else {
+            self.controls
+                .number("tool:fill", "opacity")
+                .or_else(|| self.controls.number("tool:draw", "opacity"))
+        };
+        value
             .filter(|value| value.is_finite())
             .map(|value| value.clamp(0.0, 1.0) as f32)
             .unwrap_or(1.0)

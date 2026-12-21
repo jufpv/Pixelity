@@ -40,21 +40,40 @@ class BottomDrawControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = _drawControl('color');
-    return BottomPillLayout(
-      children: [
-        BrushTypeSelector(session: session),
-        BottomDrawSlidersControls(
-          session: session,
-          controlIds: const ['size', 'opacity', 'hardness'],
-        ),
-        if (color != null)
-          BottomOptionColorButton(
-            session: session,
-            ownerId: _drawOwnerId,
-            control: color,
-            icon: Icons.brush,
-          ),
-      ],
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final fillMode = _drawMode(session) == 'Remplissage';
+        return BottomPillLayout(
+          children: [
+            if (!fillMode) ...[
+              BrushTypeSelector(session: session),
+              BottomDrawSlidersControls(
+                session: session,
+                controlIds: const ['size', 'opacity', 'hardness'],
+              ),
+            ] else if (color != null)
+              BottomOptionColorButton(
+                session: session,
+                ownerId: _drawOwnerId,
+                control: color,
+                icon: Icons.format_color_fill,
+              ),
+            if (fillMode)
+              BottomDrawSlidersControls(
+                session: session,
+                controlIds: const ['opacity'],
+              ),
+            if (!fillMode && color != null)
+              BottomOptionColorButton(
+                session: session,
+                ownerId: _drawOwnerId,
+                control: color,
+                icon: Icons.brush,
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -67,6 +86,10 @@ class BottomDrawModeSwitch extends StatelessWidget {
 
   IconData _icon(String option) => switch (option) {
     'Estompe' => Icons.blur_on,
+    'Netteté' => Icons.details,
+    'Adoucir' => Icons.blur_circular,
+    'Exposition' => Icons.brightness_high,
+    'Remplissage' => Icons.format_color_fill,
     'Gomme' => Icons.cleaning_services_outlined,
     _ => Icons.brush,
   };

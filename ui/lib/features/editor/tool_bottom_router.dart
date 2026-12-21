@@ -125,19 +125,7 @@ Widget? buildBottomToolPill(
           controller: warpController,
         ),
       ),
-      if (mode == 'Déformation') ...[
-        BottomPill(
-          key: const ValueKey('bottom-pill-warp-actions'),
-          child: BottomWarpActionsControls(
-            session: session,
-            controller: warpController,
-          ),
-        ),
-        BottomPill(
-          key: const ValueKey('bottom-pill-warp'),
-          child: BottomWarpOptionsControls(session: session),
-        ),
-      ] else
+      if (mode != 'Déformation')
         BottomPill(
           key: const ValueKey('bottom-pill-arrange'),
           child: BottomArrangeControls(session: session),

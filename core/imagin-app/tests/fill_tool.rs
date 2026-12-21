@@ -38,6 +38,17 @@ fn set_number(state: &mut SessionState, owner: &str, id: &str, value: f64) {
     );
 }
 
+fn set_choice(state: &mut SessionState, owner: &str, id: &str, value: &str) {
+    apply(
+        state,
+        SessionCommand::SetChoice {
+            owner_id: owner.to_string(),
+            control_id: id.to_string(),
+            value: value.to_string(),
+        },
+    );
+}
+
 fn pixel(frame: &Frame, x: u32, y: u32) -> Rgba8 {
     let offset = ((y * frame.width + x) as usize) * 4;
     Rgba8::new(
@@ -183,6 +194,34 @@ fn remplissage_limite_au_calque_actif_et_ignore_sample_all() {
         assert_eq!(pixel(&frame, 8, 8), Rgba8::rgb(255, 0, 0));
         assert_eq!(pixel(&frame, 12, 8), Rgba8::TRANSPARENT);
     }
+}
+
+#[test]
+fn mode_remplissage_de_dessin_reutilise_couleur_et_opacite_partagees() {
+    let mut state = new_state(8, 8, "Blanc");
+    apply(&mut state, SessionCommand::SelectTool("draw".to_string()));
+    set_choice(&mut state, "tool:draw", "mode", "Remplissage");
+    set_number(&mut state, "tool:draw", "color", f64::from(0xFFFF_0000u32));
+    set_number(&mut state, "tool:draw", "opacity", 0.5);
+    // Les valeurs de l'ancien outil racine restent ignorées en mode Dessin.
+    set_number(&mut state, "tool:fill", "color", f64::from(0xFF00_00FFu32));
+    set_number(&mut state, "tool:fill", "opacity", 0.25);
+    let before_history = state.snapshot().history.len();
+
+    fill(&mut state, 2.0, 2.0, 100.0, false);
+
+    let frame = compose_document(&state.document_model());
+    let expected = blend_pixel(Rgba8::WHITE, Rgba8::new(255, 0, 0, 128));
+    for y in 0..8 {
+        for x in 0..8 {
+            assert_eq!(pixel(&frame, x, y), expected, "({x}, {y})");
+        }
+    }
+    let snapshot = state.snapshot();
+    assert_eq!(snapshot.active_tool, "draw");
+    assert_eq!(snapshot.history.len(), before_history + 1);
+    assert_eq!(snapshot.history.last().unwrap().label, "Remplissage — Fond");
+    assert_eq!(snapshot.history.last().unwrap().icon, "format_color_fill");
 }
 
 #[test]

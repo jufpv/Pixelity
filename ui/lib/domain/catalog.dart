@@ -139,6 +139,7 @@ const Set<String> hiddenRailToolIds = <String>{
   'softenBrush',
   'saturate',
   'warp',
+  'fill',
 };
 
 const List<ToolSpec> tools = [
@@ -212,33 +213,6 @@ const List<ToolSpec> tools = [
         kind: ControlKind.action,
         icon: Icons.restart_alt,
         iconOnly: true,
-      ),
-      ControlSpec(
-        id: 'warpMode',
-        label: 'Sens',
-        kind: ControlKind.choice,
-        options: ['Pousser', 'Tirer', 'Contracter', 'Expanser', 'Tourner'],
-        defaultChoice: 'Pousser',
-      ),
-      ControlSpec(
-        id: 'size',
-        label: 'Taille',
-        kind: ControlKind.slider,
-        min: 10,
-        max: 500,
-        defaultValue: 150,
-        step: 1,
-        unit: 'px',
-      ),
-      ControlSpec(
-        id: 'strength',
-        label: 'Force',
-        kind: ControlKind.slider,
-        min: 0,
-        max: 1,
-        defaultValue: 0.5,
-        step: 0.01,
-        unit: '%',
       ),
     ],
   ),
@@ -356,6 +330,7 @@ const List<ToolSpec> tools = [
           'Netteté',
           'Adoucir',
           'Exposition',
+          'Remplissage',
           'Gomme',
         ],
         hideLabel: true,
@@ -395,6 +370,19 @@ const List<ToolSpec> tools = [
         max: 1,
         defaultValue: 1,
         step: 0.01,
+        unit: '%',
+      ),
+      // Tolérance du mode Remplissage : pilotée par le geste dans le canevas
+      // (distance radiale au point d appui), donc conservée dans le catalogue
+      // sans être affichée dans la pilule.
+      ControlSpec(
+        id: 'tolerance',
+        label: 'Tolérance',
+        kind: ControlKind.slider,
+        min: 0,
+        max: 100,
+        defaultValue: 12,
+        step: 1,
         unit: '%',
       ),
       ControlSpec(

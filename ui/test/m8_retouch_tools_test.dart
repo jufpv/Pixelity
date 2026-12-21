@@ -65,7 +65,7 @@ void main() {
       }
 
       // La Déformation n'est plus un outil racine : elle est portée par le
-      // mode Déformation de Disposition, avec les mêmes pilules de réglages.
+      // mode Déformation de Disposition, sans options hors canevas.
       await tester.tap(
         find.byKey(const ValueKey('bottom-options-close-button')),
       );
@@ -85,30 +85,20 @@ void main() {
       expect(session.activeToolId, 'arrange');
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byKey(const ValueKey('bottom-pill-warp')), findsOneWidget);
+      expect(find.byType(BottomPill), findsOneWidget);
+      expect(find.byKey(const ValueKey('bottom-pill-warp')), findsNothing);
       expect(
         find.byKey(const ValueKey('bottom-pill-warp-actions')),
-        findsOneWidget,
+        findsNothing,
       );
-      final sizeSpec = catalog
-          .toolById('arrange')!
-          .options
-          .firstWhere((option) => option.id == 'size');
-      final sizeTrigger = find.byKey(
-        const ValueKey('control-slider-tool:arrange-size'),
-      );
-      await tester.tap(sizeTrigger);
-      await tester.pumpAndSettle();
-      final slider = find.descendant(
-        of: find.byKey(const ValueKey('warp-value-slider-pill')),
-        matching: find.byType(Slider),
-      );
-      expect(slider, findsOneWidget);
-      tester.widget<Slider>(slider).onChanged!(222);
-      await tester.pumpAndSettle();
-      expect(session.numberValue('tool:arrange', sizeSpec), closeTo(222, 1e-9));
-      await tester.tap(sizeTrigger);
-      await tester.pumpAndSettle();
+      for (final key in const [
+        'control-choice-tool:arrange-warpMode',
+        'control-slider-tool:arrange-size',
+        'control-slider-tool:arrange-strength',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+      }
+      expect(find.byKey(const ValueKey('canvas-overlay')), findsOneWidget);
 
       session.selectTool('patch');
       await tester.pumpAndSettle();

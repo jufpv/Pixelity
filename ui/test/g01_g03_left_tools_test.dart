@@ -452,6 +452,20 @@ void main() {
               .dy,
         ),
       );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('arrange-mode-Déformation')),
+          matching: find.byIcon(Icons.grid_on),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('arrange-mode-Déformation')),
+          matching: find.byIcon(Icons.waves),
+        ),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('bottom-pill-warp')), findsNothing);
       expect(
         find.byKey(const ValueKey('bottom-pill-warp-actions')),
@@ -465,9 +479,6 @@ void main() {
         'flipV',
         'rotate90',
         'resetTransform',
-        'warpMode',
-        'size',
-        'strength',
       ]);
 
       // Une action sur un calque sélectionné s'exécute sans exception.

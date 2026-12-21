@@ -36,20 +36,27 @@ Future<MockSession> _pumpTool(WidgetTester tester, String toolId) async {
 }
 
 void main() {
-  test('Remplissage et Dessin sont migrés vers les pilules du bas', () {
-    expect(usesBottomToolPill('fill'), isTrue);
+  test('Remplissage est un mode de Dessin migré vers les pilules du bas', () {
     expect(usesBottomToolPill('draw'), isTrue);
+    expect(catalog.hiddenRailToolIds.contains('fill'), isTrue);
   });
 
   testWidgets(
-    'Remplissage expose uniquement couleur et opacité, sans tolérance ni options retirées',
+    'Remplissage est au-dessus de Gomme et réutilise couleur et opacité de Dessin',
     (tester) async {
-      final session = await _pumpTool(tester, 'fill');
+      final session = await _pumpTool(tester, 'draw');
+      await tester.tap(find.byKey(const ValueKey('draw-mode-Remplissage')));
+      await tester.pumpAndSettle();
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsOneWidget);
-      expect(find.byKey(const ValueKey('bottom-pill-fill')), findsOneWidget);
+      expect(find.byType(BottomPill), findsNWidgets(2));
+      expect(find.byKey(const ValueKey('bottom-pill-fill')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-draw-mode')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('bottom-pill-draw')), findsOneWidget);
       expect(
         find.descendant(
           of: find.byType(BottomToolPill),
@@ -58,21 +65,26 @@ void main() {
         findsNothing,
       );
 
-      final tool = catalog.toolById('fill')!;
+      final draw = catalog.toolById('draw')!;
+      final modeSpec = draw.options.firstWhere((o) => o.id == 'mode');
+      expect(session.choiceValue('tool:draw', modeSpec), 'Remplissage');
       expect(
-        tool.options.any((option) => option.id == 'contiguous'),
+        draw.options.any((option) => option.id == 'contiguous'),
         isFalse,
         reason: 'le remplissage est toujours contigu',
       );
       expect(
-        tool.options.any((option) => option.id == 'sampleAll'),
+        draw.options.any((option) => option.id == 'sampleAll'),
         isFalse,
         reason: 'le remplissage cible uniquement le calque actif',
       );
+      final fill = catalog.toolById('fill')!;
+      expect(fill.options.any((option) => option.id == 'contiguous'), isFalse);
+      expect(fill.options.any((option) => option.id == 'sampleAll'), isFalse);
 
       const keys = [
-        'control-color-tool:fill-color',
-        'control-slider-tool:fill-opacity',
+        'control-color-tool:draw-color',
+        'control-slider-tool:draw-opacity',
       ];
       for (final key in keys) {
         final finder = find.byKey(ValueKey(key));
@@ -83,29 +95,33 @@ void main() {
         tester.getCenter(find.byKey(ValueKey(keys.first))).dy,
         lessThan(tester.getCenter(find.byKey(ValueKey(keys.last))).dy),
       );
-      for (final removed in const [
+      for (final hidden in const [
+        'brush-type-selector',
+        'control-slider-tool:draw-size',
+        'control-slider-tool:draw-hardness',
+        'control-slider-tool:draw-tolerance',
         'control-slider-tool:fill-tolerance',
         'control-toggle-tool:fill-contiguous',
         'control-toggle-tool:fill-sampleAll',
       ]) {
-        expect(find.byKey(ValueKey(removed)), findsNothing, reason: removed);
+        expect(find.byKey(ValueKey(hidden)), findsNothing, reason: hidden);
       }
       expect(find.byType(PillSlider), findsNothing);
 
-      // Opacité : pilule PillSlider à droite du bouton.
+      // Opacité : pilule PillSlider à droite du bouton, variable partagée.
       final opacityTrigger = find.byKey(
-        const ValueKey('control-slider-tool:fill-opacity'),
+        const ValueKey('control-slider-tool:draw-opacity'),
       );
       await tester.tap(opacityTrigger);
       await tester.pumpAndSettle();
-      final opacityPill = find.byKey(const ValueKey('fill-value-slider-pill'));
+      final opacityPill = find.byKey(const ValueKey('draw-value-slider-pill'));
       expect(opacityPill, findsOneWidget);
       expect(find.byType(PillSlider), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('fill-value-slider-opacity')),
+        find.byKey(const ValueKey('draw-value-slider-opacity')),
         findsOneWidget,
       );
-      final opacity = tool.options.firstWhere(
+      final opacity = draw.options.firstWhere(
         (option) => option.id == 'opacity',
       );
       tester
@@ -114,14 +130,14 @@ void main() {
           )
           .onChanged!(0.5);
       await tester.pumpAndSettle();
-      expect(session.numberValue('tool:fill', opacity), closeTo(0.5, 1e-9));
+      expect(session.numberValue('tool:draw', opacity), closeTo(0.5, 1e-9));
       await tester.tap(opacityTrigger);
       await tester.pumpAndSettle();
       expect(find.byType(PillSlider), findsNothing);
 
-      // Couleur : sélecteur dédié.
+      // Couleur : sélecteur dédié, même variable que les autres modes.
       await tester.tap(
-        find.byKey(const ValueKey('control-color-tool:fill-color')),
+        find.byKey(const ValueKey('control-color-tool:draw-color')),
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('color-picker-sheet')), findsOneWidget);
@@ -129,8 +145,8 @@ void main() {
         find.byKey(const ValueKey('color-picker-swatch-${0xFFE4572E}')),
       );
       await tester.pumpAndSettle();
-      final color = tool.options.firstWhere((option) => option.id == 'color');
-      expect(session.numberValue('tool:fill', color).toInt(), 0xFFE4572E);
+      final color = draw.options.firstWhere((option) => option.id == 'color');
+      expect(session.numberValue('tool:draw', color).toInt(), 0xFFE4572E);
     },
   );
 
@@ -177,6 +193,7 @@ void main() {
         'Netteté',
         'Adoucir',
         'Exposition',
+        'Remplissage',
         'Gomme',
       ];
       final modeTops = <double>[];
@@ -191,6 +208,23 @@ void main() {
           modeTops[i - 1],
           lessThan(modeTops[i]),
           reason: 'ordre des modes du switch',
+        );
+      }
+      // Chaque mode de retouche du Dessin reprend son icône historique.
+      for (final (mode, icon) in const [
+        ('Peinture', Icons.brush),
+        ('Netteté', Icons.details),
+        ('Adoucir', Icons.blur_circular),
+        ('Exposition', Icons.brightness_high),
+        ('Remplissage', Icons.format_color_fill),
+      ]) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('draw-mode-$mode')),
+            matching: find.byIcon(icon),
+          ),
+          findsOneWidget,
+          reason: mode,
         );
       }
 
