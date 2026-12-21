@@ -319,7 +319,7 @@ void main() {
         expect(usesBottomToolPill('draw', migrated: {'crop'}), isFalse);
         expect(usesBottomToolPill('fill'), isTrue);
         expect(usesBottomToolPill('text'), isTrue);
-        expect(usesBottomToolPill('pathText'), isTrue);
+        expect(usesBottomToolPill('pathText'), isFalse);
 
         Widget? built;
         Future<void> buildFor(Set<String> migrated) async {
@@ -387,7 +387,6 @@ void main() {
         'patch',
         'layerSelect',
         'text',
-        'pathText',
       ]) {
         session.selectTool(id);
         await tester.pumpWidget(

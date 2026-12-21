@@ -112,37 +112,7 @@ final List<ControlSpec> _textPositionControls = [
   ),
 ];
 
-const List<ControlSpec> _textPathControls = [
-  ControlSpec(
-    id: 'path-offset',
-    label: 'Départ sur le tracé',
-    kind: ControlKind.slider,
-    min: 0,
-    max: 1,
-    step: 0.01,
-    defaultValue: 0,
-    unit: '%',
-  ),
-  ControlSpec(
-    id: 'path-spacing',
-    label: 'Espacement des lettres',
-    kind: ControlKind.slider,
-    min: -0.2,
-    max: 1,
-    step: 0.01,
-    defaultValue: 0,
-    unit: 'em',
-  ),
-  ControlSpec(
-    id: 'path-flip',
-    label: 'Inverser le sens',
-    hint: 'Retourne le sens de parcours du tracé',
-    kind: ControlKind.toggle,
-    defaultValue: 0,
-  ),
-];
-
-/// Panneau d'édition des calques texte et du texte sur tracé.
+/// Panneau d'édition des calques texte.
 class TextPanel extends StatefulWidget {
   const TextPanel({
     super.key,
@@ -290,10 +260,7 @@ class _TextPanelState extends State<TextPanel> {
       ..write(selected?.id ?? '')
       ..write('|')
       ..write(textDigest(selected?.text))
-      ..write('|doc:${doc?.width ?? 0}x${doc?.height ?? 0}|vectors:');
-    for (final l in session.layers) {
-      if (l.kind == LayerKind.vector) buffer.write('${l.id}:${l.name};');
-    }
+      ..write('|doc:${doc?.width ?? 0}x${doc?.height ?? 0}');
     return buffer.toString();
   }
 
@@ -313,7 +280,7 @@ class _TextPanelState extends State<TextPanel> {
     return PanelScaffold(
       title: 'Texte',
       subtitle: layer == null
-          ? 'Typographie et texte sur tracé'
+          ? 'Typographie et mise en forme'
           : '${data!.fontFamily} · ${data.fontSize.round()} px',
       onClose: widget.onClose,
       child: layer == null || data == null
@@ -332,9 +299,6 @@ class _TextPanelState extends State<TextPanel> {
         'color' => data.colorArgb,
         'pos-x' => data.x,
         'pos-y' => data.y,
-        'path-offset' => data.pathOffset,
-        'path-spacing' => data.pathSpacing,
-        'path-flip' => data.pathFlip ? 1 : 0,
         _ => 0,
       },
       choiceValue: (id) => switch (id) {
@@ -370,12 +334,6 @@ class _TextPanelState extends State<TextPanel> {
             _updateWith((d) => d.copyWith(x: value.roundToDouble()));
           case 'pos-y':
             _updateWith((d) => d.copyWith(y: value.roundToDouble()));
-          case 'path-offset':
-            _updateWith((d) => d.copyWith(pathOffset: value.toDouble()));
-          case 'path-spacing':
-            _updateWith((d) => d.copyWith(pathSpacing: value.toDouble()));
-          case 'path-flip':
-            _updateWith((d) => d.copyWith(pathFlip: value > 0.5));
         }
       },
       setChoice: (id, value) {
@@ -395,14 +353,8 @@ class _TextPanelState extends State<TextPanel> {
   }
 
   String? _displayFor(ControlSpec control, num value) {
-    if (control.id == 'path-offset') {
-      return '${(value * 100).round()} %';
-    }
     if (control.id == 'pos-x' || control.id == 'pos-y') {
       return '${value.round()} px';
-    }
-    if (control.id == 'path-spacing') {
-      return '${value.toStringAsFixed(2)} em';
     }
     return null;
   }
@@ -415,17 +367,6 @@ class _TextPanelState extends State<TextPanel> {
     final doc = _session.document;
     final maxX = doc?.width.toDouble() ?? 2000;
     final maxY = doc?.height.toDouble() ?? 2000;
-    final vectors = _session.layers
-        .where((l) => l.kind == LayerKind.vector)
-        .toList(growable: false);
-    final pathId = data.pathLayerId;
-    String selectedPathName = 'Aucun';
-    for (final v in vectors) {
-      if (v.id == pathId) {
-        selectedPathName = v.name;
-        break;
-      }
-    }
 
     return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: Gaps.xl),
@@ -564,61 +505,6 @@ class _TextPanelState extends State<TextPanel> {
             displayFor: _displayFor,
           ),
           const Divider(height: Gaps.l),
-          const SectionTitle('Texte sur tracé'),
-          if (vectors.isEmpty)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(Gaps.m, Gaps.xs, Gaps.m, Gaps.xs),
-              child: Text(
-                'Ajoutez un calque vectoriel pour placer ce texte sur un tracé.',
-                style: TextStyle(fontSize: 11, color: Pal.textFaint),
-              ),
-            )
-          else ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-              child: ChoicePillWrap(
-                key: const ValueKey('text-path-choice'),
-                options: ['Aucun', ...vectors.map((v) => v.name)],
-                value: selectedPathName,
-                fontSize: 10.5,
-                onChanged: (label) {
-                  if (label == 'Aucun') {
-                    _updateWith((d) => d.copyWith(clearPath: true));
-                    return;
-                  }
-                  final match = vectors.where((v) => v.name == label);
-                  if (match.isNotEmpty) {
-                    final id = match.first.id;
-                    _updateWith((d) => d.copyWith(pathLayerId: id));
-                  }
-                },
-              ),
-            ),
-            if (pathId != null) ...[
-              ModelControlList(
-                controls: _textPathControls,
-                binding: _bindingFor(data),
-                keyPrefix: 'text',
-                displayFor: _displayFor,
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Gaps.m,
-                  Gaps.xs,
-                  Gaps.m,
-                  Gaps.xs,
-                ),
-                child: SecondaryButton(
-                  key: const ValueKey('text-path-detach'),
-                  label: 'Détacher le tracé',
-                  icon: Icons.link_off,
-                  onPressed: () =>
-                      _updateWith((d) => d.copyWith(clearPath: true)),
-                ),
-              ),
-            ],
-          ],
-          const Divider(height: Gaps.l),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
             child: SecondaryButton(
@@ -659,7 +545,7 @@ class _NoTextLayer extends StatelessWidget {
             ),
             const SizedBox(height: Gaps.xs),
             Text(
-              'Ajoutez un texte pour le mettre en forme, le placer ou le courber sur un tracé.',
+              'Ajoutez un texte pour le mettre en forme et le placer.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall,
             ),

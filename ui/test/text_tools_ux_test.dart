@@ -36,6 +36,7 @@ void main() {
       final session = await _pumpEditor(tester);
       expect(find.byKey(const ValueKey('rail-tool-text')), findsOneWidget);
       expect(find.byKey(const ValueKey('rail-tool-pathText')), findsNothing);
+      expect(catalog.toolById('pathText'), isNull);
 
       await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
       await tester.pumpAndSettle();
@@ -99,56 +100,6 @@ void main() {
       );
       expect(session.selectedLayer!.id, id);
       expect(find.byType(TextPanel), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'les pilules Texte sur tracé exposent départ, espacement et inversion',
-    (tester) async {
-      final session = await _pumpEditor(tester);
-      await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('bottom-pill-text-mode')),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const ValueKey('text-mode-Texte sur tracé')));
-      await tester.pumpAndSettle();
-      expect(session.activeToolId, 'pathText');
-
-      expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(
-        find.byKey(const ValueKey('bottom-pill-text-mode')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('bottom-pill-path-text-actions')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('bottom-pill-path-text-values')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('control-slider-tool:pathText-startOffset')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('control-slider-tool:pathText-spacing')),
-        findsOneWidget,
-      );
-      final flip = find.byKey(
-        const ValueKey('control-toggle-tool:pathText-flip'),
-      );
-      await tester.tap(flip);
-      await tester.pump();
-      expect(
-        session.numberValue(
-          'tool:pathText',
-          controlById(catalog.toolById('pathText')!.options, 'flip')!,
-        ),
-        1,
-      );
     },
   );
 

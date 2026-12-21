@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
 import '../../core/pill_popup.dart';
-import '../../core/pill_switch.dart';
 import '../../core/pill_slider.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
@@ -14,43 +13,6 @@ import 'bottom_pill_layout.dart';
 import 'panels/color_picker.dart';
 
 const String _textOwnerId = 'tool:text';
-const String _pathTextOwnerId = 'tool:pathText';
-
-/// Interrupteur segmenté de l'outil Texte : texte libre ou texte attaché à un
-/// tracé vectoriel, derrière un seul bouton dans le rail.
-class BottomTextModeSwitch extends StatelessWidget {
-  const BottomTextModeSwitch({super.key, required this.session});
-
-  final PixelitySession session;
-
-  @override
-  Widget build(BuildContext context) {
-    final onPath = session.activeToolId == 'pathText';
-    return PillSwitch<String>(
-      key: const ValueKey('text-mode-switch'),
-      value: onPath ? 'Texte sur tracé' : 'Texte',
-      axis: BottomPillAxisScope.of(context),
-      options: const [
-        PillSwitchOption<String>(
-          value: 'Texte',
-          icon: Icons.title,
-          tooltip: 'Texte',
-          key: ValueKey('text-mode-Texte'),
-        ),
-        PillSwitchOption<String>(
-          value: 'Texte sur tracé',
-          icon: Icons.text_rotation_none,
-          tooltip: 'Texte sur tracé',
-          key: ValueKey('text-mode-Texte sur tracé'),
-        ),
-      ],
-      onChanged: (value) {
-        final next = value == 'Texte sur tracé' ? 'pathText' : 'text';
-        if (session.activeToolId != next) session.selectTool(next);
-      },
-    );
-  }
-}
 
 PixelityLayer? _selectedTextLayer(PixelitySession session) {
   final layer = session.selectedLayer;
@@ -67,17 +29,13 @@ double _textNumericValue(PixelitySession session, String ownerId, String id) {
   final layer = _selectedTextLayer(session);
   if (layer != null) {
     final data = layer.text ?? const TextData();
-    switch (ownerId == _pathTextOwnerId ? 'pathText:$id' : 'text:$id') {
-      case 'text:size':
+    switch (id) {
+      case 'size':
         return data.fontSize;
-      case 'text:tracking':
+      case 'tracking':
         return data.tracking;
-      case 'text:lineHeight':
+      case 'lineHeight':
         return data.lineHeight;
-      case 'pathText:startOffset':
-        return data.pathOffset;
-      case 'pathText:spacing':
-        return data.pathSpacing;
     }
   }
   final control = _controlFor(ownerId, id);
@@ -95,36 +53,13 @@ void _setTextNumericValue(
   final layer = _selectedTextLayer(session);
   if (layer == null) return;
   final data = layer.text ?? const TextData();
-  final next = switch (ownerId == _pathTextOwnerId
-      ? 'pathText:$id'
-      : 'text:$id') {
-    'text:size' => data.copyWith(fontSize: value.roundToDouble()),
-    'text:tracking' => data.copyWith(tracking: value),
-    'text:lineHeight' => data.copyWith(lineHeight: value),
-    'pathText:startOffset' => data.copyWith(pathOffset: value),
-    'pathText:spacing' => data.copyWith(pathSpacing: value),
+  final next = switch (id) {
+    'size' => data.copyWith(fontSize: value.roundToDouble()),
+    'tracking' => data.copyWith(tracking: value),
+    'lineHeight' => data.copyWith(lineHeight: value),
     _ => data,
   };
   session.updateTextLayer(layer.id, next);
-}
-
-bool _textPathFlip(PixelitySession session) {
-  final layer = _selectedTextLayer(session);
-  if (layer != null) return (layer.text ?? const TextData()).pathFlip;
-  final control = _controlFor(_pathTextOwnerId, 'flip');
-  return control != null &&
-      session.numberValue(_pathTextOwnerId, control) > 0.5;
-}
-
-void _setTextPathFlip(PixelitySession session, bool value) {
-  final control = _controlFor(_pathTextOwnerId, 'flip');
-  if (control != null) {
-    session.setNumber(_pathTextOwnerId, 'flip', value ? 1 : 0);
-  }
-  final layer = _selectedTextLayer(session);
-  if (layer == null) return;
-  final data = layer.text ?? const TextData();
-  session.updateTextLayer(layer.id, data.copyWith(pathFlip: value));
 }
 
 /// Première pilule de l'outil Texte : modifier le contenu et choisir la
@@ -218,79 +153,6 @@ class BottomTextValues extends StatelessWidget {
         'lineHeight': Icons.format_line_spacing,
       },
       keyPrefix: 'text',
-    );
-  }
-}
-
-/// Action d'édition du texte sur tracé.
-class BottomPathTextActions extends StatelessWidget {
-  const BottomPathTextActions({
-    super.key,
-    this.onEditText,
-    this.textPanelActive = false,
-  });
-
-  final VoidCallback? onEditText;
-  final bool textPanelActive;
-
-  @override
-  Widget build(BuildContext context) {
-    return BottomPillLayout(
-      children: [
-        SizedBox(
-          width: PillButton.width,
-          child: PillButton(
-            key: const ValueKey('path-text-edit-button'),
-            icon: Icons.edit_note,
-            tooltip: 'Modifier le texte',
-            active: textPanelActive,
-            onTap: onEditText,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Réglages du texte sur tracé : départ, espacement et inversion du sens.
-class BottomPathTextValues extends StatelessWidget {
-  const BottomPathTextValues({super.key, required this.session});
-
-  final PixelitySession session;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        final flipControl = _controlFor(_pathTextOwnerId, 'flip');
-        final flip = _textPathFlip(session);
-        return BottomPillLayout(
-          children: [
-            _BottomTextSliderButtons(
-              session: session,
-              ownerId: _pathTextOwnerId,
-              controlIds: const ['startOffset', 'spacing'],
-              icons: const {
-                'startOffset': Icons.play_arrow_outlined,
-                'spacing': Icons.space_bar,
-              },
-              keyPrefix: 'path-text',
-            ),
-            if (flipControl != null)
-              SizedBox(
-                width: PillButton.width,
-                child: PillButton(
-                  key: const ValueKey('control-toggle-tool:pathText-flip'),
-                  icon: Icons.swap_horiz,
-                  tooltip: flipControl.label,
-                  active: flip,
-                  onTap: () => _setTextPathFlip(session, !flip),
-                ),
-              ),
-          ],
-        );
-      },
     );
   }
 }

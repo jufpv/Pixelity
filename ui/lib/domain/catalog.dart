@@ -154,7 +154,6 @@ const Set<String> hiddenRailToolIds = <String>{
   'wand',
 };
 
-
 /// Polices OFL disponibles pour les calques texte (M7).
 const List<String> textFontFamilies = <String>[
   'Inter',
@@ -217,7 +216,10 @@ const List<ToolSpec> tools = [
     options: [
       ControlSpec(
         id: 'mode',
-        optionIcons: {'Classique': Icons.open_with, 'Déformation': Icons.grid_on},
+        optionIcons: {
+          'Classique': Icons.open_with,
+          'Déformation': Icons.grid_on,
+        },
         label: 'Mode',
         kind: ControlKind.choice,
         icon: Icons.open_with,
@@ -341,7 +343,7 @@ const List<ToolSpec> tools = [
       ..._selectionActions,
     ],
   ),
-    ToolSpec(
+  ToolSpec(
     id: 'draw',
     name: 'Dessin',
     group: 'Peinture',
@@ -350,7 +352,18 @@ const List<ToolSpec> tools = [
     options: [
       ControlSpec(
         id: 'mode',
-        optionIcons: {'Peinture': Icons.brush, 'Estompe': Icons.blur_on, 'Netteté': Icons.details, 'Adoucir': Icons.blur_circular, 'Exposition': Icons.brightness_high, 'Saturer': Icons.palette, 'Clonage': Icons.content_copy, 'Réparation': Icons.healing, 'Remplissage': Icons.format_color_fill, 'Gomme': Icons.cleaning_services_outlined},
+        optionIcons: {
+          'Peinture': Icons.brush,
+          'Estompe': Icons.blur_on,
+          'Netteté': Icons.details,
+          'Adoucir': Icons.blur_circular,
+          'Exposition': Icons.brightness_high,
+          'Saturer': Icons.palette,
+          'Clonage': Icons.content_copy,
+          'Réparation': Icons.healing,
+          'Remplissage': Icons.format_color_fill,
+          'Gomme': Icons.cleaning_services_outlined,
+        },
         label: 'Mode',
         kind: ControlKind.choice,
         icon: Icons.brush,
@@ -503,7 +516,12 @@ const List<ToolSpec> tools = [
     options: [
       ControlSpec(
         id: 'mode',
-        optionIcons: {'Clonage': Icons.content_copy, 'Objet': Icons.auto_fix_high, 'Réparation': Icons.healing, 'Correcteur': Icons.edit},
+        optionIcons: {
+          'Clonage': Icons.content_copy,
+          'Objet': Icons.auto_fix_high,
+          'Réparation': Icons.healing,
+          'Correcteur': Icons.edit,
+        },
         label: 'Type',
         kind: ControlKind.choice,
         icon: Icons.healing,
@@ -548,7 +566,7 @@ const List<ToolSpec> tools = [
       ),
     ],
   ),
-      ToolSpec(
+  ToolSpec(
     id: 'detailBrush',
     name: 'Saturer',
     group: 'Retouche',
@@ -579,7 +597,7 @@ const List<ToolSpec> tools = [
       ),
     ],
   ),
-            ToolSpec(
+  ToolSpec(
     id: 'warp',
     name: 'Déformation',
     group: 'Retouche',
@@ -610,7 +628,13 @@ const List<ToolSpec> tools = [
       ),
       ControlSpec(
         id: 'mode',
-        optionIcons: {'Pousser': Icons.arrow_forward, 'Tirer': Icons.arrow_back, 'Contracter': Icons.unfold_less, 'Expanser': Icons.unfold_more, 'Tourner': Icons.rotate_right},
+        optionIcons: {
+          'Pousser': Icons.arrow_forward,
+          'Tirer': Icons.arrow_back,
+          'Contracter': Icons.unfold_less,
+          'Expanser': Icons.unfold_more,
+          'Tourner': Icons.rotate_right,
+        },
         label: 'Sens',
         kind: ControlKind.choice,
         icon: Icons.waves,
@@ -848,41 +872,6 @@ const List<ToolSpec> tools = [
         label: 'Alignement',
         kind: ControlKind.choice,
         options: textAlignOptions,
-      ),
-    ],
-  ),
-  ToolSpec(
-    id: 'pathText',
-    name: 'Texte sur tracé',
-    group: 'Texte',
-    icon: Icons.text_rotation_none,
-    shortcut: 'T',
-    options: [
-      ControlSpec(
-        id: 'startOffset',
-        label: 'Départ',
-        kind: ControlKind.slider,
-        min: 0,
-        max: 1,
-        defaultValue: 0,
-        step: 0.01,
-        unit: '%',
-      ),
-      ControlSpec(
-        id: 'flip',
-        label: 'Inverser le sens',
-        kind: ControlKind.toggle,
-        defaultValue: 0,
-      ),
-      ControlSpec(
-        id: 'spacing',
-        label: 'Espacement',
-        kind: ControlKind.slider,
-        min: -0.2,
-        max: 1,
-        defaultValue: 0,
-        step: 0.01,
-        unit: 'em',
       ),
     ],
   ),

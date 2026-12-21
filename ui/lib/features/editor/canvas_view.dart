@@ -70,7 +70,7 @@ class CanvasPane extends StatefulWidget {
   final WarpToolController? warpController;
 
   /// Ouvre le panneau Texte et focalise le champ de contenu après un tap sur
-  /// le canevas avec les outils Texte ou Texte sur tracé.
+  /// le canevas avec l'outil Texte.
   final VoidCallback? onEditText;
 
   @override
@@ -2049,7 +2049,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   static bool _isM7Tool(String tool) =>
-      const {'shape', 'pen', 'nodes', 'text', 'pathText'}.contains(tool);
+      const {'shape', 'pen', 'nodes', 'text'}.contains(tool);
 
   /// Couleur définie par l'outil actif pour le contrôle [id].
   int _colorOption(
@@ -2197,10 +2197,6 @@ class _CanvasPaneState extends State<CanvasPane> {
   TextData _textDataFromOptions(
     PixelitySession session, {
     required Offset position,
-    String? pathLayerId,
-    double pathOffset = 0,
-    bool pathFlip = false,
-    double pathSpacing = 0,
   }) {
     final tool = catalog.toolById('text');
     final options = tool?.options ?? const <ControlSpec>[];
@@ -2249,10 +2245,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       lineHeight: number('lineHeight', 1.2),
       x: position.dx,
       y: position.dy,
-      pathLayerId: pathLayerId,
-      pathOffset: pathOffset,
-      pathFlip: pathFlip,
-      pathSpacing: pathSpacing,
     );
   }
 
@@ -2277,93 +2269,6 @@ class _CanvasPaneState extends State<CanvasPane> {
       }
     }
     return null;
-  }
-
-  double _pathTextNumber(PixelitySession session, String id, double fallback) {
-    final options = catalog.toolById('pathText')?.options ?? const [];
-    final control = controlById(options, id);
-    if (control == null) return fallback;
-    return session.numberValue('tool:pathText', control).toDouble();
-  }
-
-  bool _pathTextFlipOption(PixelitySession session) {
-    final options = catalog.toolById('pathText')?.options ?? const [];
-    final control = controlById(options, 'flip');
-    if (control == null) return false;
-    return session.numberValue('tool:pathText', control) > 0.5;
-  }
-
-  void _handlePathTextTap(PixelitySession session, Offset point) {
-    PixelityLayer? target;
-    final hitMargin = 8.0 / _safeDisplayScale;
-    for (final layer in session.layers) {
-      if (layer.kind != LayerKind.vector ||
-          layer.vector == null ||
-          layer.isGroup ||
-          !layer.visible ||
-          layer.locked) {
-        continue;
-      }
-      final local = layer.transform.inversePoint(point);
-      if (local == null) continue;
-      final path = buildVectorPath(layer.vector!);
-      if (path.getBounds().inflate(hitMargin).contains(local)) {
-        target = layer;
-        break;
-      }
-    }
-    target ??= () {
-      final selected = session.selectedLayer;
-      if (selected != null &&
-          selected.kind == LayerKind.vector &&
-          selected.vector != null &&
-          selected.visible &&
-          !selected.locked) {
-        return selected;
-      }
-      return null;
-    }();
-    if (target == null) {
-      if (mounted) {
-        showVectorToast(context, 'Sélectionnez un tracé vectoriel');
-      }
-      return;
-    }
-    final pathOffset = _pathTextNumber(session, 'startOffset', 0);
-    final pathSpacing = _pathTextNumber(session, 'spacing', 0);
-    final pathFlip = _pathTextFlipOption(session);
-    final selected = session.selectedLayer;
-    final selectedText = selected != null && selected.kind == LayerKind.text
-        ? selected.text
-        : null;
-    if (selected != null && selectedText != null) {
-      if (selectedText.pathLayerId != target.id) {
-        session.updateTextLayer(
-          selected.id,
-          selectedText.copyWith(
-            pathLayerId: target.id,
-            pathOffset: pathOffset,
-            pathFlip: pathFlip,
-            pathSpacing: pathSpacing,
-          ),
-        );
-      }
-    } else {
-      session.addTextLayer(
-        _textDataFromOptions(
-          session,
-          position: Offset.zero,
-          pathLayerId: target.id,
-          pathOffset: pathOffset,
-          pathFlip: pathFlip,
-          pathSpacing: pathSpacing,
-        ),
-      );
-    }
-    if (mounted) {
-      showVectorToast(context, 'Texte placé sur le tracé');
-      widget.onEditText?.call();
-    }
   }
 
   /// Boîte englobante locale du contenu du calque sélectionné, ou nulle si le
@@ -3718,7 +3623,7 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (mounted) setState(() {});
       return;
     }
-    if (tool == 'text' || tool == 'pathText') {
+    if (tool == 'text') {
       _pointerTool = tool;
       return;
     }
@@ -4269,10 +4174,6 @@ class _CanvasPaneState extends State<CanvasPane> {
           _createTextLayer(session, _clampDoc(point, doc));
         }
         widget.onEditText?.call();
-      }
-    } else if (tool == 'pathText') {
-      if (!moved && _insideDoc(point, doc)) {
-        _handlePathTextTap(session, _clampDoc(point, doc));
       }
     }
     _pointerTool = '';

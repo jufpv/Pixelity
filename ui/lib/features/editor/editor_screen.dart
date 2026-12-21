@@ -666,8 +666,7 @@ class _EditorScreenState extends State<EditorScreen> {
                       bottomPill != null &&
                       (panel == null ||
                           session.activeToolId == 'photo' ||
-                          session.activeToolId == 'text' ||
-                          session.activeToolId == 'pathText')
+                          session.activeToolId == 'text')
                   ? KeyedSubtree(
                       key: const ValueKey('editor-options-row'),
                       child: Column(

@@ -64,7 +64,7 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
-  testWidgets('la pillule texte expose uniquement Texte et Texte sur tracé', (
+  testWidgets('la pillule texte expose uniquement l\'outil Texte', (
     tester,
   ) async {
     final session = MockSession();
@@ -89,12 +89,8 @@ void main() {
     expect(find.byKey(const ValueKey('rail-tool-pathText')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('bottom-pill-text-mode')), findsOneWidget);
-    expect(find.byKey(const ValueKey('text-mode-Texte')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('text-mode-Texte sur tracé')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('bottom-pill-text-mode')), findsNothing);
+    expect(find.byKey(const ValueKey('text-mode-switch')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('text-edit-button')));
     await tester.pumpAndSettle();
 
@@ -113,16 +109,11 @@ void main() {
     expect(find.text('Bonjour le monde'), findsOneWidget);
   });
 
-  testWidgets('TextPanel : typographie, couleur, position et texte sur tracé', (
-    tester,
-  ) async {
+  testWidgets('TextPanel : typographie, couleur et position', (tester) async {
     final session = MockSession();
     addTearDown(session.dispose);
     session.addTextLayer(const TextData(content: 'Bonjour'));
     final textId = session.selectedLayer!.id;
-    session.addVectorLayer(const VectorData(), name: 'Cercle');
-    final vectorId = session.selectedLayer!.id;
-    session.selectLayer(textId);
 
     await _pumpPanel(tester, TextPanel(session: session));
 
@@ -181,18 +172,8 @@ void main() {
     expect(session.selectedLayer!.text!.x, 120);
     expect(session.selectedLayer!.text!.y, 240);
 
-    // Texte sur tracé
-    await _tapVisible(tester, find.text('Cercle'));
-    expect(session.selectedLayer!.text!.pathLayerId, vectorId);
-    await _setSlider(tester, 'text-path-offset', 0.25);
-    expect(session.selectedLayer!.text!.pathOffset, closeTo(0.25, 1e-9));
-    await _setSlider(tester, 'text-path-spacing', 0.1);
-    expect(session.selectedLayer!.text!.pathSpacing, closeTo(0.1, 1e-9));
-    await _tapVisible(tester, find.byKey(const ValueKey('text-path-flip')));
-    expect(session.selectedLayer!.text!.pathFlip, isTrue);
-
-    await _tapVisible(tester, find.byKey(const ValueKey('text-path-detach')));
-    expect(session.selectedLayer!.text!.pathLayerId, isNull);
+    expect(find.text('Texte sur tracé'), findsNothing);
+    expect(find.byKey(const ValueKey('text-path-choice')), findsNothing);
 
     // Convertir en contour
     await _tapVisible(

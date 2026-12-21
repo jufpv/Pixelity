@@ -62,7 +62,7 @@ bool _hasToolRailPills(PixelitySession session) {
 /// 2. Disposition puis Recadrage, chacun dans sa propre pilule ;
 /// 3. sur calque pixel uniquement, juste avant le dessin : Sélection de
 ///    pixels (formes Rectangle ou Couleur) ;
-/// 4. les outils texte (texte et texte sur tracé), sur tout calque de contenu ;
+/// 4. l'outil texte, sur tout calque de contenu ;
 /// 5. sur calque vectoriel uniquement : les outils vectoriels (plumes et
 ///    formes) puis une pilule dédiée à l'outil Booléens ;
 /// 6. l'outil de dessin : Dessin (Peinture, Estompe, Netteté, Adoucir,
@@ -179,7 +179,7 @@ class ToolRail extends StatelessWidget {
       if (catalog.hiddenRailToolIds.contains(tool.id)) continue;
       if (pinnedDrawingToolIds.contains(tool.id)) continue;
       if (_isVectorTool(tool)) continue;
-      if (!_isTextTool(tool) || tool.id == 'pathText') continue;
+      if (!_isTextTool(tool)) continue;
       textGroups.putIfAbsent(tool.group, () => []).add(tool);
     }
 
@@ -191,9 +191,7 @@ class ToolRail extends StatelessWidget {
         tooltip: tool.shortcut == null
             ? tool.name
             : '${tool.name}  ·  ${tool.shortcut}',
-        active:
-            session.activeToolId == tool.id ||
-            (tool.id == 'text' && session.activeToolId == 'pathText'),
+        active: session.activeToolId == tool.id,
         onTap: () {
           final handler = onTool;
           if (handler != null) {
