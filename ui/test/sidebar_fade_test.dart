@@ -177,6 +177,19 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
+      // Le libellé de l'outil sortant est inclus dans la fondu de transition.
+      final labelFades = tester.widgetList<FadeTransition>(
+        find.ancestor(
+          of: find.text('Rognage'),
+          matching: find.byType(FadeTransition),
+        ),
+      );
+      expect(
+        labelFades.any(
+          (fade) => fade.opacity.value > 0 && fade.opacity.value < 1,
+        ),
+        isTrue,
+      );
       final optionsMid = tester.getRect(options);
       final toolsMid = tester.getRect(tools);
       await tester.pumpAndSettle();

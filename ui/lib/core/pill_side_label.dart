@@ -20,6 +20,27 @@ class PillLabelScope extends InheritedWidget {
       oldWidget.enabled != enabled;
 }
 
+/// Fournit l'animation de fondu de la transition englobante (par exemple
+/// l'AnimatedSwitcher du rail) afin que les libellés rendus dans l'overlay
+/// suivent exactement la même opacité que leurs boutons.
+class PillLabelFadeScope extends InheritedWidget {
+  const PillLabelFadeScope({
+    super.key,
+    required this.animation,
+    required super.child,
+  });
+
+  final Animation<double> animation;
+
+  static Animation<double>? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<PillLabelFadeScope>()
+      ?.animation;
+
+  @override
+  bool updateShouldNotify(covariant PillLabelFadeScope oldWidget) =>
+      oldWidget.animation != animation;
+}
+
 /// Associe un libellé latéral à [child] sans modifier sa mise en page ni ses
 /// interactions.
 class PillSideLabelWrapper extends StatefulWidget {
@@ -39,6 +60,7 @@ class PillSideLabelWrapper extends StatefulWidget {
 class _PillSideLabelWrapperState extends State<PillSideLabelWrapper> {
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _link = LayerLink();
+  Animation<double>? _fadeAnimation;
 
   @override
   void initState() {
@@ -49,22 +71,35 @@ class _PillSideLabelWrapperState extends State<PillSideLabelWrapper> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _fadeAnimation = PillLabelFadeScope.maybeOf(context);
+  }
+
+  @override
   Widget build(BuildContext context) {
     return OverlayPortal(
       controller: _portal,
-      overlayChildBuilder: (context) => IgnorePointer(
-        child: Align(
-          alignment: Alignment.topLeft,
-          child: CompositedTransformFollower(
-            link: _link,
-            showWhenUnlinked: false,
-            targetAnchor: Alignment.centerLeft,
-            followerAnchor: Alignment.centerRight,
-            offset: const Offset(-8, 0),
-            child: _PillSideLabel(text: widget.label),
+      overlayChildBuilder: (context) {
+        Widget label = _PillSideLabel(text: widget.label);
+        final animation = _fadeAnimation;
+        if (animation != null) {
+          label = FadeTransition(opacity: animation, child: label);
+        }
+        return IgnorePointer(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: CompositedTransformFollower(
+              link: _link,
+              showWhenUnlinked: false,
+              targetAnchor: Alignment.centerLeft,
+              followerAnchor: Alignment.centerRight,
+              offset: const Offset(-8, 0),
+              child: label,
+            ),
           ),
-        ),
-      ),
+        );
+      },
       child: CompositedTransformTarget(link: _link, child: widget.child),
     );
   }

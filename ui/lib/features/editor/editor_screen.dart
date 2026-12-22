@@ -10,6 +10,7 @@ import '../../core/l10n.dart';
 import '../../core/pill.dart';
 import '../../core/session_listenable.dart';
 import '../../core/theme.dart';
+import '../../core/pill_side_label.dart';
 import '../../core/widgets.dart';
 import '../../data/platform_io.dart';
 import '../../domain/catalog.dart' as catalog;
@@ -637,14 +638,17 @@ class _EditorScreenState extends State<EditorScreen> {
                 final isLayers =
                     child.key == const ValueKey('editor-layers-panel');
                 final begin = isLayers ? const Offset(-1, 0) : Offset.zero;
-                return FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: begin,
-                      end: Offset.zero,
-                    ).animate(animation),
-                    child: child,
+                return PillLabelFadeScope(
+                  animation: animation,
+                  child: FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: begin,
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
                   ),
                 );
               },
