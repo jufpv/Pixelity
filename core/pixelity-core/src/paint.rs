@@ -374,7 +374,11 @@ impl PaintStroke {
             }
         }
         let rect = bounds.to_rect();
-        target.include_content_bounds(rect);
+        if erase {
+            target.refresh_content_bounds_in_rect(rect);
+        } else {
+            target.include_content_bounds(rect);
+        }
         rect
     }
 
@@ -560,7 +564,11 @@ impl PaintStroke {
             }
         }
         let rect = bounds.to_rect();
-        target.include_content_bounds(rect);
+        if erase {
+            target.refresh_content_bounds_in_rect(rect);
+        } else {
+            target.include_content_bounds(rect);
+        }
         rect
     }
 
@@ -722,7 +730,11 @@ impl PaintStroke {
             }
         }
         let rect = bounds.to_rect();
-        target.include_content_bounds(rect);
+        if erase {
+            target.refresh_content_bounds_in_rect(rect);
+        } else {
+            target.include_content_bounds(rect);
+        }
         rect
     }
 }
@@ -1319,6 +1331,42 @@ mod tests {
         let mut stroke = PaintStroke::new(64, 64, settings, Rgba8::WHITE, None);
         stroke.begin(sample(32.0, 32.0), &base, &mut target);
         assert_eq!(target.get(32, 32), Rgba8::new(20, 200, 100, 100));
+    }
+
+    #[test]
+    fn gomme_non_bornee_reduit_les_bornes_du_calque() {
+        let mut base = TileGrid::new_unbounded();
+        for y in 20..28 {
+            for x in 20..36 {
+                base.set(x, y, Rgba8::rgb(80, 160, 240));
+            }
+        }
+        assert_eq!(base.content_rect(), Rect::new(20, 20, 16, 8));
+
+        let mut settings = solid_settings(16.0, 1.0);
+        settings.erase = true;
+        settings.spacing = 0.1;
+        let mut target = base.clone();
+        let mut stroke =
+            PaintStroke::new_unbounded(settings, Rgba8::TRANSPARENT, None).with_live_preview(true);
+        // Gomme le bord gauche sur toute la hauteur : le cadre se réduit.
+        stroke.begin(sample(20.5, 24.0), &base, &mut target);
+        let live_bounds = target.content_rect();
+        assert!(live_bounds.x > 20, "{live_bounds:?}");
+        assert_eq!(live_bounds.bottom(), 28);
+        stroke.finish(&base, &mut target);
+        let final_bounds = target.content_rect();
+        assert!(final_bounds.x > 20, "{final_bounds:?}");
+        assert!(final_bounds.width < 16);
+
+        // Une gomme plus large que le calque vide entièrement ses bornes.
+        let mut settings = solid_settings(64.0, 1.0);
+        settings.erase = true;
+        let mut empty_target = base.clone();
+        let mut eraser = PaintStroke::new_unbounded(settings, Rgba8::TRANSPARENT, None);
+        eraser.begin(sample(28.0, 24.0), &base, &mut empty_target);
+        eraser.finish(&base, &mut empty_target);
+        assert!(empty_target.content_rect().is_empty());
     }
 
     #[test]

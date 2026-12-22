@@ -149,7 +149,7 @@ void main() {
   );
 
   testWidgets(
-    'en Dessin, le cadre bleu du calque actif suit son agrandissement',
+    'en Dessin, le cadre bleu du calque actif suit son agrandissement et sa réduction',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(400, 400);
@@ -204,6 +204,15 @@ void main() {
       session.selectLayer(layer.id);
       await tester.pump();
       expect(outlines(), [const Rect.fromLTRB(20, 20, 100, 80)]);
+      // Après gommage des bords (alpha transparent), les bornes se réduisent
+      // et le cadre bleu suit immédiatement.
+      layer.boundsX = 30;
+      layer.boundsY = 25;
+      layer.width = 50;
+      layer.height = 30;
+      session.selectLayer(layer.id);
+      await tester.pump();
+      expect(outlines(), [const Rect.fromLTRB(30, 25, 80, 55)]);
     },
   );
 

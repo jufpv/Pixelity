@@ -280,6 +280,177 @@ impl TileGrid {
         self.content_bounds = rect.filter(|value| !value.is_empty());
     }
 
+    /// Recalcule les bornes après une modification limitée à `dirty` pouvant
+    /// réduire l'alpha (gomme). Seuls les pixels d'alpha strictement nul sont
+    /// exclus : un pixel partiellement transparent reste dans les bornes.
+    pub fn refresh_content_bounds_in_rect(&mut self, dirty: Rect) {
+        if !self.unbounded || dirty.is_empty() {
+            return;
+        }
+        let dirty_bounds = self.content_bounds_in_rect(dirty);
+        let Some(old) = self.content_bounds else {
+            self.content_bounds = if dirty_bounds.is_empty() {
+                None
+            } else {
+                Some(dirty_bounds)
+            };
+            return;
+        };
+        if old.is_empty() {
+            self.content_bounds = if dirty_bounds.is_empty() {
+                None
+            } else {
+                Some(dirty_bounds)
+            };
+            return;
+        }
+        let touches_edge = dirty.x <= old.x
+            || dirty.y <= old.y
+            || dirty.right() >= old.right()
+            || dirty.bottom() >= old.bottom();
+        let mut candidate = old.union(&dirty_bounds);
+        if touches_edge && !candidate.is_empty() {
+            while candidate.height > 0
+                && candidate.width > 0
+                && !self.row_has_content(candidate.y, candidate.x, candidate.right())
+            {
+                candidate.y += 1;
+                candidate.height -= 1;
+            }
+            while candidate.height > 0
+                && candidate.width > 0
+                && !self.row_has_content(candidate.bottom() - 1, candidate.x, candidate.right())
+            {
+                candidate.height -= 1;
+            }
+            while candidate.width > 0
+                && candidate.height > 0
+                && !self.column_has_content(candidate.x, candidate.y, candidate.bottom())
+            {
+                candidate.x += 1;
+                candidate.width -= 1;
+            }
+            while candidate.width > 0
+                && candidate.height > 0
+                && !self.column_has_content(candidate.right() - 1, candidate.y, candidate.bottom())
+            {
+                candidate.width -= 1;
+            }
+            candidate = if candidate.width > 0 && candidate.height > 0 {
+                candidate
+            } else {
+                Rect::empty()
+            };
+        }
+        self.content_bounds = if candidate.is_empty() {
+            None
+        } else {
+            Some(candidate)
+        };
+    }
+
+    fn content_bounds_in_rect(&self, rect: Rect) -> Rect {
+        if rect.is_empty() {
+            return Rect::empty();
+        }
+        let first_column = rect.x.div_euclid(TILE_SIZE as i32);
+        let last_column = (rect.right() - 1).div_euclid(TILE_SIZE as i32);
+        let first_row = rect.y.div_euclid(TILE_SIZE as i32);
+        let last_row = (rect.bottom() - 1).div_euclid(TILE_SIZE as i32);
+        let mut min_x = i32::MAX;
+        let mut min_y = i32::MAX;
+        let mut max_x = i32::MIN;
+        let mut max_y = i32::MIN;
+        for row in first_row..=last_row {
+            for column in first_column..=last_column {
+                let id = TileId::from_signed(column, row);
+                let Some(tile) = self.tiles.get(&id) else {
+                    continue;
+                };
+                let tile_rect = id.rect();
+                let sub = rect.intersection(&tile_rect);
+                if sub.is_empty() {
+                    continue;
+                }
+                let bytes = tile.as_bytes();
+                for y in sub.y..sub.bottom() {
+                    let local_y = (y - tile_rect.y) as usize;
+                    let row_offset = local_y * TILE_SIZE as usize * 4;
+                    for x in sub.x..sub.right() {
+                        let local_x = (x - tile_rect.x) as usize;
+                        if bytes[row_offset + local_x * 4 + 3] == 0 {
+                            continue;
+                        }
+                        min_x = min_x.min(x);
+                        min_y = min_y.min(y);
+                        max_x = max_x.max(x);
+                        max_y = max_y.max(y);
+                    }
+                }
+            }
+        }
+        if min_x == i32::MAX {
+            Rect::empty()
+        } else {
+            Rect::new(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1)
+        }
+    }
+
+    fn row_has_content(&self, y: i32, x0: i32, x1: i32) -> bool {
+        if x0 >= x1 {
+            return false;
+        }
+        let tile_y = y.div_euclid(TILE_SIZE as i32);
+        let local_y = y.rem_euclid(TILE_SIZE as i32) as usize;
+        let mut x = x0;
+        while x < x1 {
+            let tile_x = x.div_euclid(TILE_SIZE as i32);
+            let local_x = x.rem_euclid(TILE_SIZE as i32) as usize;
+            let tile_end = tile_x.saturating_add(1).saturating_mul(TILE_SIZE as i32);
+            let end = tile_end.min(x1);
+            if let Some(tile) = self.tiles.get(&TileId::from_signed(tile_x, tile_y)) {
+                let bytes = tile.as_bytes();
+                let row_offset = local_y * TILE_SIZE as usize * 4;
+                let start = row_offset + local_x * 4;
+                let stop = start + (end - x) as usize * 4;
+                if bytes[start..stop]
+                    .chunks_exact(4)
+                    .any(|pixel| pixel[3] != 0)
+                {
+                    return true;
+                }
+            }
+            x = end;
+        }
+        false
+    }
+
+    fn column_has_content(&self, x: i32, y0: i32, y1: i32) -> bool {
+        if y0 >= y1 {
+            return false;
+        }
+        let tile_x = x.div_euclid(TILE_SIZE as i32);
+        let local_x = x.rem_euclid(TILE_SIZE as i32) as usize;
+        let mut y = y0;
+        while y < y1 {
+            let tile_y = y.div_euclid(TILE_SIZE as i32);
+            let local_y = y.rem_euclid(TILE_SIZE as i32) as usize;
+            let tile_end = tile_y.saturating_add(1).saturating_mul(TILE_SIZE as i32);
+            let end = tile_end.min(y1);
+            if let Some(tile) = self.tiles.get(&TileId::from_signed(tile_x, tile_y)) {
+                let bytes = tile.as_bytes();
+                for row in local_y..local_y + (end - y) as usize {
+                    let offset = (row * TILE_SIZE as usize + local_x) * 4;
+                    if bytes[offset + 3] != 0 {
+                        return true;
+                    }
+                }
+            }
+            y = end;
+        }
+        false
+    }
+
     /// Vrai si la tuile peut être stockée dans cette grille.
     pub fn allows_tile(&self, id: TileId) -> bool {
         self.unbounded
@@ -870,6 +1041,43 @@ mod tests {
         assert_eq!((origin_x, origin_y), (-256, -256));
         let (width, height) = grid.texture_size();
         assert_eq!((width, height), (768, 512));
+    }
+
+    #[test]
+    fn gommer_les_bords_reduit_les_bornes_au_contenu_alpha() {
+        let mut grid = TileGrid::new_unbounded();
+        for y in 10..20 {
+            for x in 10..20 {
+                grid.set(x, y, Rgba8::new(20, 30, 40, 200));
+            }
+        }
+        assert_eq!(grid.content_rect(), Rect::new(10, 10, 10, 10));
+
+        // Gomme partielle : un alpha résiduel non nul reste inclus.
+        grid.set(10, 10, Rgba8::new(20, 30, 40, 1));
+        grid.refresh_content_bounds_in_rect(Rect::new(10, 10, 1, 1));
+        assert_eq!(grid.content_rect(), Rect::new(10, 10, 10, 10));
+
+        // Effacer les pixels d'alpha nul sur les quatre bords réduit le cadre.
+        for x in 10..20 {
+            grid.set(x, 10, Rgba8::TRANSPARENT);
+            grid.set(x, 19, Rgba8::TRANSPARENT);
+        }
+        for y in 10..20 {
+            grid.set(10, y, Rgba8::TRANSPARENT);
+            grid.set(19, y, Rgba8::TRANSPARENT);
+        }
+        grid.refresh_content_bounds_in_rect(Rect::new(10, 10, 10, 10));
+        assert_eq!(grid.content_rect(), Rect::new(11, 11, 8, 8));
+
+        // Tout effacer rend le calque vide.
+        for y in 11..19 {
+            for x in 11..19 {
+                grid.set(x, y, Rgba8::TRANSPARENT);
+            }
+        }
+        grid.refresh_content_bounds_in_rect(Rect::new(11, 11, 8, 8));
+        assert!(grid.content_rect().is_empty());
     }
 
     #[test]
