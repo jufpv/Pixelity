@@ -21,7 +21,7 @@ class EditorPanelWindow extends StatefulWidget {
   });
 
   /// Identifiant du panneau : `Effets`, `Styles`, `Automatique`, `Réglages`,
-  /// `Réglage:<id>`, `Historique` ou `Outil` (réglages de l'outil actif).
+  /// `Historique` ou `Outil` (réglages de l'outil actif).
   final String panelId;
 
   final PixelitySession session;
@@ -39,14 +39,6 @@ class _EditorPanelWindowState extends State<EditorPanelWindow> {
   Widget _panel() {
     final session = widget.session;
     final onClose = _close;
-    if (widget.panelId.startsWith('Réglage:')) {
-      return AdjustmentsPanel(
-        session: session,
-        onClose: onClose,
-        initialAdjustmentId: widget.panelId.substring('Réglage:'.length),
-        standalone: true,
-      );
-    }
     return switch (widget.panelId) {
       'Effets' => EffectsPanel(session: session, onClose: onClose),
       'Styles' => StylePanel(session: session, onClose: onClose),

@@ -150,7 +150,7 @@ void main() {
     }
 
     // Le bouton Photo ouvre ses options (Effets, Styles, Automatique) dans
-    // la première pilule, puis Réglages en tête de la pilule des réglages.
+    // la première pilule, puis Réglages seul dans la pilule inférieure.
     await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
     await tester.pumpAndSettle();
     final photoOptions = find.byKey(const ValueKey('bottom-pill-photo'));
@@ -167,7 +167,7 @@ void main() {
     }
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('bottom-pill-photo-adjustments')),
+        of: find.byKey(const ValueKey('bottom-pill-photo-settings')),
         matching: find.byKey(const ValueKey('rail-panel-Réglages')),
       ),
       findsOneWidget,
@@ -258,7 +258,7 @@ void main() {
   });
 
   testWidgets(
-    'les options Photo placent Réglages en tête de la pillule des réglages directs',
+    'la pilule Photo sous Réglages ne contient plus de raccourcis de réglages',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -281,107 +281,42 @@ void main() {
       expect(y('rail-panel-Effets'), lessThan(y('rail-panel-Styles')));
       expect(y('rail-panel-Styles'), lessThan(y('rail-panel-Automatique')));
 
-      final adjustmentsPill = find.byKey(
-        const ValueKey('bottom-pill-photo-adjustments'),
+      final settingsPill = find.byKey(
+        const ValueKey('bottom-pill-photo-settings'),
       );
-      expect(adjustmentsPill, findsOneWidget);
+      expect(settingsPill, findsOneWidget);
       expect(
         find.descendant(
-          of: adjustmentsPill,
+          of: settingsPill,
           matching: find.byKey(const ValueKey('rail-panel-Réglages')),
         ),
         findsOneWidget,
       );
+      expect(
+        find.descendant(of: settingsPill, matching: find.byType(PillButton)),
+        findsOneWidget,
+      );
       expect(y('rail-panel-Automatique'), lessThan(y('rail-panel-Réglages')));
       expect(
-        y('rail-panel-Réglages'),
-        lessThan(y('photo-adjustment-exposure')),
-      );
-      expect(
-        find.descendant(of: adjustmentsPill, matching: find.byType(PillButton)),
-        findsNWidgets(catalog.adjustments.length + 1),
-      );
-      for (var i = 0; i < catalog.adjustments.length; i++) {
-        final spec = catalog.adjustments[i];
-        final button = find.byKey(ValueKey('photo-adjustment-${spec.id}'));
-        expect(button, findsOneWidget, reason: spec.id);
-        if (i > 0) {
-          final previous = catalog.adjustments[i - 1];
-          expect(
-            y('photo-adjustment-${previous.id}'),
-            lessThan(y('photo-adjustment-${spec.id}')),
-            reason: '${previous.id} puis ${spec.id}',
-          );
-        }
-      }
-      expect(
-        tester
-            .widget<PillButton>(
-              find.byKey(const ValueKey('photo-adjustment-exposure')),
-            )
-            .tooltip,
-        'Exposition',
-      );
-      expect(
-        tester
-            .widget<PillButton>(
-              find.byKey(const ValueKey('photo-adjustment-exposure')),
-            )
-            .icon,
-        Icons.exposure,
-      );
-      expect(
-        tester
-            .widget<PillButton>(
-              find.byKey(const ValueKey('photo-adjustment-superResolution')),
-            )
-            .tooltip,
-        'Super résolution',
-      );
-
-      final exposure = find.byKey(const ValueKey('photo-adjustment-exposure'));
-      await tester.ensureVisible(exposure);
-      await tester.pumpAndSettle();
-      await tester.tap(exposure);
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const ValueKey('photo-panel-Réglages')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('photo-panel-sheet-Réglage:exposure')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('photo-panel-Réglage:exposure')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('adjustments-detail-back')),
+        find.byKey(const ValueKey('bottom-pill-photo-adjustments')),
         findsNothing,
       );
-      expect(tester.widget<PillButton>(exposure).active, isTrue);
+      for (final spec in catalog.adjustments) {
+        expect(
+          find.byKey(ValueKey('photo-adjustment-${spec.id}')),
+          findsNothing,
+          reason: spec.id,
+        );
+      }
 
-      // Chaque réglage dispose de sa propre fenêtre.
-      await tester.tap(
-        find.byKey(const ValueKey('photo-panel-close-Réglage:exposure')),
-      );
+      // Les réglages restent uniquement dans le panneau Réglages.
+      await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
       await tester.pumpAndSettle();
-      final superResolution = find.byKey(
-        const ValueKey('photo-adjustment-superResolution'),
-      );
-      await tester.ensureVisible(superResolution);
-      await tester.pumpAndSettle();
-      await tester.tap(superResolution);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('photo-panel-Réglages')), findsNothing);
       expect(
-        find.byKey(const ValueKey('photo-panel-sheet-Réglage:superResolution')),
+        find.byKey(const ValueKey('photo-panel-Réglages')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('photo-panel-Réglage:superResolution')),
-        findsOneWidget,
-      );
-      expect(tester.widget<PillButton>(superResolution).active, isTrue);
+      expect(find.textContaining('18 disponibles'), findsOneWidget);
     },
   );
 }

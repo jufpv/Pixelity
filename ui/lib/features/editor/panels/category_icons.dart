@@ -11,8 +11,8 @@ IconData adjustmentCategoryIcon(String category) => switch (category) {
   _ => Icons.tune,
 };
 
-/// Icône propre à un réglage, partagée entre la pilule Photo et la
-/// bibliothèque du panneau Réglages.
+/// Icône propre à un réglage, partagée entre la bibliothèque et le détail du
+/// panneau Réglages.
 IconData adjustmentIcon(AdjustmentSpec spec) => switch (spec.id) {
   'exposure' => Icons.exposure,
   'whiteBalance' => Icons.thermostat,

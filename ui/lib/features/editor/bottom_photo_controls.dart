@@ -2,13 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n.dart';
 import '../../core/pill.dart';
-import '../../domain/catalog.dart' as catalog;
 import 'bottom_pill_layout.dart';
-import 'panels/category_icons.dart';
 
 /// Options principales de l'outil **Photo** : les boutons Effets, Styles et
-/// Automatique. Le bouton Réglages vit en tête de la pilule des réglages
-/// directs, juste en dessous.
+/// Automatique. Le bouton Réglages vit dans sa propre pilule en dessous.
 class BottomPhotoOptionsControls extends StatelessWidget {
   const BottomPhotoOptionsControls({
     super.key,
@@ -74,20 +71,16 @@ class BottomPhotoOptionsControls extends StatelessWidget {
   }
 }
 
-/// Raccourcis des réglages (Exposition → Super résolution) directement dans
-/// les options de l'outil Photo. Chaque bouton ouvre le détail du réglage
-/// correspondant dans la fenêtre Réglages.
-class BottomPhotoAdjustmentsControls extends StatelessWidget {
-  const BottomPhotoAdjustmentsControls({
+/// Bouton d'ouverture du panneau **Réglages**, seul dans la pilule inférieure
+/// des options de l'outil Photo. Les réglages restent uniquement dans leur
+/// panneau pour éviter les doublons.
+class BottomPhotoSettingsControls extends StatelessWidget {
+  const BottomPhotoSettingsControls({
     super.key,
-    this.onAdjustment,
-    this.activeAdjustmentId,
     this.onPanel,
     this.activePanels = const {},
   });
 
-  final ValueChanged<String>? onAdjustment;
-  final String? activeAdjustmentId;
   final ValueChanged<String>? onPanel;
   final Set<String> activePanels;
 
@@ -109,17 +102,6 @@ class BottomPhotoAdjustmentsControls extends StatelessWidget {
             ),
           ),
         ),
-        for (final spec in catalog.adjustments)
-          SizedBox(
-            width: PillButton.width,
-            child: PillButton(
-              key: ValueKey('photo-adjustment-${spec.id}'),
-              icon: adjustmentIcon(spec),
-              tooltip: spec.name,
-              active: activeAdjustmentId == spec.id,
-              onTap: onAdjustment == null ? null : () => onAdjustment!(spec.id),
-            ),
-          ),
       ],
     );
   }

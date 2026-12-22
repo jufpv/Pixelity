@@ -16,24 +16,10 @@ import 'curve_editor.dart';
 import 'histogram_view.dart';
 
 class AdjustmentsPanel extends StatefulWidget {
-  const AdjustmentsPanel({
-    super.key,
-    required this.session,
-    this.onClose,
-    this.initialAdjustmentId,
-    this.standalone = false,
-  });
+  const AdjustmentsPanel({super.key, required this.session, this.onClose});
 
   final PixelitySession session;
   final VoidCallback? onClose;
-
-  /// Ouvre directement le détail de ce réglage (utilisé par les raccourcis
-  /// de l'outil Photo).
-  final String? initialAdjustmentId;
-
-  /// Affiche uniquement le détail du réglage dans sa propre fenêtre, sans
-  /// bibliothèque ni bouton Retour vers le panneau Réglages.
-  final bool standalone;
 
   @override
   State<AdjustmentsPanel> createState() => _AdjustmentsPanelState();
@@ -68,38 +54,6 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
   List<AdjustmentSpec> _filteredAdjustments = const [];
 
   PixelitySession get _session => widget.session;
-
-  @override
-  void initState() {
-    super.initState();
-    _openInitialAdjustment();
-  }
-
-  @override
-  void didUpdateWidget(covariant AdjustmentsPanel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialAdjustmentId != widget.initialAdjustmentId) {
-      _openInitialAdjustment();
-    }
-  }
-
-  void _openInitialAdjustment() {
-    final id = widget.initialAdjustmentId;
-    if (id == null) {
-      _open = null;
-      _openInstanceId = null;
-      _activePresetId = null;
-      return;
-    }
-    for (final spec in catalog.adjustments) {
-      if (spec.id == id) {
-        _open = spec;
-        _openInstanceId = null;
-        _activePresetId = null;
-        return;
-      }
-    }
-  }
 
   @override
   void dispose() {
@@ -259,13 +213,8 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
     final session = widget.session;
     final open = _open;
     final applied = _findApplied(_openInstanceId);
-    final showDetail = widget.standalone
-        ? open != null
-        : open != null && (_openInstanceId == null || applied != null);
-
-    if (widget.standalone && !showDetail) {
-      return const SizedBox.shrink();
-    }
+    final showDetail =
+        open != null && (_openInstanceId == null || applied != null);
 
     if (showDetail) {
       final subtitle = applied != null
@@ -273,13 +222,12 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
           : '${open.category} · aperçu';
       final actions = [
         _PreviewBypassButton(session: session),
-        if (!widget.standalone)
-          IconAction(
-            key: const ValueKey('adjustments-detail-back'),
-            icon: Icons.arrow_back,
-            tooltip: 'Retour',
-            onPressed: _closeDetail,
-          ),
+        IconAction(
+          key: const ValueKey('adjustments-detail-back'),
+          icon: Icons.arrow_back,
+          tooltip: 'Retour',
+          onPressed: _closeDetail,
+        ),
       ];
       final content = _buildDetail(context, open, applied);
       return PanelScaffold(
@@ -287,7 +235,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
         subtitle: subtitle,
         actions: actions,
         onClose: widget.onClose,
-        panelId: widget.standalone ? 'Réglage:${open.id}' : 'Réglages',
+        panelId: 'Réglages',
         child: content,
       );
     }
@@ -554,16 +502,8 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
             showToast(context, 'Réglage réinitialisé');
           },
           onApply: () {
-            void finish() {
-              if (widget.standalone) {
-                widget.onClose?.call();
-              } else {
-                _closeDetail();
-              }
-            }
-
             if (applied != null) {
-              finish();
+              _closeDetail();
               showToast(context, 'Réglage « ${spec.name} » mis à jour');
               return;
             }
@@ -573,7 +513,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
               numbers: values.numbers,
               choices: values.choices,
             );
-            finish();
+            _closeDetail();
             showToast(context, 'Calque de réglage « ${spec.name} » ajouté');
           },
         ),

@@ -433,8 +433,6 @@ class _EditorScreenState extends State<EditorScreen> {
                 warpController: _warpController,
                 onEffects: () => _selectPanel('Effets'),
                 onPanel: _onRailPanel,
-                onPhotoAdjustment: _onPhotoAdjustment,
-                activePhotoAdjustmentId: _activePhotoAdjustmentId,
                 activePanels: _activePanels(),
                 axis: Axis.vertical,
                 header: OptionsClosePill(onTap: _closeOptions),
@@ -828,23 +826,6 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Bascule le panneau demandé dans la fenêtre flottante commune.
   void _selectPanel(String id) {
     setState(() => _panel = _panel == id ? null : id);
-  }
-
-  String? get _activePhotoAdjustmentId {
-    final panel = _panel;
-    if (panel == null || !panel.startsWith('Réglage:')) return null;
-    return panel.substring('Réglage:'.length);
-  }
-
-  void _onPhotoAdjustment(String id) {
-    final panelId = 'Réglage:$id';
-    if (_panel == panelId) {
-      setState(() => _panel = null);
-      return;
-    }
-    session.resetOwner('draft:$id');
-    session.resetOwner('draftLayer:$id');
-    setState(() => _panel = panelId);
   }
 
   void _closePanel() => setState(() => _panel = null);
