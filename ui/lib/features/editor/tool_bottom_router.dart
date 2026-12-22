@@ -68,6 +68,8 @@ Widget? buildBottomToolPill(
   WarpToolController? warpController,
   VoidCallback? onEffects,
   ValueChanged<String>? onPanel,
+  ValueChanged<String>? onPhotoAdjustment,
+  String? activePhotoAdjustmentId,
   Set<String> activePanels = const {},
   Axis axis = Axis.horizontal,
   Widget? header,
@@ -131,6 +133,13 @@ Widget? buildBottomToolPill(
           onEffects: onEffects,
           onPanel: onPanel,
           activePanels: activePanels,
+        ),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-photo-adjustments'),
+        child: BottomPhotoAdjustmentsControls(
+          onAdjustment: onPhotoAdjustment,
+          activeAdjustmentId: activePhotoAdjustmentId,
         ),
       ),
     ]);

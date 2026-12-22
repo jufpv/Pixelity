@@ -18,6 +18,7 @@ class EditorPanelWindow extends StatefulWidget {
     required this.panelId,
     required this.session,
     required this.onClosed,
+    this.adjustmentId,
   });
 
   /// Identifiant du panneau : `Effets`, `Styles`, `Automatique`, `Réglages`,
@@ -26,6 +27,9 @@ class EditorPanelWindow extends StatefulWidget {
 
   final PixelitySession session;
   final VoidCallback onClosed;
+
+  /// Réglage à ouvrir directement dans le détail du panneau Réglages.
+  final String? adjustmentId;
 
   @override
   State<EditorPanelWindow> createState() => _EditorPanelWindowState();
@@ -43,7 +47,11 @@ class _EditorPanelWindowState extends State<EditorPanelWindow> {
       'Effets' => EffectsPanel(session: session, onClose: onClose),
       'Styles' => StylePanel(session: session, onClose: onClose),
       'Automatique' => AutoActionsPanel(session: session, onClose: onClose),
-      'Réglages' => AdjustmentsPanel(session: session, onClose: onClose),
+      'Réglages' => AdjustmentsPanel(
+        session: session,
+        onClose: onClose,
+        initialAdjustmentId: widget.adjustmentId,
+      ),
       'Historique' => HistoryPanel(session: session, onClose: onClose),
       _ => ToolSettingsPanel(session: session, onClose: onClose),
     };

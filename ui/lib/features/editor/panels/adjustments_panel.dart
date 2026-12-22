@@ -16,10 +16,19 @@ import 'curve_editor.dart';
 import 'histogram_view.dart';
 
 class AdjustmentsPanel extends StatefulWidget {
-  const AdjustmentsPanel({super.key, required this.session, this.onClose});
+  const AdjustmentsPanel({
+    super.key,
+    required this.session,
+    this.onClose,
+    this.initialAdjustmentId,
+  });
 
   final PixelitySession session;
   final VoidCallback? onClose;
+
+  /// Ouvre directement le détail de ce réglage (utilisé par les raccourcis
+  /// de l'outil Photo).
+  final String? initialAdjustmentId;
 
   @override
   State<AdjustmentsPanel> createState() => _AdjustmentsPanelState();
@@ -54,6 +63,38 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
   List<AdjustmentSpec> _filteredAdjustments = const [];
 
   PixelitySession get _session => widget.session;
+
+  @override
+  void initState() {
+    super.initState();
+    _openInitialAdjustment();
+  }
+
+  @override
+  void didUpdateWidget(covariant AdjustmentsPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialAdjustmentId != widget.initialAdjustmentId) {
+      _openInitialAdjustment();
+    }
+  }
+
+  void _openInitialAdjustment() {
+    final id = widget.initialAdjustmentId;
+    if (id == null) {
+      _open = null;
+      _openInstanceId = null;
+      _activePresetId = null;
+      return;
+    }
+    for (final spec in catalog.adjustments) {
+      if (spec.id == id) {
+        _open = spec;
+        _openInstanceId = null;
+        _activePresetId = null;
+        return;
+      }
+    }
+  }
 
   @override
   void dispose() {

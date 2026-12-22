@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/theme.dart';
 
 import 'support/mock_session.dart';
@@ -253,4 +254,85 @@ void main() {
     strokeWith('draw', 'Exposition', 'Exposition');
     strokeWith('draw', 'Saturer', 'Saturer');
   });
+
+  testWidgets(
+    'les options Photo placent Réglages en tête et exposent tous les réglages dans une pilule dédiée',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
+      await tester.pumpAndSettle();
+
+      double y(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      expect(y('rail-panel-Réglages'), lessThan(y('rail-panel-Effets')));
+      expect(y('rail-panel-Effets'), lessThan(y('rail-panel-Styles')));
+      expect(y('rail-panel-Styles'), lessThan(y('rail-panel-Automatique')));
+
+      final adjustmentsPill = find.byKey(
+        const ValueKey('bottom-pill-photo-adjustments'),
+      );
+      expect(adjustmentsPill, findsOneWidget);
+      expect(
+        find.descendant(of: adjustmentsPill, matching: find.byType(PillButton)),
+        findsNWidgets(catalog.adjustments.length),
+      );
+      for (var i = 0; i < catalog.adjustments.length; i++) {
+        final spec = catalog.adjustments[i];
+        final button = find.byKey(ValueKey('photo-adjustment-${spec.id}'));
+        expect(button, findsOneWidget, reason: spec.id);
+        if (i > 0) {
+          final previous = catalog.adjustments[i - 1];
+          expect(
+            y('photo-adjustment-${previous.id}'),
+            lessThan(y('photo-adjustment-${spec.id}')),
+            reason: '${previous.id} puis ${spec.id}',
+          );
+        }
+      }
+      expect(
+        tester
+            .widget<PillButton>(
+              find.byKey(const ValueKey('photo-adjustment-exposure')),
+            )
+            .tooltip,
+        'Exposition',
+      );
+      expect(
+        tester
+            .widget<PillButton>(
+              find.byKey(const ValueKey('photo-adjustment-superResolution')),
+            )
+            .tooltip,
+        'Super résolution',
+      );
+
+      final exposure = find.byKey(const ValueKey('photo-adjustment-exposure'));
+      await tester.ensureVisible(exposure);
+      await tester.pumpAndSettle();
+      await tester.tap(exposure);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('photo-panel-Réglages')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('adjustments-detail-back')),
+        findsOneWidget,
+      );
+      expect(tester.widget<PillButton>(exposure).active, isTrue);
+    },
+  );
 }
