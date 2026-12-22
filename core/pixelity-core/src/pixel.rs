@@ -655,42 +655,6 @@ impl PixelResolver {
         cropped
     }
 
-    /// Rogne le masque bitmap d'un calque (texte) dans `source_rect`, en
-    /// respectant la transformation du calque. Retourne la grille rognée et
-    /// le rectangle local couvert.
-    pub fn crop_mask_layer(
-        existing: Option<&TileGrid>,
-        width: u32,
-        height: u32,
-        transform: Affine,
-        source_rect: Rect,
-    ) -> (TileGrid, Rect) {
-        let inverse = transform.inverse().unwrap_or(Affine::IDENTITY);
-        let local_box = inverse.transform_rect(source_rect);
-        let local_rect = local_box.clip(width, height);
-        let mut mask = TileGrid::new(width, height);
-        for py in local_rect.y..local_rect.bottom() {
-            for px in local_rect.x..local_rect.right() {
-                let (sx, sy) = transform.apply(px as f32 + 0.5, py as f32 + 0.5);
-                if sx < source_rect.x as f32
-                    || sy < source_rect.y as f32
-                    || sx >= source_rect.right() as f32
-                    || sy >= source_rect.bottom() as f32
-                {
-                    continue;
-                }
-                let value = match existing {
-                    Some(old) => old.get(px, py).r,
-                    None => 255,
-                };
-                if value > 0 {
-                    mask.set(px, py, Rgba8::new(value, value, value, 255));
-                }
-            }
-        }
-        (mask, local_rect)
-    }
-
     /// Exprime un masque de sélection document dans le repère local d'un
     /// calque transformé.
     ///

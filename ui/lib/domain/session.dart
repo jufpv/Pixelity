@@ -914,8 +914,7 @@ abstract class PixelitySessionBase extends PixelitySession {
     final layer = selectedLayer;
     if (layer == null) return false;
     return layer.kind == LayerKind.raster ||
-        layer.kind == LayerKind.vector ||
-        layer.kind == LayerKind.text;
+        layer.kind == LayerKind.vector;
   }
 
   @override

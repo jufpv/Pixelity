@@ -17,7 +17,6 @@ fn la_session_delegue_toutes_les_actions_pixel_au_resolveur_unique() {
     for expected in [
         "PixelResolver::begin_stroke",
         "PixelResolver::crop_raster_layer",
-        "PixelResolver::crop_mask_layer",
         "PixelResolver::transform_selection_mask",
         "PixelResolver::resample_coverage_grid",
         "PixelResolver::rasterize_effects",

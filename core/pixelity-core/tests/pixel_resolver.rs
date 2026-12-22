@@ -135,7 +135,7 @@ fn transformation_de_selection_identite_sans_copie() {
 }
 
 #[test]
-fn rognage_raster_et_masque_respectent_la_fenetre() {
+fn rognage_raster_respecte_la_fenetre() {
     let mut grid = TileGrid::new_unbounded();
     grid.set(5, 5, Rgba8::rgb(255, 0, 0));
     grid.set(30, 5, Rgba8::rgb(0, 255, 0));
@@ -144,12 +144,6 @@ fn rognage_raster_et_masque_respectent_la_fenetre() {
     assert_eq!(cropped.get(5, 5), Rgba8::rgb(255, 0, 0));
     assert_eq!(cropped.get(30, 5), Rgba8::TRANSPARENT);
     assert_eq!(cropped.content_rect(), Rect::new(5, 5, 1, 1));
-
-    let (mask, local_rect) =
-        PixelResolver::crop_mask_layer(None, 32, 32, Affine::IDENTITY, Rect::new(0, 0, 10, 8));
-    assert_eq!(local_rect, Rect::new(0, 0, 10, 8));
-    assert_eq!(mask.get(5, 5), Rgba8::WHITE);
-    assert_eq!(mask.get(15, 15), Rgba8::TRANSPARENT);
 }
 
 #[test]

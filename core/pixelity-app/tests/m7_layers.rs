@@ -1489,3 +1489,74 @@ fn redimensionnement_boite_texte_une_entree_et_annulation() {
     assert_eq!(restored.text, Some(resized_text));
     assert_eq!(restored.transform, initial_transform);
 }
+
+#[test]
+fn rognage_ignore_les_calques_texte_et_leur_masque() {
+    let mut state = SessionState::seeded();
+    apply(&mut state, SessionCommand::AddTextLayer(text_sample("Texte")));
+    let id = "l-1".to_string();
+    let before = state.snapshot();
+    let before_text = before
+        .layers
+        .iter()
+        .find(|layer| layer.id == id)
+        .and_then(|layer| layer.text.clone());
+    let before_history = before.history.len();
+
+    apply(
+        &mut state,
+        SessionCommand::CropLayers {
+            x: 0.0,
+            y: 0.0,
+            width: 32,
+            height: 32,
+        },
+    );
+    let after = state.snapshot();
+    assert_eq!(after.history.len(), before_history);
+    let layer = after.layers.iter().find(|layer| layer.id == id).unwrap();
+    assert_eq!(layer.text, before_text);
+    assert!(!layer.has_mask);
+    assert!(state.document_model().find(&id).unwrap().mask.is_none());
+    assert_eq!(layer.bounds, Rect::new(12, 24, 320, 180));
+}
+
+#[test]
+fn redimensionnement_texte_ignore_et_preserve_un_masque_existant() {
+    let mut state = SessionState::seeded();
+    apply(&mut state, SessionCommand::AddTextLayer(text_sample("Masque")));
+    let id = "l-1".to_string();
+    apply(&mut state, SessionCommand::AddMask(id.clone()));
+    let mask_before = state.document_model().find(&id).unwrap().mask.clone().expect("masque");
+    let mask_snapshot = Arc::clone(&mask_before);
+
+    apply(
+        &mut state,
+        SessionCommand::BeginTextFrameResize { id: id.clone() },
+    );
+    apply(
+        &mut state,
+        SessionCommand::UpdateTextFrameResize {
+            id: id.clone(),
+            x: 20.0,
+            y: 30.0,
+            width: 500.0,
+            height: 260.0,
+        },
+    );
+    apply(&mut state, SessionCommand::EndTextFrameResize);
+
+    let snapshot = state.snapshot();
+    let layer = snapshot.layers.iter().find(|layer| layer.id == id).unwrap();
+    let text = layer.text.as_ref().expect("texte");
+    assert_eq!(text.position, Vec2::new(20.0, 30.0));
+    assert_eq!(text.box_width, 500.0);
+    assert_eq!(text.box_height, 260.0);
+    // La boîte et ses poignées ne dépendent pas du masque.
+    assert_eq!(layer.bounds, Rect::new(20, 30, 500, 260));
+    // Le masque existant n'est ni modifié ni supprimé par le geste.
+    assert!(layer.has_mask);
+    let mask_after = state.document_model().find(&id).unwrap().mask.clone().expect("masque conservé");
+    assert!(Arc::ptr_eq(&mask_before, &mask_after));
+    assert!(Arc::ptr_eq(&mask_snapshot, &mask_after));
+}

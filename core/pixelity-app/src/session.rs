@@ -268,7 +268,6 @@ struct HistoryState {
     content_version: u64,
     selection: Option<Arc<TileGrid>>,
     crop: Option<CropSpec>,
-    mask_clips: BTreeMap<String, Rect>,
     document_color_space: String,
     source_width: u32,
     source_height: u32,
@@ -444,8 +443,6 @@ pub struct SessionState {
     selection: Option<Arc<TileGrid>>,
     crop: Option<CropSpec>,
     selection_cache: RefCell<Option<SelectionCache>>,
-    /// Bornes locales visibles des calques recadrés par masque.
-    mask_clips: BTreeMap<String, Rect>,
     geometry: GeometryPort,
     active_stroke: Option<ActiveStroke>,
     active_color_selection: Option<ActiveColorSelection>,
@@ -544,7 +541,6 @@ impl SessionState {
             selection: None,
             crop: None,
             selection_cache: RefCell::new(None),
-            mask_clips: BTreeMap::new(),
             geometry: GeometryPort(Arc::new(UnsupportedGeometryKernel)),
             active_stroke: None,
             active_color_selection: None,
@@ -867,14 +863,6 @@ impl SessionState {
             }
             LayerKind::Adjustment => Rect::empty(),
         };
-        if matches!(
-            layer.kind,
-            LayerKind::Raster | LayerKind::Vector | LayerKind::Text
-        ) {
-            if let Some(clip) = self.mask_clips.get(&layer.id) {
-                return local.intersection(clip);
-            }
-        }
         local
     }
 
@@ -2014,7 +2002,6 @@ impl SessionState {
         self.crop = archive.crop;
         self.selection = archive.selection;
         self.active_tool = "hand".to_string();
-        self.mask_clips.clear();
         self.preview_bypass = archive.preview_bypass;
         self.active_stroke = None;
         self.active_fill = None;
@@ -2478,7 +2465,6 @@ impl SessionState {
             content_version: self.content_version,
             selection: self.selection.clone(),
             crop: self.crop,
-            mask_clips: self.mask_clips.clone(),
             document_color_space: self
                 .document
                 .as_ref()
@@ -2520,7 +2506,6 @@ impl SessionState {
         self.content_version = state.content_version;
         self.selection = state.selection;
         self.crop = state.crop;
-        self.mask_clips = state.mask_clips;
         self.source_width = state.source_width;
         self.source_height = state.source_height;
         self.active_stroke = None;
@@ -4277,11 +4262,6 @@ impl SessionState {
                 Self::scale_styles(styles, scale_x, scale_y);
             }
         }
-        let mut scaled_clips = BTreeMap::new();
-        for (id, rect) in &self.mask_clips {
-            scaled_clips.insert(id.clone(), Self::scale_rect(*rect, scale_x, scale_y));
-        }
-        self.mask_clips = scaled_clips;
         if let Some(selection) = self.selection.take() {
             self.selection = Some(Arc::new(PixelResolver::resample_coverage_grid(
                 &selection, old_width, old_height, new_width, new_height,
@@ -4349,8 +4329,10 @@ impl SessionState {
     /// grandir dans toutes les directions lors des peintures suivantes (aucun
     /// masque permanent ne fige ses bornes). Pour un calque vectoriel, le
     /// tracé (ou la forme) est coupé géométriquement au rectangle de rognage,
-    /// avec des segments droits le long des coupures, sans masque. Pour un
-    /// calque texte, la fenêtre est conservée via un masque borné au document.
+    /// avec des segments droits le long des coupures, sans masque.
+    ///
+    /// Le rognage ne gère pas les calques texte : leurs masques seront gérés
+    /// séparément depuis l'outil Sélection de calque.
     fn crop_layers(&mut self, x: f32, y: f32, width: u32, height: u32) {
         if self.document.is_none() || width == 0 || height == 0 {
             return;
@@ -4358,10 +4340,7 @@ impl SessionState {
         let Some(layer) = self.effective_selected_layer() else {
             return;
         };
-        if !matches!(
-            layer.kind,
-            LayerKind::Raster | LayerKind::Vector | LayerKind::Text
-        ) {
+        if !matches!(layer.kind, LayerKind::Raster | LayerKind::Vector) {
             return;
         }
         let layer_id = layer.id.clone();
@@ -4388,7 +4367,7 @@ impl SessionState {
             };
             let grid = PixelResolver::crop_raster_layer(&old_grid, transform, source_rect);
             self.content.set_raster(layer_id.clone(), Arc::new(grid));
-        } else if layer_kind == LayerKind::Vector {
+        } else {
             let Some(index) = self.layer_index(&layer_id) else {
                 return;
             };
@@ -4482,25 +4461,6 @@ impl SessionState {
                 layer.vector = Some(data);
                 layer.subtitle = Some(subtitle);
             }
-        } else {
-            let existing = self.content.mask(&layer_id).map(Arc::as_ref);
-            let (mask, local_rect) = PixelResolver::crop_mask_layer(
-                existing,
-                self.source_width,
-                self.source_height,
-                transform,
-                source_rect,
-            );
-            self.content.set_mask(layer_id.clone(), Arc::new(mask));
-            if let Some(layer) = self.layer_mut(&layer_id) {
-                layer.has_mask = true;
-            }
-            let clip = self
-                .mask_clips
-                .get(&layer_id)
-                .map(|old| old.intersection(&local_rect))
-                .unwrap_or(local_rect);
-            self.mask_clips.insert(layer_id.clone(), clip);
         }
         self.content_version += 1;
         let new_bounds = self.layer_world_bounds(&layer_id);
@@ -5333,7 +5293,6 @@ impl SessionState {
         self.selection = None;
         self.crop = None;
         self.active_tool = "hand".to_string();
-        self.mask_clips.clear();
         self.active_stroke = None;
         self.active_fill = None;
         self.active_color_selection = None;
@@ -5456,7 +5415,6 @@ impl SessionState {
         self.selection = None;
         self.crop = None;
         self.active_tool = "hand".to_string();
-        self.mask_clips.clear();
         self.active_stroke = None;
         self.active_fill = None;
         self.active_color_selection = None;
@@ -5489,7 +5447,6 @@ impl SessionState {
         self.source_height = 0;
         self.selection = None;
         self.crop = None;
-        self.mask_clips.clear();
         self.active_stroke = None;
         self.active_fill = None;
         self.active_color_selection = None;
@@ -6466,7 +6423,6 @@ impl SessionState {
 
         self.layers.remove(other_index);
         self.content.clear_layer(other_id);
-        self.mask_clips.remove(other_id);
         self.selected_layer = Some(base_id.to_string());
         let label = match op {
             BooleanOp::Subtract => "Soustraction",
@@ -6736,7 +6692,6 @@ impl SessionState {
             self.layers.drain(index + 1..end);
             for removed_id in removed {
                 self.content.clear_layer(&removed_id);
-                self.mask_clips.remove(&removed_id);
                 self.retouch_clone_deltas.remove(&removed_id);
             }
         }
@@ -6749,7 +6704,6 @@ impl SessionState {
             layer.subtitle = Some(format!("{} × {} px", self.source_width, self.source_height));
         }
         self.content.set_raster(group_id.clone(), Arc::new(grid));
-        self.mask_clips.remove(&group_id);
         Ok(())
     }
 
