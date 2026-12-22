@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixelity/core/blender_select_icons.dart';
 import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
@@ -187,69 +188,72 @@ void main() {
     },
   );
 
-  testWidgets('Sélection de calque expose une pilule de modes =, +, -', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1200, 900);
-    addTearDown(tester.view.reset);
-    final session = MockSession();
-    addTearDown(session.dispose);
-    session.selectLayer('l-bg');
+  testWidgets(
+    'Sélection de calque expose les icônes Blender select_set, select_extend et select_subtract',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: EditorScreen(session: session),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
-    await tester.pumpAndSettle();
-
-    expect(session.activeToolId, 'layerSelect');
-    expect(
-      find.byKey(const ValueKey('bottom-pill-layer-select')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('control-choice-tool:layerSelect-mode')),
-      findsOneWidget,
-    );
-    final types = {
-      'Nouveau': Icons.drag_handle,
-      'Ajouter': Icons.add,
-      'Soustraire': Icons.remove,
-    };
-    for (final entry in types.entries) {
-      final button = find.byKey(
-        ValueKey('control-option-tool:layerSelect-mode-${entry.key}'),
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
       );
-      expect(button, findsOneWidget, reason: entry.key);
-      expect(tester.getSize(button), const Size(40, 40));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
+      await tester.pumpAndSettle();
+
+      expect(session.activeToolId, 'layerSelect');
       expect(
-        find.descendant(of: button, matching: find.byIcon(entry.value)),
+        find.byKey(const ValueKey('bottom-pill-layer-select')),
         findsOneWidget,
-        reason: entry.key,
       );
-    }
-    final mode = catalog
-        .toolById('layerSelect')!
-        .options
-        .firstWhere((option) => option.id == 'mode');
-    for (final option in types.keys) {
-      await tester.tap(
-        find.byKey(ValueKey('control-option-tool:layerSelect-mode-$option')),
-      );
-      await tester.pump();
       expect(
-        session.choiceValue('tool:layerSelect', mode),
-        option,
-        reason: option,
+        find.byKey(const ValueKey('bottom-pill-booleans')),
+        findsOneWidget,
       );
-    }
-  });
+      expect(
+        find.byKey(const ValueKey('control-choice-tool:layerSelect-mode')),
+        findsOneWidget,
+      );
+      final types = {
+        'Nouveau': BlenderSelectIconKind.selectSet,
+        'Ajouter': BlenderSelectIconKind.selectExtend,
+        'Soustraire': BlenderSelectIconKind.selectSubtract,
+      };
+      for (final entry in types.entries) {
+        final button = find.byKey(
+          ValueKey('control-option-tool:layerSelect-mode-${entry.key}'),
+        );
+        expect(button, findsOneWidget, reason: entry.key);
+        expect(tester.getSize(button), const Size(40, 40));
+        final icon = tester.widget<BlenderSelectIcon>(
+          find.descendant(of: button, matching: find.byType(BlenderSelectIcon)),
+        );
+        expect(icon.kind, entry.value, reason: entry.key);
+      }
+      final mode = catalog
+          .toolById('layerSelect')!
+          .options
+          .firstWhere((option) => option.id == 'mode');
+      for (final option in types.keys) {
+        await tester.tap(
+          find.byKey(ValueKey('control-option-tool:layerSelect-mode-$option')),
+        );
+        await tester.pump();
+        expect(
+          session.choiceValue('tool:layerSelect', mode),
+          option,
+          reason: option,
+        );
+      }
+    },
+  );
 
   testWidgets('mode + au clic ajoute le calque touché à la sélection', (
     tester,

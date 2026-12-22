@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/blender_select_icons.dart';
 import '../../core/pill.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
@@ -93,7 +94,8 @@ class BottomSelectControls extends StatelessWidget {
 }
 
 /// Contrôles de l'outil Sélection de calque dans la pilule du bas : mode de
-/// sélection (=, +, -) en boutons standard de pilule.
+/// sélection (select_set, select_extend, select_subtract) en boutons standard
+/// de pilule.
 class BottomLayerSelectControls extends StatelessWidget {
   const BottomLayerSelectControls({super.key, required this.session});
 
@@ -111,6 +113,23 @@ class BottomLayerSelectControls extends StatelessWidget {
       ownerId: 'tool:$layerSelectToolId',
       control: mode,
       icons: const {},
+      iconBuilders: {
+        'Nouveau': (color) => BlenderSelectIcon(
+          kind: BlenderSelectIconKind.selectSet,
+          size: 18,
+          color: color,
+        ),
+        'Ajouter': (color) => BlenderSelectIcon(
+          kind: BlenderSelectIconKind.selectExtend,
+          size: 18,
+          color: color,
+        ),
+        'Soustraire': (color) => BlenderSelectIcon(
+          kind: BlenderSelectIconKind.selectSubtract,
+          size: 18,
+          color: color,
+        ),
+      },
     );
   }
 }

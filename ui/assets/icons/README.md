@@ -15,3 +15,16 @@
   `crates/ui-contract/icons/lucide/pointer.svg`, commit
   `af81ae11a00df835a43ee38d31f0fbe0f3c1f2cb`), utilisée pour l'outil
   **Estompe**.
+
+## Icônes Blender (`blender/`)
+
+- `blender/select_set.svg`, `blender/select_extend.svg`,
+  `blender/select_subtract.svg`, `blender/select_intersect.svg` et
+  `blender/select_difference.svg` : icônes de sélection récupérées du dépôt
+  Blender (`blender/blender`, branche `main`,
+  `release/datafiles/icons_svg/`, commit
+  `4a01b11e06460c9c1c2e1e0e1f92e2f2fe4a6cba`) :
+  https://projects.blender.org/blender/blender/src/branch/main/release/datafiles/icons_svg
+- Licence : GNU GPL (Blender, voir `COPYING` du dépôt source).
+- Utilisées dans l'outil **Sélection de calque** pour les modes Nouveau
+  (`select_set`), Ajouter (`select_extend`) et Soustraire (`select_subtract`).

@@ -531,12 +531,14 @@ class BottomOptionChoiceButtons extends StatelessWidget {
     required this.ownerId,
     required this.control,
     this.icons = const {},
+    this.iconBuilders = const {},
   });
 
   final PixelitySession session;
   final String ownerId;
   final ControlSpec control;
   final Map<String, IconData> icons;
+  final Map<String, Widget Function(Color color)> iconBuilders;
 
   @override
   Widget build(BuildContext context) {
@@ -560,6 +562,7 @@ class BottomOptionChoiceButtons extends StatelessWidget {
                       icons[option] ??
                       control.icon ??
                       Icons.circle_outlined,
+                  iconBuilder: iconBuilders[option],
                   tooltip: option,
                   active: option == value,
                   onTap: () => session.setChoice(ownerId, control.id, option),
